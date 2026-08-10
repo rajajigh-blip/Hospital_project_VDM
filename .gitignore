@@ -1,0 +1,13 @@
+.vercel
+otp_log.txt
+backend/otp_log.txt
+.env*.local
+.env
+node_modules/
+dist/
+target/
+frontend/node_modules/
+frontend/dist/
+backend/target/
+
+.vercel

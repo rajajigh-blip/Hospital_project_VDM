@@ -1,0 +1,259 @@
+.dept-wrapper {
+  background-color: #143860;
+  min-height: 100vh;
+  padding: 1rem;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+}
+
+.dept-card {
+  background: #ffffff;
+  width: 100%;
+  max-width: 1800px;
+  min-height: calc(100vh - 2rem);
+  border-radius: 10px;
+  box-shadow: 0 15px 35px rgba(0, 0, 0, 0.25);
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  display: flex;
+  flex-direction: column;
+}
+
+.dept-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 1.15rem 2.25rem;
+  background: #ffffff;
+  border-bottom: 1px solid #f1f5f9;
+}
+
+.dept-logo-left {
+  display: flex;
+  align-items: center;
+}
+
+.dept-logo-img {
+  height: 52px;
+  width: 52px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+.dept-title-container {
+  text-align: center;
+}
+
+.dept-main-title {
+  font-size: 1.2rem;
+  font-weight: 800;
+  color: #0b2545;
+  letter-spacing: 0.5px;
+  margin: 0;
+  text-transform: uppercase;
+}
+
+.dept-sub-title {
+  font-size: 0.8rem;
+  font-weight: 800;
+  color: #475569;
+  letter-spacing: 0.8px;
+  margin: 0.2rem 0 0 0;
+  text-transform: uppercase;
+}
+
+.dept-logo-right {
+  display: flex;
+  align-items: center;
+}
+
+.dept-medical-icon {
+  color: #0353a4;
+}
+
+.dept-sub-banner {
+  background-color: #004e92;
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 0.6rem 1rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+  letter-spacing: 0.2px;
+}
+
+.dept-body {
+  padding: 1.5rem 2rem;
+}
+
+.dept-top-row {
+  display: flex;
+  gap: 1rem;
+}
+
+.dept-flex-2 {
+  flex: 2;
+}
+
+.dept-flex-1 {
+  flex: 1;
+}
+
+.dept-section {
+  margin-bottom: 1.5rem;
+}
+
+.dept-section.mb-0 {
+  margin-bottom: 0;
+}
+
+.dept-section-title {
+  font-size: 0.76rem;
+  font-weight: 800;
+  color: #1e3a8a;
+  letter-spacing: 0.5px;
+  margin-bottom: 0.75rem;
+  text-transform: uppercase;
+}
+
+.dept-grid {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.dept-grid-5 {
+  grid-template-columns: repeat(5, 1fr);
+}
+
+.dept-grid-4 {
+  grid-template-columns: repeat(4, 1fr);
+}
+
+.dept-grid-2 {
+  grid-template-columns: repeat(2, 1fr);
+}
+
+.dept-grid-1 {
+  grid-template-columns: 1fr;
+}
+
+.mb-3 {
+  margin-bottom: 0.75rem;
+}
+
+.dept-item-card {
+  display: flex;
+  align-items: center;
+  padding: 0.75rem 0.85rem;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background: #ffffff;
+  cursor: pointer;
+  transition: all 0.18s ease-in-out;
+}
+
+.dept-item-card:hover {
+  border-color: #2563eb;
+  transform: translateY(-2px);
+  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.12);
+}
+
+.dept-item-icon-wrap {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-right: 0.75rem;
+}
+
+.dept-item-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.dept-item-title {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: #1e293b;
+  margin: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dept-item-subtitle {
+  font-size: 0.72rem;
+  color: #64748b;
+  margin: 0.12rem 0 0 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dept-item-arrow {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 1px solid #cbd5e1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #64748b;
+  flex-shrink: 0;
+  margin-left: 0.4rem;
+  transition: all 0.18s ease;
+}
+
+.dept-item-card:hover .dept-item-arrow {
+  border-color: #2563eb;
+  color: #2563eb;
+  background-color: #eff6ff;
+}
+
+.dept-footer {
+  background: #0b2545;
+  color: #cbd5e1;
+  text-align: center;
+  padding: 0.8rem;
+  font-size: 0.8rem;
+}
+
+.dept-footer p {
+  margin: 0;
+}
+
+@media (max-width: 1024px) {
+  .dept-top-row {
+    flex-direction: column;
+  }
+  .dept-grid-5 {
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .dept-grid-4 {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+@media (max-width: 640px) {
+  .dept-header {
+    padding: 1rem;
+  }
+  .dept-main-title {
+    font-size: 1rem;
+  }
+  .dept-body {
+    padding: 1rem;
+  }
+  .dept-grid-5,
+  .dept-grid-4,
+  .dept-grid-2 {
+    grid-template-columns: 1fr;
+  }
+}

@@ -1,0 +1,197 @@
+.unified-dashboard-wrapper {
+  display: flex;
+  height: 100vh;
+  width: 100vw;
+  background-color: #f1f5f9;
+  overflow: hidden;
+}
+
+/* Sidebar Styles */
+.unified-sidebar {
+  width: 280px;
+  background-color: #1e293b;
+  color: white;
+  display: flex;
+  flex-direction: column;
+  box-shadow: 4px 0 10px rgba(0,0,0,0.1);
+  z-index: 10;
+}
+
+.unified-sidebar-header {
+  padding: 1.5rem;
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  border-bottom: 1px solid rgba(255,255,255,0.1);
+}
+
+.unified-brand-icon {
+  background: linear-gradient(135deg, #6366f1, #8b5cf6);
+  padding: 0.5rem;
+  border-radius: 0.5rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.unified-sidebar-header h2 {
+  font-size: 1.25rem;
+  font-weight: 700;
+  margin: 0;
+  background: linear-gradient(to right, #ffffff, #cbd5e1);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.unified-profile {
+  padding: 1.5rem;
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  border-bottom: 1px solid rgba(255,255,255,0.1);
+}
+
+.unified-avatar {
+  width: 48px;
+  height: 48px;
+  background-color: #4f46e5;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.5rem;
+  font-weight: bold;
+}
+
+.unified-info p {
+  margin: 0;
+}
+
+.unified-name {
+  font-weight: 600;
+  font-size: 1rem;
+}
+
+.unified-role {
+  font-size: 0.8rem;
+  color: #94a3b8;
+  margin-top: 0.25rem !important;
+}
+
+.unified-sidebar-nav {
+  flex: 1;
+  padding: 1.5rem 1rem;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.nav-group-title {
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  color: #64748b;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  margin-top: 1rem;
+  margin-bottom: 0.5rem;
+  padding-left: 0.75rem;
+}
+
+.unified-nav-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.75rem 1rem;
+  background: transparent;
+  border: none;
+  border-radius: 0.5rem;
+  color: #cbd5e1;
+  font-size: 1rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  text-align: left;
+}
+
+.unified-nav-item:hover {
+  background-color: rgba(255,255,255,0.05);
+  color: white;
+}
+
+.unified-nav-item.active {
+  background-color: #4f46e5;
+  color: white;
+}
+
+.unified-nav-item.active-group {
+  background-color: rgba(79, 70, 229, 0.2);
+  color: white;
+}
+
+.dropdown-arrow {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+}
+
+.unified-subnav {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  margin-top: 0.25rem;
+  padding-left: 2.75rem;
+}
+
+.unified-subnav-item {
+  width: 100%;
+  text-align: left;
+  padding: 0.5rem 1rem;
+  background: transparent;
+  border: none;
+  border-radius: 0.25rem;
+  color: #94a3b8;
+  font-size: 0.9rem;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.unified-subnav-item:hover {
+  color: white;
+}
+
+.unified-subnav-item.active {
+  color: #818cf8;
+  font-weight: 600;
+  background-color: rgba(255,255,255,0.05);
+}
+
+.unified-sidebar-footer {
+  padding: 1.5rem;
+  border-top: 1px solid rgba(255,255,255,0.1);
+}
+
+/* Dynamic Content Area Container */
+.unified-main-container {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background-color: #f8fafc;
+}
+
+/* Wrapper classes applied dynamically to sub-components when in unified mode */
+.unified-view-container {
+  display: flex;
+  flex: 1;
+  height: 100%;
+  overflow: hidden;
+  flex-direction: column;
+}
+
+/* Override existing margins from sub-components */
+.unified-view-container > main {
+  width: 100%;
+  margin-left: 0 !important;
+}

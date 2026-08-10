@@ -1,0 +1,112 @@
+import React, { useState } from 'react';
+import { useNavigate, Link } from 'react-router-dom';
+import { Building2, Lock, User, LogIn, AlertCircle, ArrowLeft } from 'lucide-react';
+import './LoginPage.css'; 
+
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
+
+const AccountsLoginPage = () => {
+  const [identifier, setIdentifier] = useState('');
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState('');
+  const [isLoading, setIsLoading] = useState(false);
+  const navigate = useNavigate();
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setError('');
+    setIsLoading(true);
+
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/accounts-access/login`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ identifier, password }),
+      });
+
+      const data = await response.json();
+
+      if (response.ok && data.success) {
+        localStorage.setItem('accountsToken', data.token);
+        localStorage.setItem('accountsName', data.name);
+        navigate('/accounts');
+      } else {
+        setError(data.message || 'Invalid credentials');
+      }
+    } catch (err) {
+      setError('Failed to connect to the server');
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  return (
+    <div className="login-wrapper theme-accounts">
+      <button type="button" onClick={() => navigate('/')} className="back-link">
+        <ArrowLeft size={20} /> Back to Home
+      </button>
+      <div className="login-container">
+        <div className="login-card">
+          <div className="login-header">
+            <div className="icon-container">
+              <Building2 size={32} />
+            </div>
+            <h2>Accounts Login</h2>
+            <p>Access the government hospital account ledgers</p>
+          </div>
+
+          {error && (
+            <div className="error-message">
+              <AlertCircle size={18} />
+              <span>{error}</span>
+            </div>
+          )}
+
+          <form onSubmit={handleSubmit} className="login-form">
+            <div className="input-group">
+              <User size={20} className="input-icon" />
+              <input
+                type="text"
+                placeholder="Email or Phone Number"
+                value={identifier}
+                onChange={(e) => setIdentifier(e.target.value)}
+                required
+              />
+            </div>
+
+            <div className="input-group">
+              <Lock size={20} className="input-icon" />
+              <input
+                type="password"
+                placeholder="Password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                required
+              />
+            </div>
+
+            <button 
+              type="submit" 
+              className="btn btn-primary btn-block"
+              disabled={isLoading}
+            >
+              {isLoading ? 'Logging in...' : (
+                <>
+                  <LogIn size={20} /> Login
+                </>
+              )}
+            </button>
+          </form>
+
+          <div className="login-footer">
+            <p>New accounts officer? <Link to="/accounts-register">Register here</Link></p>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export default AccountsLoginPage;

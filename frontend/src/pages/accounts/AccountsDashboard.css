@@ -1,0 +1,108 @@
+.accounts-dashboard-container {
+  display: flex;
+  height: 100vh;
+  background-color: #f8fafc;
+}
+
+.accounts-sidebar {
+  width: 280px;
+  background-color: #1e293b;
+  color: #fff;
+  display: flex;
+  flex-direction: column;
+}
+
+.accounts-sidebar .sidebar-header {
+  padding: 1.5rem;
+  background-color: #0f172a;
+}
+
+.accounts-sidebar .sidebar-header h2 {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 600;
+  color: #f8fafc;
+}
+
+.back-btn {
+  margin-top: 1rem;
+  background: transparent;
+  color: #94a3b8;
+  border: 1px solid #334155;
+  padding: 0.5rem;
+  border-radius: 4px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.875rem;
+}
+
+.back-btn:hover {
+  color: #fff;
+  background: #334155;
+}
+
+.accounts-nav {
+  flex: 1;
+  overflow-y: auto;
+  padding: 1rem 0;
+}
+
+.nav-section {
+  padding: 1rem 1.5rem 0.5rem;
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: #64748b;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.accounts-nav .nav-item {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.75rem 1.5rem;
+  color: #cbd5e1;
+  text-decoration: none;
+  font-size: 0.95rem;
+  transition: all 0.2s;
+}
+
+.accounts-nav .nav-item:hover,
+.accounts-nav .nav-item.active {
+  background-color: #334155;
+  color: #fff;
+  border-left: 4px solid #3b82f6;
+}
+
+.sidebar-footer {
+  padding: 1rem;
+  background-color: #0f172a;
+}
+
+.logout-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 0.75rem;
+  background-color: #ef4444;
+  color: white;
+  border: none;
+  border-radius: 6px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.2s;
+}
+
+.logout-btn:hover {
+  background-color: #dc2626;
+}
+
+.accounts-main-content {
+  flex: 1;
+  overflow-y: auto;
+  background-color: #f1f5f9;
+}

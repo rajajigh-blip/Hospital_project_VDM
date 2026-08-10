@@ -1,0 +1,315 @@
+.ledger-container {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  background-color: #f4f6f9;
+  font-family: 'Inter', 'Segoe UI', sans-serif;
+  overflow: hidden;
+}
+
+.ledger-header-sticky {
+  background-color: #ffffff;
+  border-bottom: 2px solid #19539d; /* Blue Gov Theme */
+  padding: 1rem 1.5rem;
+  box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05);
+  position: sticky;
+  top: 0;
+  z-index: 100;
+}
+
+.ledger-header-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 1rem;
+}
+
+.ledger-hospital-name {
+  font-size: 1.5rem;
+  font-weight: 700;
+  color: #19539d;
+  text-transform: uppercase;
+}
+
+.ledger-title {
+  font-size: 30px;
+  font-weight: 700;
+  color: #333;
+}
+
+.ledger-header-metrics {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 1rem;
+  background-color: #f8fafc;
+  padding: 0.75rem;
+  border-radius: 6px;
+  border: 1px solid #e2e8f0;
+}
+
+.metric {
+  font-size: 20px;
+  color: #1e293b;
+}
+
+.metric strong {
+  color: #64748b;
+  margin-right: 0.5rem;
+}
+
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.search-box {
+  display: flex;
+  align-items: center;
+  background: white;
+  border: 1px solid #cbd5e1;
+  border-radius: 4px;
+  padding: 0.25rem 0.5rem;
+  margin-right: 1rem;
+}
+
+.search-box input {
+  border: none;
+  outline: none;
+  padding: 0.25rem;
+  font-size: 0.85rem;
+  width: 150px;
+}
+
+.icon-btn {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.5rem 1rem;
+  background: white;
+  border: 1px solid #cbd5e1;
+  border-radius: 4px;
+  color: #475569;
+  font-size: 20px;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.icon-btn:hover {
+  background: #f1f5f9;
+  color: #0f172a;
+}
+
+.excel-btn { color: #16a34a; border-color: #bbf7d0; }
+.excel-btn:hover { background: #dcfce7; color: #15803d; }
+.pdf-btn { color: #dc2626; border-color: #fecaca; }
+.pdf-btn:hover { background: #fee2e2; color: #b91c1c; }
+
+.ledger-content {
+  flex: 1;
+  overflow-y: auto;
+  padding: 1.5rem;
+}
+
+.ledger-entry-section {
+  background: white;
+  border-radius: 8px;
+  border: 1px solid #e2e8f0;
+  padding: 1.5rem;
+  margin-bottom: 2rem;
+  box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+}
+
+.section-title {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 27px;
+  font-weight: 700;
+  color: #19539d;
+  margin-bottom: 1rem;
+  padding-bottom: 0.5rem;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.entry-form .form-row {
+  display: flex;
+  gap: 1rem;
+  margin-bottom: 1rem;
+  flex-wrap: wrap;
+}
+
+.form-group {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 150px;
+}
+
+.form-group.flex-2 {
+  flex: 2;
+}
+
+.form-group label {
+  font-size: 20px;
+  font-weight: 600;
+  color: #64748b;
+  margin-bottom: 0.5rem;
+}
+
+.form-group input, .form-group select {
+  padding: 0.5rem 0.75rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 4px;
+  font-size: 21px;
+  height: 55px;
+  outline: none;
+  transition: border-color 0.2s;
+}
+
+.form-group input:focus, .form-group select:focus {
+  border-color: #19539d;
+  box-shadow: 0 0 0 2px rgba(25, 83, 157, 0.1);
+}
+
+.form-group input:disabled {
+  background-color: #f1f5f9;
+  cursor: not-allowed;
+}
+
+.form-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 1rem;
+  margin-top: 1.5rem;
+}
+
+.save-btn, .cancel-btn {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 12px 24px;
+  min-height: 54px;
+  font-size: 21px;
+  font-weight: 600;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.save-btn {
+  background-color: #19539d;
+  color: white;
+  border: none;
+}
+
+.save-btn:hover {
+  background-color: #113e7b;
+}
+
+.cancel-btn {
+  background-color: white;
+  color: #64748b;
+  border: 1px solid #cbd5e1;
+}
+
+.cancel-btn:hover {
+  background-color: #f8fafc;
+  color: #334155;
+}
+
+.ledger-table-wrapper {
+  background: white;
+  border-radius: 8px;
+  border: 1px solid #e2e8f0;
+  overflow: hidden;
+  box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+}
+
+.ledger-table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+
+.ledger-table th {
+  background-color: #19539d;
+  color: white;
+  padding: 1rem;
+  font-size: 21px;
+  font-weight: 700;
+  height: 60px;
+  white-space: nowrap;
+}
+
+.ledger-table td {
+  padding: 0.85rem 1rem;
+  font-size: 20px;
+  height: 56px;
+  vertical-align: middle;
+  border-bottom: 1px solid #e2e8f0;
+  color: #334155;
+}
+
+.ledger-table tr:hover td {
+  background-color: #f8fafc;
+}
+
+.text-center { text-align: center; }
+.text-success { color: #16a34a !important; font-weight: 600; }
+.text-danger { color: #dc2626 !important; font-weight: 600; }
+.text-primary { color: #19539d !important; font-weight: 700; }
+
+.empty-state {
+  color: #94a3b8 !important;
+  font-style: italic;
+  padding: 3rem !important;
+}
+
+.ledger-footer-sticky {
+  background-color: #ffffff;
+  border-top: 2px solid #e2e8f0;
+  padding: 1rem 1.5rem;
+  box-shadow: 0 -4px 6px -1px rgba(0, 0, 0, 0.05);
+  position: sticky;
+  bottom: 0;
+  z-index: 100;
+  display: flex;
+  justify-content: space-around;
+  align-items: center;
+}
+
+.footer-metric {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.footer-metric .label {
+  font-size: 0.8rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #64748b;
+}
+
+.footer-metric .value {
+  font-size: 1.2rem;
+  font-weight: 700;
+  color: #1e293b;
+}
+
+.footer-metric.text-success .value { color: #16a34a; }
+.footer-metric.text-danger .value { color: #dc2626; }
+.footer-metric.text-primary .value { color: #19539d; }
+
+.sticky-col { position: sticky; z-index: 2; background-color: inherit; }
+.first-col { left: 0px; min-width: 120px; max-width: 120px; }
+.second-col { left: 120px; min-width: 150px; max-width: 150px; }
+.third-col { left: 270px; min-width: 250px; max-width: 250px; }
+.fourth-col { left: 520px; min-width: 180px; max-width: 180px; }
+.fifth-col { left: 700px; min-width: 180px; max-width: 180px; }
+.sixth-col { left: 880px; min-width: 180px; max-width: 180px; }

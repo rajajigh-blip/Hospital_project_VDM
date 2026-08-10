@@ -1,0 +1,446 @@
+import React, { useState, useEffect, useRef } from 'react';
+import { useNavigate } from 'react-router-dom';
+import {
+  Mail, Lock, ArrowLeft, Eye, EyeOff, User,
+  X, CheckCircle2, AlertCircle, Loader2, UserPlus, ChevronDown, Phone, Briefcase
+} from 'lucide-react';
+import './LoginPage.css';
+
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
+
+/* ─── Register Modal ─── */
+function RegisterModal({ onClose }) {
+  const [formData, setFormData] = useState({
+    username: '',
+    password: '',
+    confirmPassword: '',
+    role: 'CLERK',
+    name: '',
+    section: '',
+    email: '',
+    phone: ''
+  });
+  const [showPw, setShowPw] = useState(false);
+  const [showCPw, setShowCPw] = useState(false);
+  const [error, setError] = useState('');
+  const [success, setSuccess] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [fieldErrors, setFieldErrors] = useState({});
+  const overlayRef = useRef(null);
+
+  // Close on backdrop click
+  const handleOverlayClick = (e) => {
+    if (e.target === overlayRef.current) onClose();
+  };
+
+  // Close on Escape key
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  const set = (field) => (e) => {
+    setFormData(p => ({ ...p, [field]: e.target.value }));
+    setFieldErrors(p => ({ ...p, [field]: null }));
+    setError('');
+  };
+
+  const handleRegister = async (e) => {
+    e.preventDefault();
+    const errs = {};
+    if (!formData.username.trim()) errs.username = 'Username is required';
+    if (!formData.password) errs.password = 'Password is required';
+    if (formData.password && formData.password !== formData.confirmPassword)
+      errs.confirmPassword = 'Passwords do not match';
+    if (!formData.email.trim()) errs.email = 'Email is required';
+    if (!formData.phone.trim()) errs.phone = 'Phone is required';
+
+    if (Object.keys(errs).length) { setFieldErrors(errs); return; }
+
+    setError('');
+    setLoading(true);
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/letters/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          username: formData.username.trim(),
+          password: formData.password,
+          role: formData.role,
+          name: formData.name.trim(),
+          section: formData.section.trim(),
+          email: formData.email.trim(),
+          phone: formData.phone.trim()
+        })
+      });
+      const data = await res.json();
+      if (data.success) {
+        setSuccess(`User "${data.username}" registered successfully!`);
+        setTimeout(onClose, 2000);
+      } else {
+        setError(data.message || 'Registration failed');
+      }
+    } catch {
+      setError('Could not connect to the server. Is the backend running?');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="modal-overlay" ref={overlayRef} onClick={handleOverlayClick}>
+      <div className="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+        {/* Modal Header */}
+        <div className="modal-header">
+          <div className="modal-icon">
+            <UserPlus size={22} color="var(--theme-color)" />
+          </div>
+          <div>
+            <h3 id="modal-title">Letter Register</h3>
+            <p>Register a new Letters department user</p>
+          </div>
+          <button className="modal-close" onClick={onClose} aria-label="Close">
+            <X size={20} />
+          </button>
+        </div>
+
+        <form className="modal-form" onSubmit={handleRegister} noValidate>
+          {error && (
+            <div className="modal-banner modal-banner--error">
+              <AlertCircle size={15} /> {error}
+            </div>
+          )}
+          {success && (
+            <div className="modal-banner modal-banner--success">
+              <CheckCircle2 size={15} /> {success}
+            </div>
+          )}
+
+          {/* Username */}
+          <div className="form-group">
+            <label htmlFor="reg-username">Username</label>
+            <div className="input-wrapper">
+              <User className="input-icon" size={16} />
+              <input
+                id="reg-username"
+                type="text"
+                placeholder="e.g., os_user, clerk2"
+                value={formData.username}
+                onChange={set('username')}
+                className={fieldErrors.username ? 'input--error' : ''}
+                autoFocus
+              />
+            </div>
+            {fieldErrors.username && <span className="field-error">{fieldErrors.username}</span>}
+          </div>
+
+          {/* Role — organized by Letter Workflow */}
+          <div className="form-group">
+            <label htmlFor="reg-role">Role / Department</label>
+            <div className="input-wrapper">
+              <ChevronDown className="input-icon" size={16} style={{ left: 'auto', right: '1rem', pointerEvents: 'none' }} />
+              <select
+                id="reg-role"
+                value={formData.role}
+                onChange={set('role')}
+                style={{ paddingLeft: '1rem', paddingRight: '2.5rem', appearance: 'none' }}
+              >
+                {/* Step 1 — Entry */}
+                <optgroup label="📥 Step 1 · Beginning Employee">
+                  <option value="CLERK">Clerk – Letter Entry (Beginning Employee)</option>
+                </optgroup>
+
+                {/* Step 2 — Received by OS */}
+                <optgroup label="📬 Step 2 · Received">
+                  <option value="OS">OS – Received (Office Superintendent)</option>
+                </optgroup>
+
+                {/* Step 3 — Reply Assistants */}
+                <optgroup label="✏️ Step 3 · Reply Assistants">
+                  <option value="ASSISTANT_A1">Reply Assistant A1</option>
+                  <option value="ASSISTANT_A2">Reply Assistant A2</option>
+                  <option value="ASSISTANT_A3">Reply Assistant A3</option>
+                </optgroup>
+
+                {/* Step 4 — OS receives the reply letter */}
+                <optgroup label="📩 Step 4 · Received Reply Letter">
+                  <option value="OS_REPLY">OS – Received Reply Letter</option>
+                </optgroup>
+
+                {/* Step 5 — MO Approves */}
+                <optgroup label="✅ Step 5 · Approver">
+                  <option value="MO">MO – Approver (Medical Officer)</option>
+                </optgroup>
+
+                {/* Step 6 — Forward to Gmail */}
+                <optgroup label="📧 Step 6 · Forward to Gmail">
+                  <option value="FORWARDER">Forwarder – Forward to Gmail Account</option>
+                </optgroup>
+
+                {/* Step 7 — Dispatcher */}
+                <optgroup label="📦 Step 7 · Dispatcher">
+                  <option value="DISPATCHER">Dispatcher – Final Dispatch</option>
+                </optgroup>
+              </select>
+            </div>
+            {/* Workflow hint */}
+            <div className="workflow-hint">
+              <span className="workflow-step">📥 Letter Register</span>
+              <span className="workflow-arrow">→</span>
+              <span className="workflow-step">📬 OS</span>
+              <span className="workflow-arrow">→</span>
+              <span className="workflow-step">✏️ Assistant</span>
+              <span className="workflow-arrow">→</span>
+              <span className="workflow-step">📩 OS</span>
+              <span className="workflow-arrow">→</span>
+              <span className="workflow-step">✅ MO</span>
+              <span className="workflow-arrow">→</span>
+              <span className="workflow-step">📧 Gmail</span>
+              <span className="workflow-arrow">→</span>
+              <span className="workflow-step">📦 Dispatcher</span>
+            </div>
+          </div>
+
+
+
+          {/* Email and Phone in a row */}
+          <div className="modal-pw-row">
+            <div className="form-group">
+              <label htmlFor="reg-email">Email</label>
+              <div className="input-wrapper">
+                <Mail className="input-icon" size={16} />
+                <input
+                  id="reg-email"
+                  type="email"
+                  placeholder="Email Address"
+                  value={formData.email}
+                  onChange={set('email')}
+                  className={fieldErrors.email ? 'input--error' : ''}
+                />
+              </div>
+              {fieldErrors.email && <span className="field-error">{fieldErrors.email}</span>}
+            </div>
+
+            <div className="form-group">
+              <label htmlFor="reg-phone">Phone</label>
+              <div className="input-wrapper">
+                <Phone className="input-icon" size={16} />
+                <input
+                  id="reg-phone"
+                  type="tel"
+                  placeholder="Phone Number"
+                  value={formData.phone}
+                  onChange={set('phone')}
+                  className={fieldErrors.phone ? 'input--error' : ''}
+                />
+              </div>
+              {fieldErrors.phone && <span className="field-error">{fieldErrors.phone}</span>}
+            </div>
+          </div>
+
+          {/* Passwords side by side */}
+          <div className="modal-pw-row">
+            <div className="form-group">
+              <label htmlFor="reg-pw">Password</label>
+              <div className="input-wrapper">
+                <Lock className="input-icon" size={16} />
+                <input
+                  id="reg-pw"
+                  type={showPw ? 'text' : 'password'}
+                  placeholder="Create password"
+                  value={formData.password}
+                  onChange={set('password')}
+                  style={{ paddingRight: '3rem' }}
+                  className={fieldErrors.password ? 'input--error' : ''}
+                />
+                <button type="button" className="pw-toggle" onClick={() => setShowPw(v => !v)}>
+                  {showPw ? <Eye size={15} /> : <EyeOff size={15} />}
+                </button>
+              </div>
+              {fieldErrors.password && <span className="field-error">{fieldErrors.password}</span>}
+            </div>
+
+            <div className="form-group">
+              <label htmlFor="reg-cpw">Confirm Password</label>
+              <div className="input-wrapper">
+                <Lock className="input-icon" size={16} />
+                <input
+                  id="reg-cpw"
+                  type={showCPw ? 'text' : 'password'}
+                  placeholder="Repeat password"
+                  value={formData.confirmPassword}
+                  onChange={set('confirmPassword')}
+                  style={{ paddingRight: '3rem' }}
+                  className={fieldErrors.confirmPassword ? 'input--error' : ''}
+                />
+                <button type="button" className="pw-toggle" onClick={() => setShowCPw(v => !v)}>
+                  {showCPw ? <Eye size={15} /> : <EyeOff size={15} />}
+                </button>
+              </div>
+              {fieldErrors.confirmPassword && <span className="field-error">{fieldErrors.confirmPassword}</span>}
+            </div>
+          </div>
+
+          <div className="modal-actions">
+            <button type="button" className="modal-btn-cancel" onClick={onClose} >
+              Cancel
+            </button>
+            <button type="submit" className="modal-btn-submit" >
+              {loading
+                ? <><Loader2 size={16} className="spin" /> Registering…</>
+                : <><UserPlus size={16} /> Register User</>
+              }
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+/* ─── Main Login Page ─── */
+const LettersLoginPage = () => {
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [error, setError] = useState('');
+  const [successMsg, setSuccessMsg] = useState('');
+  const [showRegisterModal, setShowRegisterModal] = useState(false);
+  const navigate = useNavigate();
+
+  const handleLogin = async (e) => {
+    e.preventDefault();
+    setError('');
+    setSuccessMsg('');
+
+    if (!username) {
+      setError('Please enter your Username / User ID');
+      return;
+    }
+    
+    if (!password) {
+      setError('Please enter your password');
+      return;
+    }
+
+    // ✅ Always clear old session before attempting a new login
+    // Prevents stale token/role from a previous user persisting
+    localStorage.removeItem('lettersToken');
+    sessionStorage.removeItem('letterRole');
+    sessionStorage.removeItem('letterUsername');
+
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/letters/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: username, password: password })
+      });
+
+      const data = await response.json();
+
+      if (data.success) {
+        localStorage.setItem('lettersToken', data.token);
+        sessionStorage.setItem('letterUsername', data.username);
+        sessionStorage.setItem('letterRole', data.role);
+        setSuccessMsg('Login successful! Redirecting to Letters Dashboard...');
+        setTimeout(() => navigate('/letters-dashboard'), 1000);
+      } else {
+        setError(data.message || 'Invalid credentials');
+      }
+    } catch {
+      setError('Could not connect to the server. Is the backend running?');
+    }
+  };
+
+  return (
+    <>
+      <div className="login-wrapper theme-admin">
+        <button type="button" onClick={() => navigate('/')} className="back-link">
+          <ArrowLeft size={20} /> Back to Home
+        </button>
+
+        <div className="login-container">
+          <div className="login-card">
+            <div className="login-header">
+              <div className="icon-container" style={{ padding: '0.25rem' }}>
+                <Mail size={32} color="var(--theme-color)" />
+              </div>
+              <h2>Letters Login</h2>
+              <p>Sign in to manage hospital letters</p>
+            </div>
+
+            <form onSubmit={handleLogin} className="login-form" noValidate>
+              {error && <div className="error-message"><AlertCircle size={16} /> {error}</div>}
+              {successMsg && (
+                <div style={{ backgroundColor: '#e6fffa', color: '#00a389', padding: '0.75rem', borderRadius: '0.5rem', border: '1px solid #b2f5ea', display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.9rem' }}>
+                  <CheckCircle2 size={16} /> {successMsg}
+                </div>
+              )}
+
+              <div className="form-group">
+                <label>Username / User ID</label>
+                <div className="input-wrapper">
+                  <User className="input-icon" size={18} />
+                  <input
+                    type="text"
+                    placeholder="Enter your username or User ID"
+                    value={username}
+                    onChange={(e) => setUsername(e.target.value)}
+                    required
+                  />
+                </div>
+              </div>
+
+              <div className="form-group">
+                <label>Password</label>
+                <div className="input-wrapper">
+                  <Lock className="input-icon" size={18} />
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    placeholder="Enter your password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    required
+                  />
+                  <button type="button" className="pw-toggle" onClick={() => setShowPassword(!showPassword)}>
+                    {showPassword ? <Eye size={15} /> : <EyeOff size={15} />}
+                  </button>
+                </div>
+              </div>
+
+              <button type="submit" className="btn btn-primary btn-block">
+                Sign In
+              </button>
+            </form>
+
+            <div className="login-footer">
+              <p>
+                <button
+                  id="letters-register-btn"
+                  type="button"
+                  onClick={() => setShowRegisterModal(true)}
+                  style={{
+                    background: 'none', border: 'none', cursor: 'pointer',
+                    color: 'var(--theme-color)', fontWeight: '700',
+                    fontSize: '0.9rem', fontFamily: 'inherit', padding: '0.5rem',
+                    textDecoration: 'underline', transition: 'color 0.2s'
+                  }}
+                >
+                  Registration Link
+                </button>
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Registration Modal */}
+      {showRegisterModal && (
+        <RegisterModal onClose={() => setShowRegisterModal(false)} />
+      )}
+    </>
+  );
+};
+
+export default LettersLoginPage;

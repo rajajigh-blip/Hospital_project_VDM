@@ -1,0 +1,37 @@
+package com.example.demo.repository;
+
+import com.example.demo.entity.NewBillDetail;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.stereotype.Repository;
+
+import java.util.Optional;
+import java.util.List;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+
+@Repository
+public interface NewBillDetailRepository extends JpaRepository<NewBillDetail, Long> {
+    Optional<NewBillDetail> findByBillRegisterNo(String billRegisterNo);
+
+    Optional<NewBillDetail> findTopByOrderByIdDesc();
+
+    org.springframework.data.domain.Page<NewBillDetail> findAll(org.springframework.data.domain.Pageable pageable);
+    
+    org.springframework.data.domain.Page<NewBillDetail> findByBillStatusOrderByIdDesc(String billStatus, org.springframework.data.domain.Pageable pageable);
+    
+    org.springframework.data.domain.Page<NewBillDetail> findByBillStatusNotOrderByIdDesc(String billStatus, org.springframework.data.domain.Pageable pageable);
+
+    @Query("SELECT COUNT(b) > 0 FROM NewBillDetail b WHERE LOWER(b.invoiceNo) = LOWER(:invoiceNo) AND (LOWER(b.companyNameAndAddress) = LOWER(:companyName) OR LOWER(b.companyNameAndAddress) LIKE LOWER(CONCAT(:companyName, ',%')))")
+    boolean existsByInvoiceNoAndCompanyNameAndAddress(@Param("invoiceNo") String invoiceNo, @Param("companyName") String companyNameAndAddress);
+
+    @Query("SELECT COUNT(b) > 0 FROM NewBillDetail b WHERE LOWER(b.invoiceNo) = LOWER(:invoiceNo) AND (LOWER(b.companyNameAndAddress) = LOWER(:companyName) OR LOWER(b.companyNameAndAddress) LIKE LOWER(CONCAT(:companyName, ', %')) OR LOWER(b.companyNameAndAddress) LIKE LOWER(CONCAT(:companyName, ',%')))")
+    boolean existsByInvoiceNoAndCompanyName(@Param("invoiceNo") String invoiceNo, @Param("companyName") String companyName);
+
+    @Query("SELECT b FROM NewBillDetail b WHERE LOWER(b.invoiceNo) = LOWER(:invoiceNo) AND (LOWER(b.companyNameAndAddress) = LOWER(:companyName) OR LOWER(b.companyNameAndAddress) LIKE LOWER(CONCAT(:companyName, ', %')) OR LOWER(b.companyNameAndAddress) LIKE LOWER(CONCAT(:companyName, ',%')))")
+    List<NewBillDetail> findByInvoiceNoAndCompanyName(@Param("invoiceNo") String invoiceNo, @Param("companyName") String companyName);
+
+    List<NewBillDetail> findByInvoiceNoIgnoreCase(String invoiceNo);
+
+    @Query("SELECT COUNT(b) > 0 FROM NewBillDetail b WHERE b.id != :id AND LOWER(b.invoiceNo) = LOWER(:invoiceNo) AND (LOWER(b.companyNameAndAddress) = LOWER(:companyName) OR LOWER(b.companyNameAndAddress) LIKE LOWER(CONCAT(:companyName, ', %')) OR LOWER(b.companyNameAndAddress) LIKE LOWER(CONCAT(:companyName, ',%')))")
+    boolean existsByInvoiceNoAndCompanyNameAndIdNot(@Param("invoiceNo") String invoiceNo, @Param("companyName") String companyName, @Param("id") Long id);
+}

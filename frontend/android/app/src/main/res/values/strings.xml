@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Hospital App</string>
+    <string name="title_activity_main">Hospital App</string>
+    <string name="package_name">com.hospital.admission</string>
+    <string name="custom_url_scheme">com.hospital.admission</string>
+</resources>

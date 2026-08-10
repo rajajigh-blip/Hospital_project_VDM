@@ -1,0 +1,111 @@
+import React, { useState } from 'react';
+import { useNavigate, Link } from 'react-router-dom';
+import { ClipboardList, Lock, User, LogIn, AlertCircle, ArrowLeft } from 'lucide-react';
+import './LoginPage.css'; 
+
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
+
+const StockReceivedLoginPage = () => {
+  const [identifier, setIdentifier] = useState('');
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState('');
+  const [isLoading, setIsLoading] = useState(false);
+  const navigate = useNavigate();
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setError('');
+    setIsLoading(true);
+
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/stock-received-access/login`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ identifier, password }),
+      });
+
+      const data = await response.json();
+
+      if (response.ok && data.success) {
+        localStorage.setItem('jwtToken', data.token);
+        localStorage.setItem('stockReceivedName', data.name);
+        navigate('/stock-received-dashboard');
+      } else {
+        setError(data.message || 'Invalid credentials');
+      }
+    } catch (err) {
+      setError('Failed to connect to the server');
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  return (
+    <div className="login-wrapper theme-stock">
+      <button type="button" onClick={() => navigate('/')} className="back-link">
+        <ArrowLeft size={20} /> Back to Home
+      </button>
+      <div className="login-container">
+        <div className="login-card">
+          <div className="login-header">
+            <div className="icon-container">
+              <ClipboardList size={32} />
+            </div>
+            <h2 style={{ fontSize: '1.2rem', textAlign: 'center', margin: '0.5rem 0' }}>MISCELLANEOUS STOCK LOGIN</h2>
+            <p style={{ textAlign: 'center' }}>Access the stock receiving and entry portal</p>
+          </div>
+
+          {error && (
+            <div className="error-message">
+              <AlertCircle size={18} />
+              <span>{error}</span>
+            </div>
+          )}
+
+          <form onSubmit={handleSubmit} className="login-form">
+            <div className="input-group">
+              <User size={20} className="input-icon" />
+              <input
+                type="text"
+                placeholder="Email or Phone Number"
+                value={identifier}
+                onChange={(e) => setIdentifier(e.target.value)}
+                required
+              />
+            </div>
+
+            <div className="input-group">
+              <Lock size={20} className="input-icon" />
+              <input
+                type="password"
+                placeholder="Password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                required
+              />
+            </div>
+
+            <button 
+              type="submit" 
+              className="btn btn-primary btn-block"
+            >
+              {isLoading ? 'Logging in...' : (
+                <>
+                  <LogIn size={20} /> Login
+                </>
+              )}
+            </button>
+          </form>
+
+          <div className="login-footer">
+            <p>New officer? <Link to="/stock-received-register">Register here</Link></p>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export default StockReceivedLoginPage;

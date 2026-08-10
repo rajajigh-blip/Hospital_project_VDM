@@ -1,0 +1,29 @@
+{
+  "short_name": "Hospital App",
+  "name": "Hospital Admission System",
+  "icons": [
+    {
+      "src": "/tn_logo.png",
+      "type": "image/png",
+      "sizes": "192x192"
+    },
+    {
+      "src": "/new_logo.jpg",
+      "type": "image/jpeg",
+      "sizes": "512x512"
+    },
+    {
+      "src": "/tn_logo.png",
+      "type": "image/png",
+      "sizes": "512x512",
+      "purpose": "any maskable"
+    }
+  ],
+  "start_url": "/",
+  "background_color": "#1e1b4b",
+  "theme_color": "#2563eb",
+  "display": "standalone",
+  "orientation": "portrait",
+  "scope": "/",
+  "description": "Hospital Admission System Mobile Application for Patient Records, Admissions, and Reports"
+}

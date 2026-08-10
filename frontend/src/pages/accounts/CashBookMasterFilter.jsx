@@ -1,0 +1,652 @@
+import React, { useState, useEffect, useRef } from 'react';
+import { 
+  Search, Printer, Download, RefreshCw, FileText, PlusCircle,
+  Filter, Calendar, IndianRupee, Book, ChevronLeft, ChevronRight, Check
+} from 'lucide-react';
+import * as XLSX from 'xlsx';
+import jsPDF from 'jspdf';
+import 'jspdf-autotable';
+import CashBookEntryForm from './CashBookEntryForm';
+import './AccountsDashboard.css';
+
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
+
+const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
+  // Filters
+  const [startDate, setStartDate] = useState(new Date().toISOString().split('T')[0]);
+  const [endDate, setEndDate] = useState(new Date().toISOString().split('T')[0]);
+  const [searchTerm, setSearchTerm] = useState('');
+  const [ledgerFilter, setLedgerFilter] = useState(initialLedger);
+  const [typeFilter, setTypeFilter] = useState('All'); // All, Receipt, Payment
+  const [modeFilter, setModeFilter] = useState('All'); // All, Cash, Bank
+  
+  // Data
+  const [transactions, setTransactions] = useState([]);
+  const [ledgers, setLedgers] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [isExporting, setIsExporting] = useState(false);
+
+  // Helper to resolve ledger name (handles lazy-loaded ledger objects that only have an ID)
+  const getLedgerName = (ledgerObj) => {
+    if (!ledgerObj) return '';
+    if (ledgerObj.ledgerName) return ledgerObj.ledgerName;
+    const found = ledgers.find(l => l.id === ledgerObj.id);
+    return found ? found.ledgerName : '';
+  };
+  const [openingBalance, setOpeningBalance] = useState(0);
+
+  // Pagination
+  const [page, setPage] = useState(0);
+  const [rowsPerPage, setRowsPerPage] = useState(50);
+
+  // New Entry Modal
+  const [showEntryModal, setShowEntryModal] = useState(false);
+  const [editingTx, setEditingTx] = useState(null);
+
+  useEffect(() => {
+    fetchLedgers();
+  }, []);
+
+  useEffect(() => {
+    if (ledgerFilter !== 'All' && ledgers.length === 0) return;
+    fetchData();
+  }, [startDate, endDate, ledgers]);
+
+  const fetchLedgers = async () => {
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/accounts/ledgers?t=${Date.now()}`, {
+        headers: { 'Authorization': `Bearer ${localStorage.getItem('accountsToken')}` }
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setLedgers(data);
+      }
+    } catch (err) {
+      console.error('Failed to fetch ledgers', err);
+    }
+  };
+
+  const fetchData = async () => {
+    if (ledgerFilter !== 'All' && ledgers.length === 0) return;
+    setLoading(true);
+    try {
+      let targetLedgerId = null;
+      if (ledgerFilter !== 'All') {
+        const normalized = ledgerFilter.replace(' + ECG', '').replace(' Act Bank', '').toLowerCase();
+        const found = ledgers.find(l => 
+          l.ledgerName.toLowerCase() === ledgerFilter.toLowerCase() ||
+          l.ledgerName.toLowerCase() === normalized
+        );
+        if (found) targetLedgerId = found.id;
+      }
+
+      // 1. Fetch Abstract for opening balance up to startDate
+      const abstractRes = await fetch(`${API_BASE_URL}/api/accounts/abstract?startDate=${startDate}&endDate=${endDate}&t=${Date.now()}`, {
+        headers: { 'Authorization': `Bearer ${localStorage.getItem('accountsToken')}` }
+      });
+      let calculatedOpening = 0;
+      if (abstractRes.ok) {
+        const abstractData = await abstractRes.json();
+        if (ledgerFilter !== 'All') {
+            const normalized = ledgerFilter.replace(' + ECG', '').replace(' Act Bank', '').toLowerCase();
+            const specificLedger = abstractData.ledgers?.find(l => 
+              l.ledgerName.toLowerCase() === ledgerFilter.toLowerCase() ||
+              l.ledgerName.toLowerCase() === normalized
+            );
+            calculatedOpening = specificLedger ? specificLedger.openingBalance || 0 : 0;
+        } else {
+            calculatedOpening = (abstractData.ledgers || []).reduce((sum, l) => sum + (l.openingBalance || 0), 0);
+        }
+      }
+      setOpeningBalance(calculatedOpening);
+
+      // 2. Fetch all transactions in date range (and optionally ledgerId)
+      let txUrl = `${API_BASE_URL}/api/accounts/transactions?startDate=${startDate}&endDate=${endDate}&t=${Date.now()}`;
+      if (targetLedgerId) {
+          txUrl += `&ledgerId=${targetLedgerId}`;
+      }
+      const txRes = await fetch(txUrl, {
+        headers: { 'Authorization': `Bearer ${localStorage.getItem('accountsToken')}` }
+      });
+      if (txRes.ok) {
+        const data = await txRes.json();
+        setTransactions(data.sort((a, b) => new Date(a.transactionDate) - new Date(b.transactionDate)));
+      }
+    } catch (err) {
+      console.error('Failed to fetch data', err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleApplyFilters = () => {
+    fetchData();
+  };
+
+  // Filter the transactions locally based on dropdowns and search
+  const filteredData = transactions.filter(tx => {
+    let match = true;
+    if (ledgerFilter !== 'All') {
+      const lName = getLedgerName(tx.ledger);
+      if (lName.toLowerCase() !== ledgerFilter.toLowerCase()) match = false;
+    }
+    if (typeFilter === 'Receipt' && !(tx.receiptAmount > 0)) match = false;
+    if (typeFilter === 'Payment' && !(tx.expenditureAmount > 0)) match = false;
+    if (modeFilter !== 'All' && tx.transactionMode !== modeFilter) match = false;
+    
+    if (searchTerm) {
+      const term = searchTerm.toLowerCase();
+      const details = (tx.details || '').toLowerCase();
+      const refNo = (tx.chequeNo || tx.voucherNo || '').toLowerCase();
+      if (!details.includes(term) && !refNo.includes(term) && !tx.id.toString().includes(term)) {
+        match = false;
+      }
+    }
+    return match;
+  });
+
+  // Calculate KPIs based on FILTERED data, but opening balance is static for the date range
+  let runningBalance = openingBalance;
+  let totalReceipts = 0;
+  let totalPayments = 0;
+  let totalCash = 0;
+  let totalBank = 0;
+
+  const displayData = filteredData.map(tx => {
+    const r = tx.receiptAmount || 0;
+    const p = tx.expenditureAmount || 0;
+    runningBalance = runningBalance + r - p;
+    totalReceipts += r;
+    totalPayments += p;
+    if (tx.transactionMode === 'CASH') {
+      totalCash += (r - p);
+    } else {
+      totalBank += (r - p);
+    }
+
+    return {
+      ...tx,
+      currentBalance: runningBalance
+    };
+  });
+
+  const closingBalance = openingBalance + totalReceipts - totalPayments;
+
+  // Pagination
+  const totalPages = Math.ceil(displayData.length / rowsPerPage) || 1;
+  const paginatedData = displayData.slice(page * rowsPerPage, (page + 1) * rowsPerPage);
+
+  // Exports
+  const exportToExcel = () => {
+    if (filteredData.length === 0) return;
+    const headers = ['Voucher No', 'Date', 'Ledger', 'Particulars', 'Receipt (₹)', 'Payment (₹)', 'Balance (₹)', 'Mode', 'Ref No', 'User'];
+    const rows = displayData.map(tx => [
+      tx.id,
+      tx.transactionDate,
+      tx.ledger?.ledgerName || '-',
+      tx.details || '-',
+      tx.receiptAmount || 0,
+      tx.expenditureAmount || 0,
+      tx.currentBalance || 0,
+      tx.transactionMode || '-',
+      tx.chequeNo || tx.voucherNo || '-',
+      tx.createdBy || '-'
+    ]);
+    const worksheet = XLSX.utils.aoa_to_sheet([headers, ...rows]);
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, worksheet, "Cash Book Master");
+    XLSX.writeFile(workbook, `CashBook_Master_${startDate}_to_${endDate}.xlsx`);
+  };
+
+  const exportToPDF = () => {
+    if (filteredData.length === 0) return;
+    const doc = new jsPDF('landscape');
+    doc.setFontSize(16);
+    doc.text(`Cash Book Master Report (${startDate} to ${endDate})`, 14, 15);
+    
+    doc.autoTable({
+      startY: 25,
+      head: [['V.No', 'Date', 'Ledger', 'Particulars', 'Receipt', 'Payment', 'Balance', 'Mode', 'Ref No']],
+      body: displayData.map(tx => [
+        tx.id,
+        tx.transactionDate,
+        tx.ledger?.ledgerName || '-',
+        tx.details || '-',
+        (tx.receiptAmount || 0).toFixed(2),
+        (tx.expenditureAmount || 0).toFixed(2),
+        (tx.currentBalance || 0).toFixed(2),
+        tx.transactionMode || '-',
+        tx.chequeNo || tx.voucherNo || '-'
+      ]),
+      styles: { fontSize: 8 },
+      headStyles: { fillColor: [41, 128, 185] }
+    });
+    doc.save(`CashBook_Master_${startDate}_to_${endDate}.pdf`);
+  };
+
+  return (
+    <div className="admin-dashboard">
+      {/* Header Actions */}
+      <div className="dashboard-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', flexWrap: 'wrap', gap: '15px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '15px' }}>
+          <Book size={28} color="#2563eb" />
+          <h2 style={{ margin: 0, color: '#1e293b', fontSize: '1.5rem', fontWeight: '600' }}>
+            {initialLedger === 'All' ? 'Cash Book Master Filter' : `${initialLedger} Ledger`}
+          </h2>
+        </div>
+            <div className="action-buttons" style={{ display: 'flex', gap: '10px' }}>
+          <button className="btn btn-primary" onClick={() => { setEditingTx(null); setShowEntryModal(true); }} style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
+            <PlusCircle size={16} /> New Entry
+          </button>
+          <button className="btn btn-outline-primary" onClick={exportToPDF} title="Download PDF">
+            <FileText size={16} /> PDF
+          </button>
+          <button className="btn btn-outline-success" onClick={exportToExcel} title="Download Excel">
+            <Download size={16} /> Excel
+          </button>
+          <button className="btn btn-outline-secondary" onClick={() => window.print()} title="Print">
+            <Printer size={16} /> Print
+          </button>
+          <button className="btn btn-outline-info" onClick={fetchData} title="Refresh Data">
+            <RefreshCw size={16} className={loading ? 'spin' : ''} />
+          </button>
+        </div>
+      </div>
+
+      {/* High-Visibility Filter Section */}
+      <div className="filter-section" style={{ 
+        backgroundColor: '#ffffff', 
+        padding: '20px', 
+        borderRadius: '12px', 
+        border: '1px solid #cbd5e1', 
+        boxShadow: '0 4px 12px rgba(0, 0, 0, 0.05)', 
+        marginBottom: '14px' 
+      }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '16px', alignItems: 'flex-end' }}>
+          
+          {/* Search */}
+          <div className="filter-group" style={{ flex: '1 1 220px' }}>
+            <label style={{ fontSize: '0.95rem', fontWeight: '700', color: '#0f172a', marginBottom: '6px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <Search size={15} color="#2563eb" /> Search (Particulars/Ref No)
+            </label>
+            <div style={{ position: 'relative' }}>
+              <input 
+                type="text" 
+                className="form-control" 
+                placeholder="Search..." 
+                value={searchTerm}
+                onChange={e => setSearchTerm(e.target.value)}
+                style={{ 
+                  paddingLeft: '14px', 
+                  height: '44px', 
+                  borderRadius: '8px', 
+                  border: '1.5px solid #94a3b8', 
+                  fontSize: '0.95rem', 
+                  fontWeight: '600', 
+                  color: '#0f172a',
+                  backgroundColor: '#ffffff',
+                  width: '100%',
+                  boxShadow: 'inset 0 1px 2px rgba(0,0,0,0.03)'
+                }}
+              />
+            </div>
+          </div>
+
+          {/* From Date */}
+          <div className="filter-group" style={{ flex: '1 1 150px' }}>
+            <label style={{ fontSize: '0.95rem', fontWeight: '700', color: '#0f172a', marginBottom: '6px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <Calendar size={15} color="#2563eb" /> From Date
+            </label>
+            <input 
+              type="date" 
+              className="form-control" 
+              value={startDate} 
+              onChange={e => setStartDate(e.target.value)}
+              style={{ 
+                height: '44px', 
+                borderRadius: '8px', 
+                border: '1.5px solid #94a3b8', 
+                fontSize: '0.95rem', 
+                fontWeight: '600', 
+                color: '#0f172a',
+                backgroundColor: '#ffffff',
+                padding: '0 12px',
+                width: '100%'
+              }}
+            />
+          </div>
+
+          {/* To Date */}
+          <div className="filter-group" style={{ flex: '1 1 150px' }}>
+            <label style={{ fontSize: '0.95rem', fontWeight: '700', color: '#0f172a', marginBottom: '6px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <Calendar size={15} color="#2563eb" /> To Date
+            </label>
+            <input 
+              type="date" 
+              className="form-control" 
+              value={endDate} 
+              onChange={e => setEndDate(e.target.value)}
+              style={{ 
+                height: '44px', 
+                borderRadius: '8px', 
+                border: '1.5px solid #94a3b8', 
+                fontSize: '0.95rem', 
+                fontWeight: '600', 
+                color: '#0f172a',
+                backgroundColor: '#ffffff',
+                padding: '0 12px',
+                width: '100%'
+              }}
+            />
+          </div>
+
+          {/* Ledger */}
+          <div className="filter-group" style={{ flex: '1 1 200px' }}>
+            <label style={{ fontSize: '0.95rem', fontWeight: '700', color: '#0f172a', marginBottom: '6px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <Book size={15} color="#2563eb" /> Ledger
+            </label>
+            <select 
+              className="form-select" 
+              value={ledgerFilter} 
+              onChange={e => setLedgerFilter(e.target.value)} 
+              style={{ 
+                height: '44px', 
+                borderRadius: '8px', 
+                border: '1.5px solid #94a3b8', 
+                fontSize: '0.95rem', 
+                fontWeight: '600', 
+                color: '#0f172a',
+                backgroundColor: '#ffffff',
+                padding: '0 12px',
+                width: '100%',
+                cursor: 'pointer'
+              }}
+            >
+              <option value="All">All Ledgers</option>
+              {ledgers.map(l => (
+                <option key={l.id} value={l.ledgerName}>{l.ledgerName}</option>
+              ))}
+            </select>
+          </div>
+
+          {/* Type */}
+          <div className="filter-group" style={{ flex: '1 1 140px' }}>
+            <label style={{ fontSize: '0.95rem', fontWeight: '700', color: '#0f172a', marginBottom: '6px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <Filter size={15} color="#2563eb" /> Type
+            </label>
+            <select 
+              className="form-select" 
+              value={typeFilter} 
+              onChange={e => setTypeFilter(e.target.value)} 
+              style={{ 
+                height: '44px', 
+                borderRadius: '8px', 
+                border: '1.5px solid #94a3b8', 
+                fontSize: '0.95rem', 
+                fontWeight: '600', 
+                color: '#0f172a',
+                backgroundColor: '#ffffff',
+                padding: '0 12px',
+                width: '100%',
+                cursor: 'pointer'
+              }}
+            >
+              <option value="All">All</option>
+              <option value="Receipt">Receipt</option>
+              <option value="Payment">Payment</option>
+            </select>
+          </div>
+
+          {/* Mode */}
+          <div className="filter-group" style={{ flex: '1 1 140px' }}>
+            <label style={{ fontSize: '0.95rem', fontWeight: '700', color: '#0f172a', marginBottom: '6px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <IndianRupee size={15} color="#2563eb" /> Mode
+            </label>
+            <select 
+              className="form-select" 
+              value={modeFilter} 
+              onChange={e => setModeFilter(e.target.value)} 
+              style={{ 
+                height: '44px', 
+                borderRadius: '8px', 
+                border: '1.5px solid #94a3b8', 
+                fontSize: '0.95rem', 
+                fontWeight: '600', 
+                color: '#0f172a',
+                backgroundColor: '#ffffff',
+                padding: '0 12px',
+                width: '100%',
+                cursor: 'pointer'
+              }}
+            >
+              <option value="All">All</option>
+              <option value="CASH">Cash</option>
+              <option value="BANK">Bank</option>
+            </select>
+          </div>
+
+          {/* Apply Filter Button */}
+          <button 
+            className="btn btn-primary" 
+            onClick={handleApplyFilters} 
+            style={{ 
+              height: '44px', 
+              borderRadius: '8px', 
+              padding: '0 24px', 
+              display: 'flex', 
+              alignItems: 'center', 
+              justifyContent: 'center',
+              gap: '8px',
+              backgroundColor: '#2563eb',
+              color: 'white',
+              border: 'none',
+              fontWeight: '700',
+              fontSize: '0.95rem',
+              cursor: 'pointer',
+              boxShadow: '0 2px 4px rgba(37, 99, 235, 0.2)'
+            }}
+          >
+            <Filter size={18} /> Filter
+          </button>
+
+        </div>
+      </div>
+
+      {/* Compact Summary Cards */}
+      <div className="stats-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: '12px', marginBottom: '14px' }}>
+        <div className="stat-card" style={{ backgroundColor: '#f8fafc', padding: '10px 14px', borderRadius: '8px', borderLeft: '4px solid #64748b', display: 'flex', alignItems: 'center', gap: '12px', boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}>
+          <div className="stat-icon" style={{ backgroundColor: '#e2e8f0', color: '#475569', width: '32px', height: '32px', borderRadius: '6px', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+            <Calendar size={16} />
+          </div>
+          <div className="stat-details" style={{ overflow: 'hidden' }}>
+            <h3 style={{ fontSize: '0.75rem', fontWeight: '600', color: '#64748b', margin: 0, textTransform: 'uppercase', letterSpacing: '0.02em', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>Opening Balance</h3>
+            <p className="stat-number" style={{ fontSize: '1.15rem', fontWeight: '700', color: '#1e293b', margin: '2px 0 0 0', lineHeight: 1.2 }}>₹ {openingBalance.toFixed(2)}</p>
+          </div>
+        </div>
+        
+        <div className="stat-card" style={{ backgroundColor: '#f0fdf4', padding: '10px 14px', borderRadius: '8px', borderLeft: '4px solid #22c55e', display: 'flex', alignItems: 'center', gap: '12px', boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}>
+          <div className="stat-icon" style={{ backgroundColor: '#dcfce7', color: '#16a34a', width: '32px', height: '32px', borderRadius: '6px', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+            <IndianRupee size={16} />
+          </div>
+          <div className="stat-details" style={{ overflow: 'hidden' }}>
+            <h3 style={{ fontSize: '0.75rem', fontWeight: '600', color: '#166534', margin: 0, textTransform: 'uppercase', letterSpacing: '0.02em', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>Total Receipts</h3>
+            <p className="stat-number" style={{ fontSize: '1.15rem', fontWeight: '700', color: '#15803d', margin: '2px 0 0 0', lineHeight: 1.2 }}>₹ {totalReceipts.toFixed(2)}</p>
+          </div>
+        </div>
+
+        <div className="stat-card" style={{ backgroundColor: '#fef2f2', padding: '10px 14px', borderRadius: '8px', borderLeft: '4px solid #ef4444', display: 'flex', alignItems: 'center', gap: '12px', boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}>
+          <div className="stat-icon" style={{ backgroundColor: '#fee2e2', color: '#dc2626', width: '32px', height: '32px', borderRadius: '6px', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+            <IndianRupee size={16} />
+          </div>
+          <div className="stat-details" style={{ overflow: 'hidden' }}>
+            <h3 style={{ fontSize: '0.75rem', fontWeight: '600', color: '#991b1b', margin: 0, textTransform: 'uppercase', letterSpacing: '0.02em', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>Total Payments</h3>
+            <p className="stat-number" style={{ fontSize: '1.15rem', fontWeight: '700', color: '#b91c1c', margin: '2px 0 0 0', lineHeight: 1.2 }}>₹ {totalPayments.toFixed(2)}</p>
+          </div>
+        </div>
+
+        <div className="stat-card" style={{ backgroundColor: '#f0f9ff', padding: '10px 14px', borderRadius: '8px', borderLeft: '4px solid #0ea5e9', display: 'flex', alignItems: 'center', gap: '12px', boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}>
+          <div className="stat-icon" style={{ backgroundColor: '#e0f2fe', color: '#0284c7', width: '32px', height: '32px', borderRadius: '6px', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+            <Calendar size={16} />
+          </div>
+          <div className="stat-details" style={{ overflow: 'hidden' }}>
+            <h3 style={{ fontSize: '0.75rem', fontWeight: '600', color: '#075985', margin: 0, textTransform: 'uppercase', letterSpacing: '0.02em', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>Closing Balance</h3>
+            <p className="stat-number" style={{ fontSize: '1.15rem', fontWeight: '700', color: '#0369a1', margin: '2px 0 0 0', lineHeight: 1.2 }}>₹ {closingBalance.toFixed(2)}</p>
+          </div>
+        </div>
+      </div>
+
+      {/* Data Table */}
+      <div className="table-container" style={{ backgroundColor: 'white', borderRadius: '10px', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)', overflow: 'hidden' }}>
+        <div style={{ overflowX: 'auto' }}>
+          <table className="patients-table" style={{ width: 'max-content', minWidth: '100%', borderCollapse: 'collapse' }}>
+            <thead>
+              <tr style={{ backgroundColor: '#f8fafc', borderBottom: '2px solid #e2e8f0' }}>
+                <th style={{ padding: '8px 10px', textAlign: 'left', color: '#475569', fontWeight: '600', whiteSpace: 'nowrap' }}>Action</th>
+                <th style={{ padding: '8px 10px', textAlign: 'left', color: '#475569', fontWeight: '600', whiteSpace: 'nowrap' }}>Voucher No</th>
+                <th style={{ padding: '8px 10px', textAlign: 'left', color: '#475569', fontWeight: '600', whiteSpace: 'nowrap' }}>Date</th>
+                <th style={{ padding: '8px 10px', textAlign: 'left', color: '#475569', fontWeight: '600', whiteSpace: 'nowrap' }}>Ledger</th>
+                <th style={{ padding: '8px 10px', textAlign: 'left', color: '#475569', fontWeight: '600', whiteSpace: 'nowrap' }}>Particulars</th>
+                <th style={{ padding: '8px 10px', textAlign: 'right', color: '#475569', fontWeight: '600', whiteSpace: 'nowrap' }}>Receipt (₹)</th>
+                <th style={{ padding: '8px 10px', textAlign: 'right', color: '#475569', fontWeight: '600', whiteSpace: 'nowrap' }}>Payment (₹)</th>
+                <th style={{ padding: '8px 10px', textAlign: 'right', color: '#475569', fontWeight: '600', whiteSpace: 'nowrap' }}>Balance (₹)</th>
+                <th style={{ padding: '8px 10px', textAlign: 'center', color: '#475569', fontWeight: '600', whiteSpace: 'nowrap' }}>Cash/Bank</th>
+                <th style={{ padding: '8px 10px', textAlign: 'left', color: '#475569', fontWeight: '600', whiteSpace: 'nowrap' }}>Ref No</th>
+                <th style={{ padding: '8px 10px', textAlign: 'left', color: '#475569', fontWeight: '600', whiteSpace: 'nowrap' }}>User</th>
+              </tr>
+            </thead>
+            <tbody>
+              {loading ? (
+                <tr>
+                  <td colSpan="11" style={{ padding: '30px', textAlign: 'center', color: '#64748b' }}>
+                    <RefreshCw size={24} className="spin" style={{ marginBottom: '10px' }} />
+                    <p>Loading transactions...</p>
+                  </td>
+                </tr>
+              ) : paginatedData.length === 0 ? (
+                <tr>
+                  <td colSpan="11" style={{ padding: '30px', textAlign: 'center', color: '#64748b' }}>
+                    No transactions found for the selected criteria.
+                  </td>
+                </tr>
+              ) : (
+                paginatedData.map((tx, idx) => (
+                  <tr key={tx.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                    <td style={{ padding: '8px 10px', whiteSpace: 'nowrap' }}>
+                      <button 
+                        className="btn btn-sm btn-outline-primary" 
+                        style={{ padding: '2px 8px', fontSize: '0.75rem' }}
+                        onClick={() => { setEditingTx(tx); setShowEntryModal(true); }}
+                      >
+                        Edit
+                      </button>
+                    </td>
+                    <td style={{ padding: '8px 10px', fontWeight: '500', whiteSpace: 'nowrap' }}>{tx.voucherNo || tx.id}</td>
+                    <td style={{ padding: '8px 10px', whiteSpace: 'nowrap' }}>{tx.transactionDate}</td>
+                    <td style={{ padding: '8px 10px', whiteSpace: 'nowrap' }}>
+                      <span style={{ backgroundColor: '#e2e8f0', padding: '3px 8px', borderRadius: '12px', fontSize: '0.8rem', fontWeight: '600' }}>
+                        {getLedgerName(tx.ledger) || '-'}
+                      </span>
+                    </td>
+                    <td style={{ padding: '8px 10px', maxWidth: '250px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={tx.details}>
+                      {tx.details || '-'}
+                    </td>
+                    <td style={{ padding: '8px 10px', textAlign: 'right', color: '#16a34a', fontWeight: tx.receiptAmount > 0 ? '600' : '400', whiteSpace: 'nowrap' }}>
+                      {tx.receiptAmount ? tx.receiptAmount.toFixed(2) : '-'}
+                    </td>
+                    <td style={{ padding: '8px 10px', textAlign: 'right', color: '#dc2626', fontWeight: tx.expenditureAmount > 0 ? '600' : '400', whiteSpace: 'nowrap' }}>
+                      {tx.expenditureAmount ? tx.expenditureAmount.toFixed(2) : '-'}
+                    </td>
+                    <td style={{ padding: '8px 10px', textAlign: 'right', fontWeight: '600', whiteSpace: 'nowrap' }}>
+                      {tx.currentBalance ? tx.currentBalance.toFixed(2) : '0.00'}
+                    </td>
+                    <td style={{ padding: '8px 10px', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                      <span style={{ 
+                        backgroundColor: tx.transactionMode === 'CASH' ? '#fef3c7' : '#e0e7ff',
+                        color: tx.transactionMode === 'CASH' ? '#d97706' : '#4338ca',
+                        padding: '3px 8px', borderRadius: '4px', fontSize: '0.75rem', fontWeight: '600'
+                      }}>
+                        {tx.transactionMode}
+                      </span>
+                    </td>
+                    <td style={{ padding: '8px 10px', whiteSpace: 'nowrap' }}>{tx.chequeNo || tx.voucherNo || '-'}</td>
+                    <td style={{ padding: '8px 10px', fontSize: '0.85rem', color: '#64748b', whiteSpace: 'nowrap' }}>{tx.createdBy || 'Admin'}</td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+        
+        {/* Pagination Controls */}
+        {!loading && paginatedData.length > 0 && (
+          <div className="pagination" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '15px 20px', borderTop: '1px solid #e2e8f0', backgroundColor: '#f8fafc' }}>
+            <div className="rows-per-page">
+              <label style={{ marginRight: '10px', fontSize: '0.85rem', color: '#64748b' }}>Rows per page:</label>
+              <select 
+                value={rowsPerPage} 
+                onChange={(e) => { setRowsPerPage(Number(e.target.value)); setPage(0); }}
+                style={{ padding: '4px 8px', borderRadius: '4px', border: '1px solid #cbd5e1' }}
+              >
+                <option value={20}>20</option>
+                <option value={50}>50</option>
+                <option value={100}>100</option>
+              </select>
+            </div>
+            
+            <div className="page-controls" style={{ display: 'flex', alignItems: 'center', gap: '15px' }}>
+              <span style={{ fontSize: '0.85rem', color: '#64748b' }}>
+                Page {page + 1} of {totalPages}
+              </span>
+              <div style={{ display: 'flex', gap: '5px' }}>
+                <button 
+                  className="btn btn-outline-secondary btn-sm" 
+                  onClick={() => setPage(p => Math.max(0, p - 1))} 
+                  disabled={page === 0}
+                  style={{ padding: '4px 8px' }}
+                >
+                  <ChevronLeft size={16} />
+                </button>
+                <button 
+                  className="btn btn-outline-secondary btn-sm" 
+                  onClick={() => setPage(p => Math.min(totalPages - 1, p + 1))} 
+                  disabled={page === totalPages - 1}
+                  style={{ padding: '4px 8px' }}
+                >
+                  <ChevronRight size={16} />
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* New Entry Modal */}
+      {showEntryModal && (
+        <div className="modal-overlay" style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.5)', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+          <div className="modal-content" style={{ backgroundColor: 'white', borderRadius: '12px', width: '90%', maxWidth: '900px', maxHeight: '90vh', overflowY: 'auto', padding: '25px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid #e2e8f0', paddingBottom: '15px', marginBottom: '20px' }}>
+              <h3 style={{ margin: 0, color: '#1e293b' }}>{editingTx ? 'Edit Entry' : 'New Cash Book Entry'}</h3>
+              <button onClick={() => { setShowEntryModal(false); setEditingTx(null); }} className="btn btn-sm btn-outline-danger" style={{ border: 'none', fontSize: '1.2rem' }}>&times;</button>
+            </div>
+            <CashBookEntryForm 
+              ledgers={ledgers} 
+              defaultLedger={ledgerFilter}
+              editTransaction={editingTx}
+              onSuccess={(savedDate) => {
+                setShowEntryModal(false);
+                setEditingTx(null);
+                if (savedDate) {
+                  if (savedDate < startDate) setStartDate(savedDate);
+                  if (savedDate > endDate) setEndDate(savedDate);
+                }
+                fetchData();
+              }} 
+            />
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+export default CashBookMasterFilter;

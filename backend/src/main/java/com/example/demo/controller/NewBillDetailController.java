@@ -1,0 +1,303 @@
+package com.example.demo.controller;
+
+import com.example.demo.entity.NewBillDetail;
+import com.example.demo.service.NewBillDetailService;
+import com.example.demo.service.EmailService;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
+
+import java.time.LocalDate;
+import java.util.Map;
+import java.util.List;
+import org.springframework.transaction.annotation.Transactional;
+
+@RestController
+@RequestMapping("/api/bills")
+@Transactional
+public class NewBillDetailController {
+
+    @Autowired
+    private NewBillDetailService service;
+
+    @Autowired
+    private EmailService emailService;
+
+    private String activeClearPasscode = null;
+    private java.time.LocalDateTime clearPasscodeExpiry = null;
+
+    private String generateRandomPasscode() {
+        String chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+        java.security.SecureRandom random = new java.security.SecureRandom();
+        StringBuilder sb = new StringBuilder("TNGH-");
+        for (int i = 0; i < 6; i++) {
+            sb.append(chars.charAt(random.nextInt(chars.length())));
+        }
+        return sb.toString();
+    }
+
+    @GetMapping("/next-id")
+    public ResponseEntity<String> getNextId(@RequestParam(value = "receivedDate", required = false) String receivedDate) {
+        return ResponseEntity.ok(service.generateNextBillRegisterNoForDate(receivedDate));
+    }
+
+    @PostMapping(value = "/create", consumes = {MediaType.MULTIPART_FORM_DATA_VALUE})
+    public ResponseEntity<?> createBillDetail(
+            @RequestParam("billRegisterNo") String billRegisterNo,
+            @RequestParam(value = "receivedDate", required = false) String receivedDate,
+            @RequestParam(value = "companyNameAndAddress", required = false) String companyNameAndAddress,
+            @RequestParam(value = "invoiceNo", required = false) String invoiceNo,
+            @RequestParam(value = "invoiceDate", required = false) String invoiceDate,
+            @RequestParam(value = "amount", required = false) String amount,
+            @RequestParam(value = "supplyOrderNo", required = false) String supplyOrderNo,
+            @RequestParam(value = "supplyOrderDate", required = false) String supplyOrderDate,
+            @RequestParam(value = "supplyTo", required = false) String supplyTo,
+            @RequestParam(value = "billForwardTo", required = false) String billForwardTo,
+            @RequestParam(value = "workflowType", required = false, defaultValue = "WAY_1") String workflowType,
+            @RequestParam(value = "targetStockOfficer", required = false) String targetStockOfficer,
+            @RequestPart(value = "invoiceFile", required = false) MultipartFile invoiceFile,
+            @RequestPart(value = "supplyOrderFile", required = false) MultipartFile supplyOrderFile
+    ) {
+        try {
+            NewBillDetail bill = new NewBillDetail();
+            bill.setBillRegisterNo(billRegisterNo);
+            if (receivedDate != null && !receivedDate.isEmpty()) bill.setReceivedDate(LocalDate.parse(receivedDate));
+            bill.setCompanyNameAndAddress(companyNameAndAddress);
+            bill.setInvoiceNo(invoiceNo);
+            if (invoiceDate != null && !invoiceDate.isEmpty()) bill.setInvoiceDate(LocalDate.parse(invoiceDate));
+            if (amount != null && !amount.isEmpty()) bill.setAmount(Double.parseDouble(amount));
+            bill.setSupplyOrderNo(supplyOrderNo);
+            if (supplyOrderDate != null && !supplyOrderDate.isEmpty()) bill.setSupplyOrderDate(LocalDate.parse(supplyOrderDate));
+            bill.setSupplyTo(supplyTo);
+            bill.setBillForwardTo(billForwardTo);
+            bill.setWorkflowType(workflowType);
+            if (targetStockOfficer != null) bill.setTargetStockOfficer(targetStockOfficer);
+            bill.setCurrentStage("REGISTERING");
+
+            service.saveBillDetail(bill, invoiceFile, supplyOrderFile);
+            return ResponseEntity.status(HttpStatus.CREATED)
+                    .body(Map.of("message", "Bill detail created successfully", "success", true));
+        } catch (Exception e) {
+            return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                    .body(Map.of("message", e.getMessage(), "success", false));
+        }
+    }
+
+    @PostMapping(value = "/bulk", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<?> bulkUploadBills(@RequestBody java.util.List<NewBillDetail> bills) {
+        try {
+            if (bills == null || bills.isEmpty()) {
+                return ResponseEntity.badRequest().body(Map.of("message", "Empty payload", "success", false));
+            }
+            service.saveBulkBills(bills);
+            return ResponseEntity.status(HttpStatus.CREATED)
+                    .body(Map.of("message", bills.size() + " bills imported successfully", "success", true));
+        } catch (Exception e) {
+            e.printStackTrace();
+            return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                    .body(Map.of("message", "Bulk upload failed: " + e.getMessage(), "success", false));
+        }
+    }
+
+    @GetMapping("/check-invoice")
+    public ResponseEntity<?> checkInvoiceDuplicate(
+            @RequestParam String invoiceNo,
+            @RequestParam(required = false, defaultValue = "") String companyName) {
+        java.util.Optional<NewBillDetail> duplicateBill = service.getDuplicateInvoice(invoiceNo.trim(), companyName.trim());
+        if (duplicateBill.isPresent()) {
+            NewBillDetail bill = duplicateBill.get();
+            return ResponseEntity.ok(Map.of(
+                "duplicate", true,
+                "invoiceNo", bill.getInvoiceNo() != null ? bill.getInvoiceNo() : "",
+                "invoiceDate", bill.getInvoiceDate() != null ? bill.getInvoiceDate().toString() : "",
+                "amount", bill.getAmount() != null ? bill.getAmount() : 0.0,
+                "billRegisterNo", bill.getBillRegisterNo() != null ? bill.getBillRegisterNo() : "",
+                "companyName", bill.getCompanyNameAndAddress() != null ? bill.getCompanyNameAndAddress() : ""
+            ));
+        }
+        return ResponseEntity.ok(Map.of("duplicate", false));
+    }
+
+    @GetMapping
+    public ResponseEntity<?> getAllBillDetails(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size) {
+        org.springframework.data.domain.Pageable pageable = org.springframework.data.domain.PageRequest.of(page, size);
+        return ResponseEntity.ok(service.getAllBillDetailsPaginated(pageable));
+    }
+
+    @GetMapping("/registering")
+    public ResponseEntity<?> getRegisteringBills(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size) {
+        org.springframework.data.domain.Pageable pageable = org.springframework.data.domain.PageRequest.of(page, size);
+        return ResponseEntity.ok(service.getRegisteringBillsPaginated(pageable));
+    }
+
+    @GetMapping("/master")
+    public ResponseEntity<?> getMasterBills(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size) {
+        org.springframework.data.domain.Pageable pageable = org.springframework.data.domain.PageRequest.of(page, size);
+        return ResponseEntity.ok(service.getMasterBillsPaginated(pageable));
+    }
+
+    @GetMapping("/{id}/download")
+    public ResponseEntity<byte[]> downloadInvoice(@PathVariable Long id) {
+        return service.getAllBillDetails().stream()
+            .filter(b -> b.getId().equals(id))
+            .findFirst()
+            .filter(b -> b.getAttachedInvoiceData() != null)
+            .map(b -> ResponseEntity.ok()
+                    .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + b.getAttachedInvoiceName() + "\"")
+                    .contentType(MediaType.parseMediaType(b.getAttachedInvoiceType()))
+                    .body(b.getAttachedInvoiceData()))
+            .orElse(ResponseEntity.status(HttpStatus.NOT_FOUND).build());
+    }
+
+    @GetMapping("/{id}/download-supply-order")
+    public ResponseEntity<byte[]> downloadSupplyOrder(@PathVariable Long id) {
+        return service.getAllBillDetails().stream()
+            .filter(b -> b.getId().equals(id))
+            .findFirst()
+            .filter(b -> b.getAttachedSupplyOrderData() != null)
+            .map(b -> ResponseEntity.ok()
+                    .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + b.getAttachedSupplyOrderName() + "\"")
+                    .contentType(MediaType.parseMediaType(b.getAttachedSupplyOrderType()))
+                    .body(b.getAttachedSupplyOrderData()))
+            .orElse(ResponseEntity.status(HttpStatus.NOT_FOUND).build());
+    }
+
+    @PutMapping("/{id}")
+    public ResponseEntity<?> updateBill(@PathVariable Long id, @RequestBody Map<String, Object> payload) {
+        try {
+            service.updateBillDetail(id, payload);
+            return ResponseEntity.ok(Map.of("success", true, "message", "Bill updated successfully"));
+        } catch (Exception e) {
+            e.printStackTrace();
+            return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                    .body(Map.of("success", false, "message", "Failed to update bill: " + e.getMessage()));
+        }
+    }
+
+    // ── Bulk forward selected bills to a stock officer ─────────────────────────
+    @PatchMapping("/bulk-forward")
+    public ResponseEntity<?> bulkForwardToStockOfficer(@RequestBody Map<String, Object> payload) {
+        try {
+            @SuppressWarnings("unchecked")
+            java.util.List<Number> ids = (java.util.List<Number>) payload.get("ids");
+            String stockOfficer = (String) payload.get("stockOfficer");
+            if (ids == null || ids.isEmpty() || stockOfficer == null || stockOfficer.isBlank()) {
+                return ResponseEntity.badRequest()
+                        .body(Map.of("success", false, "message", "ids and stockOfficer are required"));
+            }
+            int updated = service.bulkForwardToStockOfficer(
+                ids.stream().map(Number::longValue).toList(), stockOfficer);
+            return ResponseEntity.ok(Map.of(
+                "success", true,
+                "updated", updated,
+                "message", updated + " bill(s) forwarded to " + stockOfficer));
+        } catch (Exception e) {
+            e.printStackTrace();
+            return ResponseEntity.status(500).body(Map.of("success", false, "message", e.getMessage()));
+        }
+    }
+
+
+    @PostMapping("/clear-all/request-passcode")
+    public ResponseEntity<?> requestClearPasscode() {
+        try {
+            String passcode = generateRandomPasscode();
+            activeClearPasscode = passcode;
+            clearPasscodeExpiry = java.time.LocalDateTime.now().plusMinutes(5);
+
+            emailService.sendClearDataPasscode("rajaji.gh@gmail.com", passcode);
+
+            return ResponseEntity.ok(Map.of(
+                "success", true,
+                "message", "Verification code has been successfully generated and sent to rajaji.gh@gmail.com."
+            ));
+        } catch (Exception e) {
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                    .body(Map.of("message", "Failed to generate security code: " + e.getMessage(), "success", false));
+        }
+    }
+
+    @DeleteMapping("/clear-all")
+    public ResponseEntity<?> clearAllData(@RequestParam(value = "passcode", required = false) String passcode) {
+        try {
+            if (activeClearPasscode == null || clearPasscodeExpiry == null) {
+                return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                        .body(Map.of("message", "No active security passcode found. Please request a new passcode first.", "success", false));
+            }
+            if (java.time.LocalDateTime.now().isAfter(clearPasscodeExpiry)) {
+                activeClearPasscode = null;
+                clearPasscodeExpiry = null;
+                return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                        .body(Map.of("message", "The passcode has expired. Please request a new passcode.", "success", false));
+            }
+            if (passcode == null || !passcode.trim().equals(activeClearPasscode)) {
+                return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                        .body(Map.of("message", "Incorrect official permission passcode. Authorization denied.", "success", false));
+            }
+
+            activeClearPasscode = null;
+            clearPasscodeExpiry = null;
+
+            service.clearAllData();
+            return ResponseEntity.ok(Map.of("message", "All bill data cleared successfully", "success", true));
+        } catch (Exception e) {
+            return ResponseEntity.status(500).body(Map.of("message", "Failed to clear data: " + e.getMessage(), "success", false));
+        }
+    }
+
+    @PostMapping("/bulk-delete")
+    public ResponseEntity<?> bulkDeleteBills(@RequestBody Map<String, List<String>> payload) {
+        List<String> regNos = payload.get("regNos");
+        if (regNos == null || regNos.isEmpty()) {
+            return ResponseEntity.badRequest().body(Map.of("success", false, "message", "No bill register numbers provided"));
+        }
+        try {
+            int deletedCount = service.bulkDeleteBills(regNos);
+            return ResponseEntity.ok(Map.of("success", true, "message", "Successfully permanently deleted " + deletedCount + " bill(s) from the system."));
+        } catch (Exception e) {
+            e.printStackTrace();
+            return ResponseEntity.status(500).body(Map.of("success", false, "message", "Failed to delete bills: " + e.getMessage()));
+        }
+    }
+
+    @DeleteMapping("/{id}")
+    public ResponseEntity<?> deleteBillById(@PathVariable Long id) {
+        try {
+            java.util.Optional<NewBillDetail> opt = service.getAllBillDetails().stream().filter(b -> b.getId().equals(id)).findFirst();
+            if (opt.isPresent()) {
+                String regNo = opt.get().getBillRegisterNo();
+                if (regNo != null && !regNo.isEmpty()) {
+                    service.bulkDeleteBills(List.of(regNo));
+                } else {
+                    service.deleteById(id);
+                }
+                return ResponseEntity.ok(Map.of("success", true, "message", "Bill deleted successfully"));
+            }
+            return ResponseEntity.status(404).body(Map.of("success", false, "message", "Bill not found"));
+        } catch (Exception e) {
+            return ResponseEntity.status(500).body(Map.of("success", false, "message", "Failed to delete bill: " + e.getMessage()));
+        }
+    }
+
+    @PostMapping("/resequence")
+    public ResponseEntity<?> resequenceAllBills() {
+        try {
+            service.resequenceAllBills();
+            return ResponseEntity.ok(Map.of("success", true, "message", "All bills re-sequenced in order starting from 1 for each year."));
+        } catch (Exception e) {
+            e.printStackTrace();
+            return ResponseEntity.status(500).body(Map.of("success", false, "message", "Resequence failed: " + e.getMessage()));
+        }
+    }
+}
+

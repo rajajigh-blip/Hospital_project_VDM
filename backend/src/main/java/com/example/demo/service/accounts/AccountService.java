@@ -1,0 +1,199 @@
+package com.example.demo.service.accounts;
+
+import com.example.demo.dto.accounts.AbstractReportDTO;
+import com.example.demo.dto.accounts.LedgerSummaryDTO;
+import com.example.demo.entity.accounts.AccountLedger;
+import com.example.demo.entity.accounts.AccountTransaction;
+import com.example.demo.entity.accounts.ClosingLog;
+import com.example.demo.repository.accounts.AccountLedgerRepository;
+import com.example.demo.repository.accounts.AccountTransactionRepository;
+import com.example.demo.repository.accounts.ClosingLogRepository;
+import com.example.demo.repository.accounts.DueSheetRepository;
+import jakarta.annotation.PostConstruct;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
+
+@Service
+public class AccountService {
+
+    @Autowired
+    private AccountLedgerRepository accountLedgerRepository;
+    
+    @Autowired
+    private AccountTransactionRepository transactionRepository;
+    
+    @Autowired
+    private DueSheetRepository dueSheetRepository;
+    
+    @Autowired
+    private ClosingLogRepository closingLogRepository;
+
+    @PostConstruct
+    public void initLedgers() {
+        if (accountLedgerRepository.count() == 0) {
+            accountLedgerRepository.saveAll(List.of(
+                    new AccountLedger("UDPR", "L001", true),
+                    new AccountLedger("PA GEN", "L002", true),
+                    new AccountLedger("Blood Bank", "L003", true),
+                    new AccountLedger("Training Fee", "L004", true),
+                    new AccountLedger("Hospital Service", "L005", true),
+                    new AccountLedger("Sale of X-Ray Films + ECG", "L006", true),
+                    new AccountLedger("Other Receipts", "L007", true),
+                    new AccountLedger("Subsidiary Cash Book", "L008", true),
+                    new AccountLedger("HMF Bank", "L009", false),
+                    new AccountLedger("PCPNDT Act Bank", "L010", false),
+                    new AccountLedger("DNB", "L011", false),
+                    new AccountLedger("PWS", "L012", false)
+            ));
+        }
+    }
+
+    public List<AccountLedger> getAllLedgers() {
+        return accountLedgerRepository.findAll();
+    }
+    
+    public List<AccountTransaction> getTransactionsByDateRange(LocalDate startDate, LocalDate endDate) {
+        return transactionRepository.findByTransactionDateBetweenOrderByTransactionDateAsc(startDate, endDate);
+    }
+    
+    public List<AccountTransaction> getTransactionsByDateRangeAndLedger(LocalDate startDate, LocalDate endDate, Long ledgerId) {
+        return transactionRepository.findByLedgerIdAndTransactionDateBetweenOrderByTransactionDateAsc(ledgerId, startDate, endDate);
+    }
+    
+    @Transactional
+    public AccountTransaction addTransaction(AccountTransaction transaction) {
+        if (transaction.getVoucherNo() != null && transaction.getVoucherNo().trim().isEmpty()) {
+            transaction.setVoucherNo(null);
+        }
+        if (transaction.getChequeNo() != null && transaction.getChequeNo().trim().isEmpty()) {
+            transaction.setChequeNo(null);
+        }
+
+        // Prevent duplicate cheques/vouchers
+        if (transaction.getChequeNo() != null && !transaction.getChequeNo().trim().isEmpty()) {
+            boolean duplicateCheque = (transaction.getId() == null) 
+                ? transactionRepository.existsByChequeNo(transaction.getChequeNo())
+                : transactionRepository.existsByChequeNoAndIdNot(transaction.getChequeNo(), transaction.getId());
+            if (duplicateCheque) {
+                throw new RuntimeException("Duplicate Cheque Number.");
+            }
+        }
+        if (transaction.getVoucherNo() != null && !transaction.getVoucherNo().trim().isEmpty()) {
+            boolean duplicateVoucher = (transaction.getId() == null)
+                ? transactionRepository.existsByVoucherNo(transaction.getVoucherNo())
+                : transactionRepository.existsByVoucherNoAndIdNot(transaction.getVoucherNo(), transaction.getId());
+            if (duplicateVoucher) {
+                throw new RuntimeException("Duplicate Voucher Number / CR Number.");
+            }
+        }
+        
+        return transactionRepository.save(transaction);
+    }
+    
+    // Generates the massive Abstract FRS report
+    public AbstractReportDTO getAbstractReport(LocalDate startDate, LocalDate endDate) {
+        AbstractReportDTO report = new AbstractReportDTO();
+        List<LedgerSummaryDTO> ledgerSummaries = new ArrayList<>();
+        List<AccountLedger> allLedgers = accountLedgerRepository.findAll();
+        
+        BigDecimal grandTotalReceived = BigDecimal.ZERO;
+        BigDecimal grandTotalExpenditure = BigDecimal.ZERO;
+        BigDecimal grandTotalClosing = BigDecimal.ZERO;
+        BigDecimal grandTotalCash = BigDecimal.ZERO;
+        BigDecimal grandGeneralBank = BigDecimal.ZERO;
+        
+        for (AccountLedger ledger : allLedgers) {
+            LedgerSummaryDTO summary = new LedgerSummaryDTO();
+            summary.setLedgerName(ledger.getLedgerName());
+            summary.setLedgerNumber(ledger.getLedgerNumber());
+            summary.setGeneralBankComponent(ledger.isGeneralBankComponent());
+            
+            // 1. Calculate Opening Balance (Sum of all transactions BEFORE startDate)
+            List<AccountTransaction> priorTransactions = transactionRepository.findByLedgerIdAndTransactionDateBetweenOrderByTransactionDateAsc(
+                    ledger.getId(), LocalDate.of(2000, 1, 1), startDate.minusDays(1));
+            
+            BigDecimal openingBalance = BigDecimal.ZERO;
+            BigDecimal openingCash = BigDecimal.ZERO;
+            BigDecimal openingBank = BigDecimal.ZERO;
+            
+            for (AccountTransaction pt : priorTransactions) {
+                BigDecimal net = pt.getReceiptAmount().subtract(pt.getExpenditureAmount());
+                openingBalance = openingBalance.add(net);
+                
+                if (pt.getTransactionMode() == AccountTransaction.TransactionMode.CASH) {
+                    openingCash = openingCash.add(net);
+                } else if (pt.getTransactionMode() == AccountTransaction.TransactionMode.BANK) {
+                    openingBank = openingBank.add(net);
+                }
+            }
+            
+            summary.setOpeningBalance(openingBalance);
+            
+            // 2. Calculate Current Period Transactions
+            List<AccountTransaction> currentTransactions = transactionRepository.findByLedgerIdAndTransactionDateBetweenOrderByTransactionDateAsc(
+                    ledger.getId(), startDate, endDate);
+            
+            BigDecimal received = BigDecimal.ZERO;
+            BigDecimal expenditure = BigDecimal.ZERO;
+            BigDecimal cashBalance = BigDecimal.ZERO;
+            BigDecimal bankBalance = BigDecimal.ZERO;
+            
+            for (AccountTransaction t : currentTransactions) {
+                received = received.add(t.getReceiptAmount());
+                expenditure = expenditure.add(t.getExpenditureAmount());
+                
+                if (t.getTransactionMode() == AccountTransaction.TransactionMode.CASH) {
+                    cashBalance = cashBalance.add(t.getReceiptAmount()).subtract(t.getExpenditureAmount());
+                } else if (t.getTransactionMode() == AccountTransaction.TransactionMode.BANK) {
+                    bankBalance = bankBalance.add(t.getReceiptAmount()).subtract(t.getExpenditureAmount());
+                }
+            }
+            
+            summary.setReceived(received);
+            summary.setExpenditure(expenditure);
+            
+            BigDecimal closingBalance = openingBalance.add(received).subtract(expenditure);
+            summary.setClosingBalance(closingBalance);
+            
+            BigDecimal finalCash = openingCash.add(cashBalance);
+            BigDecimal finalBank = openingBank.add(bankBalance);
+            
+            summary.setCash(finalCash);
+            summary.setBank(finalBank);
+            
+            // Update Grand Totals
+            grandTotalReceived = grandTotalReceived.add(received);
+            grandTotalExpenditure = grandTotalExpenditure.add(expenditure);
+            grandTotalClosing = grandTotalClosing.add(closingBalance);
+            grandTotalCash = grandTotalCash.add(finalCash);
+            
+            if (ledger.isGeneralBankComponent()) {
+                grandGeneralBank = grandGeneralBank.add(finalBank);
+            }
+            
+            ledgerSummaries.add(summary);
+        }
+        
+        report.setLedgers(ledgerSummaries);
+        report.setTotalReceived(grandTotalReceived);
+        report.setTotalExpenditure(grandTotalExpenditure);
+        report.setTotalClosingBalance(grandTotalClosing);
+        report.setTotalCashBalance(grandTotalCash);
+        report.setGeneralBankBalance(grandGeneralBank);
+        report.setOverallTotal(grandTotalCash.add(grandGeneralBank));
+        
+        // Due Sheet balance
+        BigDecimal dueSheetBalance = dueSheetRepository.findAll().stream()
+            .map(d -> d.getBalance() != null ? d.getBalance() : d.getExpenditureAmount().subtract(d.getAdjustedAmount()))
+            .reduce(BigDecimal.ZERO, BigDecimal::add);
+        report.setDueSheetBalance(dueSheetBalance);
+        
+        return report;
+    }
+}

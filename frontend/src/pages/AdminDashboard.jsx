@@ -1,0 +1,7464 @@
+import React, { useState, useEffect, useRef } from 'react';
+import RunningTicker from '../components/dashboard/RunningTicker';
+import { 
+  LayoutDashboard, 
+  UserPlus, 
+  BedDouble, 
+  FolderHeart, 
+  DoorOpen, 
+  ClipboardCheck, 
+  UtensilsCrossed, 
+  ClipboardList, 
+  Archive, 
+  BarChart3, 
+  Settings, 
+  Power, 
+  LogOut, 
+  CheckCircle2, 
+  Activity, 
+  Users, 
+  Menu, 
+  X,
+  ChevronDown,
+  ChevronRight,
+  Banknote
+} from 'lucide-react';
+import * as XLSX from 'xlsx';
+import jsPDF from 'jspdf';
+import autoTable from 'jspdf-autotable';
+import AdmissionReport from '../components/reports/AdmissionReport';
+import DietReport from '../components/reports/DietReport';
+import DischargeReport from '../components/reports/DischargeReport';
+
+const OCCUPATION_OPTIONS = {
+  "Student": ["School Student", "College Student", "Diploma Student", "Coaching / Training"],
+  "Government Employee": ["Clerk", "Officer", "Police", "Teacher (Govt)", "Healthcare Worker (Govt)", "Defense / Army"],
+  "Private Employee": ["Software Engineer", "IT Support", "HR", "Sales Executive", "Accountant", "Factory Worker", "Nurse (Private)"],
+  "Self-Employed": ["Freelancer", "Consultant", "Driver (Own vehicle)", "Electrician", "Plumber", "Mechanic"],
+  "Business": ["Shop Owner", "Small Business", "Trader", "Entrepreneur", "Wholesale Dealer"],
+  "Farmer": ["Small Farmer", "Large Farmer", "Agricultural Labor"],
+  "Daily Wage Worker": ["Construction Worker", "Helper", "Cleaner", "Loader"],
+  "Unemployed": ["No Occupation"],
+  "Retired": ["Retired Govt Employee", "Retired Private Employee"],
+  "Homemaker": ["Housewife", "Househusband"],
+  "Professional": ["Doctor", "Lawyer", "Engineer", "Chartered Accountant", "Teacher (Private)"],
+  "Others": ["Other"]
+};
+
+const FILTER_COLUMNS = {
+  'RECORDS': ['Patient ID', 'Name', 'Age', 'Gender', 'Case Type', 'AR No', 'Aadhar No', 'Mobile', 'Ward', 'Admission Date', 'Admission Time', 'Discharge Number', 'Discharge Date', 'Discharge Time', 'Occupation', 'Income', 'Relation Name', 'Address', 'Status', "Mother's Admission IP No", 'Baby Gender', 'Date of Birth', 'Time of Birth', 'Birth Weight (Kg)', 'Length (cm)', 'Head Circumference (cm)', 'Delivery Type', 'Place of Birth'],
+  'ACTIVE_PATIENTS': ['Patient ID', 'Name', 'Age', 'Gender', 'Case Type', 'AR No', 'Aadhar No', 'Mobile', 'Ward', 'Admission Date', 'Admission Time', 'Occupation', 'Income', 'Relation Name', 'Address', "Mother's Admission IP No", 'Baby Gender', 'Date of Birth', 'Time of Birth', 'Birth Weight (Kg)', 'Length (cm)', 'Head Circumference (cm)', 'Delivery Type', 'Place of Birth'],
+  'DISCHARGE_RECORDS': ['Discharge Number', 'Patient ID', 'Name', 'Age', 'Gender', 'Case Type', 'AR No', 'Admission Date', 'Discharge Date', 'Discharge Time', 'Discharge Type', 'Discharge Ward', 'Mobile', 'Aadhar No', 'Occupation', 'Income', 'Address', 'Summary', "Mother's Admission IP No", 'Baby Gender', 'Date of Birth', 'Time of Birth', 'Birth Weight (Kg)', 'Length (cm)', 'Head Circumference (cm)', 'Delivery Type', 'Place of Birth'],
+  'DESTINATION_RECORDS': ['Patient ID', 'Name', 'Relation Name', 'Admission Date', 'Discharge Date', 'Income', 'Address', "Mother's Admission IP No", 'Baby Gender', 'Date of Birth', 'Time of Birth', 'Birth Weight (Kg)', 'Length (cm)', 'Head Circumference (cm)', 'Delivery Type', 'Place of Birth']
+};
+
+import indiaData from '../utils/states-and-districts.json';
+import { Link, useNavigate } from 'react-router-dom';
+import DatePicker from 'react-datepicker';
+import 'react-datepicker/dist/react-datepicker.css';
+import './AdminDashboard.css';
+import tnLogo from '../../asserts/tn_logo.jpg';
+import TimeInput12Hour from '../components/TimeInput12Hour';
+
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
+
+const STREETS = [
+  "நடுத்தெரு",
+  "வடக்கு தெரு",
+  "தெற்கு தெரு",
+  "கிழக்கு தெரு",
+  "மேற்கு தெரு",
+  "கோவில் தெரு",
+  "அம்மன் கோவில் தெரு",
+  "மாரியம்மன் கோவில் தெரு",
+  "பிள்ளையார் கோவில் தெரு",
+  "மோட்டு தெரு"
+];
+
+let globalServerTimeOffsetMs = 0;
+
+// Reusable grab-to-scroll wrapper for wide tables with left/right scroll arrow overlay buttons
+const DragScrollContainer = ({ children, className, style }) => {
+  const containerRef = React.useRef(null);
+  const [canScrollLeft, setCanScrollLeft] = React.useState(false);
+  const [canScrollRight, setCanScrollRight] = React.useState(false);
+  const [isLeftHovered, setIsLeftHovered] = React.useState(false);
+  const [isRightHovered, setIsRightHovered] = React.useState(false);
+
+  const checkScroll = () => {
+    const container = containerRef.current;
+    if (container) {
+      const { scrollLeft, scrollWidth, clientWidth } = container;
+      // Show left arrow if we are not at the very beginning (give 5px tolerance)
+      setCanScrollLeft(scrollLeft > 5);
+      // Show right arrow if we are not at the very end
+      setCanScrollRight(scrollLeft + clientWidth < scrollWidth - 5);
+    }
+  };
+
+  React.useEffect(() => {
+    const container = containerRef.current;
+    if (container) {
+      // Check scroll initially
+      checkScroll();
+      
+      // Add event listeners
+      window.addEventListener('resize', checkScroll);
+      container.addEventListener('scroll', checkScroll);
+      
+      // Observe child changes to recalculate when table content/data updates
+      const observer = new MutationObserver(checkScroll);
+      observer.observe(container, { childList: true, subtree: true });
+
+      return () => {
+        window.removeEventListener('resize', checkScroll);
+        container.removeEventListener('scroll', checkScroll);
+        observer.disconnect();
+      };
+    }
+  }, []);
+
+  const handleMouseDown = (e) => {
+    const container = containerRef.current;
+    if (!container) return;
+
+    // Ignore interactive elements
+    const target = e.target;
+    if (
+      target.tagName === 'BUTTON' ||
+      target.tagName === 'INPUT' ||
+      target.tagName === 'SELECT' ||
+      target.tagName === 'TEXTAREA' ||
+      target.tagName === 'A' ||
+      target.closest('button') ||
+      target.closest('input') ||
+      target.closest('select') ||
+      target.closest('textarea') ||
+      target.closest('a')
+    ) {
+      return;
+    }
+
+    if (e.button !== 0) return; // Left click only
+
+    container.style.cursor = 'grabbing';
+    
+    const startX = e.pageX - container.offsetLeft;
+    const scrollLeft = container.scrollLeft;
+
+    const handleMouseMove = (moveEvent) => {
+      const x = moveEvent.pageX - container.offsetLeft;
+      const walk = (x - startX) * 1.5; // Drag speed multiplier
+      
+      if (Math.abs(x - startX) > 3) {
+        container.style.userSelect = 'none'; // Prevent text selection highlight during active drag
+        moveEvent.preventDefault();
+      }
+      container.scrollLeft = scrollLeft - walk;
+    };
+
+    const handleMouseUp = () => {
+      container.style.cursor = 'grab';
+      container.style.removeProperty('user-select');
+      document.removeEventListener('mousemove', handleMouseMove);
+      document.removeEventListener('mouseup', handleMouseUp);
+    };
+
+    document.addEventListener('mousemove', handleMouseMove);
+    document.addEventListener('mouseup', handleMouseUp);
+  };
+
+  const scrollLeftBtn = () => {
+    const container = containerRef.current;
+    if (container) {
+      container.scrollBy({ left: -300, behavior: 'smooth' });
+    }
+  };
+
+  const scrollRightBtn = () => {
+    const container = containerRef.current;
+    if (container) {
+      container.scrollBy({ left: 300, behavior: 'smooth' });
+    }
+  };
+
+  const btnBaseStyle = {
+    position: 'absolute',
+    top: '50%',
+    transform: 'translateY(-50%)',
+    zIndex: 10,
+    width: '40px',
+    height: '40px',
+    borderRadius: '50%',
+    backgroundColor: 'white',
+    border: '1px solid #cbd5e1',
+    boxShadow: '0 4px 10px rgba(0, 0, 0, 0.15)',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    cursor: 'pointer',
+    fontSize: '1rem',
+    color: '#1e293b',
+    transition: 'all 0.25s cubic-bezier(0.4, 0, 0.2, 1)',
+    outline: 'none',
+    userSelect: 'none',
+    boxSizing: 'border-box'
+  };
+
+  return (
+    <div className="drag-scroll-wrapper" style={{ position: 'relative', width: '100%' }}>
+      {/* Smooth Scroll Left Button */}
+      {canScrollLeft && (
+        <button
+          onClick={scrollLeftBtn}
+          onMouseEnter={() => setIsLeftHovered(true)}
+          onMouseLeave={() => setIsLeftHovered(false)}
+          className="scroll-btn scroll-btn-left no-print"
+          style={{
+            ...btnBaseStyle,
+            left: '10px',
+            transform: isLeftHovered ? 'translateY(-50%) scale(1.15)' : 'translateY(-50%)',
+            backgroundColor: isLeftHovered ? '#3b82f6' : 'white',
+            borderColor: isLeftHovered ? '#2563eb' : '#cbd5e1',
+            color: isLeftHovered ? 'white' : '#1e293b',
+            boxShadow: isLeftHovered ? '0 6px 15px rgba(59, 130, 246, 0.4)' : '0 4px 10px rgba(0, 0, 0, 0.15)'
+          }}
+          title="Scroll Left"
+        >
+          ◀
+        </button>
+      )}
+
+      {/* Scrollable Container */}
+      <div
+        ref={containerRef}
+        onMouseDown={handleMouseDown}
+        className={className}
+        style={{
+          overflowX: 'auto',
+          cursor: 'grab',
+          scrollbarWidth: 'thin',
+          ...style
+        }}
+      >
+        {children}
+      </div>
+
+      {/* Smooth Scroll Right Button */}
+      {canScrollRight && (
+        <button
+          onClick={scrollRightBtn}
+          onMouseEnter={() => setIsRightHovered(true)}
+          onMouseLeave={() => setIsRightHovered(false)}
+          className="scroll-btn scroll-btn-right no-print"
+          style={{
+            ...btnBaseStyle,
+            right: '10px',
+            transform: isRightHovered ? 'translateY(-50%) scale(1.15)' : 'translateY(-50%)',
+            backgroundColor: isRightHovered ? '#3b82f6' : 'white',
+            borderColor: isRightHovered ? '#2563eb' : '#cbd5e1',
+            color: isRightHovered ? 'white' : '#1e293b',
+            boxShadow: isRightHovered ? '0 6px 15px rgba(59, 130, 246, 0.4)' : '0 4px 10px rgba(0, 0, 0, 0.15)'
+          }}
+          title="Scroll Right"
+        >
+          ▶
+        </button>
+      )}
+    </div>
+  );
+};
+
+const TALUKS_BY_DISTRICT = {
+  "Cuddalore": [
+    "Bhuvanagiri",
+    "Chidambaram",
+    "Cuddalore",
+    "Kattumannarkoil",
+    "Kurinjipadi",
+    "Panruti",
+    "Srimushnam",
+    "Tittakudi",
+    "Veppur",
+    "Virudhachalam"
+  ]
+};
+
+const VILLAGES_BY_TALUK = {
+  "Bhuvanagiri": [
+    "Bhuvanagiri",
+    "Melbhuvanagiri",
+    "Sathiyathope",
+    "Porto Novo",
+    "Lalpet",
+    "Vadakkumelur",
+    "Kumarakudi",
+    "Keerapalayam"
+  ],
+  "Chidambaram": [
+    "Chidambaram",
+    "Annamalai Nagar",
+    "Killai",
+    "Porto Novo",
+    "Pichavaram",
+    "Lalpet",
+    "Melbhuvanagiri",
+    "Bhuvanagiri"
+  ],
+  "Cuddalore": [
+    "Cuddalore",
+    "Nellikuppam",
+    "Thirupapuliyur",
+    "Pachankuppam",
+    "Kondur",
+    "Padirikuppam",
+    "Vanamadevi",
+    "Capper Hills",
+    "Karaikadu"
+  ],
+  "Kattumannarkoil": [
+    "Kattumannarkoil",
+    "Lalpet",
+    "Muttam",
+    "Chettikulam",
+    "Kandamangalam",
+    "Kollidam",
+    "Veeranandapuram",
+    "Ammeri"
+  ],
+  "Kurinjipadi": [
+    "Kurinjipadi",
+    "Vadalur",
+    "Neyveli",
+    "Keezharungunam",
+    "Thondamanatham",
+    "Kallakkurichi",
+    "Karunguzhi",
+    "Alapakkam"
+  ],
+  "Panruti": [
+    "Panruti",
+    "Kadampuliyur",
+    "Melpattampakkam",
+    "Thorapadi",
+    "Keezhakungupattu",
+    "Semmedu"
+  ],
+  "Srimushnam": [
+    "Srimushnam",
+    "Kavanur",
+    "Nandimangalam",
+    "Rajendrapatnam",
+    "Solatharam",
+    "Gandarvakottai",
+    "Palayajayamkondam"
+  ],
+  "Tittakudi": [
+    "Tittakudi",
+    "Pennadam",
+    "Mangalur",
+    "Ramanatham",
+    "Toludur",
+    "Avinangudi",
+    "Asanur",
+    "Nallur"
+  ],
+  "Veppur": [
+    "Veppur",
+    "Nallur",
+    "Sirunesalur",
+    "Asanur",
+    "Adari",
+    "Karnatham",
+    "Perunesalur",
+    "Pilimisai"
+  ],
+  "Virudhachalam": [
+    "Virudhachalam",
+    "Aladi",
+    "Karuveppilankurichi",
+    "Kuppanatham",
+    "Mangalampettai",
+    "Pennadam",
+    "Karnatham",
+    "Pu.Maligaimedu",
+    "Rajendrapatnam",
+    "Sathiyavadi",
+    "Sirunesalur",
+    "Vijayamanagaram",
+    "Vathanur",
+    "Ko.Adhanur",
+    "Gudalur",
+    "Kargudal",
+    "Nallur",
+    "Mangalur"
+  ]
+};
+
+const CustomDropdown = React.forwardRef(({ 
+  name, 
+  value, 
+  onChange, 
+  options = [], 
+  placeholder, 
+  onKeyDown, 
+  required,
+  onFocusNext,
+  align = 'left',
+  disabled
+}, ref) => {
+  const [isOpen, setIsOpen] = useState(false);
+  const [filteredOptions, setFilteredOptions] = useState([]);
+  const [highlightedIndex, setHighlightedIndex] = useState(-1);
+  const containerRef = useRef(null);
+  const isSelecting = useRef(false);
+
+  useEffect(() => {
+    setFilteredOptions((options || []).filter(opt => 
+      opt.toLowerCase().includes((value || '').toLowerCase())
+    ));
+  }, [value, options]);
+
+  useEffect(() => {
+    const handleOutsideClick = (e) => {
+      if (containerRef.current && !containerRef.current.contains(e.target)) {
+        setIsOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutsideClick);
+    return () => document.removeEventListener('mousedown', handleOutsideClick);
+  }, []);
+
+  const handleInputKeyDown = (e) => {
+    if (disabled) return;
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setIsOpen(true);
+      setHighlightedIndex(prev => {
+        if (prev === -1) return 0;
+        const next = prev + 4;
+        return next < filteredOptions.length ? next : prev;
+      });
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setIsOpen(true);
+      setHighlightedIndex(prev => {
+        if (prev === -1) return 0;
+        const next = prev - 4;
+        return next >= 0 ? next : prev;
+      });
+    } else if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      setIsOpen(true);
+      setHighlightedIndex(prev => {
+        if (prev === -1) return 0;
+        const next = prev + 1;
+        return next < filteredOptions.length ? next : prev;
+      });
+    } else if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      setIsOpen(true);
+      setHighlightedIndex(prev => {
+        if (prev === -1) return 0;
+        const next = prev - 1;
+        return next >= 0 ? next : prev;
+      });
+    } else if (e.key === 'Enter') {
+      if (isOpen && highlightedIndex >= 0 && highlightedIndex < filteredOptions.length) {
+        e.preventDefault();
+        const selected = filteredOptions[highlightedIndex];
+        onChange({ target: { name, value: selected } });
+        setIsOpen(false);
+        setHighlightedIndex(-1);
+        if (onFocusNext) onFocusNext();
+      } else {
+        const typedVal = (value || '').trim();
+        if (typedVal && options && options.length > 0) {
+          const exactMatch = options.find(opt => opt.toLowerCase() === typedVal.toLowerCase());
+          if (exactMatch && exactMatch !== value) {
+            onChange({ target: { name, value: exactMatch } });
+          }
+        }
+        setIsOpen(false);
+        if (onKeyDown) onKeyDown(e);
+      }
+    } else if (e.key === 'Escape') {
+      setIsOpen(false);
+    }
+  };
+
+  const handleFocus = () => {
+    if (disabled) return;
+    setIsOpen(true);
+    setHighlightedIndex(-1);
+  };
+
+  const selectOption = (opt) => {
+    isSelecting.current = true;
+    onChange({ target: { name, value: opt } });
+    setIsOpen(false);
+    setHighlightedIndex(-1);
+    if (onFocusNext) {
+      setTimeout(onFocusNext, 50);
+    }
+    setTimeout(() => {
+      isSelecting.current = false;
+    }, 300);
+  };
+
+  return (
+    <div className="custom-dropdown-container" ref={containerRef}>
+      <input
+        type="text"
+        name={name}
+        ref={ref}
+        value={value}
+        onChange={(e) => {
+          onChange(e);
+          if (disabled) return;
+          setIsOpen(true);
+        }}
+        onBlur={(e) => {
+          const blurredVal = e.target.value;
+          setTimeout(() => {
+            if (isSelecting.current) return;
+            setIsOpen(false);
+            const typedVal = (blurredVal || '').trim();
+            if (typedVal && options && options.length > 0) {
+              const exactMatch = options.find(opt => opt.toLowerCase() === typedVal.toLowerCase());
+              if (exactMatch && exactMatch !== blurredVal) {
+                onChange({ target: { name, value: exactMatch } });
+              }
+            }
+          }, 200);
+        }}
+        onFocus={handleFocus}
+        onKeyDown={handleInputKeyDown}
+        placeholder={placeholder}
+        required={required}
+        autoComplete="off"
+        className="custom-dropdown-input"
+        disabled={disabled}
+      />
+      {isOpen && filteredOptions.length > 0 && (
+        <ul className={`custom-dropdown-list ${align === 'right' ? 'align-right' : ''}`}>
+          {filteredOptions.map((opt, index) => (
+            <li
+              key={opt}
+              className={`custom-dropdown-item ${highlightedIndex === index ? 'selected' : ''}`}
+              onClick={() => selectOption(opt)}
+              onMouseEnter={() => setHighlightedIndex(index)}
+              title={opt}
+            >
+              {opt}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+});
+
+const AdminDashboard = () => {
+  const navigate = useNavigate();
+  const getCurrentDate = () => {
+    const d = new Date(Date.now() + globalServerTimeOffsetMs);
+    return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().split('T')[0];
+  };
+
+  const getCurrentTime = () => {
+    const d = new Date(Date.now() + globalServerTimeOffsetMs);
+    return d.toTimeString().split(' ')[0].substring(0, 5);
+  };
+
+  const formatTime12Hour = (timeString) => {
+    if (!timeString) return '';
+    const [hours, minutes] = timeString.split(':');
+    if (!hours || !minutes) return timeString;
+    let h = parseInt(hours, 10);
+    const ampm = h >= 12 ? 'PM' : 'AM';
+    h = h % 12;
+    h = h ? h : 12; // 0 becomes 12
+    return `${h.toString().padStart(2, '0')}:${minutes} ${ampm}`;
+  };
+
+  const downloadAsExcel = () => {
+    if (filteredPatients.length === 0) return;
+
+    // Define the headers
+    const headers = [
+      'Patient ID', 'Name', 'Age', 'Gender', 'Case Type', 'AR No',
+      'Aadhar No', 'Mobile', 'Ward', 'Admission Date', 'Admission Time', 'Discharge Number', 'Discharge Date', 'Discharge Time',
+      'Occupation', 'Income', 'Relation Name', 'Address', 'Status',
+      "Mother's Admission IP No", 'Baby Gender', 'Date of Birth', 'Time of Birth',
+      'Birth Weight (Kg)', 'Length (cm)', 'Head Circumference (cm)', 'Delivery Type', 'Place of Birth'
+    ];
+
+    // Map the filtered patients to rows
+    const rows = filteredPatients.map(p => [
+      p.patientId || '',
+      p.patientName || '',
+      p.age || '',
+      p.gender || '',
+      p.caseType || '',
+      p.arNo || '',
+      p.aadharNo || '',
+      p.mobileNo || '',
+      p.wardName || '',
+      p.admissionDate || '',
+      formatTime12Hour(p.admissionTime),
+      p.dischargeNumber || '',
+      p.dischargeDate || '',
+      p.dischargeTime ? formatTime12Hour(p.dischargeTime) : '',
+      p.occupation || '',
+      p.income || '',
+      p.motherName || '',
+      p.address || '',
+      p.status || '',
+      p.motherIpNo || '',
+      p.isNewborn ? (p.gender || '') : '',
+      p.dateOfBirth || '',
+      p.timeOfBirth || '',
+      p.birthWeight || '',
+      p.babyLength || '',
+      p.headCircumference || '',
+      p.deliveryType || '',
+      p.placeOfBirth || ''
+    ]);
+
+    const worksheet = XLSX.utils.aoa_to_sheet([headers, ...rows]);
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, worksheet, "Master Admissions");
+    const dateStr = new Date(new Date().getTime() - new Date().getTimezoneOffset() * 60000).toISOString().split('T')[0];
+    XLSX.writeFile(workbook, `Filtered_Patients_${dateStr}.xlsx`);
+  };
+
+
+
+  const downloadDestinationAsExcel = () => {
+    if (filteredDestinationRecords.length === 0) return;
+
+    // Define the headers dynamically matching the UI table columns perfectly
+    const headers = [
+      `patient_${selectedDestinationTable}_id`, 'Patient ID', 'Patient Name', 'Relation Name', 'Admission Date', 'Discharge Date', 'Income', 'Village Name',
+      "Mother's Admission IP No", 'Baby Gender', 'Date of Birth', 'Time of Birth',
+      'Birth Weight (Kg)', 'Length (cm)', 'Head Circumference (cm)', 'Delivery Type', 'Place of Birth'
+    ];
+
+    const rows = filteredDestinationRecords.map(p => [
+      p.destinationTableId || '',
+      p.customPatientId || '',
+      p.patientName || '',
+      p.motherName || '',
+      p.admissionDate || '',
+      p.dischargeDate || '',
+      p.income || '',
+      p.address || '',
+      p.motherIpNo || '',
+      p.isNewborn ? (p.gender || '') : '',
+      p.dateOfBirth || '',
+      p.timeOfBirth || '',
+      p.birthWeight || '',
+      p.babyLength || '',
+      p.headCircumference || '',
+      p.deliveryType || '',
+      p.placeOfBirth || ''
+    ]);
+
+    const worksheet = XLSX.utils.aoa_to_sheet([headers, ...rows]);
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, worksheet, selectedDestinationTable || "Records");
+    const dateStr = new Date(new Date().getTime() - new Date().getTimezoneOffset() * 60000).toISOString().split('T')[0];
+    XLSX.writeFile(workbook, `${selectedDestinationTable}_${dateStr}.xlsx`);
+  };
+
+  const handleUploadCaseFile = async (patientId, file) => {
+    if (!file) return;
+    const formData = new FormData();
+    formData.append('file', file);
+    
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/patients/id/${patientId}/upload-case-file`, {
+        method: 'POST',
+        body: formData,
+      });
+      if (response.ok) {
+        fetchPatients(); // Reload data to show View button
+      } else {
+        console.error('Failed to upload case file.');
+      }
+    } catch (err) {
+      console.error('Error uploading file.', err);
+    }
+  };
+
+  const handleViewCaseFile = (patientId) => {
+    window.open(`${API_BASE_URL}/api/patients/id/${patientId}/case-file`, '_blank');
+  };
+
+  const handleDeleteCaseFile = async (patientId) => {
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/patients/id/${patientId}/case-file`, {
+        method: 'DELETE',
+      });
+      if (response.ok) {
+        fetchPatients(); // Reload data to show Upload button
+      } else {
+        console.error('Failed to delete case file.');
+      }
+    } catch (err) {
+      console.error('Error deleting file.', err);
+    }
+  };
+
+  const downloadActiveAsExcel = () => {
+    if (filteredActivePatients.length === 0) return;
+
+    // Define the headers
+    const headers = [
+      'Patient ID', 'Name', 'Age', 'Gender', 'Case Type', 'AR No',
+      'Aadhar No', 'Mobile', 'Ward', 'Admission Date', 'Admission Time',
+      'Occupation', 'Income', 'Relation Name', 'Address',
+      "Mother's Admission IP No", 'Baby Gender', 'Date of Birth', 'Time of Birth',
+      'Birth Weight (Kg)', 'Length (cm)', 'Head Circumference (cm)', 'Delivery Type', 'Place of Birth'
+    ];
+
+    // Map the filtered patients to rows
+    const rows = filteredActivePatients.map(p => [
+      p.patientId || '',
+      p.patientName || '',
+      p.age || '',
+      p.gender || '',
+      p.caseType || '',
+      p.arNo || '',
+      p.aadharNo || '',
+      p.mobileNo || '',
+      p.wardName || '',
+      p.admissionDate || '',
+      formatTime12Hour(p.admissionTime),
+      p.occupation || '',
+      p.income || '',
+      p.motherName || '',
+      p.address || '',
+      p.motherIpNo || '',
+      p.isNewborn ? (p.gender || '') : '',
+      p.dateOfBirth || '',
+      p.timeOfBirth || '',
+      p.birthWeight || '',
+      p.babyLength || '',
+      p.headCircumference || '',
+      p.deliveryType || '',
+      p.placeOfBirth || ''
+    ]);
+
+    const worksheet = XLSX.utils.aoa_to_sheet([headers, ...rows]);
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, worksheet, "Active Patients");
+    const dateStr = new Date(new Date().getTime() - new Date().getTimezoneOffset() * 60000).toISOString().split('T')[0];
+    XLSX.writeFile(workbook, `Active_Patients_${dateStr}.xlsx`);
+  };
+
+  const downloadDischargeAsExcel = () => {
+    if (filteredDischargeRecords.length === 0) return;
+
+    // Define the headers for discharge records
+    const headers = [
+      'Discharge Number', 'Patient ID', 'Name', 'Age', 'Gender', 'Case Type', 'AR No',
+      'Aadhar No', 'Mobile', 'Admission Ward', 'Admission Date', 'Admission Time',
+      'Discharge Ward', 'Discharge Date', 'Discharge Time', 'Discharge Type',
+      'Occupation', 'Income', 'Relation Name', 'Address', 'Summary',
+      "Mother's Admission IP No", 'Baby Gender', 'Date of Birth', 'Time of Birth',
+      'Birth Weight (Kg)', 'Length (cm)', 'Head Circumference (cm)', 'Delivery Type', 'Place of Birth'
+    ];
+
+    // Map the filtered discharge records to rows
+    const rows = filteredDischargeRecords.map(p => [
+      p.dischargeNumber || 'N/A',
+      p.customPatientId || p.patientId || '',
+      p.patientName || '',
+      p.age || '',
+      p.gender || '',
+      p.caseType || '',
+      p.arNo || '',
+      p.aadharNo || '',
+      p.mobileNo || '',
+      p.admissionWard || '',
+      p.admissionDate || '',
+      formatTime12Hour(p.admissionTime),
+      p.dischargeWard || '',
+      p.dischargeDate || '',
+      formatTime12Hour(p.dischargeTime),
+      p.dischargeType || '',
+      p.occupation || '',
+      p.income || '',
+      p.motherName || '',
+      p.address || '',
+      p.summary || '',
+      p.motherIpNo || '',
+      p.isNewborn ? (p.gender || '') : '',
+      p.dateOfBirth || '',
+      p.timeOfBirth || '',
+      p.birthWeight || '',
+      p.babyLength || '',
+      p.headCircumference || '',
+      p.deliveryType || '',
+      p.placeOfBirth || ''
+    ]);
+
+    const worksheet = XLSX.utils.aoa_to_sheet([headers, ...rows]);
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, worksheet, "Discharge Records");
+    const dateStr = new Date(new Date().getTime() - new Date().getTimezoneOffset() * 60000).toISOString().split('T')[0];
+    XLSX.writeFile(workbook, `Discharge_Records_${dateStr}.xlsx`);
+  };
+
+  const [formData, setFormData] = useState({
+    patientPrefix: '',
+    patientName: '',
+    opNo: '',
+    age: '',
+    relationPrefix: '',
+    relativeName: '',
+    patientId: '',
+    admissionDate: getCurrentDate(),
+    admissionTime: getCurrentTime(),
+    wardName: '',
+    mobileNo: '',
+    aadharNo: '',
+    occupation: 'COOLI',
+    occupationCategory: '',
+    occupationType: '',
+    occupationManual: '',
+    income: '',
+    street: '',
+    village: '',
+    taluk: 'Virudhachalam',
+    district: 'Cuddalore',
+    state: 'Tamil Nadu',
+    addressManual: '',
+    caseType: '',
+    arNo: '',
+    gender: ''
+  });
+
+  // Focus refs for sequential navigation
+  const fieldRefs = {
+    patientPrefix: useRef(null),
+    patientName: useRef(null),
+    opNo: useRef(null),
+    age: useRef(null),
+    motherIpNo: useRef(null),
+    gender: useRef(null),
+    relationPrefix: useRef(null),
+    relativeName: useRef(null),
+    income: useRef(null),
+    aadharNo: useRef(null),
+    mobileNo: useRef(null),
+    caseType: useRef(null),
+    arNo: useRef(null),
+    wardName: useRef(null),
+    state: useRef(null),
+    district: useRef(null),
+    taluk: useRef(null),
+    village: useRef(null),
+    street: useRef(null),
+    submit: useRef(null)
+  };
+
+  const focusSequence = [
+    'patientName',
+    'age',
+    'gender',
+    'relationPrefix',
+    'relativeName',
+    'income',
+    'aadharNo',
+    'mobileNo',
+    'caseType',
+    'arNo',
+    'opNo',
+    'wardName',
+    'state',
+    'district',
+    'taluk',
+    'village',
+    'street',
+    'submit'
+  ];
+
+  const [motherIpNo, setMotherIpNo] = useState('');
+  const [motherIpError, setMotherIpError] = useState('');
+  const [isSearchingMother, setIsSearchingMother] = useState(false);
+
+  // Newborn states
+  const [isNewborn, setIsNewborn] = useState(false);
+  const [babyGender, setBabyGender] = useState('');
+  const [confirmGender, setConfirmGender] = useState('');
+  const [dateOfBirth, setDateOfBirth] = useState('');
+  const [timeOfBirth, setTimeOfBirth] = useState('');
+  const [birthWeight, setBirthWeight] = useState('');
+  const [babyLength, setBabyLength] = useState('');
+  const [headCircumference, setHeadCircumference] = useState('');
+  const [deliveryType, setDeliveryType] = useState('');
+  const [placeOfBirth, setPlaceOfBirth] = useState('');
+
+  const handleNewbornToggle = (checked) => {
+    setIsNewborn(checked);
+    if (checked) {
+      setFormData(prev => ({
+        ...prev,
+        age: '0',
+        patientPrefix: 'B/o',
+        occupation: 'COOLI'
+      }));
+    } else {
+      setBabyGender('');
+      setConfirmGender('');
+      setDateOfBirth('');
+      setTimeOfBirth('');
+      setBirthWeight('');
+      setBabyLength('');
+      setHeadCircumference('');
+      setDeliveryType('');
+      setPlaceOfBirth('');
+      setMotherIpNo('');
+      setFormData(prev => ({
+        ...prev,
+        age: '',
+        patientPrefix: '',
+        patientName: '',
+        relationPrefix: '',
+        relativeName: '',
+        street: '',
+        village: '',
+        taluk: 'Virudhachalam',
+        district: 'Cuddalore',
+        state: 'Tamil Nadu',
+        gender: '',
+        occupation: 'COOLI',
+        mobileNo: '',
+        income: '',
+        aadharNo: '',
+        caseType: '',
+        arNo: '',
+        opNo: '',
+        wardName: ''
+      }));
+    }
+  };
+
+  const handleMotherLookup = async (ipNo) => {
+    if (!ipNo || !ipNo.trim()) return;
+    setIsSearchingMother(true);
+    setMotherIpError('');
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/patients/master-admissions/by-patient-id/${ipNo.trim()}`);
+      if (response.ok) {
+        const data = await response.json();
+        
+        // Parse address parts if mother's address contains commas
+        const addressParts = (data.address || '').split(',').map(part => part.trim());
+        const streetVal = addressParts[0] || '';
+        const villageVal = addressParts[1] || '';
+        const talukVal = addressParts[2] || 'Virudhachalam';
+        const districtVal = addressParts[3] || 'Cuddalore';
+        const stateVal = addressParts[4] || 'Tamil Nadu';
+
+        setFormData(prev => ({
+          ...prev,
+          patientPrefix: 'B/o',
+          patientName: 'Baby of ' + (data.patientName || ''),
+          relationPrefix: 'M/o',
+          relativeName: data.patientName || '',
+          street: streetVal,
+          village: villageVal,
+          taluk: talukVal,
+          district: districtVal,
+          state: stateVal,
+          gender: isNewborn ? prev.gender : (data.gender || ''),
+          occupation: isNewborn ? 'COOLI' : (data.occupation || 'COOLI'),
+          mobileNo: data.mobileNo || '',
+          age: isNewborn ? '0' : prev.age,
+          income: isNewborn ? (data.income || '') : prev.income,
+          aadharNo: isNewborn ? (data.aadharNo || '') : prev.aadharNo,
+          caseType: isNewborn ? (data.caseType || '') : prev.caseType,
+          arNo: isNewborn ? (data.arNo || '') : prev.arNo,
+          opNo: isNewborn ? (data.opNo || '') : prev.opNo,
+          wardName: isNewborn ? (data.wardName || '') : prev.wardName
+        }));
+        setTimeout(() => {
+          if (isNewborn) {
+            const el = document.getElementById('babyGender');
+            if (el) el.focus();
+          }
+        }, 150);
+      } else {
+        setMotherIpError("Mother's IP No not found.");
+      }
+    } catch (err) {
+      console.error("Error looking up mother IP:", err);
+      setMotherIpError("Error connecting to server.");
+    } finally {
+      setIsSearchingMother(false);
+    }
+  };
+
+  const handleIpEditToggle = (e) => {
+    const checked = e.target.checked;
+    if (checked) {
+      if (patientIdEditAllowed) {
+        setManualPatientId(true);
+      } else {
+        setOfficerEmail('');
+        setOfficerPassword('');
+        setOfficerAuthError('');
+        setShowOfficerAuthModal(true);
+      }
+    } else {
+      setManualPatientId(false);
+    }
+  };
+
+  const handleOfficerAuthSubmit = async (e) => {
+    e.preventDefault();
+    setOfficerAuthError('');
+    setIsVerifyingOfficer(true);
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/admin/official/login-step1`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: officerEmail, password: officerPassword })
+      });
+      const data = await response.json();
+      if (data.success) {
+        setPatientIdEditAllowed(true);
+        setManualPatientId(true);
+        setShowOfficerAuthModal(false);
+      } else {
+        setOfficerAuthError(data.message || 'Invalid credentials or not a Higher Officer');
+      }
+    } catch (err) {
+      setOfficerAuthError('Error communicating with authentication server.');
+    } finally {
+      setIsVerifyingOfficer(false);
+    }
+  };
+
+
+  const handleKeyDown = (e, currentField) => {
+    if (e.key === 'Enter') {
+      if (currentField !== 'submit') {
+        e.preventDefault();
+      } else {
+        return;
+      }
+
+      let nextField = null;
+
+      if (isNewborn) {
+        const newbornSeq = [
+          'patientName',
+          'motherIpNo',
+          'babyGender',
+          'confirmGender',
+          'dateOfBirth',
+          'timeOfBirth',
+          'birthWeight',
+          'babyLength',
+          'headCircumference',
+          'deliveryType',
+          'placeOfBirth',
+          'submit'
+        ];
+        const idx = newbornSeq.indexOf(currentField);
+        if (idx !== -1 && idx < newbornSeq.length - 1) {
+          const nextName = newbornSeq[idx + 1];
+          if (nextName === 'submit') {
+            if (fieldRefs.submit.current) fieldRefs.submit.current.focus();
+          } else {
+            const el = document.getElementById(nextName) || fieldRefs[nextName]?.current;
+            if (el) el.focus();
+          }
+        }
+        return;
+      }
+
+      if (currentField === 'gender') {
+        const ageVal = parseInt(formData.age, 10);
+        if (ageVal === 0) {
+          nextField = 'motherIpNo';
+        } else {
+          nextField = 'relationPrefix';
+        }
+      } else if (currentField === 'motherIpNo') {
+        nextField = 'relationPrefix';
+      } else {
+        const currentIndex = focusSequence.indexOf(currentField);
+        if (currentIndex !== -1 && currentIndex < focusSequence.length - 1) {
+          nextField = focusSequence[currentIndex + 1];
+        }
+      }
+
+      if (nextField) {
+        if (nextField === 'arNo' && formData.caseType !== 'MLC') {
+          nextField = 'opNo';
+        }
+
+        const ref = fieldRefs[nextField];
+        if (ref && ref.current) {
+          ref.current.focus();
+        }
+      }
+    }
+  };
+
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [viewMode, setViewMode] = useState('FORM'); // 'FORM', 'SUCCESS', 'PRINT'
+  const [isSidebarOpen, setIsSidebarOpen] = useState(window.innerWidth > 1024);
+  const [activeTab, setActiveTab] = useState('ADMISSION'); // 'ADMISSION', 'RECORDS'
+  const [isDestinationDropdownOpen, setIsDestinationDropdownOpen] = useState(false);
+  const [isReportDropdownOpen, setIsReportDropdownOpen] = useState(false);
+  const [destinationRecords, setDestinationRecords] = useState([]);
+  const [loadingDestination, setLoadingDestination] = useState(false);
+  const [destinationPage, setDestinationPage] = useState(0);
+  const [destinationTotalPages, setDestinationTotalPages] = useState(1);
+  const [destinationQuery, setDestinationQuery] = useState('');
+  const [selectedDestinationTable, setSelectedDestinationTable] = useState('');
+  const [submittedData, setSubmittedData] = useState(null);
+  const [error, setError] = useState('');
+  const [formErrors, setFormErrors] = useState({});
+  const [manualPatientId, setManualPatientId] = useState(false);
+
+  const [manualAdmissionDate, setManualAdmissionDate] = useState(false);
+  const [manualOccupationEdit, setManualOccupationEdit] = useState(false);
+  const [manualAddressEdit, setManualAddressEdit] = useState(false);
+  const [enableAllFields, setEnableAllFields] = useState(true);
+  const [predictedNextId, setPredictedNextId] = useState('Loading...');
+  const [printSinglePage, setPrintSinglePage] = useState(false);
+  const [printImmediately, setPrintImmediately] = useState(false);
+  const [sequentialLock, setSequentialLock] = useState(false);
+
+  useEffect(() => {
+    if (activeTab === 'ADMISSION' && viewMode === 'FORM') {
+      document.body.classList.add('admission-active');
+    } else {
+      document.body.classList.remove('admission-active');
+    }
+    return () => {
+      document.body.classList.remove('admission-active');
+    };
+  }, [activeTab, viewMode]);
+  
+  // Discharge Register Print State
+  const [showRegisterPrintModal, setShowRegisterPrintModal] = useState(false);
+
+  // Global Print Prompt State
+  const [showPrintPrompt, setShowPrintPrompt] = useState(false);
+  const [printPatientNumber, setPrintPatientNumber] = useState('');
+  const [printPatientId, setPrintPatientId] = useState('');
+  const [printError, setPrintError] = useState('');
+  const [isFetchingPrint, setIsFetchingPrint] = useState(false);
+
+  // Dedicated Discharge Filter States
+  const [dischargeFilterDateFrom, setDischargeFilterDateFrom] = useState('');
+  const [dischargeFilterDateTo, setDischargeFilterDateTo] = useState('');
+  const [dischargeFilterNo, setDischargeFilterNo] = useState('');
+  const [dischargeFilterPatientId, setDischargeFilterPatientId] = useState('');
+  const [dischargeFilterName, setDischargeFilterName] = useState('');
+
+  // Active Patients Report States
+  const [activeReportWard, setActiveReportWard] = useState('');
+  const [activeReportDateFrom, setActiveReportDateFrom] = useState('');
+  const [activeReportDateTo, setActiveReportDateTo] = useState('');
+
+  const [appliedDischargeFilters, setAppliedDischargeFilters] = useState({
+    dateFrom: '',
+    dateTo: '',
+    dischargeNo: '',
+    patientId: '',
+    name: ''
+  });
+
+  const handleApplyDischargeFilters = () => {
+    setAppliedDischargeFilters({
+      dateFrom: dischargeFilterDateFrom,
+      dateTo: dischargeFilterDateTo,
+      dischargeNo: dischargeFilterNo,
+      patientId: dischargeFilterPatientId,
+      name: dischargeFilterName
+    });
+  };
+
+  const handleResetDischargeFilters = () => {
+    setDischargeFilterDateFrom('');
+    setDischargeFilterDateTo('');
+    setDischargeFilterNo('');
+    setDischargeFilterPatientId('');
+    setDischargeFilterName('');
+    setAppliedDischargeFilters({
+      dateFrom: '',
+      dateTo: '',
+      dischargeNo: '',
+      patientId: '',
+      name: ''
+    });
+  };
+
+  const formatDateDDMMYYYY = (dateStr) => {
+    if (!dateStr) return '';
+    const datePart = dateStr.includes('T') ? dateStr.split('T')[0] : dateStr.split(' ')[0];
+    const parts = datePart.split('-');
+    if (parts.length === 3) {
+      return `${parts[2]}-${parts[1]}-${parts[0]}`;
+    }
+    return dateStr;
+  };
+
+  const getFormattedGeneratedOn = () => {
+    const now = new Date(Date.now() + globalServerTimeOffsetMs);
+    const day = String(now.getDate()).padStart(2, '0');
+    const month = String(now.getMonth() + 1).padStart(2, '0');
+    const year = now.getFullYear();
+    
+    let hours = now.getHours();
+    const minutes = String(now.getMinutes()).padStart(2, '0');
+    const ampm = hours >= 12 ? 'PM' : 'AM';
+    hours = hours % 12;
+    hours = hours ? hours : 12; // 0 becomes 12
+    const hoursStr = String(hours).padStart(2, '0');
+    
+    return `${day}-${month}-${year} ${hoursStr}:${minutes} ${ampm}`;
+  };
+
+  const getFilteredRegisterRecords = () => {
+    return filteredDischargeRecords;
+  };
+
+  const getDischargeDateRange = () => {
+    return {
+      from: appliedDischargeFilters.dateFrom || '',
+      to: appliedDischargeFilters.dateTo || ''
+    };
+  };
+
+  // Patient Records State
+  const [patients, setPatients] = useState([]);
+
+  // Stats Modal States
+  const [isStatsModalOpen, setIsStatsModalOpen] = useState(false);
+  const [statsModalTitle, setStatsModalTitle] = useState('');
+  const [statsModalData, setStatsModalData] = useState([]);
+  const [statsModalLoading, setStatsModalLoading] = useState(false);
+
+  const openStatsModal = async (type, title) => {
+    setStatsModalTitle(title);
+    setIsStatsModalOpen(true);
+    setStatsModalLoading(true);
+    setStatsModalData([]);
+    try {
+      const today = new Date(new Date().getTime() - new Date().getTimezoneOffset() * 60000).toISOString().split('T')[0];
+      let url = '';
+      let filterFn = (patients) => patients;
+
+      if (type === 'TODAY_ADMISSIONS') {
+        url = `${API_BASE_URL}/api/patients/master-admissions/paginated?page=0&size=2000`;
+        filterFn = (patients) => patients.filter(p => p.admissionDate && p.admissionDate.startsWith(today));
+      } else if (type === 'TODAY_DISCHARGES') {
+        url = `${API_BASE_URL}/api/patients/discharge-entries/paginated?page=0&size=2000`;
+        filterFn = (patients) => patients.filter(p => p.dischargeDate && p.dischargeDate.startsWith(today));
+      } else if (type === 'OCCUPIED_BEDS') {
+        url = `${API_BASE_URL}/api/patients/active/paginated?page=0&size=2000`;
+      } else if (type.startsWith('SHIFT_')) {
+        url = `${API_BASE_URL}/api/patients/active/paginated?page=0&size=2000`;
+        filterFn = (patients) => {
+          return patients.filter(p => {
+            if (!p.admissionDate || !p.admissionDate.startsWith(today) || !p.admissionTime) return false;
+            const timeParts = p.admissionTime.split(':');
+            if (timeParts.length < 2) return false;
+            const hour = parseInt(timeParts[0], 10);
+            if (type === 'SHIFT_1') return hour >= 0 && hour < 6;
+            if (type === 'SHIFT_2') return hour >= 6 && hour < 12;
+            if (type === 'SHIFT_3') return hour >= 12 && hour < 18;
+            if (type === 'SHIFT_4') return hour >= 18 && hour <= 23;
+            return false;
+          });
+        };
+      }
+
+      if (url) {
+        const response = await fetch(url);
+        if (response.ok) {
+          const data = await response.json();
+          const list = data.content || [];
+          setStatsModalData(filterFn(list));
+        }
+      }
+    } catch (err) {
+      console.error("Error fetching stats modal data:", err);
+    } finally {
+      setStatsModalLoading(false);
+    }
+  };
+
+  const [loadingRecords, setLoadingRecords] = useState(false);
+  const [filters, setFilters] = useState([{ column: 'All Columns', value: '', addressType: 'All', subType: 'All', rangeStart: '', rangeEnd: '' }]);
+  const [patientsPage, setPatientsPage] = useState(0);
+  const [rowsPerPage, setRowsPerPage] = useState(50);
+  const [patientsTotalPages, setPatientsTotalPages] = useState(1);
+  const [patientsQuery, setPatientsQuery] = useState('');
+
+  // Active Patients State (from patients table - currently admitted only)
+  const [activePatients, setActivePatients] = useState([]);
+  const [loadingActivePatients, setLoadingActivePatients] = useState(false);
+  const [activePatientsPage, setActivePatientsPage] = useState(0);
+  const [activePatientsTotalPages, setActivePatientsTotalPages] = useState(1);
+  const [activePatientsQuery, setActivePatientsQuery] = useState('');
+  const [dashboardStats, setDashboardStats] = useState({
+    todaysAdmissions: 0,
+    todaysDischarges: 0,
+    occupiedBeds: 0,
+    sanctionedBeds: 368
+  });
+
+  // Edit Patient State
+  const [editingPatient, setEditingPatient] = useState(null);
+  const [showEditModal, setShowEditModal] = useState(false);
+  const [editFormData, setEditFormData] = useState({});
+  const [isUpdating, setIsUpdating] = useState(false);
+  const [patientIdEditAllowed, setPatientIdEditAllowed] = useState(true);
+  const [isPrintingRegister, setIsPrintingRegister] = useState(false);
+  
+  // Higher Officer Authentication States
+  const [showOfficerAuthModal, setShowOfficerAuthModal] = useState(false);
+  const [officerEmail, setOfficerEmail] = useState('');
+  const [officerPassword, setOfficerPassword] = useState('');
+  const [officerAuthError, setOfficerAuthError] = useState('');
+  const [isVerifyingOfficer, setIsVerifyingOfficer] = useState(false);
+
+  const handleFetchAndPrint = async (e) => {
+    if (e) e.preventDefault();
+    const fullId = `${new Date().getFullYear()}-${printPatientNumber.trim()}`;
+    if (!printPatientNumber.trim()) {
+      setPrintError('Please enter a Patient Number.');
+      return;
+    }
+    setPrintPatientId(fullId);
+    
+    setIsFetchingPrint(true);
+    setPrintError('');
+    
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/patients/master-admissions/by-patient-id/${fullId}`);
+      if (response.ok) {
+        const data = await response.json();
+        // Also fetch discharge entry to get the summary (stored in discharge_entry, not master_admission)
+        try {
+          const dischargeRes = await fetch(`${API_BASE_URL}/api/patients/discharge-entries`);
+          if (dischargeRes.ok) {
+            const dischargeList = await dischargeRes.json();
+            const dischargeEntry = dischargeList.find(d => d.customPatientId === fullId);
+            if (dischargeEntry && dischargeEntry.summary) {
+              data.summary = dischargeEntry.summary;
+            }
+          }
+        } catch (err) {
+          console.warn('Could not fetch discharge summary:', err);
+        }
+        setSubmittedData(data);
+        setPrintSinglePage(false);
+        setActiveTab('ADMISSION'); // Switch to ADMISSION tab so print view renders correctly
+        setViewMode('PRINT');
+        setShowPrintPrompt(false);
+        setPrintPatientId('');
+        setPrintPatientNumber('');
+        setTimeout(() => {
+          window.print();
+        }, 300);
+      } else if (response.status === 404) {
+        setPrintError(`Patient ID ${fullId} not found.`);
+      } else {
+        setPrintError(`Failed to fetch patient data (Status: ${response.status}).`);
+      }
+    } catch (error) {
+      console.error("Error fetching patient for print:", error);
+      setPrintError(`Error connecting to server: ${error.message}`);
+    } finally {
+      setIsFetchingPrint(false);
+    }
+  };
+
+  const handleEditClick = (patient) => {
+    setEditingPatient(patient);
+    setEditFormData({
+      patientId: patient.patientId || '',
+      patientName: patient.patientName || '',
+      opNo: patient.opNo || '',
+      age: patient.age || '',
+      gender: patient.gender || '',
+      caseType: patient.caseType || '',
+      arNo: patient.arNo || '',
+      aadharNo: patient.aadharNo || '',
+      mobileNo: patient.mobileNo || '',
+      wardName: patient.wardName || '',
+      occupation: patient.occupation || '',
+      income: patient.income || '',
+      motherName: patient.motherName || '',
+      address: patient.address || ''
+    });
+
+    setShowEditModal(true);
+  };
+
+  const handleUpdatePatient = async (e) => {
+    e.preventDefault();
+    // Allow any manually entered IP ID; duplicate checking is handled by the backend
+    setIsUpdating(true);
+    try {
+      const updatedPayload = {
+        ...editFormData,
+        aadharNo: editFormData.aadharNo && editFormData.aadharNo.trim() ? editFormData.aadharNo.trim() : null
+      };
+      const response = await fetch(`${API_BASE_URL}/api/patients/id/${editingPatient.patientId}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(updatedPayload)
+      });
+      if (response.ok) {
+        setShowEditModal(false);
+        setEditingPatient(null);
+        fetchPatients();       // Refresh master records
+        fetchActivePatients(); // Refresh active patients
+      } else {
+        let errMsg = 'Failed to update patient.';
+        try {
+          const errData = await response.json();
+          if (errData && errData.error) errMsg = errData.error;
+        } catch (_) {}
+        if (response.status === 409) {
+          alert(`\u26A0\uFE0F Patient ID Conflict:\n${errMsg}`);
+        } else {
+          alert(errMsg);
+        }
+      }
+    } catch (error) {
+      console.error('Error updating patient:', error);
+      alert('Error connecting to server while updating patient.');
+    } finally {
+      setIsUpdating(false);
+    }
+  };
+  
+  // Discharge Records State
+  const [dischargeRecords, setDischargeRecords] = useState([]);
+  const [loadingDischarges, setLoadingDischarges] = useState(false);
+  const [dischargePage, setDischargePage] = useState(0);
+  const [dischargeTotalPages, setDischargeTotalPages] = useState(1);
+  const [dischargeQuery, setDischargeQuery] = useState('');
+  const [recordMovements, setRecordMovements] = useState([]);
+  const [loadingRecordMovements, setLoadingRecordMovements] = useState(false);
+  const [recordMovementPage, setRecordMovementPage] = useState(0);
+  const [recordMovementTotalPages, setRecordMovementTotalPages] = useState(1);
+  const [recordMovementQuery, setRecordMovementQuery] = useState('');
+  const [selectedDischargeIds, setSelectedDischargeIds] = useState(new Set());
+  const [isUndoing, setIsUndoing] = useState(false);
+
+  // Record Issue & Receipt Register State
+  const [activeMovements, setActiveMovements] = useState([]);
+  const [selectedRecordType, setSelectedRecordType] = useState('Case Sheet');
+  const [selectedIssueIds, setSelectedIssueIds] = useState(new Set());
+  const [selectedReceiveIds, setSelectedReceiveIds] = useState(new Set());
+  const [recordSummary, setRecordSummary] = useState({
+    availableRecords: 0,
+    issuedRecords: 0,
+    receivedRecords: 0,
+    orangeRecords: 0,
+    redRecords: 0
+  });
+  const [issueForm, setIssueForm] = useState({
+    receiverName: '',
+    receiverAddress: '',
+    receiverPhone: '',
+    purpose: '',
+    remarks: '',
+    issueDate: new Date().toISOString().substring(0, 10)
+  });
+  const [receiveForm, setReceiveForm] = useState({
+    receivedBy: '',
+    receivedPhone: '',
+    remarks: '',
+    receiveDate: new Date().toISOString().substring(0, 10)
+  });
+  const [ipSearchInput, setIpSearchInput] = useState('');
+  const [previewRecord, setPreviewRecord] = useState(null);
+  const [stagedIssueRecords, setStagedIssueRecords] = useState([]);
+  const [searchIssueText, setSearchIssueText] = useState('');
+  const [searchReceiveText, setSearchReceiveText] = useState('');
+  const [loadingMovements, setLoadingMovements] = useState(false);
+  const [submittingMovement, setSubmittingMovement] = useState(false);
+
+  const calculatePendingDays = (issueDateStr) => {
+    if (!issueDateStr) return 0;
+    const issueDate = new Date(issueDateStr);
+    const today = new Date();
+    issueDate.setHours(0, 0, 0, 0);
+    today.setHours(0, 0, 0, 0);
+    const diffTime = today.getTime() - issueDate.getTime();
+    const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+    return diffDays < 0 ? 0 : diffDays;
+  };
+
+  const fetchActiveMovements = async () => {
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/record-movements/active`);
+      if (response.ok) {
+        const data = await response.json();
+        setActiveMovements(data);
+      }
+    } catch (err) {
+      console.error("Failed to fetch active movements", err);
+    }
+  };
+
+  const fetchRecordMovementsAndSummary = async (page = recordMovementPage, query = recordMovementQuery) => {
+    setLoadingMovements(true);
+    try {
+      const summaryRes = await fetch(`${API_BASE_URL}/api/record-movements/summary?recordType=${encodeURIComponent(selectedRecordType)}`);
+      if (summaryRes.ok) {
+        const summaryData = await summaryRes.json();
+        setRecordSummary(summaryData);
+      }
+
+      const historyRes = await fetch(`${API_BASE_URL}/api/record-movements/paginated?recordType=${encodeURIComponent(selectedRecordType)}&page=${page}&size=${rowsPerPage}&query=${encodeURIComponent(query)}`);
+      if (historyRes.ok) {
+        const historyData = await historyRes.json();
+        setRecordMovementTotalPages(historyData.totalPages || 1);
+        setRecordMovements(historyData.content || []);
+      }
+
+      await fetchActiveMovements();
+    } catch (err) {
+      console.error("Failed to fetch record movements", err);
+    } finally {
+      setLoadingMovements(false);
+    }
+  };
+
+  const handleBulkIssue = async (e) => {
+    e.preventDefault();
+    if (selectedIssueIds.size === 0) {
+      alert("Please select at least one record to issue.");
+      return;
+    }
+    setSubmittingMovement(true);
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/record-movements/bulk-issue`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          recordType: selectedRecordType,
+          dischargeEntryIds: Array.from(selectedIssueIds),
+          issueDate: issueForm.issueDate,
+          receiverName: issueForm.receiverName,
+          receiverAddress: issueForm.receiverAddress,
+          receiverPhone: issueForm.receiverPhone,
+          purpose: issueForm.purpose,
+          remarks: issueForm.remarks
+        })
+      });
+
+      if (response.ok) {
+        alert("Records successfully issued!");
+        setSelectedIssueIds(new Set());
+        setStagedIssueRecords([]);
+        setIpSearchInput('');
+        setPreviewRecord(null);
+        setIssueForm({
+          receiverName: '',
+          receiverAddress: '',
+          receiverPhone: '',
+          purpose: '',
+          remarks: '',
+          issueDate: new Date().toISOString().substring(0, 10)
+        });
+        fetchRecordMovementsAndSummary();
+      } else {
+        alert("Failed to issue records.");
+      }
+    } catch (err) {
+      console.error("Error issuing records", err);
+      alert("Error connecting to server.");
+    } finally {
+      setSubmittingMovement(false);
+    }
+  };
+
+  const handleBulkReceive = async (e) => {
+    e.preventDefault();
+    if (selectedReceiveIds.size === 0) {
+      alert("Please select at least one record to receive.");
+      return;
+    }
+    setSubmittingMovement(true);
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/record-movements/bulk-receive`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          recordType: selectedRecordType,
+          dischargeEntryIds: Array.from(selectedReceiveIds),
+          receiveDate: receiveForm.receiveDate,
+          receivedBy: receiveForm.receivedBy,
+          receivedPhone: receiveForm.receivedPhone,
+          remarks: receiveForm.remarks
+        })
+      });
+
+      if (response.ok) {
+        alert("Records successfully received!");
+        setSelectedReceiveIds(new Set());
+        setReceiveForm({
+          receivedBy: '',
+          receivedPhone: '',
+          remarks: '',
+          receiveDate: new Date().toISOString().substring(0, 10)
+        });
+        fetchRecordMovementsAndSummary();
+      } else {
+        alert("Failed to receive records.");
+      }
+    } catch (err) {
+      console.error("Error receiving records", err);
+      alert("Error connecting to server.");
+    } finally {
+      setSubmittingMovement(false);
+    }
+  };
+
+  useEffect(() => {
+    // Reset filters when tab changes to avoid invalid column selections
+    setFilters([{ column: 'All Columns', value: '', addressType: 'All', subType: 'All', rangeStart: '', rangeEnd: '' }]);
+    setSelectedDischargeIds(new Set());
+    setSelectedIssueIds(new Set());
+    setSelectedReceiveIds(new Set());
+  }, [activeTab]);
+
+  const addFilter = () => {
+    setFilters([...filters, { column: 'All Columns', value: '', addressType: 'All', subType: 'All', rangeStart: '', rangeEnd: '' }]);
+  };
+
+  const removeFilter = (index) => {
+    if (filters.length > 1) {
+      setFilters(filters.filter((_, i) => i !== index));
+    } else {
+      setFilters([{ column: 'All Columns', value: '', addressType: 'All', subType: 'All', rangeStart: '', rangeEnd: '' }]);
+    }
+  };
+
+  const updateFilter = (index, field, value) => {
+    const newFilters = [...filters];
+    newFilters[index][field] = value;
+    if (field === 'column') {
+      newFilters[index].subType = 'All';
+      newFilters[index].value = '';
+      newFilters[index].rangeStart = '';
+      newFilters[index].rangeEnd = '';
+    }
+    setFilters(newFilters);
+  };
+
+  // Fetch next ID on mount
+  React.useEffect(() => {
+    fetchNextId();
+
+    // Read per-admin Patient ID edit permission from sessionStorage (set during login)
+    const storedPermission = sessionStorage.getItem('patientIdEditEnabled');
+    setPatientIdEditAllowed(true);
+    
+    // Fetch exact server time to ensure dates/times are internet-based, not local computer-based
+    fetch(`${API_BASE_URL}/api/server-time`)
+      .then(res => res.json())
+      .then(data => {
+         if (data && data.datetime) {
+           const serverTimeMs = new Date(data.datetime).getTime();
+           if (!isNaN(serverTimeMs)) {
+             globalServerTimeOffsetMs = serverTimeMs - Date.now();
+             
+             // Update the form data with the new accurate time ONLY if it hasn't been manually changed yet
+             setFormData(prev => ({
+               ...prev,
+               admissionDate: prev.admissionDate === new Date(new Date().getTime() - new Date().getTimezoneOffset() * 60000).toISOString().split('T')[0] ? getCurrentDate() : prev.admissionDate,
+               admissionTime: prev.admissionTime === new Date().toTimeString().split(' ')[0].substring(0, 5) ? getCurrentTime() : prev.admissionTime
+             }));
+           }
+         }
+      })
+      .catch(err => console.error("Failed to sync server time:", err));
+  }, []);
+
+  // Auto update admission date & time when form changes
+  React.useEffect(() => {
+    if (!manualAdmissionDate && viewMode === 'FORM') {
+      const curDate = getCurrentDate();
+      const curTime = getCurrentTime();
+      if (formData.admissionDate !== curDate || formData.admissionTime !== curTime) {
+        setFormData(prev => ({
+          ...prev,
+          admissionDate: curDate,
+          admissionTime: curTime
+        }));
+      }
+    }
+  }, [
+    formData.patientPrefix,
+    formData.patientName,
+    formData.opNo,
+    formData.age,
+    formData.gender,
+    formData.relationPrefix,
+    formData.relativeName,
+    formData.occupation,
+    formData.income,
+    formData.aadharNo,
+    formData.mobileNo,
+    formData.caseType,
+    formData.arNo,
+    formData.wardName,
+    formData.state,
+    formData.district,
+    formData.taluk,
+    formData.village,
+    formData.street,
+    manualAdmissionDate,
+    viewMode
+  ]);
+
+  // Fetch patients when switching tabs or changing page/query
+  React.useEffect(() => {
+    let intervalId;
+
+    if (activeTab === 'RECORDS') {
+      fetchPatients(false);
+    } else if (activeTab === 'DISCHARGE_RECORDS') {
+      fetchDischargeRecords();
+      fetchActiveMovements();
+    } else if (activeTab === 'ACTIVE_PATIENTS') {
+      const fetchStats = async () => {
+        try {
+          const localDateStr = new Date().toLocaleDateString('en-CA');
+          const response = await fetch(`${API_BASE_URL}/api/patients/stats?date=${localDateStr}`);
+          const data = await response.json();
+          setDashboardStats(data);
+        } catch (err) {
+          console.error('Failed to fetch stats', err);
+        }
+      };
+
+      fetchActivePatients(false);
+      fetchStats();
+      intervalId = setInterval(() => {
+        fetchActivePatients(true);
+        fetchStats();
+      }, 1000);
+    } else if (activeTab === 'RECORD_ISSUE_RECEIPT_REGISTER') {
+      fetchDischargeRecords();
+      fetchRecordMovementsAndSummary();
+    } else if (activeTab === 'ADMISSION') {
+      const fetchStats = async () => {
+        try {
+          const localDateStr = new Date().toLocaleDateString('en-CA');
+          const response = await fetch(`${API_BASE_URL}/api/patients/stats?date=${localDateStr}`);
+          const data = await response.json();
+          setDashboardStats(data);
+        } catch (err) {
+          console.error('Failed to fetch stats', err);
+        }
+      };
+      fetchStats();
+      intervalId = setInterval(fetchStats, 1000);
+    }
+
+    return () => {
+      if (intervalId) {
+        clearInterval(intervalId);
+      }
+    };
+  }, [activeTab, patientsPage, patientsQuery, dischargePage, dischargeQuery, activePatientsPage, activePatientsQuery, recordMovementPage, recordMovementQuery, rowsPerPage]);
+
+  const fetchNextId = async () => {
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/patients/next-id`);
+      if (response.ok) {
+        const data = await response.text();
+        setPredictedNextId(data);
+      } else {
+        setPredictedNextId('Unknown');
+      }
+    } catch (err) {
+      setPredictedNextId('Unknown');
+    }
+  };
+  const fetchDestinationRecords = async (tableName, page = destinationPage, query = destinationQuery) => {
+    setLoadingDestination(true);
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/patients/destination/${tableName}/paginated?page=${page}&size=${rowsPerPage}&query=${encodeURIComponent(query)}`);
+      if (response.ok) {
+        const data = await response.json();
+        setDestinationTotalPages(data.totalPages || 1);
+        setDestinationRecords(data.content || []);
+      }
+    } catch (err) {
+      console.error("Error fetching destination records", err);
+    } finally {
+      setLoadingDestination(false);
+    }
+  };
+
+  React.useEffect(() => {
+    if (activeTab === 'DESTINATION_RECORDS' && selectedDestinationTable) {
+      fetchDestinationRecords(selectedDestinationTable, destinationPage, destinationQuery);
+    }
+  }, [activeTab, selectedDestinationTable, destinationPage, destinationQuery, rowsPerPage]);
+  const fetchPatients = async (isAutoRefresh = false, page = patientsPage, query = patientsQuery) => {
+    if (!isAutoRefresh) {
+      setLoadingRecords(true);
+    }
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/patients/master-admissions/paginated?page=${page}&size=${rowsPerPage}&query=${encodeURIComponent(query)}`);
+      const data = await response.json();
+      
+      const pageContent = data.content || [];
+      setPatientsTotalPages(data.totalPages || 1);
+      
+      const parsePatientId = (id) => {
+        if (!id) return { year: 0, seq: 0 };
+        const parts = id.split('-');
+        if (parts.length === 2) {
+          return { year: parseInt(parts[0], 10) || 0, seq: parseInt(parts[1], 10) || 0 };
+        }
+        return { year: 0, seq: parseInt(id, 10) || 0 };
+      };
+
+      const sortedData = pageContent.sort((a, b) => {
+        const pA = parsePatientId(a.patientId);
+        const pB = parsePatientId(b.patientId);
+        if (pB.year !== pA.year) {
+          return pB.year - pA.year;
+        }
+        return pB.seq - pA.seq;
+      });
+
+      setPatients(sortedData);
+    } catch (err) {
+      console.error('Failed to fetch patients', err);
+    } finally {
+      if (!isAutoRefresh) {
+        setLoadingRecords(false);
+      }
+    }
+  };
+
+  const fetchActivePatients = async (isAutoRefresh = false, page = activePatientsPage, query = activePatientsQuery) => {
+    if (!isAutoRefresh) {
+      setLoadingActivePatients(true);
+    }
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/patients/active/paginated?page=${page}&size=${rowsPerPage}&query=${encodeURIComponent(query)}`);
+      const data = await response.json();
+      setActivePatientsTotalPages(data.totalPages || 1);
+      setActivePatients(data.content || []);
+    } catch (err) {
+      console.error('Failed to fetch active patients', err);
+    } finally {
+      if (!isAutoRefresh) {
+        setLoadingActivePatients(false);
+      }
+    }
+  };
+
+  const fetchDischargeRecords = async (isAutoRefresh = false, page = dischargePage, query = dischargeQuery) => {
+    if (!isAutoRefresh) {
+      setLoadingDischarges(true);
+    }
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/patients/discharge-entries/paginated?page=${page}&size=${rowsPerPage}&query=${encodeURIComponent(query)}`);
+      const data = await response.json();
+      setDischargeTotalPages(data.totalPages || 1);
+      const newContent = (data.content || []).sort((a, b) => b.id - a.id);
+      setDischargeRecords(newContent);
+    } catch (err) {
+      console.error('Failed to fetch discharge records', err);
+    } finally {
+      if (!isAutoRefresh) {
+        setLoadingDischarges(false);
+      }
+    }
+  };
+
+  const handleSelectAllDischarge = (e) => {
+    if (e.target.checked) {
+      const ids = new Set(filteredDischargeRecords.map(r => r.customPatientId || (r.patient && r.patient.patientId)).filter(Boolean));
+      setSelectedDischargeIds(ids);
+    } else {
+      setSelectedDischargeIds(new Set());
+    }
+  };
+
+  const handleSelectDischarge = (id) => {
+    if (!id) return;
+    const newSelected = new Set(selectedDischargeIds);
+    if (newSelected.has(id)) {
+      newSelected.delete(id);
+    } else {
+      newSelected.add(id);
+    }
+    setSelectedDischargeIds(newSelected);
+  };
+
+  const handleBulkUndo = async () => {
+    if (!window.confirm(`Are you sure you want to undo discharge for ${selectedDischargeIds.size} patient(s)?`)) return;
+    setIsUndoing(true);
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/patients/bulk-undo-discharge`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ patientIds: Array.from(selectedDischargeIds) })
+      });
+      const data = await response.json();
+      if (response.ok) {
+        const successCount = Object.values(data).filter(status => status.equals && status.equals('SUCCESS') || status === 'SUCCESS').length;
+        const failCount = Object.values(data).length - successCount;
+        alert(`Undo complete: ${successCount} successful, ${failCount} failed.`);
+        setSelectedDischargeIds(new Set());
+        fetchDischargeRecords();
+        fetchActivePatients();
+      } else {
+        alert('Failed to undo discharge: ' + (data.error || 'Unknown error'));
+      }
+    } catch (error) {
+      alert('Error connecting to server while undoing discharge.');
+    } finally {
+      setIsUndoing(false);
+    }
+  };
+
+  const filteredPatients = patients.filter(patient => {
+    return filters.every(filter => {
+      const searchColumn = filter.column;
+
+      if (searchColumn === 'Admission Date' && filter.subType === 'Between') {
+        if (!patient.admissionDate) return false;
+        const pDate = new Date(patient.admissionDate);
+        if (filter.rangeStart && new Date(filter.rangeStart) > pDate) return false;
+        if (filter.rangeEnd && new Date(filter.rangeEnd) < pDate) return false;
+        return true;
+      }
+
+      if (searchColumn === 'Admission Time' && filter.subType === 'Between') {
+        if (!patient.admissionTime) return false;
+        const pTimeStr = patient.admissionTime.substring(0, 5); // "HH:MM"
+        if (filter.rangeStart && filter.rangeStart > pTimeStr) return false;
+        if (filter.rangeEnd && filter.rangeEnd < pTimeStr) return false;
+        return true;
+      }
+
+      if (searchColumn === 'Admission Time' && filter.subType === 'AM') {
+        if (!patient.admissionTime) return false;
+        const hh = parseInt(patient.admissionTime.split(':')[0], 10);
+        return hh < 12;
+      }
+
+      if (searchColumn === 'Admission Time' && filter.subType === 'PM') {
+        if (!patient.admissionTime) return false;
+        const hh = parseInt(patient.admissionTime.split(':')[0], 10);
+        return hh >= 12;
+      }
+
+      const query = filter.value ? filter.value.toLowerCase().trim() : '';
+      if (!query) return true;
+
+      const checkMatch = (val, strict = false) => {
+        if (val == null) return false;
+        const strVal = val.toString().toLowerCase();
+        if (strict) {
+          return strVal === query || strVal.startsWith(query);
+        }
+        return strVal.includes(query);
+      };
+
+      if (searchColumn === 'All Columns') {
+        return (
+          checkMatch(patient.patientId) ||
+          checkMatch(patient.patientName) ||
+          checkMatch(patient.age) ||
+          checkMatch(patient.gender, true) ||
+          checkMatch(patient.caseType, true) ||
+          checkMatch(patient.arNo) ||
+          checkMatch(patient.aadharNo) ||
+          checkMatch(patient.mobileNo) ||
+          checkMatch(patient.wardName) ||
+          checkMatch(patient.admissionDate) ||
+          checkMatch(patient.admissionTime) ||
+          checkMatch(patient.occupation) ||
+          checkMatch(patient.income) ||
+          checkMatch(patient.motherName) ||
+          checkMatch(patient.caretakerName) ||
+          checkMatch(patient.address) ||
+          checkMatch(patient.status, true)
+        );
+      }
+
+      const valueToCheck = (() => {
+        switch (searchColumn) {
+          case 'Patient ID': return patient.patientId;
+          case 'Name': return patient.patientName;
+          case 'Age': return patient.age;
+          case 'Gender': return patient.gender;
+          case 'Case Type': return patient.caseType;
+          case 'AR No': return patient.arNo;
+          case 'Aadhar No': return patient.aadharNo;
+          case 'Mobile': return patient.mobileNo;
+          case 'Ward': return patient.wardName;
+          case 'Admission Date':
+            if (!patient.admissionDate) return '';
+            const dParts = patient.admissionDate.split('-'); // YYYY-MM-DD
+            if (filter.subType === 'Year') return dParts[0];
+            if (filter.subType === 'Month') return dParts[1];
+            if (filter.subType === 'Date') return dParts[2];
+            return patient.admissionDate;
+          case 'Admission Time':
+            if (!patient.admissionTime) return '';
+            const tParts = patient.admissionTime.split(':'); // HH:MM:SS
+            const hh = parseInt(tParts[0], 10);
+            if (filter.subType === 'Hour') {
+              const h12 = (hh % 12 || 12).toString();
+              return [h12, h12.padStart(2, '0')].join(',');
+            }
+            if (filter.subType === 'Minute') return tParts[1];
+            return formatTime12Hour(patient.admissionTime);
+          case 'Occupation': return patient.occupation;
+          case 'Income': return patient.income;
+          case "Relation Name": return patient.motherName;
+
+          case 'Address':
+            if (!filter.addressType || filter.addressType === 'All') return patient.address;
+            if (!patient.address) return '';
+            const parts = patient.address.split(',').map(s => s.trim());
+            if (filter.addressType === 'Village') return parts[1] || '';
+            if (filter.addressType === 'Taluk') return parts[2] || '';
+            if (filter.addressType === 'District') return parts[3] || '';
+            return patient.address;
+          case 'Status': return patient.status;
+          default: return '';
+        }
+      })();
+
+      const isStrictColumn = ['Case Type', 'Gender', 'Status', 'Ward'].includes(searchColumn);
+      return checkMatch(valueToCheck, isStrictColumn);
+    });
+  });
+
+  const filteredActivePatients = activePatients.filter(patient => {
+    return filters.every(filter => {
+      const searchColumn = filter.column;
+      if (searchColumn === 'Admission Date' && filter.subType === 'Between') {
+        if (!patient.admissionDate) return false;
+        const pDate = new Date(patient.admissionDate);
+        if (filter.rangeStart && new Date(filter.rangeStart) > pDate) return false;
+        if (filter.rangeEnd && new Date(filter.rangeEnd) < pDate) return false;
+        return true;
+      }
+      if (searchColumn === 'Admission Time' && filter.subType === 'Between') {
+        if (!patient.admissionTime) return false;
+        const pTimeStr = patient.admissionTime.substring(0, 5);
+        if (filter.rangeStart && filter.rangeStart > pTimeStr) return false;
+        if (filter.rangeEnd && filter.rangeEnd < pTimeStr) return false;
+        return true;
+      }
+      if (searchColumn === 'Admission Time' && filter.subType === 'AM') {
+        return patient.admissionTime && parseInt(patient.admissionTime.split(':')[0], 10) < 12;
+      }
+      if (searchColumn === 'Admission Time' && filter.subType === 'PM') {
+        return patient.admissionTime && parseInt(patient.admissionTime.split(':')[0], 10) >= 12;
+      }
+      const query = filter.value ? filter.value.toLowerCase().trim() : '';
+      if (!query) return true;
+      const checkMatch = (val, strict = false) => {
+        if (val == null) return false;
+        const strVal = val.toString().toLowerCase();
+        return strict ? (strVal === query || strVal.startsWith(query)) : strVal.includes(query);
+      };
+      if (searchColumn === 'All Columns') {
+        return (
+          checkMatch(patient.patientId) || checkMatch(patient.patientName) || checkMatch(patient.age) ||
+          checkMatch(patient.gender, true) || checkMatch(patient.caseType, true) || checkMatch(patient.arNo) ||
+          checkMatch(patient.aadharNo) || checkMatch(patient.mobileNo) || checkMatch(patient.wardName) ||
+          checkMatch(patient.admissionDate) || checkMatch(patient.admissionTime) || checkMatch(patient.occupation) ||
+          checkMatch(patient.income) ||
+          checkMatch(patient.motherName) || checkMatch(patient.address)
+        );
+      }
+      const valueToCheck = (() => {
+        switch (searchColumn) {
+          case 'Patient ID': return patient.patientId;
+          case 'Name': return patient.patientName;
+          case 'Age': return patient.age;
+          case 'Gender': return patient.gender;
+          case 'Case Type': return patient.caseType;
+          case 'AR No': return patient.arNo;
+          case 'Aadhar No': return patient.aadharNo;
+          case 'Mobile': return patient.mobileNo;
+          case 'Ward': return patient.wardName;
+          case 'Admission Date':
+            if (!patient.admissionDate) return '';
+            const dParts = patient.admissionDate.split('-');
+            if (filter.subType === 'Year') return dParts[0];
+            if (filter.subType === 'Month') return dParts[1];
+            if (filter.subType === 'Date') return dParts[2];
+            return patient.admissionDate;
+          case 'Admission Time':
+            if (!patient.admissionTime) return '';
+            const tParts = patient.admissionTime.split(':');
+            const hh = parseInt(tParts[0], 10);
+            if (filter.subType === 'Hour') {
+              const h12 = (hh % 12 || 12).toString();
+              return [h12, h12.padStart(2, '0')].join(',');
+            }
+            if (filter.subType === 'Minute') return tParts[1];
+            return formatTime12Hour(patient.admissionTime);
+          case 'Occupation': return patient.occupation;
+          case 'Income': return patient.income;
+          case "Relation Name": return patient.motherName;
+
+          case 'Address':
+            if (!filter.addressType || filter.addressType === 'All') return patient.address;
+            if (!patient.address) return '';
+            const parts = patient.address.split(',').map(s => s.trim());
+            if (filter.addressType === 'Village') return parts[1] || '';
+            if (filter.addressType === 'Taluk') return parts[2] || '';
+            if (filter.addressType === 'District') return parts[3] || '';
+            return patient.address;
+          default: return '';
+        }
+      })();
+      const isStrictColumn = ['Case Type', 'Gender', 'Ward'].includes(searchColumn);
+      return (() => {
+        if (valueToCheck == null) return false;
+        const strVal = valueToCheck.toString().toLowerCase();
+        return isStrictColumn ? (strVal === query || strVal.startsWith(query)) : strVal.includes(query);
+      })();
+    });
+  });
+
+  const filteredDestinationRecords = destinationRecords.filter(record => {
+    return filters.every(filter => {
+      const searchColumn = filter.column;
+      if (!searchColumn) return true;
+
+      if (searchColumn === 'Admission Date' && filter.subType === 'Between') {
+        if (!record.admissionDate) return false;
+        const pDate = new Date(record.admissionDate);
+        if (filter.rangeStart && new Date(filter.rangeStart) > pDate) return false;
+        if (filter.rangeEnd && new Date(filter.rangeEnd) < pDate) return false;
+        return true;
+      }
+      if (searchColumn === 'Discharge Date' && filter.subType === 'Between') {
+        if (!record.dischargeDate) return false;
+        const pDate = new Date(record.dischargeDate);
+        if (filter.rangeStart && new Date(filter.rangeStart) > pDate) return false;
+        if (filter.rangeEnd && new Date(filter.rangeEnd) < pDate) return false;
+        return true;
+      }
+
+      const checkMatch = (val, strict = false) => {
+        if (val == null) return false;
+        const strVal = val.toString().toLowerCase();
+        const query = filter.value ? filter.value.toLowerCase().trim() : '';
+        if (!query) return true;
+        if (filter.matchType === 'Exact' || strict) {
+          return strVal === query || strVal.startsWith(query);
+        }
+        return strVal.includes(query);
+      };
+
+      if (searchColumn === 'All Columns') {
+        const query = filter.value ? filter.value.toLowerCase().trim() : '';
+        if (!query) return true;
+        return (
+          checkMatch(record.destinationTableId || record.customPatientId) ||
+          checkMatch(record.patientName) ||
+          checkMatch(record.motherName) ||
+          checkMatch(record.admissionDate) ||
+          checkMatch(record.dischargeDate) ||
+          checkMatch(record.income) ||
+          checkMatch(record.address)
+        );
+      }
+
+      let columnValue = (() => {
+        switch (searchColumn) {
+          case 'Patient ID': return record.destinationTableId || record.customPatientId;
+          case 'Name': return record.patientName;
+          case 'Income': return record.income;
+          case 'Relation Name': return record.motherName;
+          case 'Admission Date':
+            if (!record.admissionDate) return '';
+            const dParts = record.admissionDate.split('-');
+            if (filter.subType === 'Year') return dParts[0];
+            if (filter.subType === 'Month') return dParts[1];
+            if (filter.subType === 'Date') return dParts[2];
+            return record.admissionDate;
+          case 'Discharge Date':
+            if (!record.dischargeDate) return '';
+            const ddParts = record.dischargeDate.split('-');
+            if (filter.subType === 'Year') return ddParts[0];
+            if (filter.subType === 'Month') return ddParts[1];
+            if (filter.subType === 'Date') return ddParts[2];
+            return record.dischargeDate;
+          case 'Address':
+            if (!filter.addressType || filter.addressType === 'All') return record.address;
+            if (!record.address) return '';
+            const parts = record.address.split(',').map(s => s.trim());
+            if (filter.addressType === 'Village') return parts[1] || '';
+            if (filter.addressType === 'Taluk') return parts[2] || '';
+            if (filter.addressType === 'District') return parts[3] || '';
+            return record.address;
+          default: return '';
+        }
+      })();
+
+      if (!filter.value) return true;
+      if (!columnValue) return false;
+
+      return checkMatch(columnValue);
+    });
+  });
+
+  const filteredDischargeRecords = dischargeRecords.filter(record => {
+    if (appliedDischargeFilters.dateFrom) {
+      if (!record.dischargeDate) return false;
+      if (record.dischargeDate < appliedDischargeFilters.dateFrom) return false;
+    }
+    if (appliedDischargeFilters.dateTo) {
+      if (!record.dischargeDate) return false;
+      if (record.dischargeDate > appliedDischargeFilters.dateTo) return false;
+    }
+    if (appliedDischargeFilters.dischargeNo) {
+      if (!record.dischargeNumber) return false;
+      if (!record.dischargeNumber.toLowerCase().includes(appliedDischargeFilters.dischargeNo.toLowerCase())) return false;
+    }
+    if (appliedDischargeFilters.patientId) {
+      const pId = record.customPatientId || record.patient?.patientId || '';
+      if (!pId.toLowerCase().includes(appliedDischargeFilters.patientId.toLowerCase())) return false;
+    }
+    if (appliedDischargeFilters.name) {
+      const pName = record.patientName || '';
+      const rName = record.motherName || '';
+      const combined = `${pName} ${rName}`.toLowerCase();
+      if (!combined.includes(appliedDischargeFilters.name.toLowerCase())) return false;
+    }
+    return true;
+  });
+
+  const isFieldDisabled = (fieldName) => {
+    if (fieldName === 'occupation') {
+      if (isNewborn) return true;
+      if (manualOccupationEdit || enableAllFields) return false;
+      if (!sequentialLock) return false;
+      return !formData.relativeName;
+    }
+    if (enableAllFields) {
+      if (fieldName === 'motherIpNo') return formData.age !== '0';
+      if (fieldName === 'arNo') return formData.caseType !== 'MLC';
+      return false;
+    }
+    if (isNewborn) {
+      if ([
+        'patientName', 'age', 'gender', 'relationPrefix', 'relativeName',
+        'occupation', 'income', 'aadharNo', 'mobileNo', 'caseType', 'arNo', 'opNo',
+        'wardName', 'state', 'district', 'taluk', 'village', 'street'
+      ].includes(fieldName)) {
+        return true;
+      }
+    }
+    if (!sequentialLock) {
+      if (fieldName === 'motherIpNo') return formData.age !== '0';
+      if (fieldName === 'arNo') return formData.caseType !== 'MLC';
+      return false;
+    }
+    if (fieldName === 'patientName') return false;
+    if (fieldName === 'gender') return !formData.patientName;
+    if (fieldName === 'opNo') return !formData.gender;
+    if (fieldName === 'age') return !formData.gender;
+    if (fieldName === 'motherIpNo') return formData.age !== '0';
+    if (fieldName === 'relationPrefix') {
+      if (formData.age === '') return true;
+      if (parseInt(formData.age, 10) === 0 && !motherIpNo) return true;
+      return false;
+    }
+    if (fieldName === 'relativeName') return !formData.relationPrefix;
+    if (fieldName === 'occupation') return !formData.relativeName;
+    if (fieldName === 'income') return !formData.relativeName;
+    if (fieldName === 'aadharNo') return !formData.income;
+    if (fieldName === 'mobileNo') return !formData.income;
+    if (fieldName === 'caseType') return !formData.mobileNo;
+    if (fieldName === 'arNo') return formData.caseType !== 'MLC';
+    if (fieldName === 'wardName') {
+      if (!formData.caseType) return true;
+      if (formData.caseType === 'MLC' && !formData.arNo) return true;
+      return false;
+    }
+    if (fieldName === 'state') return !formData.wardName;
+    if (fieldName === 'district') return !formData.state;
+    if (fieldName === 'taluk') return !formData.district;
+    if (fieldName === 'village') return !formData.taluk;
+    if (fieldName === 'street') return !formData.village;
+    return false;
+  };
+
+  const handleChange = (e) => {
+    let { name, value } = e.target;
+    let newErrors = { ...formErrors };
+
+    // Check for non-numeric input in number-only fields
+    if (['mobileNo', 'aadharNo', 'income', 'age'].includes(name)) {
+      let isInvalid = false;
+      if (name === 'aadharNo' && /[^\d\s]/.test(value)) isInvalid = true;
+      else if (name !== 'aadharNo' && /\D/.test(value)) isInvalid = true;
+
+      if (isInvalid) {
+        newErrors[name] = 'Numbers only please';
+        // Auto-clear the message after 2.5 seconds
+        setTimeout(() => setFormErrors(prev => ({ ...prev, [name]: null })), 2500);
+      } else {
+        newErrors[name] = null;
+      }
+    }
+
+    if (name === 'mobileNo') {
+      // Allow only numbers and restrict to 10 digits
+      value = value.replace(/\D/g, '');
+      // Prevent leading zeros
+      value = value.replace(/^0+/, '');
+      if (value.length > 10) value = value.slice(0, 10);
+    }
+
+    if (name === 'aadharNo') {
+      // Allow only numbers, restrict to 12 digits, and format as XXXX XXXX XXXX
+      value = value.replace(/\D/g, '');
+      if (value.length > 12) value = value.slice(0, 12);
+      if (value.length > 0) {
+        value = value.match(/.{1,4}/g).join(' ');
+      }
+    }
+
+    if (name === 'income') {
+      value = value.replace(/\D/g, '');
+    }
+
+    if (name === 'age') {
+      const ageVal = parseInt(value, 10);
+      if (ageVal === 0) {
+        setFormData(prev => ({
+          ...prev,
+          age: value,
+          patientPrefix: 'B/o',
+          patientName: prev.relativeName ? 'BABY OF ' + prev.relativeName.toUpperCase() : prev.patientName
+        }));
+        setFormErrors(newErrors);
+        return;
+      } else if (value !== '') {
+        setFormData(prev => ({
+          ...prev,
+          age: value,
+          patientPrefix: prev.patientPrefix === 'B/o' ? '' : prev.patientPrefix,
+          patientName: prev.patientName.startsWith('BABY OF ') ? '' : prev.patientName
+        }));
+        setFormErrors(newErrors);
+        return;
+      }
+    }
+
+    if (['patientName', 'relativeName', 'occupationManual'].includes(name)) {
+      value = value.toUpperCase();
+    }
+
+    if (name === 'patientId') {
+      value = value.replace(/[^\d-]/g, ''); // Allow only digits and hyphens
+      value = value.replace(/-+/g, '-'); // Prevent consecutive hyphens
+      if (value.length > 4 && !value.includes('-')) {
+        value = value.slice(0, 4) + '-' + value.slice(4);
+      }
+    }
+
+    setFormData(prev => ({
+      ...prev,
+      [name]: value,
+      ...(name === 'state' ? { district: '' } : {})
+    }));
+    
+    setFormErrors(newErrors);
+  };
+
+  const handleGenderChange = (e) => {
+    handleChange(e);
+    setTimeout(() => {
+      const ageVal = parseInt(formData.age, 10);
+      if (ageVal === 0) {
+        if (fieldRefs.motherIpNo.current) {
+          fieldRefs.motherIpNo.current.focus();
+        }
+      } else {
+        if (fieldRefs.relationPrefix.current) {
+          fieldRefs.relationPrefix.current.focus();
+        }
+      }
+    }, 50);
+  };
+
+  const isGenderMismatch = isNewborn ? (babyGender === '' || confirmGender === '' || babyGender !== confirmGender) : false;
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setIsSubmitting(true);
+    setError('');
+
+    if (manualPatientId) {
+      if (!formData.patientId || !formData.patientId.trim()) {
+        setError("IP Number கட்டாயம் உள்ளிட வேண்டும்.");
+        setIsSubmitting(false);
+        return;
+      }
+    }
+
+    try {
+      // Perform custom validation
+      const errors = {};
+      let requiredFields = [];
+
+      if (isNewborn) {
+        requiredFields = ['patientName', 'wardName', 'street', 'village', 'taluk', 'district', 'state', 'mobileNo', 'income', 'caseType'];
+        if (formData.caseType === 'MLC') requiredFields.push('arNo');
+
+        if (!motherIpNo) {
+          errors.motherIpNo = "Mother's IP No is required";
+        }
+        if (!babyGender) {
+          errors.babyGender = "Baby Gender is required";
+        }
+        if (!confirmGender) {
+          errors.confirmGender = "Confirm Gender is required";
+        }
+        if (babyGender && confirmGender && babyGender !== confirmGender) {
+          errors.confirmGender = "Genders do not match";
+        }
+      } else {
+        requiredFields = ['patientName', 'age', 'gender', 'income', 'mobileNo', 'caseType', 'wardName', 'relationPrefix', 'relativeName', 'street', 'village', 'taluk', 'district', 'state'];
+        if (formData.caseType === 'MLC') requiredFields.push('arNo');
+      }
+
+      requiredFields.forEach(field => {
+        if (!formData[field]) {
+          const formattedField = field.replace(/([A-Z])/g, ' $1').replace(/^./, str => str.toUpperCase());
+          errors[field] = `${formattedField} is required`;
+        }
+      });
+
+      if (formData.aadharNo && formData.aadharNo.replace(/\s/g, '').length !== 12) {
+        errors.aadharNo = 'Aadhar number must be exactly 12 digits';
+      }
+
+      if (Object.keys(errors).length > 0) {
+        setFormErrors(errors);
+        setIsSubmitting(false);
+        return;
+      }
+
+      setFormErrors({});
+
+      const payload = {
+        ...formData,
+        patientName: formData.patientPrefix ? `${formData.patientPrefix} ${formData.patientName}`.trim() : formData.patientName,
+        aadharNo: formData.aadharNo && formData.aadharNo.trim() ? formData.aadharNo.trim() : null,
+        admissionDate: manualAdmissionDate ? formData.admissionDate : getCurrentDate(),
+        admissionTime: manualAdmissionDate ? formData.admissionTime : getCurrentTime(),
+        patientId: manualPatientId ? formData.patientId : predictedNextId,
+        motherName: formData.relativeName ? `${formData.relationPrefix} ${formData.relativeName}`.trim() : '',
+        occupation: formData.occupation || 'COOLI',
+        address: `${formData.street}, ${formData.village}, ${formData.taluk}, ${formData.district}, ${formData.state}`,
+        
+        isNewborn: isNewborn,
+        motherIpNo: isNewborn ? motherIpNo : null,
+        dateOfBirth: isNewborn ? dateOfBirth : null,
+        timeOfBirth: isNewborn ? timeOfBirth : null,
+        birthWeight: isNewborn ? birthWeight : null,
+        babyLength: isNewborn ? babyLength : null,
+        headCircumference: isNewborn ? headCircumference : null,
+        deliveryType: isNewborn ? deliveryType : null,
+        placeOfBirth: isNewborn ? placeOfBirth : null,
+        gender: isNewborn ? babyGender : formData.gender
+      };
+
+      const response = await fetch(`${API_BASE_URL}/api/patients/admit`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+
+      if (response.ok) {
+        const savedPatient = await response.json();
+        setIsSubmitting(false);
+        setSubmittedData(savedPatient);
+        if (printImmediately) {
+          setViewMode('PRINT');
+          setTimeout(() => {
+            window.print();
+            setPrintImmediately(false);
+          }, 500);
+        } else {
+          setViewMode('SUCCESS');
+        }
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      } else {
+        setIsSubmitting(false);
+        let errMsg = 'Failed to admit patient. Make sure Aadhar number is unique and all data is correct.';
+        try {
+          const errData = await response.json();
+          errMsg = errData.error || errMsg;
+        } catch(e) {}
+        setError(errMsg);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        alert("Failed to admit patient! " + errMsg);
+      }
+    } catch (err) {
+      setIsSubmitting(false);
+      setError('Could not connect to the server. Is the backend running?');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      console.error(err);
+    }
+  };
+
+  const handlePrint = () => {
+    window.print();
+  };
+
+  const handleNewAdmission = () => {
+    setFormData({
+      patientPrefix: '', patientName: '', opNo: '', age: '', motherName: '', relationPrefix: '', relativeName: '', patientId: '',
+      admissionDate: getCurrentDate(), admissionTime: getCurrentTime(), wardName: '', mobileNo: '', aadharNo: '',
+      occupation: 'COOLI', occupationCategory: '', occupationType: '', occupationManual: '', income: '', street: '', village: '',
+      taluk: 'Virudhachalam', district: 'Cuddalore', state: 'Tamil Nadu', caseType: '', arNo: '', gender: ''
+    });
+    setMotherIpNo('');
+    setMotherIpError('');
+    setManualPatientId(false);
+    setManualAdmissionDate(false);
+    setManualOccupationEdit(false);
+    setManualAddressEdit(false);
+    setEnableAllFields(true);
+    setSequentialLock(false);
+    const storedPermission = sessionStorage.getItem('patientIdEditEnabled');
+    setPatientIdEditAllowed(true);
+    setSubmittedData(null);
+    fetchNextId(); // Refresh the ID for the new form
+    setViewMode('FORM');
+  };
+
+  const handleUndoAdmission = async () => {
+    if (!submittedData?.patientId) return;
+
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/patients/${submittedData.patientId}`, {
+        method: 'DELETE',
+      });
+
+      if (response.ok) {
+        // Keep formData as is, so it is pre-filled when returning to the form
+        setSubmittedData(null);
+        setViewMode('FORM');
+      } else {
+        console.error("Failed to undo admission.");
+      }
+    } catch (err) {
+      console.error("Error connecting to server to undo admission.");
+    }
+  };
+
+  const getActiveReportFilteredData = () => {
+    return activePatients.filter(p => {
+      let match = true;
+      if (activeReportWard && p.wardName !== activeReportWard) match = false;
+      
+      if (p.admissionDate) {
+        if (activeReportDateFrom && p.admissionDate < activeReportDateFrom) match = false;
+        if (activeReportDateTo && p.admissionDate > activeReportDateTo) match = false;
+      }
+      return match;
+    });
+  };
+
+  const getActiveReportStats = () => {
+    const data = getActiveReportFilteredData();
+    let maleCount = 0;
+    let femaleCount = 0;
+    let maleChildCount = 0;
+    let femaleChildCount = 0;
+
+    data.forEach(p => {
+      const ageNum = parseInt(p.age) || 0;
+      const isChild = p.isNewborn || (ageNum <= 12 && (p.ageUnit === 'Years' || !p.ageUnit));
+      const gender = (p.isNewborn ? p.babyGender : p.gender) || p.gender || '';
+      const upperGender = gender.toUpperCase();
+      
+      if (isChild) {
+        if (upperGender === 'MALE' || upperGender === 'MALE CHILD') maleChildCount++;
+        else if (upperGender === 'FEMALE' || upperGender === 'FEMALE CHILD') femaleChildCount++;
+      } else {
+        if (upperGender === 'MALE') maleCount++;
+        else if (upperGender === 'FEMALE') femaleCount++;
+      }
+    });
+
+    return { maleCount, femaleCount, maleChildCount, femaleChildCount, total: data.length };
+  };
+
+  const generateActiveReportPDF = () => {
+    const doc = new jsPDF();
+    const activeData = getActiveReportFilteredData();
+    
+    // Group by ward
+    const wardStats = {};
+    let totalMale = 0, totalFemale = 0, totalMaleChild = 0, totalFemaleChild = 0, grandTotal = 0;
+
+    activeData.forEach(p => {
+      const wardName = p.wardName || 'Unknown Ward';
+      if (!wardStats[wardName]) {
+        wardStats[wardName] = { male: 0, female: 0, maleChild: 0, femaleChild: 0, total: 0 };
+      }
+
+      const ageNum = parseInt(p.age) || 0;
+      const isChild = p.isNewborn || (ageNum <= 12 && (p.ageUnit === 'Years' || !p.ageUnit));
+      const gender = (p.isNewborn ? p.babyGender : p.gender) || p.gender || '';
+      const upperGender = gender.toUpperCase();
+
+      if (isChild) {
+        if (upperGender === 'MALE' || upperGender === 'MALE CHILD') {
+          wardStats[wardName].maleChild++;
+          totalMaleChild++;
+        } else if (upperGender === 'FEMALE' || upperGender === 'FEMALE CHILD') {
+          wardStats[wardName].femaleChild++;
+          totalFemaleChild++;
+        }
+      } else {
+        if (upperGender === 'MALE') {
+          wardStats[wardName].male++;
+          totalMale++;
+        } else if (upperGender === 'FEMALE') {
+          wardStats[wardName].female++;
+          totalFemale++;
+        }
+      }
+      wardStats[wardName].total++;
+      grandTotal++;
+    });
+
+    const bodyData = Object.keys(wardStats).map((ward, index) => [
+      index + 1,
+      ward,
+      wardStats[ward].male,
+      wardStats[ward].female,
+      wardStats[ward].maleChild,
+      wardStats[ward].femaleChild,
+      wardStats[ward].total
+    ]);
+
+    // Add Grand Total row
+    bodyData.push([
+      '',
+      'Grand Total',
+      totalMale,
+      totalFemale,
+      totalMaleChild,
+      totalFemaleChild,
+      grandTotal
+    ]);
+
+    // Add title
+    doc.setFontSize(16);
+    doc.text('Active Patients Summary Report', 14, 20);
+    
+    doc.setFontSize(11);
+    let y = 30;
+    if (activeReportWard) { doc.text(`Ward: ${activeReportWard}`, 14, y); y += 6; }
+    if (activeReportDateFrom) { doc.text(`From: ${activeReportDateFrom}`, 14, y); y += 6; }
+    if (activeReportDateTo) { doc.text(`To: ${activeReportDateTo}`, 14, y); y += 6; }
+    
+    autoTable(doc, {
+      startY: y + 5,
+      head: [['Si.No', 'Ward Name', 'Male', 'Female', 'Male Child', 'Female Child', 'Total']],
+      body: bodyData,
+      theme: 'grid',
+      headStyles: { fillColor: [0, 51, 102] },
+      didParseCell: function (cellData) {
+        // Highlight Grand Total row
+        if (cellData.section === 'body' && cellData.row.index === bodyData.length - 1) {
+          cellData.cell.styles.fontStyle = 'bold';
+          cellData.cell.styles.fillColor = [240, 240, 240];
+        }
+      }
+    });
+    
+    doc.save('Active_Patients_Report.pdf');
+  };
+
+  return (
+    <div className={`dashboard-wrapper ${isPrintingRegister ? 'printing-register' : ''} ${activeTab === 'ADMISSION' && viewMode === 'FORM' ? 'admission-active' : ''}`}>
+
+      {/* STATS DETAILS MODAL */}
+      {isStatsModalOpen && (
+        <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 9999 }}>
+          <div style={{ background: 'white', padding: '2rem', borderRadius: '8px', width: '90%', maxWidth: '1000px', maxHeight: '90vh', overflowY: 'auto' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
+              <h3 style={{ margin: 0, color: '#1e293b' }}>{statsModalTitle} ({statsModalData.length})</h3>
+              <button onClick={() => setIsStatsModalOpen(false)} style={{ background: '#ef4444', color: 'white', border: 'none', padding: '0.5rem 1rem', borderRadius: '4px', cursor: 'pointer', fontWeight: 'bold' }}>Close</button>
+            </div>
+            
+            {statsModalLoading ? (
+              <p>Loading...</p>
+            ) : (
+              <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
+                <thead>
+                  <tr style={{ backgroundColor: '#f1f5f9', borderBottom: '2px solid #cbd5e1' }}>
+                    <th style={{ padding: '0.75rem', border: '1px solid #e2e8f0' }}>IP No</th>
+                    <th style={{ padding: '0.75rem', border: '1px solid #e2e8f0' }}>Patient Name</th>
+                    <th style={{ padding: '0.75rem', border: '1px solid #e2e8f0' }}>Age/Sex</th>
+                    <th style={{ padding: '0.75rem', border: '1px solid #e2e8f0' }}>Ward</th>
+                    <th style={{ padding: '0.75rem', border: '1px solid #e2e8f0' }}>Date & Time</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {statsModalData.length > 0 ? statsModalData.map((p, idx) => (
+                    <tr key={idx} style={{ borderBottom: '1px solid #e2e8f0' }}>
+                      <td style={{ padding: '0.75rem', border: '1px solid #e2e8f0', fontWeight: 'bold', color: '#0f172a' }}>{p.patientId || p.customPatientId}</td>
+                      <td style={{ padding: '0.75rem', border: '1px solid #e2e8f0' }}>{p.patientName}</td>
+                      <td style={{ padding: '0.75rem', border: '1px solid #e2e8f0' }}>{p.age} / {p.gender}</td>
+                      <td style={{ padding: '0.75rem', border: '1px solid #e2e8f0' }}>{p.wardName || p.admissionWard || p.dischargeWard || 'N/A'}</td>
+                      <td style={{ padding: '0.75rem', border: '1px solid #e2e8f0' }}>
+                        {p.admissionDate || p.dischargeDate} {p.admissionTime || p.dischargeTime ? p.admissionTime || p.dischargeTime : ''}
+                      </td>
+                    </tr>
+                  )) : (
+                    <tr>
+                      <td colSpan="5" style={{ padding: '1rem', textAlign: 'center', color: '#64748b' }}>No records found for this metric.</td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Hamburger button - always visible */}
+      <button
+        className="hamburger-btn"
+        onClick={() => setIsSidebarOpen(!isSidebarOpen)}
+        aria-label="Toggle navigation"
+      >
+        {isSidebarOpen ? <X size={22} /> : <Menu size={22} />}
+      </button>
+
+      {/* Dark overlay - closes sidebar when clicked */}
+      <div
+        className={`sidebar-overlay ${isSidebarOpen ? 'open' : ''}`}
+        onClick={() => setIsSidebarOpen(false)}
+      />
+
+      {/* Sidebar */}
+      <aside className={`sidebar ${isSidebarOpen ? 'open' : ''}`}>
+        <div className="sidebar-header">
+          <h2>Admin Dashboard</h2>
+        </div>
+        <nav className="sidebar-nav">
+
+
+          {/* Section: PATIENT MANAGEMENT */}
+          <div className="sidebar-section-title">PATIENT MANAGEMENT</div>
+          <a 
+            href="#" 
+            className={`nav-item ${activeTab === 'ADMISSION' ? 'active' : ''}`} 
+            onClick={(e) => { e.preventDefault(); setActiveTab('ADMISSION'); setIsSidebarOpen(false); }}
+          >
+            <UserPlus size={20} /> New Admission
+          </a>
+          <a 
+            href="#" 
+            className={`nav-item ${activeTab === 'ACTIVE_PATIENTS' ? 'active' : ''}`} 
+            onClick={(e) => { e.preventDefault(); setActiveTab('ACTIVE_PATIENTS'); setIsSidebarOpen(false); }}
+          >
+            <BedDouble size={20} /> Active Patients
+          </a>
+          <a 
+            href="#" 
+            className={`nav-item ${activeTab === 'RECORDS' ? 'active' : ''}`} 
+            onClick={(e) => { e.preventDefault(); setActiveTab('RECORDS'); setIsSidebarOpen(false); }}
+          >
+            <FolderHeart size={20} /> Patient Records
+          </a>
+          <Link 
+            to="/discharge" 
+            className="nav-item" 
+            onClick={() => setIsSidebarOpen(false)}
+          >
+            <DoorOpen size={20} /> Discharge Entry
+          </Link>
+          <a 
+            href="#" 
+            className={`nav-item ${activeTab === 'DISCHARGE_RECORDS' ? 'active' : ''}`} 
+            onClick={(e) => { e.preventDefault(); setActiveTab('DISCHARGE_RECORDS'); setIsSidebarOpen(false); }}
+          >
+            <ClipboardCheck size={20} /> Discharge Records
+          </a>
+
+          {/* Section: SERVICES */}
+          <div className="sidebar-section-title">SERVICES</div>
+          <a 
+            href="#" 
+            className={`nav-item ${activeTab === 'DIET_LIST' ? 'active' : ''}`} 
+            onClick={(e) => { e.preventDefault(); setActiveTab('DIET_LIST'); setIsSidebarOpen(false); }}
+          >
+            <UtensilsCrossed size={20} /> Hospital Diet
+          </a>
+
+          {/* Section: RECORDS */}
+          <div className="sidebar-section-title">RECORDS</div>
+          <a 
+            href="#" 
+            className={`nav-item ${activeTab === 'RECORD_ISSUE_RECEIPT_REGISTER' ? 'active' : ''}`} 
+            onClick={(e) => { e.preventDefault(); setActiveTab('RECORD_ISSUE_RECEIPT_REGISTER'); setIsSidebarOpen(false); }}
+          >
+            <ClipboardList size={20} /> Record Issue Register
+          </a>
+          
+          {/* Medical Records Store Room */}
+          <div className="nav-item-group">
+            <a 
+              href="#" 
+              className={`nav-item ${activeTab === 'DESTINATION_RECORDS' ? 'active' : ''}`} 
+              onClick={(e) => { e.preventDefault(); setIsDestinationDropdownOpen(!isDestinationDropdownOpen); }}
+              style={{ justifyContent: 'space-between' }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                <Archive size={20} /> Medical Records Store Room
+              </div>
+              {isDestinationDropdownOpen ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+            </a>
+            {isDestinationDropdownOpen && (
+              <div className="nav-dropdown" style={{ paddingLeft: '2.5rem', display: 'flex', flexDirection: 'column', gap: '0.25rem', marginTop: '0.25rem' }}>
+                {['mlc_discharge', 'death_discharge', 'maternity_block_discharge', 'insurance_block_discharge', 'general_side_discharge', 'x6', 'x7'].map(table => (
+                  <a 
+                    key={table} 
+                    href="#" 
+                    className={`nav-item ${activeTab === 'DESTINATION_RECORDS' && selectedDestinationTable === table ? 'active' : ''}`} 
+                    style={{ padding: '0.5rem', fontSize: '0.85rem' }} 
+                    onClick={(e) => { e.preventDefault(); setSelectedDestinationTable(table); setActiveTab('DESTINATION_RECORDS'); setIsSidebarOpen(false); }}
+                  >
+                    • {table.replace(/_/g, ' ')}
+                  </a>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Section: ANALYTICS */}
+          <div className="sidebar-section-title">ANALYTICS</div>
+          {/* Report Centre */}
+          <div className="nav-item-group">
+            <a 
+              href="#" 
+              className={`nav-item ${['ADMISSION_REPORT', 'DIET_REPORT', 'DISCHARGE_REPORT'].includes(activeTab) ? 'active' : ''}`} 
+              onClick={(e) => { e.preventDefault(); setIsReportDropdownOpen(!isReportDropdownOpen); }}
+              style={{ justifyContent: 'space-between' }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                <BarChart3 size={20} /> Report Centre
+              </div>
+              {isReportDropdownOpen ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+            </a>
+            {isReportDropdownOpen && (
+              <div className="nav-dropdown" style={{ paddingLeft: '2.5rem', display: 'flex', flexDirection: 'column', gap: '0.25rem', marginTop: '0.25rem' }}>
+                <a 
+                  href="#" 
+                  className={`nav-item ${activeTab === 'ADMISSION_REPORT' ? 'active' : ''}`} 
+                  style={{ padding: '0.5rem', fontSize: '0.85rem' }} 
+                  onClick={(e) => { e.preventDefault(); setActiveTab('ADMISSION_REPORT'); setIsSidebarOpen(false); }}
+                >
+                  • Admission Report
+                </a>
+                <a 
+                  href="#" 
+                  className={`nav-item ${activeTab === 'DIET_REPORT' ? 'active' : ''}`} 
+                  style={{ padding: '0.5rem', fontSize: '0.85rem' }} 
+                  onClick={(e) => { e.preventDefault(); setActiveTab('DIET_REPORT'); setIsSidebarOpen(false); }}
+                >
+                  • Diet Report
+                </a>
+                <a 
+                  href="#" 
+                  className={`nav-item ${activeTab === 'DISCHARGE_REPORT' ? 'active' : ''}`} 
+                  style={{ padding: '0.5rem', fontSize: '0.85rem' }} 
+                  onClick={(e) => { e.preventDefault(); setActiveTab('DISCHARGE_REPORT'); setIsSidebarOpen(false); }}
+                >
+                  • Discharge Report
+                </a>
+              </div>
+            )}
+          </div>
+
+          {/* Section: SYSTEM */}
+          <div className="sidebar-section-title">SYSTEM</div>
+          <a 
+            href="#" 
+            className={`nav-item ${activeTab === 'SETTINGS' ? 'active' : ''}`} 
+            onClick={(e) => { e.preventDefault(); setActiveTab('SETTINGS'); setIsSidebarOpen(false); }}
+          >
+            <Settings size={20} /> Settings
+          </a>
+        </nav>
+        <div className="sidebar-footer">
+          <button 
+            type="button" 
+            onClick={() => { localStorage.clear(); sessionStorage.clear(); navigate('/'); }} 
+            className="nav-item text-danger" 
+            style={{ background: 'none', border: 'none', width: '100%', textAlign: 'left', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.75rem' }}
+          >
+            <Power size={20} /> Logout
+          </button>
+        </div>
+      </aside>
+
+      {/* Main Content */}
+      <main className={`main-content ${isSidebarOpen ? 'sidebar-open' : ''} ${activeTab === 'ADMISSION' ? 'main-content-admission-override' : ''} ${activeTab === 'ADMISSION' && viewMode === 'FORM' ? 'admission-active' : ''}`}>
+        <header className="content-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: activeTab === 'ADMISSION' ? '0.25rem' : '2rem' }}>
+          <div style={{ flexGrow: 1 }}>
+            {activeTab === 'ADMISSION' ? null : activeTab === 'DASHBOARD' ? (
+              <div>
+                <h1>Dashboard Overview</h1>
+                <p className="subtitle">Real-time statistics, active patient metrics, and quick operations.</p>
+              </div>
+            ) : activeTab === 'SETTINGS' ? (
+              <div>
+                <h1>System Settings</h1>
+                <p className="subtitle">Configure hospital application options, system info, and preferences.</p>
+              </div>
+            ) : activeTab === 'DISCHARGE_RECORDS' ? (
+            <div>
+              <h1>Discharge Records</h1>
+              <p className="subtitle">View all discharged patient entries.</p>
+            </div>
+          ) : activeTab === 'RECORD_ISSUE_RECEIPT_REGISTER' ? (
+            <div>
+              <h1>RECORD ISSUE AND RECEIPT REGISTER</h1>
+              <p className="subtitle">Medical Records Store Room — track and manage Case Sheet issues and receptions.</p>
+            </div>
+          ) : activeTab === 'DESTINATION_RECORDS' ? (
+            <div>
+              <h1 style={{ textTransform: 'capitalize' }}>{selectedDestinationTable.replace(/_/g, ' ')} Records</h1>
+              <p className="subtitle">View all entries in the {selectedDestinationTable.replace(/_/g, ' ')} table.</p>
+            </div>
+          ) : activeTab === 'ADMISSION_REPORT' ? (
+            <div>
+              <h1>Admission Report</h1>
+              <p className="subtitle">View admission statistics and reports.</p>
+            </div>
+          ) : activeTab === 'BED_OCCUPANCY' ? (
+            <div>
+              <h1>Bed Occupancy</h1>
+              <p className="subtitle">View current bed occupancy details.</p>
+            </div>
+          ) : activeTab === 'DIET_REPORT' ? (
+            <div>
+              <h1>Diet Report</h1>
+              <p className="subtitle">View patient diet reports.</p>
+            </div>
+          ) : activeTab === 'DISCHARGE_REPORT' ? (
+            <div>
+              <h1>Discharge Report</h1>
+              <p className="subtitle">View discharge statistics and reports.</p>
+            </div>
+          ) : activeTab === 'DIET_LIST' ? (
+            <div>
+              <h1>Hospital Diet</h1>
+              <p className="subtitle">Track and manage patient diet preferences and kitchen calculations.</p>
+            </div>
+          ) : activeTab === 'ACTIVE_PATIENTS' ? (
+            <div>
+              <h1>Active Patients</h1>
+              <p className="subtitle">Currently admitted patients — live view from the patients table.</p>
+            </div>
+          ) : (
+            <div>
+              <h1>Patient Records</h1>
+              <p className="subtitle">View and search through all admitted patients.</p>
+            </div>
+          )}
+          </div>
+          
+          <div style={{ display: 'flex', gap: '1rem', marginLeft: '1rem' }}>
+            {activeTab === 'DISCHARGE_RECORDS' && (
+              <div className="no-print" style={{ marginTop: '0.5rem' }}>
+                <button 
+                  className="btn btn-outline" 
+                  onClick={() => setShowRegisterPrintModal(true)}
+                  style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', border: '1px solid #10b981', color: '#10b981', padding: '0.6rem 1rem' }}
+                >
+                  <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="6 9 6 2 18 2 18 9"></polyline><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path><rect x="6" y="14" width="12" height="8"></rect></svg>
+                  Print Register
+                </button>
+              </div>
+            )}
+          </div>
+        </header>
+        {activeTab === 'ADMISSION' && <RunningTicker />}
+        {showRegisterPrintModal && (
+          <div className="modal-overlay no-print" style={{ zIndex: 300, backgroundColor: 'rgba(0, 0, 0, 0.7)' }}>
+            <div className="modal-content" style={{ maxWidth: '600px', width: '90%', backgroundColor: '#1E293B', color: '#FFFFFF', border: 'none', padding: 0, overflow: 'hidden' }}>
+              <style>{`
+                .dark-modal-cancel-btn {
+                  background-color: #DC2626 !important;
+                  color: #FFFFFF !important;
+                  border: none !important;
+                  padding: 0.75rem 1.5rem !important;
+                  border-radius: 6px !important;
+                  font-weight: 600 !important;
+                  cursor: pointer !important;
+                  display: inline-flex !important;
+                  align-items: center !important;
+                  gap: 0.5rem !important;
+                  transition: background-color 0.2s !important;
+                  font-size: 0.95rem !important;
+                }
+                .dark-modal-cancel-btn:hover {
+                  background-color: #B91C1C !important;
+                }
+                .dark-modal-print-btn {
+                  background-color: #2563EB !important;
+                  color: #FFFFFF !important;
+                  border: none !important;
+                  padding: 0.75rem 1.5rem !important;
+                  border-radius: 6px !important;
+                  font-weight: 600 !important;
+                  cursor: pointer !important;
+                  display: inline-flex !important;
+                  align-items: center !important;
+                  gap: 0.5rem !important;
+                  transition: background-color 0.2s !important;
+                  font-size: 0.95rem !important;
+                }
+                .dark-modal-print-btn:hover {
+                  background-color: #1D4ED8 !important;
+                }
+                .dark-modal-print-btn:disabled {
+                  opacity: 0.5 !important;
+                  cursor: not-allowed !important;
+                }
+              `}</style>
+              <div className="modal-header" style={{ backgroundColor: '#0F172A', padding: '1.25rem 1.5rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid #334155' }}>
+                <h2 style={{ color: '#FFFFFF', margin: 0, fontSize: '1.25rem', fontWeight: '600' }}>Print Discharge Record Register</h2>
+                <button className="close-btn" onClick={() => setShowRegisterPrintModal(false)} style={{ color: '#94a3b8', background: 'none', border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center' }}>
+                  <X size={20} />
+                </button>
+              </div>
+              <div className="modal-body" style={{ backgroundColor: '#334155', padding: '1.5rem', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+                <div style={{ backgroundColor: '#475569', padding: '1.25rem', borderRadius: '6px', border: '1px solid #64748b', color: '#FFFFFF' }}>
+                  <h4 style={{ margin: '0 0 0.75rem 0', color: '#FFFFFF', fontSize: '1rem', borderBottom: '1px solid #64748b', paddingBottom: '0.5rem', fontWeight: '600' }}>Active Filters</h4>
+                  <ul style={{ margin: 0, paddingLeft: '1.25rem', color: '#FFFFFF', fontSize: '0.95rem', display: 'flex', flexDirection: 'column', gap: '0.25rem', listStyleType: 'disc' }}>
+                    {!(appliedDischargeFilters.dateFrom || appliedDischargeFilters.dateTo || appliedDischargeFilters.dischargeNo || appliedDischargeFilters.patientId || appliedDischargeFilters.name) ? (
+                      <li>No filters applied (All records will be printed)</li>
+                    ) : (
+                      <>
+                        {appliedDischargeFilters.dateFrom && <li>Discharge Date From : {formatDateDDMMYYYY(appliedDischargeFilters.dateFrom)}</li>}
+                        {appliedDischargeFilters.dateTo && <li>Discharge Date To : {formatDateDDMMYYYY(appliedDischargeFilters.dateTo)}</li>}
+                        {appliedDischargeFilters.dischargeNo && <li>Discharge Number : {appliedDischargeFilters.dischargeNo}</li>}
+                        {appliedDischargeFilters.patientId && <li>Patient ID : {appliedDischargeFilters.patientId}</li>}
+                        {appliedDischargeFilters.name && <li>Name & Relation Name : {appliedDischargeFilters.name}</li>}
+                      </>
+                    )}
+                  </ul>
+                </div>
+
+                <div style={{ backgroundColor: '#14532D', padding: '1rem 1.25rem', borderRadius: '6px', border: '1px solid #166534', display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: '#FFFFFF', fontWeight: 'bold' }}>
+                  <span style={{ fontSize: '1rem' }}>Total Records to Print :</span>
+                  <span style={{ fontSize: '1.25rem' }}>{getFilteredRegisterRecords().length}</span>
+                </div>
+
+                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '1rem', marginTop: '0.5rem' }}>
+                  <button
+                    type="button"
+                    className="dark-modal-cancel-btn"
+                    onClick={() => setShowRegisterPrintModal(false)}
+                  >
+                    ✖ Cancel
+                  </button>
+                  <button
+                    type="button"
+                    className="dark-modal-print-btn"
+                    
+                    onClick={() => {
+                      setShowRegisterPrintModal(false);
+                      document.body.classList.add('printing-register-active');
+                      setIsPrintingRegister(true);
+                      setTimeout(() => {
+                        window.print();
+                        setIsPrintingRegister(false);
+                        document.body.classList.remove('printing-register-active');
+                      }, 150);
+                    }}
+                  >
+                    🖨 Print Register (A4 Portrait)
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {showPrintPrompt && (
+          <div className="modal-overlay no-print" style={{ zIndex: 300, backgroundColor: 'rgba(0, 0, 0, 0.7)' }}>
+            <div className="modal-content" style={{ maxWidth: '450px', width: '90%', backgroundColor: '#1E293B', color: '#FFFFFF', border: 'none', padding: 0, overflow: 'hidden' }}>
+              <style>{`
+                .dark-modal-cancel-btn {
+                  background-color: #DC2626 !important;
+                  color: #FFFFFF !important;
+                  border: none !important;
+                  padding: 0.75rem 1.5rem !important;
+                  border-radius: 6px !important;
+                  font-weight: 600 !important;
+                  cursor: pointer !important;
+                  display: inline-flex !important;
+                  align-items: center !important;
+                  gap: 0.5rem !important;
+                  transition: background-color 0.2s !important;
+                  font-size: 0.95rem !important;
+                }
+                .dark-modal-cancel-btn:hover {
+                  background-color: #B91C1C !important;
+                }
+                .dark-modal-print-btn {
+                  background-color: #2563EB !important;
+                  color: #FFFFFF !important;
+                  border: none !important;
+                  padding: 0.75rem 1.5rem !important;
+                  border-radius: 6px !important;
+                  font-weight: 600 !important;
+                  cursor: pointer !important;
+                  display: inline-flex !important;
+                  align-items: center !important;
+                  gap: 0.5rem !important;
+                  transition: background-color 0.2s !important;
+                  font-size: 0.95rem !important;
+                }
+                .dark-modal-print-btn:hover {
+                  background-color: #1D4ED8 !important;
+                }
+                .dark-modal-print-btn:disabled {
+                  opacity: 0.5 !important;
+                  cursor: not-allowed !important;
+                }
+              `}</style>
+              <div className="modal-header" style={{ backgroundColor: '#0F172A', padding: '1.25rem 1.5rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid #334155' }}>
+                <h2 style={{ color: '#FFFFFF', margin: 0, fontSize: '1.25rem', fontWeight: '600' }}>Print Admission Record</h2>
+                <button className="close-btn" onClick={() => { setShowPrintPrompt(false); setPrintError(''); setPrintPatientId(''); setPrintPatientNumber(''); }} style={{ color: '#94a3b8', background: 'none', border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center' }}>
+                  <X size={20} />
+                </button>
+              </div>
+              <div className="modal-body" style={{ backgroundColor: '#334155', padding: '1.5rem', display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+                <form onSubmit={handleFetchAndPrint} style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem', margin: 0 }}>
+                  <div className="form-group" style={{ marginBottom: 0 }}>
+                    <label style={{ color: '#cbd5e1', fontWeight: '600', marginBottom: '0.5rem', display: 'block' }}>Enter Patient ID</label>
+                    <div style={{ display: 'flex', alignItems: 'center', border: '1px solid #475569', borderRadius: '6px', backgroundColor: '#1E293B', overflow: 'hidden', height: '44px' }}>
+                      <span style={{ padding: '0 1rem', color: '#94a3b8', fontWeight: '600', backgroundColor: '#0F172A', borderRight: '1px solid #475569', height: '100%', display: 'flex', alignItems: 'center', whiteSpace: 'nowrap' }}>
+                        {new Date().getFullYear()}-
+                      </span>
+                      <input
+                        type="number"
+                        min="1"
+                        style={{ flexGrow: 1, padding: '0 0.75rem', border: 'none', background: 'transparent', height: '100%', outline: 'none', fontSize: '1.1rem', color: '#FFFFFF' }}
+                        value={printPatientNumber}
+                        onChange={(e) => setPrintPatientNumber(e.target.value)}
+                        placeholder="e.g., 7"
+                        required
+                        autoFocus
+                      />
+                    </div>
+                  </div>
+                  
+                  {printError && (
+                    <div style={{ color: '#fca5a5', fontSize: '0.9rem', backgroundColor: 'rgba(220, 38, 38, 0.15)', padding: '0.75rem', borderRadius: '6px', border: '1px solid rgba(220, 38, 38, 0.3)' }}>
+                      ⚠️ {printError}
+                    </div>
+                  )}
+
+                  <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '1rem', marginTop: '0.25rem' }}>
+                    <button type="button" className="dark-modal-cancel-btn" onClick={() => { setShowPrintPrompt(false); setPrintError(''); setPrintPatientId(''); setPrintPatientNumber(''); }}>
+                      ✖ Cancel
+                    </button>
+                    <button type="submit" className="dark-modal-print-btn" >
+                      🖨 {isFetchingPrint ? 'Fetching...' : 'Fetch & Print'}
+                    </button>
+                  </div>
+                </form>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {showOfficerAuthModal && (
+          <div className="modal-overlay no-print" style={{ zIndex: 400, backgroundColor: 'rgba(0, 0, 0, 0.7)' }}>
+            <div className="modal-content" style={{ maxWidth: '400px', width: '90%', backgroundColor: '#1E293B', color: '#FFFFFF', border: 'none', padding: 0, overflow: 'hidden' }}>
+              <div className="modal-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', backgroundColor: '#0F172A', padding: '1rem 1.5rem', borderBottom: '1px solid #334155' }}>
+                <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: '600', color: '#FFFFFF' }}>Higher Officer Authorization</h3>
+                <button 
+                  className="close-btn" 
+                  onClick={() => { setShowOfficerAuthModal(false); setOfficerAuthError(''); }} 
+                  style={{ color: '#94a3b8', background: 'none', border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center' }}
+                >
+                  <X size={20} />
+                </button>
+              </div>
+              <div className="modal-body" style={{ backgroundColor: '#334155', padding: '1.5rem', display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+                <form onSubmit={handleOfficerAuthSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '1rem', margin: 0 }}>
+                  {officerAuthError && (
+                    <div style={{ color: '#F87171', fontSize: '0.85rem', fontWeight: '500', padding: '0.5rem', backgroundColor: 'rgba(239, 68, 68, 0.1)', borderRadius: '4px', border: '1px solid rgba(239, 68, 68, 0.2)' }}>
+                      {officerAuthError}
+                    </div>
+                  )}
+                  <div className="form-group" style={{ marginBottom: 0 }}>
+                    <label style={{ color: '#cbd5e1', fontWeight: '600', marginBottom: '0.25rem', display: 'block', fontSize: '0.85rem' }}>Officer Login ID (Email)</label>
+                    <input
+                      type="email"
+                      required
+                      value={officerEmail}
+                      onChange={(e) => setOfficerEmail(e.target.value)}
+                      placeholder="officer@example.com"
+                      style={{ width: '100%', padding: '0.5rem 0.75rem', borderRadius: '6px', border: '1px solid #475569', backgroundColor: '#1E293B', color: '#FFFFFF', outline: 'none' }}
+                    />
+                  </div>
+                  <div className="form-group" style={{ marginBottom: 0 }}>
+                    <label style={{ color: '#cbd5e1', fontWeight: '600', marginBottom: '0.25rem', display: 'block', fontSize: '0.85rem' }}>Password</label>
+                    <input
+                      type="password"
+                      required
+                      value={officerPassword}
+                      onChange={(e) => setOfficerPassword(e.target.value)}
+                      placeholder="••••••••"
+                      style={{ width: '100%', padding: '0.5rem 0.75rem', borderRadius: '6px', border: '1px solid #475569', backgroundColor: '#1E293B', color: '#FFFFFF', outline: 'none' }}
+                    />
+                  </div>
+                  <div className="modal-footer" style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', marginTop: '0.5rem' }}>
+                    <button 
+                      type="button" 
+                      onClick={() => { setShowOfficerAuthModal(false); setOfficerAuthError(''); }}
+                      style={{ padding: '0.5rem 1rem', borderRadius: '6px', border: '1px solid #475569', backgroundColor: 'transparent', color: '#cbd5e1', cursor: 'pointer', fontWeight: '500' }}
+                    >
+                      Cancel
+                    </button>
+                    <button 
+                      type="submit" 
+                      
+                      style={{ padding: '0.5rem 1rem', borderRadius: '6px', border: 'none', backgroundColor: '#3B82F6', color: '#FFFFFF', cursor: 'pointer', fontWeight: '600' }}
+                    >
+                      {isVerifyingOfficer ? 'Verifying...' : 'Authorize'}
+                    </button>
+                  </div>
+                </form>
+              </div>
+            </div>
+          </div>
+        )}
+
+        <div className={`form-container glass-panel ${activeTab === 'ADMISSION' ? 'admission-form-container-override' : ''}`}>
+          {activeTab === 'DASHBOARD' && (
+            <div style={{ padding: '0.5rem 0' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '1.25rem', marginBottom: '2rem' }}>
+                <div style={{ padding: '1.5rem', borderRadius: '12px', borderLeft: '4px solid #3b82f6', background: 'white', boxShadow: '0 4px 12px rgba(0,0,0,0.05)' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
+                    <span style={{ fontSize: '0.875rem', fontWeight: 600, color: '#64748b' }}>Total Registrations</span>
+                    <div style={{ background: '#eff6ff', padding: '0.5rem', borderRadius: '8px', color: '#3b82f6' }}><UserPlus size={20} /></div>
+                  </div>
+                  <div style={{ fontSize: '1.875rem', fontWeight: 700, color: '#1e293b' }}>{records?.length || 0}</div>
+                  <p style={{ fontSize: '0.75rem', color: '#64748b', marginTop: '0.25rem' }}>Total patient records</p>
+                </div>
+
+                <div style={{ padding: '1.5rem', borderRadius: '12px', borderLeft: '4px solid #10b981', background: 'white', boxShadow: '0 4px 12px rgba(0,0,0,0.05)' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
+                    <span style={{ fontSize: '0.875rem', fontWeight: 600, color: '#64748b' }}>Active In-Patients</span>
+                    <div style={{ background: '#ecfdf5', padding: '0.5rem', borderRadius: '8px', color: '#10b981' }}><BedDouble size={20} /></div>
+                  </div>
+                  <div style={{ fontSize: '1.875rem', fontWeight: 700, color: '#1e293b' }}>{activePatientsRecords?.length || 0}</div>
+                  <p style={{ fontSize: '0.75rem', color: '#64748b', marginTop: '0.25rem' }}>Currently in hospital wards</p>
+                </div>
+
+                <div style={{ padding: '1.5rem', borderRadius: '12px', borderLeft: '4px solid #f59e0b', background: 'white', boxShadow: '0 4px 12px rgba(0,0,0,0.05)' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
+                    <span style={{ fontSize: '0.875rem', fontWeight: 600, color: '#64748b' }}>Discharged Patients</span>
+                    <div style={{ background: '#fffbeb', padding: '0.5rem', borderRadius: '8px', color: '#f59e0b' }}><ClipboardCheck size={20} /></div>
+                  </div>
+                  <div style={{ fontSize: '1.875rem', fontWeight: 700, color: '#1e293b' }}>{dischargeRecords?.length || 0}</div>
+                  <p style={{ fontSize: '0.75rem', color: '#64748b', marginTop: '0.25rem' }}>Discharge history count</p>
+                </div>
+
+                <div style={{ padding: '1.5rem', borderRadius: '12px', borderLeft: '4px solid #8b5cf6', background: 'white', boxShadow: '0 4px 12px rgba(0,0,0,0.05)' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
+                    <span style={{ fontSize: '0.875rem', fontWeight: 600, color: '#64748b' }}>Hospital Diet Plan</span>
+                    <div style={{ background: '#f5f3ff', padding: '0.5rem', borderRadius: '8px', color: '#8b5cf6' }}><UtensilsCrossed size={20} /></div>
+                  </div>
+                  <div style={{ fontSize: '1.875rem', fontWeight: 700, color: '#1e293b' }}>{activePatientsRecords?.length || 0}</div>
+                  <p style={{ fontSize: '0.75rem', color: '#64748b', marginTop: '0.25rem' }}>Active meal plans</p>
+                </div>
+              </div>
+
+              <h3 style={{ fontSize: '1.1rem', fontWeight: 600, color: '#1e293b', marginBottom: '1rem' }}>Quick Actions & Operations</h3>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '1rem' }}>
+                <button onClick={() => setActiveTab('ADMISSION')} style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', padding: '1.25rem', borderRadius: '10px', border: '1px solid #cbd5e1', background: '#f8fafc', cursor: 'pointer', textAlign: 'left', fontWeight: 600, color: '#1e293b' }}>
+                  <UserPlus style={{ color: '#2563eb' }} size={24} />
+                  <div>
+                    <div>New Admission</div>
+                    <span style={{ fontSize: '0.75rem', fontWeight: 400, color: '#64748b' }}>Register new patient entry</span>
+                  </div>
+                </button>
+                <button onClick={() => setActiveTab('ACTIVE_PATIENTS')} style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', padding: '1.25rem', borderRadius: '10px', border: '1px solid #cbd5e1', background: '#f8fafc', cursor: 'pointer', textAlign: 'left', fontWeight: 600, color: '#1e293b' }}>
+                  <BedDouble style={{ color: '#10b981' }} size={24} />
+                  <div>
+                    <div>Active Patients</div>
+                    <span style={{ fontSize: '0.75rem', fontWeight: 400, color: '#64748b' }}>View current ward occupancy</span>
+                  </div>
+                </button>
+                <button onClick={() => navigate('/discharge')} style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', padding: '1.25rem', borderRadius: '10px', border: '1px solid #cbd5e1', background: '#f8fafc', cursor: 'pointer', textAlign: 'left', fontWeight: 600, color: '#1e293b' }}>
+                  <DoorOpen style={{ color: '#ef4444' }} size={24} />
+                  <div>
+                    <div>Discharge Entry</div>
+                    <span style={{ fontSize: '0.75rem', fontWeight: 400, color: '#64748b' }}>Process patient discharge</span>
+                  </div>
+                </button>
+                <button onClick={() => setActiveTab('ADMISSION_REPORT')} style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', padding: '1.25rem', borderRadius: '10px', border: '1px solid #cbd5e1', background: '#f8fafc', cursor: 'pointer', textAlign: 'left', fontWeight: 600, color: '#1e293b' }}>
+                  <BarChart3 style={{ color: '#8b5cf6' }} size={24} />
+                  <div>
+                    <div>Report Centre</div>
+                    <span style={{ fontSize: '0.75rem', fontWeight: 400, color: '#64748b' }}>Analytics & reports</span>
+                  </div>
+                </button>
+              </div>
+            </div>
+          )}
+
+          {activeTab === 'SETTINGS' && (
+            <div style={{ padding: '0.5rem 0' }}>
+              <div style={{ padding: '2rem', borderRadius: '12px', background: 'white', border: '1px solid #e2e8f0' }}>
+                <h3 style={{ marginTop: 0, marginBottom: '1.5rem', color: '#1e293b', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                  <Settings size={22} style={{ color: '#2563eb' }} /> General Hospital Configuration
+                </h3>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '1.5rem' }}>
+                  <div className="form-group">
+                    <label style={{ fontWeight: 600, color: '#475569', fontSize: '0.875rem' }}>Hospital Name</label>
+                    <input type="text" className="search-input" value="Government Headquarters Hospital" readOnly style={{ padding: '0.75rem', borderRadius: '8px', border: '1px solid #cbd5e1', width: '100%', backgroundColor: '#f8fafc' }} />
+                  </div>
+                  <div className="form-group">
+                    <label style={{ fontWeight: 600, color: '#475569', fontSize: '0.875rem' }}>System Version</label>
+                    <input type="text" className="search-input" value="Hospital Admission System v2.4.0" readOnly style={{ padding: '0.75rem', borderRadius: '8px', border: '1px solid #cbd5e1', width: '100%', backgroundColor: '#f8fafc' }} />
+                  </div>
+                  <div className="form-group">
+                    <label style={{ fontWeight: 600, color: '#475569', fontSize: '0.875rem' }}>API Base URL</label>
+                    <input type="text" className="search-input" value={API_BASE_URL} readOnly style={{ padding: '0.75rem', borderRadius: '8px', border: '1px solid #cbd5e1', width: '100%', backgroundColor: '#f8fafc' }} />
+                  </div>
+                  <div className="form-group">
+                    <label style={{ fontWeight: 600, color: '#475569', fontSize: '0.875rem' }}>Language Support</label>
+                    <input type="text" className="search-input" value="English / தமிழ்" readOnly style={{ padding: '0.75rem', borderRadius: '8px', border: '1px solid #cbd5e1', width: '100%', backgroundColor: '#f8fafc' }} />
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {(activeTab === 'RECORDS' || activeTab === 'DISCHARGE_RECORDS' || activeTab === 'ACTIVE_PATIENTS' || activeTab === 'DESTINATION_RECORDS') && viewMode !== 'PRINT' && (
+            <div className="records-view">
+              {activeTab === 'DISCHARGE_RECORDS' ? (
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '1rem', alignItems: 'flex-end', backgroundColor: '#f8fafc', padding: '1.25rem', borderRadius: '0.75rem', border: '1px solid #e2e8f0', marginBottom: '1.5rem' }}>
+                  <div className="form-group" style={{ marginBottom: 0 }}>
+                    <label style={{ fontWeight: '600', color: '#475569', fontSize: '0.85rem' }}>Discharge Date From</label>
+                    <input
+                      type="date"
+                      value={dischargeFilterDateFrom}
+                      onChange={(e) => setDischargeFilterDateFrom(e.target.value)}
+                      className="search-input"
+                      style={{ padding: '0.6rem 0.75rem', borderRadius: '0.5rem', border: '1px solid var(--border-color)', width: '100%', boxSizing: 'border-box', backgroundColor: 'white' }}
+                    />
+                  </div>
+                  <div className="form-group" style={{ marginBottom: 0 }}>
+                    <label style={{ fontWeight: '600', color: '#475569', fontSize: '0.85rem' }}>Discharge Date To</label>
+                    <input
+                      type="date"
+                      value={dischargeFilterDateTo}
+                      onChange={(e) => setDischargeFilterDateTo(e.target.value)}
+                      className="search-input"
+                      style={{ padding: '0.6rem 0.75rem', borderRadius: '0.5rem', border: '1px solid var(--border-color)', width: '100%', boxSizing: 'border-box', backgroundColor: 'white' }}
+                    />
+                  </div>
+                  <div className="form-group" style={{ marginBottom: 0 }}>
+                    <label style={{ fontWeight: '600', color: '#475569', fontSize: '0.85rem' }}>Discharge Number</label>
+                    <input
+                      type="text"
+                      value={dischargeFilterNo}
+                      onChange={(e) => setDischargeFilterNo(e.target.value)}
+                      placeholder="e.g. MLC-1"
+                      className="search-input"
+                      style={{ padding: '0.6rem 0.75rem', borderRadius: '0.5rem', border: '1px solid var(--border-color)', width: '100%', boxSizing: 'border-box', backgroundColor: 'white' }}
+                    />
+                  </div>
+                  <div className="form-group" style={{ marginBottom: 0 }}>
+                    <label style={{ fontWeight: '600', color: '#475569', fontSize: '0.85rem' }}>Patient ID</label>
+                    <input
+                      type="text"
+                      value={dischargeFilterPatientId}
+                      onChange={(e) => setDischargeFilterPatientId(e.target.value)}
+                      placeholder="e.g. 2026-1"
+                      className="search-input"
+                      style={{ padding: '0.6rem 0.75rem', borderRadius: '0.5rem', border: '1px solid var(--border-color)', width: '100%', boxSizing: 'border-box', backgroundColor: 'white' }}
+                    />
+                  </div>
+                  <div className="form-group" style={{ marginBottom: 0 }}>
+                    <label style={{ fontWeight: '600', color: '#475569', fontSize: '0.85rem' }}>Name & Relation Name</label>
+                    <input
+                      type="text"
+                      value={dischargeFilterName}
+                      onChange={(e) => setDischargeFilterName(e.target.value)}
+                      placeholder="e.g. TEST-1"
+                      className="search-input"
+                      style={{ padding: '0.6rem 0.75rem', borderRadius: '0.5rem', border: '1px solid var(--border-color)', width: '100%', boxSizing: 'border-box', backgroundColor: 'white' }}
+                    />
+                  </div>
+                  <div style={{ display: 'flex', gap: '0.5rem', minWidth: '180px' }}>
+                    <button
+                      onClick={handleApplyDischargeFilters}
+                      className="btn btn-primary"
+                      style={{ flexGrow: 1, padding: '0.6rem', height: '40px', backgroundColor: '#3b82f6', border: 'none', fontWeight: '600', cursor: 'pointer' }}
+                    >
+                      Filter
+                    </button>
+                    <button
+                      onClick={handleResetDischargeFilters}
+                      className="btn btn-outline"
+                      style={{ flexGrow: 1, padding: '0.6rem', height: '40px', border: '1px solid #cbd5e1', backgroundColor: 'white', fontWeight: '600', cursor: 'pointer' }}
+                    >
+                      Reset
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="records-controls" style={{ marginBottom: '1.5rem', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+                  {filters.map((filter, index) => (
+                    <div key={index} style={{ display: 'flex', gap: '1rem', alignItems: 'center' }}>
+                      {filter.subType === 'Between' ? (
+                        <div style={{ display: 'flex', gap: '0.5rem', flexGrow: 1 }}>
+                          <input
+                            type={filter.column === 'Admission Date' ? 'date' : 'time'}
+                            value={filter.rangeStart || ''}
+                            onChange={(e) => updateFilter(index, 'rangeStart', e.target.value)}
+                            className="search-input"
+                            style={{ width: '50%', padding: '0.75rem 1rem', borderRadius: '0.5rem', border: '1px solid var(--border-color)', fontSize: '1rem' }}
+                          />
+                          <span style={{ alignSelf: 'center' }}>to</span>
+                          <input
+                            type={filter.column === 'Admission Date' ? 'date' : 'time'}
+                            value={filter.rangeEnd || ''}
+                            onChange={(e) => updateFilter(index, 'rangeEnd', e.target.value)}
+                            className="search-input"
+                            style={{ width: '50%', padding: '0.75rem 1rem', borderRadius: '0.5rem', border: '1px solid var(--border-color)', fontSize: '1rem' }}
+                          />
+                        </div>
+                      ) : (filter.subType === 'AM' || filter.subType === 'PM') ? (
+                        <div style={{ flexGrow: 1, padding: '0.75rem 1rem', borderRadius: '0.5rem', border: '1px dashed var(--primary)', backgroundColor: 'rgba(59, 130, 246, 0.05)', color: 'var(--primary)', textAlign: 'center', fontWeight: 'bold' }}>
+                          Showing {filter.subType} Patients Only
+                        </div>
+                      ) : (
+                        <input
+                          type="text"
+                          placeholder={
+                            filter.column === 'Admission Date' && filter.subType === 'Year' ? 'e.g. 2026' :
+                              filter.column === 'Admission Date' && filter.subType === 'Month' ? 'e.g. 04' :
+                                filter.column === 'Admission Date' && filter.subType === 'Date' ? 'e.g. 19' :
+                                  filter.column === 'Admission Time' && filter.subType === 'Hour' ? 'e.g. 05 or 5' :
+                                    filter.column === 'Admission Time' && filter.subType === 'Minute' ? 'e.g. 30' :
+                                      `Search by ${filter.column}...`
+                          }
+                          value={filter.value}
+                          onChange={(e) => updateFilter(index, 'value', e.target.value)}
+                          className="search-input"
+                          style={{ flexGrow: 1, padding: '0.75rem 1rem', borderRadius: '0.5rem', border: '1px solid var(--border-color)', fontSize: '1rem' }}
+                        />
+                      )}
+                      <select
+                        value={filter.column}
+                        onChange={(e) => updateFilter(index, 'column', e.target.value)}
+                        style={{ padding: '0.75rem 1rem', borderRadius: '0.5rem', border: '1px solid var(--border-color)', fontSize: '1rem', backgroundColor: 'white', minWidth: '180px' }}
+                      >
+                        <option value="All Columns">All Columns</option>
+                        {FILTER_COLUMNS[activeTab]?.map(col => (
+                          <option key={col} value={col}>{col}</option>
+                        ))}
+                      </select>
+                      {filter.column === 'Address' && (
+                        <select
+                          value={filter.addressType || 'All'}
+                          onChange={(e) => updateFilter(index, 'addressType', e.target.value)}
+                          style={{ padding: '0.75rem 1rem', borderRadius: '0.5rem', border: '1px solid var(--border-color)', fontSize: '1rem', backgroundColor: 'white', minWidth: '150px' }}
+                        >
+                          <option value="All">Full Address</option>
+                          <option value="Village">Village / Town</option>
+                          <option value="Taluk">Taluk</option>
+                          <option value="District">District</option>
+                        </select>
+                      )}
+                      {(filter.column === 'Admission Date' || filter.column === 'Discharge Date') && (
+                        <select
+                          value={filter.subType || 'All'}
+                          onChange={(e) => updateFilter(index, 'subType', e.target.value)}
+                          style={{ padding: '0.75rem 1rem', borderRadius: '0.5rem', border: '1px solid var(--border-color)', fontSize: '1rem', backgroundColor: 'white', minWidth: '130px' }}
+                        >
+                          <option value="All">Exact Date</option>
+                          <option value="Date">Day</option>
+                          <option value="Month">Month</option>
+                          <option value="Year">Year</option>
+                          <option value="Between">Between (Range)</option>
+                        </select>
+                      )}
+                      {(filter.column === 'Admission Time' || filter.column === 'Discharge Time') && (
+                        <select
+                          value={filter.subType || 'All'}
+                          onChange={(e) => updateFilter(index, 'subType', e.target.value)}
+                          style={{ padding: '0.75rem 1rem', borderRadius: '0.5rem', border: '1px solid var(--border-color)', fontSize: '1rem', backgroundColor: 'white', minWidth: '130px' }}
+                        >
+                          <option value="All">Exact Time</option>
+                          <option value="Hour">Hour</option>
+                          <option value="Minute">Minute</option>
+                          <option value="AM">Morning (AM)</option>
+                          <option value="PM">Evening (PM)</option>
+                          <option value="Between">Between (Range)</option>
+                        </select>
+                      )}
+                      {filters.length > 1 && (
+                        <button
+                          onClick={() => removeFilter(index)}
+                          style={{ padding: '0.75rem', borderRadius: '0.5rem', border: 'none', backgroundColor: '#fee2e2', color: '#ef4444', cursor: 'pointer', fontWeight: 'bold' }}
+                          title="Remove Filter"
+                        >
+                          X
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                  <div>
+                    <button
+                      onClick={addFilter}
+                      style={{ padding: '0.5rem 1rem', borderRadius: '0.5rem', border: '1px dashed var(--primary)', backgroundColor: 'transparent', color: 'var(--primary)', cursor: 'pointer', fontWeight: '500', fontSize: '0.9rem' }}
+                    >
+                      + Add Filter
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {activeTab === 'RECORDS' && (
+                <>
+                  {loadingRecords ? (
+                    <p>Loading patient records...</p>
+                  ) : filteredPatients.length === 0 ? (
+                    <p>No patient records found.</p>
+                  ) : (
+                    <>
+                      <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '1rem' }}>
+                        <button onClick={downloadAsExcel}  className="btn btn-primary" style={{ backgroundColor: '#107c41', borderColor: '#107c41', display: 'flex', alignItems: 'center', gap: '0.5rem', opacity: 1 }}>
+                          <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg> Download Excel
+                        </button>
+                      </div>
+
+
+
+                      <DragScrollContainer>
+                        <table className="records-table" style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', whiteSpace: 'nowrap' }}>
+                          <thead>
+                            <tr style={{ backgroundColor: '#f8fafc', borderBottom: '2px solid var(--border-color)' }}>
+                              <th style={{ padding: '1rem' }}>Patient ID</th>
+                              <th style={{ padding: '1rem' }}>Name</th>
+                              <th style={{ padding: '1rem' }}>Age</th>
+                              <th style={{ padding: '1rem' }}>Gender</th>
+                              <th style={{ padding: '1rem' }}>Case Type</th>
+                              <th style={{ padding: '1rem' }}>AR No</th>
+                              <th style={{ padding: '1rem' }}>Aadhar No</th>
+                              <th style={{ padding: '1rem' }}>Mobile</th>
+                              <th style={{ padding: '1rem' }}>Ward</th>
+                              <th style={{ padding: '1rem' }}>Admission Date</th>
+                              <th style={{ padding: '1rem' }}>Admission Time</th>
+                              <th style={{ padding: '1rem' }}>Discharge Number</th>
+                              <th style={{ padding: '1rem' }}>Discharge Date</th>
+                              <th style={{ padding: '1rem' }}>Discharge Time</th>
+                              <th style={{ padding: '1rem' }}>Occupation</th>
+                              <th style={{ padding: '1rem' }}>Income</th>
+                              <th style={{ padding: '1rem' }}>Relation Name</th>
+                              <th style={{ padding: '1rem' }}>Mother's Admission IP No</th>
+                              <th style={{ padding: '1rem' }}>Baby Gender</th>
+                              <th style={{ padding: '1rem' }}>Date of Birth</th>
+                              <th style={{ padding: '1rem' }}>Time of Birth</th>
+                              <th style={{ padding: '1rem' }}>Birth Weight (Kg)</th>
+                              <th style={{ padding: '1rem' }}>Length (cm)</th>
+                              <th style={{ padding: '1rem' }}>Head Circumference (cm)</th>
+                              <th style={{ padding: '1rem' }}>Delivery Type</th>
+                              <th style={{ padding: '1rem' }}>Place of Birth</th>
+
+                              <th style={{ padding: '1rem' }}>Address</th>
+                              <th style={{ padding: '1rem' }}>Status</th>
+                              <th style={{ padding: '1rem' }}>Case File</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {filteredPatients.map(patient => (
+                              <tr key={patient.id} style={{ borderBottom: '1px solid var(--border-color)' }}>
+                                <td style={{ padding: '1rem' }}>{patient.patientId || 'N/A'}</td>
+                                <td style={{ padding: '1rem', fontWeight: '500' }}>{patient.patientName}</td>
+                                <td style={{ padding: '1rem' }}>{patient.age}</td>
+                                <td style={{ padding: '1rem' }}>{patient.gender || 'N/A'}</td>
+                                <td style={{ padding: '1rem' }}>{patient.caseType || 'N/A'}</td>
+                                <td style={{ padding: '1rem' }}>{patient.arNo || 'N/A'}</td>
+                                <td style={{ padding: '1rem' }}>{patient.aadharNo || 'N/A'}</td>
+                                <td style={{ padding: '1rem' }}>{patient.mobileNo}</td>
+                                <td style={{ padding: '1rem' }}>{patient.wardName}</td>
+                                <td style={{ padding: '1rem' }}>{patient.admissionDate}</td>
+                                <td style={{ padding: '1rem' }}>{formatTime12Hour(patient.admissionTime)}</td>
+                                <td style={{ padding: '1rem', color: '#b45309', fontWeight: '500' }}>{patient.dischargeNumber || '—'}</td>
+                                <td style={{ padding: '1rem', color: '#16a34a', fontWeight: '500' }}>{patient.dischargeDate || '—'}</td>
+                                <td style={{ padding: '1rem', color: '#16a34a', fontWeight: '500' }}>{patient.dischargeTime ? formatTime12Hour(patient.dischargeTime) : '—'}</td>
+                                <td style={{ padding: '1rem' }}>{patient.occupation || 'N/A'}</td>
+                                <td style={{ padding: '1rem' }}>{patient.income || 'N/A'}</td>
+                                <td style={{ padding: '1rem' }}>{patient.motherName || 'N/A'}</td>
+                                <td style={{ padding: '1rem' }}>{patient.motherIpNo || '—'}</td>
+                                <td style={{ padding: '1rem' }}>{patient.isNewborn ? (patient.gender || '—') : '—'}</td>
+                                <td style={{ padding: '1rem' }}>{patient.dateOfBirth || '—'}</td>
+                                <td style={{ padding: '1rem' }}>{patient.timeOfBirth || '—'}</td>
+                                <td style={{ padding: '1rem' }}>{patient.birthWeight || '—'}</td>
+                                <td style={{ padding: '1rem' }}>{patient.babyLength || '—'}</td>
+                                <td style={{ padding: '1rem' }}>{patient.headCircumference || '—'}</td>
+                                <td style={{ padding: '1rem' }}>{patient.deliveryType || '—'}</td>
+                                <td style={{ padding: '1rem' }}>{patient.placeOfBirth || '—'}</td>
+
+                                <td style={{ padding: '1rem', maxWidth: '250px', overflow: 'hidden', textOverflow: 'ellipsis' }} title={patient.address}>{patient.address || 'N/A'}</td>
+                                <td style={{ padding: '1rem' }}>
+                                  <span style={{
+                                    padding: '0.25rem 0.5rem',
+                                    borderRadius: '999px',
+                                    fontSize: '0.85rem',
+                                    fontWeight: '500',
+                                    backgroundColor: patient.status === 'ADMITTED' ? '#dcfce7' : '#f1f5f9',
+                                    color: patient.status === 'ADMITTED' ? '#166534' : '#475569'
+                                  }}>
+                                    {patient.status || 'N/A'}
+                                  </span>
+                                </td>
+                                <td style={{ padding: '1rem' }}>
+                                  {patient.caseFileName ? (
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                                      <button 
+                                        onClick={() => handleViewCaseFile(patient.patientId)}
+                                        style={{ padding: '0.4rem 0.8rem', backgroundColor: '#3b82f6', color: 'white', border: 'none', borderRadius: '0.25rem', cursor: 'pointer', fontSize: '0.85rem', fontWeight: '500' }}
+                                      >
+                                        View PDF
+                                      </button>
+                                      <button
+                                        onClick={() => handleDeleteCaseFile(patient.patientId)}
+                                        style={{ padding: '0.4rem 0.6rem', backgroundColor: '#ef4444', color: 'white', border: 'none', borderRadius: '0.25rem', cursor: 'pointer', fontSize: '0.85rem', fontWeight: 'bold' }}
+                                        title="Delete Case File"
+                                      >
+                                        X
+                                      </button>
+                                    </div>
+                                  ) : (
+                                    <>
+                                      <input 
+                                        type="file" 
+                                        id={`upload-case-${patient.patientId}`} 
+                                        style={{ display: 'none' }} 
+                                        accept="application/pdf"
+                                        onChange={(e) => handleUploadCaseFile(patient.patientId, e.target.files[0])}
+                                      />
+                                      <button 
+                                        onClick={() => document.getElementById(`upload-case-${patient.patientId}`).click()}
+                                        style={{ padding: '0.4rem 0.8rem', backgroundColor: '#e2e8f0', color: '#475569', border: '1px solid #cbd5e1', borderRadius: '0.25rem', cursor: 'pointer', fontSize: '0.85rem', fontWeight: '500' }}
+                                      >
+                                        Upload PDF
+                                      </button>
+                                    </>
+                                  )}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </DragScrollContainer>
+                      {patients.length > 0 && (
+                        <div className="no-print" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '1.5rem', marginBottom: '1.5rem', padding: '1rem', backgroundColor: '#f8fafc', borderRadius: '0.5rem', border: '1px solid #e2e8f0', flexWrap: 'wrap', gap: '1rem' }}>
+                          <div style={{ display: 'flex', gap: '1rem' }}>
+                            <button 
+                              onClick={() => setPatientsPage(prev => Math.max(prev - 1, 0))} 
+                              disabled={patientsPage === 0}
+                              style={{ padding: '0.5rem 1.25rem', backgroundColor: patientsPage === 0 ? '#f1f5f9' : '#e2e8f0', color: patientsPage === 0 ? '#94a3b8' : '#334155', border: '1px solid #cbd5e1', borderRadius: '6px', fontWeight: 'bold', cursor: patientsPage === 0 ? 'not-allowed' : 'pointer' }}
+                            >
+                              Previous
+                            </button>
+                            <button 
+                              onClick={() => setPatientsPage(prev => Math.min(prev + 1, patientsTotalPages - 1))} 
+                              disabled={patientsPage >= patientsTotalPages - 1}
+                              style={{ padding: '0.5rem 1.25rem', backgroundColor: patientsPage >= patientsTotalPages - 1 ? '#f1f5f9' : '#e2e8f0', color: patientsPage >= patientsTotalPages - 1 ? '#94a3b8' : '#334155', border: '1px solid #cbd5e1', borderRadius: '6px', fontWeight: 'bold', cursor: patientsPage >= patientsTotalPages - 1 ? 'not-allowed' : 'pointer' }}
+                            >
+                              Next
+                            </button>
+                          </div>
+                          <span style={{ color: '#475569', fontWeight: '500' }}>
+                            Page {patientsPage + 1} of {patientsTotalPages || 1}
+                          </span>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                            <label style={{ fontSize: '0.85rem', color: '#475569', fontWeight: 'bold' }}>Records per page:</label>
+                            <select 
+                              value={rowsPerPage} 
+                              onChange={(e) => { 
+                                setRowsPerPage(Number(e.target.value)); 
+                                setPatientsPage(0); setActivePatientsPage(0); setDischargePage(0); setRecordMovementPage(0); setDestinationPage(0);
+                              }}
+                              style={{ padding: '0.35rem', borderRadius: '4px', border: '1px solid #cbd5e1', cursor: 'pointer' }}
+                            >
+                              <option value={10}>10 (Load Less)</option>
+                              <option value={25}>25</option>
+                              <option value={50}>50</option>
+                              <option value={100}>100</option>
+                              <option value={500}>500</option>
+                              <option value={10000}>All</option>
+                            </select>
+                          </div>
+                        </div>
+                      )}
+
+                    </>
+                  )}
+                </>
+              )}
+
+              {activeTab === 'ACTIVE_PATIENTS' && (
+                <>
+                  {loadingActivePatients ? (
+                    <p>Loading active patients...</p>
+                  ) : filteredActivePatients.length === 0 ? (
+                    <p>No active patients found.</p>
+                  ) : (
+                    <>
+
+
+                      {/* RESTORED ACTIVE PATIENTS FILTER UI */}
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', backgroundColor: '#f8fafc', padding: '1rem', borderRadius: '4px', marginBottom: '1rem', border: '1px solid #e2e8f0', flexWrap: 'wrap', gap: '1rem' }}>
+                        <div style={{ display: 'flex', gap: '1.5rem', alignItems: 'center', flexWrap: 'wrap', width: '100%' }}>
+                          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+                            <span style={{ color: '#312e81', fontWeight: 'bold', fontSize: '1.1rem' }}>Male</span>
+                            <span style={{ fontSize: '1.2rem', fontWeight: 'bold' }}>{getActiveReportStats().maleCount}</span>
+                          </div>
+                          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+                            <span style={{ color: '#312e81', fontWeight: 'bold', fontSize: '1.1rem' }}>Female</span>
+                            <span style={{ fontSize: '1.2rem', fontWeight: 'bold' }}>{getActiveReportStats().femaleCount}</span>
+                          </div>
+                          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+                            <span style={{ color: '#312e81', fontWeight: 'bold', fontSize: '1.1rem' }}>Male chiled</span>
+                            <span style={{ fontSize: '1.2rem', fontWeight: 'bold' }}>{getActiveReportStats().maleChildCount}</span>
+                          </div>
+                          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+                            <span style={{ color: '#312e81', fontWeight: 'bold', fontSize: '1.1rem' }}>Female chiled</span>
+                            <span style={{ fontSize: '1.2rem', fontWeight: 'bold' }}>{getActiveReportStats().femaleChildCount}</span>
+                          </div>
+
+                          <div style={{ display: 'flex', flexDirection: 'column' }}>
+                            <span style={{ color: '#312e81', fontWeight: 'bold', fontSize: '1.1rem', marginBottom: '4px' }}>Ward Name</span>
+                            <select value={activeReportWard} onChange={(e) => setActiveReportWard(e.target.value)} style={{ padding: '0.4rem', border: '1px solid #cbd5e1', borderRadius: '4px', outline: 'none' }}>
+                              <option value="">All Wards</option>
+                              <optgroup label="General Wards">
+                                <option value="Male Ward 1">M1-Male Ward-1</option>
+                                <option value="Male Ward 2">M2-Male Ward-2</option>
+                                <option value="Female Ward 1">F1-Female Ward-1</option>
+                                <option value="Female Ward 2">F2-Female Ward-2</option>
+                                <option value="Children Ward">CH-Children Ward</option>
+                                <option value="Triage Ward">TR-Triage Ward</option>
+                              </optgroup>
+                              <optgroup label="Special Wards">
+                                <option value="Maternity Ward">MT-Maternity Ward</option>
+                                <option value="Post Operative Ward">PO-Post Operative Ward</option>
+                                <option value="Surgical Ward">SU-Surgical Ward</option>
+                                <option value="Trauma Ward">TA-Trauma Ward</option>
+                                <option value="Dialysis Ward">DL-Dialysis Ward</option>
+                                <option value="Burns Ward">BR-Burns Ward</option>
+                              </optgroup>
+                              <optgroup label="ICU / Emergency">
+                                <option value="ICU">ICU-Intensive Care Unit</option>
+                                <option value="NICU">NICU-Neonatal ICU</option>
+                                <option value="PICU">PICU-Pediatric ICU</option>
+                                <option value="Emergency Room">ER-Emergency Room</option>
+                              </optgroup>
+                              <optgroup label="CMCHIS">
+                                <option value="CMCHIS Female Ward">CMCHIS Female Ward</option>
+                                <option value="CMCHIS Male Ward">CMCHIS Male Ward</option>
+                              </optgroup>
+                              <optgroup label="Others">
+                                <option value="Others">Others</option>
+                              </optgroup>
+                            </select>
+                          </div>
+
+                          <div style={{ display: 'flex', flexDirection: 'column' }}>
+                            <span style={{ color: '#312e81', fontWeight: 'bold', fontSize: '1.1rem', marginBottom: '4px' }}>Period From</span>
+                            <input type="date" value={activeReportDateFrom} onChange={(e) => setActiveReportDateFrom(e.target.value)} style={{ padding: '0.4rem', border: '1px solid #cbd5e1', borderRadius: '4px', outline: 'none' }} />
+                          </div>
+
+                          <div style={{ display: 'flex', flexDirection: 'column' }}>
+                            <span style={{ color: '#312e81', fontWeight: 'bold', fontSize: '1.1rem', marginBottom: '4px' }}>To</span>
+                            <input type="date" value={activeReportDateTo} onChange={(e) => setActiveReportDateTo(e.target.value)} style={{ padding: '0.4rem', border: '1px solid #cbd5e1', borderRadius: '4px', outline: 'none' }} />
+                          </div>
+                        </div>
+                      </div>
+
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
+                        <div style={{ fontWeight: '600', color: '#16a34a' }}>
+                          {filteredActivePatients.length} active patient{filteredActivePatients.length !== 1 ? 's' : ''} currently admitted
+                        </div>
+                        <div style={{ display: 'flex', gap: '0.5rem' }}>
+                          <button onClick={generateActiveReportPDF} className="btn btn-primary" style={{ backgroundColor: '#2563eb', borderColor: '#2563eb', display: 'flex', alignItems: 'center', gap: '0.5rem', opacity: 1 }}>
+                            📄 PDF Report (A4)
+                          </button>
+                          <button onClick={downloadActiveAsExcel}  className="btn btn-primary" style={{ backgroundColor: '#107c41', borderColor: '#107c41', display: 'flex', alignItems: 'center', gap: '0.5rem', opacity: 1 }}>
+                            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg> Download Excel
+                          </button>
+                        </div>
+                      </div>
+
+
+                      <DragScrollContainer>
+                        <table className="records-table" style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', whiteSpace: 'nowrap' }}>
+                          <thead>
+                            <tr style={{ backgroundColor: '#f0fdf4', borderBottom: '2px solid #86efac' }}>
+                              <th style={{ padding: '1rem', width: '80px', textAlign: 'center' }}>Action</th>
+                              <th style={{ padding: '1rem' }}>Patient ID</th>
+                              <th style={{ padding: '1rem' }}>Name</th>
+                              <th style={{ padding: '1rem' }}>Age</th>
+                              <th style={{ padding: '1rem' }}>Gender</th>
+                              <th style={{ padding: '1rem' }}>Case Type</th>
+                              <th style={{ padding: '1rem' }}>AR No</th>
+                              <th style={{ padding: '1rem' }}>Aadhar No</th>
+                              <th style={{ padding: '1rem' }}>Mobile</th>
+                              <th style={{ padding: '1rem' }}>Ward</th>
+                              <th style={{ padding: '1rem' }}>Admission Date</th>
+                              <th style={{ padding: '1rem' }}>Admission Time</th>
+                              <th style={{ padding: '1rem' }}>Occupation</th>
+                              <th style={{ padding: '1rem' }}>Income</th>
+                              <th style={{ padding: '1rem' }}>Relation Name</th>
+                              <th style={{ padding: '1rem' }}>Mother's Admission IP No</th>
+                              <th style={{ padding: '1rem' }}>Baby Gender</th>
+                              <th style={{ padding: '1rem' }}>Date of Birth</th>
+                              <th style={{ padding: '1rem' }}>Time of Birth</th>
+                              <th style={{ padding: '1rem' }}>Birth Weight (Kg)</th>
+                              <th style={{ padding: '1rem' }}>Length (cm)</th>
+                              <th style={{ padding: '1rem' }}>Head Circumference (cm)</th>
+                              <th style={{ padding: '1rem' }}>Delivery Type</th>
+                              <th style={{ padding: '1rem' }}>Place of Birth</th>
+
+                              <th style={{ padding: '1rem' }}>Address</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {filteredActivePatients.map(patient => (
+                              <tr key={patient.id} style={{ borderBottom: '1px solid var(--border-color)' }}>
+                                <td style={{ padding: '0.5rem', textAlign: 'center' }}>
+                                  <button onClick={() => handleEditClick(patient)} style={{ padding: '0.4rem 0.8rem', backgroundColor: 'var(--primary)', color: 'white', border: 'none', borderRadius: '0.25rem', cursor: 'pointer', fontSize: '0.85rem', fontWeight: '500' }}>Edit</button>
+                                </td>
+                                <td style={{ padding: '1rem', fontWeight: '600', color: '#16a34a' }}>{patient.patientId || 'N/A'}</td>
+                                <td style={{ padding: '1rem', fontWeight: '500' }}>{patient.patientName}</td>
+                                <td style={{ padding: '1rem' }}>{patient.age}</td>
+                                <td style={{ padding: '1rem' }}>{patient.gender || 'N/A'}</td>
+                                <td style={{ padding: '1rem' }}>{patient.caseType || 'N/A'}</td>
+                                <td style={{ padding: '1rem' }}>{patient.arNo || 'N/A'}</td>
+                                <td style={{ padding: '1rem' }}>{patient.aadharNo || 'N/A'}</td>
+                                <td style={{ padding: '1rem' }}>{patient.mobileNo}</td>
+                                <td style={{ padding: '1rem' }}>{patient.wardName}</td>
+                                <td style={{ padding: '1rem' }}>{patient.admissionDate}</td>
+                                <td style={{ padding: '1rem' }}>{formatTime12Hour(patient.admissionTime)}</td>
+                                <td style={{ padding: '1rem' }}>{patient.occupation || 'N/A'}</td>
+                                <td style={{ padding: '1rem' }}>{patient.income || 'N/A'}</td>
+                                <td style={{ padding: '1rem' }}>{patient.motherName || 'N/A'}</td>
+                                <td style={{ padding: '1rem' }}>{patient.motherIpNo || '—'}</td>
+                                <td style={{ padding: '1rem' }}>{patient.isNewborn ? (patient.gender || '—') : '—'}</td>
+                                <td style={{ padding: '1rem' }}>{patient.dateOfBirth || '—'}</td>
+                                <td style={{ padding: '1rem' }}>{patient.timeOfBirth || '—'}</td>
+                                <td style={{ padding: '1rem' }}>{patient.birthWeight || '—'}</td>
+                                <td style={{ padding: '1rem' }}>{patient.babyLength || '—'}</td>
+                                <td style={{ padding: '1rem' }}>{patient.headCircumference || '—'}</td>
+                                <td style={{ padding: '1rem' }}>{patient.deliveryType || '—'}</td>
+                                <td style={{ padding: '1rem' }}>{patient.placeOfBirth || '—'}</td>
+
+                                <td style={{ padding: '1rem', maxWidth: '250px', overflow: 'hidden', textOverflow: 'ellipsis' }} title={patient.address}>{patient.address || 'N/A'}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </DragScrollContainer>
+                      {activePatients.length > 0 && (
+                        <div className="no-print" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '1.5rem', marginBottom: '1.5rem', padding: '1rem', backgroundColor: '#f8fafc', borderRadius: '0.5rem', border: '1px solid #e2e8f0', flexWrap: 'wrap', gap: '1rem' }}>
+                          <div style={{ display: 'flex', gap: '1rem' }}>
+                            <button 
+                              onClick={() => setActivePatientsPage(prev => Math.max(prev - 1, 0))} 
+                              disabled={activePatientsPage === 0}
+                              style={{ padding: '0.5rem 1.25rem', backgroundColor: activePatientsPage === 0 ? '#f1f5f9' : '#e2e8f0', color: activePatientsPage === 0 ? '#94a3b8' : '#334155', border: '1px solid #cbd5e1', borderRadius: '6px', fontWeight: 'bold', cursor: activePatientsPage === 0 ? 'not-allowed' : 'pointer' }}
+                            >
+                              Previous
+                            </button>
+                            <button 
+                              onClick={() => setActivePatientsPage(prev => Math.min(prev + 1, activePatientsTotalPages - 1))} 
+                              disabled={activePatientsPage >= activePatientsTotalPages - 1}
+                              style={{ padding: '0.5rem 1.25rem', backgroundColor: activePatientsPage >= activePatientsTotalPages - 1 ? '#f1f5f9' : '#e2e8f0', color: activePatientsPage >= activePatientsTotalPages - 1 ? '#94a3b8' : '#334155', border: '1px solid #cbd5e1', borderRadius: '6px', fontWeight: 'bold', cursor: activePatientsPage >= activePatientsTotalPages - 1 ? 'not-allowed' : 'pointer' }}
+                            >
+                              Next
+                            </button>
+                          </div>
+                          <span style={{ color: '#475569', fontWeight: '500' }}>
+                            Page {activePatientsPage + 1} of {activePatientsTotalPages || 1}
+                          </span>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                            <label style={{ fontSize: '0.85rem', color: '#475569', fontWeight: 'bold' }}>Records per page:</label>
+                            <select 
+                              value={rowsPerPage} 
+                              onChange={(e) => { 
+                                setRowsPerPage(Number(e.target.value)); 
+                                setPatientsPage(0); setActivePatientsPage(0); setDischargePage(0); setRecordMovementPage(0); setDestinationPage(0);
+                              }}
+                              style={{ padding: '0.35rem', borderRadius: '4px', border: '1px solid #cbd5e1', cursor: 'pointer' }}
+                            >
+                              <option value={10}>10 (Load Less)</option>
+                              <option value={25}>25</option>
+                              <option value={50}>50</option>
+                              <option value={100}>100</option>
+                              <option value={500}>500</option>
+                              <option value={10000}>All</option>
+                            </select>
+                          </div>
+                        </div>
+                      )}
+                    </>
+                  )}
+                </>
+              )}
+
+              {activeTab === 'DISCHARGE_RECORDS' && (
+                <>
+                  {loadingDischarges ? (
+                    <p>Loading discharge records...</p>
+                  ) : filteredDischargeRecords.length === 0 ? (
+                    <p>No discharge records found.</p>
+                  ) : (
+                    <>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', flexWrap: 'wrap', gap: '1rem' }}>
+                        {selectedDischargeIds.size > 0 ? (
+                          <div style={{ display: 'flex', gap: '1rem', alignItems: 'center', backgroundColor: '#fffbeb', padding: '0.75rem 1rem', borderRadius: '0.5rem', border: '1px solid #fde68a', flexGrow: 1 }}>
+                            <span style={{ fontWeight: '600', color: '#b45309' }}>{selectedDischargeIds.size} record(s) selected</span>
+                            <button
+                              onClick={handleBulkUndo}
+                              
+                              style={{ padding: '0.5rem 1rem', backgroundColor: '#d97706', color: 'white', border: 'none', borderRadius: '0.25rem', fontWeight: 'bold', cursor: 'pointer' }}
+                            >
+                              {isUndoing ? 'Processing...' : '↩ Undo Discharge'}
+                            </button>
+                            <button
+                              onClick={() => setSelectedDischargeIds(new Set())}
+                              style={{ padding: '0.5rem 1rem', backgroundColor: 'transparent', color: '#b45309', border: '1px solid #fde68a', borderRadius: '0.25rem', fontWeight: 'bold', cursor: 'pointer' }}
+                            >
+                              ✕ Clear
+                            </button>
+                          </div>
+                        ) : (
+                          <div style={{ flexGrow: 1 }}></div>
+                        )}
+                        <button onClick={downloadDischargeAsExcel}  className="btn btn-primary" style={{ backgroundColor: '#107c41', borderColor: '#107c41', display: 'flex', alignItems: 'center', gap: '0.5rem', opacity: 1 }}>
+                          <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg> Download Excel
+                        </button>
+                      </div>
+
+
+
+                      <DragScrollContainer>
+                        <table className="records-table" style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', whiteSpace: 'nowrap' }}>
+                          <thead>
+                            <tr style={{ backgroundColor: '#f8fafc', borderBottom: '2px solid var(--border-color)' }}>
+                              <th style={{ padding: '1rem', width: '40px' }}>
+                                <input
+                                  type="checkbox"
+                                  checked={filteredDischargeRecords.length > 0 && selectedDischargeIds.size === filteredDischargeRecords.length}
+                                  onChange={handleSelectAllDischarge}
+                                  style={{ width: '16px', height: '16px', cursor: 'pointer' }}
+                                />
+                              </th>
+                              <th style={{ padding: '1rem' }}>Discharge Number</th>
+                              <th style={{ padding: '1rem' }}>Record Room Status</th>
+                              <th style={{ padding: '1rem' }}>Patient ID</th>
+                              <th style={{ padding: '1rem' }}>Name</th>
+                              <th style={{ padding: '1rem' }}>Age</th>
+                              <th style={{ padding: '1rem' }}>Gender</th>
+                              <th style={{ padding: '1rem' }}>Case Type</th>
+                              <th style={{ padding: '1rem' }}>AR No</th>
+                              <th style={{ padding: '1rem' }}>Admission Date</th>
+                              <th style={{ padding: '1rem' }}>Discharge Date</th>
+                              <th style={{ padding: '1rem' }}>Discharge Time</th>
+                              <th style={{ padding: '1rem' }}>Discharge Type</th>
+                              <th style={{ padding: '1rem' }}>Discharge Ward</th>
+                              <th style={{ padding: '1rem' }}>Mobile</th>
+                              <th style={{ padding: '1rem' }}>Aadhar No</th>
+                              <th style={{ padding: '1rem' }}>Occupation</th>
+                              <th style={{ padding: '1rem' }}>Income</th>
+                              <th style={{ padding: '1rem' }}>Mother's Admission IP No</th>
+                              <th style={{ padding: '1rem' }}>Baby Gender</th>
+                              <th style={{ padding: '1rem' }}>Date of Birth</th>
+                              <th style={{ padding: '1rem' }}>Time of Birth</th>
+                              <th style={{ padding: '1rem' }}>Birth Weight (Kg)</th>
+                              <th style={{ padding: '1rem' }}>Length (cm)</th>
+                              <th style={{ padding: '1rem' }}>Head Circumference (cm)</th>
+                              <th style={{ padding: '1rem' }}>Delivery Type</th>
+                              <th style={{ padding: '1rem' }}>Place of Birth</th>
+                              <th style={{ padding: '1rem' }}>Address</th>
+                              <th style={{ padding: '1rem', minWidth: '200px' }}>Summary</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {filteredDischargeRecords.map((record, i) => {
+                              const patientActiveMvs = activeMovements.filter(m => m.dischargeEntry?.id === record.id);
+                              const activeMv = patientActiveMvs.length > 0 
+                                ? [...patientActiveMvs].sort((a, b) => new Date(a.issueDate) - new Date(b.issueDate))[0]
+                                : null;
+                              
+                              let rowBg = 'transparent';
+                              let pendingDays = 0;
+                              let statusText = '';
+                              
+                              if (activeMv) {
+                                pendingDays = calculatePendingDays(activeMv.issueDate);
+                                const types = patientActiveMvs.map(m => m.recordType).join(', ');
+                                if (pendingDays >= 1 && pendingDays <= 4) {
+                                  rowBg = '#ffedd5'; // Light Orange
+                                  statusText = `Pending (${types}): ${pendingDays} Days`;
+                                } else if (pendingDays >= 5) {
+                                  rowBg = '#fee2e2'; // Light Red
+                                  statusText = `Pending (${types}): ${pendingDays} Days`;
+                                } else {
+                                  rowBg = '#eff6ff'; // Light Blue (Issued Today)
+                                  statusText = `Issued (${types}) (Today)`;
+                                }
+                              } else {
+                                const receivedMvs = recordMovements.filter(m => m.dischargeEntry?.id === record.id && m.status === 'RECEIVED');
+                                if (receivedMvs.length > 0) {
+                                  const types = [...new Set(receivedMvs.map(m => m.recordType))].join(', ');
+                                  statusText = `Received (${types})`;
+                                }
+                              }
+
+                              const isSelected = selectedDischargeIds.has(record.customPatientId || (record.patient && record.patient.patientId));
+                              const finalBg = isSelected ? '#fef3c7' : rowBg;
+
+                              return (
+                                <tr key={i} style={{ borderBottom: '1px solid var(--border-color)', backgroundColor: finalBg }}>
+                                  <td style={{ padding: '1rem' }}>
+                                    <input
+                                      type="checkbox"
+                                      checked={isSelected}
+                                      onChange={() => handleSelectDischarge(record.customPatientId || (record.patient && record.patient.patientId))}
+                                      style={{ width: '16px', height: '16px', cursor: 'pointer' }}
+                                    />
+                                  </td>
+                                  <td style={{ padding: '1rem', fontWeight: 'bold', color: 'var(--primary-color)' }}>{record.dischargeNumber || 'N/A'}</td>
+                                  <td style={{ padding: '1rem' }}>
+                                    {statusText ? (
+                                      <span style={{ 
+                                        padding: '0.25rem 0.5rem', 
+                                        borderRadius: '0.25rem', 
+                                        fontSize: '0.8rem', 
+                                        fontWeight: 'bold',
+                                        backgroundColor: activeMv ? (pendingDays >= 5 ? '#ef4444' : (pendingDays >= 1 ? '#f97316' : '#3b82f6')) : '#10b981',
+                                        color: 'white'
+                                      }}>
+                                        {statusText}
+                                      </span>
+                                    ) : (
+                                      <span style={{ color: '#94a3b8', fontStyle: 'italic', fontSize: '0.85rem' }}>In Store</span>
+                                    )}
+                                  </td>
+                                  <td style={{ padding: '1rem' }}>{record.customPatientId || record.patient?.patientId}</td>
+                                  <td style={{ padding: '1rem', fontWeight: '500' }}>{record.patientName || 'N/A'}</td>
+                                  <td style={{ padding: '1rem' }}>{record.age || 'N/A'}</td>
+                                  <td style={{ padding: '1rem' }}>{record.gender || 'N/A'}</td>
+                                  <td style={{ padding: '1rem' }}>{record.caseType || 'N/A'}</td>
+                                  <td style={{ padding: '1rem' }}>{record.arNo || 'N/A'}</td>
+                                  <td style={{ padding: '1rem' }}>{record.admissionDate ? `${record.admissionDate} ${formatTime12Hour(record.admissionTime)}` : 'N/A'}</td>
+                                  <td style={{ padding: '1rem', color: 'var(--primary)', fontWeight: 'bold' }}>{record.dischargeDate || 'N/A'}</td>
+                                  <td style={{ padding: '1rem', color: 'var(--primary)', fontWeight: 'bold' }}>{formatTime12Hour(record.dischargeTime)}</td>
+                                  <td style={{ padding: '1rem' }}>
+                                    <span style={{ padding: '0.25rem 0.5rem', borderRadius: '0.25rem', fontSize: '0.875rem', fontWeight: 'bold', backgroundColor: record.dischargeType === 'Death' ? '#fee2e2' : '#dcfce3', color: record.dischargeType === 'Death' ? '#ef4444' : '#16a34a' }}>
+                                      {record.dischargeType}
+                                    </span>
+                                  </td>
+                                  <td style={{ padding: '1rem' }}>{record.dischargeWard}</td>
+                                  <td style={{ padding: '1rem' }}>{record.mobileNo || 'N/A'}</td>
+                                  <td style={{ padding: '1rem' }}>{record.aadharNo || 'N/A'}</td>
+                                  <td style={{ padding: '1rem' }}>{record.occupation || 'N/A'}</td>
+                                  <td style={{ padding: '1rem' }}>{record.income || 'N/A'}</td>
+                                  <td style={{ padding: '1rem' }}>{record.motherIpNo || '—'}</td>
+                                  <td style={{ padding: '1rem' }}>{record.isNewborn ? (record.gender || '—') : '—'}</td>
+                                  <td style={{ padding: '1rem' }}>{record.dateOfBirth || '—'}</td>
+                                  <td style={{ padding: '1rem' }}>{record.timeOfBirth || '—'}</td>
+                                  <td style={{ padding: '1rem' }}>{record.birthWeight || '—'}</td>
+                                  <td style={{ padding: '1rem' }}>{record.babyLength || '—'}</td>
+                                  <td style={{ padding: '1rem' }}>{record.headCircumference || '—'}</td>
+                                  <td style={{ padding: '1rem' }}>{record.deliveryType || '—'}</td>
+                                  <td style={{ padding: '1rem' }}>{record.placeOfBirth || '—'}</td>
+                                  <td style={{ padding: '1rem', maxWidth: '250px', overflow: 'hidden', textOverflow: 'ellipsis' }} title={record.address}>{record.address || 'N/A'}</td>
+                                  <td style={{ padding: '1rem', maxWidth: '300px', whiteSpace: 'pre-wrap', wordBreak: 'break-word', fontSize: '0.85rem', color: record.summary ? '#1e293b' : '#94a3b8' }} title={record.summary || ''}>
+                                    {record.summary ? (record.summary.length > 120 ? record.summary.substring(0, 120) + '…' : record.summary) : '—'}
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </DragScrollContainer>
+                      {dischargeRecords.length > 0 && (
+                        <div className="no-print" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '1.5rem', marginBottom: '1.5rem', padding: '1rem', backgroundColor: '#f8fafc', borderRadius: '0.5rem', border: '1px solid #e2e8f0', flexWrap: 'wrap', gap: '1rem' }}>
+                          <div style={{ display: 'flex', gap: '1rem' }}>
+                            <button 
+                              onClick={() => setDischargePage(prev => Math.max(prev - 1, 0))} 
+                              disabled={dischargePage === 0}
+                              style={{ padding: '0.5rem 1.25rem', backgroundColor: dischargePage === 0 ? '#f1f5f9' : '#e2e8f0', color: dischargePage === 0 ? '#94a3b8' : '#334155', border: '1px solid #cbd5e1', borderRadius: '6px', fontWeight: 'bold', cursor: dischargePage === 0 ? 'not-allowed' : 'pointer' }}
+                            >
+                              Previous
+                            </button>
+                            <button 
+                              onClick={() => setDischargePage(prev => Math.min(prev + 1, dischargeTotalPages - 1))} 
+                              disabled={dischargePage >= dischargeTotalPages - 1}
+                              style={{ padding: '0.5rem 1.25rem', backgroundColor: dischargePage >= dischargeTotalPages - 1 ? '#f1f5f9' : '#e2e8f0', color: dischargePage >= dischargeTotalPages - 1 ? '#94a3b8' : '#334155', border: '1px solid #cbd5e1', borderRadius: '6px', fontWeight: 'bold', cursor: dischargePage >= dischargeTotalPages - 1 ? 'not-allowed' : 'pointer' }}
+                            >
+                              Next
+                            </button>
+                          </div>
+                          <span style={{ color: '#475569', fontWeight: '500' }}>
+                            Page {dischargePage + 1} of {dischargeTotalPages || 1}
+                          </span>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                            <label style={{ fontSize: '0.85rem', color: '#475569', fontWeight: 'bold' }}>Records per page:</label>
+                            <select 
+                              value={rowsPerPage} 
+                              onChange={(e) => { 
+                                setRowsPerPage(Number(e.target.value)); 
+                                setPatientsPage(0); setActivePatientsPage(0); setDischargePage(0); setRecordMovementPage(0); setDestinationPage(0);
+                              }}
+                              style={{ padding: '0.35rem', borderRadius: '4px', border: '1px solid #cbd5e1', cursor: 'pointer' }}
+                            >
+                              <option value={10}>10 (Load Less)</option>
+                              <option value={25}>25</option>
+                              <option value={50}>50</option>
+                              <option value={100}>100</option>
+                              <option value={500}>500</option>
+                              <option value={10000}>All</option>
+                            </select>
+                          </div>
+                        </div>
+                      )}
+
+                    </>
+                  )}
+                </>
+              )}
+            </div>
+          )}
+
+          {activeTab === 'ADMISSION' && viewMode === 'SUCCESS' && (
+            <div className="success-message">
+              <CheckCircle2 size={48} className="success-icon" />
+              <h3>Saved Successfully</h3>
+              <p>Patient {submittedData?.patientName} has been securely registered to {submittedData?.wardName}.</p>
+              <div className="success-actions" style={{ marginTop: '2rem', display: 'flex', gap: '1rem', justifyContent: 'center', flexWrap: 'wrap' }}>
+                <button className="btn btn-outline" onClick={handleUndoAdmission} style={{ borderColor: 'var(--danger-color)', color: 'var(--danger-color)' }}>Undo Admission</button>
+                <button className="btn btn-outline" onClick={handleNewAdmission}>Start New Admission</button>
+                <button className="btn btn-primary" onClick={() => { setPrintSinglePage(true); setViewMode('PRINT'); }}>View Patient Details / Print</button>
+              </div>
+            </div>
+          )}
+
+          {activeTab === 'RECORD_ISSUE_RECEIPT_REGISTER' && (() => {
+            const activeIssuedEntryIds = new Set(activeMovements
+              .filter(m => m.recordType === selectedRecordType)
+              .map(m => m.dischargeEntry?.id));
+
+            const matchSmartId = (customId, queryText) => {
+              if (!customId) return false;
+              const cid = customId.toLowerCase();
+              const q = queryText.toLowerCase().trim();
+              
+              if (cid.includes(q)) return true;
+              
+              const cidParts = cid.split('-');
+              const qParts = q.split('-');
+              
+              if (cidParts.length > 1) {
+                const cidPrefix = cidParts[0];
+                const cidSuffix = cidParts[1];
+                
+                if (qParts.length > 1) {
+                  const qPrefix = qParts[0];
+                  const qSuffix = qParts[1];
+                  if (cidPrefix === qPrefix && parseInt(cidSuffix, 10) === parseInt(qSuffix, 10)) {
+                    return true;
+                  }
+                } else {
+                  if (q.length > 0 && parseInt(cidSuffix, 10) === parseInt(q, 10)) {
+                    return true;
+                  }
+                }
+              }
+              return false;
+            };
+
+            const filteredDischargesForIssue = dischargeRecords.filter(record => {
+              const isIssued = activeIssuedEntryIds.has(record.id);
+              if (isIssued) return false;
+              
+              if (!searchIssueText) return true;
+              
+              const query = searchIssueText.toLowerCase().trim();
+              const name = (record.patientName || '').toLowerCase();
+              const num = (record.dischargeNumber || '').toLowerCase();
+              
+              const matchesName = name.includes(query);
+              const matchesId = matchSmartId(record.customPatientId, query);
+              const matchesNum = selectedRecordType === 'Case Sheet' ? false : num.includes(query);
+              return matchesName || matchesId || matchesNum;
+            });
+
+            const filteredIssuedForReceive = activeMovements.filter(mv => {
+              if (mv.recordType !== selectedRecordType) return false;
+              
+              if (!searchReceiveText) return true;
+              
+              const query = searchReceiveText.toLowerCase().trim();
+              const name = (mv.dischargeEntry?.patientName || '').toLowerCase();
+              const num = (mv.dischargeEntry?.dischargeNumber || '').toLowerCase();
+              const rec = (mv.receiverName || '').toLowerCase();
+              
+              const matchesName = name.includes(query);
+              const matchesId = matchSmartId(mv.dischargeEntry?.customPatientId, query);
+              const matchesNum = selectedRecordType === 'Case Sheet' ? false : num.includes(query);
+              const matchesRec = rec.includes(query);
+              return matchesName || matchesId || matchesNum || matchesRec;
+            });
+
+            const handleSelectIssue = (id) => {
+              const newSelected = new Set(selectedIssueIds);
+              if (newSelected.has(id)) {
+                newSelected.delete(id);
+              } else {
+                newSelected.add(id);
+              }
+              setSelectedIssueIds(newSelected);
+            };
+
+            const handleSelectAllIssue = (e) => {
+              if (e.target.checked) {
+                const ids = new Set(stagedIssueRecords.map(r => r.id));
+                setSelectedIssueIds(ids);
+              } else {
+                setSelectedIssueIds(new Set());
+              }
+            };
+
+            const handleIpSearchChange = (e) => {
+              const text = e.target.value;
+              setIpSearchInput(text);
+              if (text.trim().length >= 1) {
+                const query = text.toLowerCase().trim();
+                const match = dischargeRecords.find(record => {
+                  const isIssued = activeIssuedEntryIds.has(record.id);
+                  if (isIssued) return false;
+                  const isStaged = stagedIssueRecords.some(sr => sr.id === record.id);
+                  if (isStaged) return false;
+                  
+                  const name = (record.patientName || '').toLowerCase();
+                  const matchesName = name.includes(query);
+                  const matchesId = matchSmartId(record.customPatientId, query);
+                  return matchesName || matchesId;
+                });
+                setPreviewRecord(match || null);
+              } else {
+                setPreviewRecord(null);
+              }
+            };
+
+            const handleAddStagedRecord = (e) => {
+              if (e) e.preventDefault();
+              if (previewRecord) {
+                setStagedIssueRecords(prev => [...prev, previewRecord]);
+                setIpSearchInput('');
+                setPreviewRecord(null);
+              }
+            };
+
+            const handleRemoveStagedRecord = (id) => {
+              setStagedIssueRecords(prev => prev.filter(r => r.id !== id));
+              const newSelected = new Set(selectedIssueIds);
+              newSelected.delete(id);
+              setSelectedIssueIds(newSelected);
+            };
+
+            const handleSelectReceive = (id) => {
+              const newSelected = new Set(selectedReceiveIds);
+              if (newSelected.has(id)) {
+                newSelected.delete(id);
+              } else {
+                newSelected.add(id);
+              }
+              setSelectedReceiveIds(newSelected);
+            };
+
+            const handleSelectAllReceive = (e) => {
+              if (e.target.checked) {
+                const ids = new Set(filteredIssuedForReceive.map(m => m.dischargeEntry?.id).filter(Boolean));
+                setSelectedReceiveIds(ids);
+              } else {
+                setSelectedReceiveIds(new Set());
+              }
+            };
+
+            return (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
+                {/* Dashboard Summary Cards */}
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '1rem', width: '100%' }}>
+                  <div style={{ flex: '1 1 200px', backgroundColor: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '0.5rem', padding: '1rem', display: 'flex', flexDirection: 'column', gap: '0.25rem', minWidth: '150px', boxShadow: '0 1px 3px 0 rgba(0, 0, 0, 0.05)', transition: 'transform 0.2s', cursor: 'default' }}>
+                    <span style={{ fontSize: '0.875rem', fontWeight: '500', color: '#64748b' }}>Available Records</span>
+                    <span style={{ fontSize: '1.75rem', fontWeight: 'bold', color: '#334155' }}>{loadingMovements ? '...' : recordSummary.availableRecords}</span>
+                  </div>
+                  <div style={{ flex: '1 1 200px', backgroundColor: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: '0.5rem', padding: '1rem', display: 'flex', flexDirection: 'column', gap: '0.25rem', minWidth: '150px', boxShadow: '0 1px 3px 0 rgba(0, 0, 0, 0.05)', transition: 'transform 0.2s', cursor: 'default' }}>
+                    <span style={{ fontSize: '0.875rem', fontWeight: '500', color: '#1d4ed8' }}>Issued Records</span>
+                    <span style={{ fontSize: '1.75rem', fontWeight: 'bold', color: '#1e40af' }}>{loadingMovements ? '...' : recordSummary.issuedRecords}</span>
+                  </div>
+                  <div style={{ flex: '1 1 200px', backgroundColor: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: '0.5rem', padding: '1rem', display: 'flex', flexDirection: 'column', gap: '0.25rem', minWidth: '150px', boxShadow: '0 1px 3px 0 rgba(0, 0, 0, 0.05)', transition: 'transform 0.2s', cursor: 'default' }}>
+                    <span style={{ fontSize: '0.875rem', fontWeight: '500', color: '#15803d' }}>Received Records</span>
+                    <span style={{ fontSize: '1.75rem', fontWeight: 'bold', color: '#166534' }}>{loadingMovements ? '...' : recordSummary.receivedRecords}</span>
+                  </div>
+                  <div style={{ flex: '1 1 200px', backgroundColor: '#fff7ed', border: '1px solid #fed7aa', borderRadius: '0.5rem', padding: '1rem', display: 'flex', flexDirection: 'column', gap: '0.25rem', minWidth: '150px', boxShadow: '0 1px 3px 0 rgba(0, 0, 0, 0.05)', transition: 'transform 0.2s', cursor: 'default' }}>
+                    <span style={{ fontSize: '0.875rem', fontWeight: '500', color: '#c2410c' }}>Orange Alerts (1-4d)</span>
+                    <span style={{ fontSize: '1.75rem', fontWeight: 'bold', color: '#ea580c' }}>{loadingMovements ? '...' : recordSummary.orangeRecords}</span>
+                  </div>
+                  <div style={{ flex: '1 1 200px', backgroundColor: '#fef2f2', border: '1px solid #fecaca', borderRadius: '0.5rem', padding: '1rem', display: 'flex', flexDirection: 'column', gap: '0.25rem', minWidth: '150px', boxShadow: '0 1px 3px 0 rgba(0, 0, 0, 0.05)', transition: 'transform 0.2s', cursor: 'default' }}>
+                    <span style={{ fontSize: '0.875rem', fontWeight: '500', color: '#b91c1c' }}>Red Alerts (5d+)</span>
+                    <span style={{ fontSize: '1.75rem', fontWeight: 'bold', color: '#dc2626' }}>{loadingMovements ? '...' : recordSummary.redRecords}</span>
+                  </div>
+                </div>
+
+                {/* Selector and Filter Section */}
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', backgroundColor: '#ffffff', padding: '1rem 1.5rem', borderRadius: '0.5rem', border: '1px solid var(--border-color)', flexWrap: 'wrap', gap: '1rem' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                    <label style={{ fontWeight: '600', color: '#1e293b' }}>Select Record Type:</label>
+                    <select 
+                      value={selectedRecordType} 
+                      onChange={e => {
+                        setSelectedRecordType(e.target.value);
+                        setSelectedIssueIds(new Set());
+                        setSelectedReceiveIds(new Set());
+                      }}
+                      style={{ padding: '0.5rem 1rem', borderRadius: '0.375rem', border: '1px solid var(--border-color)', outline: 'none', backgroundColor: '#f8fafc', fontSize: '0.9rem', cursor: 'pointer', fontWeight: '500' }}
+                    >
+                      <option value="Case Sheet">Case Sheet</option>
+                      <option value="AR Book">AR Book</option>
+                      <option value="Birth Book">Birth Book</option>
+                      <option value="Attendance Register">Attendance Register</option>
+                      <option value="SR Book">SR Book</option>
+                      <option value="Cash Book">Cash Book</option>
+                      <option value="Salary Acquittance">Salary Acquittance</option>
+                    </select>
+                  </div>
+                  {loadingMovements && <span style={{ color: 'var(--primary-color)', fontSize: '0.9rem', fontWeight: '500' }}>Refreshing register data...</span>}
+                </div>
+
+                {/* Split Issue & Receive Grid */}
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(400px, 1fr))', gap: '1.5rem' }}>
+                  {/* ISSUE SECTION */}
+                  <div style={{ border: '1px solid var(--border-color)', borderRadius: '0.5rem', padding: '1.5rem', backgroundColor: '#ffffff', display: 'flex', flexDirection: 'column', gap: '1rem', boxShadow: '0 1px 3px 0 rgba(0,0,0,0.05)' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid #f1f5f9', paddingBottom: '0.75rem' }}>
+                      <h3 style={{ margin: 0, color: '#1e40af', fontSize: '1.15rem', fontWeight: 'bold', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                        📁 ISSUE SECTION
+                      </h3>
+                    </div>
+
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                      <label style={{ fontWeight: '500', fontSize: '0.875rem', color: '#475569' }}>Issue Date</label>
+                      <input 
+                        type="date" 
+                        value={issueForm.issueDate}
+                        onChange={e => setIssueForm({ ...issueForm, issueDate: e.target.value })}
+                        style={{ padding: '0.5rem', borderRadius: '0.375rem', border: '1px solid var(--border-color)', outline: 'none', backgroundColor: '#f8fafc' }}
+                      />
+                    </div>
+
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                      <label style={{ fontWeight: '500', fontSize: '0.875rem', color: '#475569' }}>Search Records - IP Number Entry Process</label>
+                      <form onSubmit={handleAddStagedRecord} style={{ display: 'flex', gap: '0.5rem' }}>
+                        <input 
+                          type="text" 
+                          placeholder="Enter IP No..."
+                          value={ipSearchInput}
+                          onChange={handleIpSearchChange}
+                          style={{ flexGrow: 1, padding: '0.5rem', borderRadius: '0.375rem', border: '1px solid var(--border-color)', outline: 'none' }}
+                        />
+                        <button 
+                          type="button" 
+                          onClick={handleAddStagedRecord}
+                          
+                          style={{ padding: '0.5rem 1rem', backgroundColor: '#16a34a', color: 'white', border: 'none', borderRadius: '0.375rem', fontWeight: 'bold', cursor: 'pointer' }}
+                        >
+                          Enter
+                        </button>
+                      </form>
+                      
+                      {previewRecord && (
+                        <div style={{ padding: '1.25rem', backgroundColor: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: '0.5rem', display: 'flex', flexDirection: 'column', gap: '0.75rem', fontFamily: 'monospace', fontSize: '0.95rem', color: '#1e293b' }}>
+                          <div style={{ paddingBottom: '0.5rem', borderBottom: '1px dashed #cbd5e1', marginBottom: '0.5rem', fontWeight: 'bold' }}>
+                            IP Number : {previewRecord.customPatientId}
+                          </div>
+                          <div style={{ display: 'grid', gridTemplateColumns: '120px 1fr', gap: '0.25rem' }}>
+                            <span>Name</span><span>: {previewRecord.patientName}</span>
+                            <span>Father Name</span><span>: {previewRecord.motherName || (previewRecord.patient && previewRecord.patient.motherName) || 'N/A'}</span>
+                            <span>Village</span><span>: {previewRecord.address || 'N/A'}</span>
+                          </div>
+                        </div>
+                      )}
+                      
+                      {ipSearchInput.trim().length >= 1 && !previewRecord && (
+                        <div style={{ padding: '0.75rem', backgroundColor: '#fef2f2', border: '1px solid #fecaca', borderRadius: '0.375rem', color: '#b91c1c', fontSize: '0.85rem' }}>
+                          No matching record found or already added/issued.
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Staged entries list box */}
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <label style={{ fontWeight: '600', fontSize: '0.875rem', color: '#1e293b' }}>Staged Records List ({stagedIssueRecords.length}):</label>
+                        {stagedIssueRecords.length >= 1 && (
+                          <button 
+                            type="button" 
+                            onClick={() => { setStagedIssueRecords([]); setSelectedIssueIds(new Set()); }}
+                            style={{ fontSize: '0.75rem', color: '#ef4444', backgroundColor: 'transparent', border: 'none', cursor: 'pointer', textDecoration: 'underline' }}
+                          >
+                            Clear List
+                          </button>
+                        )}
+                      </div>
+                      
+                      <div style={{ maxHeight: '250px', overflowY: 'auto', border: '1px solid #e2e8f0', borderRadius: '0.375rem' }}>
+                        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.85rem' }}>
+                          <thead style={{ backgroundColor: '#f8fafc', position: 'sticky', top: 0, borderBottom: '1px solid #e2e8f0', zIndex: 1 }}>
+                            <tr>
+                              <th style={{ padding: '0.5rem', width: '35px', textAlign: 'center' }}>
+                                <input 
+                                  type="checkbox"
+                                  checked={stagedIssueRecords.length > 0 && selectedIssueIds.size === stagedIssueRecords.length}
+                                  onChange={handleSelectAllIssue}
+                                  style={{ cursor: 'pointer' }}
+                                />
+                              </th>
+                              <th style={{ padding: '0.5rem', textAlign: 'center', width: '50px' }}>S.No</th>
+                              <th style={{ padding: '0.5rem', textAlign: 'left' }}>IP Number</th>
+                              <th style={{ padding: '0.5rem', textAlign: 'left' }}>Name</th>
+                              <th style={{ padding: '0.5rem', textAlign: 'left' }}>Father Name</th>
+                              <th style={{ padding: '0.5rem', textAlign: 'left' }}>Village</th>
+                              <th style={{ padding: '0.5rem', textAlign: 'center', width: '60px' }}>Action</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {stagedIssueRecords.length === 0 ? (
+                              <tr><td colSpan="7" style={{ padding: '1.5rem', textAlign: 'center', color: '#94a3b8' }}>Search an IP No above and click Enter to add records here.</td></tr>
+                            ) : (
+                              stagedIssueRecords.map((record, index) => (
+                                <tr key={record.id} style={{ borderBottom: '1px solid #f1f5f9', backgroundColor: selectedIssueIds.has(record.id) ? '#fffbeb' : 'transparent' }}>
+                                  <td style={{ padding: '0.5rem', textAlign: 'center' }}>
+                                    <input 
+                                      type="checkbox"
+                                      checked={selectedIssueIds.has(record.id)}
+                                      onChange={() => handleSelectIssue(record.id)}
+                                      style={{ cursor: 'pointer' }}
+                                    />
+                                  </td>
+                                  <td style={{ padding: '0.5rem', textAlign: 'center', fontWeight: '500' }}>
+                                    {index + 1}
+                                  </td>
+                                  <td style={{ padding: '0.5rem', fontWeight: '600', color: 'var(--primary-color)' }}>
+                                    {record.customPatientId}
+                                  </td>
+                                  <td style={{ padding: '0.5rem', fontWeight: 'bold' }}>
+                                    {record.patientName}
+                                  </td>
+                                  <td style={{ padding: '0.5rem' }}>
+                                    {record.motherName || (record.patient && record.patient.motherName) || 'N/A'}
+                                  </td>
+                                  <td style={{ padding: '0.5rem' }}>
+                                    {record.address || 'N/A'}
+                                  </td>
+                                  <td style={{ padding: '0.5rem', textAlign: 'center' }}>
+                                    <button 
+                                      type="button" 
+                                      onClick={() => handleRemoveStagedRecord(record.id)}
+                                      style={{ color: '#ef4444', backgroundColor: '#fee2e2', border: 'none', borderRadius: '0.25rem', padding: '0.2rem 0.5rem', cursor: 'pointer', fontSize: '0.75rem', fontWeight: 'bold' }}
+                                    >
+                                      Remove
+                                    </button>
+                                  </td>
+                                </tr>
+                              ))
+                            )}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+
+                    {/* Receiver Information Panel */}
+                    {selectedIssueIds.size > 0 && (
+                      <form onSubmit={handleBulkIssue} style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', padding: '1rem', backgroundColor: '#fffbeb', border: '1px solid #fde68a', borderRadius: '0.375rem', marginTop: '0.5rem' }}>
+                        <h4 style={{ margin: 0, color: '#b45309', fontSize: '0.9rem', fontWeight: 'bold' }}>
+                          Receiver Details (for {selectedIssueIds.size} record(s))
+                        </h4>
+                        
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem' }}>
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
+                            <label style={{ fontSize: '0.75rem', fontWeight: '500', color: '#78350f' }}>Receiver Name *</label>
+                            <input 
+                              type="text" 
+                              required
+                              value={issueForm.receiverName}
+                              onChange={e => setIssueForm({ ...issueForm, receiverName: e.target.value })}
+                              style={{ padding: '0.4rem', border: '1px solid #fcd34d', borderRadius: '0.25rem', outline: 'none', fontSize: '0.85rem' }}
+                            />
+                          </div>
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
+                            <label style={{ fontSize: '0.75rem', fontWeight: '500', color: '#78350f' }}>Phone Number</label>
+                            <input 
+                              type="text" 
+                              value={issueForm.receiverPhone}
+                              onChange={e => setIssueForm({ ...issueForm, receiverPhone: e.target.value })}
+                              style={{ padding: '0.4rem', border: '1px solid #fcd34d', borderRadius: '0.25rem', outline: 'none', fontSize: '0.85rem' }}
+                            />
+                          </div>
+                        </div>
+
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
+                          <label style={{ fontSize: '0.75rem', fontWeight: '500', color: '#78350f' }}>Address</label>
+                          <input 
+                            type="text" 
+                            value={issueForm.receiverAddress}
+                            onChange={e => setIssueForm({ ...issueForm, receiverAddress: e.target.value })}
+                            style={{ padding: '0.4rem', border: '1px solid #fcd34d', borderRadius: '0.25rem', outline: 'none', fontSize: '0.85rem' }}
+                          />
+                        </div>
+
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.2fr', gap: '0.5rem' }}>
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
+                            <label style={{ fontSize: '0.75rem', fontWeight: '500', color: '#78350f' }}>Purpose</label>
+                            <input 
+                              type="text" 
+                              value={issueForm.purpose}
+                              onChange={e => setIssueForm({ ...issueForm, purpose: e.target.value })}
+                              style={{ padding: '0.4rem', border: '1px solid #fcd34d', borderRadius: '0.25rem', outline: 'none', fontSize: '0.85rem' }}
+                            />
+                          </div>
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
+                            <label style={{ fontSize: '0.75rem', fontWeight: '500', color: '#78350f' }}>Remarks</label>
+                            <input 
+                              type="text" 
+                              value={issueForm.remarks}
+                              onChange={e => setIssueForm({ ...issueForm, remarks: e.target.value })}
+                              style={{ padding: '0.4rem', border: '1px solid #fcd34d', borderRadius: '0.25rem', outline: 'none', fontSize: '0.85rem' }}
+                            />
+                          </div>
+                        </div>
+
+                        <button 
+                          type="submit"
+                          
+                          style={{ marginTop: '0.5rem', padding: '0.5rem', backgroundColor: '#d97706', color: 'white', border: 'none', borderRadius: '0.25rem', fontWeight: 'bold', cursor: 'pointer', opacity: 1 }}
+                        >
+                          {submittingMovement ? 'Processing...' : '📁 ISSUE RECORDS'}
+                        </button>
+                      </form>
+                    )}
+                  </div>
+
+                  {/* RECEIVE SECTION */}
+                  <div style={{ border: '1px solid var(--border-color)', borderRadius: '0.5rem', padding: '1.5rem', backgroundColor: '#ffffff', display: 'flex', flexDirection: 'column', gap: '1rem', boxShadow: '0 1px 3px 0 rgba(0,0,0,0.05)' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid #f1f5f9', paddingBottom: '0.75rem' }}>
+                      <h3 style={{ margin: 0, color: '#16a34a', fontSize: '1.15rem', fontWeight: 'bold', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                        📥 RECEIVE SECTION
+                      </h3>
+                    </div>
+
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                      <label style={{ fontWeight: '500', fontSize: '0.875rem', color: '#475569' }}>Receive Date</label>
+                      <input 
+                        type="date" 
+                        value={receiveForm.receiveDate}
+                        onChange={e => setReceiveForm({ ...receiveForm, receiveDate: e.target.value })}
+                        style={{ padding: '0.5rem', borderRadius: '0.375rem', border: '1px solid var(--border-color)', outline: 'none', backgroundColor: '#f8fafc' }}
+                      />
+                    </div>
+
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                      <label style={{ fontWeight: '500', fontSize: '0.875rem', color: '#475569' }}>Search Issued Records</label>
+                      <input 
+                        type="text" 
+                        placeholder={selectedRecordType === 'Case Sheet' ? "Search issued to, Patient Name or IP No..." : "Search issued to, Patient Name, IP No or SL.No..."}
+                        value={searchReceiveText}
+                        onChange={e => setSearchReceiveText(e.target.value)}
+                        style={{ padding: '0.5rem', borderRadius: '0.375rem', border: '1px solid var(--border-color)', outline: 'none' }}
+                      />
+                    </div>
+
+                    {/* Issued entries list */}
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
+                      <label style={{ fontWeight: '600', fontSize: '0.875rem', color: '#1e293b' }}>Select Issued Records to Receive:</label>
+                      <div style={{ maxHeight: '250px', overflowY: 'auto', border: '1px solid #e2e8f0', borderRadius: '0.375rem' }}>
+                        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.85rem' }}>
+                          <thead style={{ backgroundColor: '#f8fafc', position: 'sticky', top: 0, borderBottom: '1px solid #e2e8f0', zIndex: 1 }}>
+                            <tr>
+                              <th style={{ padding: '0.5rem', width: '35px', textAlign: 'center' }}>
+                                <input 
+                                  type="checkbox"
+                                  checked={filteredIssuedForReceive.length > 0 && selectedReceiveIds.size === filteredIssuedForReceive.length}
+                                  onChange={handleSelectAllReceive}
+                                  style={{ cursor: 'pointer' }}
+                                />
+                              </th>
+                              <th style={{ padding: '0.5rem', textAlign: 'left' }}>
+                                {selectedRecordType === 'Case Sheet' ? 'IP No' : 'IP No / SL.No'}
+                              </th>
+                              <th style={{ padding: '0.5rem', textAlign: 'left' }}>Issued To</th>
+                              <th style={{ padding: '0.5rem', textAlign: 'center' }}>Pending</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {filteredIssuedForReceive.length === 0 ? (
+                              <tr><td colSpan="4" style={{ padding: '1rem', textAlign: 'center', color: '#94a3b8' }}>No pending issued records.</td></tr>
+                            ) : (
+                              filteredIssuedForReceive.map((mv, i) => {
+                                const days = calculatePendingDays(mv.issueDate);
+                                let alertBg = 'transparent';
+                                let alertColor = '#475569';
+                                if (days >= 1 && days <= 4) {
+                                  alertBg = '#fff7ed';
+                                  alertColor = '#c2410c';
+                                } else if (days >= 5) {
+                                  alertBg = '#fef2f2';
+                                  alertColor = '#b91c1c';
+                                }
+                                return (
+                                  <tr key={mv.dischargeEntry?.id} style={{ borderBottom: '1px solid #f1f5f9', backgroundColor: selectedReceiveIds.has(mv.dischargeEntry?.id) ? '#e6f4ea' : alertBg }}>
+                                    <td style={{ padding: '0.5rem', textAlign: 'center' }}>
+                                      <input 
+                                        type="checkbox"
+                                        checked={selectedReceiveIds.has(mv.dischargeEntry?.id)}
+                                        onChange={() => handleSelectReceive(mv.dischargeEntry?.id)}
+                                        style={{ cursor: 'pointer' }}
+                                      />
+                                    </td>
+                                    <td style={{ padding: '0.5rem' }}>
+                                      {selectedRecordType === 'Case Sheet' ? (
+                                        <div style={{ fontWeight: '600', color: 'var(--primary-color)' }}>{mv.dischargeEntry?.customPatientId}</div>
+                                      ) : (
+                                        <>
+                                          <div style={{ fontWeight: '600', color: 'var(--primary-color)' }}>{mv.dischargeEntry?.dischargeNumber || 'N/A'}</div>
+                                          <div style={{ fontSize: '0.75rem', color: '#64748b' }}>{mv.dischargeEntry?.customPatientId}</div>
+                                        </>
+                                      )}
+                                      <div style={{ fontSize: '0.8rem', fontWeight: 'bold', textTransform: 'uppercase', marginTop: '0.15rem' }}>{mv.dischargeEntry?.patientName}</div>
+                                    </td>
+                                    <td style={{ padding: '0.5rem' }}>
+                                      <div style={{ fontWeight: '500' }}>{mv.receiverName}</div>
+                                      <div style={{ fontSize: '0.75rem', color: '#64748b' }}>{mv.receiverPhone || 'No Phone'}</div>
+                                    </td>
+                                    <td style={{ padding: '0.5rem', textAlign: 'center' }}>
+                                      <span style={{ padding: '0.15rem 0.4rem', borderRadius: '0.25rem', fontSize: '0.75rem', fontWeight: 'bold', backgroundColor: days >= 5 ? '#fecaca' : (days >= 1 ? '#fed7aa' : '#e2e8f0'), color: alertColor }}>
+                                        {days} Days
+                                      </span>
+                                    </td>
+                                  </tr>
+                                );
+                              })
+                            )}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+
+                    {/* Receiver Information Panel */}
+                    {selectedReceiveIds.size > 0 && (
+                      <form onSubmit={handleBulkReceive} style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', padding: '1rem', backgroundColor: '#e6f4ea', border: '1px solid #a3cfbb', borderRadius: '0.375rem', marginTop: '0.5rem' }}>
+                        <h4 style={{ margin: 0, color: '#146c43', fontSize: '0.9rem', fontWeight: 'bold' }}>
+                          Receive Details (for {selectedReceiveIds.size} record(s))
+                        </h4>
+                        
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem' }}>
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
+                            <label style={{ fontSize: '0.75rem', fontWeight: '500', color: '#0f5132' }}>Received By *</label>
+                            <input 
+                              type="text" 
+                              required
+                              value={receiveForm.receivedBy}
+                              onChange={e => setReceiveForm({ ...receiveForm, receivedBy: e.target.value })}
+                              style={{ padding: '0.4rem', border: '1px solid #a3cfbb', borderRadius: '0.25rem', outline: 'none', fontSize: '0.85rem' }}
+                            />
+                          </div>
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
+                            <label style={{ fontSize: '0.75rem', fontWeight: '500', color: '#0f5132' }}>Phone Number</label>
+                            <input 
+                              type="text" 
+                              value={receiveForm.receivedPhone}
+                              onChange={e => setReceiveForm({ ...receiveForm, receivedPhone: e.target.value })}
+                              style={{ padding: '0.4rem', border: '1px solid #a3cfbb', borderRadius: '0.25rem', outline: 'none', fontSize: '0.85rem' }}
+                            />
+                          </div>
+                        </div>
+
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
+                          <label style={{ fontSize: '0.75rem', fontWeight: '500', color: '#0f5132' }}>Remarks</label>
+                          <input 
+                            type="text" 
+                            value={receiveForm.remarks}
+                            onChange={e => setReceiveForm({ ...receiveForm, remarks: e.target.value })}
+                            style={{ padding: '0.4rem', border: '1px solid #a3cfbb', borderRadius: '0.25rem', outline: 'none', fontSize: '0.85rem' }}
+                          />
+                        </div>
+
+                        <button 
+                          type="submit"
+                          
+                          style={{ marginTop: '0.5rem', padding: '0.5rem', backgroundColor: '#198754', color: 'white', border: 'none', borderRadius: '0.25rem', fontWeight: 'bold', cursor: 'pointer', opacity: 1 }}
+                        >
+                          {submittingMovement ? 'Processing...' : '📥 RECEIVE RECORDS'}
+                        </button>
+                      </form>
+                    )}
+                  </div>
+                </div>
+
+                {/* IMMUTABLE TRANSACTION HISTORY */}
+                <div style={{ border: '1px solid var(--border-color)', borderRadius: '0.5rem', padding: '1.5rem', backgroundColor: '#ffffff', display: 'flex', flexDirection: 'column', gap: '1rem', boxShadow: '0 1px 3px 0 rgba(0,0,0,0.05)', marginTop: '0.5rem' }}>
+                  <h3 style={{ margin: 0, color: '#475569', fontSize: '1.15rem', fontWeight: 'bold', display: 'flex', alignItems: 'center', gap: '0.5rem', borderBottom: '1px solid #f1f5f9', paddingBottom: '0.75rem' }}>
+                    📜 IMMUTABLE TRANSACTION HISTORY
+                  </h3>
+
+
+                  
+                  <DragScrollContainer>
+                    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.85rem', textAlign: 'left', whiteSpace: 'nowrap' }}>
+                      <thead>
+                        <tr style={{ backgroundColor: '#f8fafc', borderBottom: '2px solid var(--border-color)' }}>
+                          <th style={{ padding: '0.75rem' }}>Record Type</th>
+                          <th style={{ padding: '0.75rem' }}>IP No / SL.No</th>
+                          <th style={{ padding: '0.75rem' }}>Patient ID & Name</th>
+                          <th style={{ padding: '0.75rem' }}>Mother's Admission IP No</th>
+                          <th style={{ padding: '0.75rem' }}>Baby Gender</th>
+                          <th style={{ padding: '0.75rem' }}>Date of Birth</th>
+                          <th style={{ padding: '0.75rem' }}>Time of Birth</th>
+                          <th style={{ padding: '0.75rem' }}>Birth Weight (Kg)</th>
+                          <th style={{ padding: '0.75rem' }}>Length (cm)</th>
+                          <th style={{ padding: '0.75rem' }}>Head Circumference (cm)</th>
+                          <th style={{ padding: '0.75rem' }}>Delivery Type</th>
+                          <th style={{ padding: '0.75rem' }}>Place of Birth</th>
+                          <th style={{ padding: '0.75rem' }}>Issue Date</th>
+                          <th style={{ padding: '0.75rem' }}>Issued To (Phone)</th>
+                          <th style={{ padding: '0.75rem' }}>Purpose</th>
+                          <th style={{ padding: '0.75rem' }}>Receive Date / Time</th>
+                          <th style={{ padding: '0.75rem' }}>Received By (Phone)</th>
+                          <th style={{ padding: '0.75rem' }}>Status</th>
+                          <th style={{ padding: '0.75rem' }}>Remarks</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {recordMovements.length === 0 ? (
+                          <tr><td colSpan="19" style={{ padding: '1.5rem', textAlign: 'center', color: '#94a3b8' }}>No movement history found.</td></tr>
+                        ) : (
+                          recordMovements.map((mv, i) => (
+                            <tr key={mv.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                              <td style={{ padding: '0.75rem', fontWeight: '600' }}>{mv.recordType}</td>
+                              <td style={{ padding: '0.75rem', fontWeight: 'bold', color: 'var(--primary-color)' }}>
+                                {mv.recordType === 'Case Sheet' ? mv.dischargeEntry?.customPatientId : (mv.dischargeEntry?.dischargeNumber || 'N/A')}
+                              </td>
+                              <td style={{ padding: '0.75rem' }}>
+                                <div style={{ fontWeight: 'bold', textTransform: 'uppercase' }}>{mv.dischargeEntry?.patientName}</div>
+                                <div style={{ fontSize: '0.75rem', color: '#64748b' }}>{mv.dischargeEntry?.customPatientId}</div>
+                              </td>
+                              <td style={{ padding: '0.75rem' }}>{mv.dischargeEntry?.motherIpNo || '—'}</td>
+                              <td style={{ padding: '0.75rem' }}>{mv.dischargeEntry?.isNewborn ? (mv.dischargeEntry?.gender || '—') : '—'}</td>
+                              <td style={{ padding: '0.75rem' }}>{mv.dischargeEntry?.dateOfBirth || '—'}</td>
+                              <td style={{ padding: '0.75rem' }}>{mv.dischargeEntry?.timeOfBirth || '—'}</td>
+                              <td style={{ padding: '0.75rem' }}>{mv.dischargeEntry?.birthWeight || '—'}</td>
+                              <td style={{ padding: '0.75rem' }}>{mv.dischargeEntry?.babyLength || '—'}</td>
+                              <td style={{ padding: '0.75rem' }}>{mv.dischargeEntry?.headCircumference || '—'}</td>
+                              <td style={{ padding: '0.75rem' }}>{mv.dischargeEntry?.deliveryType || '—'}</td>
+                              <td style={{ padding: '0.75rem' }}>{mv.dischargeEntry?.placeOfBirth || '—'}</td>
+                              <td style={{ padding: '0.75rem', fontWeight: '500' }}>{mv.issueDate || '—'}</td>
+                              <td style={{ padding: '0.75rem' }}>
+                                <div>{mv.receiverName}</div>
+                                <div style={{ fontSize: '0.75rem', color: '#64748b' }}>{mv.receiverPhone || '—'}</div>
+                              </td>
+                              <td style={{ padding: '0.75rem' }}>{mv.purpose || '—'}</td>
+                              <td style={{ padding: '0.75rem', fontWeight: '500' }}>
+                                {mv.receiveDate ? `${mv.receiveDate} ${mv.receiveTime ? mv.receiveTime.substring(0, 5) : ''}` : '—'}
+                              </td>
+                              <td style={{ padding: '0.75rem' }}>
+                                {mv.receivedBy ? (
+                                  <>
+                                    <div>{mv.receivedBy}</div>
+                                    <div style={{ fontSize: '0.75rem', color: '#64748b' }}>{mv.receivedPhone || '—'}</div>
+                                  </>
+                                ) : '—'}
+                              </td>
+                              <td style={{ padding: '0.75rem' }}>
+                                <span style={{ 
+                                  padding: '0.2rem 0.5rem', 
+                                  borderRadius: '0.25rem', 
+                                  fontSize: '0.75rem', 
+                                  fontWeight: 'bold',
+                                  backgroundColor: mv.status === 'ISSUED' ? '#fff3cd' : '#d1e7dd',
+                                  color: mv.status === 'ISSUED' ? '#664d03' : '#0f5132'
+                                }}>
+                                  {mv.status}
+                                </span>
+                              </td>
+                              <td style={{ padding: '0.75rem', maxWidth: '200px', overflow: 'hidden', textOverflow: 'ellipsis' }} title={`Issue: ${mv.remarks || ''}\nReceive: ${mv.receiveRemarks || ''}`}>
+                                {mv.status === 'ISSUED' ? mv.remarks : mv.receiveRemarks || '—'}
+                              </td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  </DragScrollContainer>
+                  {recordMovements.length > 0 && (
+                        <div className="no-print" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '1.5rem', marginBottom: '1.5rem', padding: '1rem', backgroundColor: '#f8fafc', borderRadius: '0.5rem', border: '1px solid #e2e8f0', flexWrap: 'wrap', gap: '1rem' }}>
+                          <div style={{ display: 'flex', gap: '1rem' }}>
+                            <button 
+                              onClick={() => setRecordMovementPage(prev => Math.max(prev - 1, 0))} 
+                              disabled={recordMovementPage === 0}
+                              style={{ padding: '0.5rem 1.25rem', backgroundColor: recordMovementPage === 0 ? '#f1f5f9' : '#e2e8f0', color: recordMovementPage === 0 ? '#94a3b8' : '#334155', border: '1px solid #cbd5e1', borderRadius: '6px', fontWeight: 'bold', cursor: recordMovementPage === 0 ? 'not-allowed' : 'pointer' }}
+                            >
+                              Previous
+                            </button>
+                            <button 
+                              onClick={() => setRecordMovementPage(prev => Math.min(prev + 1, recordMovementTotalPages - 1))} 
+                              disabled={recordMovementPage >= recordMovementTotalPages - 1}
+                              style={{ padding: '0.5rem 1.25rem', backgroundColor: recordMovementPage >= recordMovementTotalPages - 1 ? '#f1f5f9' : '#e2e8f0', color: recordMovementPage >= recordMovementTotalPages - 1 ? '#94a3b8' : '#334155', border: '1px solid #cbd5e1', borderRadius: '6px', fontWeight: 'bold', cursor: recordMovementPage >= recordMovementTotalPages - 1 ? 'not-allowed' : 'pointer' }}
+                            >
+                              Next
+                            </button>
+                          </div>
+                          <span style={{ color: '#475569', fontWeight: '500' }}>
+                            Page {recordMovementPage + 1} of {recordMovementTotalPages || 1}
+                          </span>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                            <label style={{ fontSize: '0.85rem', color: '#475569', fontWeight: 'bold' }}>Records per page:</label>
+                            <select 
+                              value={rowsPerPage} 
+                              onChange={(e) => { 
+                                setRowsPerPage(Number(e.target.value)); 
+                                setPatientsPage(0); setActivePatientsPage(0); setDischargePage(0); setRecordMovementPage(0); setDestinationPage(0);
+                              }}
+                              style={{ padding: '0.35rem', borderRadius: '4px', border: '1px solid #cbd5e1', cursor: 'pointer' }}
+                            >
+                              <option value={10}>10 (Load Less)</option>
+                              <option value={25}>25</option>
+                              <option value={50}>50</option>
+                              <option value={100}>100</option>
+                              <option value={500}>500</option>
+                              <option value={10000}>All</option>
+                            </select>
+                          </div>
+                        </div>
+                      )}
+                </div>
+              </div>
+            );
+          })()}
+
+          {activeTab === 'DESTINATION_RECORDS' && (
+            <>
+              {destinationRecords.length === 0 ? (
+                <p>No destination records found.</p>
+              ) : (
+                <>
+                  <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '1rem' }}>
+                    <button onClick={downloadDestinationAsExcel}  className="btn btn-primary" style={{ backgroundColor: '#107c41', borderColor: '#107c41', display: 'flex', alignItems: 'center', gap: '0.5rem', opacity: 1 }}>
+                      <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg> Download Excel
+                    </button>
+                  </div>
+
+
+
+                  <DragScrollContainer>
+                    <table className="records-table" style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', whiteSpace: 'nowrap' }}>
+                      <thead>
+                        <tr style={{ backgroundColor: '#f8fafc', borderBottom: '2px solid var(--border-color)' }}>
+                          <th style={{ padding: '1rem' }}>patient_{selectedDestinationTable}_id</th>
+                          <th style={{ padding: '1rem' }}>Patient ID</th>
+                          <th style={{ padding: '1rem' }}>Patient Name</th>
+                          <th style={{ padding: '1rem' }}>Relation Name</th>
+                          <th style={{ padding: '1rem' }}>Admission Date</th>
+                          <th style={{ padding: '1rem' }}>Discharge Date</th>
+                          <th style={{ padding: '1rem' }}>Income</th>
+                          <th style={{ padding: '1rem' }}>Mother's Admission IP No</th>
+                          <th style={{ padding: '1rem' }}>Baby Gender</th>
+                          <th style={{ padding: '1rem' }}>Date of Birth</th>
+                          <th style={{ padding: '1rem' }}>Time of Birth</th>
+                          <th style={{ padding: '1rem' }}>Birth Weight (Kg)</th>
+                          <th style={{ padding: '1rem' }}>Length (cm)</th>
+                          <th style={{ padding: '1rem' }}>Head Circumference (cm)</th>
+                          <th style={{ padding: '1rem' }}>Delivery Type</th>
+                          <th style={{ padding: '1rem' }}>Place of Birth</th>
+                          <th style={{ padding: '1rem' }}>Village Name</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {filteredDestinationRecords.length === 0 ? (
+                          <tr><td colSpan="17" style={{ padding: '1rem', textAlign: 'center' }}>No records match the current filters.</td></tr>
+                        ) : (
+                          filteredDestinationRecords.map((record, i) => (
+                            <tr key={i} style={{ borderBottom: '1px solid var(--border-color)' }}>
+                              <td style={{ padding: '1rem', fontWeight: '500' }}>{record.destinationTableId || 'N/A'}</td>
+                              <td style={{ padding: '1rem', fontWeight: '500' }}>{record.customPatientId || 'N/A'}</td>
+                              <td style={{ padding: '1rem', fontWeight: '600' }}>{record.patientName || 'N/A'}</td>
+                              <td style={{ padding: '1rem' }}>{record.motherName || 'N/A'}</td>
+                              <td style={{ padding: '1rem' }}>{record.admissionDate || 'N/A'}</td>
+                              <td style={{ padding: '1rem', color: '#b91c1c', fontWeight: 'bold' }}>{record.dischargeDate || 'N/A'}</td>
+                              <td style={{ padding: '1rem' }}>{record.income || 'N/A'}</td>
+                              <td style={{ padding: '1rem' }}>{record.motherIpNo || '—'}</td>
+                              <td style={{ padding: '1rem' }}>{record.isNewborn ? (record.gender || '—') : '—'}</td>
+                              <td style={{ padding: '1rem' }}>{record.dateOfBirth || '—'}</td>
+                              <td style={{ padding: '1rem' }}>{record.timeOfBirth || '—'}</td>
+                              <td style={{ padding: '1rem' }}>{record.birthWeight || '—'}</td>
+                              <td style={{ padding: '1rem' }}>{record.babyLength || '—'}</td>
+                              <td style={{ padding: '1rem' }}>{record.headCircumference || '—'}</td>
+                              <td style={{ padding: '1rem' }}>{record.deliveryType || '—'}</td>
+                              <td style={{ padding: '1rem' }}>{record.placeOfBirth || '—'}</td>
+                              <td style={{ padding: '1rem', maxWidth: '250px', overflow: 'hidden', textOverflow: 'ellipsis' }} title={record.address}>{record.address || 'N/A'}</td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  </DragScrollContainer>
+                  {destinationRecords.length > 0 && (
+                    <div className="no-print" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '1.5rem', marginBottom: '1.5rem', padding: '1rem', backgroundColor: '#f8fafc', borderRadius: '0.5rem', border: '1px solid #e2e8f0', flexWrap: 'wrap', gap: '1rem' }}>
+                      <div style={{ display: 'flex', gap: '1rem' }}>
+                        <button 
+                          onClick={() => setDestinationPage(prev => Math.max(prev - 1, 0))} 
+                          disabled={destinationPage === 0}
+                          style={{ padding: '0.5rem 1.25rem', backgroundColor: destinationPage === 0 ? '#f1f5f9' : '#e2e8f0', color: destinationPage === 0 ? '#94a3b8' : '#334155', border: '1px solid #cbd5e1', borderRadius: '6px', fontWeight: 'bold', cursor: destinationPage === 0 ? 'not-allowed' : 'pointer' }}
+                        >
+                          Previous
+                        </button>
+                        <button 
+                          onClick={() => setDestinationPage(prev => Math.min(prev + 1, destinationTotalPages - 1))} 
+                          disabled={destinationPage >= destinationTotalPages - 1}
+                          style={{ padding: '0.5rem 1.25rem', backgroundColor: destinationPage >= destinationTotalPages - 1 ? '#f1f5f9' : '#e2e8f0', color: destinationPage >= destinationTotalPages - 1 ? '#94a3b8' : '#334155', border: '1px solid #cbd5e1', borderRadius: '6px', fontWeight: 'bold', cursor: destinationPage >= destinationTotalPages - 1 ? 'not-allowed' : 'pointer' }}
+                        >
+                          Next
+                        </button>
+                      </div>
+                      <span style={{ color: '#475569', fontWeight: '500' }}>
+                        Page {destinationPage + 1} of {destinationTotalPages || 1}
+                      </span>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                        <label style={{ fontSize: '0.85rem', color: '#475569', fontWeight: 'bold' }}>Records per page:</label>
+                        <select 
+                          value={rowsPerPage} 
+                          onChange={(e) => { 
+                            setRowsPerPage(Number(e.target.value)); 
+                            setPatientsPage(0); setActivePatientsPage(0); setDischargePage(0); setRecordMovementPage(0); setDestinationPage(0);
+                          }}
+                          style={{ padding: '0.35rem', borderRadius: '4px', border: '1px solid #cbd5e1', cursor: 'pointer' }}
+                        >
+                          <option value={10}>10 (Load Less)</option>
+                          <option value={25}>25</option>
+                          <option value={50}>50</option>
+                          <option value={100}>100</option>
+                          <option value={500}>500</option>
+                          <option value={10000}>All</option>
+                        </select>
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
+            </>
+          )}
+
+          {activeTab === 'DIET_LIST' && (
+            <DietListSection />
+          )}
+
+          {activeTab === 'ADMISSION_REPORT' && (
+            <AdmissionReport />
+          )}
+
+          {activeTab === 'DIET_REPORT' && (
+            <DietReport />
+          )}
+
+          {activeTab === 'DISCHARGE_REPORT' && (
+            <DischargeReport />
+          )}
+
+          {activeTab === 'ADMISSION' && viewMode === 'PRINT' && submittedData && (
+            <div className={`print-view admission-print-preview-container ${printSinglePage ? 'single-page-only' : ''}`}>
+              <div className="print-footer no-print" style={{ width: '100%', maxWidth: '210mm', display: 'flex', justifyContent: 'flex-end', gap: '1rem', marginBottom: '1rem' }}>
+                <button className="btn btn-outline" onClick={handleNewAdmission}>Back to Form</button>
+                <button className="btn btn-primary" onClick={handlePrint}>Print Record</button>
+              </div>
+              <style>{`
+                @media print {
+                  .dashboard-wrapper {
+                    display: block !important;
+                    min-height: 0 !important;
+                    background-color: white !important;
+                  }
+                  .sidebar, .modal-overlay, .no-print, .hamburger-btn, .sidebar-overlay {
+                    display: none !important;
+                  }
+                  .print-view, .admission-print-preview-container {
+                    background: transparent !important;
+                    border: none !important;
+                    padding: 0 !important;
+                    margin: 0 !important;
+                    box-shadow: none !important;
+                    display: block !important;
+                    width: 100% !important;
+                    max-width: none !important;
+                  }
+                  
+                  .admission-print-page {
+                    display: flex !important;
+                    flex-direction: column !important;
+                    justify-content: space-between !important;
+                    width: 210mm !important;
+                    height: 297mm !important;
+                    margin: 0 !important;
+                    padding: 6mm 8mm 6mm 8mm !important;
+                    box-sizing: border-box !important;
+                    background-color: white !important;
+                    color: #0f3b8c !important;
+                    position: relative !important;
+                    font-size: 14px !important;
+                  }
+                  
+                  .admission-print-page.page-one {
+                    padding: 6mm 8mm 6mm 8mm !important;
+                  }
+                  
+                  @page {
+                    size: A4 portrait !important;
+                    margin: 0 !important;
+                  }
+                  body {
+                    background-color: white !important;
+                    color: #0f3b8c !important;
+                    margin: 0 !important;
+                    padding: 0 !important;
+                  }
+                }
+                
+                .admission-print-preview-container {
+                  background-color: #f1f5f9;
+                  padding: 2rem;
+                  display: flex;
+                  flex-direction: column;
+                  align-items: center;
+                  gap: 2rem;
+                }
+                
+                .admission-print-page {
+                  background-color: white;
+                  width: 210mm;
+                  height: auto;
+                  padding: 15mm;
+                  box-sizing: border-box;
+                  box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
+                  border: none !important;
+                  display: flex;
+                  flex-direction: column;
+                  position: relative;
+                  font-size: 14px !important;
+                }
+
+                .admission-print-page,
+                .admission-print-page h2,
+                .admission-print-page h3,
+                .admission-print-page p,
+                .admission-print-page strong,
+                .admission-print-page span,
+                .admission-print-page th,
+                .admission-print-page td,
+                .admission-print-page table {
+                  color: #0f3b8c;
+                  border-color: #0f3b8c;
+                }
+
+                .transfer-green, .transfer-green div, .transfer-green span, .transfer-green strong, .transfer-green td {
+                  color: #0d5c3a !important;
+                  border-color: #0d5c3a !important;
+                }
+                .transfer-green .transfer-header-pill {
+                  color: #ffffff !important;
+                }
+                .discharge-red, .discharge-red div, .discharge-red span, .discharge-red strong, .discharge-red td {
+                  color: #5c0d0d !important;
+                  border-color: #5c0d0d !important;
+                }
+                .discharge-red .discharge-header-pill {
+                  color: #ffffff !important;
+                }
+              `}</style>
+              
+              {/* PAGE 1: à®šà¯‡à®°à¯à®•à¯à®•à¯ˆ à®…à®Ÿà¯à®Ÿà¯ˆ & à®®à®¾à®±à¯à®±à¯/à®µà¯†à®³à®¿à®¯à¯‡à®±à¯à®± à®µà®¿à®µà®°à®™à¯à®•à®³à¯ (Patient Information & Transfer/Discharge Details) */}
+              <div className="admission-print-page page-one" style={{
+                fontFamily: "'Outfit', 'Inter', sans-serif",
+                color: '#0f3b8c',
+                padding: '6mm 8mm',
+                height: '297mm',
+                boxSizing: 'border-box',
+                display: 'flex',
+                flexDirection: 'column',
+                justifyContent: 'space-between',
+                border: '2px solid #0f3b8c',
+                borderRadius: '8px',
+                backgroundColor: '#ffffff'
+              }}>
+                {/* Header Section */}
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', borderBottom: '2.5px solid #0f3b8c', paddingBottom: '8px' }}>
+                  {/* Left: TN Logo */}
+                  <img src={tnLogo} alt="TN Logo" style={{ width: '75px', height: '75px', objectFit: 'contain' }} />
+                  
+                  {/* Center: Title */}
+                  <div style={{ textAlign: 'center', flexGrow: 1 }}>
+                    <h1 style={{ fontSize: '28px', margin: '0', fontWeight: '800', color: '#0f3b8c', letterSpacing: '0.5px', textTransform: 'uppercase' }}>
+                      GOVERNMENT HOSPITAL
+                    </h1>
+                    <h2 style={{ fontSize: '23px', margin: '0', fontWeight: '800', color: '#d92323', letterSpacing: '0.5px', textTransform: 'uppercase' }}>
+                      VIRUTHACHALAM
+                    </h2>
+                    <div style={{ 
+                      display: 'inline-block', 
+                      backgroundColor: '#0f3b8c', 
+                      color: '#ffffff', 
+                      padding: '4px 22px', 
+                      borderRadius: '20px', 
+                      fontWeight: 'bold', 
+                      fontSize: '15px', 
+                      marginTop: '4px',
+                      textTransform: 'uppercase'
+                    }}>
+                      ADMISSION CARD & DIET SHEET
+                    </div>
+                  </div>
+                  
+                  {/* Right: IP No Box */}
+                  <div style={{ 
+                    border: '2px solid #0f3b8c', 
+                    borderRadius: '12px', 
+                    padding: '8px 12px', 
+                    minWidth: '150px', 
+                    height: 'fit-content',
+                    textAlign: 'left'
+                  }}>
+                    <span style={{ fontWeight: 'bold', fontSize: '14px', color: '#0f3b8c' }}>IP No. : </span>
+                    <span style={{ fontWeight: '900', fontSize: '18px', color: '#000000', borderBottom: '1.5px solid #000000', paddingLeft: '6px', minWidth: '65px', display: 'inline-block' }}>
+                      {submittedData.patientId}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Patient Info Boxes */}
+                <div style={{ display: 'flex', gap: '15px', width: '100%', marginTop: '10px' }}>
+                  {/* Left Column Box */}
+                  <div style={{ 
+                    flex: 1, 
+                    border: '2px solid #0f3b8c', 
+                    borderRadius: '8px', 
+                    padding: '10px 12px', 
+                    position: 'relative',
+                    paddingTop: '20px'
+                  }}>
+                    {/* Header Pill */}
+                    <div style={{
+                      position: 'absolute',
+                      top: '-12px',
+                      left: '50%',
+                      transform: 'translateX(-50%)',
+                      backgroundColor: '#0f3b8c',
+                      color: '#ffffff',
+                      padding: '3px 18px',
+                      borderRadius: '12px',
+                      fontWeight: 'bold',
+                      fontSize: '13px',
+                      whiteSpace: 'nowrap'
+                    }}>
+                      LEFT SIDE BOX-1
+                    </div>
+                    
+                    {/* Fields */}
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', fontSize: '13.5px' }}>
+                      <div style={{ display: 'flex', alignItems: 'baseline' }}>
+                        <span style={{ fontWeight: 'bold', width: '125px' }}>Ward & Bed No.</span>
+                        <span style={{ margin: '0 4px' }}>:</span>
+                        <span style={{ borderBottom: '1.5px solid #0f3b8c', flexGrow: 1, color: '#000000', fontWeight: 'bold', paddingBottom: '1px' }}>
+                          {submittedData.wardName} / _________
+                        </span>
+                      </div>
+                      <div style={{ display: 'flex', alignItems: 'baseline' }}>
+                        <span style={{ fontWeight: 'bold', width: '125px' }}>Age / Gender</span>
+                        <span style={{ margin: '0 4px' }}>:</span>
+                        <span style={{ borderBottom: '1.5px solid #0f3b8c', flexGrow: 1, color: '#000000', fontWeight: 'bold', paddingBottom: '1px' }}>
+                          {submittedData.age} / {submittedData.gender}
+                        </span>
+                      </div>
+                      <div style={{ display: 'flex', alignItems: 'baseline' }}>
+                        <span style={{ fontWeight: 'bold', width: '125px' }}>Relation Name</span>
+                        <span style={{ margin: '0 4px' }}>:</span>
+                        <span style={{ borderBottom: '1.5px solid #0f3b8c', flexGrow: 1, color: '#000000', fontWeight: 'bold', paddingBottom: '1px' }}>
+                          {submittedData.motherName || 'N/A'}
+                        </span>
+                      </div>
+                      <div style={{ display: 'flex', alignItems: 'baseline' }}>
+                        <span style={{ fontWeight: 'bold', width: '125px' }}>Admission Date</span>
+                        <span style={{ margin: '0 4px' }}>:</span>
+                        <span style={{ borderBottom: '1.5px solid #0f3b8c', flexGrow: 1, color: '#000000', fontWeight: 'bold', paddingBottom: '1px' }}>
+                          {submittedData.admissionDate}
+                        </span>
+                      </div>
+                      <div style={{ display: 'flex', alignItems: 'baseline' }}>
+                        <span style={{ fontWeight: 'bold', width: '125px' }}>Mobile No.</span>
+                        <span style={{ margin: '0 4px' }}>:</span>
+                        <span style={{ borderBottom: '1.5px solid #0f3b8c', flexGrow: 1, color: '#000000', fontWeight: 'bold', paddingBottom: '1px' }}>
+                          {submittedData.mobileNo}
+                        </span>
+                      </div>
+                      <div style={{ display: 'flex', alignItems: 'baseline' }}>
+                        <span style={{ fontWeight: 'bold', width: '125px' }}>Occupation</span>
+                        <span style={{ margin: '0 4px' }}>:</span>
+                        <span style={{ borderBottom: '1.5px solid #0f3b8c', flexGrow: 1, color: '#000000', fontWeight: 'bold', paddingBottom: '1px' }}>
+                          {submittedData.occupation || 'N/A'}
+                        </span>
+                      </div>
+                      <div style={{ display: 'flex', flexDirection: 'column' }}>
+                        <div style={{ display: 'flex', alignItems: 'baseline' }}>
+                          <span style={{ fontWeight: 'bold', width: '125px' }}>Address</span>
+                          <span style={{ margin: '0 4px' }}>:</span>
+                          <span style={{ borderBottom: '1.5px solid #0f3b8c', flexGrow: 1, color: '#000000', fontWeight: 'bold', paddingBottom: '1px', wordBreak: 'break-all' }}>
+                            {submittedData.address}
+                          </span>
+                        </div>
+                        <div style={{ borderBottom: '1.5px solid #0f3b8c', height: '18px', marginTop: '4px' }}></div>
+                        <div style={{ borderBottom: '1.5px solid #0f3b8c', height: '18px', marginTop: '4px' }}></div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Right Column Box */}
+                  <div style={{ 
+                    flex: 1, 
+                    border: '2px solid #0f3b8c', 
+                    borderRadius: '8px', 
+                    padding: '10px 12px', 
+                    position: 'relative',
+                    paddingTop: '20px'
+                  }}>
+                    {/* Header Pill */}
+                    <div style={{
+                      position: 'absolute',
+                      top: '-12px',
+                      left: '50%',
+                      transform: 'translateX(-50%)',
+                      backgroundColor: '#0f3b8c',
+                      color: '#ffffff',
+                      padding: '3px 18px',
+                      borderRadius: '12px',
+                      fontWeight: 'bold',
+                      fontSize: '13px',
+                      whiteSpace: 'nowrap'
+                    }}>
+                      RIGHT SIDE BOX-1
+                    </div>
+                    
+                    {/* Fields */}
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', fontSize: '13.5px' }}>
+                      <div style={{ display: 'flex', alignItems: 'baseline' }}>
+                        <span style={{ fontWeight: 'bold', width: '135px' }}>IP No.</span>
+                        <span style={{ margin: '0 4px' }}>:</span>
+                        <span style={{ borderBottom: '1.5px solid #0f3b8c', flexGrow: 1, color: '#000000', fontWeight: 'bold', paddingBottom: '1px' }}>
+                          {submittedData.patientId}
+                        </span>
+                      </div>
+                      <div style={{ display: 'flex', alignItems: 'baseline' }}>
+                        <span style={{ fontWeight: 'bold', width: '135px' }}>Patient Name</span>
+                        <span style={{ margin: '0 4px' }}>:</span>
+                        <span style={{ borderBottom: '1.5px solid #0f3b8c', flexGrow: 1, color: '#000000', fontWeight: 'bold', paddingBottom: '1px', textTransform: 'uppercase' }}>
+                          {submittedData.patientName}
+                        </span>
+                      </div>
+                      <div style={{ display: 'flex', alignItems: 'baseline' }}>
+                        <span style={{ fontWeight: 'bold', width: '135px' }}>Case Type</span>
+                        <span style={{ margin: '0 4px' }}>:</span>
+                        <span style={{ borderBottom: '1.5px solid #0f3b8c', flexGrow: 1, color: '#000000', fontWeight: 'bold', paddingBottom: '1px' }}>
+                          {submittedData.caseType === 'MLC' ? 'MLC (AR No: ' + (submittedData.arNo || 'N/A') + ')' : 'NON MLC'}
+                        </span>
+                      </div>
+                      <div style={{ display: 'flex', alignItems: 'baseline' }}>
+                        <span style={{ fontWeight: 'bold', width: '135px' }}>Admission Time</span>
+                        <span style={{ margin: '0 4px' }}>:</span>
+                        <span style={{ borderBottom: '1.5px solid #0f3b8c', flexGrow: 1, color: '#000000', fontWeight: 'bold', paddingBottom: '1px' }}>
+                          {formatTime12Hour(submittedData.admissionTime)}
+                        </span>
+                      </div>
+                      <div style={{ display: 'flex', alignItems: 'baseline' }}>
+                        <span style={{ fontWeight: 'bold', width: '135px' }}>Aadhaar No.</span>
+                        <span style={{ margin: '0 4px' }}>:</span>
+                        <span style={{ borderBottom: '1.5px solid #0f3b8c', flexGrow: 1, color: '#000000', fontWeight: 'bold', paddingBottom: '1px' }}>
+                          {submittedData.aadharNo || 'N/A'}
+                        </span>
+                      </div>
+                      <div style={{ display: 'flex', alignItems: 'baseline' }}>
+                        <span style={{ fontWeight: 'bold', width: '135px' }}>Monthly Income</span>
+                        <span style={{ margin: '0 4px' }}>:</span>
+                        <span style={{ borderBottom: '1.5px solid #0f3b8c', flexGrow: 1, color: '#000000', fontWeight: 'bold', paddingBottom: '1px' }}>
+                          {submittedData.income || 'N/A'}
+                        </span>
+                      </div>
+                      <div style={{ display: 'flex', flexDirection: 'column' }}>
+                        <div style={{ display: 'flex', alignItems: 'baseline' }}>
+                          <span style={{ fontWeight: 'bold', width: '135px' }}>Diagnosis / Remarks</span>
+                          <span style={{ margin: '0 4px' }}>:</span>
+                          <span style={{ borderBottom: '1.5px solid #0f3b8c', flexGrow: 1, color: '#000000', fontWeight: 'bold', paddingBottom: '1px' }}>
+                          </span>
+                        </div>
+                        <div style={{ borderBottom: '1.5px solid #0f3b8c', height: '18px', marginTop: '4px' }}></div>
+                        <div style={{ borderBottom: '1.5px solid #0f3b8c', height: '18px', marginTop: '4px' }}></div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Diet Distribution Sheet Section */}
+                <div style={{ 
+                  border: '2px solid #0f3b8c', 
+                  borderRadius: '8px', 
+                  padding: '10px 12px', 
+                  position: 'relative',
+                  paddingTop: '20px',
+                  marginTop: '10px',
+                  width: '100%',
+                  boxSizing: 'border-box'
+                }}>
+                  {/* Header Pill */}
+                  <div style={{
+                    position: 'absolute',
+                    top: '-12px',
+                    left: '50%',
+                    transform: 'translateX(-50%)',
+                    backgroundColor: '#0f3b8c',
+                    color: '#ffffff',
+                    padding: '3px 24px',
+                    borderRadius: '12px',
+                    fontWeight: 'bold',
+                    fontSize: '13px',
+                    whiteSpace: 'nowrap',
+                    textTransform: 'uppercase'
+                  }}>
+                    Diet Distribution Sheet
+                  </div>
+                  
+                  {/* Diet Table */}
+                  <table style={{ 
+                    width: '100%', 
+                    borderCollapse: 'collapse', 
+                    border: 'none',
+                    fontSize: '13px',
+                    textAlign: 'center'
+                  }}>
+                    <thead>
+                      <tr>
+                        <th style={{ border: '1.5px solid #0f3b8c', borderTop: 'none', borderLeft: 'none', padding: '6px', width: '12%', color: '#0f3b8c', fontWeight: 'bold' }}>Date</th>
+                        <th style={{ border: '1.5px solid #0f3b8c', borderTop: 'none', padding: '6px', width: '16%', color: '#0f3b8c', fontWeight: 'bold' }}>Morning</th>
+                        <th style={{ border: '1.5px solid #0f3b8c', borderTop: 'none', padding: '6px', width: '16%', color: '#0f3b8c', fontWeight: 'bold' }}>Noon</th>
+                        <th style={{ border: '1.5px solid #0f3b8c', borderTop: 'none', padding: '6px', width: '16%', color: '#0f3b8c', fontWeight: 'bold' }}>Evening</th>
+                        <th style={{ border: '1.5px solid #0f3b8c', borderTop: 'none', padding: '6px', width: '16%', color: '#0f3b8c', fontWeight: 'bold' }}>Night</th>
+                        <th style={{ border: '1.5px solid #0f3b8c', borderTop: 'none', borderRight: 'none', padding: '6px', width: '24%', color: '#0f3b8c', fontWeight: 'bold' }}>Remarks</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {[...Array(6)].map((_, i) => (
+                        <tr key={i}>
+                          <td style={{ border: '1.5px solid #0f3b8c', borderLeft: 'none', height: '26px', borderBottom: i === 5 ? 'none' : '1.5px solid #0f3b8c' }}></td>
+                          <td style={{ border: '1.5px solid #0f3b8c', height: '26px', borderBottom: i === 5 ? 'none' : '1.5px solid #0f3b8c' }}></td>
+                          <td style={{ border: '1.5px solid #0f3b8c', height: '26px', borderBottom: i === 5 ? 'none' : '1.5px solid #0f3b8c' }}></td>
+                          <td style={{ border: '1.5px solid #0f3b8c', height: '26px', borderBottom: i === 5 ? 'none' : '1.5px solid #0f3b8c' }}></td>
+                          <td style={{ border: '1.5px solid #0f3b8c', height: '26px', borderBottom: i === 5 ? 'none' : '1.5px solid #0f3b8c' }}></td>
+                          <td style={{ border: '1.5px solid #0f3b8c', borderRight: 'none', height: '26px', borderBottom: i === 5 ? 'none' : '1.5px solid #0f3b8c' }}></td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* Transfer & Discharge Details */}
+                <div style={{ display: 'flex', gap: '15px', width: '100%', marginTop: '10px' }}>
+                  {/* Left Column: Transfer Details */}
+                  <div className="transfer-green" style={{ 
+                    flex: 1, 
+                    border: '2px solid #0d5c3a', 
+                    borderRadius: '8px', 
+                    padding: '10px 12px', 
+                    position: 'relative',
+                    paddingTop: '20px',
+                    color: '#0d5c3a'
+                  }}>
+                    {/* Header Pill */}
+                    <div className="transfer-header-pill" style={{
+                      position: 'absolute',
+                      top: '-12px',
+                      left: '50%',
+                      transform: 'translateX(-50%)',
+                      backgroundColor: '#0d5c3a',
+                      color: '#ffffff',
+                      padding: '3px 20px',
+                      borderRadius: '12px',
+                      fontWeight: 'bold',
+                      fontSize: '13px',
+                      whiteSpace: 'nowrap',
+                      textTransform: 'uppercase'
+                    }}>
+                      Transfer Details
+                    </div>
+                    
+                    {/* Fields */}
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', fontSize: '13.5px' }}>
+                      <div style={{ display: 'flex', alignItems: 'baseline' }}>
+                        <span style={{ fontWeight: 'bold', width: '135px', color: '#0d5c3a' }}>Transfer To Ward</span>
+                        <span style={{ margin: '0 4px', color: '#0d5c3a' }}>:</span>
+                        <span style={{ borderBottom: '1.5px solid #0d5c3a', flexGrow: 1 }}></span>
+                      </div>
+                      <div style={{ display: 'flex', alignItems: 'baseline' }}>
+                        <span style={{ fontWeight: 'bold', width: '135px', color: '#0d5c3a' }}>Transfer Out Date</span>
+                        <span style={{ margin: '0 4px', color: '#0d5c3a' }}>:</span>
+                        <span style={{ borderBottom: '1.5px solid #0d5c3a', flexGrow: 1 }}></span>
+                      </div>
+                      
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', marginTop: '2px' }}>
+                        <span style={{ fontWeight: 'bold', color: '#0d5c3a' }}>Medical Officer Signature :</span>
+                        <div style={{ 
+                          border: '1.5px solid #0d5c3a', 
+                          borderRadius: '6px', 
+                          height: '48px', 
+                          width: '100%',
+                          backgroundColor: '#ffffff'
+                        }}></div>
+                      </div>
+                      
+                      <div style={{ display: 'flex', alignItems: 'baseline', marginTop: '2px' }}>
+                        <span style={{ fontWeight: 'bold', width: '135px', color: '#0d5c3a' }}>Medical Officer Name</span>
+                        <span style={{ margin: '0 4px', color: '#0d5c3a' }}>:</span>
+                        <span style={{ borderBottom: '1.5px solid #0d5c3a', flexGrow: 1 }}></span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Right Column: Discharge Details */}
+                  <div className="discharge-red" style={{ 
+                    flex: 1, 
+                    border: '2px solid #5c0d0d', 
+                    borderRadius: '8px', 
+                    padding: '10px 12px', 
+                    position: 'relative',
+                    paddingTop: '20px',
+                    color: '#5c0d0d'
+                  }}>
+                    {/* Header Pill */}
+                    <div className="discharge-header-pill" style={{
+                      position: 'absolute',
+                      top: '-12px',
+                      left: '50%',
+                      transform: 'translateX(-50%)',
+                      backgroundColor: '#5c0d0d',
+                      color: '#ffffff',
+                      padding: '3px 20px',
+                      borderRadius: '12px',
+                      fontWeight: 'bold',
+                      fontSize: '13px',
+                      whiteSpace: 'nowrap',
+                      textTransform: 'uppercase'
+                    }}>
+                      Discharge Details
+                    </div>
+                    
+                    {/* Fields */}
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '7px', fontSize: '13.5px' }}>
+                      <div style={{ display: 'flex', alignItems: 'baseline' }}>
+                        <span style={{ fontWeight: 'bold', width: '110px', color: '#5c0d0d' }}>Discharge Date</span>
+                        <span style={{ margin: '0 4px', color: '#5c0d0d' }}>:</span>
+                        <span style={{ borderBottom: '1.5px solid #5c0d0d', flexGrow: 1 }}></span>
+                      </div>
+                      <div style={{ display: 'flex', alignItems: 'baseline' }}>
+                        <span style={{ fontWeight: 'bold', width: '110px', color: '#5c0d0d' }}>Discharge Time</span>
+                        <span style={{ margin: '0 4px', color: '#5c0d0d' }}>:</span>
+                        <span style={{ borderBottom: '1.5px solid #5c0d0d', flexGrow: 1 }}></span>
+                      </div>
+                      <div style={{ display: 'flex', alignItems: 'baseline' }}>
+                        <span style={{ fontWeight: 'bold', width: '110px', color: '#5c0d0d' }}>Discharge Type</span>
+                        <span style={{ margin: '0 4px', color: '#5c0d0d' }}>:</span>
+                        <span style={{ borderBottom: '1.5px solid #5c0d0d', flexGrow: 1 }}></span>
+                      </div>
+                      <div style={{ display: 'flex', alignItems: 'baseline' }}>
+                        <span style={{ fontWeight: 'bold', width: '110px', color: '#5c0d0d' }}>Case Type</span>
+                        <span style={{ margin: '0 4px', color: '#5c0d0d' }}>:</span>
+                        <span style={{ borderBottom: '1.5px solid #5c0d0d', flexGrow: 1 }}></span>
+                      </div>
+                      
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                        <span style={{ fontWeight: 'bold', color: '#5c0d0d' }}>Sign & Seal :</span>
+                        <div style={{ 
+                          border: '1.5px solid #5c0d0d', 
+                          borderRadius: '6px', 
+                          height: '42px', 
+                          width: '100%',
+                          backgroundColor: '#ffffff'
+                        }}></div>
+                      </div>
+                      
+                      <div style={{ display: 'flex', alignItems: 'baseline' }}>
+                        <span style={{ fontWeight: 'bold', width: '45px', color: '#5c0d0d' }}>Name:</span>
+                        <span style={{ borderBottom: '1.5px solid #5c0d0d', flexGrow: 1 }}></span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Footer Note */}
+                <div style={{ 
+                  textAlign: 'center', 
+                  fontSize: '14px', 
+                  fontWeight: 'bold', 
+                  color: '#0f3b8c',
+                  marginTop: '12px',
+                  width: '100%'
+                }}>
+                  Note : All entries should be filled manually only.
+                </div>
+              </div>
+            </div>
+          )}
+
+          {activeTab === 'ADMISSION' && viewMode === 'FORM' && (
+            <div className="admission-form-wrapper" style={{ display: 'flex', flexDirection: 'column', height: '100%', position: 'relative' }}>
+                      
+                      {/* NEW ACTIVE PATIENTS REPORT UI */}
+                      <style>{`
+                        .new-adm-stats-boxes {
+                          display: flex;
+                          gap: 8px;
+                          margin-bottom: 20px;
+                          padding: 10px;
+                          background: white;
+                          border-radius: 6px;
+                          box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+                          border: 1px solid #e2e8f0;
+                          justify-content: space-around;
+                        }
+                        .stat-box {
+                          display: flex;
+                          align-items: center;
+                          gap: 8px;
+                          padding: 10px;
+                          border-left: 4px solid transparent;
+                          background: #f8fafc;
+                          border-radius: 4px;
+                          cursor: pointer;
+                          user-select: none;
+                          transition: transform 0.2s ease, box-shadow 0.2s ease;
+                        }
+                        .stat-box:hover {
+                          transform: translateY(-2px);
+                          box-shadow: 0 4px 10px rgba(0,0,0,0.12);
+                        }
+                        .stat-box.green { border-left-color: #16a34a; }
+                        .stat-box.red { border-left-color: #dc2626; }
+                        .stat-box.purple { border-left-color: #9333ea; }
+                        .stat-box.blue { border-left-color: #2563eb; }
+                        .stat-box.orange { border-left-color: #ea580c; }
+                        
+                        .stat-icon { font-size: 24px; }
+                        .stat-text {
+                          display: flex;
+                          flex-direction: column;
+                          align-items: center;
+                        }
+                        .stat-label { font-size: 14px; font-weight: bold; color: #94a3b8; }
+                        .stat-value { font-size: 24px; font-weight: 900; line-height: 1; }
+                        
+                        .stat-box.green .stat-icon, .stat-box.green .stat-label { color: #4ade80; }
+                        .stat-box.green .stat-value { color: #22c55e; }
+                        
+                        .stat-box.red .stat-icon, .stat-box.red .stat-label { color: #f87171; }
+                        .stat-box.red .stat-value { color: #ef4444; }
+                        
+                        .stat-box.purple .stat-icon, .stat-box.purple .stat-label { color: #c084fc; }
+                        .stat-box.purple .stat-value { color: #a855f7; }
+                        
+                        .stat-box.blue .stat-icon, .stat-box.blue .stat-label { color: #60a5fa; }
+                        .stat-box.blue .stat-value { color: #3b82f6; }
+                        
+                        .stat-box.orange .stat-icon, .stat-box.orange .stat-label { color: #fb923c; }
+                        .stat-box.orange .stat-value { color: #f97316; }
+                      `}</style>
+                      <div className="new-adm-stats-boxes">
+                        <div className="stat-box green" onClick={() => openStatsModal("TODAY_ADMISSIONS", "Today's Admissions")} title="Click to view Today's Admission Report">
+                          <div className="stat-icon">🟢</div>
+                          <div className="stat-text">
+                            <div className="stat-label">TODAY'S ADMISSIONS</div>
+                            <div className="stat-value">
+                              {dashboardStats.todaysAdmissions}
+                            </div>
+                          </div>
+                        </div>
+                        <div className="stat-box red" onClick={() => openStatsModal("TODAY_DISCHARGES", "Today's Discharges")} title="Click to view Today's Discharge Report">
+                          <div className="stat-icon">🔴</div>
+                          <div className="stat-text">
+                            <div className="stat-label">TODAY'S DISCHARGES</div>
+                            <div className="stat-value">
+                              {dashboardStats.todaysDischarges}
+                            </div>
+                          </div>
+                        </div>
+                        <div className="stat-box purple" onClick={() => openStatsModal("OCCUPIED_BEDS", "Occupied Beds / Active Patients")} title="Click to view Occupied Beds / Active Patients List">
+                          <div className="stat-icon">🟣</div>
+                          <div className="stat-text">
+                            <div className="stat-label">NO. OF OCCUPIED BEDS</div>
+                            <div className="stat-value">{dashboardStats.occupiedBeds}</div>
+                          </div>
+                        </div>
+                        <div className="stat-box blue" onClick={() => setActiveTab('DIET_REPORT')} title="Click to view Bed Occupancy Report">
+                          <div className="stat-icon">🔵</div>
+                          <div className="stat-text">
+                            <div className="stat-label">BED OCCUPANCY (%)</div>
+                            <div className="stat-value">
+                              {dashboardStats.occupiedBeds > 0 ? ((dashboardStats.occupiedBeds / 368) * 100).toFixed(2) : "0.00"} %
+                            </div>
+                          </div>
+                        </div>
+                        <div className="stat-box orange" onClick={() => setActiveTab('DIET_REPORT')} title="Click to view Sanctioned Beds Report">
+                          <div className="stat-icon">🛏️</div>
+                          <div className="stat-text">
+                            <div className="stat-label">Sanctioned Beds</div>
+                            <div className="stat-value">368</div>
+                          </div>
+                        </div>
+                      </div>
+                      
+                      {/* LIVE SHIFT COUNTS */}
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem', marginBottom: '1.5rem', marginTop: '1.5rem' }}>
+                        <div style={{ background: 'linear-gradient(135deg, #fdfbfb 0%, #ebedee 100%)', padding: '1rem', borderRadius: '8px', boxShadow: '0 4px 6px rgba(0,0,0,0.05)', textAlign: 'center', border: '1px solid #e2e8f0', cursor: 'pointer' }} onClick={() => openStatsModal('SHIFT_1', 'Shift 1 Admissions (12 AM - 6 AM)')}>
+                          <h4 style={{ margin: '0 0 0.5rem 0', color: '#475569', fontSize: '0.9rem', textTransform: 'uppercase' }}>Shift 1 (12 AM - 6 AM)</h4>
+                          <div style={{ fontSize: '1.8rem', fontWeight: 'bold', color: '#1e293b' }}>{dashboardStats.shift1Admissions || 0}</div>
+                        </div>
+                        <div style={{ background: 'linear-gradient(135deg, #e0c3fc 0%, #8ec5fc 100%)', padding: '1rem', borderRadius: '8px', boxShadow: '0 4px 6px rgba(0,0,0,0.05)', textAlign: 'center', border: '1px solid #e2e8f0', cursor: 'pointer' }} onClick={() => openStatsModal('SHIFT_2', 'Shift 2 Admissions (6 AM - 12 PM)')}>
+                          <h4 style={{ margin: '0 0 0.5rem 0', color: '#475569', fontSize: '0.9rem', textTransform: 'uppercase' }}>Shift 2 (6 AM - 12 PM)</h4>
+                          <div style={{ fontSize: '1.8rem', fontWeight: 'bold', color: '#1e293b' }}>{dashboardStats.shift2Admissions || 0}</div>
+                        </div>
+                        <div style={{ background: 'linear-gradient(135deg, #ffecd2 0%, #fcb69f 100%)', padding: '1rem', borderRadius: '8px', boxShadow: '0 4px 6px rgba(0,0,0,0.05)', textAlign: 'center', border: '1px solid #e2e8f0', cursor: 'pointer' }} onClick={() => openStatsModal('SHIFT_3', 'Shift 3 Admissions (12 PM - 6 PM)')}>
+                          <h4 style={{ margin: '0 0 0.5rem 0', color: '#475569', fontSize: '0.9rem', textTransform: 'uppercase' }}>Shift 3 (12 PM - 6 PM)</h4>
+                          <div style={{ fontSize: '1.8rem', fontWeight: 'bold', color: '#1e293b' }}>{dashboardStats.shift3Admissions || 0}</div>
+                        </div>
+                        <div style={{ background: 'linear-gradient(135deg, #cfd9df 0%, #e2ebf0 100%)', padding: '1rem', borderRadius: '8px', boxShadow: '0 4px 6px rgba(0,0,0,0.05)', textAlign: 'center', border: '1px solid #e2e8f0', cursor: 'pointer' }} onClick={() => openStatsModal('SHIFT_4', 'Shift 4 Admissions (6 PM - 12 AM)')}>
+                          <h4 style={{ margin: '0 0 0.5rem 0', color: '#475569', fontSize: '0.9rem', textTransform: 'uppercase' }}>Shift 4 (6 PM - 12 AM)</h4>
+                          <div style={{ fontSize: '1.8rem', fontWeight: 'bold', color: '#1e293b' }}>{dashboardStats.shift4Admissions || 0}</div>
+                        </div>
+                      </div>
+
+              <style>{`
+                .new-adm-wrapper {
+                  background: white;
+                  border: 2px solid #0f172a;
+                  border-radius: 4px;
+                  overflow: visible;
+                  font-family: 'Inter', sans-serif;
+                  color: #1e293b;
+                  box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
+                  flex-grow: 1;
+                  display: flex;
+                  flex-direction: column;
+                  position: relative;
+                  margin-top: 15px;
+                }
+
+                .new-adm-header {
+                  background: #0f172a;
+                  display: flex;
+                  justify-content: space-between;
+                  align-items: center;
+                  padding: 4px 15px;
+                  border-bottom: 2px solid #fbbf24;
+                  color: white;
+                }
+                .new-adm-header-center {
+                  text-align: center;
+                  flex-grow: 1;
+                }
+                .new-adm-header-center h2 {
+                  font-size: 30px;
+                  font-weight: 800;
+                  margin: 0;
+                  letter-spacing: 0.5px;
+                  color: white;
+                }
+                .new-adm-header-center h3 {
+                  font-size: 24px;
+                  font-weight: 700;
+                  margin: 0;
+                  color: #fbbf24;
+                }
+                .new-adm-print-btn {
+                  background: #fbbf24;
+                  color: #000;
+                  font-weight: 800;
+                  border: none;
+                  padding: 6px 16px;
+                  border-radius: 4px;
+                  cursor: pointer;
+                  display: flex;
+                  align-items: center;
+                  gap: 8px;
+                  font-size: 15px;
+                }
+                .new-adm-stats-bar {
+                  display: flex;
+                  align-items: center;
+                  justify-content: space-between;
+                  padding: 4px 10px;
+                  background: #0F172A;
+                  border-bottom: 1px solid #1e293b;
+                }
+                .new-adm-stats-boxes {
+                  display: flex;
+                  gap: 8px;
+                  flex-grow: 1;
+                  justify-content: space-around;
+                }
+                .stat-box {
+                  display: flex;
+                  align-items: center;
+                  gap: 8px;
+                  padding: 2px 10px;
+                  border-left: 1px solid #1e293b;
+                }
+                .stat-box:first-child { border-left: none; }
+                .stat-icon { font-size: 24px; }
+                .stat-text {
+                  display: flex;
+                  flex-direction: column;
+                  align-items: center;
+                }
+                .stat-label { font-size: 14px; font-weight: bold; color: #94a3b8; }
+                .stat-value { font-size: 24px; font-weight: 900; line-height: 1; }
+                
+                .stat-box.green .stat-icon, .stat-box.green .stat-label { color: #4ade80; }
+                .stat-box.green .stat-value { color: #22c55e; }
+                
+                .stat-box.red .stat-icon, .stat-box.red .stat-label { color: #f87171; }
+                .stat-box.red .stat-value { color: #ef4444; }
+                
+                .stat-box.purple .stat-icon, .stat-box.purple .stat-label { color: #c084fc; }
+                .stat-box.purple .stat-value { color: #a855f7; }
+                
+                .stat-box.blue .stat-icon, .stat-box.blue .stat-label { color: #60a5fa; }
+                .stat-box.blue .stat-value { color: #3b82f6; }
+                
+                .stat-box.orange .stat-icon, .stat-box.orange .stat-label { color: #fb923c; }
+                .stat-box.orange .stat-value { color: #f97316; }
+
+                
+                .child-adm-box input[type="checkbox"] {
+                  width: 22px !important;
+                  height: 22px !important;
+                }
+                .new-form-input[type="checkbox"] {
+                  width: 22px !important;
+                  height: 22px !important;
+                }
+                select.new-form-input {
+                  appearance: auto;
+                  background-size: 16px;
+                }
+                .ticker-wrapper {
+                  width: 100%;
+                  background: #0F172A;
+                  height: 50px;
+                  display: flex;
+                  align-items: center;
+                  overflow: hidden;
+                  white-space: nowrap;
+                  font-size: 24px;
+                  font-weight: bold;
+                }
+                .ticker-content {
+                  display: inline-block;
+                  padding-left: 100%;
+                  animation: ticker 25s linear infinite;
+                }
+                .ticker-wrapper:hover .ticker-content {
+                  animation-play-state: paused;
+                }
+                @keyframes ticker {
+                  0% { transform: translate3d(0, 0, 0); }
+                  100% { transform: translate3d(-100%, 0, 0); }
+                }                .new-adm-body {
+                  display: grid;
+                  grid-template-columns: 1fr 1fr 1fr;
+                  flex-grow: 1;
+                  background: white;
+                }
+                .new-col {
+                  display: flex;
+                  flex-direction: column;
+                  border-right: 1px solid #cbd5e1;
+                }
+                .new-col:last-child { border-right: none; }
+                .new-col-header {
+                  color: white;
+                  font-size: 13px;
+                  font-weight: 800;
+                  padding: 8px 12px;
+                  text-transform: uppercase;
+                }
+                .new-col-header.green { background: #166534; border-bottom: 2px solid #14532d; }
+                .new-col-header.blue { background: #1e40af; border-bottom: 2px solid #1e3a8a; }
+                .new-col-header.purple { background: #6b21a8; border-bottom: 2px solid #581c87; }
+                
+                .col-content {
+                  padding: 15px;
+                  display: flex;
+                  flex-direction: column;
+                  gap: 12px;
+                }
+                .new-form-group {
+                  display: flex;
+                  flex-direction: column;
+                  gap: 4px;
+                  margin-bottom: 8px;
+                }
+                .new-form-label {
+                  font-size: 12px;
+                  font-weight: 800;
+                  color: #dc2626;
+                  text-transform: uppercase;
+                  display: flex;
+                  justify-content: space-between;
+                  align-items: center;
+                }
+                .new-form-label .edit-btn {
+                  color: #16a34a;
+                  cursor: pointer;
+                  display: flex;
+                  align-items: center;
+                  gap: 4px;
+                  font-size: 11px;
+                }
+                .new-form-input {
+                  border: 1px solid #cbd5e1;
+                  border-radius: 4px;
+                  padding: 8px;
+                  font-size: 14px;
+                  width: 100%;
+                  background: white;
+                  color: #0f172a;
+                  outline: none;
+                }
+                .new-form-input:disabled {
+                  background: #f1f5f9;
+                  color: #64748b;
+                }
+                .new-form-footer {
+                  display: flex;
+                  justify-content: center;
+                  gap: 20px;
+                  padding: 15px;
+                  background: #f8fafc;
+                  border-top: 1px solid #cbd5e1;
+                }
+                .new-btn-cancel {
+                  background: #dc2626;
+                  color: white;
+                  padding: 10px 40px;
+                  border-radius: 6px;
+                  font-weight: bold;
+                  border: none;
+                  cursor: pointer;
+                  font-size: 15px;
+                }
+                .new-btn-save {
+                  background: #16a34a;
+                  color: white;
+                  padding: 10px 40px;
+                  border-radius: 6px;
+                  font-weight: bold;
+                  border: none;
+                  cursor: pointer;
+                  font-size: 15px;
+                  display: flex;
+                  align-items: center;
+                  gap: 8px;
+                }
+                .child-adm-box {
+                  background: #bae6fd;
+                  padding: 4px 8px;
+                  border-radius: 4px;
+                  font-size: 11px;
+                  font-weight: bold;
+                  color: #0369a1;
+                  display: flex;
+                  align-items: center;
+                  gap: 6px;
+                  cursor: pointer;
+                }
+              `}</style>
+              
+              <div className="new-adm-wrapper">
+
+                {/* Header */}
+                <div className="new-adm-header">
+                  <div style={{ display: 'flex', alignItems: 'center' }}>
+                    {/* Empty left div for flex spacing */}
+                  </div>
+                  <div className="new-adm-header-center" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+                    <img src={tnLogo} alt="TN Logo" style={{ height: '55px', width: '55px', borderRadius: '50%', objectFit: 'contain', backgroundColor: 'white', border: '2px solid white', marginBottom: '5px' }} />
+                    <h2>DIET SHEET - ADMISSION FORM</h2>
+                    <h3>GOVERNMENT HOSPITAL VRIDHACHALAM</h3>
+                  </div>
+                  <button type="button" className="new-adm-print-btn" onClick={() => setShowPrintPrompt(true)}>
+                    🖨 Old Admission Record
+                  </button>
+                </div>
+
+                {/* Stats Bar */}
+                <div className="new-adm-stats-bar">
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '10px', fontWeight: 'bold', color: '#1e40af', cursor: 'pointer', paddingRight: '10px', borderRight: '1px solid #e2e8f0' }}>
+                    <input
+                      type="checkbox"
+                      checked={enableAllFields}
+                      onChange={(e) => {
+                        const val = e.target.checked;
+                        setEnableAllFields(val);
+                        setSequentialLock(!val);
+                      }}
+                      style={{ width: '12px', height: '12px', cursor: 'pointer' }}
+                    />
+                    Enable All Edit Modes
+                  </label>
+                  
+
+                </div>
+
+                <form onSubmit={handleSubmit} noValidate style={{ display: 'flex', flexDirection: 'column', flexGrow: 1 }}>
+                  {/* Body */}
+                  <div className="new-adm-body">
+                    {/* Column 1 */}
+                    <div className="new-col">
+                      <div className="new-col-header green">PERSONAL DETAILS</div>
+                      
+                      <div className="col-content">
+                        {(() => {
+                          const currentId = manualPatientId ? (formData.patientId || predictedNextId) : predictedNextId;
+                          const hasHyphen = currentId && currentId.includes('-');
+                          const prefixPart = hasHyphen ? currentId.split('-')[0] + '-' : '';
+                          const serialPart = hasHyphen ? currentId.split('-')[1] : currentId;
+                          return (
+                            <div className="new-form-group">
+                              <label className="new-form-label">
+                                IP NO (AUTO-GENERATED)
+                                <label className="edit-btn">
+                                  <input 
+                                    type="checkbox" 
+                                    checked={manualPatientId} 
+                                    onChange={handleIpEditToggle}
+                                    disabled={!hasHyphen}
+                                    style={{ margin: 0 }}
+                                  /> EDIT
+                                </label>
+                              </label>
+                              <div style={{ display: 'flex', border: '1px solid #cbd5e1', borderRadius: '2px', overflow: 'hidden' }}>
+                                <div style={{ padding: '4px 6px', background: '#f1f5f9', fontWeight: 'bold', color: '#64748b', borderRight: '1px solid #cbd5e1', width: '30%', display: 'flex', alignItems: 'center', fontSize: '11px' }}>
+                                  {prefixPart || currentId}
+                                </div>
+                                <input
+                                  type="text"
+                                  className="new-form-input"
+                                  value={manualPatientId ? serialPart : ''}
+                                  onChange={(e) => {
+                                    if (manualPatientId) {
+                                      const newSerial = e.target.value;
+                                      setFormData(prev => ({ ...prev, patientId: `${prefixPart.replace('-', '')}-${newSerial}` }));
+                                    }
+                                  }}
+                                  disabled={!manualPatientId}
+                                  style={{ border: 'none', borderRadius: 0, width: '70%', padding: '4px 8px' }}
+                                  placeholder={manualPatientId ? "Enter IP" : serialPart}
+                                />
+                              </div>
+                            </div>
+                          );
+                        })()}
+
+                        {isNewborn && (
+                          <>
+                            <div className="new-form-group" style={{ marginTop: '4px' }}>
+                              <label className="new-form-label">
+                                MOTHER'S IP NO *
+                                {isSearchingMother && <span style={{ fontSize: '9px', textTransform: 'none' }}>Searching...</span>}
+                              </label>
+                              <input 
+                                type="text" 
+                                className="new-form-input"
+                                ref={fieldRefs.motherIpNo} 
+                                name="motherIpNo" 
+                                value={motherIpNo} 
+                                onChange={(e) => setMotherIpNo(e.target.value)} 
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') {
+                                    e.preventDefault();
+                                    handleMotherLookup(motherIpNo);
+                                  }
+                                }}
+                                onBlur={() => handleMotherLookup(motherIpNo)}
+                                disabled={isFieldDisabled('motherIpNo')}
+                                placeholder="e.g. 2026-16840" 
+                                required 
+                              />
+                            </div>
+                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginTop: '4px' }}>
+                              <div className="new-form-group">
+                                <label className="new-form-label">BABY GENDER *</label>
+                                <select className="new-form-input" value={babyGender} onChange={(e) => setBabyGender(e.target.value)} required>
+                                  <option value="">Select</option><option value="MALE">MALE</option><option value="FEMALE">FEMALE</option>
+                                </select>
+                              </div>
+                              <div className="new-form-group">
+                                <label className="new-form-label">CONFIRM GENDER *</label>
+                                <select className="new-form-input" value={confirmGender} onChange={(e) => {
+                                  setConfirmGender(e.target.value);
+                                  if (babyGender && e.target.value === babyGender) setFormData(prev => ({ ...prev, gender: babyGender }));
+                                  else setFormData(prev => ({ ...prev, gender: '' }));
+                                }} required>
+                                  <option value="">Confirm</option><option value="MALE">MALE</option><option value="FEMALE">FEMALE</option>
+                                </select>
+                              </div>
+                            </div>
+                          </>
+                        )}
+
+                        <div className="new-form-group">
+                          <label className="new-form-label">
+                            PATIENT NAME *
+                            <label className="child-adm-box" onClick={() => handleNewbornToggle(!isNewborn)}>
+                              Child Admission
+                              <input 
+                                type="checkbox" 
+                                checked={isNewborn} 
+                                onChange={(e) => handleNewbornToggle(e.target.checked)}
+                                style={{ margin: 0, width: '22px', height: '22px', accentColor: '#16a34a' }}
+                                onClick={(e) => e.stopPropagation()}
+                              />
+                            </label>
+                          </label>
+                          <input 
+                            type="text" 
+                            className="new-form-input"
+                            ref={fieldRefs.patientName} 
+                            name="patientName" 
+                            value={formData.patientName} 
+                            onChange={handleChange} 
+                            onKeyDown={(e) => handleKeyDown(e, 'patientName')}
+                            disabled={isFieldDisabled('patientName')}
+                            required 
+                          />
+                          {formErrors.patientName && <span style={{ color: '#dc2626', fontSize: '9px' }}>Required</span>}
+                        </div>
+
+                        {!isNewborn && (
+                          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                            <div className="new-form-group">
+                              <label className="new-form-label">AGE *</label>
+                              <input 
+                                type="number" 
+                                className="new-form-input"
+                                ref={fieldRefs.age} 
+                                name="age" 
+                                value={formData.age} 
+                                onChange={handleChange} 
+                                onKeyDown={(e) => handleKeyDown(e, 'age')} 
+                                disabled={isFieldDisabled('age')}
+                                required 
+                              />
+                              {formErrors.age && <span style={{ color: '#dc2626', fontSize: '9px' }}>{formErrors.age}</span>}
+                            </div>
+                            <div className="new-form-group">
+                              <label className="new-form-label">GENDER *</label>
+                              <select 
+                                className="new-form-input"
+                                ref={fieldRefs.gender} 
+                                name="gender" 
+                                value={formData.gender} 
+                                onChange={handleGenderChange} 
+                                onKeyDown={(e) => handleKeyDown(e, 'gender')} 
+                                disabled={isFieldDisabled('gender')}
+                                required
+                              >
+                                <option value="">Select Gender</option>
+                                <option value="MALE">MALE</option>
+                                <option value="FEMALE">FEMALE</option>
+                                <option value="TRANSGENDER">TRANSGENDER</option>
+                              </select>
+                              {formErrors.gender && <span style={{ color: '#dc2626', fontSize: '9px' }}>{formErrors.gender}</span>}
+                            </div>
+                          </div>
+                        )}
+
+                        <div className="new-form-group">
+                          <label className="new-form-label">RELATION & NAME *</label>
+                          <div style={{ display: 'flex', gap: '4px' }}>
+                            <select 
+                              className="new-form-input"
+                              name="relationPrefix" 
+                              ref={fieldRefs.relationPrefix}
+                              value={formData.relationPrefix} 
+                              onChange={handleChange} 
+                              onKeyDown={(e) => handleKeyDown(e, 'relationPrefix')}
+                              disabled={isFieldDisabled('relationPrefix')}
+                              required
+                              style={{ width: '35%' }}
+                            >
+                              <option value="">Prefix</option>
+                              <option value="S/o">S/o</option><option value="W/o">W/o</option>
+                              <option value="H/o">H/o</option><option value="D/o">D/o</option>
+                              <option value="F/o">F/o</option><option value="C/o">C/o</option>
+                              <option value="M/o">M/o</option>
+                            </select>
+                            <input 
+                              type="text" 
+                              className="new-form-input"
+                              name="relativeName" 
+                              ref={fieldRefs.relativeName}
+                              value={formData.relativeName} 
+                              onChange={handleChange} 
+                              onKeyDown={(e) => handleKeyDown(e, 'relativeName')}
+                              disabled={isFieldDisabled('relativeName')}
+                              required
+                              style={{ width: '65%' }}
+                              placeholder="Enter Name"
+                            />
+                          </div>
+                        </div>
+
+                        {(!isNewborn && parseInt(formData.age, 10) === 0) && (
+                          <div className="new-form-group" style={{ marginTop: '4px' }}>
+                            <label className="new-form-label">
+                              MOTHER'S IP NO *
+                              {isSearchingMother && <span style={{ fontSize: '9px', textTransform: 'none' }}>Searching...</span>}
+                            </label>
+                            <input 
+                              type="text" 
+                              className="new-form-input"
+                              ref={fieldRefs.motherIpNo} 
+                              name="motherIpNo" 
+                              value={motherIpNo} 
+                              onChange={(e) => setMotherIpNo(e.target.value)} 
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  handleMotherLookup(motherIpNo);
+                                }
+                              }}
+                              onBlur={() => handleMotherLookup(motherIpNo)}
+                              disabled={isFieldDisabled('motherIpNo')}
+                              placeholder="e.g. 2026-16840" 
+                              required 
+                            />
+                          </div>
+                        )}
+
+                        {/* NEW BIRTH DETAILS SECTION */}
+                        {isNewborn && (
+                          <div style={{ marginTop: '12px' }}>
+                            <div className="new-col-header green" style={{ fontSize: '13px', textAlign: 'center', padding: '6px' }}>BIRTH DETAILS</div>
+                            
+                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginTop: '8px' }}>
+                              <div className="new-form-group">
+                                <label className="new-form-label">DATE OF BIRTH *</label>
+                                <input 
+                                  type="date" 
+                                  className="new-form-input"
+                                  value={dateOfBirth} 
+                                  onChange={(e) => setDateOfBirth(e.target.value)} 
+                                  required 
+                                />
+                              </div>
+                              <div className="new-form-group">
+                                <label className="new-form-label">TIME OF BIRTH *</label>
+                                <TimeInput12Hour
+                                  value={timeOfBirth}
+                                  onChange={(val) => setTimeOfBirth(val)}
+                                  style={{ width: '100%', padding: '4px 8px', borderRadius: '2px', border: '1px solid #cbd5e1', fontSize: '18px', height: '34px', boxSizing: 'border-box' }}
+                                />
+                              </div>
+                            </div>
+                            
+                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginTop: '8px' }}>
+                              <div className="new-form-group">
+                                <label className="new-form-label">BIRTH WEIGHT (KG) *</label>
+                                <input 
+                                  type="number" 
+                                  step="0.001"
+                                  className="new-form-input"
+                                  value={birthWeight} 
+                                  onChange={(e) => setBirthWeight(e.target.value)} 
+                                  placeholder="e.g. 2.500"
+                                  required 
+                                />
+                              </div>
+                              <div className="new-form-group">
+                                <label className="new-form-label">LENGTH (CM)</label>
+                                <input 
+                                  type="number" 
+                                  className="new-form-input"
+                                  value={babyLength} 
+                                  onChange={(e) => setBabyLength(e.target.value)} 
+                                  placeholder="e.g. 48"
+                                />
+                              </div>
+                            </div>
+                            
+                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginTop: '8px' }}>
+                              <div className="new-form-group">
+                                <label className="new-form-label">DELIVERY TYPE *</label>
+                                <select 
+                                  className="new-form-input" 
+                                  value={deliveryType} 
+                                  onChange={(e) => setDeliveryType(e.target.value)} 
+                                  required
+                                >
+                                  <option value="">Select</option>
+                                  <option value="Normal">Normal</option>
+                                  <option value="LSCS">LSCS</option>
+                                </select>
+                              </div>
+                              <div className="new-form-group">
+                                <label className="new-form-label">PLACE OF BIRTH</label>
+                                <input 
+                                  type="text" 
+                                  className="new-form-input"
+                                  value={placeOfBirth || "Government Hospital, Virudhachalam"} 
+                                  readOnly
+                                  style={{ backgroundColor: '#f1f5f9', color: '#64748b' }}
+                                />
+                              </div>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Column 2 */}
+                    <div className="new-col">
+                      <div className="new-col-header blue">IDENTITY & ADMISSION</div>
+                      
+                      <div className="col-content">
+                        <div className="new-form-group">
+                          <label className="new-form-label">
+                            ADMISSION DATE & TIME *
+                            <label className="edit-btn">
+                              <input 
+                                type="checkbox" 
+                                checked={manualAdmissionDate} 
+                                onChange={(e) => setManualAdmissionDate(e.target.checked)}
+                                style={{ margin: 0 }}
+                              /> EDIT
+                            </label>
+                          </label>
+                          <div style={{ display: 'flex', gap: '4px' }}>
+                            <input
+                              type="date"
+                              className="new-form-input"
+                              name="admissionDate"
+                              value={formData.admissionDate}
+                              onChange={handleChange}
+                              disabled={!manualAdmissionDate}
+                              style={{ width: '55%', fontSize: '1.35rem', fontWeight: 'bold', color: '#1e3a8a' }}
+                            />
+                            <TimeInput12Hour
+                              value={formData.admissionTime}
+                              onChange={(val) => setFormData({ ...formData, admissionTime: val })}
+                              disabled={!manualAdmissionDate}
+                              style={{ width: '45%', padding: '4px', borderRadius: '2px', border: '1px solid #cbd5e1', fontSize: '1.35rem', fontWeight: 'bold', color: '#1e3a8a' }}
+                            />
+                          </div>
+                        </div>
+
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                          <div className="new-form-group">
+                            <label className="new-form-label">INCOME PER MONTH *</label>
+                            <input 
+                              type="text" 
+                              className="new-form-input"
+                              ref={fieldRefs.income} 
+                              name="income" 
+                              value={formData.income} 
+                              onChange={handleChange} 
+                              onKeyDown={(e) => handleKeyDown(e, 'income')} 
+                              disabled={isFieldDisabled('income')}
+                              required 
+                              placeholder="Income"
+                            />
+                          </div>
+                          <div className="new-form-group">
+                            <label className="new-form-label">AADHAR NO</label>
+                            <input 
+                              type="text" 
+                              className="new-form-input"
+                              ref={fieldRefs.aadharNo} 
+                              name="aadharNo" 
+                              value={formData.aadharNo} 
+                              onChange={handleChange} 
+                              onKeyDown={(e) => handleKeyDown(e, 'aadharNo')} 
+                              disabled={isFieldDisabled('aadharNo')}
+                              placeholder="XXXX XXXX XXXX" 
+                              maxLength={14} 
+                            />
+                          </div>
+                        </div>
+
+                        <div className="new-form-group">
+                          <label className="new-form-label">MOBILE NO *</label>
+                          <input 
+                            type="tel" 
+                            className="new-form-input"
+                            ref={fieldRefs.mobileNo} 
+                            name="mobileNo" 
+                            value={formData.mobileNo} 
+                            onChange={handleChange} 
+                            onKeyDown={(e) => handleKeyDown(e, 'mobileNo')} 
+                            disabled={isFieldDisabled('mobileNo')}
+                            required 
+                            placeholder="Enter Mobile Number"
+                          />
+                        </div>
+
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                          <div className="new-form-group">
+                            <label className="new-form-label">CASE TYPE *</label>
+                            <select 
+                              className="new-form-input"
+                              ref={fieldRefs.caseType} 
+                              name="caseType" 
+                              value={formData.caseType} 
+                              onChange={handleChange} 
+                              onKeyDown={(e) => handleKeyDown(e, 'caseType')} 
+                              disabled={isFieldDisabled('caseType')}
+                              required
+                            >
+                              <option value="">Select</option>
+                              <option value="NON MLC">NON MLC</option>
+                              <option value="MLC">MLC</option>
+                            </select>
+                          </div>
+                          <div className="new-form-group">
+                            <label className="new-form-label">AR NO</label>
+                            <input 
+                              type="text" 
+                              className="new-form-input"
+                              ref={fieldRefs.arNo} 
+                              name="arNo" 
+                              value={formData.arNo} 
+                              onChange={handleChange} 
+                              onKeyDown={(e) => handleKeyDown(e, 'arNo')} 
+                              disabled={isFieldDisabled('arNo')}
+                              required={formData.caseType === 'MLC'} 
+                              placeholder="AR No"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="new-form-group">
+                          <label className="new-form-label">OP NO</label>
+                          <input 
+                            type="text" 
+                            className="new-form-input"
+                            ref={fieldRefs.opNo} 
+                            name="opNo" 
+                            value={formData.opNo || ''} 
+                            onChange={handleChange} 
+                            onKeyDown={(e) => handleKeyDown(e, 'opNo')} 
+                            disabled={isFieldDisabled('opNo')}
+                            placeholder="Enter OP No (Optional)" 
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Column 3 */}
+                    <div className="new-col">
+                      <div className="new-col-header purple">WARD & ADDRESS</div>
+                      
+                      <div className="col-content">
+                        <div className="new-form-group">
+                          <label className="new-form-label">
+                            OCCUPATION
+                            <label className="edit-btn">
+                              <input 
+                                type="checkbox" 
+                                checked={manualOccupationEdit} 
+                                onChange={(e) => setManualOccupationEdit(e.target.checked)}
+                                disabled={isNewborn}
+                                style={{ margin: 0 }}
+                              /> EDIT
+                            </label>
+                          </label>
+                          <input 
+                            type="text" 
+                            className="new-form-input"
+                            name="occupation" 
+                            value={formData.occupation} 
+                            onChange={handleChange} 
+                            readOnly={!manualOccupationEdit && !enableAllFields}
+                            disabled={isFieldDisabled('occupation')}
+                          />
+                        </div>
+
+                        <div className="new-form-group">
+                          <label className="new-form-label">WARD NAME *</label>
+                          <select 
+                            className="new-form-input"
+                            ref={fieldRefs.wardName} 
+                            name="wardName" 
+                            value={formData.wardName} 
+                            onChange={handleChange} 
+                            onKeyDown={(e) => handleKeyDown(e, 'wardName')} 
+                            disabled={isFieldDisabled('wardName')}
+                            required
+                          >
+                            <option value="">Select Ward</option>
+                            <option value="Male Ward-1">Male Ward-1</option>
+                            <option value="Male Ward-2">Male Ward-2</option>
+                            <option value="Female Ward-1">Female Ward-1</option>
+                            <option value="Female Ward-2">Female Ward-2</option>
+                            <option value="Children Ward">Children Ward</option>
+                            <option value="Labour Ward">Labour Ward</option>
+                            <option value="Eye Ward">Eye Ward</option>
+                            <option value="CMCHIS Male Ward">CMCHIS Male Ward</option>
+                            <option value="CMCHIS Female Ward">CMCHIS Female Ward</option>
+                            <option value="Dialysis Patient admitted in AE Ward">Dialysis Patient admitted in AE Ward</option>
+                            <option value="PS Ward">PS Ward</option>
+                            <option value="SNCU">SNCU</option>
+                          </select>
+                        </div>
+
+                        <div className="new-col-header purple" style={{ marginTop: '4px', fontSize: '10px' }}>ADDRESS DETAILS</div>
+                        
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginTop: '4px' }}>
+                          <div className="new-form-group">
+                            <label className="new-form-label">STATE *</label>
+                            <select 
+                              className="new-form-input"
+                              ref={fieldRefs.state} 
+                              name="state" 
+                              value={formData.state} 
+                              onChange={handleChange} 
+                              onKeyDown={(e) => handleKeyDown(e, 'state')} 
+                              disabled={isFieldDisabled('state')}
+                              required
+                            >
+                              <option value="">Select State</option>
+                              {indiaData.states.map(s => (
+                                <option key={s.state} value={s.state}>{s.state}</option>
+                              ))}
+                            </select>
+                          </div>
+
+                          <div className="new-form-group">
+                            <label className="new-form-label">DISTRICT *</label>
+                            <select 
+                              className="new-form-input"
+                              ref={fieldRefs.district} 
+                              name="district" 
+                              value={formData.district} 
+                              onChange={handleChange} 
+                              onKeyDown={(e) => handleKeyDown(e, 'district')} 
+                              disabled={isFieldDisabled('district')}
+                              required
+                            >
+                              <option value="">Select District</option>
+                              {formData.state && (indiaData.states.find(s => s.state === formData.state)?.districts || []).map(d => (
+                                <option key={d} value={d}>{d}</option>
+                              ))}
+                            </select>
+                          </div>
+                        </div>
+
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                          <div className="new-form-group">
+                            <label className="new-form-label">TALUK *</label>
+                            <CustomDropdown
+                              ref={fieldRefs.taluk}
+                              name="taluk"
+                              value={formData.taluk}
+                              onChange={handleChange}
+                              options={TALUKS_BY_DISTRICT[formData.district] || TALUKS_BY_DISTRICT["Cuddalore"]}
+                              placeholder="Enter Taluk..."
+                              onKeyDown={(e) => handleKeyDown(e, 'taluk')}
+                              onFocusNext={() => fieldRefs.village.current && fieldRefs.village.current.focus()}
+                              disabled={isFieldDisabled('taluk')}
+                              required
+                              className="new-form-input"
+                              style={{ border: 'none', padding: 0 }}
+                            />
+                          </div>
+
+                          <div className="new-form-group">
+                            <label className="new-form-label">VILLAGE / TOWN *</label>
+                            <CustomDropdown
+                              ref={fieldRefs.village}
+                              name="village"
+                              value={formData.village}
+                              onChange={handleChange}
+                              options={VILLAGES_BY_TALUK[formData.taluk] || []}
+                              placeholder="Enter Village / Town..."
+                              onKeyDown={(e) => handleKeyDown(e, 'village')}
+                              onFocusNext={() => fieldRefs.street.current && fieldRefs.street.current.focus()}
+                              disabled={isFieldDisabled('village')}
+                              required
+                              className="new-form-input"
+                              style={{ border: 'none', padding: 0 }}
+                            />
+                          </div>
+                        </div>
+
+                        <div className="new-form-group">
+                          <label className="new-form-label">STREET / BOX *</label>
+                          <CustomDropdown
+                            ref={fieldRefs.street}
+                            name="street"
+                            value={formData.street}
+                            onChange={handleChange}
+                            options={STREETS}
+                            placeholder="Enter Street / Box..."
+                            onKeyDown={(e) => handleKeyDown(e, 'street')}
+                            onFocusNext={() => fieldRefs.submit.current && fieldRefs.submit.current.focus()}
+                            disabled={isFieldDisabled('street')}
+                            required
+                            className="new-form-input"
+                            style={{ border: 'none', padding: 0 }}
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="new-form-footer">
+                    <button type="button" className="new-btn-cancel" onClick={() => window.history.back()}>
+                      ✖ Cancel
+                    </button>
+                    <button 
+                      type="submit" 
+                      ref={fieldRefs.submit} 
+                      className="new-btn-save" 
+                      onClick={() => setPrintImmediately(true)}
+                      disabled={isSubmitting || (isNewborn ? false : isFieldDisabled('street'))}
+                    >
+                      🖨️ {isSubmitting ? 'Submitting...' : 'Save & Print'}
+                    </button>
+                  </div>
+                </form>
+              </div>
+            </div>
+          )}
+        </div>
+      </main>
+
+      {/* Edit Patient Modal */}
+      {showEditModal && editingPatient && (
+        <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.5)', zIndex: 1000, display: 'flex', justifyContent: 'center', alignItems: 'center', padding: '1rem' }}>
+          <div style={{ backgroundColor: 'white', borderRadius: '0.5rem', width: '100%', maxWidth: '800px', maxHeight: '90vh', overflowY: 'auto', padding: '2rem', boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04)' }}>
+            <h2 style={{ marginBottom: '1.5rem', borderBottom: '1px solid #e2e8f0', paddingBottom: '0.75rem', color: '#1e293b' }}>
+              Edit Patient: {editingPatient.patientId}
+            </h2>
+            <form onSubmit={handleUpdatePatient}>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1.5rem', marginBottom: '2rem' }}>
+
+                {/* Patient ID — editable only when Higher Official grants access */}
+                <div className="form-group" style={{ marginBottom: 0, gridColumn: '1 / -1' }}>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                    Patient ID
+                    {patientIdEditAllowed ? (
+                      <span style={{ display: 'inline-block', backgroundColor: '#fef3c7', color: '#92400e', fontSize: '0.72rem', fontWeight: '600', padding: '0.15rem 0.5rem', borderRadius: '0.25rem', border: '1px solid #fcd34d' }}>
+                        ⚠ Changing this will update all linked records
+                      </span>
+                    ) : (
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem', backgroundColor: '#fee2e2', color: '#dc2626', fontSize: '0.72rem', fontWeight: '600', padding: '0.15rem 0.5rem', borderRadius: '0.25rem', border: '1px solid #fca5a5' }}>
+                        🔒 Locked — Higher Official access required
+                      </span>
+                    )}
+                  </label>
+                  {patientIdEditAllowed ? (
+                    <input
+                      type="text"
+                      value={editFormData.patientId}
+                      onChange={(e) => setEditFormData({...editFormData, patientId: e.target.value})}
+                      required
+                      className="search-input"
+                      style={{
+                        width: '100%', padding: '0.6rem', borderRadius: '0.5rem',
+                        border: editFormData.patientId !== editingPatient.patientId ? '2px solid #f59e0b' : '1px solid var(--border-color)',
+                        fontWeight: editFormData.patientId !== editingPatient.patientId ? '700' : '400',
+                        color: editFormData.patientId !== editingPatient.patientId ? '#92400e' : 'inherit',
+                        backgroundColor: editFormData.patientId !== editingPatient.patientId ? '#fffbeb' : 'white'
+                      }}
+                    />
+                  ) : (
+                    <input
+                      type="text"
+                      value={editFormData.patientId}
+                      readOnly
+                      required
+                      className="search-input"
+                      title="Patient ID editing is currently locked. Contact the Higher Official to enable access."
+                      style={{
+                        width: '100%', padding: '0.6rem', borderRadius: '0.5rem',
+                        cursor: 'not-allowed',
+                        border: '1px solid #fca5a5',
+                        color: '#9ca3af',
+                        backgroundColor: '#f9fafb'
+                      }}
+                    />
+                  )}
+                </div>
+
+                <div className="form-group" style={{ marginBottom: 0 }}>
+                  <label>Name</label>
+                  <input type="text" value={editFormData.patientName} onChange={(e) => setEditFormData({...editFormData, patientName: e.target.value})} required className="search-input" style={{ width: '100%', padding: '0.6rem', borderRadius: '0.5rem', border: '1px solid var(--border-color)' }} />
+                </div>
+                <div className="form-group" style={{ marginBottom: 0 }}>
+                  <label>OP No</label>
+                  <input type="text" value={editFormData.opNo || ''} onChange={(e) => setEditFormData({...editFormData, opNo: e.target.value})} className="search-input" style={{ width: '100%', padding: '0.6rem', borderRadius: '0.5rem', border: '1px solid var(--border-color)' }} />
+                </div>
+                <div className="form-group" style={{ marginBottom: 0 }}>
+                  <label>Age</label>
+                  <input type="number" value={editFormData.age} onChange={(e) => setEditFormData({...editFormData, age: e.target.value})} required className="search-input" style={{ width: '100%', padding: '0.6rem', borderRadius: '0.5rem', border: '1px solid var(--border-color)' }} />
+                </div>
+                <div className="form-group" style={{ marginBottom: 0 }}>
+                  <label>Gender</label>
+                  <select value={editFormData.gender} onChange={(e) => setEditFormData({...editFormData, gender: e.target.value})} className="search-input" style={{ width: '100%', padding: '0.6rem', borderRadius: '0.5rem', border: '1px solid var(--border-color)' }}>
+                    <option value="">Select</option>
+                    <option value="MALE">Male</option>
+                    <option value="FEMALE">Female</option>
+                    <option value="TRANSGENDER">Transgender</option>
+                  </select>
+                </div>
+                <div className="form-group" style={{ marginBottom: 0 }}>
+                  <label>Case Type</label>
+                  <select value={editFormData.caseType} onChange={(e) => setEditFormData({...editFormData, caseType: e.target.value})} className="search-input" style={{ width: '100%', padding: '0.6rem', borderRadius: '0.5rem', border: '1px solid var(--border-color)' }}>
+                    <option value="NON MLC">NON MLC</option>
+                    <option value="MLC">MLC</option>
+                  </select>
+                </div>
+                <div className="form-group" style={{ marginBottom: 0 }}>
+                  <label>AR No</label>
+                  <input type="text" value={editFormData.arNo} onChange={(e) => setEditFormData({...editFormData, arNo: e.target.value})} className="search-input" style={{ width: '100%', padding: '0.6rem', borderRadius: '0.5rem', border: '1px solid var(--border-color)' }} disabled={editFormData.caseType !== 'MLC'} />
+                </div>
+                <div className="form-group" style={{ marginBottom: 0 }}>
+                  <label>Aadhar No</label>
+                  <input type="text" value={editFormData.aadharNo} onChange={(e) => setEditFormData({...editFormData, aadharNo: e.target.value})} className="search-input" style={{ width: '100%', padding: '0.6rem', borderRadius: '0.5rem', border: '1px solid var(--border-color)' }} />
+                </div>
+                <div className="form-group" style={{ marginBottom: 0 }}>
+                  <label>Mobile No</label>
+                  <input type="text" value={editFormData.mobileNo} onChange={(e) => setEditFormData({...editFormData, mobileNo: e.target.value})} className="search-input" style={{ width: '100%', padding: '0.6rem', borderRadius: '0.5rem', border: '1px solid var(--border-color)' }} />
+                </div>
+                <div className="form-group" style={{ marginBottom: 0 }}>
+                  <label>Ward Name</label>
+                  <select value={editFormData.wardName} onChange={(e) => setEditFormData({...editFormData, wardName: e.target.value})} className="search-input" style={{ width: '100%', padding: '0.6rem', borderRadius: '0.5rem', border: '1px solid var(--border-color)' }} required>
+                    <option value="">Select Ward</option>
+                    <optgroup label="General Wards">
+                      <option value="Male Ward 1">M1 - Male Ward-1</option>
+                      <option value="Male Ward 2">M2 - Male Ward-2</option>
+                      <option value="Female Ward 1">F1 - Female Ward-1</option>
+                      <option value="Female Ward 2">F2 - Female Ward-2</option>
+                      <option value="Children Ward">CH - Children Ward</option>
+                      <option value="Triage Ward">TR - Triage Ward</option>
+                    </optgroup>
+                    <optgroup label="Special Wards">
+                      <option value="Maternity Ward">MT - Maternity Ward</option>
+                      <option value="Post Operative Ward">PO - Post Operative Ward</option>
+                      <option value="Surgical Ward">SU - Surgical Ward</option>
+                      <option value="Trauma Ward">TA - Trauma Ward</option>
+                      <option value="Dialysis Ward">DL - Dialysis Ward</option>
+                      <option value="Burns Ward">BR - Burns Ward</option>
+                    </optgroup>
+                    <optgroup label="ICU / Emergency">
+                      <option value="ICU">ICU - Intensive Care Unit</option>
+                      <option value="NICU">NICU - Neonatal ICU</option>
+                      <option value="PICU">PICU - Pediatric ICU</option>
+                      <option value="Emergency Room">ER - Emergency Room</option>
+                    </optgroup>
+                  </select>
+                </div>
+                <div className="form-group" style={{ marginBottom: 0 }}>
+                  <label>Relation Name</label>
+                  <input type="text" value={editFormData.motherName} onChange={(e) => setEditFormData({...editFormData, motherName: e.target.value})} className="search-input" style={{ width: '100%', padding: '0.6rem', borderRadius: '0.5rem', border: '1px solid var(--border-color)' }} />
+                </div>
+                <div className="form-group" style={{ marginBottom: 0 }}>
+                  <label>Occupation</label>
+                  <input type="text" value={editFormData.occupation} onChange={(e) => setEditFormData({...editFormData, occupation: e.target.value})} className="search-input" style={{ width: '100%', padding: '0.6rem', borderRadius: '0.5rem', border: '1px solid var(--border-color)' }} />
+                </div>
+                <div className="form-group" style={{ marginBottom: 0 }}>
+                  <label>Income</label>
+                  <input type="text" value={editFormData.income} onChange={(e) => setEditFormData({...editFormData, income: e.target.value})} className="search-input" style={{ width: '100%', padding: '0.6rem', borderRadius: '0.5rem', border: '1px solid var(--border-color)' }} />
+                </div>
+                <div className="form-group" style={{ marginBottom: 0, gridColumn: '1 / -1' }}>
+                  <label>Address</label>
+                  <textarea value={editFormData.address} onChange={(e) => setEditFormData({...editFormData, address: e.target.value})} rows="3" className="search-input" style={{ width: '100%', padding: '0.6rem', borderRadius: '0.5rem', border: '1px solid var(--border-color)' }}></textarea>
+                </div>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '1rem', borderTop: '1px solid #e2e8f0', paddingTop: '1.5rem' }}>
+                <button type="button" onClick={() => setShowEditModal(false)} style={{ padding: '0.75rem 1.5rem', border: '1px solid #cbd5e1', backgroundColor: 'white', borderRadius: '0.5rem', cursor: 'pointer', fontWeight: '500' }}>Cancel</button>
+                <button type="submit"  style={{ padding: '0.75rem 1.5rem', border: 'none', backgroundColor: 'var(--primary)', color: 'white', borderRadius: '0.5rem', cursor: 'pointer', fontWeight: '500' }}>
+                  {isUpdating ? 'Saving...' : 'Save Changes'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Print-Only A4 Portrait Discharge Record Register */}
+      <div className="register-print-page">
+        <style>{`
+          @media print {
+            .dashboard-wrapper {
+              display: block !important;
+              min-height: 0 !important;
+              background-color: white !important;
+            }
+            .sidebar, .modal-overlay, .no-print, .hamburger-btn, .sidebar-overlay {
+              display: none !important;
+            }
+            .printing-register .main-content {
+              display: none !important;
+            }
+            .register-print-page {
+              display: none !important;
+            }
+            .printing-register .register-print-page {
+              display: block !important;
+              width: 210mm !important;
+              height: 297mm !important;
+              margin: 0 !important;
+              padding: 15mm 15mm !important;
+              box-sizing: border-box;
+              font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif !important;
+              background-color: white !important;
+              color: black !important;
+              position: relative !important;
+            }
+            @page {
+              size: portrait !important;
+              margin: 0 !important;
+            }
+            body {
+              background-color: white !important;
+              color: black !important;
+              margin: 0 !important;
+              padding: 0 !important;
+            }
+          }
+          .register-print-page {
+            display: none;
+          }
+          .register-header {
+            text-align: center;
+            margin-bottom: 20px;
+            border-bottom: 2px solid black;
+            padding-bottom: 10px;
+          }
+          .register-header h1 {
+            font-size: 18px;
+            font-weight: bold;
+            margin: 0 0 5px 0;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+          }
+          .register-header h2 {
+            font-size: 15px;
+            font-weight: bold;
+            margin: 0;
+            text-transform: uppercase;
+          }
+          .register-meta {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            font-size: 11px;
+            margin-bottom: 15px;
+            row-gap: 5px;
+          }
+          .register-meta div {
+            display: flex;
+          }
+          .register-meta span.label {
+            font-weight: bold;
+            min-width: 130px;
+          }
+          .register-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 10px;
+            margin-top: 10px;
+          }
+          .register-table th, .register-table td {
+            border: 1px solid black !important;
+            padding: 6px 8px !important;
+            text-align: left;
+          }
+          .register-table th {
+            background-color: #f2f2f2 !important;
+            -webkit-print-color-adjust: exact;
+            print-color-adjust: exact;
+            font-weight: bold;
+          }
+          .register-footer {
+            position: absolute;
+            bottom: 15mm;
+            left: 15mm;
+            right: 15mm;
+            font-size: 11px;
+          }
+          .register-footer-signatures {
+            display: grid;
+            grid-template-columns: 1.2fr 1.3fr;
+            column-gap: 20px;
+            row-gap: 40px;
+            margin-top: 25px;
+            margin-bottom: 20px;
+          }
+          .signature-line {
+            border-top: 1px dashed black;
+            padding-top: 5px;
+            text-align: center;
+            font-weight: 500;
+          }
+        `}</style>
+
+        <div className="register-header">
+          <h1>Government Hospital, Virudhachalam</h1>
+          <h2>Discharge Record Register</h2>
+        </div>
+
+        <div className="register-meta">
+          <div>
+            <span className="label">Discharge Date From:</span>
+            <span>{getDischargeDateRange().from ? formatDateDDMMYYYY(getDischargeDateRange().from) : '___________'}</span>
+          </div>
+          <div>
+            <span className="label">Discharge Date To:</span>
+            <span>{getDischargeDateRange().to ? formatDateDDMMYYYY(getDischargeDateRange().to) : '___________'}</span>
+          </div>
+          <div style={{ gridColumn: '1 / -1' }}>
+            <span className="label">Generated On:</span>
+            <span>{getFormattedGeneratedOn()}</span>
+          </div>
+        </div>
+
+        <table className="register-table">
+          <thead>
+            <tr>
+              <th style={{ width: '12%' }}>Discharge No.</th>
+              <th style={{ width: '15%' }}>Patient ID</th>
+              <th style={{ width: '43%' }}>Name & Relation Name</th>
+              <th style={{ width: '15%' }}>Admission Date</th>
+              <th style={{ width: '15%' }}>Discharge Date</th>
+            </tr>
+          </thead>
+          <tbody>
+            {getFilteredRegisterRecords().length === 0 ? (
+              <tr>
+                <td colSpan="5" style={{ textAlign: 'center', padding: '20px' }}>
+                  No discharge records match the selected filters.
+                </td>
+              </tr>
+            ) : (
+              getFilteredRegisterRecords().map((record, index) => (
+                <tr key={index}>
+                  <td style={{ fontWeight: 'bold' }}>{record.dischargeNumber || 'N/A'}</td>
+                  <td>{record.customPatientId || record.patient?.patientId}</td>
+                  <td>
+                    {record.patientName} {record.motherName ? `(${record.motherName})` : ''}
+                  </td>
+                  <td>{formatDateDDMMYYYY(record.admissionDate)}</td>
+                  <td>{formatDateDDMMYYYY(record.dischargeDate)}</td>
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
+
+        <div className="register-footer">
+          <div style={{ fontWeight: 'bold', marginBottom: '15px' }}>
+            Total Records : {getFilteredRegisterRecords().length}
+          </div>
+
+          <div className="register-footer-signatures">
+            <div className="signature-line">Prepared By</div>
+            <div className="signature-line">Medical Records Technician</div>
+            <div className="signature-line" style={{ gridColumn: '1 / -1', width: '60%', margin: '0 auto' }}>
+              Chief Civil Surgeon & Medical Officer
+            </div>
+          </div>
+
+          <div style={{ textAlign: 'right', fontWeight: 'bold', marginTop: '10px' }}>
+            Page No. : 1
+          </div>
+        </div>
+      </div>
+
+    </div>
+  );
+};
+
+const DietListSection = () => {
+  const [selectedDate, setSelectedDate] = React.useState(() => {
+    const today = new Date();
+    const yyyy = today.getFullYear();
+    const mm = String(today.getMonth() + 1).padStart(2, '0');
+    const dd = String(today.getDate()).padStart(2, '0');
+    return `${yyyy}-${mm}-${dd}`;
+  });
+  
+  const [patients, setPatients] = React.useState([]);
+  const [isLoading, setIsLoading] = React.useState(false);
+  const [error, setError] = React.useState('');
+  const [savingId, setSavingId] = React.useState(null);
+  const [isSendingEmail, setIsSendingEmail] = React.useState(false);
+  const [currentPage, setCurrentPage] = React.useState(1);
+  const [isPrinting, setIsPrinting] = React.useState(false);
+  const rowsPerPage = 50;
+
+  const handleSendEmail = async () => {
+    setIsSendingEmail(true);
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/patients/send-diet-email?date=${selectedDate}`, {
+        method: 'POST'
+      });
+      if (!response.ok) {
+        const errData = await response.json().catch(() => ({}));
+        throw new Error(errData.error || 'Failed to send email');
+      }
+      alert('Diet report PDF successfully generated and emailed to rajaji.gh@gmail.com and viruthachalamgh@gmail.com!');
+    } catch (err) {
+      alert('Error sending email: ' + err.message);
+    } finally {
+      setIsSendingEmail(false);
+    }
+  };
+
+  const parseDateRobust = (dateStr) => {
+    if (!dateStr) return null;
+    if (typeof dateStr !== 'string') return new Date(dateStr);
+    const ymdMatch = dateStr.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (ymdMatch) {
+      return new Date(parseInt(ymdMatch[1], 10), parseInt(ymdMatch[2], 10) - 1, parseInt(ymdMatch[3], 10));
+    }
+    if (dateStr.match(/^\d{2}-\d{2}-\d{4}$/)) {
+      const [day, month, year] = dateStr.split('-');
+      return new Date(parseInt(year, 10), parseInt(month, 10) - 1, parseInt(day, 10));
+    }
+    const d = new Date(dateStr);
+    return isNaN(d.getTime()) ? null : d;
+  };
+
+  const formatDateLocal = (date) => {
+    if (!date) return '';
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, '0');
+    const day = String(date.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+  };
+
+  const parseTime24 = (timeStr) => {
+    if (!timeStr) return 0;
+    const isPM = timeStr.toLowerCase().includes('pm');
+    const isAM = timeStr.toLowerCase().includes('am');
+    const parts = timeStr.replace(/[^0-9:]/g, '').split(':').map(Number);
+    let hh = parts[0] || 0;
+    let mm = parts[1] || 0;
+    if (isPM && hh !== 12) hh += 12;
+    if (isAM && hh === 12) hh = 0;
+    return hh * 60 + mm;
+  };
+
+  const getDietStartDate = (p) => {
+    if (!p) return null;
+    const admDate = parseDateRobust(p.admissionDate);
+    if (!admDate) return null;
+    admDate.setHours(0, 0, 0, 0);
+    const mins = parseTime24(p.admissionTime);
+    const addDays = mins >= 840 ? 2 : 1;
+    admDate.setDate(admDate.getDate() + addDays);
+    return admDate;
+  };
+
+  const formatTime12Hour = (timeStr) => {
+    if (!timeStr) return '';
+    const cleanStr = String(timeStr).trim();
+    if (cleanStr.toLowerCase().includes('am') || cleanStr.toLowerCase().includes('pm')) {
+      return cleanStr;
+    }
+    const parts = cleanStr.split(':');
+    let hours = parseInt(parts[0], 10);
+    const minutes = parts[1] || '00';
+    if (isNaN(hours)) return timeStr;
+    const ampm = hours >= 12 ? 'PM' : 'AM';
+    hours = hours % 12;
+    hours = hours ? hours : 12;
+    const strHours = hours < 10 ? '0' + hours : hours;
+    return `${strHours}:${minutes} ${ampm}`;
+  };
+
+  const fetchPatients = async (dateStr) => {
+    setIsLoading(true);
+    setError('');
+    try {
+      const [resActiveOnDate, resMaster] = await Promise.all([
+        fetch(`${API_BASE_URL}/api/patients/active-on-date?date=${dateStr}`),
+        fetch(`${API_BASE_URL}/api/patients/master-admissions`)
+      ]);
+      if (!resActiveOnDate.ok) throw new Error('Failed to fetch patients');
+      const data = await resActiveOnDate.json();
+      const masterData = resMaster.ok ? await resMaster.json() : [];
+      
+      const masterMap = {};
+      masterData.forEach(m => {
+        if (m.patientId) masterMap[m.patientId] = m;
+      });
+
+      const enrichedData = data.map(p => {
+        const master = masterMap[p.patientId] || {};
+        return {
+          ...p,
+          admissionDate: p.admissionDate || master.admissionDate || '',
+          admissionTime: p.admissionTime || master.admissionTime || ''
+        };
+      });
+
+      const filteredData = enrichedData.filter(p => {
+        const isDischarged = p.dischargeDate || p.status === 'Discharged';
+        if (isDischarged) return false;
+        
+        const dietStart = getDietStartDate(p);
+        if (!dietStart) return true;
+        
+        const calcDateStr = formatDateLocal(dietStart);
+        return calcDateStr <= dateStr;
+      });
+
+      setPatients(filteredData);
+      setCurrentPage(1);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  React.useEffect(() => {
+    fetchPatients(selectedDate);
+  }, [selectedDate]);
+
+  const handleUpdateDiet = async (patientId, updatedFields) => {
+    setSavingId(patientId);
+    try {
+      const currentPatient = patients.find(p => p.patientId === patientId);
+      if (!currentPatient) return;
+
+      const merged = {
+        dietRequired: currentPatient.dietRequired,
+        selfFood: currentPatient.selfFood,
+        eggRequired: currentPatient.eggRequired,
+        dietRemarks: currentPatient.dietRemarks,
+        ...updatedFields
+      };
+
+      if (updatedFields.dietRequired !== undefined) {
+        merged.selfFood = !updatedFields.dietRequired;
+      } else if (updatedFields.selfFood !== undefined) {
+        merged.dietRequired = !updatedFields.selfFood;
+      }
+
+      if (currentPatient.wardName === 'HD Unit' || currentPatient.wardName === 'SNCU' || isBabyName(currentPatient.patientName)) {
+        merged.dietRequired = false;
+        merged.selfFood = true;
+        merged.eggRequired = false;
+      }
+
+      const isEggWard = ['Labour Ward', 'Maternity Ward', 'Family Welfare Ward'].includes(currentPatient.wardName);
+      const isBaby = isBabyName(currentPatient.patientName);
+      if (!isEggWard || isBaby) {
+        merged.eggRequired = false;
+      }
+
+      const response = await fetch(`${API_BASE_URL}/api/patients/${patientId}/diet`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify(merged)
+      });
+      if (!response.ok) throw new Error('Failed to save changes');
+
+      setPatients(prev => prev.map(p => p.patientId === patientId ? { ...p, ...merged } : p));
+    } catch (err) {
+      alert('Error saving change: ' + err.message);
+    } finally {
+      setSavingId(null);
+    }
+  };
+
+  const isEggAllowed = (wardName) => {
+    return ['Labour Ward', 'Maternity Ward', 'Family Welfare Ward'].includes(wardName);
+  };
+
+  const isHdUnit = (wardName) => {
+    return wardName === 'HD Unit';
+  };
+
+  const isBabyName = (name) => {
+    if (!name) return false;
+    const lowerName = name.toLowerCase();
+    return lowerName.includes('b/o') || lowerName.includes('baby of');
+  };
+
+  const getDisplayWardName = (ward) => {
+    if (ward === 'Dialysis Ward') {
+      return 'Dialysis Patient admitted in AE Ward';
+    }
+    return ward;
+  };
+
+  const safePatients = Array.isArray(patients) ? patients : [];
+  const wardList = Array.from(new Set(safePatients.map(p => (p && p.wardName) ? String(p.wardName).trim() : 'Unassigned'))).sort();
+
+  const wardAbstracts = wardList.map(ward => {
+    const wardPatients = safePatients.filter(p => {
+      const pWard = (p && p.wardName) ? String(p.wardName).trim() : 'Unassigned';
+      return pWard === ward;
+    });
+    const totalPatients = wardPatients.length;
+    const noDietWard = isHdUnit(ward) || ward === 'SNCU';
+    const dietReq = noDietWard ? 0 : wardPatients.filter(p => p && p.dietRequired && !isBabyName(p.patientName)).length;
+    const selfFood = noDietWard ? totalPatients : wardPatients.filter(p => p && (p.selfFood || isBabyName(p.patientName))).length;
+    const eggReq = isEggAllowed(ward) ? wardPatients.filter(p => p && p.eggRequired && !isBabyName(p.patientName)).length : 0;
+
+    return {
+      ward,
+      totalPatients,
+      dietReq,
+      selfFood,
+      eggReq
+    };
+  });
+
+  const grandTotal = wardAbstracts.reduce((acc, curr) => {
+    return {
+      totalPatients: acc.totalPatients + curr.totalPatients,
+      dietReq: acc.dietReq + curr.dietReq,
+      selfFood: acc.selfFood + curr.selfFood,
+      eggReq: acc.eggReq + curr.eggReq
+    };
+  }, { totalPatients: 0, dietReq: 0, selfFood: 0, eggReq: 0 });
+
+  const handlePrint = () => {
+    setIsPrinting(true);
+    setTimeout(() => {
+      window.print();
+      setIsPrinting(false);
+    }, 100);
+  };
+
+  return (
+    <div style={{ padding: '1rem', backgroundColor: '#f8fafc', borderRadius: '12px', border: '1px solid #e2e8f0', width: '100%', boxSizing: 'border-box' }} className="diet-list-section">
+      <div className="no-print" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem', flexWrap: 'wrap', gap: '1rem' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+          <label style={{ fontWeight: 'bold', fontSize: '1rem', color: '#1e293b' }}>Select Date:</label>
+          <input 
+            type="date" 
+            value={selectedDate} 
+            onChange={(e) => setSelectedDate(e.target.value)} 
+            style={{ padding: '0.5rem', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '1rem', color: '#1e293b', outline: 'none' }}
+          />
+        </div>
+        <div style={{ display: 'flex', gap: '0.75rem' }}>
+          <button 
+            onClick={handleSendEmail}
+            disabled={isSendingEmail || isLoading}
+            className="btn btn-secondary"
+            style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.6rem 1.25rem', backgroundColor: '#059669', color: 'white', borderRadius: '8px', border: 'none', cursor: (isSendingEmail || isLoading) ? 'not-allowed' : 'pointer', fontWeight: 'bold', opacity: (isSendingEmail || isLoading) ? 0.7 : 1 }}
+          >
+            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"></path><polyline points="22,6 12,13 2,6"></polyline></svg>
+            {isSendingEmail ? 'Sending Email...' : 'Send Email Report'}
+          </button>
+          <button 
+            onClick={handlePrint}
+            className="btn btn-primary"
+            style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.6rem 1.25rem', backgroundColor: '#2563eb', color: 'white', borderRadius: '8px', border: 'none', cursor: 'pointer', fontWeight: 'bold' }}
+          >
+            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="6 9 6 2 18 2 18 9"></polyline><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path><rect x="6" y="14" width="12" height="8"></rect></svg>
+            Print List
+          </button>
+        </div>
+      </div>
+
+      {isLoading ? (
+        <div style={{ textAlign: 'center', padding: '3rem', fontSize: '1.2rem', color: '#64748b' }}>Loading diet list...</div>
+      ) : error ? (
+        <div style={{ color: '#ef4444', backgroundColor: '#fee2e2', padding: '1rem', borderRadius: '8px', marginBottom: '1.5rem', fontWeight: '500' }}>{error}</div>
+      ) : (
+        <div className="printable-diet-area">
+          <div style={{ backgroundColor: '#0f3b8c', color: 'white', padding: '1.25rem', borderRadius: '8px 8px 0 0', textAlign: 'center', border: '1.5px solid #0f3b8c' }}>
+            <h2 style={{ color: '#ffffff', fontSize: '1.5rem', margin: '0 0 0.5rem 0', fontWeight: 'bold', letterSpacing: '0.5px' }}>
+              INPATIENTS FOOD SUPPLY CALCULATION
+            </h2>
+            <div style={{ color: '#ffffff', display: 'flex', justifyContent: 'center', gap: '2rem', fontSize: '1rem', fontWeight: '500', opacity: 0.95, flexWrap: 'wrap' }}>
+              <span>Date: {selectedDate.split('-').reverse().join('-')} (As of 2:00 PM)</span>
+              <span>Hospital: Government Hospital, Virudhachalam</span>
+            </div>
+          </div>
+
+          <div style={{ overflowX: 'auto', border: '1.5px solid #0f3b8c', borderTop: 'none', borderBottom: 'none', backgroundColor: 'white' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '1rem' }}>
+              <thead>
+                <tr style={{ backgroundColor: '#f1f5f9', borderBottom: '2px solid #0f3b8c' }}>
+                  <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'center', color: '#0f3b8c', fontWeight: 'bold' }}>Sl.No</th>
+                  <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'left', color: '#0f3b8c', fontWeight: 'bold' }}>IP No.</th>
+                  <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'left', color: '#0f3b8c', fontWeight: 'bold' }}>Patient Name</th>
+                  <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'left', color: '#0f3b8c', fontWeight: 'bold' }}>Age / Sex</th>
+                  <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'left', color: '#0f3b8c', fontWeight: 'bold' }}>Ward Name</th>
+                  <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'center', color: '#0f3b8c', fontWeight: 'bold' }}>Adm Date</th>
+                  <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'center', color: '#0f3b8c', fontWeight: 'bold' }}>Time</th>
+                  <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'center', color: '#0f3b8c', fontWeight: 'bold' }}>Diet Date</th>
+                  <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'center', color: '#0f3b8c', fontWeight: 'bold' }}>Diet Req</th>
+                  <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'center', color: '#0f3b8c', fontWeight: 'bold' }}>Self Food</th>
+                  <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'center', color: '#0f3b8c', fontWeight: 'bold' }}>Egg</th>
+                  <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'left', color: '#0f3b8c', fontWeight: 'bold' }}>Remarks</th>
+                </tr>
+              </thead>
+              <tbody>
+                {safePatients.length === 0 ? (
+                  <tr>
+                    <td colSpan="12" style={{ padding: '2rem', textAlign: 'center', color: '#64748b' }}>No active inpatients found for this date.</td>
+                  </tr>
+                ) : (
+                  (isPrinting ? safePatients : safePatients.slice((currentPage - 1) * rowsPerPage, currentPage * rowsPerPage)).map((patient, pageIndex) => {
+                    if (!patient) return null;
+                    const index = isPrinting ? pageIndex : (currentPage - 1) * rowsPerPage + pageIndex;
+                    const eggAllowed = isEggAllowed(patient.wardName);
+                    const hd = isHdUnit(patient.wardName);
+                    const isSncu = patient.wardName === 'SNCU';
+                    const isBaby = isBabyName(patient.patientName);
+                    const noDietAllowed = hd || isSncu || isBaby;
+                    const currentDiet = noDietAllowed ? false : patient.dietRequired;
+                    const currentSelf = noDietAllowed ? true : patient.selfFood;
+                    const currentEgg = (eggAllowed && !isBaby && !noDietAllowed) ? patient.eggRequired : false;
+
+                    const dietStartObj = getDietStartDate(patient);
+                    const calcDate = dietStartObj ? formatDateLocal(dietStartObj) : '';
+
+                    return (
+                      <tr key={patient.patientId} style={{ borderBottom: '1px solid #cbd5e1' }}>
+                        <td style={{ border: '1px solid #cbd5e1', padding: '0.6rem 0.75rem', textAlign: 'center' }}>{index + 1}</td>
+                        <td style={{ border: '1px solid #cbd5e1', padding: '0.6rem 0.75rem', fontWeight: '500' }}>{patient.patientId}</td>
+                        <td style={{ border: '1px solid #cbd5e1', padding: '0.6rem 0.75rem', fontWeight: '500' }}>{patient.patientName}</td>
+                        <td style={{ border: '1px solid #cbd5e1', padding: '0.6rem 0.75rem', textAlign: 'center' }}>{patient.age} / {patient.gender ? String(patient.gender).charAt(0).toUpperCase() : ''}</td>
+                        <td style={{ border: '1px solid #cbd5e1', padding: '0.6rem 0.75rem', fontWeight: '500' }}>{getDisplayWardName(patient.wardName)}</td>
+                        <td style={{ border: '1px solid #cbd5e1', padding: '0.6rem 0.75rem', textAlign: 'center', fontSize: '0.9rem' }}>{patient.admissionDate || 'N/A'}</td>
+                        <td style={{ border: '1px solid #cbd5e1', padding: '0.6rem 0.75rem', textAlign: 'center', fontSize: '0.9rem' }}>{patient.admissionTime ? formatTime12Hour(patient.admissionTime) : ''}</td>
+                        <td style={{ border: '1px solid #cbd5e1', padding: '0.6rem 0.75rem', textAlign: 'center', fontSize: '0.9rem', fontWeight: 'bold' }}>{calcDate}</td>
+                        <td style={{ border: '1px solid #cbd5e1', padding: '0.6rem 0.75rem', textAlign: 'center' }}>
+                          <input 
+                            type="checkbox" 
+                            checked={currentDiet} 
+                            disabled={noDietAllowed || savingId === patient.patientId}
+                            onChange={(e) => handleUpdateDiet(patient.patientId, { dietRequired: e.target.checked })}
+                            style={{ width: '18px', height: '18px', cursor: noDietAllowed ? 'not-allowed' : 'pointer' }}
+                          />
+                        </td>
+                        <td style={{ border: '1px solid #cbd5e1', padding: '0.6rem 0.75rem', textAlign: 'center' }}>
+                          <input 
+                            type="checkbox" 
+                            checked={currentSelf} 
+                            disabled={noDietAllowed || savingId === patient.patientId}
+                            onChange={(e) => handleUpdateDiet(patient.patientId, { selfFood: e.target.checked })}
+                            style={{ width: '18px', height: '18px', cursor: noDietAllowed ? 'not-allowed' : 'pointer' }}
+                          />
+                        </td>
+                        <td style={{ border: '1px solid #cbd5e1', padding: '0.6rem 0.75rem', textAlign: 'center' }}>
+                          <input 
+                            type="checkbox" 
+                            checked={currentEgg} 
+                            disabled={!eggAllowed || isBaby || noDietAllowed || savingId === patient.patientId}
+                            onChange={(e) => handleUpdateDiet(patient.patientId, { eggRequired: e.target.checked })}
+                            style={{ width: '18px', height: '18px', cursor: (!eggAllowed || isBaby || noDietAllowed) ? 'not-allowed' : 'pointer' }}
+                          />
+                        </td>
+                        <td style={{ border: '1px solid #cbd5e1', padding: '0.4rem 0.75rem' }}>
+                          <input 
+                            type="text" 
+                            value={patient.dietRemarks || ''} 
+                            disabled={savingId === patient.patientId}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setPatients(prev => prev.map(p => p.patientId === patient.patientId ? { ...p, dietRemarks: val } : p));
+                            }}
+                            onBlur={(e) => handleUpdateDiet(patient.patientId, { dietRemarks: e.target.value })}
+                            placeholder="Remarks..."
+                            style={{ width: '100%', padding: '0.4rem', border: '1px solid #cbd5e1', borderRadius: '4px', fontSize: '0.9rem' }}
+                          />
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+
+          {!isPrinting && patients.length > 0 && (
+            <div className="no-print" style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '1rem', marginTop: '1.5rem' }}>
+              <button 
+                onClick={() => setCurrentPage(prev => Math.max(1, prev - 1))}
+                disabled={currentPage === 1}
+                style={{ padding: '0.5rem 1.25rem', backgroundColor: currentPage === 1 ? '#f1f5f9' : '#e2e8f0', color: currentPage === 1 ? '#94a3b8' : '#334155', border: '1px solid #cbd5e1', borderRadius: '6px', fontWeight: 'bold', cursor: currentPage === 1 ? 'not-allowed' : 'pointer' }}
+              >
+                Previous
+              </button>
+              
+              <span style={{ fontWeight: '600', color: '#475569' }}>
+                Page {currentPage} of {Math.ceil(patients.length / rowsPerPage)}
+              </span>
+
+              <button 
+                onClick={() => setCurrentPage(prev => Math.min(Math.ceil(patients.length / rowsPerPage), prev + 1))}
+                disabled={currentPage >= Math.ceil(patients.length / rowsPerPage)}
+                style={{ padding: '0.5rem 1.25rem', backgroundColor: currentPage >= Math.ceil(patients.length / rowsPerPage) ? '#f1f5f9' : '#e2e8f0', color: currentPage >= Math.ceil(patients.length / rowsPerPage) ? '#94a3b8' : '#334155', border: '1px solid #cbd5e1', borderRadius: '6px', fontWeight: 'bold', cursor: currentPage >= Math.ceil(patients.length / rowsPerPage) ? 'not-allowed' : 'pointer' }}
+              >
+                Next
+              </button>
+            </div>
+          )}
+
+          <div style={{ marginTop: '2rem', border: '1.5px solid #0f3b8c', borderRadius: '8px', overflow: 'hidden', backgroundColor: 'white' }}>
+            <div style={{ backgroundColor: '#0f3b8c', color: 'white', padding: '0.75rem 1rem', fontWeight: 'bold', fontSize: '1.1rem', textAlign: 'center' }}>
+              Ward-wise Abstract
+            </div>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.95rem' }}>
+              <thead>
+                <tr style={{ backgroundColor: '#f8fafc', borderBottom: '2px solid #0f3b8c' }}>
+                  <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'left', color: '#0f3b8c', fontWeight: 'bold', width: '40%' }}>Ward</th>
+                  <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'center', color: '#0f3b8c', fontWeight: 'bold' }}>Total Patients</th>
+                  <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'center', color: '#0f3b8c', fontWeight: 'bold' }}>Diet Required</th>
+                  <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'center', color: '#0f3b8c', fontWeight: 'bold' }}>Self Food</th>
+                  <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'center', color: '#0f3b8c', fontWeight: 'bold' }}>Egg</th>
+                </tr>
+              </thead>
+              <tbody>
+                {wardAbstracts.map((abstract) => (
+                  <tr key={abstract.ward} style={{ borderBottom: '1px solid #cbd5e1' }}>
+                    <td style={{ border: '1px solid #cbd5e1', padding: '0.6rem 0.75rem', fontWeight: '500' }}>{getDisplayWardName(abstract.ward)}</td>
+                    <td style={{ border: '1px solid #cbd5e1', padding: '0.6rem 0.75rem', textAlign: 'center', fontWeight: 'bold' }}>{abstract.totalPatients}</td>
+                    <td style={{ border: '1px solid #cbd5e1', padding: '0.6rem 0.75rem', textAlign: 'center', color: '#16a34a', fontWeight: 'bold' }}>{abstract.dietReq}</td>
+                    <td style={{ border: '1px solid #cbd5e1', padding: '0.6rem 0.75rem', textAlign: 'center', color: '#ea580c', fontWeight: 'bold' }}>{abstract.selfFood}</td>
+                    <td style={{ border: '1px solid #cbd5e1', padding: '0.6rem 0.75rem', textAlign: 'center', color: '#ca8a04', fontWeight: 'bold' }}>{abstract.eggReq}</td>
+                  </tr>
+                ))}
+                <tr style={{ backgroundColor: '#f1f5f9', fontWeight: 'bold', borderTop: '2.5px double #0f3b8c' }}>
+                  <td style={{ border: '1px solid #cbd5e1', padding: '0.75rem', color: '#0f3b8c', fontSize: '1rem' }}>Grand Total</td>
+                  <td style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'center', color: '#0f3b8c', fontSize: '1rem' }}>{grandTotal.totalPatients}</td>
+                  <td style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'center', color: '#16a34a', fontSize: '1rem' }}>{grandTotal.dietReq}</td>
+                  <td style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'center', color: '#ea580c', fontSize: '1rem' }}>{grandTotal.selfFood}</td>
+                  <td style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'center', color: '#ca8a04', fontSize: '1rem' }}>{grandTotal.eggReq}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div style={{ marginTop: '3rem', display: 'flex', justifyContent: 'flex-end', paddingRight: '2rem' }}>
+            <div style={{ textAlign: 'center' }}>
+              <p style={{ fontWeight: 'bold', margin: 0, fontSize: '1rem', color: '#1e293b' }}>Signature of Nursing Superintendent</p>
+              <div style={{ marginTop: '2.5rem', borderBottom: '1px dotted #1e293b', width: '220px' }}></div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <style>{`
+        @media print {
+          body * {
+            visibility: hidden;
+          }
+          .diet-list-section, .diet-list-section * {
+            visibility: visible;
+          }
+          .diet-list-section {
+            position: absolute;
+            left: 0;
+            top: 0;
+            width: 100% !important;
+            border: none !important;
+            padding: 0 !important;
+            margin: 0 !important;
+            background-color: white !important;
+          }
+          .no-print {
+            display: none !important;
+          }
+          .printable-diet-area {
+            width: 100% !important;
+          }
+          @page {
+            size: portrait;
+            margin: 12mm 15mm 15mm 15mm;
+          }
+        }
+      `}</style>
+    </div>
+  );
+};
+
+export default AdminDashboard;
