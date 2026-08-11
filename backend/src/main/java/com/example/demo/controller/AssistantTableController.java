@@ -4,12 +4,14 @@ import com.example.demo.entity.A1;
 import com.example.demo.entity.A2;
 import com.example.demo.entity.A3;
 import com.example.demo.entity.A4;
+import com.example.demo.entity.AssistantBill;
 import com.example.demo.entity.ApprovalBill;
 import com.example.demo.entity.AssistantBaseTable;
 import com.example.demo.repository.A1Repository;
 import com.example.demo.repository.A2Repository;
 import com.example.demo.repository.A3Repository;
 import com.example.demo.repository.A4Repository;
+import com.example.demo.repository.AssistantBillRepository;
 import com.example.demo.repository.ApprovalBillRepository;
 import com.example.demo.repository.NewBillDetailRepository;
 import com.example.demo.entity.NewBillDetail;
@@ -42,6 +44,9 @@ public class AssistantTableController {
     private A4Repository a4Repository;
 
     @Autowired
+    private AssistantBillRepository assistantBillRepository;
+
+    @Autowired
     private ApprovalBillRepository approvalBillRepository;
 
     @Autowired
@@ -62,6 +67,8 @@ public class AssistantTableController {
                 return ResponseEntity.ok(a3Repository.findAllByOrderByIdDesc(pageable));
             } else if ("A4".equalsIgnoreCase(assistantType)) {
                 return ResponseEntity.ok(a4Repository.findAllByOrderByIdDesc(pageable));
+            } else if ("RC".equalsIgnoreCase(assistantType) || "ASST".equalsIgnoreCase(assistantType)) {
+                return ResponseEntity.ok(assistantBillRepository.findAllByOrderByIdDesc(pageable));
             } else {
                 return ResponseEntity.badRequest().body(Map.of("error", "Invalid assistant type"));
             }
@@ -78,6 +85,7 @@ public class AssistantTableController {
         else if ("A2".equalsIgnoreCase(assistantType)) billOpt = a2Repository.findById(id);
         else if ("A3".equalsIgnoreCase(assistantType)) billOpt = a3Repository.findById(id);
         else if ("A4".equalsIgnoreCase(assistantType)) billOpt = a4Repository.findById(id);
+        else if ("RC".equalsIgnoreCase(assistantType) || "ASST".equalsIgnoreCase(assistantType)) billOpt = assistantBillRepository.findById(id);
 
         if (billOpt.isPresent() && billOpt.get().getAttachedInvoiceData() != null) {
             AssistantBaseTable bill = billOpt.get();
@@ -96,6 +104,7 @@ public class AssistantTableController {
         else if ("A2".equalsIgnoreCase(assistantType)) billOpt = a2Repository.findById(id);
         else if ("A3".equalsIgnoreCase(assistantType)) billOpt = a3Repository.findById(id);
         else if ("A4".equalsIgnoreCase(assistantType)) billOpt = a4Repository.findById(id);
+        else if ("RC".equalsIgnoreCase(assistantType) || "ASST".equalsIgnoreCase(assistantType)) billOpt = assistantBillRepository.findById(id);
 
         if (billOpt.isPresent() && billOpt.get().getAttachedSupplyOrderData() != null) {
             AssistantBaseTable bill = billOpt.get();
@@ -148,8 +157,16 @@ public class AssistantTableController {
                     A4 a4 = a4Opt.get();
                     updateFields(a4, payload);
                     a4Repository.save(a4);
-                    
                     syncNewBillDetailPaymentFields(a4);
+                    return ResponseEntity.ok(Map.of("success", true));
+                }
+            } else if ("RC".equalsIgnoreCase(assistantType) || "ASST".equalsIgnoreCase(assistantType)) {
+                Optional<AssistantBill> rcOpt = assistantBillRepository.findById(id);
+                if (rcOpt.isPresent()) {
+                    AssistantBill rc = rcOpt.get();
+                    updateFields(rc, payload);
+                    assistantBillRepository.save(rc);
+                    syncNewBillDetailPaymentFields(rc);
                     return ResponseEntity.ok(Map.of("success", true));
                 }
             }
@@ -193,6 +210,13 @@ public class AssistantTableController {
                     bill = opt.get();
                     opt.get().setStatus("FORWARDED_TO_DISTRIBUTE");
                     a4Repository.save(opt.get());
+                }
+            } else if ("RC".equalsIgnoreCase(assistantType) || "ASST".equalsIgnoreCase(assistantType)) {
+                Optional<AssistantBill> opt = assistantBillRepository.findById(id);
+                if (opt.isPresent()) {
+                    bill = opt.get();
+                    opt.get().setStatus("FORWARDED_TO_DISTRIBUTE");
+                    assistantBillRepository.save(opt.get());
                 }
             }
 
@@ -282,6 +306,13 @@ public class AssistantTableController {
                         opt.get().setStatus("FORWARDED_TO_DISTRIBUTE");
                         a4Repository.save(opt.get());
                     }
+                } else if ("RC".equalsIgnoreCase(assistantType) || "ASST".equalsIgnoreCase(assistantType)) {
+                    Optional<AssistantBill> opt = assistantBillRepository.findById(id);
+                    if (opt.isPresent() && !"FORWARDED_TO_DISTRIBUTE".equals(opt.get().getStatus())) {
+                        bill = opt.get();
+                        opt.get().setStatus("FORWARDED_TO_DISTRIBUTE");
+                        assistantBillRepository.save(opt.get());
+                    }
                 }
 
                 if (bill != null) {
@@ -366,3 +397,4 @@ public class AssistantTableController {
         }
     }
 }
+
