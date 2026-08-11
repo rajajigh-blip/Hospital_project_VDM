@@ -572,11 +572,14 @@ Please verify the Invoice Number before proceeding.`);
           const data = await res.json();
           if (data.success) {
             setSuccessModal({ isOpen: true, message: data.message || 'Bill deleted successfully!' });
-            fetchBills();
+            // Safely remove the bill from the local state
+            setBills(prev => prev.filter(b => b.id !== bill.id));
+            setAllBills(prev => prev.filter(b => b.id !== bill.id));
           } else {
             setError(data.message || 'Failed to delete bill');
           }
         } catch (err) {
+          console.error("Delete error:", err);
           setError('Error deleting bill');
         } finally {
           setLoading(false);

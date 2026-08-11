@@ -352,6 +352,8 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
   const [loadingBills, setLoadingBills] = useState(false);
   const [selectedBills, setSelectedBills] = useState(new Set());
   const [bulkForwarding, setBulkForwarding] = useState(false);
+  const [bulkStockOfficer, setBulkStockOfficer] = useState('');
+  const [showForwardModal, setShowForwardModal] = useState(false);
 
 
   // --- Access Control for Pending Bills ---
@@ -524,7 +526,6 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
     fetchNextId();
     fetchCompanies();
     fetchBills();
-    fetchDistributeOfficers();
     checkPendingBillsAccess();
     fetchPendingDOBills();
 
@@ -543,18 +544,6 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
       fetchPendingDOBills();
     }
   }, [activeTab]);
-
-  const fetchDistributeOfficers = async () => {
-    try {
-      const response = await fetch(`${API_BASE_URL}/api/distribute-officer-access/granted`);
-      if (response.ok) {
-        const data = await response.json();
-        setDistributeOfficers(data);
-      }
-    } catch (err) {
-      console.error("Failed to fetch distribute officers", err);
-    }
-  };
 
   const fetchPendingDOBills = async () => {
     setLoadingPendingDO(true);
@@ -640,6 +629,37 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
       }
     } catch (err) {
       alert('Connection error');
+    }
+  };
+
+  const handleBulkForward = async () => {
+    if (selectedBills.size === 0) return;
+    if (!bulkStockOfficer) {
+      alert("Please select a Stock Officer to forward to.");
+      return;
+    }
+    
+    setBulkForwarding(true);
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/bills/bulk-forward`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids: [...selectedBills], stockOfficer: bulkStockOfficer }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        alert(data.message || 'Bills forwarded successfully');
+        setSelectedBills(new Set());
+        setBulkStockOfficer('');
+        fetchBills();
+      } else {
+        alert(data.message || 'Failed to forward bills');
+      }
+    } catch (err) {
+      console.error(err);
+      alert('Connection error while forwarding');
+    } finally {
+      setBulkForwarding(false);
     }
   };
 
@@ -1936,28 +1956,84 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                   </div>
                 </div>
 
-                {/* Bulk Action Bar */}
+                {/* Dual-Route Forward Panel */}
                 {selectedBills.size > 0 && (
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', padding: '0.85rem 1.25rem', backgroundColor: '#eef2ff', border: '2px solid #6366f1', borderRadius: '0.75rem', marginBottom: '1rem', flexWrap: 'wrap', flexShrink: 0 }}>
-                    <span style={{ fontWeight: '700', color: '#3730a3', fontSize: '0.9rem' }}>✓ {selectedBills.size} bill{selectedBills.size > 1 ? 's' : ''} selected</span>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', marginLeft: 'auto', flexWrap: 'wrap' }}>
-                      <label style={{ fontWeight: '700', color: '#4338ca', fontSize: '0.88rem', whiteSpace: 'nowrap' }}>📤 Forward to Distribute Officer:</label>
-                      <select
-                        value={bulkDistributeOfficer}
-                        onChange={e => setBulkDistributeOfficer(e.target.value)}
-                        style={{ padding: '0.5rem 1rem', border: '2px solid #6366f1', borderRadius: '0.5rem', fontSize: '0.88rem', minWidth: '200px', outline: 'none', backgroundColor: 'white', color: '#1e293b', fontWeight: '600', cursor: 'pointer' }}
+                  <div style={{ marginBottom: '1rem', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+                    
+                    <div style={{ display: 'flex', border: '1.5px solid #818cf8', borderRadius: '0.75rem', backgroundColor: '#fff', overflow: 'hidden' }}>
+                      
+                      {/* Left: Selected Count */}
+                      <div style={{ width: '15%', padding: '1.5rem', display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: '#f8fafc', borderRight: '1px dashed #cbd5e1' }}>
+                        <span style={{ fontWeight: '700', color: '#4338ca', fontSize: '1rem', textAlign: 'center' }}>✓ {selectedBills.size} bill{selectedBills.size > 1 ? 's' : ''} selected</span>
+                      </div>
+
+                      {/* Middle Left: Route 1 */}
+                      <div style={{ width: '45%', padding: '1.5rem', borderRight: '1px dashed #cbd5e1' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '1rem' }}>
+                          <span style={{ fontSize: '1.2rem' }}>🧑‍💼</span>
+                          <span style={{ fontWeight: '700', color: '#4f46e5', fontSize: '0.95rem' }}>ROUTE–1: Select Stock Officer (Any One)</span>
+                        </div>
+                        <div style={{ display: 'flex', gap: '1rem', marginBottom: '1rem', flexWrap: 'wrap' }}>
+                          {['SO-1', 'SO-2', 'SO-3', 'SO-4', 'SO-5'].map(so => (
+                            <label key={so} style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', cursor: 'pointer', fontWeight: '500', color: '#334155' }}>
+                              <input 
+                                type="radio" 
+                                name="stockOfficer" 
+                                value={so} 
+                                checked={bulkStockOfficer === so}
+                                onChange={(e) => setBulkStockOfficer(e.target.value)}
+                                style={{ width: '16px', height: '16px', accentColor: '#4f46e5' }}
+                              />
+                              {so}
+                            </label>
+                          ))}
+                        </div>
+                        <div style={{ backgroundColor: '#fef3c7', padding: '0.5rem 1rem', borderRadius: '0.375rem', color: '#92400e', fontSize: '0.85rem', display: 'flex', alignItems: 'center', gap: '0.5rem', border: '1px solid #fde68a' }}>
+                          <span style={{ fontWeight: 'bold' }}>ⓘ</span> Select any one Stock Officer (SO–1 to SO–5)
+                        </div>
+                      </div>
+
+                      {/* Middle Right: Route 2 */}
+                      <div style={{ width: '40%', padding: '1.5rem' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '1rem' }}>
+                          <span style={{ fontSize: '1.2rem' }}>🧑‍💼</span>
+                          <span style={{ fontWeight: '700', color: '#4f46e5', fontSize: '0.95rem' }}>ROUTE–2: Bill Section Officer</span>
+                        </div>
+                        <div style={{ backgroundColor: '#f0fdf4', padding: '1rem', borderRadius: '0.5rem', border: '1px solid #bbf7d0', display: 'flex', alignItems: 'center', gap: '1rem' }}>
+                          <div style={{ width: '40px', height: '40px', backgroundColor: '#334155', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'white' }}>
+                             <span style={{ fontSize: '1.2rem' }}>🧑‍💼</span>
+                          </div>
+                          <div>
+                            <div style={{ fontWeight: '700', color: '#1e293b' }}>Bill Section Officer (BSO)</div>
+                            <div style={{ fontWeight: '700', color: '#16a34a', fontSize: '0.9rem' }}>Automatically Assigned</div>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Action Buttons Below the Panel */}
+                    <div style={{ display: 'flex', justifyContent: 'center', gap: '1rem' }}>
+                      <button 
+                        onClick={handleBulkForward} 
+                        disabled={!bulkStockOfficer || bulkForwarding}
+                        style={{ padding: '0.6rem 2rem', backgroundColor: '#4f46e5', color: 'white', border: 'none', borderRadius: '0.5rem', fontWeight: '700', fontSize: '0.95rem', cursor: (!bulkStockOfficer || bulkForwarding) ? 'not-allowed' : 'pointer', opacity: (!bulkStockOfficer || bulkForwarding) ? 0.7 : 1, display: 'flex', alignItems: 'center', gap: '0.5rem' }}
                       >
-                        <option value="">— Select Distribute Officer —</option>
-                        <option value="Distribute Officer">Distribute Officer</option>
-                      </select>
-                      <button onClick={handleBulkForwardToDistribute}  style={{ padding: '0.5rem 1.25rem', backgroundColor: '#4f46e5', color: 'white', border: 'none', borderRadius: '0.5rem', fontWeight: '700', fontSize: '0.88rem', cursor: 'pointer', whiteSpace: 'nowrap' }}>
-                        {bulkForwarding ? '⏳ Forwarding...' : '📤 Forward Bills'}
+                        📤 {bulkForwarding ? 'Forwarding...' : 'Forward Bills'}
                       </button>
-                      <button onClick={handleBulkDeleteBills} style={{ padding: '0.5rem 1.25rem', backgroundColor: '#dc2626', color: 'white', border: 'none', borderRadius: '0.5rem', fontWeight: '700', fontSize: '0.88rem', cursor: 'pointer', whiteSpace: 'nowrap' }}>
+                      <button 
+                        onClick={handleBulkDeleteBills} 
+                        style={{ padding: '0.6rem 1.5rem', backgroundColor: '#dc2626', color: 'white', border: 'none', borderRadius: '0.5rem', fontWeight: '700', fontSize: '0.95rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.5rem' }}
+                      >
                         🗑️ Delete Selected ({selectedBills.size})
                       </button>
-                      <button onClick={() => setSelectedBills(new Set())} style={{ padding: '0.5rem 0.9rem', backgroundColor: '#fff', color: '#64748b', border: '1.5px solid #cbd5e1', borderRadius: '0.5rem', fontWeight: '600', fontSize: '0.85rem', cursor: 'pointer', whiteSpace: 'nowrap' }}>Clear</button>
+                      <button 
+                        onClick={() => setSelectedBills(new Set())} 
+                        style={{ padding: '0.6rem 1.5rem', backgroundColor: 'white', color: '#475569', border: '1.5px solid #cbd5e1', borderRadius: '0.5rem', fontWeight: '700', fontSize: '0.95rem', cursor: 'pointer' }}
+                      >
+                        Clear
+                      </button>
                     </div>
+
                   </div>
                 )}
 
@@ -2452,3 +2528,4 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
 };
 
 export default BillDashboard;
+

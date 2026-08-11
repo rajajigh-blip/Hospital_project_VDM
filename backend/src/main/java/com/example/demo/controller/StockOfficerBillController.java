@@ -2,9 +2,11 @@ package com.example.demo.controller;
 
 import com.example.demo.entity.StockOfficerBill;
 import com.example.demo.entity.RejectedBill;
+import com.example.demo.entity.AssistantBill;
 import com.example.demo.repository.StockOfficerBillRepository;
 import com.example.demo.repository.RejectedBillRepository;
 import com.example.demo.repository.NewBillDetailRepository;
+import com.example.demo.repository.AssistantBillRepository;
 import com.example.demo.entity.NewBillDetail;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
@@ -33,6 +35,9 @@ public class StockOfficerBillController {
 
     @Autowired
     private NewBillDetailRepository newBillDetailRepository;
+
+    @Autowired
+    private AssistantBillRepository assistantBillRepository;
 
     @GetMapping("/test")
     public ResponseEntity<String> test() {
@@ -175,12 +180,18 @@ public class StockOfficerBillController {
                 Optional<StockOfficerBill> billOpt = repository.findById(id);
                 if (billOpt.isPresent()) {
                     StockOfficerBill bill = billOpt.get();
-                    if (!"PENDING".equals(bill.getStatus())) continue;
+                    if (!"PENDING".equals(bill.getStatus())) {
+                        return ResponseEntity.badRequest().body(Map.of("success", false, "message", "Bill " + bill.getBillRegisterNo() + " is already processed. Please refresh the page."));
+                    }
 
                     Optional<NewBillDetail> nbOpt = newBillDetailRepository.findByBillRegisterNo(bill.getBillRegisterNo());
                     if (nbOpt.isPresent()) {
                         NewBillDetail nb = nbOpt.get();
-                        if ("DISTRIBUTE".equalsIgnoreCase(action)) {
+                        if ("RECORD_CLERK".equalsIgnoreCase(action)) {
+                            nb.setBillStatus("FORWARDED_TO_RECORD_CLERK");
+                            nb.setCurrentStage("RECORD_CLERK");
+                            nb.setPendingPaid("Process");
+                        } else if ("DISTRIBUTE".equalsIgnoreCase(action)) {
                             nb.setStockBookName(stockBookName);
                             nb.setStockBookPageNo(pageNo);
                             nb.setBillStatus("FORWARDED_TO_DISTRIBUTE");
@@ -192,12 +203,37 @@ public class StockOfficerBillController {
                         newBillDetailRepository.save(nb);
                     }
 
-                    if ("DISTRIBUTE".equalsIgnoreCase(action)) {
+                    if ("RECORD_CLERK".equalsIgnoreCase(action)) {
+                        bill.setStatus("FORWARDED_TO_RECORD_CLERK");
+                        
+                        AssistantBill rcBill = new AssistantBill();
+                        rcBill.setBillRegisterNo(bill.getBillRegisterNo());
+                        rcBill.setTargetAssistant("RC");
+                        rcBill.setSourceStockOfficer(bill.getTargetOfficer());
+                        rcBill.setReceivedDate(bill.getReceivedDate());
+                        rcBill.setCompanyNameAndAddress(bill.getCompanyNameAndAddress());
+                        rcBill.setInvoiceNo(bill.getInvoiceNo());
+                        rcBill.setInvoiceDate(bill.getInvoiceDate());
+                        rcBill.setAmount(bill.getAmount());
+                        rcBill.setAttachedInvoiceName(bill.getAttachedInvoiceName());
+                        rcBill.setAttachedInvoiceType(bill.getAttachedInvoiceType());
+                        rcBill.setAttachedInvoiceData(bill.getAttachedInvoiceData());
+                        rcBill.setAttachedSupplyOrderName(bill.getAttachedSupplyOrderName());
+                        rcBill.setAttachedSupplyOrderType(bill.getAttachedSupplyOrderType());
+                        rcBill.setAttachedSupplyOrderData(bill.getAttachedSupplyOrderData());
+                        rcBill.setSupplyOrderNo(bill.getSupplyOrderNo());
+                        rcBill.setSupplyOrderDate(bill.getSupplyOrderDate());
+                        rcBill.setSupplyTo(bill.getSupplyTo());
+                        rcBill.setForwardedAt(LocalDateTime.now());
+                        
+                        assistantBillRepository.save(rcBill);
+                        count++;
+                    } else if ("DISTRIBUTE".equalsIgnoreCase(action)) {
                         bill.setStockBookName(stockBookName);
                         bill.setPageNo(pageNo);
-                    }
-
-                    if ("REJECT".equalsIgnoreCase(action)) {
+                        bill.setStatus("DISTRIBUTED");
+                        count++;
+                    } else if ("REJECT".equalsIgnoreCase(action)) {
                         bill.setStatus("REJECTED");
                         
                         RejectedBill rejected = new RejectedBill();
@@ -223,14 +259,17 @@ public class StockOfficerBillController {
                         
                         rejectedBillRepository.save(rejected);
                         count++;
-                    } else if ("DISTRIBUTE".equalsIgnoreCase(action)) {
-                        bill.setStatus("DISTRIBUTED");
-                        count++;
                     }
                     repository.save(bill);
                 }
             }
-            return ResponseEntity.ok(Map.of("success", true, "message", count + " bills processed successfully"));
+            String msg = count + " Bill(s) Forwarded Successfully to Record Clerk.";
+            if ("REJECT".equalsIgnoreCase(action)) {
+                msg = count + " Bill(s) Rejected Successfully.";
+            } else if ("DISTRIBUTE".equalsIgnoreCase(action)) {
+                msg = count + " Bill(s) Distributed Successfully.";
+            }
+            return ResponseEntity.ok(Map.of("success", true, "message", msg));
         } catch (Exception e) {
             e.printStackTrace();
             return ResponseEntity.status(500).body(Map.of("error", e.getMessage()));

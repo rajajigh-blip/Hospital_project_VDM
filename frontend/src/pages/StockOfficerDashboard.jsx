@@ -435,10 +435,8 @@ const StockOfficerDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => 
 
   const handleProcessAction = async (id, action) => {
     const inputs = billInputs[id] || {};
-    if (action !== 'REJECT' && (!inputs.stockBookName || !inputs.pageNo)) {
-      setError('Please fill out Stock Book Name and Page No before moving to Distribute.');
-      return;
-    }
+    // Validation removed as it's no longer required for RECORD_CLERK
+
 
     try {
       const response = await fetch(`${API_BASE_URL}/api/stock-officer-bills/${id}/process`, {
@@ -491,14 +489,8 @@ const StockOfficerDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => 
     // Build the payload
     const payloadBills = [];
     for (const id of selectedBills) {
-      const inputs = billInputs[id] || {};
-      const stockBookName = inputs.stockBookName || bulkStockBookName;
-      const pageNo = inputs.pageNo || bulkPageNo;
-      if (action !== 'REJECT' && (!stockBookName || !pageNo)) {
-        setError(`Bill ${bills.find(b => b.id === id)?.billRegisterNo || id} is missing Stock Book Name or Page No.`);
-        return;
-      }
-      payloadBills.push({ id, stockBookName: stockBookName || '', pageNo: pageNo || '' });
+      // Validation for stock book name is no longer required for RECORD_CLERK forwarding
+      payloadBills.push({ id });
     }
 
     setConfirmModal({
@@ -598,58 +590,47 @@ const StockOfficerDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => 
           {error && <div className="error-alert">{error}</div>}
 
           {/* Bulk Action Toolbar */}
-          {selectedBills.size > 0 && (
-            <div style={{ backgroundColor: '#f8fafc', padding: '1rem', borderRadius: '0.5rem', marginBottom: '1rem', border: '1px solid #e2e8f0' }}>
-              <div style={{ fontWeight: '600', color: '#334155', marginBottom: '0.75rem' }}>
-                {selectedBills.size} bill(s) selected — Apply same Stock Book to all:
-              </div>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem', alignItems: 'center' }}>
-                <input
-                  type="text"
-                  placeholder="Stock Book Name (apply to all)"
-                  value={bulkStockBookName}
-                  onChange={e => setBulkStockBookName(e.target.value)}
-                  style={{ padding: '0.5rem 0.75rem', borderRadius: '0.25rem', border: '1px solid #cbd5e1', fontSize: '0.9rem', minWidth: '200px' }}
-                />
-                <input
-                  type="text"
-                  placeholder="Page No (apply to all)"
-                  value={bulkPageNo}
-                  onChange={e => setBulkPageNo(e.target.value)}
-                  style={{ padding: '0.5rem 0.75rem', borderRadius: '0.25rem', border: '1px solid #cbd5e1', fontSize: '0.9rem', minWidth: '130px' }}
-                />
+          <div style={{ marginBottom: '1.5rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '2rem', marginBottom: '1rem', fontWeight: '700', fontSize: '0.95rem' }}>
+              <span>Total Bills: <span style={{ color: '#3b82f6' }}>{bills.length}</span></span>
+              <span>Total Amount: <span style={{ color: '#3b82f6' }}>₹{bills.reduce((acc, b) => acc + (parseFloat(b.amount) || 0), 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span></span>
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', flexWrap: 'wrap' }}>
+              <button 
+                onClick={handleSelectAll} 
+                style={{ padding: '0.5rem 1rem', backgroundColor: '#eff6ff', color: '#1d4ed8', border: '1.5px solid #3b82f6', borderRadius: '0.25rem', fontWeight: '600', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.5rem' }}
+              >
+                <div style={{ width: '16px', height: '16px', backgroundColor: '#3b82f6', borderRadius: '3px', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'white', fontSize: '10px' }}>✓</div>
+                Select All ({bills.length})
+              </button>
+              
+              <span style={{ color: '#3b82f6', fontWeight: '600', fontSize: '0.95rem' }}>
+                {selectedBills.size} item(s) selected
+              </span>
+
+              <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: '1rem' }}>
                 <button
                   onClick={() => handleBulkProcessAction('RECORD_CLERK')}
-                  disabled={isProcessingBulk}
-                  style={{ backgroundColor: '#10b981', color: 'white', padding: '0.5rem 1rem', borderRadius: '0.25rem', border: 'none', fontWeight: '600', cursor: isProcessingBulk ? 'not-allowed' : 'pointer' }}
+                  disabled={isProcessingBulk || selectedBills.size === 0}
+                  style={{ padding: '0.6rem 1.25rem', backgroundColor: '#3b82f6', color: 'white', border: 'none', borderRadius: '0.25rem', fontWeight: '600', cursor: (isProcessingBulk || selectedBills.size === 0) ? 'not-allowed' : 'pointer', display: 'flex', alignItems: 'center', gap: '0.5rem', opacity: (isProcessingBulk || selectedBills.size === 0) ? 0.7 : 1 }}
                 >
-                  {isProcessingBulk ? 'Processing...' : 'Verify & Forward to Record Clerk'}
+                  <span style={{ fontSize: '1.1rem' }}>➔</span> Forward to Record Clerk <span style={{ fontSize: '0.8rem', marginLeft: '0.25rem' }}>▼</span>
                 </button>
+                
                 <button
-                  onClick={() => handleBulkProcessAction('REJECT')}
-                  disabled={isProcessingBulk}
-                  style={{ backgroundColor: '#ef4444', color: 'white', padding: '0.5rem 1rem', borderRadius: '0.25rem', border: 'none', fontWeight: '600', cursor: isProcessingBulk ? 'not-allowed' : 'pointer' }}
+                  onClick={() => setSelectedBills(new Set())}
+                  style={{ padding: '0.6rem 1.25rem', backgroundColor: '#ef4444', color: 'white', border: 'none', borderRadius: '0.25rem', fontWeight: '600', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.5rem' }}
                 >
-                  {isProcessingBulk ? 'Processing...' : 'Bulk Reject'}
+                  <Trash2 size={16} /> Clear Selection
                 </button>
-                <button
-                  onClick={handleBulkDelete}
-                  style={{ backgroundColor: '#dc2626', color: 'white', padding: '0.5rem 1rem', borderRadius: '0.25rem', border: 'none', fontWeight: '600', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.5rem' }}
-                >
-                  <Trash2 size={16} />
-                  Bulk Delete ({selectedBills.size})
-                </button>
-                <button
-                  onClick={() => { setSelectedBills(new Set()); setBulkStockBookName(''); setBulkPageNo(''); }}
-                  style={{ backgroundColor: 'transparent', color: '#64748b', border: '1px solid #cbd5e1', padding: '0.5rem 1rem', borderRadius: '0.25rem', cursor: 'pointer', fontWeight: '600' }}
-                >
-                  Clear Selection
-                </button>
+                
+                <span style={{ color: '#3b82f6', fontWeight: '600', fontSize: '0.9rem' }}>
+                  (Select the bills and Forward)
+                </span>
               </div>
             </div>
-          )}
-
-
+          </div>
           {/* Filter Section */}
           <div style={{ backgroundColor: 'white', padding: '0.75rem 1rem', borderRadius: '0.5rem', marginBottom: '1rem', boxShadow: '0 2px 4px rgba(0,0,0,0.05)', maxWidth: '700px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
@@ -863,7 +844,40 @@ const StockOfficerDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => 
               </table>
             )}
           </div>
-        </div>
+          
+          {/* How to Forward Instructional Graphic */}
+          <div style={{ marginTop: '2rem', backgroundColor: '#f8fafc', padding: '2rem', borderRadius: '0.75rem', border: '1px solid #e2e8f0', boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.05)' }}>
+            <h4 style={{ color: '#1e293b', marginBottom: '1.5rem', fontSize: '1.25rem', fontWeight: '700' }}>How to Forward to Record Clerk:</h4>
+            <div style={{ display: 'flex', gap: '2rem', alignItems: 'center', flexWrap: 'wrap' }}>
+              
+              <div style={{ flex: '1', minWidth: '300px' }}>
+                <ol style={{ color: '#334155', margin: 0, paddingLeft: '1.25rem', display: 'flex', flexDirection: 'column', gap: '1rem', fontSize: '1rem', fontWeight: '500' }}>
+                  <li>Select the bills using the checkboxes.</li>
+                  <li>Click the "Forward to Record Clerk" button.</li>
+                  <li>Selected bills will be sent to Record Clerk for further processing.</li>
+                </ol>
+              </div>
+              
+              <div style={{ display: 'flex', alignItems: 'center', gap: '1.5rem', padding: '1.5rem 2rem', backgroundColor: 'white', borderRadius: '0.75rem', border: '1px dashed #cbd5e1' }}>
+                <div style={{ padding: '1rem 1.5rem', backgroundColor: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: '0.5rem', color: '#1d4ed8', fontWeight: '700', textAlign: 'center', minWidth: '150px' }}>
+                  Stock Officer<br />
+                  <span style={{ fontSize: '0.85rem', fontWeight: '600', opacity: 0.8 }}>(You)</span>
+                </div>
+                <div style={{ color: '#64748b', fontSize: '1.5rem' }}>→</div>
+                <div style={{ padding: '1rem 1.5rem', backgroundColor: '#faf5ff', border: '1px solid #e9d5ff', borderRadius: '0.5rem', color: '#6b21a8', fontWeight: '700', textAlign: 'center', minWidth: '150px' }}>
+                  Record Clerk<br />
+                  <span style={{ fontSize: '0.85rem', fontWeight: '600', opacity: 0.8 }}>(Next Level)</span>
+                </div>
+              </div>
+              
+              <div style={{ padding: '1.5rem 2rem', backgroundColor: '#f8fafc', border: '1.5px dashed #94a3b8', borderRadius: '0.75rem', color: '#0f172a', minWidth: '250px' }}>
+                <div style={{ fontWeight: '800', marginBottom: '0.5rem', fontSize: '1.05rem' }}>Note:</div>
+                <div style={{ fontSize: '0.95rem', fontWeight: '500' }}>Only selected bills will be forwarded.</div>
+              </div>
+
+            </div>
+          </div>
+      </div>
       </main>
       {/* Success Modal */}
       <SuccessModal 
@@ -885,3 +899,4 @@ const StockOfficerDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => 
 };
 
 export default StockOfficerDashboard;
+
