@@ -42,7 +42,7 @@ const BillRegisterLoginPage = () => {
         localStorage.setItem('jwtToken', data.token);
         localStorage.setItem('billingUserEmail', email);
         setSuccessMsg('Login successful! Redirecting...');
-        setTimeout(() => navigate('/bill-dashboard'), 1000); // Placeholder route
+        setTimeout(() => navigate('/bill-dashboard', { replace: true }), 1000); // Placeholder route
       } else {
         setError(data.message || 'Invalid credentials');
       }

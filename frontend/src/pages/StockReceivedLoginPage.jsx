@@ -31,7 +31,7 @@ const StockReceivedLoginPage = () => {
       if (response.ok && data.success) {
         localStorage.setItem('jwtToken', data.token);
         localStorage.setItem('stockReceivedName', data.name);
-        navigate('/stock-received-dashboard');
+        navigate('/stock-received-dashboard', { replace: true });
       } else {
         setError(data.message || 'Invalid credentials');
       }

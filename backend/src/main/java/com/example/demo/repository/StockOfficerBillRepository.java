@@ -10,4 +10,5 @@ import java.util.List;
 public interface StockOfficerBillRepository extends JpaRepository<StockOfficerBill, Long> {
     List<StockOfficerBill> findByTargetOfficerOrderByCreatedAtDesc(String targetOfficer);
     List<StockOfficerBill> findByTargetOfficerAndStatusOrderByCreatedAtDesc(String targetOfficer, String status);
+    List<StockOfficerBill> findByStatusOrderByCreatedAtDesc(String status);
 }

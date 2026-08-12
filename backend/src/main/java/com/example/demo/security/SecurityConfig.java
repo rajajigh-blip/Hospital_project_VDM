@@ -40,6 +40,7 @@ public class SecurityConfig {
             .authorizeHttpRequests(auth -> auth
                 .requestMatchers(
                     "/api/*/login",
+                    "/api/auth/unified-login",
                     "/api/*/register",
                     "/api/*/generate-otp",
                     "/api/*/verify-otp",
@@ -49,7 +50,12 @@ public class SecurityConfig {
                     "/api/form16/download/**",
                     "/api/accounts",
                     "/api/accounts/*",
-                    "/api/accounts/**"
+                    "/api/accounts/**",
+                    "/api/stock-officer-bills/**",
+                    "/api/assistant-tables/**",
+                    "/api/bill-section-officer/**",
+                    "/api/bills/**",
+                    "/api/companies/**"
                 ).permitAll()
                 .requestMatchers("/api/bills/clear-all", "/api/bills/clear-all/**").hasRole("SUPER_ADMIN")
                 .anyRequest().authenticated()

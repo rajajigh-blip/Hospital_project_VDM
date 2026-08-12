@@ -205,11 +205,55 @@ public class NewBillDetailService {
 
     billDetail.setCreatedAt(LocalDateTime.now());
     billDetail.setUpdatedAt(LocalDateTime.now());
-    billDetail.setBillStatus("REGISTERING");
+    
+    String targetSO = billDetail.getTargetStockOfficer();
+    if (targetSO == null || targetSO.trim().isEmpty()) {
+        targetSO = billDetail.getBillForwardTo();
+    }
+    if (targetSO == null || targetSO.trim().isEmpty()) {
+        targetSO = "Stock Officer-1";
+    }
+    
+    billDetail.setTargetStockOfficer(targetSO);
+    billDetail.setBillForwardTo(targetSO);
+    billDetail.setCurrentStage("STOCK_OFFICER");
+    billDetail.setBillStatus("FORWARDED_TO_STOCK");
+    billDetail.setPendingPaid("Process");
 
     NewBillDetail saved = repository.save(billDetail);
 
-    // We no longer forward immediately; it waits in the REGISTERING stage.
+    // Create Route 1 entry for Stock Officer
+    StockOfficerBill officerBill = new StockOfficerBill();
+    officerBill.setTargetOfficer(targetSO);
+    officerBill.setBillRegisterNo(saved.getBillRegisterNo());
+    officerBill.setReceivedDate(saved.getReceivedDate());
+    officerBill.setCompanyNameAndAddress(saved.getCompanyNameAndAddress());
+    officerBill.setInvoiceNo(saved.getInvoiceNo());
+    officerBill.setInvoiceDate(saved.getInvoiceDate());
+    officerBill.setAmount(saved.getAmount());
+    officerBill.setAttachedInvoiceName(saved.getAttachedInvoiceName());
+    officerBill.setAttachedInvoiceType(saved.getAttachedInvoiceType());
+    officerBill.setAttachedInvoiceData(saved.getAttachedInvoiceData());
+    officerBill.setAttachedSupplyOrderName(saved.getAttachedSupplyOrderName());
+    officerBill.setAttachedSupplyOrderType(saved.getAttachedSupplyOrderType());
+    officerBill.setAttachedSupplyOrderData(saved.getAttachedSupplyOrderData());
+    officerBill.setSupplyOrderNo(saved.getSupplyOrderNo());
+    officerBill.setSupplyOrderDate(saved.getSupplyOrderDate());
+    officerBill.setSupplyTo(saved.getSupplyTo());
+    officerBill.setCreatedAt(LocalDateTime.now());
+    stockOfficerBillRepository.save(officerBill);
+
+    // Create Route 2 entry for Billing Section Officer
+    BillSectionOfficerBill sectionBill = new BillSectionOfficerBill();
+    sectionBill.setBillRegisterNo(saved.getBillRegisterNo());
+    sectionBill.setReceivedDate(saved.getReceivedDate());
+    sectionBill.setCompanyNameAndAddress(saved.getCompanyNameAndAddress());
+    sectionBill.setInvoiceNo(saved.getInvoiceNo());
+    sectionBill.setInvoiceDate(saved.getInvoiceDate());
+    sectionBill.setAmount(saved.getAmount());
+    sectionBill.setCreatedAt(LocalDateTime.now());
+    sectionBill.setStatus("PENDING");
+    billSectionOfficerBillRepository.save(sectionBill);
 
     return saved;
 }
@@ -427,7 +471,7 @@ public class NewBillDetailService {
     }
 
     public org.springframework.data.domain.Page<NewBillDetail> getRegisteringBillsPaginated(org.springframework.data.domain.Pageable pageable) {
-        return repository.findByBillStatusOrderByIdDesc("REGISTERING", pageable);
+        return repository.findAllByOrderByIdDesc(pageable);
     }
 
     public org.springframework.data.domain.Page<NewBillDetail> getMasterBillsPaginated(org.springframework.data.domain.Pageable pageable) {

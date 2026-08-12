@@ -6,7 +6,7 @@ import java.time.LocalDateTime;
 
 @Entity
 @Table(name = "approval_bills")
-public class ApprovalBill {
+public class ApprovalBill extends AssistantBaseTable {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

@@ -6,8 +6,8 @@ import './LoginPage.css';
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
 
 const BillSectionLoginPage = () => {
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
+  const [email, setEmail] = useState('billsectionofficer@gmail.com');
+  const [password, setPassword] = useState('123456');
   const [error, setError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const navigate = useNavigate();
@@ -33,17 +33,20 @@ const BillSectionLoginPage = () => {
       const data = await response.json();
 
       if (data.success) {
-        localStorage.setItem('unifiedBillToken', data.token || 'master_admin');
+        localStorage.setItem('unifiedBillToken', data.token || 'bso_token');
+        localStorage.setItem('userRole', 'BILL_SECTION_OFFICER');
         localStorage.setItem('billSectionName', data.name || email);
-        navigate('/unified-bill-dashboard');
+        navigate('/bill-section-dashboard', { replace: true });
       } else {
         setError(data.message || 'Invalid credentials for Bill Section.');
       }
     } catch (err) {
       // Fallback to hardcoded master login if backend unavailable
-      if (email === 'ranaprathap1312@gmail.com' && password === 'asd123') {
-        localStorage.setItem('unifiedBillToken', 'master_admin');
-        navigate('/unified-bill-dashboard');
+      if ((email === 'billsectionofficer@gmail.com' || email === 'billsectionofficer' || email === 'ranaprathap1312@gmail.com') && (password === '123456' || password === 'asd123')) {
+        localStorage.setItem('unifiedBillToken', 'bso_token');
+        localStorage.setItem('userRole', 'BILL_SECTION_OFFICER');
+        localStorage.setItem('billSectionName', 'Bill Section Officer (BSO)');
+        navigate('/bill-section-dashboard', { replace: true });
       } else {
         setError('Could not connect to server. Please try again.');
       }

@@ -6,11 +6,11 @@ import './LoginPage.css';
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
 
 const ROLE_INFO = {
-  RC: { title: 'Record Clerk Registration', subtitle: 'Create an account for Record Verification' },
-  ASST: { title: 'Assistant Registration', subtitle: 'Create an account for Bill Scrutiny & Calculation' },
-  OS: { title: 'Office Superintendent Registration', subtitle: 'Create an account for Supervisory Verification' },
-  JAO: { title: 'JAO Registration', subtitle: 'Create an account for Administrative Approval' },
-  MO: { title: 'Bill Section Officer – BSO Registration', subtitle: 'Create an account for Way-1 Final Approval' }
+  RC: { title: 'Registration', subtitle: 'Create an account for Record Verification' },
+  ASST: { title: 'Registration', subtitle: 'Create an account for Bill Scrutiny & Calculation' },
+  OS: { title: 'Registration', subtitle: 'Create an account for Supervisory Verification' },
+  JAO: { title: 'Registration', subtitle: 'Create an account for Administrative Approval' },
+  MO: { title: 'Registration', subtitle: 'Create an account for Way-1 Final Approval' }
 };
 
 const AssistantRegisterPage = () => {
@@ -179,3 +179,4 @@ const AssistantRegisterPage = () => {
 };
 
 export default AssistantRegisterPage;
+

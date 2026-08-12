@@ -5,7 +5,7 @@ import { Package, LogOut, FileText, Download, Calendar, IndianRupee, ArrowLeft, 
 import { SuccessModal, ConfirmModal } from '../components/UIComponents';
 import './StockDashboard.css';
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080';
 
 const FILTER_COLUMNS = [
   'Bill Register No',
@@ -208,15 +208,18 @@ const StockOfficerDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => 
   
   const navigate = useNavigate();
   
-  const officerType = isUnifiedView ? unifiedType : localStorage.getItem('stockOfficerType');
-  const officerName = isUnifiedView ? unifiedType : localStorage.getItem('stockOfficerName');
+  const officerType = isUnifiedView ? unifiedType : (localStorage.getItem('stockOfficerType') || localStorage.getItem('stockOfficerName'));
+  const officerName = isUnifiedView ? unifiedType : (localStorage.getItem('stockOfficerName') || localStorage.getItem('stockOfficerType'));
 
   const fetchAssignedBills = async () => {
     setLoading(true);
     try {
-      const response = await fetch(`${API_BASE_URL}/api/stock-officer-bills/officer/${officerType}`);
+      const token = localStorage.getItem('jwtToken') || localStorage.getItem('stockOfficerToken');
+      const headers = token ? { 'Authorization': `Bearer ${token}` } : {};
+      const response = await fetch(`${API_BASE_URL}/api/stock-officer-bills/officer/${officerType}`, { headers });
       if (response.ok) {
-        const data = await response.json();
+        const rawData = await response.json();
+        const data = Array.isArray(rawData) ? rawData : (rawData.content || []);
         setBills(data.sort((a, b) => (b.id || 0) - (a.id || 0)));
       } else {
         setError('Failed to load bills.');
@@ -230,7 +233,7 @@ const StockOfficerDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => 
 
   useEffect(() => {
     if (!officerType) {
-      navigate('/stock-login');
+      navigate('/');
       return;
     }
     fetchAssignedBills();
@@ -239,7 +242,7 @@ const StockOfficerDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => 
   const handleLogout = () => {
     localStorage.clear();
     sessionStorage.clear();
-    navigate('/stock-login');
+    navigate('/');
   };
 
   const handleDownloadInvoice = (id) => {
@@ -803,10 +806,10 @@ const StockOfficerDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => 
                           <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
                             <button 
                               className="btn" 
-                              style={{ flex: 1, backgroundColor: '#10b981', color: 'white', padding: '0.4rem', fontSize: '0.85rem', border: 'none', borderRadius: '0.25rem', cursor: 'pointer' }}
-                              onClick={() => handleProcessAction(bill.id, 'DISTRIBUTE')}
+                              style={{ flex: 1, backgroundColor: '#2563eb', color: 'white', padding: '0.4rem', fontSize: '0.85rem', fontWeight: '600', border: 'none', borderRadius: '0.25rem', cursor: 'pointer' }}
+                              onClick={() => handleProcessAction(bill.id, 'RECORD_CLERK')}
                             >
-                              Move to Distribute
+                              Forward to Record Clerk
                             </button>
                             <button 
                               className="btn" 

@@ -60,23 +60,94 @@ public class AssistantTableController {
         try {
             org.springframework.data.domain.Pageable pageable = org.springframework.data.domain.PageRequest.of(page, size);
             if ("A1".equalsIgnoreCase(assistantType)) {
-                return ResponseEntity.ok(a1Repository.findAllByOrderByIdDesc(pageable));
+                return ResponseEntity.ok(a1Repository.findAllByOrderByIdDesc());
             } else if ("A2".equalsIgnoreCase(assistantType)) {
-                return ResponseEntity.ok(a2Repository.findAllByOrderByIdDesc(pageable));
+                return ResponseEntity.ok(a2Repository.findAllByOrderByIdDesc());
             } else if ("A3".equalsIgnoreCase(assistantType)) {
-                return ResponseEntity.ok(a3Repository.findAllByOrderByIdDesc(pageable));
+                // A3 sees ALL records from all assistant tables combined
+                List<AssistantBaseTable> all = new java.util.ArrayList<>();
+                all.addAll(a1Repository.findAll());
+                all.addAll(a2Repository.findAll());
+                all.addAll(a3Repository.findAll());
+                all.addAll(assistantBillRepository.findAll());
+                all.sort((x, y) -> Long.compare(y.getId() == null ? 0 : y.getId(), x.getId() == null ? 0 : x.getId()));
+                return ResponseEntity.ok(all);
             } else if ("A4".equalsIgnoreCase(assistantType)) {
-                return ResponseEntity.ok(a4Repository.findAllByOrderByIdDesc(pageable));
+                return ResponseEntity.ok(a4Repository.findAllByOrderByIdDesc());
             } else if ("RC".equalsIgnoreCase(assistantType) || "ASST".equalsIgnoreCase(assistantType)) {
-                return ResponseEntity.ok(assistantBillRepository.findAllByOrderByIdDesc(pageable));
+                return ResponseEntity.ok(assistantBillRepository.findAllByOrderByIdDesc());
+            } else if ("JAO".equalsIgnoreCase(assistantType) || "JAO_APPROVER".equalsIgnoreCase(assistantType)) {
+                List<AssistantBaseTable> jaoList = new java.util.ArrayList<>();
+                approvalBillRepository.findAll().stream().filter(b -> (b.getStatus() != null && b.getStatus().contains("JAO")) || "PAID_CLOSED".equalsIgnoreCase(b.getStatus()) || "Paid".equalsIgnoreCase(b.getPendingPaid())).forEach(jaoList::add);
+                assistantBillRepository.findAll().stream().filter(b -> (b.getStatus() != null && b.getStatus().contains("JAO")) || "PAID_CLOSED".equalsIgnoreCase(b.getStatus()) || "Paid".equalsIgnoreCase(b.getPendingPaid())).forEach(jaoList::add);
+
+                java.util.Map<String, AssistantBaseTable> map = new java.util.LinkedHashMap<>();
+                for (AssistantBaseTable b : jaoList) {
+                    String key = (b.getBillRegisterNo() != null && !b.getBillRegisterNo().isBlank()) ? b.getBillRegisterNo() : String.valueOf(b.getId());
+                    if (!map.containsKey(key)) {
+                        map.put(key, b);
+                    } else {
+                        AssistantBaseTable existing = map.get(key);
+                        boolean existingIsPaid = "PAID_CLOSED".equalsIgnoreCase(existing.getStatus()) || "Paid".equalsIgnoreCase(existing.getPendingPaid());
+                        boolean newIsPaid = "PAID_CLOSED".equalsIgnoreCase(b.getStatus()) || "Paid".equalsIgnoreCase(b.getPendingPaid());
+                        if (!existingIsPaid && newIsPaid) {
+                            map.put(key, b);
+                        }
+                    }
+                }
+                List<AssistantBaseTable> result = new java.util.ArrayList<>(map.values());
+                result.sort((x, y) -> Long.compare(y.getId() == null ? 0 : y.getId(), x.getId() == null ? 0 : x.getId()));
+                return ResponseEntity.ok(result);
             } else {
-                return ResponseEntity.badRequest().body(Map.of("error", "Invalid assistant type"));
+                java.util.Set<String> jaoRegNos = newBillDetailRepository.findAll().stream()
+                    .filter(nb -> "JAO_APPROVER".equalsIgnoreCase(nb.getCurrentStage()) || 
+                                  "MEDICAL_OFFICER".equalsIgnoreCase(nb.getCurrentStage()) || 
+                                  "PAID_CLOSED".equalsIgnoreCase(nb.getCurrentStage()) ||
+                                  (nb.getBillStatus() != null && nb.getBillStatus().contains("JAO")))
+                    .map(NewBillDetail::getBillRegisterNo)
+                    .filter(java.util.Objects::nonNull)
+                    .collect(java.util.stream.Collectors.toSet());
+
+                List<AssistantBaseTable> verifierList = new java.util.ArrayList<>();
+                approvalBillRepository.findAll().stream()
+                    .filter(b -> b.getBillRegisterNo() == null || !jaoRegNos.contains(b.getBillRegisterNo()))
+                    .filter(b -> b.getStatus() == null || (!b.getStatus().contains("JAO") && !b.getStatus().contains("PAID")))
+                    .forEach(verifierList::add);
+                
+                a1Repository.findAll().stream()
+                    .filter(b -> b.getBillRegisterNo() == null || !jaoRegNos.contains(b.getBillRegisterNo()))
+                    .filter(b -> b.getStatus() != null && (b.getStatus().contains("FORWARD") || b.getStatus().contains("DISTRIBUTE")) && !b.getStatus().contains("JAO"))
+                    .forEach(verifierList::add);
+                a2Repository.findAll().stream()
+                    .filter(b -> b.getBillRegisterNo() == null || !jaoRegNos.contains(b.getBillRegisterNo()))
+                    .filter(b -> b.getStatus() != null && (b.getStatus().contains("FORWARD") || b.getStatus().contains("DISTRIBUTE")) && !b.getStatus().contains("JAO"))
+                    .forEach(verifierList::add);
+                a3Repository.findAll().stream()
+                    .filter(b -> b.getBillRegisterNo() == null || !jaoRegNos.contains(b.getBillRegisterNo()))
+                    .filter(b -> b.getStatus() != null && (b.getStatus().contains("FORWARD") || b.getStatus().contains("DISTRIBUTE")) && !b.getStatus().contains("JAO"))
+                    .forEach(verifierList::add);
+                assistantBillRepository.findAll().stream()
+                    .filter(b -> b.getBillRegisterNo() == null || !jaoRegNos.contains(b.getBillRegisterNo()))
+                    .filter(b -> b.getStatus() != null && (b.getStatus().contains("FORWARD") || b.getStatus().contains("DISTRIBUTE")) && !b.getStatus().contains("JAO"))
+                    .forEach(verifierList::add);
+
+                java.util.Map<String, AssistantBaseTable> map = new java.util.LinkedHashMap<>();
+                for (AssistantBaseTable b : verifierList) {
+                    String key = (b.getBillRegisterNo() != null && !b.getBillRegisterNo().isBlank()) ? b.getBillRegisterNo() : String.valueOf(b.getId());
+                    if (!map.containsKey(key)) {
+                        map.put(key, b);
+                    }
+                }
+                List<AssistantBaseTable> result = new java.util.ArrayList<>(map.values());
+                result.sort((x, y) -> Long.compare(y.getId() == null ? 0 : y.getId(), x.getId() == null ? 0 : x.getId()));
+                return ResponseEntity.ok(result);
             }
         } catch (Exception e) {
             e.printStackTrace();
             return ResponseEntity.status(500).body(Map.of("error", e.getMessage()));
         }
     }
+
 
     @GetMapping("/{assistantType}/download/{id}")
     public ResponseEntity<byte[]> downloadInvoice(@PathVariable String assistantType, @PathVariable Long id) {
@@ -86,6 +157,8 @@ public class AssistantTableController {
         else if ("A3".equalsIgnoreCase(assistantType)) billOpt = a3Repository.findById(id);
         else if ("A4".equalsIgnoreCase(assistantType)) billOpt = a4Repository.findById(id);
         else if ("RC".equalsIgnoreCase(assistantType) || "ASST".equalsIgnoreCase(assistantType)) billOpt = assistantBillRepository.findById(id);
+        if (!billOpt.isPresent()) billOpt = approvalBillRepository.findById(id);
+        if (!billOpt.isPresent()) billOpt = assistantBillRepository.findById(id);
 
         if (billOpt.isPresent() && billOpt.get().getAttachedInvoiceData() != null) {
             AssistantBaseTable bill = billOpt.get();
@@ -105,6 +178,8 @@ public class AssistantTableController {
         else if ("A3".equalsIgnoreCase(assistantType)) billOpt = a3Repository.findById(id);
         else if ("A4".equalsIgnoreCase(assistantType)) billOpt = a4Repository.findById(id);
         else if ("RC".equalsIgnoreCase(assistantType) || "ASST".equalsIgnoreCase(assistantType)) billOpt = assistantBillRepository.findById(id);
+        if (!billOpt.isPresent()) billOpt = approvalBillRepository.findById(id);
+        if (!billOpt.isPresent()) billOpt = assistantBillRepository.findById(id);
 
         if (billOpt.isPresent() && billOpt.get().getAttachedSupplyOrderData() != null) {
             AssistantBaseTable bill = billOpt.get();
@@ -170,6 +245,23 @@ public class AssistantTableController {
                     return ResponseEntity.ok(Map.of("success", true));
                 }
             }
+
+            Optional<ApprovalBill> appOpt = approvalBillRepository.findById(id);
+            if (appOpt.isPresent()) {
+                ApprovalBill app = appOpt.get();
+                updateFields(app, payload);
+                approvalBillRepository.save(app);
+                syncNewBillDetailPaymentFields(app);
+                return ResponseEntity.ok(Map.of("success", true));
+            }
+            Optional<AssistantBill> rcOpt = assistantBillRepository.findById(id);
+            if (rcOpt.isPresent()) {
+                AssistantBill rc = rcOpt.get();
+                updateFields(rc, payload);
+                assistantBillRepository.save(rc);
+                syncNewBillDetailPaymentFields(rc);
+                return ResponseEntity.ok(Map.of("success", true));
+            }
             return ResponseEntity.status(404).body(Map.of("error", "Record not found or invalid assistant type"));
         } catch (Exception e) {
             e.printStackTrace();
@@ -217,6 +309,84 @@ public class AssistantTableController {
                     bill = opt.get();
                     opt.get().setStatus("FORWARDED_TO_DISTRIBUTE");
                     assistantBillRepository.save(opt.get());
+                }
+            } else if ("JAO".equalsIgnoreCase(assistantType) || "JAO_APPROVER".equalsIgnoreCase(assistantType)) {
+                String regNo = null;
+                Optional<ApprovalBill> appOpt = approvalBillRepository.findById(id);
+                if (appOpt.isPresent()) regNo = appOpt.get().getBillRegisterNo();
+
+                if (regNo == null) {
+                    Optional<AssistantBill> rcOpt = assistantBillRepository.findById(id);
+                    if (rcOpt.isPresent()) regNo = rcOpt.get().getBillRegisterNo();
+                }
+                if (regNo == null) {
+                    Optional<NewBillDetail> nbOpt = newBillDetailRepository.findById(id);
+                    if (nbOpt.isPresent()) regNo = nbOpt.get().getBillRegisterNo();
+                }
+                if (regNo == null) {
+                    Optional<A1> a1Opt = a1Repository.findById(id);
+                    if (a1Opt.isPresent()) regNo = a1Opt.get().getBillRegisterNo();
+                }
+                if (regNo == null) {
+                    Optional<A2> a2Opt = a2Repository.findById(id);
+                    if (a2Opt.isPresent()) regNo = a2Opt.get().getBillRegisterNo();
+                }
+                if (regNo == null) {
+                    Optional<A3> a3Opt = a3Repository.findById(id);
+                    if (a3Opt.isPresent()) regNo = a3Opt.get().getBillRegisterNo();
+                }
+
+                String nowStr = java.time.LocalDate.now().toString();
+                java.time.LocalDate today = java.time.LocalDate.now();
+
+                if (regNo != null) {
+                    final String finalRegNo = regNo;
+                    approvalBillRepository.findByBillRegisterNo(finalRegNo).ifPresent(app -> {
+                        app.setStatus("PAID_CLOSED");
+                        app.setPendingPaid("Paid");
+                        if (app.getPaidDate() == null) app.setPaidDate(today);
+                        approvalBillRepository.save(app);
+                    });
+                    assistantBillRepository.findByBillRegisterNo(finalRegNo).forEach(rc -> {
+                        rc.setStatus("PAID_CLOSED");
+                        rc.setPendingPaid("Paid");
+                        if (rc.getPaidDate() == null) rc.setPaidDate(today);
+                        assistantBillRepository.save(rc);
+                    });
+                    newBillDetailRepository.findByBillRegisterNo(finalRegNo).ifPresent(nb -> {
+                        nb.setCurrentStage("PAID_CLOSED");
+                        nb.setBillStatus("PAID_CLOSED");
+                        nb.setPendingPaid("Paid");
+                        if (nb.getPaidDate() == null) nb.setPaidDate(today);
+                        newBillDetailRepository.save(nb);
+                    });
+                    a1Repository.findByBillRegisterNo(finalRegNo).ifPresent(a -> { a.setStatus("PAID_CLOSED"); a.setPendingPaid("Paid"); if (a.getPaidDate() == null) a.setPaidDate(today); a1Repository.save(a); });
+                    a2Repository.findByBillRegisterNo(finalRegNo).ifPresent(a -> { a.setStatus("PAID_CLOSED"); a.setPendingPaid("Paid"); if (a.getPaidDate() == null) a.setPaidDate(today); a2Repository.save(a); });
+                    a3Repository.findByBillRegisterNo(finalRegNo).ifPresent(a -> { a.setStatus("PAID_CLOSED"); a.setPendingPaid("Paid"); if (a.getPaidDate() == null) a.setPaidDate(today); a3Repository.save(a); });
+                }
+
+                // Also update by id directly on primary repos just in case
+                approvalBillRepository.findById(id).ifPresent(app -> { app.setStatus("PAID_CLOSED"); app.setPendingPaid("Paid"); if (app.getPaidDate() == null) app.setPaidDate(today); approvalBillRepository.save(app); });
+                assistantBillRepository.findById(id).ifPresent(rc -> { rc.setStatus("PAID_CLOSED"); rc.setPendingPaid("Paid"); if (rc.getPaidDate() == null) rc.setPaidDate(today); assistantBillRepository.save(rc); });
+                newBillDetailRepository.findById(id).ifPresent(nb -> { nb.setCurrentStage("PAID_CLOSED"); nb.setBillStatus("PAID_CLOSED"); nb.setPendingPaid("Paid"); if (nb.getPaidDate() == null) nb.setPaidDate(today); newBillDetailRepository.save(nb); });
+
+                return ResponseEntity.ok(Map.of("success", true, "message", "Bill approved and moved to Paid/Closed list successfully"));
+            } else {
+                Optional<ApprovalBill> appOpt = approvalBillRepository.findById(id);
+                if (appOpt.isPresent()) {
+                    ApprovalBill app = appOpt.get();
+                    app.setStatus("FORWARDED_TO_JAO");
+                    approvalBillRepository.save(app);
+                    syncNewBillDetailStatus(app.getBillRegisterNo(), "FORWARDED_TO_JAO");
+                    return ResponseEntity.ok(Map.of("success", true, "message", "Bill forwarded to JAO successfully"));
+                }
+                Optional<AssistantBill> rcOpt = assistantBillRepository.findById(id);
+                if (rcOpt.isPresent()) {
+                    AssistantBill rc = rcOpt.get();
+                    rc.setStatus("FORWARDED_TO_JAO");
+                    assistantBillRepository.save(rc);
+                    syncNewBillDetailStatus(rc.getBillRegisterNo(), "FORWARDED_TO_JAO");
+                    return ResponseEntity.ok(Map.of("success", true, "message", "Bill forwarded to JAO successfully"));
                 }
             }
 
@@ -313,6 +483,25 @@ public class AssistantTableController {
                         opt.get().setStatus("FORWARDED_TO_DISTRIBUTE");
                         assistantBillRepository.save(opt.get());
                     }
+                } else {
+                    Optional<ApprovalBill> appOpt = approvalBillRepository.findById(id);
+                    if (appOpt.isPresent()) {
+                        ApprovalBill app = appOpt.get();
+                        app.setStatus("FORWARDED_TO_JAO");
+                        approvalBillRepository.save(app);
+                        syncNewBillDetailStatus(app.getBillRegisterNo(), "FORWARDED_TO_JAO");
+                        count++;
+                        continue;
+                    }
+                    Optional<AssistantBill> rcOpt = assistantBillRepository.findById(id);
+                    if (rcOpt.isPresent()) {
+                        AssistantBill rc = rcOpt.get();
+                        rc.setStatus("FORWARDED_TO_JAO");
+                        assistantBillRepository.save(rc);
+                        syncNewBillDetailStatus(rc.getBillRegisterNo(), "FORWARDED_TO_JAO");
+                        count++;
+                        continue;
+                    }
                 }
 
                 if (bill != null) {
@@ -354,6 +543,123 @@ public class AssistantTableController {
             e.printStackTrace();
             return ResponseEntity.status(500).body(Map.of("error", e.getMessage()));
         }
+    }
+
+    @PostMapping("/RC/{id}/forward-to-assistant")
+    public ResponseEntity<?> forwardRcToAssistant(@PathVariable Long id, @RequestBody Map<String, String> payload) {
+        try {
+            String targetAssistant = payload.get("targetAssistant");
+            if (targetAssistant == null || targetAssistant.isBlank()) targetAssistant = "A1";
+            targetAssistant = targetAssistant.trim().toUpperCase();
+
+            Optional<AssistantBill> opt = assistantBillRepository.findById(id);
+            if (!opt.isPresent()) {
+                opt = assistantBillRepository.findAll().stream().filter(b -> id.equals(b.getId())).findFirst();
+            }
+            if (!opt.isPresent()) {
+                return ResponseEntity.status(404).body(Map.of("success", false, "message", "Bill not found with ID " + id));
+            }
+
+            AssistantBill bill = opt.get();
+            bill.setStatus("FORWARDED_TO_" + targetAssistant);
+            assistantBillRepository.save(bill);
+
+            if ("A1".equals(targetAssistant)) {
+                A1 a1 = new A1();
+                copyBaseFields(bill, a1);
+                a1Repository.save(a1);
+            } else if ("A2".equals(targetAssistant)) {
+                A2 a2 = new A2();
+                copyBaseFields(bill, a2);
+                a2Repository.save(a2);
+            } else if ("A3".equals(targetAssistant)) {
+                A3 a3 = new A3();
+                copyBaseFields(bill, a3);
+                a3Repository.save(a3);
+            }
+
+            syncNewBillDetailStatus(bill.getBillRegisterNo(), "FORWARDED_TO_" + targetAssistant);
+            return ResponseEntity.ok(Map.of("success", true, "message", "Bill forwarded to " + targetAssistant + " successfully"));
+        } catch (Exception e) {
+            e.printStackTrace();
+            return ResponseEntity.status(500).body(Map.of("error", e.getMessage()));
+        }
+    }
+
+    @PatchMapping("/RC/bulk-forward-to-assistant")
+    @SuppressWarnings("unchecked")
+    public ResponseEntity<?> bulkForwardRcToAssistant(@RequestBody Map<String, Object> payload) {
+        try {
+            String targetAssistant = (String) payload.get("targetAssistant");
+            if (targetAssistant == null || targetAssistant.isBlank()) targetAssistant = "A1";
+            targetAssistant = targetAssistant.trim().toUpperCase();
+
+            List<Integer> idsRaw = (List<Integer>) payload.get("ids");
+            if (idsRaw == null || idsRaw.isEmpty()) {
+                return ResponseEntity.badRequest().body(Map.of("success", false, "message", "No bills selected"));
+            }
+
+            int count = 0;
+            for (Integer rawId : idsRaw) {
+                Long id = Long.valueOf(rawId);
+                Optional<AssistantBill> opt = assistantBillRepository.findById(id);
+                if (!opt.isPresent()) {
+                    opt = assistantBillRepository.findAll().stream().filter(b -> id.equals(b.getId())).findFirst();
+                }
+                if (opt.isPresent()) {
+                    AssistantBill bill = opt.get();
+                    bill.setStatus("FORWARDED_TO_" + targetAssistant);
+                    assistantBillRepository.save(bill);
+
+                    if ("A1".equals(targetAssistant)) {
+                        A1 a1 = new A1();
+                        copyBaseFields(bill, a1);
+                        a1Repository.save(a1);
+                    } else if ("A2".equals(targetAssistant)) {
+                        A2 a2 = new A2();
+                        copyBaseFields(bill, a2);
+                        a2Repository.save(a2);
+                    } else if ("A3".equals(targetAssistant)) {
+                        A3 a3 = new A3();
+                        copyBaseFields(bill, a3);
+                        a3Repository.save(a3);
+                    }
+                    syncNewBillDetailStatus(bill.getBillRegisterNo(), "FORWARDED_TO_" + targetAssistant);
+                    count++;
+                }
+            }
+            return ResponseEntity.ok(Map.of("success", true, "message", count + " bill(s) forwarded to " + targetAssistant + " successfully"));
+        } catch (Exception e) {
+            e.printStackTrace();
+            return ResponseEntity.status(500).body(Map.of("error", e.getMessage()));
+        }
+    }
+
+    private void copyBaseFields(AssistantBaseTable source, AssistantBaseTable target) {
+        target.setBillRegisterNo(source.getBillRegisterNo());
+        target.setReceivedDate(source.getReceivedDate());
+        target.setCompanyNameAndAddress(source.getCompanyNameAndAddress());
+        target.setInvoiceNo(source.getInvoiceNo());
+        target.setInvoiceDate(source.getInvoiceDate());
+        target.setAmount(source.getAmount());
+        target.setSupplyOrderNo(source.getSupplyOrderNo());
+        target.setSupplyOrderDate(source.getSupplyOrderDate());
+        target.setSupplyTo(source.getSupplyTo());
+        target.setStockBookName(source.getStockBookName());
+        target.setStockBookPageNo(source.getStockBookPageNo());
+        target.setPendingPaid(source.getPendingPaid() != null ? source.getPendingPaid() : "Pending");
+        target.setPaymentMode(source.getPaymentMode());
+        target.setPaidInvoiceAmount(source.getPaidInvoiceAmount());
+        target.setBillNetAmount(source.getBillNetAmount());
+        target.setPaidDate(source.getPaidDate());
+        target.setPaymentChequeTokenNo(source.getPaymentChequeTokenNo());
+        target.setAttachedInvoiceName(source.getAttachedInvoiceName());
+        target.setAttachedInvoiceType(source.getAttachedInvoiceType());
+        target.setAttachedInvoiceData(source.getAttachedInvoiceData());
+        target.setAttachedSupplyOrderName(source.getAttachedSupplyOrderName());
+        target.setAttachedSupplyOrderType(source.getAttachedSupplyOrderType());
+        target.setAttachedSupplyOrderData(source.getAttachedSupplyOrderData());
+        target.setStatus("ACTIVE");
     }
 
     private void updateFields(AssistantBaseTable target, AssistantBaseTable source) {

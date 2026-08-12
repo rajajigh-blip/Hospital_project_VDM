@@ -31,7 +31,7 @@ const AccountsLoginPage = () => {
       if (response.ok && data.success) {
         localStorage.setItem('accountsToken', data.token);
         localStorage.setItem('accountsName', data.name);
-        navigate('/accounts');
+        navigate('/accounts', { replace: true });
       } else {
         setError(data.message || 'Invalid credentials');
       }

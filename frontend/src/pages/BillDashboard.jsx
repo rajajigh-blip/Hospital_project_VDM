@@ -6,7 +6,7 @@ import CompanyMasterView from './CompanyMasterView';
 import './BillDashboard.css';
 import * as XLSX from 'xlsx';
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080';
 
 const formatDateToDMY = (dateStr) => {
   if (!dateStr) return '';
@@ -509,17 +509,19 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
 
   const getSelectedCompanyPendingAmount = () => {
     if (!formData.companyName) return 0;
-    const companyBills = allBills.filter(b => {
+    const safeBills = Array.isArray(allBills) ? allBills : [];
+    const companyBills = safeBills.filter(b => {
       if (!b) return false;
       const parts = b.companyNameAndAddress ? b.companyNameAndAddress.split(', ') : [''];
       const name = parts[0] || '';
-      return name.toUpperCase() === formData.companyName.toUpperCase() && b.billStatus !== 'APPROVED';
+      return name.toUpperCase() === (formData.companyName || '').toUpperCase() && b.billStatus !== 'APPROVED';
     });
-    return companyBills.reduce((sum, b) => sum + (parseFloat(b.amount) || 0), 0);
+    const total = companyBills.reduce((sum, b) => sum + (parseFloat(b.amount) || 0), 0);
+    return isNaN(total) ? 0 : total;
   };
 
-  const filteredCompanies = dbCompanyList.filter(company => 
-    company && company.name && company.name.toLowerCase().includes(searchTerm.toLowerCase())
+  const filteredCompanies = (Array.isArray(dbCompanyList) ? dbCompanyList : []).filter(company => 
+    company && company.name && company.name.toLowerCase().includes((searchTerm || '').toLowerCase())
   );
 
   useEffect(() => {
@@ -695,7 +697,8 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
       const response = await fetch(`${API_BASE_URL}/api/companies`);
       if (response.ok) {
         const data = await response.json();
-        setDbCompanyList(data);
+        const list = Array.isArray(data) ? data : (data && Array.isArray(data.content) ? data.content : []);
+        setDbCompanyList(list);
       }
     } catch (err) {
       console.error("Failed to fetch companies", err);
@@ -839,12 +842,14 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
   };
 
   const handleCompanySelect = (company) => {
-    setSearchTerm(company.name);
+    if (!company) return;
+    const cName = (company.name || '').toUpperCase();
+    setSearchTerm(company.name || '');
     setShowCompanyDropdown(false);
     
     setFormData({
       ...formData,
-      companyName: company.name.toUpperCase(),
+      companyName: cName,
       address: (company.address || '').toUpperCase(),
       companyGst: (company.gstNumber || '').toUpperCase(),
       companyPhone: company.phoneNumber || '',
@@ -853,7 +858,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
     });
 
     if (formData.invoiceNo) {
-      checkInvoiceDuplicate(formData.invoiceNo, company.name.toUpperCase());
+      checkInvoiceDuplicate(formData.invoiceNo, cName);
     }
   };
 
@@ -861,7 +866,9 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
     // Timeout allows the dropdown onClick to fire first before blurring
     setTimeout(() => {
       setSearchTerm(currentSearchTerm => {
-        const isMatch = dbCompanyList.some(c => c.name.toUpperCase() === currentSearchTerm.toUpperCase());
+        const safeTerm = (currentSearchTerm || '').trim().toUpperCase();
+        const safeList = Array.isArray(dbCompanyList) ? dbCompanyList : [];
+        const isMatch = safeList.some(c => c && c.name && c.name.toUpperCase() === safeTerm);
         if (!isMatch) {
           setFormData(prev => ({
             ...prev,
@@ -948,8 +955,9 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
       finalBillNo = `${new Date().getFullYear()}-${finalBillNo}`;
     }
 
-    const isCompanyRegistered = dbCompanyList.some(
-      c => c && c.name && c.name.toUpperCase() === formData.companyName.toUpperCase()
+    const safeList = Array.isArray(dbCompanyList) ? dbCompanyList : [];
+    const isCompanyRegistered = safeList.some(
+      c => c && c.name && c.name.toUpperCase() === (formData.companyName || '').toUpperCase()
     );
     if (!isCompanyRegistered) {
       setError("Please select a registered company from the dropdown list. Manual entry of unregistered companies is not allowed.");
@@ -1576,7 +1584,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                             </div>
                           )}
                           <div style={{ color: '#b45309', fontWeight: '600', display: 'flex', alignItems: 'center', gap: '0.25rem', marginTop: '0.1rem' }}>
-                            ⏳ <strong>Current Pending Amount:</strong> ₹{getSelectedCompanyPendingAmount().toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                            ⏳ <strong>Current Pending Amount:</strong> ₹{(Number(getSelectedCompanyPendingAmount()) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                           </div>
                         </div>
                       )}

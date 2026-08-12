@@ -58,7 +58,7 @@ function LoginForm({ onSwitch }) {
         sessionStorage.setItem('adminEmail', data.adminEmail);
         sessionStorage.setItem('patientIdEditEnabled', data.patientIdEditEnabled ? 'true' : 'false');
         setSuccess('Login successful! Redirecting…');
-        setTimeout(() => navigate('/admin'), 1000);
+        setTimeout(() => navigate('/admin', { replace: true }), 1000);
       } else {
         setError(data.message || 'Invalid credentials');
       }

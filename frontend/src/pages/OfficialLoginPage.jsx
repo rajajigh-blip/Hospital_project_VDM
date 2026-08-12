@@ -90,7 +90,7 @@ const OfficialLoginPage = () => {
       if (data.success) {
         localStorage.setItem('jwtToken', data.token);
         console.log('Official Login successful');
-        navigate('/official-dashboard');
+        navigate('/official-dashboard', { replace: true });
       } else {
         setError(data.message || 'Invalid OTP');
       }

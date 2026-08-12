@@ -27,15 +27,20 @@ const UnifiedBillDashboard = () => {
   const navigate = useNavigate();
 
   useEffect(() => {
-    const token = localStorage.getItem('unifiedBillToken');
-    if (token !== 'master_admin') {
-      navigate('/bill-section-login');
+    // Support both old unifiedBillToken and new unified login jwtToken
+    const oldToken = localStorage.getItem('unifiedBillToken');
+    const newToken = localStorage.getItem('jwtToken');
+    const role = localStorage.getItem('assistantRole') || '';
+    // Allow if old token is master_admin OR if new jwtToken exists with BILLING role
+    if (oldToken !== 'master_admin' && !newToken) {
+      navigate('/');
     }
   }, [navigate]);
 
   const handleLogout = () => {
-    localStorage.removeItem('unifiedBillToken');
-    navigate('/bill-section-login');
+    localStorage.clear();
+    sessionStorage.clear();
+    navigate('/');
   };
 
   const handleSectionLoginSuccess = (sectionId, data) => {

@@ -1,4 +1,4 @@
-import { BrowserRouter as Router, Routes, Route, useLocation, Navigate } from 'react-router-dom';
+import { BrowserRouter as Router, Routes, Route, useLocation, Navigate, useNavigate } from 'react-router-dom';
 import LandingPage from './pages/LandingPage';
 import LoginPage from './pages/LoginPage';
 import AdminDashboard from './pages/AdminDashboard';
@@ -33,6 +33,7 @@ import BillSectionLoginPage from './pages/BillSectionLoginPage';
 import BillSectionRegisterPage from './pages/BillSectionRegisterPage';
 import BillSectionOfficerDashboard from './pages/BillSectionOfficerDashboard';
 import DepartmentsPage from './pages/DepartmentsPage';
+import UnifiedLoginPage from './pages/UnifiedLoginPage';
 
 
 import { useAutoLogout } from './hooks/useAutoLogout';
@@ -56,6 +57,38 @@ const getRoleFromToken = (token) => {
     return null;
   }
 };
+
+// Helper: given a valid jwtToken, return the correct dashboard URL
+const getDashboardFromToken = (token) => {
+  const role = getRoleFromToken(token);
+  switch (role) {
+    case 'ADMIN':         return '/admin';
+    case 'SUPER_ADMIN':   return '/official-dashboard';
+    case 'BILLING':       return '/bill-dashboard';
+    case 'STOCK_OFFICER': return '/stock-dashboard';
+    case 'STOCK_RECEIVED':return '/stock-received-dashboard';
+    case 'ASSISTANT':     return '/assistant-dashboard';
+    case 'BILL_SECTION_OFFICER': return '/bill-section-dashboard';
+    default:              return null;
+  }
+};
+
+// ✅ PublicRoute: If user is already logged in, redirect them to their dashboard.
+// Wraps all login pages so a logged-in user never sees a login form again.
+function PublicRoute({ children, tokenKey = 'jwtToken', loginRedirect = null }) {
+  const token = localStorage.getItem(tokenKey);
+  if (token) {
+    // For jwtToken, we can figure out the dashboard from the role
+    if (tokenKey === 'jwtToken') {
+      const dashboard = getDashboardFromToken(token);
+      if (dashboard) return <Navigate to={dashboard} replace />;
+    } else if (loginRedirect) {
+      // For section-specific tokens just send to their specific dashboard
+      return <Navigate to={loginRedirect} replace />;
+    }
+  }
+  return children;
+}
 
 // Client-Side Router Protection Guard (for all non-letters sections)
 function ProtectedRoute({ children, allowedRoles, redirectTo = '/' }) {
@@ -162,11 +195,29 @@ function AppLayout() {
       )}
       <main className="app-main">
         <Routes>
-          <Route path="/" element={<LandingPage />} />
+          {/* Main Unified Login is now the root — PublicRoute auto-redirects logged-in users */}
+          <Route path="/" element={
+            <PublicRoute>
+              <UnifiedLoginPage />
+            </PublicRoute>
+          } />
+          
+          {/* Legacy Landing Page moved to /home */}
+          <Route path="/home" element={<LandingPage />} />
+
+          {/* Admission Admin routes */}
           <Route path="/departments" element={<DepartmentsPage />} />
-          <Route path="/login" element={<LoginPage />} />
+          <Route path="/login" element={
+            <PublicRoute>
+              <LoginPage />
+            </PublicRoute>
+          } />
           <Route path="/register" element={<RegisterPage />} />
-          <Route path="/official-login" element={<OfficialLoginPage />} />
+          <Route path="/official-login" element={
+            <PublicRoute>
+              <OfficialLoginPage />
+            </PublicRoute>
+          } />
           
           {/* Protected Dashboards & Records */}
           <Route path="/official-dashboard" element={
@@ -180,7 +231,11 @@ function AppLayout() {
             </ProtectedRoute>
           } />
           
-          <Route path="/accounts-login" element={<AccountsLoginPage />} />
+          <Route path="/accounts-login" element={
+            <PublicRoute tokenKey="accountsToken" loginRedirect="/accounts">
+              <AccountsLoginPage />
+            </PublicRoute>
+          } />
           <Route path="/accounts-register" element={<AccountsRegisterPage />} />
           <Route path="/accounts/*" element={
             <AccountsProtectedRoute>
@@ -194,7 +249,11 @@ function AppLayout() {
             </ProtectedRoute>
           } />
           
-          <Route path="/bill-login" element={<BillRegisterLoginPage />} />
+          <Route path="/bill-login" element={
+            <PublicRoute>
+              <BillRegisterLoginPage />
+            </PublicRoute>
+          } />
           <Route path="/bill-register" element={<BillRegisterRegisterPage />} />
           <Route path="/bill-dashboard" element={
             <ProtectedRoute allowedRoles={['BILLING']} redirectTo="/bill-login">
@@ -207,7 +266,11 @@ function AppLayout() {
             </ProtectedRoute>
           } />
           
-          <Route path="/stock-login" element={<StockOfficerLoginPage />} />
+          <Route path="/stock-login" element={
+            <PublicRoute>
+              <StockOfficerLoginPage />
+            </PublicRoute>
+          } />
           <Route path="/stock-register" element={<StockOfficerRegisterPage />} />
           <Route path="/stock-dashboard" element={
             <ProtectedRoute allowedRoles={['STOCK_OFFICER']} redirectTo="/stock-login">
@@ -215,7 +278,11 @@ function AppLayout() {
             </ProtectedRoute>
           } />
           
-          <Route path="/stock-received-login" element={<StockReceivedLoginPage />} />
+          <Route path="/stock-received-login" element={
+            <PublicRoute>
+              <StockReceivedLoginPage />
+            </PublicRoute>
+          } />
           <Route path="/stock-received-register" element={<StockReceivedRegisterPage />} />
           <Route path="/stock-received-dashboard" element={
             <ProtectedRoute allowedRoles={['STOCK_RECEIVED']} redirectTo="/stock-received-login">
@@ -223,7 +290,11 @@ function AppLayout() {
             </ProtectedRoute>
           } />
           
-          <Route path="/assistant-login" element={<AssistantLoginPage />} />
+          <Route path="/assistant-login" element={
+            <PublicRoute>
+              <AssistantLoginPage />
+            </PublicRoute>
+          } />
           <Route path="/assistant-register" element={<AssistantRegisterPage />} />
           <Route path="/assistant-dashboard" element={
             <ProtectedRoute allowedRoles={['ASSISTANT']} redirectTo="/assistant-login">
@@ -232,7 +303,11 @@ function AppLayout() {
           } />
 
           {/* Letter Management */}
-          <Route path="/letters-login" element={<LettersLoginPage />} />
+          <Route path="/letters-login" element={
+            <PublicRoute tokenKey="lettersToken" loginRedirect="/letters-dashboard">
+              <LettersLoginPage />
+            </PublicRoute>
+          } />
           <Route path="/letters-dashboard" element={
             // ✅ Uses LettersProtectedRoute — strictly requires lettersToken only
             <LettersProtectedRoute>
@@ -241,7 +316,11 @@ function AppLayout() {
           } />
 
           {/* Record Room Management */}
-          <Route path="/record-room-login" element={<RecordRoomLoginPage />} />
+          <Route path="/record-room-login" element={
+            <PublicRoute tokenKey="recordRoomToken" loginRedirect="/record-room-dashboard">
+              <RecordRoomLoginPage />
+            </PublicRoute>
+          } />
           <Route path="/record-room-dashboard" element={
             <RecordRoomProtectedRoute>
               <RecordRoomDashboard />
@@ -249,7 +328,11 @@ function AppLayout() {
           } />
 
           {/* Tender & Quotation Management */}
-          <Route path="/tender-login" element={<TenderLoginPage />} />
+          <Route path="/tender-login" element={
+            <PublicRoute tokenKey="tenderToken" loginRedirect="/tender-dashboard">
+              <TenderLoginPage />
+            </PublicRoute>
+          } />
           <Route path="/tender-dashboard" element={
             <TenderProtectedRoute>
               <TenderDashboard />
@@ -257,7 +340,11 @@ function AppLayout() {
           } />
 
           {/* Bill Section Officer */}
-          <Route path="/bill-section-login" element={<BillSectionLoginPage />} />
+          <Route path="/bill-section-login" element={
+            <PublicRoute>
+              <BillSectionLoginPage />
+            </PublicRoute>
+          } />
           <Route path="/bill-section-register" element={<BillSectionRegisterPage />} />
           <Route path="/bill-section-dashboard" element={
             <ProtectedRoute allowedRoles={['BILL_SECTION_OFFICER']} redirectTo="/bill-section-login">

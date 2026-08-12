@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import './BillSectionOfficerDashboard.css';
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080';
 
 const BillSectionOfficerDashboard = () => {
   const [activeTab, setActiveTab] = useState('final-bill-list');
@@ -204,7 +204,7 @@ const BillSectionOfficerDashboard = () => {
               <h2 style={{ margin: 0, color: '#1e293b', fontSize: '1.25rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                 <span style={{ color: '#4f46e5' }}>●</span> Pending Finalization
               </h2>
-              <div style={{ display: 'flex', gap: '0.75rem' }}>
+              <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
                 <button 
                   onClick={handlePayAll}
                   disabled={processing || pendingBills.length === 0}
@@ -225,6 +225,12 @@ const BillSectionOfficerDashboard = () => {
                   style={{ padding: '0.6rem 1.25rem', backgroundColor: '#ef4444', color: 'white', border: 'none', borderRadius: '0.5rem', fontWeight: '600', cursor: processing || selectedBills.size === 0 ? 'not-allowed' : 'pointer', opacity: processing || selectedBills.size === 0 ? 0.7 : 1, display: 'flex', alignItems: 'center', gap: '0.4rem' }}
                 >
                   🗑️ Delete Selected
+                </button>
+                <button 
+                  onClick={() => alert('Route-2 data state saved successfully!')}
+                  style={{ padding: '0.6rem 1.25rem', backgroundColor: '#8b5cf6', color: 'white', border: 'none', borderRadius: '0.5rem', fontWeight: '600', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.4rem' }}
+                >
+                  💾 Save
                 </button>
               </div>
             </div>

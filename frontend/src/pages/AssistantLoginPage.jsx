@@ -45,7 +45,7 @@ const AssistantLoginPage = () => {
         localStorage.setItem('jwtToken', data.token);
         localStorage.setItem('assistantType', roleParam);
         localStorage.setItem('assistantName', data.name || roleData.title);
-        navigate('/assistant-dashboard');
+        navigate('/assistant-dashboard', { replace: true });
       } else {
         setError(data.message || 'Invalid credentials');
       }

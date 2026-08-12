@@ -3,12 +3,12 @@ import { useNavigate } from 'react-router-dom';
 import * as XLSX from 'xlsx';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
-import { Users, LogOut, FileText, Download, Calendar, ArrowRight, ClipboardCheck, Edit, X, Check, ArrowLeft, AlertCircle, Trash2 } from 'lucide-react';
+import { Users, LogOut, FileText, Download, Calendar, ArrowRight, ClipboardCheck, Edit, X, Check, ArrowLeft, AlertCircle, Trash2, CheckCircle, BarChart2 } from 'lucide-react';
 import { SuccessModal, ConfirmModal } from '../components/UIComponents';
 import { RobotoRegular } from '../assets/Roboto-Regular';
 import './StockDashboard.css';
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080';
 
 const FILTER_COLUMNS = [
   'Bill Reg No',
@@ -199,6 +199,8 @@ const getDetailHead = (bill) => {
 
 const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
   const [bills, setBills] = useState([]);
+  const [paidBills, setPaidBills] = useState([]);
+  const [activeTab, setActiveTab] = useState('tasks');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [selectedBills, setSelectedBills] = useState(new Set());
@@ -220,14 +222,18 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
   const [successModal, setSuccessModal] = useState({ isOpen: false, message: '' });
   const [confirmModal, setConfirmModal] = useState({ isOpen: false, message: '', onConfirm: null, title: '' });
   const [showPendingReportModal, setShowPendingReportModal] = useState(false);
+  const [rowTargetAssistants, setRowTargetAssistants] = useState({});
+  const [bulkTargetAssistant, setBulkTargetAssistant] = useState('A1');
+  const [modalError, setModalError] = useState('');
   
   const navigate = useNavigate();
-  const assistantName = isUnifiedView ? unifiedType : localStorage.getItem('assistantName');
-  const assistantType = isUnifiedView ? unifiedType : localStorage.getItem('assistantType');
+  // Support both old localStorage keys (assistantType/assistantName) and new unified login keys (assistantRole/assistantName)
+  const assistantName = isUnifiedView ? unifiedType : (localStorage.getItem('assistantName') || localStorage.getItem('assistantRole'));
+  const assistantType = isUnifiedView ? unifiedType : (localStorage.getItem('assistantType') || localStorage.getItem('assistantRole'));
 
   useEffect(() => {
     if (!assistantName || !assistantType) {
-      navigate('/assistant-login');
+      navigate('/');
       return;
     }
     fetchBills();
@@ -235,19 +241,41 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
 
   const fetchBills = async () => {
     setLoading(true);
+    setError(''); // Clear any previous error state
     try {
-      // Use the new detailed assistant tables API
+      // Use the detailed assistant tables API
       const response = await fetch(`${API_BASE_URL}/api/assistant-tables/${assistantType}`);
       if (response.ok) {
-        const data = await response.json();
-        // Filter out Paid bills completely
-        const pendingOnly = data.filter(b => b.pendingPaid !== 'Paid' && b.pendingPaid !== 'paid');
+        const rawData = await response.json();
+        const data = Array.isArray(rawData) ? rawData : (rawData.content || []);
+        
+        const isDistributeOfficer = assistantType === 'OS' || assistantType === 'OS_VERIFIER' || assistantType === 'SD' || assistantType === 'DO' || assistantType === 'ASST';
+
+        // Filter out Paid / Closed bills and bills forwarded away from this stage
+        const pendingOnly = data.filter(b => {
+          const isPaid = b.pendingPaid === 'Paid' || b.pendingPaid === 'paid' || b.status === 'PAID_CLOSED';
+          const isForwardedAway = (assistantType !== 'JAO' && assistantType !== 'JAO_APPROVER' && (b.status === 'FORWARDED_TO_JAO' || b.status === 'FORWARDED_TO_JAO_APPROVER')) ||
+                                  (b.status === 'FORWARDED_TO_DISTRIBUTE' && !isDistributeOfficer) ||
+                                  (assistantType === 'RC' && b.status && b.status.startsWith('FORWARDED_TO_A'));
+          return !isPaid && !isForwardedAway;
+        });
+
+        const paidOnly = data.filter(b => 
+          b.pendingPaid === 'Paid' || 
+          b.pendingPaid === 'paid' || 
+          b.pendingPaid === 'Process' || 
+          b.status === 'PAID_CLOSED' || 
+          (b.paymentMode && b.paymentMode.trim() !== '') ||
+          (b.paidDate && b.paidDate.trim() !== '')
+        );
+
         setBills(pendingOnly.sort((a, b) => (b.id || 0) - (a.id || 0)));
+        setPaidBills(paidOnly.sort((a, b) => (b.id || 0) - (a.id || 0)));
       } else {
         setError('Failed to load assigned tasks.');
       }
     } catch (err) {
-      setError('Connection error.');
+      setError('Connection error loading bills.');
     } finally {
       setLoading(false);
     }
@@ -256,7 +284,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
   const handleLogout = () => {
     localStorage.clear();
     sessionStorage.clear();
-    navigate('/assistant-login');
+    navigate('/');
   };
 
   const handleDownloadInvoice = (id) => {
@@ -267,21 +295,42 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     window.open(`${API_BASE_URL}/api/assistant-tables/${assistantType}/download-supply-order/${id}`, '_blank');
   };
 
+  const validateMandatoryPaymentFields = () => {
+    if (!editForm.paymentMode || editForm.paymentMode.trim() === '') {
+      setModalError('Payment Mode is mandatory. Please select a Payment Mode.');
+      return false;
+    }
+    if (!editForm.paidDate || editForm.paidDate.trim() === '') {
+      setModalError('Paid Date is mandatory. Please select a Paid Date.');
+      return false;
+    }
+    if (!editForm.paymentChequeTokenNo || editForm.paymentChequeTokenNo.trim() === '') {
+      setModalError('Payment Cheque / Token No is mandatory. Please enter Payment Cheque / Token No.');
+      return false;
+    }
+    setModalError('');
+    return true;
+  };
+
   const openEditModal = (bill) => {
     setEditingBill(bill);
+    setModalError('');
+    const defaultAmt = (bill.amount !== null && bill.amount !== undefined) ? bill.amount.toString() : '';
     setEditForm({
       pendingPaid: bill.pendingPaid || 'Pending',
       paymentMode: bill.paymentMode || '',
-      paidInvoiceAmount: (bill.paidInvoiceAmount !== null && bill.paidInvoiceAmount !== undefined && bill.paidInvoiceAmount !== '') ? bill.paidInvoiceAmount : (bill.amount || ''),
-      billNetAmount: bill.billNetAmount || '',
+      paidInvoiceAmount: (bill.paidInvoiceAmount !== null && bill.paidInvoiceAmount !== undefined && bill.paidInvoiceAmount !== '') ? bill.paidInvoiceAmount : defaultAmt,
+      billNetAmount: (bill.billNetAmount !== null && bill.billNetAmount !== undefined && bill.billNetAmount !== '') ? bill.billNetAmount : defaultAmt,
       paidDate: bill.paidDate || '',
       paymentChequeTokenNo: bill.paymentChequeTokenNo || ''
     });
   };
 
   const handleEditSubmit = async (e) => {
-    e.preventDefault();
+    if (e && e.preventDefault) e.preventDefault();
+    if (!validateMandatoryPaymentFields()) return false;
     try {
+      const currentBill = editingBill;
       const response = await fetch(`${API_BASE_URL}/api/assistant-tables/${assistantType}/${editingBill.id}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
@@ -289,13 +338,17 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
       });
       if (response.ok) {
         setEditingBill(null);
-        fetchBills();
-        setSuccessModal({ isOpen: true, message: 'Payment details updated successfully!' });
+        setModalError('');
+        // Automatically proceed to forward for Verifier -> Approval!
+        await handleStageForward(currentBill, true);
+        return true;
       } else {
-        setError('Failed to update payment details');
+        setModalError('Failed to update payment details');
+        return false;
       }
     } catch (error) {
-      setError('Error updating payment details');
+      setModalError('Error updating payment details');
+      return false;
     }
   };
 
@@ -1064,35 +1117,52 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
 
   const openBulkEditModal = () => {
     setIsBulkEditing(true);
+    setModalError('');
+    const selectedList = bills.filter(b => selectedBills.has(b.id));
+    const totalSum = selectedList.reduce((sum, b) => sum + (parseFloat(b.amount) || 0), 0);
+    const formattedSum = totalSum > 0 ? totalSum.toFixed(2) : '';
     setEditForm({
       pendingPaid: 'Pending',
       paymentMode: '',
-      paidInvoiceAmount: '',
-      billNetAmount: '',
+      paidInvoiceAmount: formattedSum,
+      billNetAmount: formattedSum,
       paidDate: '',
       paymentChequeTokenNo: ''
     });
   };
 
   const handleBulkEditSubmit = async (e) => {
-    e.preventDefault();
+    if (e && e.preventDefault) e.preventDefault();
+    if (!validateMandatoryPaymentFields()) return false;
     try {
       setLoading(true);
       await Promise.all(
-        Array.from(selectedBills).map(id =>
-          fetch(`${API_BASE_URL}/api/assistant-tables/${assistantType}/${id}`, {
+        Array.from(selectedBills).map(id => {
+          const bill = bills.find(b => b.id === id);
+          const defaultAmt = bill && bill.amount ? bill.amount.toString() : '';
+          const payload = {
+            ...editForm,
+            paidInvoiceAmount: editForm.paidInvoiceAmount !== '' ? editForm.paidInvoiceAmount : defaultAmt,
+            billNetAmount: editForm.billNetAmount !== '' ? editForm.billNetAmount : defaultAmt
+          };
+          return fetch(`${API_BASE_URL}/api/assistant-tables/${assistantType}/${id}`, {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(editForm)
-          })
-        )
+            body: JSON.stringify(payload)
+          });
+        })
       );
       setIsBulkEditing(false);
+      setEditingBill(null);
+      setModalError('');
+      // Automatically proceed to bulk forward for Verifier -> Approval!
+      await handleBulkForwardToDistribute(true);
       setSelectedBills(new Set());
-      fetchBills();
-      alert('Bulk update completed successfully!');
+      return true;
     } catch (error) {
-      alert('Error updating payment details in bulk');
+      setModalError('Error updating payment details in bulk');
+      return false;
+    } finally {
       setLoading(false);
     }
   };
@@ -1152,7 +1222,8 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     setFilters(newFilters);
   };
 
-  const filteredBills = bills.filter(bill => {
+  const currentSourceBills = activeTab === 'paid' ? paidBills : bills;
+  const filteredBills = currentSourceBills.filter(bill => {
     return filters.every(filter => {
       const searchColumn = filter.column;
       const query = filter.value ? filter.value.toLowerCase().trim() : '';
@@ -1220,33 +1291,59 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     setSelectedBills(newSelected);
   };
 
-  const handleStageForward = async (bill) => {
-    let nextStage = 'ASSISTANT';
-    if (assistantType === 'RC') nextStage = 'ASSISTANT';
-    else if (assistantType === 'ASST') nextStage = 'OS_VERIFIER';
-    else if (assistantType === 'OS') nextStage = 'JAO_APPROVER';
-    else if (assistantType === 'JAO') {
-      nextStage = bill.workflowType === 'WAY_1' ? 'MEDICAL_OFFICER' : 'PAID_CLOSED';
-    }
-    else if (assistantType === 'MO') nextStage = 'PAID_CLOSED';
+  const handleStageForward = async (bill, skipConfirm = false) => {
+    if (assistantType === 'RC') {
+      const targetAssistant = rowTargetAssistants[bill.id] || 'A1';
+      const targetName = targetAssistant === 'A1' ? 'Assistant-1' : targetAssistant === 'A2' ? 'Assistant-2' : 'Assistant-3';
 
-    if (!window.confirm(`Forward bill ${bill.billRegisterNo || bill.id} to ${nextStage}?`)) return;
+      if (!skipConfirm && !window.confirm(`Forward bill ${bill.billRegisterNo || bill.id} to ${targetName}?`)) return;
+
+      try {
+        const res = await fetch(`${API_BASE_URL}/api/assistant-tables/RC/${bill.id}/forward-to-assistant`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ targetAssistant })
+        });
+        const data = await res.json();
+        if (res.ok && data.success) {
+          setSuccessModal({ isOpen: true, message: data.message || `Forwarded to ${targetName} successfully!` });
+          fetchBills();
+        } else {
+          setError(data.message || 'Failed to forward bill to Assistant');
+        }
+      } catch (e) {
+        setError('Connection error forwarding bill');
+      }
+      return;
+    }
+
+    const isDistributeOfficer = assistantType === 'OS' || assistantType === 'OS_VERIFIER' || assistantType === 'SD' || assistantType === 'DO';
+    const isJaoRole = assistantType === 'JAO' || assistantType === 'JAO_APPROVER';
+    const targetStageName = isDistributeOfficer ? 'JAO' : isJaoRole ? 'Paid/Closed' : 'Verifier -> Approval';
+
+    const confirmMsg = isJaoRole
+      ? `Approve and mark bill ${bill.billRegisterNo || bill.id} as Paid?`
+      : `Forward bill ${bill.billRegisterNo || bill.id} to ${targetStageName}?`;
+
+    if (!skipConfirm && !window.confirm(confirmMsg)) return;
 
     try {
-      const res = await fetch(`${API_BASE_URL}/api/bills/workflow/forward`, {
+      const res = await fetch(`${API_BASE_URL}/api/assistant-tables/${assistantType}/${bill.id}/forward-to-distribute`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: bill.id, targetStage: nextStage })
+        headers: { 'Content-Type': 'application/json' }
       });
       const data = await res.json();
-      if (data.success) {
-        setSuccessModal({ isOpen: true, message: data.message || `Forwarded to ${nextStage}` });
-        fetchBills();
+      if (res.ok && (data.success || data.message)) {
+        setSuccessModal({ isOpen: true, message: data.message || (isJaoRole ? 'Bill approved and moved to Paid/Closed list successfully!' : `Bill successfully forwarded to ${targetStageName}!`) });
+        await fetchBills();
+        if (isJaoRole) {
+          setActiveTab('paid');
+        }
       } else {
-        setError(data.message || 'Failed to forward bill');
+        setError(data.message || 'Failed to process bill');
       }
     } catch (e) {
-      setError('Connection error forwarding bill');
+      setError('Connection error processing bill');
     }
   };
 
@@ -1278,40 +1375,163 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     }
   };
 
-  const handleBulkForwardToDistribute = async () => {
+  const handleBulkReturn = async () => {
     if (selectedBills.size === 0) return;
 
-    // Validate that all selected bills have some payment info updated
-    for (const id of selectedBills) {
-      const bill = bills.find(b => b.id === id);
-      if (bill && !bill.paymentMode && !bill.paidInvoiceAmount && !bill.billNetAmount) {
-        alert(`Bill ${bill.billRegisterNo} is missing payment details. Please update it before forwarding.`);
-        return;
+    let prevStage = 'RECORD_CLERK';
+    if (assistantType === 'ASST') prevStage = 'RECORD_CLERK';
+    else if (assistantType === 'OS' || assistantType === 'OS_VERIFIER' || assistantType === 'SD' || assistantType === 'DO') prevStage = 'ASSISTANT';
+    else if (assistantType === 'JAO' || assistantType === 'JAO_APPROVER') prevStage = 'OS_VERIFIER';
+    else if (assistantType === 'MO') prevStage = 'JAO_APPROVER';
+
+    const prevStageLabel = (assistantType === 'JAO' || assistantType === 'JAO_APPROVER') ? 'Superintendent (Verifier)' : prevStage;
+
+    const reason = window.prompt(`Reason for returning ${selectedBills.size} selected bill(s) to ${prevStageLabel}:`, 'Returned for correction');
+    if (reason === null) return;
+
+    try {
+      setLoading(true);
+      await Promise.all(
+        Array.from(selectedBills).map(id =>
+          fetch(`${API_BASE_URL}/api/bills/workflow/return`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id, previousStage: prevStage, returnReason: reason })
+          })
+        )
+      );
+      setSelectedBills(new Set());
+      setSuccessModal({ isOpen: true, message: `${selectedBills.size} bill(s) returned to ${prevStageLabel} successfully!` });
+      fetchBills();
+    } catch (e) {
+      setError('Connection error returning selected bills');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleBulkPaid = async () => {
+    if (selectedBills.size === 0) return;
+
+    if (!window.confirm(`Mark Payment Status of ${selectedBills.size} selected bill(s) as "Paid"?`)) return;
+
+    try {
+      setLoading(true);
+      const nowStr = new Date().toISOString().split('T')[0];
+      await Promise.all(
+        Array.from(selectedBills).map(id =>
+          fetch(`${API_BASE_URL}/api/assistant-tables/${assistantType}/${id}`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              pendingPaid: 'Paid',
+              paidDate: nowStr
+            })
+          })
+        )
+      );
+      setSelectedBills(new Set());
+      setSuccessModal({ isOpen: true, message: `${selectedBills.size} bill(s) Payment Status updated to "Paid" successfully!` });
+      fetchBills();
+    } catch (e) {
+      setError('Error updating payment status to Paid');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleBulkForwardToDistribute = async (skipConfirm = false) => {
+    if (selectedBills.size === 0) return;
+
+    if (assistantType === 'RC') {
+      const targetName = bulkTargetAssistant === 'A1' ? 'Assistant-1' : bulkTargetAssistant === 'A2' ? 'Assistant-2' : 'Assistant-3';
+
+      if (!skipConfirm && !window.confirm(`Forward ${selectedBills.size} selected bill(s) to ${targetName}?`)) return;
+
+      setIsForwardingBulk(true);
+      try {
+        const response = await fetch(`${API_BASE_URL}/api/assistant-tables/RC/bulk-forward-to-assistant`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ids: Array.from(selectedBills), targetAssistant: bulkTargetAssistant })
+        });
+        const data = await response.json();
+        if (response.ok && data.success) {
+          setIsBulkEditing(false);
+          setSelectedBills(new Set());
+          fetchBills();
+          setSuccessModal({ isOpen: true, message: data.message || `Forwarded to ${targetName} successfully!` });
+        } else {
+          setError(data.message || 'Failed to bulk forward bills');
+        }
+      } catch (error) {
+        setError('Error during bulk forward');
+      } finally {
+        setIsForwardingBulk(false);
       }
+      return;
     }
 
-    if (!window.confirm(`Forward ${selectedBills.size} bill(s) to Distribute Officer for approval?`)) return;
+    const isDistributeOfficer = assistantType === 'OS' || assistantType === 'OS_VERIFIER' || assistantType === 'SD' || assistantType === 'DO';
+    const isJaoRole = assistantType === 'JAO' || assistantType === 'JAO_APPROVER';
+    const targetStageName = isDistributeOfficer ? 'JAO' : isJaoRole ? 'Paid/Closed' : 'Verifier -> Approval';
+
+    const confirmMsg = isJaoRole
+      ? `Approve ${selectedBills.size} selected bill(s) and move to Paid/Closed list?`
+      : `Forward ${selectedBills.size} selected bill(s) to ${targetStageName}?`;
+
+    if (!skipConfirm && !window.confirm(confirmMsg)) return;
 
     setIsForwardingBulk(true);
     try {
-      const response = await fetch(`${API_BASE_URL}/api/assistant-tables/${assistantType}/bulk-forward`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ids: Array.from(selectedBills) })
-      });
-      const data = await response.json();
-      if (response.ok) {
+      if (isDistributeOfficer) {
+        await Promise.all(
+          Array.from(selectedBills).map(id => 
+            fetch(`${API_BASE_URL}/api/bills/workflow/forward`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ id, targetStage: 'JAO_APPROVER' })
+            })
+          )
+        );
         setIsBulkEditing(false);
         setSelectedBills(new Set());
+        setSuccessModal({ isOpen: true, message: `${selectedBills.size} bill(s) forwarded to JAO successfully!` });
         fetchBills();
-        setSuccessModal({ isOpen: true, message: `Successfully updated ${selectedBills.size} bills!` });
+      } else if (isJaoRole) {
+        await Promise.all(
+          Array.from(selectedBills).map(id => 
+            fetch(`${API_BASE_URL}/api/assistant-tables/JAO/${id}/forward-to-distribute`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' }
+            })
+          )
+        );
+        setIsBulkEditing(false);
+        setSelectedBills(new Set());
+        setSuccessModal({ isOpen: true, message: `${selectedBills.size} bill(s) approved and moved to Paid/Closed list successfully!` });
+        await fetchBills();
+        setActiveTab('paid');
       } else {
-        setError('Failed to bulk update payment details');
+        const response = await fetch(`${API_BASE_URL}/api/assistant-tables/${assistantType}/bulk-forward`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ids: Array.from(selectedBills) })
+        });
+        const data = await response.json();
+        if (response.ok) {
+          setIsBulkEditing(false);
+          setSelectedBills(new Set());
+          setSuccessModal({ isOpen: true, message: `${selectedBills.size} bill(s) successfully forwarded for Verifier -> Approval!` });
+          fetchBills();
+        } else {
+          setError('Failed to bulk forward bills');
+        }
       }
     } catch (error) {
-      setError('Error during bulk update');
+      setError('Error during bulk forward');
     } finally {
-      setLoading(false);
+      setIsForwardingBulk(false);
     }
   };
 
@@ -1389,24 +1609,85 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
             <div className="stock-brand-icon" style={{ color: '#be185d' }}>
               <Users size={28} />
             </div>
-            <h2>Assistant Portal</h2>
+            <h2>
+              {assistantType === 'OS' || assistantType === 'OS_VERIFIER' || assistantType === 'SD' || assistantType === 'DO'
+                ? 'Superintendent (Distribute Officer) Portal'
+                : assistantType === 'JAO' || assistantType === 'JAO_APPROVER'
+                ? 'JAO Portal (Approver)'
+                : 'Assistant Portal'}
+            </h2>
           </div>
           
           <div className="officer-profile">
             <div className="profile-avatar" style={{ backgroundColor: '#fce7f3', color: '#be185d' }}>
-              {assistantType || 'A'}
+              {assistantType === 'OS' || assistantType === 'OS_VERIFIER' || assistantType === 'SD' || assistantType === 'DO'
+                ? 'SD'
+                : assistantType === 'JAO' || assistantType === 'JAO_APPROVER'
+                ? 'JAO'
+                : (assistantType || 'A')}
             </div>
             <div className="profile-info">
-              <p className="profile-name">{assistantName || 'Assistant'}</p>
-              <p className="profile-role">Assistant {assistantType}</p>
+              <p className="profile-name">
+                {assistantType === 'OS' || assistantType === 'OS_VERIFIER' || assistantType === 'SD' || assistantType === 'DO'
+                  ? 'Superintendent (DO)'
+                  : assistantType === 'JAO' || assistantType === 'JAO_APPROVER'
+                  ? 'Assistant - JAO'
+                  : (assistantName || 'Assistant')}
+              </p>
+              <p className="profile-role">
+                {assistantType === 'OS' || assistantType === 'OS_VERIFIER' || assistantType === 'SD' || assistantType === 'DO'
+                  ? 'Distribute Officer'
+                  : assistantType === 'JAO' || assistantType === 'JAO_APPROVER'
+                  ? 'Assistant JAO'
+                  : `Assistant ${assistantType}`}
+              </p>
             </div>
           </div>
 
-          <div className="stock-sidebar-nav">
-            <button className="stock-nav-item active">
-              <ClipboardCheck size={20} />
-              My Tasks
+          <div className="stock-sidebar-nav" style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+            <button 
+              className={`stock-nav-item ${activeTab === 'tasks' ? 'active' : ''}`}
+              onClick={() => setActiveTab('tasks')}
+            >
+              <ClipboardCheck size={18} />
+              <span>{assistantType === 'JAO' || assistantType === 'JAO_APPROVER' ? 'என் பணிகள்' : 'My Tasks'}</span>
             </button>
+
+            <button 
+              className={`stock-nav-item ${activeTab === 'pending' ? 'active' : ''}`}
+              onClick={() => setActiveTab('pending')}
+              style={{ color: activeTab === 'pending' ? '#be185d' : '#831843', fontWeight: activeTab === 'pending' ? '700' : '600' }}
+            >
+              <FileText size={18} />
+              <span>Pending list</span>
+            </button>
+
+            <button 
+              className={`stock-nav-item ${activeTab === 'paid' ? 'active' : ''}`}
+              onClick={() => setActiveTab('paid')}
+              style={{ color: activeTab === 'paid' ? '#be185d' : '#831843', fontWeight: activeTab === 'paid' ? '700' : '600' }}
+            >
+              <CheckCircle size={18} />
+              <span>Paid/closed bill list</span>
+            </button>
+
+            <div style={{ marginTop: '0.75rem', paddingTop: '0.75rem', borderTop: '1px solid #f1f5f9' }}>
+              <div style={{ padding: '0.3rem 0.75rem', fontSize: '0.85rem', fontWeight: '800', color: '#be185d', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                <FileText size={16} /> Report
+              </div>
+              <button 
+                onClick={() => setShowPendingReportModal(true)}
+                style={{ background: 'none', border: 'none', padding: '0.4rem 0.75rem 0.4rem 1.75rem', fontSize: '0.85rem', color: '#831843', fontWeight: '600', cursor: 'pointer', display: 'block', textAlign: 'left', width: '100%' }}
+              >
+                • Pending list
+              </button>
+              <button 
+                onClick={handleExportExcel}
+                style={{ background: 'none', border: 'none', padding: '0.4rem 0.75rem 0.4rem 1.75rem', fontSize: '0.85rem', color: '#831843', fontWeight: '600', cursor: 'pointer', display: 'block', textAlign: 'left', width: '100%' }}
+              >
+                • Paid list
+              </button>
+            </div>
           </div>
           
           <div className="stock-sidebar-footer">
@@ -1447,8 +1728,16 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
 
         <div className="stock-content-area">
           <div className="stock-page-header">
-            <h1>Assigned Bills ({assistantType} Register)</h1>
-            <p>Complete the payment details for the forwarded bills.</p>
+            <h1>
+              {assistantType === 'JAO' || assistantType === 'JAO_APPROVER'
+                ? 'JAO Dashboard'
+                : `Assigned Bills (${assistantType === 'OS' || assistantType === 'OS_VERIFIER' || assistantType === 'SD' || assistantType === 'DO' ? 'Verifier Register' : `${assistantType} Register`})`}
+            </h1>
+            {(assistantType === 'JAO' || assistantType === 'JAO_APPROVER') && (
+              <p style={{ color: '#64748b', fontSize: '0.9rem', marginTop: '0.25rem' }}>
+                அனைத்து பில்கள் மற்றும் அவற்றின் நிலை பற்றி மேலாண்மை செய்யவும்
+              </p>
+            )}
           </div>
 
           {/* Stats bar */}
@@ -1485,45 +1774,239 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
             </div>
           </div>
 
+          {/* Quick Filter Toggle Buttons for JAO / All Portals */}
+          <div style={{ display: 'flex', gap: '1rem', marginBottom: '1.25rem', flexWrap: 'wrap', alignItems: 'center' }}>
+            <button
+              onClick={() => setActiveTab('paid')}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.6rem',
+                padding: '0.6rem 1.25rem',
+                borderRadius: '0.5rem',
+                border: activeTab === 'paid' ? '2px solid #10b981' : '1.5px solid #a7f3d0',
+                backgroundColor: activeTab === 'paid' ? '#ecfdf5' : '#ffffff',
+                color: '#065f46',
+                fontWeight: '700',
+                cursor: 'pointer',
+                boxShadow: '0 2px 4px rgba(0,0,0,0.04)',
+                fontSize: '0.9rem'
+              }}
+            >
+              <span style={{ width: '14px', height: '14px', borderRadius: '50%', backgroundColor: '#10b981', display: 'inline-block' }}></span>
+              Paid Bills Amount (செலுத்தப்பட்ட பில்கள் & தொகை)
+            </button>
+
+            <button
+              onClick={() => setActiveTab('pending')}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.6rem',
+                padding: '0.6rem 1.25rem',
+                borderRadius: '0.5rem',
+                border: activeTab === 'pending' || activeTab === 'tasks' ? '2px solid #ef4444' : '1.5px solid #fca5a5',
+                backgroundColor: activeTab === 'pending' || activeTab === 'tasks' ? '#fef2f2' : '#ffffff',
+                color: '#991b1b',
+                fontWeight: '700',
+                cursor: 'pointer',
+                boxShadow: '0 2px 4px rgba(0,0,0,0.04)',
+                fontSize: '0.9rem'
+              }}
+            >
+              <span style={{ width: '14px', height: '14px', borderRadius: '50%', backgroundColor: '#ef4444', display: 'inline-block' }}></span>
+              Pending bills & Amount (நிலுவையில் உள்ள பில்கள் & தொகை)
+            </button>
+          </div>
+
           {error && <div className="error-alert">{error}</div>}
 
-          {/* Bulk Action Toolbar */}
-          {selectedBills.size > 0 && (
-            <div style={{ backgroundColor: '#fdf2f8', padding: '1rem', borderRadius: '0.5rem', marginBottom: '1rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', border: '1px solid #fbcfe8' }}>
-              <div style={{ fontWeight: '600', color: '#831843' }}>
-                {selectedBills.size} bill(s) selected
-              </div>
-              <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
+          {/* Always Visible Bulk Selection & Forwarding Bar */}
+          <div style={{ 
+            backgroundColor: selectedBills.size > 0 ? '#fdf2f8' : '#f8fafc', 
+            padding: '0.85rem 1.25rem', 
+            borderRadius: '0.6rem', 
+            marginBottom: '1rem', 
+            display: 'flex', 
+            alignItems: 'center', 
+            justifyContent: 'space-between', 
+            border: selectedBills.size > 0 ? '1.5px solid #fbcfe8' : '1px solid #e2e8f0',
+            flexWrap: 'wrap',
+            gap: '0.75rem'
+          }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+              <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontWeight: '700', color: '#1e293b', cursor: 'pointer', fontSize: '0.9rem' }}>
+                <input 
+                  type="checkbox"
+                  checked={filteredBills.length > 0 && selectedBills.size === filteredBills.length}
+                  onChange={handleSelectAll}
+                  style={{ width: '18px', height: '18px', cursor: 'pointer', accentColor: '#be185d' }}
+                />
+                Select All Bills ({filteredBills.length})
+              </label>
+              {selectedBills.size > 0 && (
+                <span style={{ backgroundColor: '#be185d', color: 'white', padding: '0.2rem 0.6rem', borderRadius: '9999px', fontSize: '0.8rem', fontWeight: '700' }}>
+                  {selectedBills.size} Selected
+                </span>
+              )}
+            </div>
+
+            <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', alignItems: 'center' }}>
+              {assistantType === 'RC' && (
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                  <span style={{ fontSize: '0.85rem', fontWeight: '700', color: '#475569' }}>Target Assistant:</span>
+                  <select
+                    value={bulkTargetAssistant}
+                    onChange={(e) => setBulkTargetAssistant(e.target.value)}
+                    style={{ 
+                      padding: '0.45rem 0.75rem', 
+                      fontSize: '0.88rem', 
+                      borderRadius: '0.35rem', 
+                      border: '2px solid #be185d', 
+                      backgroundColor: '#ffffff', 
+                      color: '#be185d', 
+                      fontWeight: '800', 
+                      cursor: 'pointer'
+                    }}
+                  >
+                    <option value="A1">Assistant-1 (A1)</option>
+                    <option value="A2">Assistant-2 (A2)</option>
+                    <option value="A3">Assistant-3 (A3)</option>
+                  </select>
+                </div>
+              )}
+
+              {/* Return / Back Push Button */}
+              {assistantType !== 'RC' && (
+                <button
+                  onClick={handleBulkReturn}
+                  disabled={selectedBills.size === 0}
+                  style={{ 
+                    backgroundColor: selectedBills.size > 0 ? '#d97706' : '#cbd5e1', 
+                    color: 'white', 
+                    padding: '0.5rem 1.1rem', 
+                    borderRadius: '0.35rem', 
+                    border: 'none', 
+                    fontWeight: '700', 
+                    cursor: selectedBills.size > 0 ? 'pointer' : 'not-allowed', 
+                    display: 'flex', 
+                    alignItems: 'center', 
+                    gap: '0.4rem',
+                    fontSize: '0.9rem'
+                  }}
+                >
+                  <ArrowLeft size={16} />
+                  Return / Back push ({selectedBills.size})
+                </button>
+              )}
+
+              {/* Render Bulk Approve & Pay on Pending tab, and Bulk Paid on Paid tab */}
+              {activeTab === 'paid' ? (
+                <button
+                  onClick={handleBulkPaid}
+                  disabled={selectedBills.size === 0}
+                  style={{ 
+                    backgroundColor: selectedBills.size > 0 ? '#7c3aed' : '#cbd5e1', 
+                    color: 'white', 
+                    padding: '0.5rem 1.1rem', 
+                    borderRadius: '0.35rem', 
+                    border: 'none', 
+                    fontWeight: '700', 
+                    cursor: selectedBills.size > 0 ? 'pointer' : 'not-allowed', 
+                    display: 'flex', 
+                    alignItems: 'center', 
+                    gap: '0.4rem',
+                    fontSize: '0.9rem'
+                  }}
+                >
+                  <CheckCircle size={16} />
+                  Bulk Paid ({selectedBills.size})
+                </button>
+              ) : (
+                <button
+                  onClick={() => handleBulkForwardToDistribute(false)}
+                  disabled={selectedBills.size === 0}
+                  style={{ 
+                    backgroundColor: selectedBills.size > 0 ? '#1d4ed8' : '#cbd5e1', 
+                    color: 'white', 
+                    padding: '0.5rem 1.1rem', 
+                    borderRadius: '0.35rem', 
+                    border: 'none', 
+                    fontWeight: '700', 
+                    cursor: selectedBills.size > 0 ? 'pointer' : 'not-allowed', 
+                    display: 'flex', 
+                    alignItems: 'center', 
+                    gap: '0.4rem',
+                    fontSize: '0.9rem'
+                  }}
+                >
+                  <ArrowRight size={16} />
+                  {isForwardingBulk ? 'Processing...' : (
+                    assistantType === 'RC' ? `Bulk Forward (${selectedBills.size})` :
+                    (assistantType === 'OS' || assistantType === 'OS_VERIFIER' || assistantType === 'SD' || assistantType === 'DO') ? `Bulk Forward to JAO (${selectedBills.size})` :
+                    (assistantType === 'JAO' || assistantType === 'JAO_APPROVER') ? `Bulk Approve & Pay (${selectedBills.size})` :
+                    `Bulk Forward for Verifier -> Approval (${selectedBills.size})`
+                  )}
+                </button>
+              )}
+
+              {/* Bulk Update Button (for non-RC and non-JAO roles) */}
+              {assistantType !== 'RC' && assistantType !== 'JAO' && assistantType !== 'JAO_APPROVER' && (
                 <button
                   onClick={openBulkEditModal}
-                  style={{ backgroundColor: '#059669', color: 'white', padding: '0.5rem 1rem', borderRadius: '0.25rem', border: 'none', fontWeight: '600', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.5rem' }}
+                  disabled={selectedBills.size === 0}
+                  style={{ 
+                    backgroundColor: selectedBills.size > 0 ? '#059669' : '#cbd5e1', 
+                    color: 'white', 
+                    padding: '0.5rem 1rem', 
+                    borderRadius: '0.35rem', 
+                    border: 'none', 
+                    fontWeight: '600', 
+                    cursor: selectedBills.size > 0 ? 'pointer' : 'not-allowed', 
+                    display: 'flex', 
+                    alignItems: 'center', 
+                    gap: '0.4rem',
+                    fontSize: '0.88rem'
+                  }}
                 >
                   <Edit size={16} />
                   Bulk Update ({selectedBills.size})
                 </button>
-                <button
-                  onClick={handleBulkForwardToDistribute}
-                  style={{ backgroundColor: '#be185d', color: 'white', padding: '0.5rem 1rem', borderRadius: '0.25rem', border: 'none', fontWeight: '600', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.5rem' }}
-                >
-                  <ArrowRight size={16} />
-                  {isForwardingBulk ? 'Forwarding...' : 'Bulk Forward for Approval'}
-                </button>
-                <button
-                  onClick={handleBulkDelete}
-                  style={{ backgroundColor: '#dc2626', color: 'white', padding: '0.5rem 1rem', borderRadius: '0.25rem', border: 'none', fontWeight: '600', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.5rem' }}
-                >
-                  <Trash2 size={16} />
-                  Bulk Delete ({selectedBills.size})
-                </button>
+              )}
+
+              {/* Bulk Delete Button */}
+              <button
+                onClick={handleBulkDelete}
+                disabled={selectedBills.size === 0}
+                style={{ 
+                  backgroundColor: selectedBills.size > 0 ? '#dc2626' : '#cbd5e1', 
+                  color: 'white', 
+                  padding: '0.5rem 1rem', 
+                  borderRadius: '0.35rem', 
+                  border: 'none', 
+                  fontWeight: '600', 
+                  cursor: selectedBills.size > 0 ? 'pointer' : 'not-allowed', 
+                  display: 'flex', 
+                  alignItems: 'center', 
+                  gap: '0.4rem',
+                  fontSize: '0.88rem'
+                }}
+              >
+                <Trash2 size={16} />
+                Bulk Delete ({selectedBills.size})
+              </button>
+
+              {/* Clear Selection Button */}
+              {selectedBills.size > 0 && (
                 <button
                   onClick={() => setSelectedBills(new Set())}
-                  style={{ backgroundColor: 'transparent', color: '#831843', border: '1px solid #fbcfe8', padding: '0.5rem 1rem', borderRadius: '0.25rem', cursor: 'pointer', fontWeight: '600' }}
+                  style={{ backgroundColor: 'transparent', color: '#831843', border: '1px solid #fbcfe8', padding: '0.45rem 0.75rem', borderRadius: '0.35rem', cursor: 'pointer', fontWeight: '600', fontSize: '0.85rem' }}
                 >
                   Clear Selection
                 </button>
-              </div>
+              )}
             </div>
-          )}
+          </div>
 
           <div style={{ backgroundColor: 'white', padding: '0.75rem 1rem', borderRadius: '0.5rem', marginBottom: '1rem', boxShadow: '0 2px 4px rgba(0,0,0,0.05)', maxWidth: '700px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
@@ -1579,14 +2062,67 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
             </div>
           </div>
 
+          {/* Section Header Card */}
+          {activeTab === 'paid' ? (
+            <div style={{ backgroundColor: '#ecfdf5', padding: '1rem 1.25rem', borderRadius: '0.6rem', marginBottom: '1rem', border: '1.5px solid #a7f3d0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                <div style={{ backgroundColor: '#10b981', color: 'white', padding: '0.5rem', borderRadius: '0.4rem', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                  <CheckCircle size={20} />
+                </div>
+                <div>
+                  <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: '800', color: '#065f46', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                    செலுத்தப்பட்ட/ முடிக்கப்பட்ட பில்கள் பட்டியல்
+                    <span style={{ backgroundColor: '#10b981', color: 'white', fontSize: '0.8rem', padding: '0.15rem 0.55rem', borderRadius: '9999px', fontWeight: '700' }}>
+                      {paidBills.length}
+                    </span>
+                  </h3>
+                  <p style={{ margin: '0.15rem 0 0 0', fontSize: '0.82rem', color: '#047857', fontWeight: '600' }}>
+                    அங்கீகரிக்கப்பட்ட, செலுத்தப்பட்ட அல்லது முடிக்கப்பட்ட பில்கள்.
+                  </p>
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div style={{ backgroundColor: '#fdf2f8', padding: '1rem 1.25rem', borderRadius: '0.6rem', marginBottom: '1rem', border: '1.5px solid #fbcfe8', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                <div style={{ backgroundColor: '#be185d', color: 'white', padding: '0.5rem', borderRadius: '0.4rem', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                  <FileText size={20} />
+                </div>
+                <div>
+                  <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: '800', color: '#831843', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                    நிலுவையில் உள்ள பில்கள் பட்டியல்
+                    <span style={{ backgroundColor: '#be185d', color: 'white', fontSize: '0.8rem', padding: '0.15rem 0.55rem', borderRadius: '9999px', fontWeight: '700' }}>
+                      {bills.length}
+                    </span>
+                  </h3>
+                  <p style={{ margin: '0.15rem 0 0 0', fontSize: '0.82rem', color: '#9d174d', fontWeight: '600' }}>
+                    அங்கீகாரம் / பணம் செலுத்தப்பட வேண்டிய பில்கள்.
+                  </p>
+                </div>
+              </div>
+            </div>
+          )}
+
           <div className="table-responsive" style={{ backgroundColor: 'white', borderRadius: '0.5rem', boxShadow: '0 4px 6px rgba(0,0,0,0.05)', overflowX: 'auto', paddingBottom: '1rem' }}>
             {loading ? (
               <div className="loading-state" style={{ padding: '2rem', textAlign: 'center' }}>Loading your tasks...</div>
-            ) : bills.length === 0 ? (
+            ) : (activeTab === 'paid' ? paidBills : bills).length === 0 ? (
               <div className="empty-state" style={{ padding: '3rem', textAlign: 'center' }}>
-                <ClipboardCheck size={48} className="empty-icon" style={{ color: '#be185d', margin: '0 auto 1rem' }} />
-                <h3>No Tasks Assigned</h3>
-                <p>You have no pending bills to process at this time.</p>
+                <ClipboardCheck size={48} className="empty-icon" style={{ color: activeTab === 'paid' ? '#10b981' : '#be185d', margin: '0 auto 1rem' }} />
+                <h3>
+                  {activeTab === 'paid'
+                    ? 'No Paid / Closed Bills Found'
+                    : (assistantType === 'OS' || assistantType === 'OS_VERIFIER' || assistantType === 'SD' || assistantType === 'DO'
+                      ? 'No Bills Available / No Bills Assigned for Verification'
+                      : 'No Tasks Assigned')}
+                </h3>
+                <p>
+                  {activeTab === 'paid'
+                    ? 'There are no completed or paid bills to display.'
+                    : (assistantType === 'OS' || assistantType === 'OS_VERIFIER' || assistantType === 'SD' || assistantType === 'DO'
+                      ? 'You have no bills for verification at this time.'
+                      : 'You have no pending bills to process at this time.')}
+                </p>
               </div>
             ) : (
               <table className="table table-bordered table-hover" style={{ width: 'max-content', borderCollapse: 'collapse', textAlign: 'left', minWidth: '100%' }}>
@@ -1615,12 +2151,19 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                     <th style={{ padding: '0.75rem', color: '#831843', fontWeight: '600', fontSize: '0.85rem' }}>Detail Head</th>
                     <th style={{ padding: '0.75rem', color: '#831843', fontWeight: '600', fontSize: '0.85rem' }}>Stock Book Name</th>
                     <th style={{ padding: '0.75rem', color: '#831843', fontWeight: '600', fontSize: '0.85rem' }}>Stock Book Page No</th>
-                    <th style={{ padding: '0.75rem', color: '#047857', fontWeight: '600', fontSize: '0.85rem', borderLeft: '2px solid #34d399' }}>Payment Mode</th>
-                    <th style={{ padding: '0.75rem', color: '#047857', fontWeight: '600', fontSize: '0.85rem' }}>Paid Invoice Amount</th>
-                    <th style={{ padding: '0.75rem', color: '#047857', fontWeight: '600', fontSize: '0.85rem' }}>Bill Net Amount</th>
-                    <th style={{ padding: '0.75rem', color: '#047857', fontWeight: '600', fontSize: '0.85rem' }}>Paid Date</th>
-                    <th style={{ padding: '0.75rem', color: '#047857', fontWeight: '600', fontSize: '0.85rem' }}>Payment Cheque/Token No</th>
-                    <th style={{ padding: '0.75rem', color: '#831843', fontWeight: '600', fontSize: '0.85rem', position: 'sticky', right: 0, backgroundColor: '#fdf2f8', zIndex: 1 }}>Action</th>
+                    {assistantType !== 'RC' && (
+                      <>
+                        <th style={{ padding: '0.75rem', color: '#047857', fontWeight: '600', fontSize: '0.85rem', borderLeft: '2px solid #34d399' }}>Payment Status (Auto)</th>
+                        <th style={{ padding: '0.75rem', color: '#047857', fontWeight: '600', fontSize: '0.85rem' }}>Payment Mode</th>
+                        <th style={{ padding: '0.75rem', color: '#047857', fontWeight: '600', fontSize: '0.85rem' }}>Paid Invoice Amount</th>
+                        <th style={{ padding: '0.75rem', color: '#047857', fontWeight: '600', fontSize: '0.85rem' }}>Bill Gross Amount</th>
+                        <th style={{ padding: '0.75rem', color: '#047857', fontWeight: '600', fontSize: '0.85rem' }}>Paid Date</th>
+                        <th style={{ padding: '0.75rem', color: '#047857', fontWeight: '600', fontSize: '0.85rem' }}>Payment Cheque/Token No</th>
+                      </>
+                    )}
+                    {assistantType !== 'JAO' && assistantType !== 'JAO_APPROVER' && (
+                      <th style={{ padding: '0.75rem', color: '#831843', fontWeight: '600', fontSize: '0.85rem', position: 'sticky', right: 0, backgroundColor: '#fdf2f8', zIndex: 1 }}>Action</th>
+                    )}
                   </tr>
                 </thead>
                 <tbody>
@@ -1673,43 +2216,66 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                       <td style={{ padding: '0.75rem' }}>{bill.stockBookPageNo}</td>
                       
                       {/* Payment Details Columns */}
-                      <td style={{ padding: '0.75rem', borderLeft: '2px solid #a7f3d0' }}>{bill.paymentMode || '-'}</td>
-                      <td style={{ padding: '0.75rem' }}>{ (bill.paidInvoiceAmount !== null && bill.paidInvoiceAmount !== undefined && bill.paidInvoiceAmount !== '') ? bill.paidInvoiceAmount : (bill.amount || '-') }</td>
-                      <td style={{ padding: '0.75rem' }}>{ bill.billNetAmount || '-' }</td>
-                      <td style={{ padding: '0.75rem', whiteSpace: 'nowrap' }}>{bill.paidDate || '-'}</td>
-                      <td style={{ padding: '0.75rem' }}>{bill.paymentChequeTokenNo || '-'}</td>
+                      {assistantType !== 'RC' && (
+                        <>
+                          <td style={{ padding: '0.75rem', borderLeft: '2px solid #a7f3d0' }}>
+                            <span style={{ 
+                              backgroundColor: (bill.pendingPaid === 'Paid' || bill.status === 'PAID_CLOSED') ? '#dcfce7' : (bill.paymentMode || bill.paidDate || bill.pendingPaid === 'Process') ? '#e0f2fe' : '#fef3c7', 
+                              color: (bill.pendingPaid === 'Paid' || bill.status === 'PAID_CLOSED') ? '#15803d' : (bill.paymentMode || bill.paidDate || bill.pendingPaid === 'Process') ? '#0369a1' : '#92400e', 
+                              padding: '0.25rem 0.6rem', 
+                              borderRadius: '9999px', 
+                              fontSize: '0.75rem', 
+                              fontWeight: '700', 
+                              whiteSpace: 'nowrap' 
+                            }}>
+                              {bill.pendingPaid || 'Pending'}
+                            </span>
+                          </td>
+                          <td style={{ padding: '0.75rem' }}>{bill.paymentMode || '-'}</td>
+                          <td style={{ padding: '0.75rem' }}>{ (bill.paidInvoiceAmount !== null && bill.paidInvoiceAmount !== undefined && bill.paidInvoiceAmount !== '') ? bill.paidInvoiceAmount : (bill.amount || '-') }</td>
+                          <td style={{ padding: '0.75rem' }}>{ bill.billNetAmount || '-' }</td>
+                          <td style={{ padding: '0.75rem', whiteSpace: 'nowrap' }}>{bill.paidDate || '-'}</td>
+                          <td style={{ padding: '0.75rem' }}>{bill.paymentChequeTokenNo || '-'}</td>
+                        </>
+                      )}
                       
-                      <td style={{ padding: '0.75rem', position: 'sticky', right: 0, backgroundColor: '#fff', borderLeft: '1px solid #f3f4f6', zIndex: 1 }}>
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
-                          <button 
-                            className="btn-download" 
-                            onClick={() => openEditModal(bill)}
-                            style={{ padding: '0.4rem 0.75rem', fontSize: '0.85rem', backgroundColor: '#059669', color: 'white', border: 'none', borderRadius: '0.25rem', display: 'flex', alignItems: 'center', gap: '0.25rem', cursor: 'pointer', whiteSpace: 'nowrap' }}
-                          >
-                            <Edit size={14} /> Update
-                          </button>
-                          <button 
-                            onClick={() => handleStageForward(bill)}
-                            style={{ padding: '0.4rem 0.75rem', fontSize: '0.8rem', backgroundColor: '#4f46e5', color: 'white', border: 'none', borderRadius: '0.25rem', display: 'flex', alignItems: 'center', gap: '0.25rem', cursor: 'pointer', whiteSpace: 'nowrap' }}
-                          >
-                            <ArrowRight size={13} /> {assistantType === 'RC' ? 'Forward to Assistant' : assistantType === 'ASST' ? 'Forward to OS' : assistantType === 'OS' ? 'Forward to JAO' : assistantType === 'JAO' ? (bill.workflowType === 'WAY_1' ? 'Forward to BSO' : 'Approve & Pay') : 'Final Approve'}
-                          </button>
-                          {assistantType !== 'RC' && (
+                      {assistantType !== 'JAO' && assistantType !== 'JAO_APPROVER' && (
+                        <td style={{ padding: '0.75rem', position: 'sticky', right: 0, backgroundColor: '#fff', borderLeft: '1px solid #f3f4f6', zIndex: 1 }}>
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+                            {assistantType === 'RC' && (
+                              <select 
+                                value={rowTargetAssistants[bill.id] || 'A1'}
+                                onChange={(e) => setRowTargetAssistants(prev => ({ ...prev, [bill.id]: e.target.value }))}
+                                style={{ padding: '0.35rem 0.5rem', fontSize: '0.82rem', borderRadius: '0.25rem', border: '1.5px solid #4f46e5', backgroundColor: '#f5f3ff', color: '#3730a3', fontWeight: '700', cursor: 'pointer' }}
+                              >
+                                <option value="A1">Assistant-1</option>
+                                <option value="A2">Assistant-2</option>
+                                <option value="A3">Assistant-3</option>
+                              </select>
+                            )}
                             <button 
-                              onClick={() => handleStageReturn(bill)}
-                              style={{ padding: '0.4rem 0.75rem', fontSize: '0.8rem', backgroundColor: '#d97706', color: 'white', border: 'none', borderRadius: '0.25rem', display: 'flex', alignItems: 'center', gap: '0.25rem', cursor: 'pointer', whiteSpace: 'nowrap' }}
+                              onClick={() => handleStageForward(bill)}
+                              style={{ padding: '0.4rem 0.75rem', fontSize: '0.8rem', backgroundColor: '#4f46e5', color: 'white', border: 'none', borderRadius: '0.25rem', display: 'flex', alignItems: 'center', gap: '0.25rem', cursor: 'pointer', whiteSpace: 'nowrap' }}
                             >
-                              <ArrowLeft size={13} /> Return
+                              <ArrowRight size={13} /> {assistantType === 'RC' ? 'Forward to Assistant' : assistantType === 'ASST' ? 'Forward to OS' : assistantType === 'OS' ? 'Forward to JAO' : 'Final Approve'}
                             </button>
-                          )}
-                          <button 
-                            onClick={() => handleDeleteBill(bill)}
-                            style={{ padding: '0.4rem 0.75rem', fontSize: '0.8rem', backgroundColor: '#dc2626', color: 'white', border: 'none', borderRadius: '0.25rem', display: 'flex', alignItems: 'center', gap: '0.25rem', cursor: 'pointer', whiteSpace: 'nowrap' }}
-                          >
-                            <Trash2 size={13} /> Delete
-                          </button>
-                        </div>
-                      </td>
+                            {assistantType !== 'RC' && (
+                              <button 
+                                onClick={() => handleStageReturn(bill)}
+                                style={{ padding: '0.4rem 0.75rem', fontSize: '0.8rem', backgroundColor: '#d97706', color: 'white', border: 'none', borderRadius: '0.25rem', display: 'flex', alignItems: 'center', gap: '0.25rem', cursor: 'pointer', whiteSpace: 'nowrap' }}
+                              >
+                                <ArrowLeft size={13} /> Return
+                              </button>
+                            )}
+                            <button 
+                              onClick={() => handleDeleteBill(bill)}
+                              style={{ padding: '0.4rem 0.75rem', fontSize: '0.8rem', backgroundColor: '#dc2626', color: 'white', border: 'none', borderRadius: '0.25rem', display: 'flex', alignItems: 'center', gap: '0.25rem', cursor: 'pointer', whiteSpace: 'nowrap' }}
+                            >
+                              <Trash2 size={13} /> Delete
+                            </button>
+                          </div>
+                        </td>
+                      )}
 
                     </tr>
                     );
@@ -1734,6 +2300,12 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
               </button>
             </div>
             
+            {modalError && (
+              <div style={{ backgroundColor: '#fee2e2', color: '#991b1b', padding: '0.75rem 1rem', borderRadius: '0.375rem', fontSize: '0.85rem', fontWeight: '600', marginBottom: '1rem', border: '1.5px solid #fca5a5', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <span>⚠️</span> {modalError}
+              </div>
+            )}
+            
             <form onSubmit={isBulkEditing ? handleBulkEditSubmit : handleEditSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
               <div>
                 <label style={{ display: 'block', marginBottom: '0.5rem', fontSize: '0.875rem', fontWeight: '500', color: '#475569' }}>Payment Status (Auto)</label>
@@ -1747,7 +2319,9 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
               </div>
               
               <div>
-                <label style={{ display: 'block', marginBottom: '0.5rem', fontSize: '0.875rem', fontWeight: '500', color: '#475569' }}>Payment Mode</label>
+                <label style={{ display: 'block', marginBottom: '0.5rem', fontSize: '0.875rem', fontWeight: '500', color: '#475569' }}>
+                  Payment Mode <span style={{ color: '#dc2626', fontWeight: 'bold' }}>*</span>
+                </label>
                 <select 
                   value={editForm.paymentMode} 
                   onChange={(e) => setEditForm({...editForm, paymentMode: e.target.value})}
@@ -1782,7 +2356,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                   />
                 </div>
                 <div style={{ flex: 1 }}>
-                  <label style={{ display: 'block', marginBottom: '0.5rem', fontSize: '0.875rem', fontWeight: '500', color: '#475569' }}>Bill Net Amount</label>
+                  <label style={{ display: 'block', marginBottom: '0.5rem', fontSize: '0.875rem', fontWeight: '500', color: '#475569' }}>Bill Gross Amount</label>
                   <input 
                     type="number" 
                     step="0.01"
@@ -1794,7 +2368,9 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
               </div>
 
               <div>
-                <label style={{ display: 'block', marginBottom: '0.5rem', fontSize: '0.875rem', fontWeight: '500', color: '#475569' }}>Paid Date</label>
+                <label style={{ display: 'block', marginBottom: '0.5rem', fontSize: '0.875rem', fontWeight: '500', color: '#475569' }}>
+                  Paid Date <span style={{ color: '#dc2626', fontWeight: 'bold' }}>*</span>
+                </label>
                 <input 
                   type="date" 
                   value={editForm.paidDate} 
@@ -1804,7 +2380,9 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
               </div>
 
               <div>
-                <label style={{ display: 'block', marginBottom: '0.5rem', fontSize: '0.875rem', fontWeight: '500', color: '#475569' }}>Payment Cheque / Token No</label>
+                <label style={{ display: 'block', marginBottom: '0.5rem', fontSize: '0.875rem', fontWeight: '500', color: '#475569' }}>
+                  Payment Cheque / Token No <span style={{ color: '#dc2626', fontWeight: 'bold' }}>*</span>
+                </label>
                 <input 
                   type="text" 
                   value={editForm.paymentChequeTokenNo} 
@@ -1813,12 +2391,122 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                 />
               </div>
               
-              <div style={{ marginTop: '1rem', display: 'flex', gap: '1rem', justifyContent: 'flex-end' }}>
-                <button type="button" onClick={() => { setEditingBill(null); setIsBulkEditing(false); }} style={{ padding: '0.5rem 1rem', border: '1px solid #cbd5e1', borderRadius: '0.25rem', background: 'white', cursor: 'pointer' }}>
-                  Cancel
-                </button>
-                <button type="submit"  style={{ padding: '0.5rem 1rem', border: 'none', borderRadius: '0.25rem', background: '#059669', color: 'white', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
-                  <Check size={16} /> {isBulkEditing ? `Update ${selectedBills.size} Bills` : 'Save Changes'}
+              <div style={{ marginTop: '1.5rem', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+                <div style={{ border: '1px solid #f97316', padding: '0.75rem', borderRadius: '0.5rem', display: 'flex', gap: '0.5rem', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', backgroundColor: '#fff7ed' }}>
+                  <button 
+                    type="submit" 
+                    style={{ flex: 1, padding: '0.55rem 0.75rem', border: 'none', borderRadius: '0.25rem', background: '#059669', color: 'white', cursor: 'pointer', fontWeight: '700', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.25rem', fontSize: '0.88rem' }}
+                  >
+                    <Check size={16} /> {isBulkEditing ? `Update ${selectedBills.size} Bills` : 'Save Changes'}
+                  </button>
+
+                  <button 
+                    type="button" 
+                    onClick={() => { setEditingBill(null); setIsBulkEditing(false); setModalError(''); }} 
+                    style={{ padding: '0.55rem 0.85rem', border: '1px solid #cbd5e1', borderRadius: '0.25rem', background: 'white', cursor: 'pointer', fontWeight: '600', fontSize: '0.88rem', color: '#334155' }}
+                  >
+                    Cancel
+                  </button>
+
+                  <button 
+                    type="button" 
+                    onClick={() => {
+                      if (isBulkEditing) {
+                        const reason = window.prompt(`Reason for returning ${selectedBills.size} selected bill(s) to Record Clerk:`);
+                        if (reason !== null) {
+                          Promise.all(
+                            Array.from(selectedBills).map(id => 
+                              fetch(`${API_BASE_URL}/api/bills/workflow/return`, {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({ id, previousStage: 'RECORD_CLERK', returnReason: reason })
+                              })
+                            )
+                          ).then(() => {
+                            setEditingBill(null);
+                            setIsBulkEditing(false);
+                            setModalError('');
+                            setSelectedBills(new Set());
+                            fetchBills();
+                            setSuccessModal({ isOpen: true, message: `${selectedBills.size} bill(s) returned to Record Clerk successfully!` });
+                          });
+                        }
+                      } else if (editingBill) {
+                        handleStageReturn(editingBill);
+                        setEditingBill(null);
+                        setModalError('');
+                      }
+                    }} 
+                    style={{ padding: '0.55rem 0.85rem', border: 'none', borderRadius: '0.25rem', background: '#d97706', color: 'white', cursor: 'pointer', fontWeight: '700', display: 'flex', alignItems: 'center', gap: '0.25rem', fontSize: '0.88rem' }}
+                  >
+                    <ArrowLeft size={15} /> Return
+                  </button>
+
+                  <button 
+                    type="button" 
+                    onClick={() => {
+                      if (isBulkEditing) {
+                        handleBulkDelete();
+                        setIsBulkEditing(false);
+                        setModalError('');
+                      } else if (editingBill) {
+                        handleDeleteBill(editingBill);
+                        setEditingBill(null);
+                        setModalError('');
+                      }
+                    }} 
+                    style={{ padding: '0.55rem 0.85rem', border: 'none', borderRadius: '0.25rem', background: '#dc2626', color: 'white', cursor: 'pointer', fontWeight: '700', display: 'flex', alignItems: 'center', gap: '0.25rem', fontSize: '0.88rem' }}
+                  >
+                    <Trash2 size={15} /> Delete
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={async () => {
+                    if (!validateMandatoryPaymentFields()) return;
+
+                    if (isBulkEditing) {
+                      const updated = await handleBulkEditSubmit();
+                      if (updated) {
+                        await handleBulkForwardToDistribute();
+                        setIsBulkEditing(false);
+                        setEditingBill(null);
+                        setModalError('');
+                      }
+                    } else if (editingBill) {
+                      const currentBill = editingBill;
+                      const updated = await handleEditSubmit();
+                      if (updated) {
+                        await handleStageForward(currentBill);
+                        setEditingBill(null);
+                        setIsBulkEditing(false);
+                        setModalError('');
+                      }
+                    }
+                  }}
+                  style={{
+                    width: '100%',
+                    padding: '0.75rem 1rem',
+                    backgroundColor: '#0284c7',
+                    color: 'white',
+                    border: 'none',
+                    borderRadius: '0.4rem',
+                    fontWeight: '700',
+                    fontSize: '0.95rem',
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '0.5rem',
+                    boxShadow: '0 2px 6px rgba(2, 132, 199, 0.3)'
+                  }}
+                >
+                  <ArrowRight size={18} />
+                  {isBulkEditing 
+                    ? `Bulk Forward for Verifier->Approval (${selectedBills.size})` 
+                    : `Forward for Verifier->Approval`
+                  }
                 </button>
               </div>
             </form>

@@ -47,8 +47,28 @@ public class StockOfficerBillController {
     @GetMapping("/officer/{officerType}")
     public ResponseEntity<?> getBillsByOfficer(@PathVariable String officerType) {
         try {
-            List<StockOfficerBill> bills = repository.findByTargetOfficerAndStatusOrderByCreatedAtDesc(officerType, "PENDING");
-            return ResponseEntity.ok(bills);
+            List<StockOfficerBill> allPending = repository.findByStatusOrderByCreatedAtDesc("PENDING");
+            
+            String officerNum = officerType != null ? officerType.replaceAll("\\D+", "") : "";
+            
+            List<StockOfficerBill> filtered = allPending.stream().filter(bill -> {
+                String target = bill.getTargetOfficer();
+                if (target == null) return false;
+                
+                if (target.equalsIgnoreCase(officerType) || target.contains(officerType) || officerType.contains(target)) {
+                    return true;
+                }
+                
+                if (!officerNum.isEmpty()) {
+                    String targetNum = target.replaceAll("\\D+", "");
+                    if (officerNum.equals(targetNum)) {
+                        return true;
+                    }
+                }
+                return false;
+            }).toList();
+
+            return ResponseEntity.ok(filtered);
         } catch (Exception e) {
             e.printStackTrace();
             return ResponseEntity.status(500).body(Map.of("error", e.getMessage(), "cause", e.getCause() != null ? e.getCause().getMessage() : ""));
@@ -116,8 +136,33 @@ public class StockOfficerBillController {
             
             rejectedBillRepository.save(rejected);
 
-        } else if ("DISTRIBUTE".equalsIgnoreCase(action)) {
-            bill.setStatus("DISTRIBUTED");
+        } else if ("RECORD_CLERK".equalsIgnoreCase(action) || "DISTRIBUTE".equalsIgnoreCase(action)) {
+            bill.setStatus("FORWARDED_TO_RECORD_CLERK");
+            
+            // Save AssistantBill record for Record Clerk
+            AssistantBill rcBill = new AssistantBill();
+            rcBill.setBillRegisterNo(bill.getBillRegisterNo());
+            rcBill.setTargetAssistant("RC");
+            rcBill.setSourceStockOfficer(bill.getTargetOfficer());
+            rcBill.setStockBookName(stockBookName);
+            rcBill.setStockBookPageNo(pageNo);
+            rcBill.setReceivedDate(bill.getReceivedDate());
+            rcBill.setCompanyNameAndAddress(bill.getCompanyNameAndAddress());
+            rcBill.setInvoiceNo(bill.getInvoiceNo());
+            rcBill.setInvoiceDate(bill.getInvoiceDate());
+            rcBill.setAmount(bill.getAmount());
+            rcBill.setAttachedInvoiceName(bill.getAttachedInvoiceName());
+            rcBill.setAttachedInvoiceType(bill.getAttachedInvoiceType());
+            rcBill.setAttachedInvoiceData(bill.getAttachedInvoiceData());
+            rcBill.setAttachedSupplyOrderName(bill.getAttachedSupplyOrderName());
+            rcBill.setAttachedSupplyOrderType(bill.getAttachedSupplyOrderType());
+            rcBill.setAttachedSupplyOrderData(bill.getAttachedSupplyOrderData());
+            rcBill.setSupplyOrderNo(bill.getSupplyOrderNo());
+            rcBill.setSupplyOrderDate(bill.getSupplyOrderDate());
+            rcBill.setSupplyTo(bill.getSupplyTo());
+            rcBill.setForwardedAt(LocalDateTime.now());
+            
+            assistantBillRepository.save(rcBill);
         } else {
             return ResponseEntity.badRequest().body(Map.of("success", false, "message", "Invalid action"));
         }

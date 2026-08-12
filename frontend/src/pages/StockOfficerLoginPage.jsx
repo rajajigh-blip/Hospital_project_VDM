@@ -36,7 +36,7 @@ const StockOfficerLoginPage = () => {
         localStorage.setItem('jwtToken', data.token);
         localStorage.setItem('stockOfficerType', officerParam || data.officerType || 'SO-1');
         localStorage.setItem('stockOfficerName', data.name);
-        navigate('/stock-dashboard');
+        navigate('/stock-dashboard', { replace: true });
       } else {
         setError(data.message || 'Invalid credentials');
       }

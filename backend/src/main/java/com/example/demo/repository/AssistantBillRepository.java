@@ -12,6 +12,7 @@ import java.util.List;
 public interface AssistantBillRepository extends JpaRepository<AssistantBill, Long> {
     List<AssistantBill> findByTargetAssistantOrderByForwardedAtDesc(String targetAssistant);
     List<AssistantBill> findByTargetAssistantAndStatusOrderByForwardedAtDesc(String targetAssistant, String status);
+    List<AssistantBill> findByBillRegisterNo(String billRegisterNo);
     List<AssistantBill> findAllByOrderByIdDesc();
     Page<AssistantBill> findAllByOrderByIdDesc(Pageable pageable);
 }

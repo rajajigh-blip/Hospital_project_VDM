@@ -10,7 +10,7 @@ import * as XLSX from 'xlsx';
 // Use unified CSS or custom css (will create StockReceivedDashboard.css if needed, for now reusing unified styles)
 import './UnifiedDashboard.css';
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080';
 
 const StockReceivedDashboard = () => {
   const navigate = useNavigate();
@@ -87,9 +87,9 @@ const StockReceivedDashboard = () => {
   };
 
   const handleLogout = () => {
-    localStorage.removeItem('jwtToken');
-    localStorage.removeItem('stockReceivedName');
-    navigate('/stock-received-login');
+    localStorage.clear();
+    sessionStorage.clear();
+    navigate('/');
   };
 
   const [uploading, setUploading] = useState(false);
