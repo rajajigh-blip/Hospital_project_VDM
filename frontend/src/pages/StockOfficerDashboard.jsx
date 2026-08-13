@@ -438,8 +438,16 @@ const StockOfficerDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => 
 
   const handleProcessAction = async (id, action) => {
     const inputs = billInputs[id] || {};
-    // Validation removed as it's no longer required for RECORD_CLERK
-
+    if (action === 'RECORD_CLERK' || action === 'DISTRIBUTE') {
+      if (!inputs.stockBookName || !inputs.stockBookName.trim()) {
+        setError('Stock Book Name is a compulsory field! Please enter Stock Book Name before forwarding to Record Clerk.');
+        return;
+      }
+      if (!inputs.pageNo || !inputs.pageNo.trim()) {
+        setError('Stock Book Page Number is a compulsory field! Please enter Page No before forwarding to Record Clerk.');
+        return;
+      }
+    }
 
     try {
       const response = await fetch(`${API_BASE_URL}/api/stock-officer-bills/${id}/process`, {
@@ -447,14 +455,14 @@ const StockOfficerDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => 
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           action,
-          stockBookName: inputs.stockBookName,
-          pageNo: inputs.pageNo
+          stockBookName: inputs.stockBookName ? inputs.stockBookName.trim() : '',
+          pageNo: inputs.pageNo ? inputs.pageNo.trim() : ''
         })
       });
       const data = await response.json();
       if (data.success) {
         setBills(bills.filter(b => b.id !== id));
-        setSuccessModal({ isOpen: true, message: `Bill ${action === 'REJECT' ? 'rejected' : 'processed'} successfully!` });
+        setSuccessModal({ isOpen: true, message: `Bill ${action === 'REJECT' ? 'rejected' : 'forwarded to Record Clerk'} successfully!` });
         if (selectedBills.has(id)) {
           const newSelected = new Set(selectedBills);
           newSelected.delete(id);
@@ -486,14 +494,35 @@ const StockOfficerDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => 
     setSelectedBills(newSelected);
   };
 
-    const handleBulkProcessAction = (action) => {
+  const handleBulkProcessAction = (action) => {
     if (selectedBills.size === 0) return;
+
+    if (action === 'RECORD_CLERK' || action === 'DISTRIBUTE') {
+      const missingBills = [];
+      for (const id of selectedBills) {
+        const inputs = billInputs[id] || {};
+        if (!inputs.stockBookName || !inputs.stockBookName.trim() || !inputs.pageNo || !inputs.pageNo.trim()) {
+          const bill = bills.find(b => b.id === id);
+          const displayNo = formatBillRegisterNo(bill?.billRegisterNo, bill?.receivedDate, bill?.invoiceDate, id);
+          missingBills.push(displayNo);
+        }
+      }
+
+      if (missingBills.length > 0) {
+        setError(`Stock Book Name & Page Number are compulsory fields! Please fill them for the following bill(s) before forwarding to Record Clerk: ${missingBills.join(', ')}`);
+        return;
+      }
+    }
 
     // Build the payload
     const payloadBills = [];
     for (const id of selectedBills) {
-      // Validation for stock book name is no longer required for RECORD_CLERK forwarding
-      payloadBills.push({ id });
+      const inputs = billInputs[id] || {};
+      payloadBills.push({ 
+        id,
+        stockBookName: inputs.stockBookName ? inputs.stockBookName.trim() : '',
+        pageNo: inputs.pageNo ? inputs.pageNo.trim() : ''
+      });
     }
 
     setConfirmModal({

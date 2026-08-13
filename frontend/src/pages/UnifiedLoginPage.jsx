@@ -94,6 +94,7 @@ export default function UnifiedLoginPage() {
         } else if (data.role === 'ASSISTANT') {
            localStorage.setItem('assistantToken', data.token);
            localStorage.setItem('assistantRole', data.assistantRole);
+           localStorage.setItem('assistantType', data.assistantRole);
            localStorage.setItem('assistantName', data.displayName);
         }
         

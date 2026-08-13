@@ -138,6 +138,8 @@ public class StockOfficerBillController {
 
         } else if ("RECORD_CLERK".equalsIgnoreCase(action) || "DISTRIBUTE".equalsIgnoreCase(action)) {
             bill.setStatus("FORWARDED_TO_RECORD_CLERK");
+            bill.setStockBookName(stockBookName);
+            bill.setPageNo(pageNo);
             
             // Save AssistantBill record for Record Clerk
             AssistantBill rcBill = new AssistantBill();
@@ -160,6 +162,7 @@ public class StockOfficerBillController {
             rcBill.setSupplyOrderNo(bill.getSupplyOrderNo());
             rcBill.setSupplyOrderDate(bill.getSupplyOrderDate());
             rcBill.setSupplyTo(bill.getSupplyTo());
+            rcBill.setStatus("FORWARDED_TO_RECORD_CLERK");
             rcBill.setForwardedAt(LocalDateTime.now());
             
             assistantBillRepository.save(rcBill);
@@ -232,14 +235,11 @@ public class StockOfficerBillController {
                     Optional<NewBillDetail> nbOpt = newBillDetailRepository.findByBillRegisterNo(bill.getBillRegisterNo());
                     if (nbOpt.isPresent()) {
                         NewBillDetail nb = nbOpt.get();
-                        if ("RECORD_CLERK".equalsIgnoreCase(action)) {
-                            nb.setBillStatus("FORWARDED_TO_RECORD_CLERK");
-                            nb.setCurrentStage("RECORD_CLERK");
-                            nb.setPendingPaid("Process");
-                        } else if ("DISTRIBUTE".equalsIgnoreCase(action)) {
+                        if ("RECORD_CLERK".equalsIgnoreCase(action) || "DISTRIBUTE".equalsIgnoreCase(action)) {
                             nb.setStockBookName(stockBookName);
                             nb.setStockBookPageNo(pageNo);
-                            nb.setBillStatus("FORWARDED_TO_DISTRIBUTE");
+                            nb.setBillStatus("FORWARDED_TO_RECORD_CLERK");
+                            nb.setCurrentStage("RECORD_CLERK");
                             nb.setPendingPaid("Process");
                         } else if ("REJECT".equalsIgnoreCase(action)) {
                             nb.setBillStatus("REJECTED_BY_STOCK");
@@ -248,13 +248,17 @@ public class StockOfficerBillController {
                         newBillDetailRepository.save(nb);
                     }
 
-                    if ("RECORD_CLERK".equalsIgnoreCase(action)) {
+                    if ("RECORD_CLERK".equalsIgnoreCase(action) || "DISTRIBUTE".equalsIgnoreCase(action)) {
                         bill.setStatus("FORWARDED_TO_RECORD_CLERK");
+                        bill.setStockBookName(stockBookName);
+                        bill.setPageNo(pageNo);
                         
                         AssistantBill rcBill = new AssistantBill();
                         rcBill.setBillRegisterNo(bill.getBillRegisterNo());
                         rcBill.setTargetAssistant("RC");
                         rcBill.setSourceStockOfficer(bill.getTargetOfficer());
+                        rcBill.setStockBookName(stockBookName);
+                        rcBill.setStockBookPageNo(pageNo);
                         rcBill.setReceivedDate(bill.getReceivedDate());
                         rcBill.setCompanyNameAndAddress(bill.getCompanyNameAndAddress());
                         rcBill.setInvoiceNo(bill.getInvoiceNo());
@@ -269,14 +273,10 @@ public class StockOfficerBillController {
                         rcBill.setSupplyOrderNo(bill.getSupplyOrderNo());
                         rcBill.setSupplyOrderDate(bill.getSupplyOrderDate());
                         rcBill.setSupplyTo(bill.getSupplyTo());
+                        rcBill.setStatus("FORWARDED_TO_RECORD_CLERK");
                         rcBill.setForwardedAt(LocalDateTime.now());
                         
                         assistantBillRepository.save(rcBill);
-                        count++;
-                    } else if ("DISTRIBUTE".equalsIgnoreCase(action)) {
-                        bill.setStockBookName(stockBookName);
-                        bill.setPageNo(pageNo);
-                        bill.setStatus("DISTRIBUTED");
                         count++;
                     } else if ("REJECT".equalsIgnoreCase(action)) {
                         bill.setStatus("REJECTED");

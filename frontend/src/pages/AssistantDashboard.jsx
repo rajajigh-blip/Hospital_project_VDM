@@ -228,11 +228,11 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
   
   const navigate = useNavigate();
   // Support both old localStorage keys (assistantType/assistantName) and new unified login keys (assistantRole/assistantName)
-  const assistantName = isUnifiedView ? unifiedType : (localStorage.getItem('assistantName') || localStorage.getItem('assistantRole'));
-  const assistantType = isUnifiedView ? unifiedType : (localStorage.getItem('assistantType') || localStorage.getItem('assistantRole'));
+  const assistantName = isUnifiedView ? unifiedType : (localStorage.getItem('assistantName') || localStorage.getItem('assistantType') || localStorage.getItem('assistantRole'));
+  const assistantType = isUnifiedView ? unifiedType : (localStorage.getItem('assistantType') || localStorage.getItem('assistantRole') || 'RC');
 
   useEffect(() => {
-    if (!assistantName || !assistantType) {
+    if (!assistantType) {
       navigate('/');
       return;
     }
@@ -243,8 +243,9 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     setLoading(true);
     setError(''); // Clear any previous error state
     try {
+      const typeToFetch = assistantType || localStorage.getItem('assistantType') || localStorage.getItem('assistantRole') || 'RC';
       // Use the detailed assistant tables API
-      const response = await fetch(`${API_BASE_URL}/api/assistant-tables/${assistantType}`);
+      const response = await fetch(`${API_BASE_URL}/api/assistant-tables/${typeToFetch}`);
       if (response.ok) {
         const rawData = await response.json();
         const data = Array.isArray(rawData) ? rawData : (rawData.content || []);
