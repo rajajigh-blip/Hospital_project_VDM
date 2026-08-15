@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import * as XLSX from 'xlsx';
 import { Package, LogOut, FileText, Download, Calendar, IndianRupee, ArrowLeft, AlertCircle, Check, Trash2 } from 'lucide-react';
@@ -202,9 +202,24 @@ const StockOfficerDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => 
   const [filters, setFilters] = useState([{ column: 'All Columns', value: '' }]);
   const [showDuplicatesOnly, setShowDuplicatesOnly] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
-  const [pageSize, setPageSize] = useState(25);
   const [bulkStockBookName, setBulkStockBookName] = useState('');
   const [bulkPageNo, setBulkPageNo] = useState('');
+  const [showBulkPanel, setShowBulkPanel] = useState(false);
+
+  const topScrollRef = useRef(null);
+  const tableContainerRef = useRef(null);
+
+  const handleTopScroll = () => {
+    if (topScrollRef.current && tableContainerRef.current) {
+      tableContainerRef.current.scrollLeft = topScrollRef.current.scrollLeft;
+    }
+  };
+
+  const handleTableScroll = () => {
+    if (topScrollRef.current && tableContainerRef.current) {
+      topScrollRef.current.scrollLeft = tableContainerRef.current.scrollLeft;
+    }
+  };
 
   const [successModal, setSuccessModal] = useState({ isOpen: false, message: '' });
   const [confirmModal, setConfirmModal] = useState({ isOpen: false, message: '', onConfirm: null, title: '' });
@@ -531,13 +546,19 @@ const StockOfficerDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => 
   };
 
   const handleBulkProcessAction = (action) => {
-    if (selectedBills.size === 0) return;
+    if (selectedBills.size === 0) {
+      setError("Please select at least one bill using the checkboxes.");
+      return;
+    }
 
     if (action === 'RECORD_CLERK' || action === 'DISTRIBUTE') {
       const missingBills = [];
       for (const id of selectedBills) {
         const inputs = billInputs[id] || {};
-        if (!inputs.stockBookName || !inputs.stockBookName.trim() || !inputs.pageNo || !inputs.pageNo.trim()) {
+        const bookName = (inputs.stockBookName && inputs.stockBookName.trim()) || (bulkStockBookName && bulkStockBookName.trim());
+        const pNo = (inputs.pageNo && inputs.pageNo.trim()) || (bulkPageNo && bulkPageNo.trim());
+
+        if (!bookName || !pNo) {
           const bill = bills.find(b => b.id === id);
           const displayNo = formatBillRegisterNo(bill?.billRegisterNo, bill?.receivedDate, bill?.invoiceDate, id);
           missingBills.push(displayNo);
@@ -545,7 +566,7 @@ const StockOfficerDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => 
       }
 
       if (missingBills.length > 0) {
-        setError(`Stock Book Name & Page Number are compulsory fields! Please fill them for the following bill(s) before forwarding to Record Clerk: ${missingBills.join(', ')}`);
+        setError(`Stock Book Name & Page Number are required! Please fill them in the Bulk Processing Panel or for the following bill(s): ${missingBills.join(', ')}`);
         return;
       }
     }
@@ -554,10 +575,13 @@ const StockOfficerDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => 
     const payloadBills = [];
     for (const id of selectedBills) {
       const inputs = billInputs[id] || {};
+      const bookName = (inputs.stockBookName && inputs.stockBookName.trim()) || (bulkStockBookName && bulkStockBookName.trim()) || '';
+      const pNo = (inputs.pageNo && inputs.pageNo.trim()) || (bulkPageNo && bulkPageNo.trim()) || '';
+
       payloadBills.push({ 
         id,
-        stockBookName: inputs.stockBookName ? inputs.stockBookName.trim() : '',
-        pageNo: inputs.pageNo ? inputs.pageNo.trim() : ''
+        stockBookName: bookName,
+        pageNo: pNo
       });
     }
 
@@ -677,14 +701,144 @@ const StockOfficerDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => 
                 {selectedBills.size} item(s) selected
               </span>
 
-              <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+              <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap', position: 'relative' }}>
+                {/* Bulk Forward Dropdown & Processing Panel (Item 4) */}
                 <button
-                  onClick={() => handleBulkProcessAction('RECORD_CLERK')}
+                  onClick={() => setShowBulkPanel(!showBulkPanel)}
                   disabled={isProcessingBulk || selectedBills.size === 0}
-                  style={{ padding: '0.6rem 1.25rem', backgroundColor: '#3b82f6', color: 'white', border: 'none', borderRadius: '0.375rem', fontWeight: '600', cursor: (isProcessingBulk || selectedBills.size === 0) ? 'not-allowed' : 'pointer', display: 'flex', alignItems: 'center', gap: '0.5rem', opacity: (isProcessingBulk || selectedBills.size === 0) ? 0.7 : 1 }}
+                  style={{
+                    padding: '0.6rem 1.25rem',
+                    backgroundColor: '#3b82f6',
+                    color: 'white',
+                    border: 'none',
+                    borderRadius: '0.375rem',
+                    fontWeight: '700',
+                    cursor: (isProcessingBulk || selectedBills.size === 0) ? 'not-allowed' : 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.5rem',
+                    opacity: (isProcessingBulk || selectedBills.size === 0) ? 0.7 : 1
+                  }}
                 >
-                  <span style={{ fontSize: '1.1rem' }}>➔</span> Forward to Record Clerk
+                  <span style={{ fontSize: '1.1rem' }}>➔</span> Forward to Record Clerk <span style={{ fontSize: '0.75rem', marginLeft: '0.25rem' }}>{showBulkPanel ? '▲' : '▼'}</span>
                 </button>
+
+                {showBulkPanel && selectedBills.size > 0 && (
+                  <div style={{
+                    position: 'absolute',
+                    right: 0,
+                    top: '115%',
+                    zIndex: 100,
+                    backgroundColor: 'white',
+                    border: '1.5px solid #93c5fd',
+                    borderRadius: '0.75rem',
+                    padding: '1.25rem',
+                    boxShadow: '0 10px 25px -5px rgba(0,0,0,0.2), 0 8px 10px -6px rgba(0,0,0,0.1)',
+                    width: '340px',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '0.85rem'
+                  }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid #e2e8f0', paddingBottom: '0.5rem' }}>
+                      <span style={{ fontWeight: '700', fontSize: '0.92rem', color: '#1e293b' }}>
+                        Bulk Action Panel ({selectedBills.size} selected)
+                      </span>
+                      <button
+                        onClick={() => setShowBulkPanel(false)}
+                        style={{ border: 'none', background: 'none', color: '#64748b', fontWeight: 'bold', cursor: 'pointer', fontSize: '1rem' }}
+                      >
+                        ✕
+                      </button>
+                    </div>
+
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                      <label style={{ fontSize: '0.8rem', fontWeight: '700', color: '#475569', margin: 0 }}>
+                        Stock Book Name <span style={{ color: '#ef4444' }}>*</span>
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="e.g. Main Stock Book Vol-1"
+                        value={bulkStockBookName}
+                        onChange={(e) => setBulkStockBookName(e.target.value)}
+                        style={{ padding: '0.5rem 0.75rem', borderRadius: '0.375rem', border: '1px solid #cbd5e1', fontSize: '0.88rem' }}
+                      />
+                    </div>
+
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                      <label style={{ fontSize: '0.8rem', fontWeight: '700', color: '#475569', margin: 0 }}>
+                        Page No <span style={{ color: '#ef4444' }}>*</span>
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="e.g. Page 45"
+                        value={bulkPageNo}
+                        onChange={(e) => setBulkPageNo(e.target.value)}
+                        style={{ padding: '0.5rem 0.75rem', borderRadius: '0.375rem', border: '1px solid #cbd5e1', fontSize: '0.88rem' }}
+                      />
+                    </div>
+
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', marginTop: '0.25rem' }}>
+                      <button
+                        onClick={() => { setShowBulkPanel(false); handleBulkProcessAction('RECORD_CLERK'); }}
+                        disabled={isProcessingBulk}
+                        style={{
+                          padding: '0.6rem',
+                          backgroundColor: '#2563eb',
+                          color: 'white',
+                          border: 'none',
+                          borderRadius: '0.375rem',
+                          fontWeight: '700',
+                          fontSize: '0.9rem',
+                          cursor: 'pointer'
+                        }}
+                      >
+                        ➔ Forward to Record Clerk
+                      </button>
+
+                      <div style={{ display: 'flex', gap: '0.5rem' }}>
+                        <button
+                          onClick={() => { setShowBulkPanel(false); handleBulkProcessAction('REJECT'); }}
+                          disabled={isProcessingBulk}
+                          style={{
+                            flex: 1,
+                            padding: '0.5rem',
+                            backgroundColor: '#f97316',
+                            color: 'white',
+                            border: 'none',
+                            borderRadius: '0.375rem',
+                            fontWeight: '700',
+                            fontSize: '0.85rem',
+                            cursor: 'pointer'
+                          }}
+                        >
+                          Reject
+                        </button>
+
+                        <button
+                          onClick={() => { setShowBulkPanel(false); handleBulkDelete(); }}
+                          disabled={isProcessingBulk}
+                          style={{
+                            flex: 1,
+                            padding: '0.5rem',
+                            backgroundColor: '#dc2626',
+                            color: 'white',
+                            border: 'none',
+                            borderRadius: '0.375rem',
+                            fontWeight: '700',
+                            fontSize: '0.85rem',
+                            cursor: 'pointer',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            gap: '0.2rem'
+                          }}
+                        >
+                          <Trash2 size={14} /> Delete
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
 
                 <button
                   onClick={() => handleBulkProcessAction('REJECT')}
@@ -790,7 +944,23 @@ const StockOfficerDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => 
             </div>
           </div>
 
-          <div className="table-responsive" style={{ backgroundColor: 'white', borderRadius: '0.5rem', boxShadow: '0 4px 6px rgba(0,0,0,0.05)', overflowX: 'auto', paddingBottom: '1rem' }}>
+          {/* Top Horizontal Scrollbar (Item 3) */}
+          {filteredBills.length > 0 && !loading && (
+            <div
+              ref={topScrollRef}
+              onScroll={handleTopScroll}
+              style={{ overflowX: 'auto', overflowY: 'hidden', height: '14px', marginBottom: '6px', backgroundColor: '#f1f5f9', borderRadius: '4px' }}
+            >
+              <div style={{ width: '1600px', height: '1px' }} />
+            </div>
+          )}
+
+          <div
+            ref={tableContainerRef}
+            onScroll={handleTableScroll}
+            className="table-responsive"
+            style={{ backgroundColor: 'white', borderRadius: '0.5rem', boxShadow: '0 4px 6px rgba(0,0,0,0.05)', overflowX: 'auto', paddingBottom: '1rem' }}
+          >
             {loading ? (
               <div className="loading-state" style={{ padding: '2rem', textAlign: 'center' }}>Loading your bills...</div>
             ) : bills.length === 0 ? (
