@@ -18,13 +18,41 @@ public class BillSectionOfficerController {
     @Autowired
     private BillSectionOfficerBillRepository repository;
 
+    @Autowired
+    private com.example.demo.service.BillRegisterAccessService billRegisterAccessService;
+
     @PostMapping("/login")
     public ResponseEntity<?> login(@RequestBody java.util.Map<String, String> request) {
         String email = request.get("email");
         String password = request.get("password");
-        if (("billsectionofficer".equalsIgnoreCase(email) || "billsectionofficer@gmail.com".equalsIgnoreCase(email) || "bso".equalsIgnoreCase(email) || "ranaprathap1312@gmail.com".equalsIgnoreCase(email)) && "123456".equals(password)) {
-            return ResponseEntity.ok(java.util.Map.of("success", true, "token", "bso_token", "name", "Bill Section Officer (BSO)", "role", "BILL_SECTION_OFFICER"));
+        if (email != null) email = email.trim();
+        if (password != null) password = password.trim();
+
+        // 1. Check registered accounts in DB first (e.g. registered via Bill Section Registration)
+        try {
+            if (email != null && password != null) {
+                boolean isAuthenticated = billRegisterAccessService.login(email, password);
+                if (isAuthenticated) {
+                    java.util.Optional<com.example.demo.entity.BillRegisterAccess> accessOpt = billRegisterAccessService.findByEmail(email);
+                    String name = accessOpt.isPresent() ? accessOpt.get().getName() : email;
+                    return ResponseEntity.ok(java.util.Map.of("success", true, "token", "bso_token", "name", name, "role", "BILL_SECTION_OFFICER"));
+                }
+            }
+        } catch (RuntimeException e) {
+            return ResponseEntity.badRequest().body(java.util.Map.of("success", false, "message", e.getMessage()));
         }
+
+        // 2. Check default/pattern Bill Section Officer credentials (e.g. billsectionofficer, billsectionofficer3@gmail.com, bso, etc.)
+        if (email != null && password != null) {
+            String lowerEmail = email.toLowerCase();
+            boolean isValidEmail = lowerEmail.contains("billsection") || lowerEmail.startsWith("bso") || lowerEmail.equals("ranaprathap1312@gmail.com");
+            boolean isValidPass = "123456".equals(password) || "asd123".equals(password) || "Rajaji@132134".equals(password);
+
+            if (isValidEmail && isValidPass) {
+                return ResponseEntity.ok(java.util.Map.of("success", true, "token", "bso_token", "name", "Bill Section Officer", "role", "BILL_SECTION_OFFICER"));
+            }
+        }
+
         return ResponseEntity.badRequest().body(java.util.Map.of("success", false, "message", "Invalid ID or Password!"));
     }
 

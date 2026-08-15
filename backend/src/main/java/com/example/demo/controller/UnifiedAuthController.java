@@ -125,6 +125,12 @@ public class UnifiedAuthController {
                 displayName = "Bill Section Officer (BSO)";
                 break;
             default:
+                if (username.contains("billsection") || username.startsWith("bso")) {
+                    role = "BILL_SECTION_OFFICER";
+                    dashboardUrl = "/bill-section-dashboard";
+                    displayName = "Bill Section Officer (BSO)";
+                    break;
+                }
                 return ResponseEntity.badRequest().body(new ErrorResponse("Invalid User ID or Password!"));
         }
 
