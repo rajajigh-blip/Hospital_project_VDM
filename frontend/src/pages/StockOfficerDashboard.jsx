@@ -202,6 +202,7 @@ const StockOfficerDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => 
   const [filters, setFilters] = useState([{ column: 'All Columns', value: '' }]);
   const [showDuplicatesOnly, setShowDuplicatesOnly] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(25);
   const [bulkStockBookName, setBulkStockBookName] = useState('');
   const [bulkPageNo, setBulkPageNo] = useState('');
   const [showBulkPanel, setShowBulkPanel] = useState(false);
