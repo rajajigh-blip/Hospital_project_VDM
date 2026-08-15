@@ -114,29 +114,40 @@ public class PatientService {
     public String generateNextPatientId() {
         int currentYear = java.time.Year.now().getValue();
         String prefix = currentYear + "-";
-        java.util.List<String> masterIds = masterAdmissionRepository.findPatientIdsWithPrefix(prefix);
-        java.util.List<String> patientIds = patientRepository.findPatientIdsWithPrefix(prefix);
-        
-        java.util.Set<String> allIds = new java.util.HashSet<>();
-        if (masterIds != null) allIds.addAll(masterIds);
-        if (patientIds != null) allIds.addAll(patientIds);
-        
-        int maxSequence = 0;
-        for (String id : allIds) {
+        try {
+            java.util.List<String> masterIds = null;
             try {
-                if (id != null && id.startsWith(prefix)) {
-                    String sequencePart = id.substring(prefix.length());
-                    int sequence = Integer.parseInt(sequencePart.trim());
-                    if (sequence > maxSequence) {
-                        maxSequence = sequence;
+                masterIds = masterAdmissionRepository.findPatientIdsWithPrefix(prefix);
+            } catch (Exception e) {}
+            
+            java.util.List<String> patientIds = null;
+            try {
+                patientIds = patientRepository.findPatientIdsWithPrefix(prefix);
+            } catch (Exception e) {}
+            
+            java.util.Set<String> allIds = new java.util.HashSet<>();
+            if (masterIds != null) allIds.addAll(masterIds);
+            if (patientIds != null) allIds.addAll(patientIds);
+            
+            int maxSequence = 0;
+            for (String id : allIds) {
+                try {
+                    if (id != null && id.startsWith(prefix)) {
+                        String sequencePart = id.substring(prefix.length());
+                        int sequence = Integer.parseInt(sequencePart.trim());
+                        if (sequence > maxSequence) {
+                            maxSequence = sequence;
+                        }
                     }
+                } catch (Exception e) {
+                    // Ignore malformed IDs
                 }
-            } catch (Exception e) {
-                // Ignore malformed IDs
             }
+            
+            return prefix + (maxSequence + 1);
+        } catch (Exception e) {
+            return prefix + "1001";
         }
-        
-        return prefix + (maxSequence + 1);
     }
 
 

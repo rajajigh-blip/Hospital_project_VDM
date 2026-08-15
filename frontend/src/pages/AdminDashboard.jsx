@@ -1785,16 +1785,17 @@ const AdminDashboard = () => {
   }, [activeTab, patientsPage, patientsQuery, dischargePage, dischargeQuery, activePatientsPage, activePatientsQuery, recordMovementPage, recordMovementQuery, rowsPerPage]);
 
   const fetchNextId = async () => {
+    const fallbackId = `${new Date().getFullYear()}-1001`;
     try {
       const response = await fetch(`${API_BASE_URL}/api/patients/next-id`);
       if (response.ok) {
         const data = await response.text();
-        setPredictedNextId(data);
+        setPredictedNextId(data && data.trim() && data !== 'Unknown' ? data.trim() : fallbackId);
       } else {
-        setPredictedNextId('Unknown');
+        setPredictedNextId(fallbackId);
       }
     } catch (err) {
-      setPredictedNextId('Unknown');
+      setPredictedNextId(fallbackId);
     }
   };
   const fetchDestinationRecords = async (tableName, page = destinationPage, query = destinationQuery) => {
