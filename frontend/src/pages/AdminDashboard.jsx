@@ -1762,7 +1762,7 @@ const AdminDashboard = () => {
       intervalId = setInterval(() => {
         fetchActivePatients(true);
         fetchStats();
-      }, 1000);
+      }, 30000);
     } else if (activeTab === 'RECORD_ISSUE_RECEIPT_REGISTER') {
       fetchDischargeRecords();
       fetchRecordMovementsAndSummary();
@@ -1782,7 +1782,7 @@ const AdminDashboard = () => {
         }
       };
       fetchStats();
-      intervalId = setInterval(fetchStats, 1000);
+      intervalId = setInterval(fetchStats, 30000);
     }
 
     return () => {
