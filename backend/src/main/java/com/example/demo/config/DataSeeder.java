@@ -81,7 +81,9 @@ public class DataSeeder implements CommandLineRunner {
         // Add op_no to discharge_entry explicitly as well
         try { jdbcTemplate.execute("ALTER TABLE discharge_entry ADD COLUMN IF NOT EXISTS op_no VARCHAR(255);"); } catch (Exception e) {}
 
-        // Add diet columns to active_patients
+        // Add diet & status columns to active_patients
+        try { jdbcTemplate.execute("ALTER TABLE active_patients ADD COLUMN IF NOT EXISTS status VARCHAR(255) DEFAULT 'ADMITTED';"); } catch (Exception e) {}
+        try { jdbcTemplate.execute("UPDATE active_patients SET status = 'ADMITTED' WHERE status IS NULL OR status = '';"); } catch (Exception e) {}
         try { jdbcTemplate.execute("ALTER TABLE active_patients ADD COLUMN IF NOT EXISTS diet_required BOOLEAN DEFAULT TRUE;"); } catch (Exception e) {}
         try { jdbcTemplate.execute("ALTER TABLE active_patients ADD COLUMN IF NOT EXISTS self_food BOOLEAN DEFAULT FALSE;"); } catch (Exception e) {}
         try { jdbcTemplate.execute("ALTER TABLE active_patients ADD COLUMN IF NOT EXISTS egg_required BOOLEAN DEFAULT TRUE;"); } catch (Exception e) {}
