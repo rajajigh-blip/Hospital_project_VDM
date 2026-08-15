@@ -243,15 +243,18 @@ public class NewBillDetailService {
     officerBill.setCreatedAt(LocalDateTime.now());
     stockOfficerBillRepository.save(officerBill);
 
-    // Create Route 2 entry for Billing Section Officer
-    BillSectionOfficerBill sectionBill = new BillSectionOfficerBill();
+    // Create/update Route 2 entry for Billing Section Officer
+    java.util.Optional<BillSectionOfficerBill> existingSecOpt = billSectionOfficerBillRepository.findByBillRegisterNo(saved.getBillRegisterNo());
+    BillSectionOfficerBill sectionBill = existingSecOpt.orElseGet(BillSectionOfficerBill::new);
     sectionBill.setBillRegisterNo(saved.getBillRegisterNo());
     sectionBill.setReceivedDate(saved.getReceivedDate());
     sectionBill.setCompanyNameAndAddress(saved.getCompanyNameAndAddress());
     sectionBill.setInvoiceNo(saved.getInvoiceNo());
     sectionBill.setInvoiceDate(saved.getInvoiceDate());
     sectionBill.setAmount(saved.getAmount());
-    sectionBill.setCreatedAt(LocalDateTime.now());
+    if (sectionBill.getCreatedAt() == null) {
+        sectionBill.setCreatedAt(LocalDateTime.now());
+    }
     sectionBill.setStatus("PENDING");
     billSectionOfficerBillRepository.save(sectionBill);
 
@@ -550,15 +553,18 @@ public class NewBillDetailService {
                 officerBill.setCreatedAt(LocalDateTime.now());
                 stockOfficerBillRepository.save(officerBill);
 
-                // Also create BillSectionOfficerBill entry (Route 2)
-                BillSectionOfficerBill sectionBill = new BillSectionOfficerBill();
+                // Also create/update BillSectionOfficerBill entry (Route 2)
+                java.util.Optional<BillSectionOfficerBill> existingSecOpt = billSectionOfficerBillRepository.findByBillRegisterNo(bill.getBillRegisterNo());
+                BillSectionOfficerBill sectionBill = existingSecOpt.orElseGet(BillSectionOfficerBill::new);
                 sectionBill.setBillRegisterNo(bill.getBillRegisterNo());
                 sectionBill.setReceivedDate(bill.getReceivedDate());
                 sectionBill.setCompanyNameAndAddress(bill.getCompanyNameAndAddress());
                 sectionBill.setInvoiceNo(bill.getInvoiceNo());
                 sectionBill.setInvoiceDate(bill.getInvoiceDate());
                 sectionBill.setAmount(bill.getAmount());
-                sectionBill.setCreatedAt(LocalDateTime.now());
+                if (sectionBill.getCreatedAt() == null) {
+                    sectionBill.setCreatedAt(LocalDateTime.now());
+                }
                 sectionBill.setStatus("PENDING");
                 billSectionOfficerBillRepository.save(sectionBill);
 

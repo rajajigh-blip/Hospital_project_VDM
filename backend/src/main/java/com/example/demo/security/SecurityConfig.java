@@ -55,6 +55,7 @@ public class SecurityConfig {
                     "/api/accounts/**",
                     "/api/stock-officer-bills/**",
                     "/api/assistant-tables/**",
+                    "/api/bill-section/**",
                     "/api/bill-section-officer/**",
                     "/api/bills/**",
                     "/api/companies/**",
