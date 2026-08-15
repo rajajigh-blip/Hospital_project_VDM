@@ -41,9 +41,9 @@ public class SecurityConfig {
                 .requestMatchers(
                     "/api/auth/**",
                     "/api/*/login",
-                    "/api/**/login",
+                    "/api/*/*/login",
                     "/api/*/register",
-                    "/api/**/register",
+                    "/api/*/*/register",
                     "/api/*/generate-otp",
                     "/api/*/verify-otp",
                     "/api/admin/official/**",
@@ -57,7 +57,8 @@ public class SecurityConfig {
                     "/api/assistant-tables/**",
                     "/api/bill-section-officer/**",
                     "/api/bills/**",
-                    "/api/companies/**"
+                    "/api/companies/**",
+                    "/api/patients/**"
                 ).permitAll()
                 .requestMatchers("/api/bills/clear-all", "/api/bills/clear-all/**").hasRole("SUPER_ADMIN")
                 .anyRequest().authenticated()
