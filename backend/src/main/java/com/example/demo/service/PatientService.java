@@ -53,14 +53,29 @@ public class PatientService {
         }
         java.sql.Date sqlToday = java.sql.Date.valueOf(today);
         
-        String admissionsQuery = "SELECT COUNT(*) FROM master_admission_table_of_patients WHERE admission_date = ?";
-        Integer todaysAdmissions = jdbcTemplate.queryForObject(admissionsQuery, Integer.class, sqlToday);
+        Integer todaysAdmissions = 0;
+        try {
+            String admissionsQuery = "SELECT COUNT(*) FROM master_admission_table_of_patients WHERE admission_date = ?";
+            todaysAdmissions = jdbcTemplate.queryForObject(admissionsQuery, Integer.class, sqlToday);
+        } catch (Exception e) {
+            System.err.println("Error fetching todaysAdmissions: " + e.getMessage());
+        }
         
-        String dischargesQuery = "SELECT COUNT(*) FROM discharge_entry WHERE discharge_date = ?";
-        Integer todaysDischarges = jdbcTemplate.queryForObject(dischargesQuery, Integer.class, sqlToday);
+        Integer todaysDischarges = 0;
+        try {
+            String dischargesQuery = "SELECT COUNT(*) FROM discharge_entry WHERE discharge_date = ?";
+            todaysDischarges = jdbcTemplate.queryForObject(dischargesQuery, Integer.class, sqlToday);
+        } catch (Exception e) {
+            System.err.println("Error fetching todaysDischarges: " + e.getMessage());
+        }
         
-        String occupiedBedsQuery = "SELECT COUNT(*) FROM active_patients";
-        Integer occupiedBeds = jdbcTemplate.queryForObject(occupiedBedsQuery, Integer.class);
+        Integer occupiedBeds = 0;
+        try {
+            String occupiedBedsQuery = "SELECT COUNT(*) FROM active_patients WHERE status IS NULL OR UPPER(status) = 'ADMITTED' OR UPPER(status) <> 'DISCHARGED'";
+            occupiedBeds = jdbcTemplate.queryForObject(occupiedBedsQuery, Integer.class);
+        } catch (Exception e) {
+            System.err.println("Error fetching occupiedBeds: " + e.getMessage());
+        }
         
         String shiftQuery = "SELECT " +
             "SUM(CASE WHEN CAST(admission_time AS TIME) >= CAST('00:00:00' AS TIME) AND CAST(admission_time AS TIME) < CAST('06:00:00' AS TIME) THEN 1 ELSE 0 END) AS shift1, " +
