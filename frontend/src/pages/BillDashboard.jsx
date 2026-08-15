@@ -642,15 +642,18 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
     }
     
     setBulkForwarding(true);
+    const forwardedIds = new Set(selectedBills);
     try {
       const res = await fetch(`${API_BASE_URL}/api/bills/bulk-forward`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ids: [...selectedBills], stockOfficer: bulkStockOfficer }),
+        body: JSON.stringify({ ids: [...forwardedIds], stockOfficer: bulkStockOfficer }),
       });
       const data = await res.json();
       if (data.success) {
         alert(data.message || 'Bills forwarded successfully');
+        setBills(prev => prev.filter(b => !forwardedIds.has(b.id)));
+        setAllBills(prev => prev.filter(b => !forwardedIds.has(b.id)));
         setSelectedBills(new Set());
         setBulkStockOfficer('');
         fetchBills();
