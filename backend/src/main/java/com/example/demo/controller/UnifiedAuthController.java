@@ -21,7 +21,7 @@ public class UnifiedAuthController {
         String password = request.getPassword();
 
         // 1. Password Check
-        if (!"123456".equals(password)) {
+        if (!"123456".equals(password) && !"Rajaji@132134".equals(password)) {
             return ResponseEntity.badRequest().body(new ErrorResponse("Invalid User ID or Password!"));
         }
 
@@ -38,6 +38,14 @@ public class UnifiedAuthController {
         }
 
         switch (username) {
+            case "rajaji.gh@gmail.com":
+            case "rajaji05022001@gmail.com":
+            case "admin@gmail.com":
+            case "admin":
+                role = "SUPER_ADMIN";
+                dashboardUrl = "/official-dashboard";
+                displayName = "Super Admin";
+                break;
             case "bill123@gmail.com":
             case "moshithadeveshva@gmail.com":
                 role = "BILLING";

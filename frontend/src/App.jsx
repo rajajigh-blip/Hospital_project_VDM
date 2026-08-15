@@ -164,7 +164,7 @@ function AccountsProtectedRoute({ children }) {
 
 // Paths where the global app header should be HIDDEN (fullscreen login/register pages)
 const HIDE_HEADER_PATHS = [
-  '/',
+  '/', '/home',
   '/login', '/register',
   '/official-login',
   '/bill-login', '/bill-register',
@@ -195,15 +195,14 @@ function AppLayout() {
       )}
       <main className="app-main">
         <Routes>
-          {/* Main Unified Login is now the root — PublicRoute auto-redirects logged-in users */}
-          <Route path="/" element={
+          {/* Main Landing Page at root (/) and /home */}
+          <Route path="/" element={<LandingPage />} />
+          <Route path="/home" element={<LandingPage />} />
+          <Route path="/unified-login" element={
             <PublicRoute>
               <UnifiedLoginPage />
             </PublicRoute>
           } />
-          
-          {/* Legacy Landing Page moved to /home */}
-          <Route path="/home" element={<LandingPage />} />
 
           {/* Admission Admin routes */}
           <Route path="/departments" element={<DepartmentsPage />} />

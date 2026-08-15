@@ -39,9 +39,11 @@ public class SecurityConfig {
             .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(auth -> auth
                 .requestMatchers(
+                    "/api/auth/**",
                     "/api/*/login",
-                    "/api/auth/unified-login",
+                    "/api/**/login",
                     "/api/*/register",
+                    "/api/**/register",
                     "/api/*/generate-otp",
                     "/api/*/verify-otp",
                     "/api/admin/official/**",
