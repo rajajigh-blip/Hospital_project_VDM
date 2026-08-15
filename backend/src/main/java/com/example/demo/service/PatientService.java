@@ -99,12 +99,17 @@ public class PatientService {
     public String generateNextPatientId() {
         int currentYear = java.time.Year.now().getValue();
         String prefix = currentYear + "-";
-        java.util.List<String> existingIds = masterAdmissionRepository.findPatientIdsWithPrefix(prefix);
+        java.util.List<String> masterIds = masterAdmissionRepository.findPatientIdsWithPrefix(prefix);
+        java.util.List<String> patientIds = patientRepository.findPatientIdsWithPrefix(prefix);
+        
+        java.util.Set<String> allIds = new java.util.HashSet<>();
+        if (masterIds != null) allIds.addAll(masterIds);
+        if (patientIds != null) allIds.addAll(patientIds);
         
         int maxSequence = 0;
-        for (String id : existingIds) {
+        for (String id : allIds) {
             try {
-                if (id.startsWith(prefix)) {
+                if (id != null && id.startsWith(prefix)) {
                     String sequencePart = id.substring(prefix.length());
                     int sequence = Integer.parseInt(sequencePart.trim());
                     if (sequence > maxSequence) {
@@ -140,6 +145,12 @@ public class PatientService {
         patient.setCreatedAt(LocalDateTime.now());
         if (patient.getStatus() == null || patient.getStatus().trim().isEmpty()) {
             patient.setStatus("ADMITTED");
+        }
+        if (patient.getAdmissionDate() == null) {
+            patient.setAdmissionDate(java.time.LocalDate.now());
+        }
+        if (patient.getAdmissionTime() == null) {
+            patient.setAdmissionTime(java.time.LocalTime.now());
         }
         
         // Diet automation for specific Wards and Baby names
@@ -208,7 +219,7 @@ public class PatientService {
     }
 
     public java.util.List<Patient> getAllPatients() {
-        return patientRepository.findByStatus("ADMITTED");
+        return patientRepository.findActivePatientsPaginatedAll(org.springframework.data.domain.Pageable.unpaged()).getContent();
     }
 
     public java.util.List<DischargeEntry> getAllDischargeEntries() {
