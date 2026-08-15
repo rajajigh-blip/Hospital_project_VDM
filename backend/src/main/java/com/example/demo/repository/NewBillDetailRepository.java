@@ -23,6 +23,9 @@ public interface NewBillDetailRepository extends JpaRepository<NewBillDetail, Lo
     
     org.springframework.data.domain.Page<NewBillDetail> findByBillStatusNotOrderByIdDesc(String billStatus, org.springframework.data.domain.Pageable pageable);
 
+    @Query("SELECT b FROM NewBillDetail b WHERE b.billStatus = 'REGISTERING' OR b.billStatus IS NULL ORDER BY b.id DESC")
+    org.springframework.data.domain.Page<NewBillDetail> findRegisteringBills(org.springframework.data.domain.Pageable pageable);
+
     @Query("SELECT COUNT(b) > 0 FROM NewBillDetail b WHERE LOWER(b.invoiceNo) = LOWER(:invoiceNo) AND (LOWER(b.companyNameAndAddress) = LOWER(:companyName) OR LOWER(b.companyNameAndAddress) LIKE LOWER(CONCAT(:companyName, ',%')))")
     boolean existsByInvoiceNoAndCompanyNameAndAddress(@Param("invoiceNo") String invoiceNo, @Param("companyName") String companyNameAndAddress);
 

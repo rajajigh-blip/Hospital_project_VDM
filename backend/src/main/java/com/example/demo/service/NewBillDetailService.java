@@ -216,8 +216,8 @@ public class NewBillDetailService {
     
     billDetail.setTargetStockOfficer(targetSO);
     billDetail.setBillForwardTo(targetSO);
-    billDetail.setCurrentStage("STOCK_OFFICER");
-    billDetail.setBillStatus("FORWARDED_TO_STOCK");
+    billDetail.setCurrentStage("REGISTERING");
+    billDetail.setBillStatus("REGISTERING");
     billDetail.setPendingPaid("Process");
 
     NewBillDetail saved = repository.save(billDetail);
@@ -474,7 +474,7 @@ public class NewBillDetailService {
     }
 
     public org.springframework.data.domain.Page<NewBillDetail> getRegisteringBillsPaginated(org.springframework.data.domain.Pageable pageable) {
-        return repository.findAllByOrderByIdDesc(pageable);
+        return repository.findRegisteringBills(pageable);
     }
 
     public org.springframework.data.domain.Page<NewBillDetail> getMasterBillsPaginated(org.springframework.data.domain.Pageable pageable) {
