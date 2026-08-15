@@ -12,7 +12,6 @@ const BillSectionOfficerDashboard = () => {
   const [loading, setLoading] = useState(false);
   const [processing, setProcessing] = useState(false);
   const [showDuplicatesOnly, setShowDuplicatesOnly] = useState(false);
-  const [showExportMenu, setShowExportMenu] = useState(false);
 
   useEffect(() => {
     if (activeTab === 'final-bill-list' || activeTab === 'reports') {
@@ -53,7 +52,7 @@ const BillSectionOfficerDashboard = () => {
     }
   };
 
-  // Duplicate Invoice Nos calculation for Item 3
+  // Item 2: Duplicate Invoice Nos Set calculation
   const duplicateInvoiceNos = useMemo(() => {
     const counts = {};
     pendingBills.forEach(b => {
@@ -69,16 +68,12 @@ const BillSectionOfficerDashboard = () => {
     return dupes;
   }, [pendingBills]);
 
-  // Total duplicate count across bills
-  const duplicateCount = useMemo(() => {
-    let count = 0;
-    pendingBills.forEach(b => {
-      if (b.invoiceNo && String(b.invoiceNo).trim()) {
-        const inv = String(b.invoiceNo).trim().toLowerCase();
-        if (duplicateInvoiceNos.has(inv)) count++;
-      }
+  // Exact duplicate bills list and count (Item 2 - verify count)
+  const duplicateBillsList = useMemo(() => {
+    return pendingBills.filter(b => {
+      const inv = b.invoiceNo ? String(b.invoiceNo).trim().toLowerCase() : '';
+      return inv && duplicateInvoiceNos.has(inv);
     });
-    return count;
   }, [pendingBills, duplicateInvoiceNos]);
 
   // Filtered Pending Bills based on Duplicate toggle
@@ -92,7 +87,7 @@ const BillSectionOfficerDashboard = () => {
     });
   }, [pendingBills, showDuplicatesOnly, duplicateInvoiceNos]);
 
-  // Item 4: Company Abstract (Total Pending bills and amount by Company Name)
+  // Company Abstract (Item 4 & Item 3)
   const companyAbstract = useMemo(() => {
     const map = {};
     pendingBills.forEach(b => {
@@ -208,7 +203,7 @@ const BillSectionOfficerDashboard = () => {
     }
   };
 
-  // Item 1: Export Excel / Pdf Handler
+  // Item 1: Full Excel Export Handler
   const handleExportExcel = () => {
     const pendingData = pendingBills.map((b, idx) => ({
       'S.No': idx + 1,
@@ -235,12 +230,115 @@ const BillSectionOfficerDashboard = () => {
     XLSX.utils.book_append_sheet(wb, wsAbstract, "Company Abstract");
 
     XLSX.writeFile(wb, "Bill_Section_Officer_Route2_Report.xlsx");
-    setShowExportMenu(false);
   };
 
+  // Item 1: Full PDF / Print Handler
   const handlePrintPdf = () => {
-    setShowExportMenu(false);
     window.print();
+  };
+
+  // Item 3: Per-Company Excel Download
+  const handleCompanyDownloadExcel = (companyName) => {
+    const companyBills = pendingBills.filter(b => {
+      const parts = b.companyNameAndAddress ? b.companyNameAndAddress.split(',') : [''];
+      const comp = parts[0] ? parts[0].trim() : (b.companyName || 'Unknown Company');
+      return comp.toLowerCase() === companyName.toLowerCase();
+    });
+
+    const reportData = companyBills.map((b, idx) => ({
+      'S.No': idx + 1,
+      'BR No': b.billRegisterNo || '',
+      'Company Name': companyName,
+      'Invoice No': b.invoiceNo || '',
+      'Invoice Date': b.invoiceDate || '',
+      'Amount (₹)': b.amount || 0,
+      'Received Date': b.receivedDate || ''
+    }));
+
+    const wb = XLSX.utils.book_new();
+    const ws = XLSX.utils.json_to_sheet(reportData);
+    XLSX.utils.book_append_sheet(wb, ws, "Company Pending Bills");
+
+    const safeFileName = companyName.replace(/[^a-zA-Z0-9]/g, '_');
+    XLSX.writeFile(wb, `${safeFileName}_Pending_Bills.xlsx`);
+  };
+
+  // Item 3: Per-Company PDF Download
+  const handleCompanyDownloadPdf = (companyName) => {
+    const companyBills = pendingBills.filter(b => {
+      const parts = b.companyNameAndAddress ? b.companyNameAndAddress.split(',') : [''];
+      const comp = parts[0] ? parts[0].trim() : (b.companyName || 'Unknown Company');
+      return comp.toLowerCase() === companyName.toLowerCase();
+    });
+
+    const totalAmt = companyBills.reduce((acc, b) => acc + (b.amount || 0), 0);
+
+    const htmlContent = `
+      <!DOCTYPE html>
+      <html>
+        <head>
+          <title>Pending Bills - ${companyName}</title>
+          <style>
+            body { font-family: Arial, sans-serif; padding: 25px; color: #1e293b; }
+            h2 { color: #1e3a8a; margin-bottom: 5px; }
+            h3 { color: #3b82f6; margin-top: 0; margin-bottom: 20px; }
+            .info-box { background: #f8fafc; border: 1px solid #cbd5e1; padding: 12px 18px; border-radius: 6px; margin-bottom: 20px; }
+            table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+            th, td { border: 1px solid #cbd5e1; padding: 10px 14px; text-align: left; font-size: 14px; }
+            th { background-color: #f1f5f9; color: #334155; font-weight: bold; }
+            .amount { text-align: right; font-weight: 600; }
+            .total-row { font-weight: bold; background-color: #f8fafc; font-size: 15px; }
+          </style>
+        </head>
+        <body>
+          <h2>Government Hospital Virudhachalam</h2>
+          <h3>Bill Section Officer (Route-2) - Company Pending Statement</h3>
+          
+          <div class="info-box">
+            <div><b>Company Name:</b> ${companyName}</div>
+            <div><b>Total Pending Bills:</b> ${companyBills.length}</div>
+            <div><b>Total Amount:</b> ₹${totalAmt.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</div>
+          </div>
+
+          <table>
+            <thead>
+              <tr>
+                <th style="width: 50px;">S.No</th>
+                <th>BR No</th>
+                <th>Invoice No</th>
+                <th>Invoice Date</th>
+                <th style="text-align: right;">Amount (₹)</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${companyBills.map((b, i) => `
+                <tr>
+                  <td>${i + 1}</td>
+                  <td><b>${b.billRegisterNo || '-'}</b></td>
+                  <td>${b.invoiceNo || '-'}</td>
+                  <td>${b.invoiceDate || '-'}</td>
+                  <td class="amount">₹${(b.amount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
+                </tr>
+              `).join('')}
+            </tbody>
+            <tfoot>
+              <tr class="total-row">
+                <td colspan="4" style="text-align: right;">TOTAL AMOUNT:</td>
+                <td class="amount" style="color: #047857;">₹${totalAmt.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
+              </tr>
+            </tfoot>
+          </table>
+        </body>
+      </html>
+    `;
+
+    const printWindow = window.open('', '_blank');
+    printWindow.document.write(htmlContent);
+    printWindow.document.close();
+    printWindow.focus();
+    setTimeout(() => {
+      printWindow.print();
+    }, 300);
   };
 
   const calculateRunningTotalAndDays = (billsList) => {
@@ -274,33 +372,49 @@ const BillSectionOfficerDashboard = () => {
             <p style={{ margin: '0.5rem 0 0 0', color: '#e0e7ff', fontSize: '0.95rem' }}>Direct Finalization & Payment Route</p>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', flexWrap: 'wrap', position: 'relative' }}>
-            {/* Item 1: Report Excel/Pdf Button */}
-            <div style={{ position: 'relative' }}>
-              <button
-                onClick={() => setShowExportMenu(!showExportMenu)}
-                style={{ padding: '0.6rem 1.25rem', backgroundColor: '#10b981', color: 'white', border: 'none', borderRadius: '0.5rem', fontWeight: '700', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.95rem', boxShadow: '0 2px 4px rgba(0,0,0,0.2)' }}
-              >
-                📊 Report Excel/Pdf ▼
-              </button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+            {/* Item 1: Separate PDF and Excel Download Header Buttons */}
+            <button
+              onClick={handlePrintPdf}
+              style={{
+                padding: '0.6rem 1.1rem',
+                backgroundColor: '#6366f1',
+                color: 'white',
+                border: 'none',
+                borderRadius: '0.5rem',
+                fontWeight: '700',
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.4rem',
+                fontSize: '0.9rem',
+                boxShadow: '0 2px 4px rgba(0,0,0,0.2)'
+              }}
+              title="Print or Save PDF Statement"
+            >
+              📄 Pdf Download
+            </button>
 
-              {showExportMenu && (
-                <div style={{ position: 'absolute', right: 0, top: '110%', backgroundColor: 'white', border: '1px solid #cbd5e1', borderRadius: '0.5rem', boxShadow: '0 10px 15px -3px rgba(0,0,0,0.1)', zIndex: 100, width: '180px', overflow: 'hidden' }}>
-                  <button
-                    onClick={handleExportExcel}
-                    style={{ width: '100%', padding: '0.75rem 1rem', textAlign: 'left', background: 'none', border: 'none', cursor: 'pointer', fontWeight: '600', color: '#047857', borderBottom: '1px solid #f1f5f9', display: 'flex', alignItems: 'center', gap: '0.5rem' }}
-                  >
-                    📄 Export Excel
-                  </button>
-                  <button
-                    onClick={handlePrintPdf}
-                    style={{ width: '100%', padding: '0.75rem 1rem', textAlign: 'left', background: 'none', border: 'none', cursor: 'pointer', fontWeight: '600', color: '#4338ca', display: 'flex', alignItems: 'center', gap: '0.5rem' }}
-                  >
-                    🖨️ Print / PDF
-                  </button>
-                </div>
-              )}
-            </div>
+            <button
+              onClick={handleExportExcel}
+              style={{
+                padding: '0.6rem 1.1rem',
+                backgroundColor: '#10b981',
+                color: 'white',
+                border: 'none',
+                borderRadius: '0.5rem',
+                fontWeight: '700',
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.4rem',
+                fontSize: '0.9rem',
+                boxShadow: '0 2px 4px rgba(0,0,0,0.2)'
+              }}
+              title="Download Full Excel Report"
+            >
+              📊 Excel Download
+            </button>
 
             <button onClick={() => window.location.href = '/'} style={{ padding: '0.6rem 1.25rem', backgroundColor: 'rgba(255,255,255,0.2)', color: 'white', border: '1px solid rgba(255,255,255,0.4)', borderRadius: '0.5rem', fontWeight: '600', cursor: 'pointer', transition: 'all 0.2s' }}>
               ← Back to Home
@@ -308,7 +422,7 @@ const BillSectionOfficerDashboard = () => {
           </div>
         </div>
         
-        {/* Item 2 & Item 3 Top Toolbar Controls */}
+        {/* Item 2: Top Toolbar Controls */}
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem', marginTop: '0.5rem' }}>
           <div style={{ display: 'flex', gap: '1rem' }}>
             <button 
@@ -326,7 +440,7 @@ const BillSectionOfficerDashboard = () => {
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
-            {/* Item 2: Delete Button */}
+            {/* Delete Button */}
             <button
               onClick={handleDeleteSelected}
               disabled={processing || selectedBills.size === 0}
@@ -348,7 +462,7 @@ const BillSectionOfficerDashboard = () => {
               🗑️ Delete
             </button>
 
-            {/* Item 3: Find Duplicate Bills (Invoice No) */}
+            {/* Item 2: Find Duplicate Bills (Invoice No) verified badge count */}
             <button
               onClick={() => setShowDuplicatesOnly(!showDuplicatesOnly)}
               style={{
@@ -375,7 +489,7 @@ const BillSectionOfficerDashboard = () => {
                 fontSize: '0.78rem',
                 fontWeight: '800'
               }}>
-                {duplicateCount || duplicateInvoiceNos.size}
+                {duplicateBillsList.length}
               </span>
             </button>
           </div>
@@ -430,7 +544,6 @@ const BillSectionOfficerDashboard = () => {
                       />
                     </th>
                     <th>BR No</th>
-                    {/* Item 5: Company Name column */}
                     <th>Company Name</th>
                     <th>Invoice No</th>
                     <th>Invoice Date</th>
@@ -489,7 +602,6 @@ const BillSectionOfficerDashboard = () => {
                     <tr>
                       <th style={{ width: '60px' }}>S.No</th>
                       <th>BR No.</th>
-                      {/* Item 5: Company Name column */}
                       <th>Company Name</th>
                       <th>Invoice No.</th>
                       <th>Invoice Date</th>
@@ -536,9 +648,9 @@ const BillSectionOfficerDashboard = () => {
               </div>
             </div>
 
-            {/* Item 4: Abstract for company Total Pending bills and amount */}
+            {/* Item 4 & Item 3: Abstract for company Total Pending bills and amount with Download Pdf/Excel per row */}
             <div style={{ backgroundColor: 'white', borderRadius: '1rem', boxShadow: '0 4px 6px -1px rgba(0,0,0,0.1)', overflow: 'hidden' }}>
-              <div style={{ padding: '1.25rem 1.5rem', borderBottom: '1px solid #e2e8f0', backgroundColor: '#eff6ff' }}>
+              <div style={{ padding: '1.25rem 1.5rem', borderBottom: '1px solid #e2e8f0', backgroundColor: '#eff6ff', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <h3 style={{ margin: 0, color: '#1e40af', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                   <span style={{ color: '#3b82f6' }}>●</span> 4. Abstract for company Total Pending bills and amount
                 </h3>
@@ -549,20 +661,67 @@ const BillSectionOfficerDashboard = () => {
                     <tr>
                       <th style={{ width: '60px' }}>S.No</th>
                       <th>Company Name</th>
+                      {/* Item 3: Download Pdf/Excel column */}
+                      <th style={{ textAlign: 'center' }}>Download Pdf/Excel</th>
                       <th style={{ textAlign: 'center' }}>Total Pending Bills</th>
                       <th style={{ textAlign: 'right' }}>Total Pending Amount (₹)</th>
                     </tr>
                   </thead>
                   <tbody>
                     {loading ? (
-                      <tr><td colSpan="4" style={{ textAlign: 'center', padding: '1.5rem' }}>Loading abstract...</td></tr>
+                      <tr><td colSpan="5" style={{ textAlign: 'center', padding: '1.5rem' }}>Loading abstract...</td></tr>
                     ) : companyAbstract.length === 0 ? (
-                      <tr><td colSpan="4" style={{ textAlign: 'center', padding: '1.5rem', color: '#64748b' }}>No pending bills to generate abstract.</td></tr>
+                      <tr><td colSpan="5" style={{ textAlign: 'center', padding: '1.5rem', color: '#64748b' }}>No pending bills to generate abstract.</td></tr>
                     ) : (
                       companyAbstract.map((item, idx) => (
                         <tr key={idx}>
                           <td>{idx + 1}</td>
                           <td style={{ fontWeight: '600', color: '#1e293b' }}>{item.companyName}</td>
+                          {/* Item 3: Action Buttons per Company */}
+                          <td style={{ textAlign: 'center' }}>
+                            <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'center' }}>
+                              <button
+                                onClick={() => handleCompanyDownloadPdf(item.companyName)}
+                                style={{
+                                  padding: '0.35rem 0.7rem',
+                                  backgroundColor: '#4338ca',
+                                  color: 'white',
+                                  border: 'none',
+                                  borderRadius: '0.3rem',
+                                  fontSize: '0.8rem',
+                                  fontWeight: '700',
+                                  cursor: 'pointer',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  gap: '0.25rem',
+                                  boxShadow: '0 1px 3px rgba(0,0,0,0.1)'
+                                }}
+                                title={`Download PDF Statement for ${item.companyName}`}
+                              >
+                                📄 PDF
+                              </button>
+                              <button
+                                onClick={() => handleCompanyDownloadExcel(item.companyName)}
+                                style={{
+                                  padding: '0.35rem 0.7rem',
+                                  backgroundColor: '#047857',
+                                  color: 'white',
+                                  border: 'none',
+                                  borderRadius: '0.3rem',
+                                  fontSize: '0.8rem',
+                                  fontWeight: '700',
+                                  cursor: 'pointer',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  gap: '0.25rem',
+                                  boxShadow: '0 1px 3px rgba(0,0,0,0.1)'
+                                }}
+                                title={`Download Excel Statement for ${item.companyName}`}
+                              >
+                                📊 Excel
+                              </button>
+                            </div>
+                          </td>
                           <td style={{ textAlign: 'center', fontWeight: '700', color: '#2563eb' }}>{item.totalBills}</td>
                           <td style={{ textAlign: 'right', fontWeight: '700', color: '#059669' }}>
                             ₹{item.totalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
@@ -574,7 +733,7 @@ const BillSectionOfficerDashboard = () => {
                   {companyAbstract.length > 0 && (
                     <tfoot>
                       <tr style={{ backgroundColor: '#f8fafc', fontWeight: '800' }}>
-                        <td colSpan="2" style={{ textAlign: 'right', padding: '1rem', fontSize: '1rem' }}>GRAND TOTAL:</td>
+                        <td colSpan="3" style={{ textAlign: 'right', padding: '1rem', fontSize: '1rem' }}>GRAND TOTAL:</td>
                         <td style={{ textAlign: 'center', padding: '1rem', color: '#1d4ed8', fontSize: '1.05rem' }}>
                           {companyAbstract.reduce((acc, curr) => acc + curr.totalBills, 0)} bills
                         </td>
@@ -588,7 +747,7 @@ const BillSectionOfficerDashboard = () => {
               </div>
             </div>
 
-            {/* Pending List (Item 5: Company Name column) */}
+            {/* Pending List */}
             <div style={{ backgroundColor: 'white', borderRadius: '1rem', boxShadow: '0 4px 6px -1px rgba(0,0,0,0.1)', overflow: 'hidden' }}>
               <div style={{ padding: '1.25rem 1.5rem', borderBottom: '1px solid #e2e8f0', backgroundColor: '#fff7ed', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <h3 style={{ margin: 0, color: '#9a3412', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
@@ -602,7 +761,6 @@ const BillSectionOfficerDashboard = () => {
                     <tr>
                       <th style={{ width: '60px' }}>S.No</th>
                       <th>BR No.</th>
-                      {/* Item 5: Company Name column */}
                       <th>Company Name</th>
                       <th>Invoice No.</th>
                       <th>Invoice Date</th>
