@@ -1,6 +1,5 @@
 package com.example.demo.config;
 
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Primary;
@@ -12,16 +11,7 @@ import java.net.URI;
 @Configuration
 public class DatabaseConfig {
 
-    @Value("${app.datasource.url:}")
-    private String appDbUrlProperty;
-
-    @Value("${app.datasource.username:postgres}")
-    private String appDbUserProperty;
-
-    @Value("${app.datasource.password:postgres}")
-    private String appDbPassProperty;
-
-    @Bean
+    @Bean(name = "dataSource")
     @Primary
     public DataSource dataSource() {
         String dbUrlEnv = System.getenv("SPRING_DATASOURCE_URL");
@@ -31,24 +21,15 @@ public class DatabaseConfig {
         if (dbUrlEnv == null || dbUrlEnv.isEmpty()) {
             dbUrlEnv = System.getenv("DATABASE_URL");
         }
-        if (dbUrlEnv == null || dbUrlEnv.isEmpty()) {
-            dbUrlEnv = appDbUrlProperty;
-        }
 
         String username = System.getenv("DB_USERNAME");
         if (username == null || username.isEmpty()) {
             username = System.getenv("DATABASE_USERNAME");
         }
-        if (username == null || username.isEmpty()) {
-            username = appDbUserProperty;
-        }
 
         String password = System.getenv("DB_PASSWORD");
         if (password == null || password.isEmpty()) {
             password = System.getenv("DATABASE_PASSWORD");
-        }
-        if (password == null || password.isEmpty()) {
-            password = appDbPassProperty;
         }
 
         String jdbcUrl = "jdbc:postgresql://localhost:5432/hospital_db";
@@ -73,7 +54,7 @@ public class DatabaseConfig {
                     String query = uri.getQuery() != null ? "?" + uri.getQuery() : "";
                     jdbcUrl = "jdbc:postgresql://" + host + ":" + port + path + query;
                 } catch (Exception e) {
-                    System.err.println("Error parsing database URI, falling back to string replace: " + e.getMessage());
+                    System.err.println("Error parsing database URI: " + e.getMessage());
                     jdbcUrl = rawUrl.replace("postgres://", "jdbc:postgresql://")
                                     .replace("postgresql://", "jdbc:postgresql://");
                 }
@@ -91,7 +72,7 @@ public class DatabaseConfig {
             password = "postgres";
         }
 
-        System.out.println("[DatabaseConfig] Connecting with JDBC URL: " + jdbcUrl + " | User: " + username);
+        System.out.println("[DatabaseConfig] Initializing primary HikariDataSource with JDBC URL: " + jdbcUrl + " | Username: " + username);
 
         HikariConfig hikariConfig = new HikariConfig();
         hikariConfig.setJdbcUrl(jdbcUrl);
