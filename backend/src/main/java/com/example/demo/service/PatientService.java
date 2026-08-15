@@ -136,8 +136,11 @@ public class PatientService {
             }
         }
 
-        // Set creation timestamp
+        // Set creation timestamp & initial status
         patient.setCreatedAt(LocalDateTime.now());
+        if (patient.getStatus() == null || patient.getStatus().trim().isEmpty()) {
+            patient.setStatus("ADMITTED");
+        }
         
         // Diet automation for specific Wards and Baby names
         boolean isSNCU = "SNCU".equalsIgnoreCase(patient.getWardName());
