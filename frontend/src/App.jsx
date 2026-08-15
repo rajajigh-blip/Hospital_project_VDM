@@ -73,17 +73,19 @@ const getDashboardFromToken = (token) => {
   }
 };
 
-// ✅ PublicRoute: If user is already logged in, redirect them to their dashboard.
-// Wraps all login pages so a logged-in user never sees a login form again.
-function PublicRoute({ children, tokenKey = 'jwtToken', loginRedirect = null }) {
+// ✅ PublicRoute: If user is already logged in with matching role, redirect them to their dashboard.
+function PublicRoute({ children, tokenKey = 'jwtToken', loginRedirect = null, targetRole = null }) {
   const token = localStorage.getItem(tokenKey);
   if (token) {
-    // For jwtToken, we can figure out the dashboard from the role
     if (tokenKey === 'jwtToken') {
+      const role = getRoleFromToken(token);
+      // If a targetRole is specified for this login page, only redirect if current token matches targetRole
+      if (targetRole && role !== targetRole) {
+        return children;
+      }
       const dashboard = getDashboardFromToken(token);
       if (dashboard) return <Navigate to={dashboard} replace />;
     } else if (loginRedirect) {
-      // For section-specific tokens just send to their specific dashboard
       return <Navigate to={loginRedirect} replace />;
     }
   }
@@ -207,13 +209,13 @@ function AppLayout() {
           {/* Admission Admin routes */}
           <Route path="/departments" element={<DepartmentsPage />} />
           <Route path="/login" element={
-            <PublicRoute>
+            <PublicRoute targetRole="ADMIN">
               <LoginPage />
             </PublicRoute>
           } />
           <Route path="/register" element={<RegisterPage />} />
           <Route path="/official-login" element={
-            <PublicRoute>
+            <PublicRoute targetRole="SUPER_ADMIN">
               <OfficialLoginPage />
             </PublicRoute>
           } />
@@ -249,7 +251,7 @@ function AppLayout() {
           } />
           
           <Route path="/bill-login" element={
-            <PublicRoute>
+            <PublicRoute targetRole="BILLING">
               <BillRegisterLoginPage />
             </PublicRoute>
           } />
@@ -266,7 +268,7 @@ function AppLayout() {
           } />
           
           <Route path="/stock-login" element={
-            <PublicRoute>
+            <PublicRoute targetRole="STOCK_OFFICER">
               <StockOfficerLoginPage />
             </PublicRoute>
           } />
@@ -278,7 +280,7 @@ function AppLayout() {
           } />
           
           <Route path="/stock-received-login" element={
-            <PublicRoute>
+            <PublicRoute targetRole="STOCK_RECEIVED">
               <StockReceivedLoginPage />
             </PublicRoute>
           } />
@@ -290,7 +292,7 @@ function AppLayout() {
           } />
           
           <Route path="/assistant-login" element={
-            <PublicRoute>
+            <PublicRoute targetRole="ASSISTANT">
               <AssistantLoginPage />
             </PublicRoute>
           } />
@@ -340,7 +342,7 @@ function AppLayout() {
 
           {/* Bill Section Officer */}
           <Route path="/bill-section-login" element={
-            <PublicRoute>
+            <PublicRoute targetRole="BILL_SECTION_OFFICER">
               <BillSectionLoginPage />
             </PublicRoute>
           } />
