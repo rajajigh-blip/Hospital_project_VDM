@@ -33,7 +33,10 @@ const BillSectionLoginPage = () => {
       const data = await response.json();
 
       if (data.success) {
-        localStorage.setItem('unifiedBillToken', data.token || 'bso_token');
+        const token = data.token || 'bso_token';
+        localStorage.setItem('jwtToken', token);
+        localStorage.setItem('billSectionToken', token);
+        localStorage.setItem('unifiedBillToken', token);
         localStorage.setItem('userRole', 'BILL_SECTION_OFFICER');
         localStorage.setItem('billSectionName', data.name || email);
         navigate('/bill-section-dashboard', { replace: true });
@@ -44,7 +47,10 @@ const BillSectionLoginPage = () => {
       // Fallback to master login if backend unavailable
       const lowerEmail = (email || '').toLowerCase();
       if ((lowerEmail.includes('billsection') || lowerEmail.startsWith('bso') || lowerEmail === 'ranaprathap1312@gmail.com') && password && password.trim() !== '') {
-        localStorage.setItem('unifiedBillToken', 'bso_token');
+        const token = 'bso_token';
+        localStorage.setItem('jwtToken', token);
+        localStorage.setItem('billSectionToken', token);
+        localStorage.setItem('unifiedBillToken', token);
         localStorage.setItem('userRole', 'BILL_SECTION_OFFICER');
         localStorage.setItem('billSectionName', 'Bill Section Officer (BSO)');
         navigate('/bill-section-dashboard', { replace: true });

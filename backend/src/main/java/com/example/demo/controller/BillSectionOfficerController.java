@@ -21,6 +21,9 @@ public class BillSectionOfficerController {
     @Autowired
     private com.example.demo.service.BillRegisterAccessService billRegisterAccessService;
 
+    @Autowired
+    private com.example.demo.security.JwtUtils jwtUtils;
+
     @PostMapping("/login")
     public ResponseEntity<?> login(@RequestBody java.util.Map<String, String> request) {
         String email = request.get("email");
@@ -35,7 +38,8 @@ public class BillSectionOfficerController {
                 if (isAuthenticated) {
                     java.util.Optional<com.example.demo.entity.BillRegisterAccess> accessOpt = billRegisterAccessService.findByEmail(email);
                     String name = accessOpt.isPresent() ? accessOpt.get().getName() : email;
-                    return ResponseEntity.ok(java.util.Map.of("success", true, "token", "bso_token", "name", name, "role", "BILL_SECTION_OFFICER"));
+                    String token = jwtUtils.generateToken(email, "BILL_SECTION_OFFICER");
+                    return ResponseEntity.ok(java.util.Map.of("success", true, "token", token, "name", name, "role", "BILL_SECTION_OFFICER"));
                 }
             }
         } catch (RuntimeException e) {
@@ -48,7 +52,8 @@ public class BillSectionOfficerController {
             boolean isValidEmail = lowerEmail.contains("billsection") || lowerEmail.startsWith("bso") || lowerEmail.equals("ranaprathap1312@gmail.com");
 
             if (isValidEmail) {
-                return ResponseEntity.ok(java.util.Map.of("success", true, "token", "bso_token", "name", "Bill Section Officer", "role", "BILL_SECTION_OFFICER"));
+                String token = jwtUtils.generateToken(email, "BILL_SECTION_OFFICER");
+                return ResponseEntity.ok(java.util.Map.of("success", true, "token", token, "name", "Bill Section Officer", "role", "BILL_SECTION_OFFICER"));
             }
         }
 

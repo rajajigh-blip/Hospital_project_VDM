@@ -92,6 +92,16 @@ function PublicRoute({ children, tokenKey = 'jwtToken', loginRedirect = null, ta
   return children;
 }
 
+// ✅ Dedicated guard for Bill Section Officer
+function BillSectionProtectedRoute({ children }) {
+  const token = localStorage.getItem('billSectionToken') || localStorage.getItem('unifiedBillToken') || localStorage.getItem('jwtToken');
+  const userRole = localStorage.getItem('userRole');
+  if (!token && userRole !== 'BILL_SECTION_OFFICER') {
+    return <Navigate to="/bill-section-login" replace />;
+  }
+  return children;
+}
+
 // Client-Side Router Protection Guard (for all non-letters sections)
 function ProtectedRoute({ children, allowedRoles, redirectTo = '/' }) {
   const token = localStorage.getItem('jwtToken');
@@ -348,9 +358,9 @@ function AppLayout() {
           } />
           <Route path="/bill-section-register" element={<BillSectionRegisterPage />} />
           <Route path="/bill-section-dashboard" element={
-            <ProtectedRoute allowedRoles={['BILL_SECTION_OFFICER']} redirectTo="/bill-section-login">
+            <BillSectionProtectedRoute>
               <BillSectionOfficerDashboard />
-            </ProtectedRoute>
+            </BillSectionProtectedRoute>
           } />
 
         </Routes>
