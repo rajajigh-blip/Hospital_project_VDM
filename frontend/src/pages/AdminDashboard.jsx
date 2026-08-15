@@ -1006,7 +1006,7 @@ const AdminDashboard = () => {
   const handleIpEditToggle = (e) => {
     const checked = e.target.checked;
     if (checked) {
-      if (patientIdEditAllowed) {
+      if (patientIdEditAllowed || enableAllFields) {
         setManualPatientId(true);
       } else {
         setOfficerEmail('');
@@ -5992,40 +5992,42 @@ const AdminDashboard = () => {
                       <div className="col-content">
                         {(() => {
                           const currentId = manualPatientId ? (formData.patientId || predictedNextId) : predictedNextId;
-                          const hasHyphen = currentId && currentId.includes('-');
-                          const prefixPart = hasHyphen ? currentId.split('-')[0] + '-' : '';
-                          const serialPart = hasHyphen ? currentId.split('-')[1] : currentId;
+                          const hasHyphen = currentId && String(currentId).includes('-');
+                          const prefixPart = hasHyphen ? String(currentId).split('-')[0] + '-' : '';
+                          const serialPart = hasHyphen ? String(currentId).split('-')[1] : (currentId || '');
                           return (
                             <div className="new-form-group">
-                              <label className="new-form-label">
-                                IP NO (AUTO-GENERATED)
-                                <label className="edit-btn">
+                              <label className="new-form-label" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                                <span>IP NO (AUTO-GENERATED)</span>
+                                <label className="edit-btn" style={{ cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '11px', fontWeight: 'bold', color: '#0284c7' }}>
                                   <input 
                                     type="checkbox" 
                                     checked={manualPatientId} 
                                     onChange={handleIpEditToggle}
-                                    disabled={!hasHyphen}
-                                    style={{ margin: 0 }}
+                                    style={{ margin: 0, cursor: 'pointer' }}
                                   /> EDIT
                                 </label>
                               </label>
                               <div style={{ display: 'flex', border: '1px solid #cbd5e1', borderRadius: '2px', overflow: 'hidden' }}>
-                                <div style={{ padding: '4px 6px', background: '#f1f5f9', fontWeight: 'bold', color: '#64748b', borderRight: '1px solid #cbd5e1', width: '30%', display: 'flex', alignItems: 'center', fontSize: '11px' }}>
-                                  {prefixPart || currentId}
-                                </div>
+                                {hasHyphen && (
+                                  <div style={{ padding: '4px 6px', background: '#f1f5f9', fontWeight: 'bold', color: '#64748b', borderRight: '1px solid #cbd5e1', width: '30%', display: 'flex', alignItems: 'center', fontSize: '11px' }}>
+                                    {prefixPart}
+                                  </div>
+                                )}
                                 <input
                                   type="text"
                                   className="new-form-input"
-                                  value={manualPatientId ? serialPart : ''}
+                                  value={manualPatientId ? (formData.patientId !== undefined ? (hasHyphen && String(formData.patientId).includes('-') ? String(formData.patientId).split('-')[1] : formData.patientId) : serialPart) : (hasHyphen ? serialPart : (currentId || ''))}
                                   onChange={(e) => {
                                     if (manualPatientId) {
-                                      const newSerial = e.target.value;
-                                      setFormData(prev => ({ ...prev, patientId: `${prefixPart.replace('-', '')}-${newSerial}` }));
+                                      const val = e.target.value;
+                                      const fullVal = hasHyphen ? `${prefixPart}${val}` : val;
+                                      setFormData(prev => ({ ...prev, patientId: fullVal }));
                                     }
                                   }}
                                   disabled={!manualPatientId}
-                                  style={{ border: 'none', borderRadius: 0, width: '70%', padding: '4px 8px' }}
-                                  placeholder={manualPatientId ? "Enter IP" : serialPart}
+                                  style={{ border: 'none', borderRadius: 0, width: hasHyphen ? '70%' : '100%', padding: '4px 8px', backgroundColor: manualPatientId ? '#ffffff' : '#f8fafc' }}
+                                  placeholder={manualPatientId ? "Enter IP" : (hasHyphen ? serialPart : (currentId || ''))}
                                 />
                               </div>
                             </div>
