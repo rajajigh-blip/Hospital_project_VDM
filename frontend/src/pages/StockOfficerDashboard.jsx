@@ -200,6 +200,9 @@ const StockOfficerDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => 
   const [selectedBills, setSelectedBills] = useState(new Set());
   const [isProcessingBulk, setIsProcessingBulk] = useState(false);
   const [filters, setFilters] = useState([{ column: 'All Columns', value: '' }]);
+  const [showDuplicatesOnly, setShowDuplicatesOnly] = useState(false);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(25);
   const [bulkStockBookName, setBulkStockBookName] = useState('');
   const [bulkPageNo, setBulkPageNo] = useState('');
 
@@ -339,64 +342,97 @@ const StockOfficerDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => 
     return Array.from(companies).sort();
   }, [bills]);
 
+  const duplicateInvoiceNos = useMemo(() => {
+    const counts = {};
+    bills.forEach(b => {
+      if (b.invoiceNo && String(b.invoiceNo).trim()) {
+        const inv = String(b.invoiceNo).trim().toLowerCase();
+        counts[inv] = (counts[inv] || 0) + 1;
+      }
+    });
+    const dupes = new Set();
+    Object.keys(counts).forEach(inv => {
+      if (counts[inv] > 1) dupes.add(inv);
+    });
+    return dupes;
+  }, [bills]);
+
   const updateFilter = (index, field, value) => {
     const newFilters = [...filters];
     newFilters[index][field] = value;
     setFilters(newFilters);
+    setCurrentPage(1);
   };
 
-  const filteredBills = bills.filter(bill => {
-    return filters.every(filter => {
-      const searchColumn = filter.column;
-      const query = filter.value ? filter.value.toLowerCase().trim() : '';
-      if (!query) return true;
-
-      const checkMatch = (val) => {
-        if (val == null) return false;
-        return val.toString().toLowerCase().includes(query);
-      };
-
-      if (searchColumn === 'All Columns') {
-        return (
-          checkMatch(bill.billRegisterNo) ||
-          checkMatch(bill.receivedDate) ||
-          checkMatch(bill.companyNameAndAddress) ||
-          checkMatch(bill.invoiceNo) ||
-          checkMatch(bill.invoiceDate) ||
-          checkMatch(bill.amount) ||
-          checkMatch(bill.supplyOrderNo) ||
-          checkMatch(bill.supplyOrderDate) ||
-          checkMatch(getSubHead(bill)) ||
-          checkMatch(getDetailHead(bill)) ||
-          checkMatch(bill.billForwardTo)
-        );
+  const filteredBills = useMemo(() => {
+    return bills.filter(bill => {
+      if (showDuplicatesOnly) {
+        const inv = bill.invoiceNo ? String(bill.invoiceNo).trim().toLowerCase() : '';
+        if (!inv || !duplicateInvoiceNos.has(inv)) {
+          return false;
+        }
       }
 
-      const parts = bill.companyNameAndAddress ? bill.companyNameAndAddress.split(', ') : [''];
-      const cName = parts[0] || '';
-      const cAddr = parts.length > 1 ? parts.slice(1).join(', ') : '';
+      return filters.every(filter => {
+        const searchColumn = filter.column;
+        const query = filter.value ? filter.value.toLowerCase().trim() : '';
+        if (!query) return true;
 
-      const valueToCheck = (() => {
-        switch (searchColumn) {
-          case 'Bill Register No': return bill.billRegisterNo;
-          case 'Received Date': return bill.receivedDate;
-          case 'Company Name': return cName;
-          case 'Address': return cAddr;
-          case 'Invoice No': return bill.invoiceNo;
-          case 'Invoice Date': return bill.invoiceDate;
-          case 'Amount': return bill.amount;
-          case 'Supply Order No': return bill.supplyOrderNo;
-          case 'Supply Order Date': return bill.supplyOrderDate;
-          case 'Sub Head': return getSubHead(bill);
-          case 'Detail Head': return getDetailHead(bill);
-          case 'Bill Forward To': return bill.billForwardTo;
-          default: return null;
+        const checkMatch = (val) => {
+          if (val == null) return false;
+          return val.toString().toLowerCase().includes(query);
+        };
+
+        if (searchColumn === 'All Columns') {
+          return (
+            checkMatch(bill.billRegisterNo) ||
+            checkMatch(bill.receivedDate) ||
+            checkMatch(bill.companyNameAndAddress) ||
+            checkMatch(bill.invoiceNo) ||
+            checkMatch(bill.invoiceDate) ||
+            checkMatch(bill.amount) ||
+            checkMatch(bill.supplyOrderNo) ||
+            checkMatch(bill.supplyOrderDate) ||
+            checkMatch(getSubHead(bill)) ||
+            checkMatch(getDetailHead(bill)) ||
+            checkMatch(bill.billForwardTo)
+          );
         }
-      })();
 
-      return checkMatch(valueToCheck);
+        const parts = bill.companyNameAndAddress ? bill.companyNameAndAddress.split(', ') : [''];
+        const cName = parts[0] || '';
+        const cAddr = parts.length > 1 ? parts.slice(1).join(', ') : '';
+
+        const valueToCheck = (() => {
+          switch (searchColumn) {
+            case 'Bill Register No': return bill.billRegisterNo;
+            case 'Received Date': return bill.receivedDate;
+            case 'Company Name': return cName;
+            case 'Address': return cAddr;
+            case 'Invoice No': return bill.invoiceNo;
+            case 'Invoice Date': return bill.invoiceDate;
+            case 'Amount': return bill.amount;
+            case 'Supply Order No': return bill.supplyOrderNo;
+            case 'Supply Order Date': return bill.supplyOrderDate;
+            case 'Sub Head': return getSubHead(bill);
+            case 'Detail Head': return getDetailHead(bill);
+            case 'Bill Forward To': return bill.billForwardTo;
+            default: return null;
+          }
+        })();
+
+        return checkMatch(valueToCheck);
+      });
     });
-  });
+  }, [bills, showDuplicatesOnly, duplicateInvoiceNos, filters]);
+
+  const totalPages = Math.ceil(filteredBills.length / pageSize) || 1;
+  const safeCurrentPage = Math.min(Math.max(1, currentPage), totalPages);
+
+  const paginatedBills = useMemo(() => {
+    const start = (safeCurrentPage - 1) * pageSize;
+    return filteredBills.slice(start, start + pageSize);
+  }, [filteredBills, safeCurrentPage, pageSize]);
 
   const [billInputs, setBillInputs] = useState({});
 
@@ -641,35 +677,71 @@ const StockOfficerDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => 
                 {selectedBills.size} item(s) selected
               </span>
 
-              <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: '1rem' }}>
+              <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
                 <button
                   onClick={() => handleBulkProcessAction('RECORD_CLERK')}
                   disabled={isProcessingBulk || selectedBills.size === 0}
-                  style={{ padding: '0.6rem 1.25rem', backgroundColor: '#3b82f6', color: 'white', border: 'none', borderRadius: '0.25rem', fontWeight: '600', cursor: (isProcessingBulk || selectedBills.size === 0) ? 'not-allowed' : 'pointer', display: 'flex', alignItems: 'center', gap: '0.5rem', opacity: (isProcessingBulk || selectedBills.size === 0) ? 0.7 : 1 }}
+                  style={{ padding: '0.6rem 1.25rem', backgroundColor: '#3b82f6', color: 'white', border: 'none', borderRadius: '0.375rem', fontWeight: '600', cursor: (isProcessingBulk || selectedBills.size === 0) ? 'not-allowed' : 'pointer', display: 'flex', alignItems: 'center', gap: '0.5rem', opacity: (isProcessingBulk || selectedBills.size === 0) ? 0.7 : 1 }}
                 >
-                  <span style={{ fontSize: '1.1rem' }}>➔</span> Forward to Record Clerk <span style={{ fontSize: '0.8rem', marginLeft: '0.25rem' }}>▼</span>
+                  <span style={{ fontSize: '1.1rem' }}>➔</span> Forward to Record Clerk
                 </button>
-                
+
                 <button
-                  onClick={() => setSelectedBills(new Set())}
-                  style={{ padding: '0.6rem 1.25rem', backgroundColor: '#ef4444', color: 'white', border: 'none', borderRadius: '0.25rem', fontWeight: '600', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.5rem' }}
+                  onClick={() => handleBulkProcessAction('REJECT')}
+                  disabled={isProcessingBulk || selectedBills.size === 0}
+                  style={{ padding: '0.6rem 1rem', backgroundColor: '#f97316', color: 'white', border: 'none', borderRadius: '0.375rem', fontWeight: '600', cursor: (isProcessingBulk || selectedBills.size === 0) ? 'not-allowed' : 'pointer', display: 'flex', alignItems: 'center', gap: '0.4rem', opacity: (isProcessingBulk || selectedBills.size === 0) ? 0.7 : 1 }}
                 >
-                  <Trash2 size={16} /> Clear Selection
+                  Reject
                 </button>
-                
-                <span style={{ color: '#3b82f6', fontWeight: '600', fontSize: '0.9rem' }}>
-                  (Select the bills and Forward)
-                </span>
+
+                <button
+                  onClick={handleBulkDelete}
+                  disabled={isProcessingBulk || selectedBills.size === 0}
+                  style={{ padding: '0.6rem 1rem', backgroundColor: '#dc2626', color: 'white', border: 'none', borderRadius: '0.375rem', fontWeight: '600', cursor: (isProcessingBulk || selectedBills.size === 0) ? 'not-allowed' : 'pointer', display: 'flex', alignItems: 'center', gap: '0.4rem', opacity: (isProcessingBulk || selectedBills.size === 0) ? 0.7 : 1 }}
+                >
+                  <Trash2 size={16} /> Delete
+                </button>
               </div>
             </div>
           </div>
+
           {/* Filter Section */}
-          <div style={{ backgroundColor: 'white', padding: '0.75rem 1rem', borderRadius: '0.5rem', marginBottom: '1rem', boxShadow: '0 2px 4px rgba(0,0,0,0.05)', maxWidth: '700px' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
+          <div style={{ backgroundColor: 'white', padding: '0.75rem 1rem', borderRadius: '0.5rem', marginBottom: '1rem', boxShadow: '0 2px 4px rgba(0,0,0,0.05)' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', flexWrap: 'wrap', gap: '0.75rem' }}>
               <h3 style={{ fontSize: '1.1rem', color: '#1e293b', margin: 0, display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                 <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#6366f1" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"></polygon></svg>
                 Advanced Filters
               </h3>
+
+              <button
+                onClick={() => { setShowDuplicatesOnly(!showDuplicatesOnly); setCurrentPage(1); }}
+                style={{
+                  padding: '0.45rem 1rem',
+                  borderRadius: '0.4rem',
+                  border: showDuplicatesOnly ? '2px solid #eab308' : '1.5px solid #cbd5e1',
+                  backgroundColor: showDuplicatesOnly ? '#fefce8' : '#f8fafc',
+                  color: showDuplicatesOnly ? '#854d0e' : '#334155',
+                  fontWeight: '700',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.5rem',
+                  fontSize: '0.88rem',
+                  transition: 'all 0.15s ease-in-out'
+                }}
+              >
+                🔍 {showDuplicatesOnly ? 'Showing Duplicate Bills Only' : 'Find Duplicate Bills (Invoice No)'}
+                <span style={{
+                  backgroundColor: showDuplicatesOnly ? '#ca8a04' : '#64748b',
+                  color: 'white',
+                  borderRadius: '9999px',
+                  padding: '0.1rem 0.55rem',
+                  fontSize: '0.75rem',
+                  fontWeight: '800'
+                }}>
+                  {duplicateInvoiceNos.size}
+                </span>
+              </button>
             </div>
 
             {filters.map((filter, index) => (
@@ -727,41 +799,113 @@ const StockOfficerDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => 
                 <h3>No Bills Assigned</h3>
                 <p>You have no bills forwarded to you at this time.</p>
               </div>
+            ) : filteredBills.length === 0 ? (
+              <div className="empty-state" style={{ padding: '3rem', textAlign: 'center' }}>
+                <Package size={48} className="empty-icon" style={{ margin: '0 auto 1rem', color: '#6366f1' }} />
+                <h3>No Matching Bills Found</h3>
+                <p>{showDuplicatesOnly ? 'No duplicate bills found for Invoice No.' : 'Try adjusting your search filters.'}</p>
+              </div>
             ) : (
-              <table className="table table-bordered table-hover" style={{ width: 'max-content', minWidth: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
-                <thead style={{ backgroundColor: '#f8fafc', borderBottom: '2px solid #e2e8f0' }}>
-                  <tr>
-                    <th style={{ padding: '1rem', width: '40px' }}>
-                      <input 
-                        type="checkbox" 
-                        checked={filteredBills.length > 0 && selectedBills.size === filteredBills.length}
-                        onChange={(e) => {
-                          if (e.target.checked) {
-                            setSelectedBills(new Set(filteredBills.map(b => b.id)));
-                          } else {
-                            setSelectedBills(new Set());
-                          }
-                        }}
-                        style={{ width: '16px', height: '16px', cursor: 'pointer' }}
-                      />
-                    </th>
-                    <th style={{ padding: '1rem', color: '#475569', fontWeight: '600' }}>Bill Reg No</th>
-                    <th style={{ padding: '1rem', color: '#475569', fontWeight: '600' }}>Status</th>
-                    <th style={{ padding: '1rem', color: '#475569', fontWeight: '600' }}>Received Date</th>
-                    <th style={{ padding: '1rem', color: '#475569', fontWeight: '600' }}>Company Name</th>
-                    <th style={{ padding: '1rem', color: '#475569', fontWeight: '600' }}>Address</th>
-                    <th style={{ padding: '1rem', color: '#475569', fontWeight: '600' }}>Invoice No</th>
-                    <th style={{ padding: '1rem', color: '#475569', fontWeight: '600' }}>Invoice Date</th>
-                    <th style={{ padding: '1rem', color: '#475569', fontWeight: '600' }}>Supply Order No</th>
-                    <th style={{ padding: '1rem', color: '#475569', fontWeight: '600' }}>Supply Order Date</th>
-                    <th style={{ padding: '1rem', color: '#475569', fontWeight: '600' }}>Sub Head</th>
-                    <th style={{ padding: '1rem', color: '#475569', fontWeight: '600' }}>Detail Head</th>
-                    <th style={{ padding: '1rem', color: '#475569', fontWeight: '600' }}>Amount</th>
-                    <th style={{ padding: '1rem', color: '#475569', fontWeight: '600', minWidth: '250px' }}>Processing Action</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filteredBills.map(bill => {
+              <>
+                {/* Top Pagination Bar */}
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0.75rem 1rem', backgroundColor: '#f8fafc', borderBottom: '1px solid #e2e8f0', flexWrap: 'wrap', gap: '0.75rem' }}>
+                  <div style={{ fontSize: '0.88rem', color: '#475569', fontWeight: '600' }}>
+                    Showing {((safeCurrentPage - 1) * pageSize) + 1} to {Math.min(safeCurrentPage * pageSize, filteredBills.length)} of {filteredBills.length} bills
+                    {showDuplicatesOnly && <span style={{ color: '#ca8a04', marginLeft: '0.5rem' }}>(Duplicates Only)</span>}
+                  </div>
+                  
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                    <button
+                      onClick={() => setCurrentPage(1)}
+                      disabled={safeCurrentPage === 1}
+                      style={{ padding: '0.35rem 0.6rem', borderRadius: '0.3rem', border: '1px solid #cbd5e1', backgroundColor: safeCurrentPage === 1 ? '#f1f5f9' : 'white', cursor: safeCurrentPage === 1 ? 'not-allowed' : 'pointer', fontWeight: '700', fontSize: '0.85rem' }}
+                      title="First Page"
+                    >
+                      |&lt;&lt;
+                    </button>
+                    
+                    <button
+                      onClick={() => setCurrentPage(prev => Math.max(1, prev - 1))}
+                      disabled={safeCurrentPage === 1}
+                      style={{ padding: '0.35rem 0.6rem', borderRadius: '0.3rem', border: '1px solid #cbd5e1', backgroundColor: safeCurrentPage === 1 ? '#f1f5f9' : 'white', cursor: safeCurrentPage === 1 ? 'not-allowed' : 'pointer', fontWeight: '700', fontSize: '0.85rem' }}
+                      title="Previous Page"
+                    >
+                      &lt;
+                    </button>
+                    
+                    <span style={{ fontSize: '0.88rem', fontWeight: '700', color: '#1e293b', padding: '0 0.5rem' }}>
+                      Page {safeCurrentPage} of {totalPages}
+                    </span>
+                    
+                    <button
+                      onClick={() => setCurrentPage(prev => Math.min(totalPages, prev + 1))}
+                      disabled={safeCurrentPage === totalPages}
+                      style={{ padding: '0.35rem 0.6rem', borderRadius: '0.3rem', border: '1px solid #cbd5e1', backgroundColor: safeCurrentPage === totalPages ? '#f1f5f9' : 'white', cursor: safeCurrentPage === totalPages ? 'not-allowed' : 'pointer', fontWeight: '700', fontSize: '0.85rem' }}
+                      title="Next Page"
+                    >
+                      &gt;
+                    </button>
+                    
+                    <button
+                      onClick={() => setCurrentPage(totalPages)}
+                      disabled={safeCurrentPage === totalPages}
+                      style={{ padding: '0.35rem 0.6rem', borderRadius: '0.3rem', border: '1px solid #cbd5e1', backgroundColor: safeCurrentPage === totalPages ? '#f1f5f9' : 'white', cursor: safeCurrentPage === totalPages ? 'not-allowed' : 'pointer', fontWeight: '700', fontSize: '0.85rem' }}
+                      title="Last Page"
+                    >
+                      &gt;&gt;|
+                    </button>
+
+                    <select
+                      value={pageSize}
+                      onChange={(e) => { setPageSize(Number(e.target.value)); setCurrentPage(1); }}
+                      style={{ marginLeft: '0.5rem', padding: '0.35rem 0.5rem', borderRadius: '0.3rem', border: '1px solid #cbd5e1', fontSize: '0.85rem', backgroundColor: 'white', fontWeight: '600' }}
+                    >
+                      <option value={10}>10 / page</option>
+                      <option value={25}>25 / page</option>
+                      <option value={50}>50 / page</option>
+                      <option value={100}>100 / page</option>
+                    </select>
+                  </div>
+                </div>
+
+                <table className="table table-bordered table-hover" style={{ width: 'max-content', minWidth: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
+                  <thead style={{ backgroundColor: '#f8fafc', borderBottom: '2px solid #e2e8f0' }}>
+                    <tr>
+                      <th style={{ padding: '1rem', width: '40px' }}>
+                        <input 
+                          type="checkbox" 
+                          checked={paginatedBills.length > 0 && paginatedBills.every(b => selectedBills.has(b.id))}
+                          onChange={(e) => {
+                            if (e.target.checked) {
+                              const nextSet = new Set(selectedBills);
+                              paginatedBills.forEach(b => nextSet.add(b.id));
+                              setSelectedBills(nextSet);
+                            } else {
+                              const nextSet = new Set(selectedBills);
+                              paginatedBills.forEach(b => nextSet.delete(b.id));
+                              setSelectedBills(nextSet);
+                            }
+                          }}
+                          style={{ width: '16px', height: '16px', cursor: 'pointer' }}
+                        />
+                      </th>
+                      <th style={{ padding: '1rem', color: '#475569', fontWeight: '600' }}>Bill Reg No</th>
+                      <th style={{ padding: '1rem', color: '#475569', fontWeight: '600' }}>Status</th>
+                      <th style={{ padding: '1rem', color: '#475569', fontWeight: '600' }}>Received Date</th>
+                      <th style={{ padding: '1rem', color: '#475569', fontWeight: '600' }}>Company Name</th>
+                      <th style={{ padding: '1rem', color: '#475569', fontWeight: '600' }}>Address</th>
+                      <th style={{ padding: '1rem', color: '#475569', fontWeight: '600' }}>Invoice No</th>
+                      <th style={{ padding: '1rem', color: '#475569', fontWeight: '600' }}>Invoice Date</th>
+                      <th style={{ padding: '1rem', color: '#475569', fontWeight: '600' }}>Supply Order No</th>
+                      <th style={{ padding: '1rem', color: '#475569', fontWeight: '600' }}>Supply Order Date</th>
+                      <th style={{ padding: '1rem', color: '#475569', fontWeight: '600' }}>Sub Head</th>
+                      <th style={{ padding: '1rem', color: '#475569', fontWeight: '600' }}>Detail Head</th>
+                      <th style={{ padding: '1rem', color: '#475569', fontWeight: '600' }}>Amount</th>
+                      <th style={{ padding: '1rem', color: '#475569', fontWeight: '600', minWidth: '250px' }}>Processing Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {paginatedBills.map(bill => {
                     const parts = bill.companyNameAndAddress ? bill.companyNameAndAddress.split(', ') : [''];
                     const companyName = parts[0] || 'N/A';
                     const address = parts.length > 1 ? parts.slice(1).join(', ') : 'N/A';
@@ -874,6 +1018,56 @@ const StockOfficerDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => 
                   })}
                 </tbody>
               </table>
+
+              {/* Bottom Pagination Bar */}
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0.75rem 1rem', backgroundColor: '#f8fafc', borderTop: '1px solid #e2e8f0', flexWrap: 'wrap', gap: '0.75rem' }}>
+                <div style={{ fontSize: '0.88rem', color: '#475569', fontWeight: '600' }}>
+                  Showing {((safeCurrentPage - 1) * pageSize) + 1} to {Math.min(safeCurrentPage * pageSize, filteredBills.length)} of {filteredBills.length} bills
+                </div>
+                
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                  <button
+                    onClick={() => setCurrentPage(1)}
+                    disabled={safeCurrentPage === 1}
+                    style={{ padding: '0.35rem 0.6rem', borderRadius: '0.3rem', border: '1px solid #cbd5e1', backgroundColor: safeCurrentPage === 1 ? '#f1f5f9' : 'white', cursor: safeCurrentPage === 1 ? 'not-allowed' : 'pointer', fontWeight: '700', fontSize: '0.85rem' }}
+                    title="First Page"
+                  >
+                    |&lt;&lt;
+                  </button>
+                  
+                  <button
+                    onClick={() => setCurrentPage(prev => Math.max(1, prev - 1))}
+                    disabled={safeCurrentPage === 1}
+                    style={{ padding: '0.35rem 0.6rem', borderRadius: '0.3rem', border: '1px solid #cbd5e1', backgroundColor: safeCurrentPage === 1 ? '#f1f5f9' : 'white', cursor: safeCurrentPage === 1 ? 'not-allowed' : 'pointer', fontWeight: '700', fontSize: '0.85rem' }}
+                    title="Previous Page"
+                  >
+                    &lt;
+                  </button>
+                  
+                  <span style={{ fontSize: '0.88rem', fontWeight: '700', color: '#1e293b', padding: '0 0.5rem' }}>
+                    Page {safeCurrentPage} of {totalPages}
+                  </span>
+                  
+                  <button
+                    onClick={() => setCurrentPage(prev => Math.min(totalPages, prev + 1))}
+                    disabled={safeCurrentPage === totalPages}
+                    style={{ padding: '0.35rem 0.6rem', borderRadius: '0.3rem', border: '1px solid #cbd5e1', backgroundColor: safeCurrentPage === totalPages ? '#f1f5f9' : 'white', cursor: safeCurrentPage === totalPages ? 'not-allowed' : 'pointer', fontWeight: '700', fontSize: '0.85rem' }}
+                    title="Next Page"
+                  >
+                    &gt;
+                  </button>
+                  
+                  <button
+                    onClick={() => setCurrentPage(totalPages)}
+                    disabled={safeCurrentPage === totalPages}
+                    style={{ padding: '0.35rem 0.6rem', borderRadius: '0.3rem', border: '1px solid #cbd5e1', backgroundColor: safeCurrentPage === totalPages ? '#f1f5f9' : 'white', cursor: safeCurrentPage === totalPages ? 'not-allowed' : 'pointer', fontWeight: '700', fontSize: '0.85rem' }}
+                    title="Last Page"
+                  >
+                    &gt;&gt;|
+                  </button>
+                </div>
+              </div>
+            </>
             )}
           </div>
           
