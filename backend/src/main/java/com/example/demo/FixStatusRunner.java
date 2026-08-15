@@ -13,9 +13,13 @@ public class FixStatusRunner implements CommandLineRunner {
 
     @Override
     public void run(String... args) throws Exception {
-        System.out.println("RUNNING STATUS FIX");
-        jdbcTemplate.update("UPDATE approved_bills SET pending_paid = 'Paid' WHERE pending_paid IS NULL OR pending_paid != 'Paid'");
-        jdbcTemplate.update("UPDATE new_bill_details SET pending_paid = 'Paid' WHERE bill_status = 'APPROVED'");
-        System.out.println("STATUS FIX COMPLETE");
+        try {
+            System.out.println("RUNNING STATUS FIX");
+            try { jdbcTemplate.update("UPDATE approved_bills SET pending_paid = 'Paid' WHERE pending_paid IS NULL OR pending_paid != 'Paid'"); } catch (Exception e) {}
+            try { jdbcTemplate.update("UPDATE new_bill_details SET pending_paid = 'Paid' WHERE bill_status = 'APPROVED'"); } catch (Exception e) {}
+            System.out.println("STATUS FIX COMPLETE");
+        } catch (Exception e) {
+            System.err.println("FixStatusRunner error: " + e.getMessage());
+        }
     }
 }

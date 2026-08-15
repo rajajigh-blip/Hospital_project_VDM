@@ -20,7 +20,6 @@ public class CompanyDataSeeder implements CommandLineRunner {
     @Autowired
     private EntityManager entityManager;
 
-    @Transactional
     public void migrateData() {
         try {
             // Check if old table 'companies' exists
