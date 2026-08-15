@@ -102,6 +102,17 @@ function BillSectionProtectedRoute({ children }) {
   return children;
 }
 
+// ✅ Dedicated guard for Stock Officer
+function StockOfficerProtectedRoute({ children }) {
+  const token = localStorage.getItem('stockOfficerToken') || localStorage.getItem('jwtToken');
+  const userRole = localStorage.getItem('userRole');
+  const stockType = localStorage.getItem('stockOfficerType') || localStorage.getItem('stockOfficerName');
+  if (!token && userRole !== 'STOCK_OFFICER' && !stockType) {
+    return <Navigate to="/stock-login" replace />;
+  }
+  return children;
+}
+
 // Client-Side Router Protection Guard (for all non-letters sections)
 function ProtectedRoute({ children, allowedRoles, redirectTo = '/' }) {
   const token = localStorage.getItem('jwtToken');
@@ -284,9 +295,9 @@ function AppLayout() {
           } />
           <Route path="/stock-register" element={<StockOfficerRegisterPage />} />
           <Route path="/stock-dashboard" element={
-            <ProtectedRoute allowedRoles={['STOCK_OFFICER']} redirectTo="/stock-login">
+            <StockOfficerProtectedRoute>
               <StockOfficerDashboard />
-            </ProtectedRoute>
+            </StockOfficerProtectedRoute>
           } />
           
           <Route path="/stock-received-login" element={

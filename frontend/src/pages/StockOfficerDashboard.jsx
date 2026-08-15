@@ -5,7 +5,7 @@ import { Package, LogOut, FileText, Download, Calendar, IndianRupee, ArrowLeft, 
 import { SuccessModal, ConfirmModal } from '../components/UIComponents';
 import './StockDashboard.css';
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080';
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
 
 const FILTER_COLUMNS = [
   'Bill Register No',
@@ -226,8 +226,8 @@ const StockOfficerDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => 
   
   const navigate = useNavigate();
   
-  const officerType = isUnifiedView ? unifiedType : (localStorage.getItem('stockOfficerType') || localStorage.getItem('stockOfficerName'));
-  const officerName = isUnifiedView ? unifiedType : (localStorage.getItem('stockOfficerName') || localStorage.getItem('stockOfficerType'));
+  const officerType = isUnifiedView ? unifiedType : (localStorage.getItem('stockOfficerType') || localStorage.getItem('stockOfficerName') || 'SO-1');
+  const officerName = isUnifiedView ? unifiedType : (localStorage.getItem('stockOfficerName') || localStorage.getItem('stockOfficerType') || 'Stock Officer 1');
 
   const fetchAssignedBills = async () => {
     setLoading(true);
