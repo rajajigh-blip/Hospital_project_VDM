@@ -1746,8 +1746,12 @@ const AdminDashboard = () => {
         try {
           const localDateStr = new Date().toLocaleDateString('en-CA');
           const response = await fetch(`${API_BASE_URL}/api/patients/stats?date=${localDateStr}`);
-          const data = await response.json();
-          setDashboardStats(data);
+          if (!response.ok) return;
+          const contentType = response.headers.get('content-type');
+          if (contentType && contentType.includes('application/json')) {
+            const data = await response.json();
+            setDashboardStats(data);
+          }
         } catch (err) {
           console.error('Failed to fetch stats', err);
         }
@@ -1767,8 +1771,12 @@ const AdminDashboard = () => {
         try {
           const localDateStr = new Date().toLocaleDateString('en-CA');
           const response = await fetch(`${API_BASE_URL}/api/patients/stats?date=${localDateStr}`);
-          const data = await response.json();
-          setDashboardStats(data);
+          if (!response.ok) return;
+          const contentType = response.headers.get('content-type');
+          if (contentType && contentType.includes('application/json')) {
+            const data = await response.json();
+            setDashboardStats(data);
+          }
         } catch (err) {
           console.error('Failed to fetch stats', err);
         }
@@ -1864,9 +1872,13 @@ const AdminDashboard = () => {
     }
     try {
       const response = await fetch(`${API_BASE_URL}/api/patients/active/paginated?page=${page}&size=${rowsPerPage}&query=${encodeURIComponent(query)}`);
-      const data = await response.json();
-      setActivePatientsTotalPages(data.totalPages || 1);
-      setActivePatients(data.content || []);
+      if (!response.ok) return;
+      const contentType = response.headers.get('content-type');
+      if (contentType && contentType.includes('application/json')) {
+        const data = await response.json();
+        setActivePatientsTotalPages(data.totalPages || 1);
+        setActivePatients(data.content || []);
+      }
     } catch (err) {
       console.error('Failed to fetch active patients', err);
     } finally {
