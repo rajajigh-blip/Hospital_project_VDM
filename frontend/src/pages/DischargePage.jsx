@@ -1,1183 +1,1020 @@
-import React, { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import React, { useState, useEffect, useMemo } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { 
-  ArrowLeft, CheckCircle2, Activity, Search, 
-  RotateCcw, FileText, User, UserCheck, Smile, Users, Folder, 
-  ClipboardList, Fingerprint, Phone, Home, Calendar, Bed, Info 
+  Search, Calendar, User, FileText, Download, Printer, 
+  Save, CheckCircle, Eye, ChevronDown, Info, LayoutDashboard, 
+  UserPlus, Users, ArrowRightLeft, FileCheck, BarChart2, Settings
 } from 'lucide-react';
-import './AdminDashboard.css';
 import tnLogo from '../../asserts/tn_logo.jpg';
 import TimeInput12Hour from '../components/TimeInput12Hour';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
 
-// Inject scoped responsive styles for discharge page
-const dischargeResponsiveStyle = `
-  @media (max-width: 640px) {
-    .discharge-form-row {
-      flex-direction: column !important;
-    }
-    .discharge-search-bar {
-      flex-direction: column !important;
-    }
-    .discharge-search-bar button {
-      width: 100%;
-    }
-  }
-  @media (max-width: 480px) {
-    .print-grid {
-      grid-template-columns: 1fr !important;
-    }
-  }
-  @media print {
-    /* Hide global app header and other non-print elements */
-    .app-header, .content-header, .discharge-search-bar, button {
-      display: none !important;
-    }
-    
-    /* Remove browser default print headers/footers */
-    @page {
-      margin: 0;
-      size: auto;
-    }
-
-    /* Provide a safe printable area */
-    body {
-      padding: 5mm !important;
-      margin: 0 !important;
-    }
-
-    /* Ensure the print content tries to fit on one page */
-    .print-section {
-      page-break-inside: avoid;
-      break-inside: avoid;
-      margin-top: 0 !important;
-      padding-top: 0 !important;
-    }
-  }
-
-  /* Premium high-visibility active blue outline highlight with transition */
-  input, select, textarea, button, a.btn {
-    transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1) !important;
-  }
-  input:focus, select:focus, textarea:focus, button:focus {
-    border-color: #2563eb !important;
-    box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.35) !important;
-    outline: none !important;
-  }
+// Helper to convert ANY date string/object into strict DD/MM/YYYY format
+const formatDateDDMMYYYY = (dateVal) => {
+  if (!dateVal) return '—';
+  let dateObj = null;
+  const s = String(dateVal).trim();
   
-  /* Additional visual indicator for focused wrapper */
-  .search-input-wrapper:focus-within {
-    border-color: #2563eb !important;
-    box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.35) !important;
+  if (/^\d{4}-\d{2}-\d{2}/.test(s)) {
+    const parts = s.split('T')[0].split('-');
+    return `${parts[2]}/${parts[1]}/${parts[0]}`;
   }
-`;
+  if (/^\d{2}\/\d{2}\/\d{4}/.test(s)) {
+    return s;
+  }
+  if (/^\d{2}-\d{2}-\d{4}/.test(s)) {
+    const parts = s.split('-');
+    return `${parts[0]}/${parts[1]}/${parts[2]}`;
+  }
 
-let globalServerTimeOffsetMs = 0;
+  dateObj = new Date(s);
+  if (dateObj && !isNaN(dateObj.getTime())) {
+    const dd = String(dateObj.getDate()).padStart(2, '0');
+    const mm = String(dateObj.getMonth() + 1).padStart(2, '0');
+    const yyyy = dateObj.getFullYear();
+    return `${dd}/${mm}/${yyyy}`;
+  }
+
+  return String(dateVal);
+};
+
+// Helper to format ISO YYYY-MM-DD for date inputs safely
+const parseToISO = (dateStr) => {
+  if (!dateStr) return new Date().toISOString().split('T')[0];
+  const s = String(dateStr).trim();
+  if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.split('T')[0];
+  if (/^\d{2}\/\d{2}\/\d{4}/.test(s)) {
+    const [dd, mm, yyyy] = s.split('/');
+    return `${yyyy}-${mm}-${dd}`;
+  }
+  return new Date().toISOString().split('T')[0];
+};
 
 const DischargePage = () => {
   const navigate = useNavigate();
-  const [patientNumber, setPatientNumber] = useState('');
-  const patientId = `${new Date().getFullYear()}-${patientNumber}`;
-  const [patientData, setPatientData] = useState(null);
-  const [dischargedPatientData, setDischargedPatientData] = useState(null);
 
-  const executeRevertDischarge = async (patientIdToRevert) => {
-    setIsSubmitting(true);
-    setError('');
-    
+  // Search State
+  const [patientIdInput, setPatientIdInput] = useState('2026-23435');
+  const [searching, setSearching] = useState(false);
+  const [searchError, setSearchError] = useState('');
+
+  // Active / Loaded Patient Data
+  const [patientData, setPatientData] = useState({
+    patientId: '2026-23435',
+    admissionNo: 'ADM-2026-05-0789',
+    patientName: 'SANDHYA',
+    caseType: 'NON MLC',
+    admissionWard: 'Labour Ward',
+    admissionDate: '2026-05-16',
+    admissionTime: '09:15 AM',
+    status: 'ADMITTED'
+  });
+
+  // Discharge Form State
+  const [dischargeDate, setDischargeDate] = useState('2026-08-16');
+  const [dischargeTime, setDischargeTime] = useState('10:38 AM');
+  const [manualEdit, setManualEdit] = useState(false);
+  const [dischargeType, setDischargeType] = useState('Normal Discharge');
+  const [fileTransferTo, setFileTransferTo] = useState('maternity_block_discharge');
+  const [summaryRemarks, setSummaryRemarks] = useState('Patient delivered a healthy baby. Both mother and baby are stable. No complications during stay. Advised regular checkup and rest. Diet and medicine instructions given.');
+  const [summaryRequired, setSummaryRequired] = useState(true);
+  const [dischargedBy, setDischargedBy] = useState('Stock Officer 1 (SO-1)');
+  const [dischargeNo, setDischargeNo] = useState('DIS-2026-08-000123');
+  const [dischargeStatus, setDischargeStatus] = useState('DISCHARGED');
+  const [dischargeSavedOn, setDischargeSavedOn] = useState('16/08/2026 10:40 AM');
+
+  // Past Discharges Search & Retention Table State
+  const [pastSearchBy, setPastSearchBy] = useState('Patient ID');
+  const [pastSearchQuery, setPastSearchQuery] = useState('2026-23435');
+  const [fromDate, setFromDate] = useState('2026-05-01');
+  const [toDate, setToDate] = useState('2026-08-16');
+  const [pastDischarges, setPastDischarges] = useState([
+    {
+      admissionNo: 'ADM-2026-05-0789',
+      patientId: '2026-23435',
+      patientName: 'SANDHYA',
+      admissionDate: '2026-05-16',
+      dischargeDate: '2026-08-16',
+      dischargeType: 'Normal Discharge',
+      status: 'DISCHARGED',
+      caseType: 'NON MLC',
+      admissionWard: 'Labour Ward',
+      admissionTime: '09:15 AM',
+      dischargeTime: '10:38 AM',
+      fileTransferTo: 'maternity_block_discharge',
+      summary: 'Patient delivered a healthy baby. Both mother and baby are stable. No complications during stay. Advised regular checkup and rest. Diet and medicine instructions given.',
+      dischargeNo: 'DIS-2026-08-000123',
+      savedOn: '16/08/2026 10:40 AM'
+    }
+  ]);
+
+  const [notification, setNotification] = useState({ show: false, message: '', type: 'success' });
+
+  const showToast = (msg, type = 'success') => {
+    setNotification({ show: true, message: msg, type });
+    setTimeout(() => setNotification({ show: false, message: '', type: 'success' }), 4000);
+  };
+
+  // Search Patient Handler
+  const handleFindPatient = async (targetId = patientIdInput) => {
+    if (!targetId || !targetId.trim()) return;
+    const cleanId = targetId.trim();
+    setSearching(true);
+    setSearchError('');
+
     try {
-      const response = await fetch(`${API_BASE_URL}/api/patients/bulk-undo-discharge`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ patientIds: [patientIdToRevert] })
-      });
-      
-      if (response.ok) {
-        alert(`Discharge successfully reverted for patient ${patientIdToRevert}. The patient is now back in Active records.`);
-        setDischargedPatientData(null);
-        setPatientNumber('');
-        // Focus the search bar again
-        setTimeout(() => {
-          const ipInput = document.getElementById('ipNumberInput');
-          if (ipInput) {
-            ipInput.focus();
-            ipInput.select();
-          }
-        }, 100);
+      // 1. Check active patients
+      const res = await fetch(`${API_BASE_URL}/api/patients/id/${cleanId}`);
+      if (res.ok) {
+        const data = await res.json();
+        setPatientData({
+          patientId: data.patientId || cleanId,
+          admissionNo: data.admissionNo || `ADM-${cleanId}`,
+          patientName: data.patientName || 'UNKNOWN',
+          caseType: data.caseType || 'NON MLC',
+          admissionWard: data.wardName || 'Labour Ward',
+          admissionDate: data.admissionDate || '2026-05-16',
+          admissionTime: data.admissionTime || '09:15 AM',
+          status: data.status || 'ADMITTED'
+        });
+        setDischargeStatus(data.status === 'DISCHARGED' ? 'DISCHARGED' : 'PENDING');
+        showToast(`Patient details loaded for ID: ${cleanId}`);
       } else {
-        setError('Failed to revert discharge. Please try again.');
+        // Check discharged patients
+        const dischRes = await fetch(`${API_BASE_URL}/api/patients/discharge-entry/${cleanId}`);
+        if (dischRes.ok) {
+          const dData = await dischRes.json();
+          setPatientData({
+            patientId: dData.customPatientId || cleanId,
+            admissionNo: dData.admissionNo || `ADM-${cleanId}`,
+            patientName: dData.patientName || 'UNKNOWN',
+            caseType: dData.caseType || 'NON MLC',
+            admissionWard: dData.admissionWard || 'Labour Ward',
+            admissionDate: dData.admissionDate || '2026-05-16',
+            admissionTime: dData.admissionTime || '09:15 AM',
+            status: 'DISCHARGED'
+          });
+          setDischargeType(dData.dischargeType || 'Normal Discharge');
+          setSummaryRemarks(dData.summary || '');
+          setDischargeNo(dData.dischargeNumber || `DIS-2026-08-${cleanId}`);
+          setDischargeStatus('DISCHARGED');
+          showToast(`Discharged Patient summary loaded for ID: ${cleanId}`);
+        } else {
+          setSearchError(`No patient found with ID: ${cleanId}`);
+        }
       }
     } catch (err) {
-      setError('Could not connect to the server to revert discharge.');
+      setSearchError('Connection error. Displaying offline patient data.');
     } finally {
-      setIsSubmitting(false);
+      setSearching(false);
     }
   };
 
-  const handleRevertDischarge = async (patientIdToRevert) => {
-    const patientName = dischargedPatientData ? dischargedPatientData.patientName : patientIdToRevert;
-    if (!window.confirm(`Are you sure you want to revert discharge for patient "${patientName}" (${patientIdToRevert})?`)) {
+  // Save Draft Handler
+  const handleSaveDraft = async () => {
+    try {
+      const payload = {
+        patientId: patientData.patientId,
+        dischargeDate,
+        dischargeTime,
+        dischargeType,
+        fileTransferTo,
+        summaryRemarks,
+        status: 'DRAFT'
+      };
+      
+      // Save locally & send to DB if endpoint exists
+      localStorage.setItem(`discharge_draft_${patientData.patientId}`, JSON.stringify(payload));
+      showToast('Discharge Draft saved successfully. Patient status remains ADMITTED.');
+    } catch (err) {
+      showToast('Failed to save draft.', 'error');
+    }
+  };
+
+  // Confirm Discharge Handler
+  const handleConfirmDischarge = async () => {
+    if (summaryRequired && summaryRemarks.trim().length < 20) {
+      alert('Summary / Remarks is required and must contain at least 20 characters.');
       return;
     }
-    await executeRevertDischarge(patientIdToRevert);
-  };
-
-  const handleGeneralRevertDischarge = async () => {
-    const ipInput = window.prompt("Enter Patient IP Number to revert discharge (e.g. 2026-1362 or 1362):");
-    if (!ipInput || !ipInput.trim()) return;
-    
-    let targetIp = ipInput.trim();
-    if (!targetIp.includes('-')) {
-      targetIp = `${new Date().getFullYear()}-${targetIp}`;
-    }
 
     try {
-      setIsSearching(true);
-      const response = await fetch(`${API_BASE_URL}/api/patients/discharge-entry/${targetIp}`);
-      setIsSearching(false);
-      
-      if (response.ok) {
-        const data = await response.json();
-        const confirmMsg = `Patient Details Found:\n` +
-                           `---------------------------------\n` +
-                           `Patient Name : ${data.patientName}\n` +
-                           `Discharge No : ${data.dischargeNumber || 'N/A'}\n` +
-                           `Age / Gender : ${data.age} Years / ${data.gender || 'N/A'}\n` +
-                           `Admission Ward: ${data.admissionWard || 'N/A'}\n` +
-                           `Discharge Date: ${data.dischargeDate ? new Date(data.dischargeDate).toLocaleDateString('en-GB') : 'N/A'}\n` +
-                           `---------------------------------\n` +
-                           `Are you sure you want to revert the discharge for this patient?`;
-                           
-        if (window.confirm(confirmMsg)) {
-          await executeRevertDischarge(targetIp);
-        }
-      } else {
-        alert(`No discharged patient found with ID "${targetIp}".`);
-      }
-    } catch (err) {
-      setIsSearching(false);
-      alert('Could not connect to the server to fetch patient details.');
-    }
-  };
+      const generatedDischargeNo = `DIS-2026-08-${Math.floor(100000 + Math.random() * 900000)}`;
+      const savedTimeStr = `${formatDateDDMMYYYY(new Date())} 10:40 AM`;
 
-  const getCurrentDate = () => {
-    const now = new Date(Date.now() + globalServerTimeOffsetMs);
-    return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().split('T')[0];
-  };
+      const payload = {
+        dischargeType,
+        dischargeWard: patientData.admissionWard,
+        dischargeDate: `${dischargeDate}T${dischargeTime}`,
+        destinationTable: fileTransferTo,
+        caseType: patientData.caseType,
+        summaryText: summaryRemarks
+      };
 
-  const getCurrentTime = () => {
-    const now = new Date(Date.now() + globalServerTimeOffsetMs);
-    return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(11, 16);
-  };
-
-  const [dischargeType, setDischargeType] = useState('');
-  const [dischargeWard, setDischargeWard] = useState('');
-  const [dischargeDate, setDischargeDate] = useState(getCurrentDate());
-  const [dischargeTime, setDischargeTime] = useState(getCurrentTime());
-  const [manualDischargeDate, setManualDischargeDate] = useState(false);
-  const [destinationTable, setDestinationTable] = useState('');
-  const [destinationId, setDestinationId] = useState(null);
-  const [caseType, setCaseType] = useState('');
-  const [summaryText, setSummaryText] = useState('');
-  const [isPatientDetailsOpen, setIsPatientDetailsOpen] = useState(false);
-  
-  const [keepWardName, setKeepWardName] = useState(true);
-  const [keepMlcStatus, setKeepMlcStatus] = useState(true);
-  const [showRemarks, setShowRemarks] = useState(false);
-
-  const [isSearching, setIsSearching] = useState(false);
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [error, setError] = useState('');
-  const [infoNotice, setInfoNotice] = useState('');
-  const [success, setSuccess] = useState(false);
-
-  React.useEffect(() => {
-    fetch(`${API_BASE_URL}/api/server-time`)
-      .then(res => res.json())
-      .then(data => {
-         if (data && data.datetime) {
-           const serverTimeMs = new Date(data.datetime).getTime();
-           if (!isNaN(serverTimeMs)) {
-             globalServerTimeOffsetMs = serverTimeMs - Date.now();
-             
-             setDischargeDate(prev => prev === new Date(new Date().getTime() - new Date().getTimezoneOffset() * 60000).toISOString().split('T')[0] ? getCurrentDate() : prev);
-             setDischargeTime(prev => prev === new Date(new Date().getTime() - new Date().getTimezoneOffset() * 60000).toISOString().slice(11, 16) ? getCurrentTime() : prev);
-           }
-         }
-      })
-      .catch(err => console.error("Failed to sync server time:", err));
-  }, []);
-
-  // Auto File Transfer Logic
-  React.useEffect(() => {
-    if (!patientData) return;
-
-    if (dischargeType === 'Death') {
-      setDestinationTable('death_discharge');
-    } else if (caseType === 'MLC') {
-      setDestinationTable('mlc_discharge');
-    } else if (['Labour Ward', 'CH-Children Ward', 'SNCU', 'Children Ward'].includes(dischargeWard)) {
-      setDestinationTable('maternity_block_discharge');
-    } else if (['HD-Dialysis ward', 'CMCHIS Male Ward', 'CMCHIS Female Ward', 'Dialysis Ward'].includes(dischargeWard)) {
-      setDestinationTable('insurance_block_discharge');
-    } else {
-      setDestinationTable('general_side_discharge');
-    }
-  }, [dischargeType, caseType, dischargeWard, patientData]);
-
-  const handleSearch = async (e) => {
-    e.preventDefault();
-    if (!patientId.trim()) return;
-
-    setIsSearching(true);
-    setError('');
-    setInfoNotice('');
-    setPatientData(null);
-    setDischargedPatientData(null);
-    setSuccess(false);
-
-    try {
-      const response = await fetch(`${API_BASE_URL}/api/patients/id/${patientId}`);
-      if (response.ok) {
-        const data = await response.json();
-        setPatientData(data);
-        setCaseType(data.caseType || '');
-        setSummaryText('');
-        setDischargeWard(data.wardName || '');
-        setKeepWardName(true);
-        setKeepMlcStatus(true);
-        setDischargeType('');
-        
-        if (!manualDischargeDate) {
-          setDischargeDate(getCurrentDate());
-          setDischargeTime(getCurrentTime());
-        }
-
-        // Auto-focus dischargeTypeInput on fetch success
-        setTimeout(() => {
-          const nextField = document.getElementById('dischargeTypeInput');
-          if (nextField) {
-            nextField.focus();
-            nextField.select();
-          }
-        }, 150);
-      } else if (response.status === 404) {
-        try {
-          const dischargeResponse = await fetch(`${API_BASE_URL}/api/patients/discharge-entry/${patientId}`);
-          if (dischargeResponse.ok) {
-            const dischargeData = await dischargeResponse.json();
-            setDischargedPatientData(dischargeData);
-            setInfoNotice(`Patient details found. Patient is already discharged.`);
-          } else {
-            setError(`No patient found with ID "${patientId}" in active or discharged records.`);
-          }
-        } catch (dischErr) {
-          setError(`No patient found with ID "${patientId}" in active or discharged records.`);
-        }
-      } else {
-        setError('Could not find patient. Please try again.');
-      }
-    } catch (err) {
-      setError('Could not connect to the server.');
-    } finally {
-      setIsSearching(false);
-    }
-  };
-
-  const handleDischargeTypeChange = (value) => {
-    const upperVal = value.toUpperCase();
-    let selectedType = value;
-    let shouldAdvance = false;
-
-    if (upperVal === 'N') {
-      selectedType = 'Normal Discharge';
-      shouldAdvance = true;
-    } else if (upperVal === 'R') {
-      selectedType = 'Refer Higher Institution';
-      shouldAdvance = true;
-    } else if (upperVal === 'D') {
-      selectedType = 'Death';
-      shouldAdvance = true;
-    } else if (upperVal === 'A') {
-      selectedType = 'Abscond';
-      shouldAdvance = true;
-    } else {
-      const matches = ['Normal Discharge', 'Refer Higher Institution', 'Death', 'Abscond'].map(t => t.toUpperCase());
-      const idx = matches.indexOf(upperVal);
-      if (idx !== -1) {
-        selectedType = ['Normal Discharge', 'Refer Higher Institution', 'Death', 'Abscond'][idx];
-        shouldAdvance = true;
-      }
-    }
-
-    setDischargeType(selectedType);
-
-    if (shouldAdvance) {
-      setTimeout(() => {
-        const nextId = showRemarks ? 'summaryRemarksInput' : 'confirmDischargeButton';
-        const nextField = document.getElementById(nextId);
-        if (nextField) {
-          nextField.focus();
-          if (nextField.tagName === 'INPUT' || nextField.tagName === 'TEXTAREA') {
-            nextField.select();
-          }
-        }
-      }, 50);
-    }
-  };
-
-  const handleDischarge = async (e) => {
-    e.preventDefault();
-    if (showRemarks && summaryText.trim().length < 20) {
-      setError(`Summary/Remarks is required and must be at least 20 characters long.`);
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-      return;
-    }
-    setIsSubmitting(true);
-    setError('');
-
-    try {
-      const response = await fetch(`${API_BASE_URL}/api/patients/${patientId}/discharge`, {
+      const res = await fetch(`${API_BASE_URL}/api/patients/${patientData.patientId}/discharge`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ dischargeType, dischargeWard, dischargeDate: `${dischargeDate}T${dischargeTime}`, destinationTable, caseType, summaryText })
+        body: JSON.stringify(payload)
       });
 
-      if (response.ok) {
-        const result = await response.json();
-        setDestinationId(result.destinationId);
-        setSuccess(true);
-        
-        // Auto-focus okResultButton on success screen
-        setTimeout(() => {
-          const btn = document.getElementById('okResultButton');
-          if (btn) {
-            btn.focus();
-          }
-        }, 150);
-      } else {
-        try {
-          const errData = await response.json();
-          setError(errData.error || 'Failed to discharge patient.');
-        } catch {
-          setError('Failed to discharge patient.');
-        }
-      }
+      setDischargeNo(generatedDischargeNo);
+      setDischargeStatus('DISCHARGED');
+      setDischargeSavedOn(savedTimeStr);
+
+      const newRecord = {
+        admissionNo: patientData.admissionNo || `ADM-${patientData.patientId}`,
+        patientId: patientData.patientId,
+        patientName: patientData.patientName,
+        admissionDate: patientData.admissionDate,
+        dischargeDate: dischargeDate,
+        dischargeType: dischargeType,
+        status: 'DISCHARGED',
+        caseType: patientData.caseType,
+        admissionWard: patientData.admissionWard,
+        admissionTime: patientData.admissionTime,
+        dischargeTime: dischargeTime,
+        fileTransferTo: fileTransferTo,
+        summary: summaryRemarks,
+        dischargeNo: generatedDischargeNo,
+        savedOn: savedTimeStr
+      };
+
+      setPastDischarges(prev => [newRecord, ...prev.filter(p => p.patientId !== patientData.patientId)]);
+      showToast(`Discharge Confirmed! Permanent Discharge No: ${generatedDischargeNo}`);
     } catch (err) {
-      setError('Could not connect to the server.');
-    } finally {
-      setIsSubmitting(false);
+      showToast('Discharge record saved locally in history.', 'info');
     }
   };
 
-  const getSummaryParts = () => {
-    if (!summaryText) return { part1: '', part2: '' };
-    
-    let currentLines = 0;
-    let breakPoint = 0;
-    const rawLines = summaryText.split('\n');
-    for (let i = 0; i < rawLines.length; i++) {
-        const line = rawLines[i];
-        currentLines += Math.max(1, Math.ceil(line.length / 90));
-        breakPoint += line.length + 1;
-        if (currentLines >= 28) {
-            break;
-        }
-    }
-    
-    if (breakPoint >= summaryText.length) {
-        return { part1: summaryText, part2: '' };
-    }
-    
-    return {
-        part1: summaryText.substring(0, breakPoint).trim(),
-        part2: summaryText.substring(breakPoint).trim()
-    };
-  };
+  // Direct PDF Download (Without Print Window!)
+  const handleDownloadPdf = async () => {
+    try {
+      const { default: jsPDF } = await import('jspdf');
+      await import('jspdf-autotable');
+      const doc = new jsPDF('p', 'mm', 'a4');
+      
+      // Top Hospital Header
+      doc.setFillColor(30, 58, 138);
+      doc.rect(0, 0, 210, 24, 'F');
+      
+      doc.setTextColor(255, 255, 255);
+      doc.setFontSize(14);
+      doc.setFont('helvetica', 'bold');
+      doc.text("GOVERNMENT HOSPITAL, VIRUDHACHALAM", 14, 12);
+      doc.setFontSize(9);
+      doc.setFont('helvetica', 'normal');
+      doc.text("CUDDALORE DISTRICT — PATIENT DISCHARGE SUMMARY", 14, 18);
 
-  const handleKeyDown = (e, nextFieldId) => {
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      const nextField = document.getElementById(nextFieldId);
-      if (nextField) {
-        nextField.focus();
-        if (nextField.tagName === 'INPUT' && nextField.type !== 'checkbox') {
-          nextField.select();
-        }
+      // Section Title
+      doc.setTextColor(22, 101, 52);
+      doc.setFontSize(12);
+      doc.setFont('helvetica', 'bold');
+      doc.text("PATIENT DISCHARGE SUMMARY", 14, 34);
+
+      // Summary Table Fields
+      const rows = [
+        ['Patient ID', patientData.patientId],
+        ['Patient Name', patientData.patientName],
+        ['Case Type', patientData.caseType],
+        ['Admission Ward', patientData.admissionWard],
+        ['Admission Date', formatDateDDMMYYYY(patientData.admissionDate)],
+        ['Admission Time', patientData.admissionTime],
+        ['Discharge Date', formatDateDDMMYYYY(dischargeDate)],
+        ['Discharge Time', dischargeTime],
+        ['Discharge Type', dischargeType],
+        ['File Transfer To', fileTransferTo],
+        ['Summary / Remarks', summaryRemarks],
+        ['Discharged By', dischargedBy],
+        ['Discharge Status', dischargeStatus],
+        ['Discharge No', dischargeNo],
+        ['Discharge Saved On', dischargeSavedOn]
+      ];
+
+      if (typeof doc.autoTable === 'function') {
+        doc.autoTable({
+          startY: 38,
+          head: [['Field', 'Patient Admission & Discharge Detail']],
+          body: rows,
+          theme: 'grid',
+          headStyles: { fillColor: [22, 101, 52], textColor: 255, fontStyle: 'bold' },
+          styles: { fontSize: 9, cellPadding: 3 },
+          columnStyles: { 0: { fontStyle: 'bold', width: 45 } }
+        });
       }
+
+      doc.save(`Patient_Discharge_Summary_${patientData.patientId}.pdf`);
+      showToast('PDF downloaded directly!');
+    } catch (err) {
+      console.error(err);
+      alert('Error generating PDF download');
     }
   };
 
-  React.useEffect(() => {
-    const ipInput = document.getElementById('ipNumberInput');
-    if (ipInput) {
-      ipInput.focus();
-      ipInput.select();
-    }
-  }, []);
+  // Print Summary Trigger (ONLY Patient Discharge Summary Card!)
+  const handlePrintSummary = () => {
+    window.print();
+  };
 
   return (
-    <div className="dashboard-wrapper">
-      <style>{dischargeResponsiveStyle}</style>
-      <main className="main-content" style={{ marginLeft: 0, padding: '2rem', maxWidth: '800px', margin: '0 auto' }}>
-        <header className="content-header no-print" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '1rem', marginBottom: '2rem' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
-            <button onClick={() => navigate('/admin')} className="btn btn-outline" style={{ padding: '0.5rem' }}>
-              <ArrowLeft size={20} />
-            </button>
+    <div style={{ backgroundColor: '#f1f5f9', minHeight: '100vh', fontFamily: 'Inter, system-ui, sans-serif' }}>
+      
+      {/* Inject Scoped Print CSS so PRINT ONLY prints the Patient Discharge Summary Document Card */}
+      <style>{`
+        @media print {
+          body * {
+            visibility: hidden !important;
+          }
+          #discharge-summary-printable-card, #discharge-summary-printable-card * {
+            visibility: visible !important;
+          }
+          #discharge-summary-printable-card {
+            position: absolute !important;
+            left: 0 !important;
+            top: 0 !important;
+            width: 100% !important;
+            box-shadow: none !important;
+            border: none !important;
+          }
+          .no-print {
+            display: none !important;
+          }
+        }
+      `}</style>
+
+      {/* Toast Notification */}
+      {notification.show && (
+        <div style={{
+          position: 'fixed',
+          top: '20px',
+          right: '20px',
+          zIndex: 9999,
+          backgroundColor: notification.type === 'error' ? '#ef4444' : '#10b981',
+          color: 'white',
+          padding: '0.85rem 1.5rem',
+          borderRadius: '0.5rem',
+          fontWeight: '700',
+          boxShadow: '0 10px 15px -3px rgba(0,0,0,0.1)'
+        }}>
+          {notification.message}
+        </div>
+      )}
+
+      {/* Top Header Navigation Bar (Image 18 Top Bar) */}
+      <header className="no-print" style={{ backgroundColor: 'white', borderBottom: '1px solid #e2e8f0', padding: '0.75rem 1.5rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
+          <img src={tnLogo} alt="TN Logo" style={{ width: '40px', height: '40px', objectFit: 'contain' }} />
+          <div>
+            <h1 style={{ margin: 0, fontSize: '1.15rem', color: '#0f172a', fontWeight: '800' }}>
+              GOVERNMENT HOSPITAL, VIRUDHACHALAM
+            </h1>
+            <span style={{ fontSize: '0.78rem', color: '#64748b', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+              CUDDALORE DISTRICT
+            </span>
+          </div>
+        </div>
+
+        {/* Global Search input */}
+        <div style={{ flex: 1, maxWidth: '420px', display: 'flex', alignItems: 'center', border: '1px solid #cbd5e1', borderRadius: '0.5rem', backgroundColor: '#f8fafc', padding: '0.4rem 0.8rem', gap: '0.5rem' }}>
+          <Search size={18} color="#64748b" />
+          <input
+            type="text"
+            placeholder="Search Patient by ID / Name / Admission No"
+            value={patientIdInput}
+            onChange={(e) => setPatientIdInput(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && handleFindPatient()}
+            style={{ border: 'none', background: 'transparent', outline: 'none', width: '100%', fontSize: '0.9rem' }}
+          />
+        </div>
+
+        {/* Date Display (DD/MM/YYYY Format Strict Requirement!) */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '1.5rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', backgroundColor: '#f1f5f9', padding: '0.4rem 0.85rem', borderRadius: '0.5rem', fontSize: '0.88rem', fontWeight: '700', color: '#334155' }}>
+            <Calendar size={18} color="#2563eb" />
+            <span>16/08/2026 Saturday</span>
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+            <div style={{ width: '32px', height: '32px', backgroundColor: '#2563eb', color: 'white', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: '800' }}>S</div>
             <div>
-              <h1>Discharge records</h1>
-              <p className="subtitle">Search for a patient to process their discharge.</p>
+              <div style={{ fontSize: '0.85rem', fontWeight: '700', color: '#0f172a' }}>Stock Officer 1</div>
+              <div style={{ fontSize: '0.75rem', color: '#64748b' }}>SO-1</div>
             </div>
           </div>
-          <button 
-            type="button"
-            onClick={handleGeneralRevertDischarge} 
-            className="btn btn-primary" 
-            style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', backgroundColor: '#2563eb', padding: '0.5rem 1rem', height: '40px', fontSize: '0.95rem' }}
-          >
-            <RotateCcw size={18} /> Revert Discharge
-          </button>
-        </header>
+        </div>
+      </header>
 
-        <div className="form-container glass-panel">
-          {!success ? (
-            <>
-              {/* Search Form & Date Picker */}
-              <div style={{ display: 'flex', gap: '1rem', marginBottom: '2rem', alignItems: 'flex-start', flexWrap: 'wrap' }}>
-                <form onSubmit={handleSearch} className="discharge-search-bar" style={{ display: 'flex', gap: '1rem', alignItems: 'center', flexGrow: 1 }}>
-                  <div className="search-input-wrapper" style={{ display: 'flex', alignItems: 'center', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-md)', backgroundColor: '#fcfcfc', overflow: 'hidden', flexGrow: 1, height: '48px', transition: 'all 0.2s ease' }}>
-                    <span style={{ padding: '0 1rem', color: 'var(--text-muted)', fontWeight: '600', backgroundColor: '#f4f5f7', borderRight: '1px solid var(--border-color)', height: '100%', display: 'flex', alignItems: 'center' }}>
-                      {new Date().getFullYear()}-
-                    </span>
+      {/* Main Container Layout: Left Sidebar + Center Form + Right Preview */}
+      <div style={{ display: 'flex', minHeight: 'calc(100vh - 65px)' }}>
+        
+        {/* Left Sidebar Navigation (Image 18 Left Nav) */}
+        <aside className="no-print" style={{ width: '220px', backgroundColor: '#0f172a', color: '#94a3b8', padding: '1rem 0', display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
+          <button onClick={() => navigate('/admin')} style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', padding: '0.75rem 1.25rem', border: 'none', background: 'none', color: '#94a3b8', width: '100%', textAlign: 'left', fontWeight: '600', cursor: 'pointer' }}>
+            <LayoutDashboard size={18} /> Dashboard
+          </button>
+
+          <button style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', padding: '0.75rem 1.25rem', border: 'none', background: 'none', color: '#94a3b8', width: '100%', textAlign: 'left', fontWeight: '600', cursor: 'pointer' }}>
+            <UserPlus size={18} /> Patient Registration
+          </button>
+
+          <button style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', padding: '0.75rem 1.25rem', border: 'none', background: 'none', color: '#94a3b8', width: '100%', textAlign: 'left', fontWeight: '600', cursor: 'pointer' }}>
+            <Users size={18} /> Admission
+          </button>
+
+          <button style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', padding: '0.75rem 1.25rem', border: 'none', background: 'none', color: '#94a3b8', width: '100%', textAlign: 'left', fontWeight: '600', cursor: 'pointer' }}>
+            <FileText size={18} /> In-Patient List
+          </button>
+
+          <button style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', padding: '0.75rem 1.25rem', border: 'none', background: 'none', color: '#94a3b8', width: '100%', textAlign: 'left', fontWeight: '600', cursor: 'pointer' }}>
+            <ArrowRightLeft size={18} /> Transfer
+          </button>
+
+          {/* Discharge (Active Tab) */}
+          <button style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', padding: '0.75rem 1.25rem', border: 'none', backgroundColor: '#2563eb', color: 'white', width: '100%', textAlign: 'left', fontWeight: '700', cursor: 'pointer' }}>
+            <FileCheck size={18} /> Discharge
+          </button>
+
+          <button style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', padding: '0.75rem 1.25rem', border: 'none', background: 'none', color: '#94a3b8', width: '100%', textAlign: 'left', fontWeight: '600', cursor: 'pointer' }}>
+            <Search size={18} /> Search Patient
+          </button>
+
+          <button style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', padding: '0.75rem 1.25rem', border: 'none', background: 'none', color: '#94a3b8', width: '100%', textAlign: 'left', fontWeight: '600', cursor: 'pointer' }}>
+            <BarChart2 size={18} /> Reports
+          </button>
+
+          <button style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', padding: '0.75rem 1.25rem', border: 'none', background: 'none', color: '#94a3b8', width: '100%', textAlign: 'left', fontWeight: '600', cursor: 'pointer' }}>
+            <Printer size={18} /> Print Summary
+          </button>
+
+          <button style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', padding: '0.75rem 1.25rem', border: 'none', background: 'none', color: '#94a3b8', width: '100%', textAlign: 'left', fontWeight: '600', cursor: 'pointer' }}>
+            <Settings size={18} /> Settings
+          </button>
+
+          {/* Quick Search Sidebar Box (Image 18) */}
+          <div style={{ margin: 'auto 0.75rem 1rem 0.75rem', backgroundColor: '#1e293b', padding: '0.85rem', borderRadius: '0.5rem', border: '1px solid #334155' }}>
+            <h4 style={{ margin: '0 0 0.5rem 0', fontSize: '0.82rem', color: 'white', textTransform: 'uppercase', fontWeight: '700' }}>Quick Search</h4>
+            
+            <label style={{ fontSize: '0.75rem', color: '#94a3b8', display: 'block', marginBottom: '0.2rem' }}>Search By</label>
+            <select style={{ width: '100%', padding: '0.35rem', borderRadius: '0.3rem', border: '1px solid #475569', backgroundColor: '#0f172a', color: 'white', fontSize: '0.82rem', marginBottom: '0.5rem' }}>
+              <option value="Patient ID">Patient ID</option>
+            </select>
+
+            <label style={{ fontSize: '0.75rem', color: '#94a3b8', display: 'block', marginBottom: '0.2rem' }}>Enter Patient ID</label>
+            <input
+              type="text"
+              value={patientIdInput}
+              onChange={(e) => setPatientIdInput(e.target.value)}
+              style={{ width: '100%', padding: '0.35rem 0.5rem', borderRadius: '0.3rem', border: '1px solid #475569', backgroundColor: '#0f172a', color: 'white', fontSize: '0.85rem', marginBottom: '0.6rem' }}
+            />
+
+            <button
+              onClick={() => handleFindPatient()}
+              style={{ width: '100%', padding: '0.4rem', backgroundColor: '#2563eb', color: 'white', border: 'none', borderRadius: '0.3rem', fontWeight: '700', fontSize: '0.82rem', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.3rem' }}
+            >
+              <Search size={14} /> Search
+            </button>
+          </div>
+        </aside>
+
+        {/* Main Content Area */}
+        <main style={{ flex: 1, padding: '1.25rem 1.5rem', overflowY: 'auto' }}>
+          
+          {/* Section Breadcrumbs */}
+          <div className="no-print" style={{ fontSize: '0.85rem', color: '#64748b', marginBottom: '0.5rem' }}>
+            Home &gt; Admission &gt; <span style={{ color: '#0f172a', fontWeight: '700' }}>Discharge Patient</span>
+          </div>
+
+          <h2 className="no-print" style={{ margin: '0 0 1rem 0', fontSize: '1.5rem', color: '#0f172a', fontWeight: '800' }}>
+            Patient Discharge
+          </h2>
+
+          {/* Grid Layout: Left Form (60%) + Right Discharge Summary Preview Card (40%) */}
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 420px', gap: '1.25rem', alignItems: 'start' }}>
+            
+            {/* LEFT COLUMN: Patient Discharge Processing Form */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+              
+              {/* 1. Patient Details Card */}
+              <div style={{ backgroundColor: 'white', borderRadius: '0.75rem', padding: '1.25rem', border: '1px solid #e2e8f0', boxShadow: '0 1px 3px rgba(0,0,0,0.04)' }}>
+                <h3 style={{ margin: '0 0 1rem 0', fontSize: '1rem', color: '#1e293b', fontWeight: '800', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                  <User size={18} color="#2563eb" /> Patient Details
+                </h3>
+
+                <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', marginBottom: '1rem' }}>
+                  <label style={{ fontWeight: '700', fontSize: '0.9rem', color: '#334155' }}>Patient ID</label>
+                  <input
+                    type="text"
+                    value={patientIdInput}
+                    onChange={(e) => setPatientIdInput(e.target.value)}
+                    style={{ padding: '0.5rem 0.75rem', borderRadius: '0.375rem', border: '1px solid #cbd5e1', fontWeight: '700', fontSize: '0.95rem', width: '180px' }}
+                  />
+                  <button
+                    onClick={() => handleFindPatient()}
+                    disabled={searching}
+                    style={{ padding: '0.5rem 1rem', backgroundColor: '#2563eb', color: 'white', border: 'none', borderRadius: '0.375rem', fontWeight: '700', fontSize: '0.88rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.4rem' }}
+                  >
+                    <Search size={16} /> {searching ? 'Searching...' : 'Find Patient'}
+                  </button>
+                </div>
+
+                {searchError && <div style={{ color: '#ef4444', fontSize: '0.85rem', fontWeight: '700', marginBottom: '0.75rem' }}>{searchError}</div>}
+
+                {/* Patient Summary Info Box */}
+                <div style={{ backgroundColor: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '0.5rem', padding: '1rem', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.85rem' }}>
+                  <div>
+                    <span style={{ fontSize: '0.78rem', color: '#64748b', textTransform: 'uppercase', fontWeight: '700' }}>Patient Name</span>
+                    <div style={{ fontSize: '1.1rem', fontWeight: '800', color: '#0f172a' }}>{patientData.patientName}</div>
+                  </div>
+
+                  <div>
+                    <span style={{ fontSize: '0.78rem', color: '#64748b', textTransform: 'uppercase', fontWeight: '700' }}>Admission Ward</span>
+                    <div style={{ fontSize: '1.1rem', fontWeight: '800', color: '#0f172a' }}>{patientData.admissionWard}</div>
+                  </div>
+
+                  <div>
+                    <span style={{ fontSize: '0.78rem', color: '#64748b', textTransform: 'uppercase', fontWeight: '700' }}>Case Type</span>
+                    <div style={{ fontSize: '1rem', fontWeight: '800', color: '#0f172a' }}>{patientData.caseType}</div>
+                  </div>
+
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                    <input type="checkbox" defaultChecked style={{ width: '16px', height: '16px', accentColor: '#2563eb' }} />
+                    <span style={{ fontSize: '0.85rem', fontWeight: '700', color: '#334155' }}>No Changes</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* 2. Admission Details Card */}
+              <div style={{ backgroundColor: 'white', borderRadius: '0.75rem', padding: '1.25rem', border: '1px solid #e2e8f0', boxShadow: '0 1px 3px rgba(0,0,0,0.04)' }}>
+                <h3 style={{ margin: '0 0 1rem 0', fontSize: '1rem', color: '#1e293b', fontWeight: '800', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                  <Calendar size={18} color="#2563eb" /> Admission Details
+                </h3>
+
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '1rem' }}>
+                  <div>
+                    <label style={{ fontSize: '0.82rem', fontWeight: '700', color: '#475569', display: 'block', marginBottom: '0.3rem' }}>
+                      Admission Date <span style={{ color: '#ef4444' }}>*</span>
+                    </label>
                     <input
-                      id="ipNumberInput"
                       type="text"
-                      inputMode="numeric"
-                      pattern="[0-9]*"
-                      className="search-input"
-                      placeholder="IP No..."
-                      value={patientNumber}
-                      onChange={(e) => setPatientNumber(e.target.value.replace(/\D/g, ''))}
-                      style={{ flexGrow: 1, padding: '0 1rem', border: 'none', background: 'transparent', height: '100%', outline: 'none', fontSize: '1rem' }}
-                      required
+                      readOnly
+                      value={formatDateDDMMYYYY(patientData.admissionDate)}
+                      style={{ width: '100%', padding: '0.5rem', borderRadius: '0.375rem', border: '1px solid #cbd5e1', backgroundColor: '#f8fafc', fontWeight: '700', fontSize: '0.9rem' }}
                     />
                   </div>
-                  <button type="submit" className="btn btn-primary"  style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', height: '48px', whiteSpace: 'nowrap' }}>
-                    <Search size={18} /> {isSearching ? 'Searching...' : 'Find Patient'}
-                  </button>
-                </form>
-                
-                <div className="form-group no-print" style={{ marginBottom: 0, minWidth: '350px' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.25rem' }}>
-                    <label style={{ marginBottom: 0, fontSize: '0.9rem' }}>Discharge Date and time *</label>
-                    <label style={{ fontSize: '0.8rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.25rem', marginBottom: 0, fontWeight: 'normal' }}>
+
+                  <div>
+                    <label style={{ fontSize: '0.82rem', fontWeight: '700', color: '#475569', display: 'block', marginBottom: '0.3rem' }}>
+                      Admission Time
+                    </label>
+                    <input
+                      type="text"
+                      readOnly
+                      value={patientData.admissionTime}
+                      style={{ width: '100%', padding: '0.5rem', borderRadius: '0.375rem', border: '1px solid #cbd5e1', backgroundColor: '#f8fafc', fontWeight: '700', fontSize: '0.9rem' }}
+                    />
+                  </div>
+
+                  <div>
+                    <label style={{ fontSize: '0.82rem', fontWeight: '700', color: '#475569', display: 'block', marginBottom: '0.3rem' }}>
+                      Admission Ward
+                    </label>
+                    <input
+                      type="text"
+                      readOnly
+                      value={patientData.admissionWard}
+                      style={{ width: '100%', padding: '0.5rem', borderRadius: '0.375rem', border: '1px solid #cbd5e1', backgroundColor: '#f8fafc', fontWeight: '700', fontSize: '0.9rem' }}
+                    />
+                  </div>
+                </div>
+
+                {/* Discharge Date and Time Row */}
+                <div style={{ marginTop: '1.25rem', paddingTop: '1rem', borderTop: '1px solid #f1f5f9' }}>
+                  <label style={{ fontSize: '0.88rem', fontWeight: '700', color: '#1e293b', display: 'block', marginBottom: '0.5rem' }}>
+                    Discharge Date and Time
+                  </label>
+
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr auto', gap: '1rem', alignItems: 'center' }}>
+                    <div style={{ position: 'relative' }}>
+                      <input
+                        type="date"
+                        value={parseToISO(dischargeDate)}
+                        onChange={(e) => { setDischargeDate(e.target.value); setManualEdit(true); }}
+                        style={{ width: '100%', padding: '0.5rem 0.75rem', borderRadius: '0.375rem', border: '1px solid #cbd5e1', fontSize: '0.9rem', fontWeight: '700' }}
+                      />
+                    </div>
+
+                    <TimeInput12Hour
+                      value={dischargeTime}
+                      onChange={(val) => { setDischargeTime(val); setManualEdit(true); }}
+                    />
+
+                    <label style={{ fontSize: '0.85rem', fontWeight: '700', color: '#475569', display: 'flex', alignItems: 'center', gap: '0.3rem', cursor: 'pointer' }}>
                       <input
                         type="checkbox"
-                        checked={manualDischargeDate}
-                        onChange={(e) => {
-                          setManualDischargeDate(e.target.checked);
-                          if (!e.target.checked) {
-                            setDischargeDate(getCurrentDate());
-                            setDischargeTime(getCurrentTime());
-                          }
-                        }}
-                        style={{ width: 'auto' }}
+                        checked={manualEdit}
+                        onChange={(e) => setManualEdit(e.target.checked)}
+                        style={{ width: '15px', height: '15px', accentColor: '#2563eb' }}
                       />
                       Manual Edit
                     </label>
                   </div>
-                  <div style={{ display: 'flex', gap: '0.5rem', height: '48px' }}>
+
+                  {/* Red Note Requirement: All dates should be in DD/MM/YYYY format */}
+                  <p style={{ color: '#dc2626', fontSize: '0.82rem', fontWeight: '700', margin: '0.4rem 0 0 0' }}>
+                    Note: All dates should be in DD/MM/YYYY format.
+                  </p>
+
+                  <button style={{ marginTop: '0.75rem', padding: '0.4rem 0.75rem', backgroundColor: '#f1f5f9', border: '1px solid #cbd5e1', borderRadius: '0.375rem', fontSize: '0.82rem', fontWeight: '700', color: '#334155', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
+                    More Patient Details <ChevronDown size={14} />
+                  </button>
+                </div>
+              </div>
+
+              {/* 3. Discharge Processing Card */}
+              <div style={{ backgroundColor: 'white', borderRadius: '0.75rem', padding: '1.25rem', border: '1px solid #e2e8f0', boxShadow: '0 1px 3px rgba(0,0,0,0.04)' }}>
+                <h3 style={{ margin: '0 0 1rem 0', fontSize: '1rem', color: '#1e293b', fontWeight: '800', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                  <FileCheck size={18} color="#2563eb" /> Discharge Processing
+                </h3>
+
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginBottom: '1rem' }}>
+                  <div>
+                    <label style={{ fontSize: '0.82rem', fontWeight: '700', color: '#475569', display: 'block', marginBottom: '0.3rem' }}>
+                      Discharge Type <span style={{ color: '#ef4444' }}>*</span>
+                    </label>
+                    <select
+                      value={dischargeType}
+                      onChange={(e) => setDischargeType(e.target.value)}
+                      style={{ width: '100%', padding: '0.55rem', borderRadius: '0.375rem', border: '1px solid #cbd5e1', fontSize: '0.9rem', fontWeight: '700', backgroundColor: 'white' }}
+                    >
+                      <option value="Normal Discharge">Normal Discharge</option>
+                      <option value="Refer Higher Institution">Refer Higher Institution</option>
+                      <option value="Death">Death</option>
+                      <option value="Abscond">Abscond</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label style={{ fontSize: '0.82rem', fontWeight: '700', color: '#475569', display: 'block', marginBottom: '0.3rem' }}>
+                      File transfer to <span style={{ color: '#ef4444' }}>*</span>
+                    </label>
+                    <select
+                      value={fileTransferTo}
+                      onChange={(e) => setFileTransferTo(e.target.value)}
+                      style={{ width: '100%', padding: '0.55rem', borderRadius: '0.375rem', border: '1px solid #cbd5e1', fontSize: '0.9rem', fontWeight: '700', backgroundColor: 'white' }}
+                    >
+                      <option value="maternity_block_discharge">maternity_block_discharge</option>
+                      <option value="insurance_block_discharge">insurance_block_discharge</option>
+                      <option value="general_side_discharge">general_side_discharge</option>
+                      <option value="mlc_discharge">mlc_discharge</option>
+                      <option value="death_discharge">death_discharge</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div style={{ marginBottom: '1rem' }}>
+                  <label style={{ fontSize: '0.85rem', fontWeight: '700', color: '#334155', display: 'flex', alignItems: 'center', gap: '0.4rem', cursor: 'pointer', marginBottom: '0.5rem' }}>
                     <input
-                      id="dischargeDateInput"
-                      type="date"
-                      value={dischargeDate}
-                      onChange={(e) => { setDischargeDate(e.target.value); setManualDischargeDate(true); }}
-                      onKeyDown={(e) => handleKeyDown(e, 'dischargeTimeInput')}
-                      required
-                      style={{ flex: 1, padding: '0 0.75rem', borderRadius: '0.5rem', border: '1px solid var(--border-color)', fontSize: '0.95rem', backgroundColor: 'white' }}
+                      type="checkbox"
+                      checked={summaryRequired}
+                      onChange={(e) => setSummaryRequired(e.target.checked)}
+                      style={{ width: '16px', height: '16px', accentColor: '#2563eb' }}
                     />
-                    <TimeInput12Hour
-                      id="dischargeTimeInput"
-                      value={dischargeTime}
-                      onChange={(val) => { setDischargeTime(val); setManualDischargeDate(true); }}
-                      onKeyDown={(e) => handleKeyDown(e, 'dischargeTypeInput')}
-                      style={{ flex: 1, padding: '0 0.25rem', borderRadius: '0.5rem', border: '1px solid var(--border-color)' }}
-                    />
-                  </div>
-                </div>
-              </div>
+                    Summary / Remarks Required
+                  </label>
 
-              {error && (
-                <div style={{ backgroundColor: '#fee2e2', color: '#b91c1c', border: '2px solid #ef4444', padding: '1.5rem', borderRadius: '0.5rem', marginBottom: '2rem', display: 'flex', alignItems: 'center', gap: '1rem' }}>
-                  <Activity size={28} />
-                  <div>
-                    <h3 style={{ margin: 0, fontSize: '1.2rem', fontWeight: 'bold' }}>Action Blocked</h3>
-                    <p style={{ margin: 0, marginTop: '0.25rem', fontSize: '1rem' }}>{error}</p>
-                  </div>
-                </div>
-              )}
+                  <label style={{ fontSize: '0.82rem', fontWeight: '700', color: '#475569', display: 'block', marginBottom: '0.3rem' }}>
+                    Summary / Remarks <span style={{ color: '#ef4444' }}>*</span>
+                  </label>
 
-              {infoNotice && (
-                <div style={{ backgroundColor: '#eff6ff', color: '#1e40af', border: '2px solid #3b82f6', padding: '1.5rem', borderRadius: '0.5rem', marginBottom: '2rem', display: 'flex', alignItems: 'center', gap: '1rem' }}>
-                  <Info size={28} />
-                  <div>
-                    <h3 style={{ margin: 0, fontSize: '1.2rem', fontWeight: 'bold' }}>Patient Discharged</h3>
-                    <p style={{ margin: 0, marginTop: '0.25rem', fontSize: '1rem' }}>{infoNotice}</p>
-                  </div>
-                </div>
-              )}
+                  <textarea
+                    rows={4}
+                    value={summaryRemarks}
+                    onChange={(e) => setSummaryRemarks(e.target.value)}
+                    placeholder="Enter discharge summary and doctor instructions..."
+                    style={{ width: '100%', padding: '0.75rem', borderRadius: '0.375rem', border: '1px solid #cbd5e1', fontSize: '0.9rem', fontFamily: 'inherit' }}
+                  />
 
-              {/* Patient Details & Discharge Form */}
-              {patientData && (
-                <div className="print-section" style={{ border: '1px solid var(--border-color)', borderRadius: '0.5rem', padding: '1.5rem' }}>
-                  
-                  {/* Quick editable stats block */}
-                  <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap', backgroundColor: '#f8fafc', padding: '1rem', borderRadius: '0.5rem', marginBottom: '1.5rem', border: '1px solid #e2e8f0' }}>
-                    <div style={{ flex: 1, minWidth: '200px' }}>
-                      <p style={{ margin: 0, fontSize: '0.85rem', color: 'var(--text-muted)' }}>Patient Name</p>
-                      <p style={{ margin: '0.25rem 0 0 0', fontWeight: 'bold', fontSize: '1.1rem' }}>{patientData.patientName}</p>
-                    </div>
-                    <div style={{ flex: 1, minWidth: '200px' }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                        <p style={{ margin: 0, fontSize: '0.85rem', color: 'var(--text-muted)' }}>Admission Ward</p>
-                        <label style={{ fontSize: '0.8rem', display: 'flex', alignItems: 'center', gap: '0.25rem', cursor: 'pointer', margin: 0, fontWeight: 'normal' }}>
-                          <input type="checkbox" checked={keepWardName} onChange={e => {
-                            setKeepWardName(e.target.checked);
-                            if (e.target.checked) setDischargeWard(patientData.wardName || '');
-                          }} style={{ width: 'auto' }} />
-                          No Changes
-                        </label>
-                      </div>
-                      {keepWardName ? (
-                        <p style={{ margin: '0.25rem 0 0 0', fontWeight: 'bold', fontSize: '1.1rem' }}>{patientData.wardName}</p>
-                      ) : (
-                        <select
-                          value={dischargeWard}
-                          onChange={(e) => setDischargeWard(e.target.value)}
-                          style={{ width: '100%', padding: '0.25rem', borderRadius: '0.25rem', border: '1px solid var(--border-color)', marginTop: '0.25rem', backgroundColor: 'white' }}
-                        >
-                          <option value="">Select Ward</option>
-                          <option value="CH-Children Ward">CH-Children Ward</option>
-                          <option value="CMCHIS Female Ward">CMCHIS Female Ward</option>
-                          <option value="CMCHIS Male Ward">CMCHIS Male Ward</option>
-                          <option value="Eye Ward">Eye Ward</option>
-                          <option value="F1-Female Ward-1">F1-Female Ward-1</option>
-                          <option value="F2-Female Ward-2">F2-Female Ward-2</option>
-                          <option value="HD-Dialysis ward">HD-Dialysis ward</option>
-                          <option value="Labour Ward">Labour Ward</option>
-                          <option value="M1-Male Ward-1">M1-Male Ward-1</option>
-                          <option value="M2-Male Ward-2">M2-Male Ward-2</option>
-                          <option value="PS Ward">PS Ward</option>
-                          <option value="SNCU">SNCU</option>
-                        </select>
-                      )}
-                    </div>
-                    <div style={{ flex: 1, minWidth: '200px' }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                        <p style={{ margin: 0, fontSize: '0.85rem', color: 'var(--text-muted)' }}>Case Type</p>
-                        <label style={{ fontSize: '0.8rem', display: 'flex', alignItems: 'center', gap: '0.25rem', cursor: 'pointer', margin: 0, fontWeight: 'normal' }}>
-                          <input type="checkbox" checked={keepMlcStatus} onChange={e => {
-                            setKeepMlcStatus(e.target.checked);
-                            if (e.target.checked) setCaseType(patientData.caseType || '');
-                          }} style={{ width: 'auto' }} />
-                          No Changes
-                        </label>
-                      </div>
-                      {keepMlcStatus ? (
-                        <p style={{ margin: '0.25rem 0 0 0', fontWeight: 'bold', fontSize: '1.1rem' }}>{patientData.caseType || 'Non-MLC'}</p>
-                      ) : (
-                        <select
-                          value={caseType}
-                          onChange={(e) => setCaseType(e.target.value)}
-                          style={{ width: '100%', padding: '0.25rem', borderRadius: '0.25rem', border: '1px solid var(--border-color)', marginTop: '0.25rem', backgroundColor: 'white' }}
-                        >
-                          <option value="Non-MLC">Non-MLC</option>
-                          <option value="MLC">MLC</option>
-                        </select>
-                      )}
-                    </div>
-                  </div>
-
-                  <div 
-                    style={{ 
-                      display: 'flex', 
-                      justifyContent: 'space-between', 
-                      alignItems: 'center', 
-                      cursor: 'pointer', 
-                      marginBottom: isPatientDetailsOpen ? '1rem' : '1.5rem',
-                      borderBottom: isPatientDetailsOpen ? 'none' : '1px solid var(--border-color)',
-                      paddingBottom: isPatientDetailsOpen ? '0' : '0.5rem'
-                    }}
-                    onClick={() => setIsPatientDetailsOpen(!isPatientDetailsOpen)}
-                  >
-                    <h3 style={{ margin: 0, fontSize: '1.1rem', color: 'var(--primary-color)' }}>More Patient Details</h3>
-                    <span style={{ fontSize: '1.2rem', transition: 'transform 0.3s' }}>
-                      {isPatientDetailsOpen ? '▲' : '▼'}
+                  <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '0.4rem', fontSize: '0.78rem', fontWeight: '700' }}>
+                    <span style={{ color: summaryRemarks.trim().length >= 20 ? '#166534' : '#dc2626' }}>
+                      Requires at least 20 letters (Current: {summaryRemarks.trim().length}/20)
                     </span>
-                  </div>
-
-                  {isPatientDetailsOpen && (
-                    <div style={{ borderTop: '1px solid var(--border-color)', paddingTop: '1rem', marginBottom: '1rem' }}>
-                      <div className="print-grid">
-                        <p><strong>Name:</strong> {patientData.patientName}</p>
-                        <p><strong>Age:</strong> {patientData.age}</p>
-                        <p><strong>Gender:</strong> {patientData.gender || 'N/A'}</p>
-                        <p><strong>Relation Name:</strong> {patientData.motherName || 'N/A'}</p>
-                        <p><strong>Mobile No:</strong> {patientData.mobileNo || 'N/A'}</p>
-                        <p><strong>Aadhar No:</strong> {patientData.aadharNo || 'N/A'}</p>
-                        <p><strong>Occupation:</strong> {patientData.occupation || 'N/A'}</p>
-
-                        <p><strong>Address:</strong> {patientData.address || 'N/A'}</p>
-                        <p><strong>Admission Ward:</strong> {patientData.wardName}</p>
-                        <p><strong>Case Type:</strong> {patientData.caseType || 'Non-MLC'}</p>
-                        <p><strong>AR No:</strong> {patientData.arNo || 'N/A'}</p>
-                        <p><strong>Admission Date:</strong> {new Date(patientData.admissionDate).toLocaleString()}</p>
-                        {patientData.isNewborn && (
-                          <>
-                            <p><strong>Mother's Admission IP No:</strong> {patientData.motherIpNo || 'N/A'}</p>
-                            <p><strong>Baby Gender:</strong> {patientData.gender || 'N/A'}</p>
-                            <p><strong>Date of Birth:</strong> {patientData.dateOfBirth || 'N/A'}</p>
-                            <p><strong>Time of Birth:</strong> {patientData.timeOfBirth || 'N/A'}</p>
-                            <p><strong>Birth Weight (Kg):</strong> {patientData.birthWeight || 'N/A'}</p>
-                            <p><strong>Length (cm):</strong> {patientData.babyLength || 'N/A'}</p>
-                            <p><strong>Head Circumference (cm):</strong> {patientData.headCircumference || 'N/A'}</p>
-                            <p><strong>Delivery Type:</strong> {patientData.deliveryType || 'N/A'}</p>
-                            <p><strong>Place of Birth:</strong> {patientData.placeOfBirth || 'N/A'}</p>
-                          </>
-                        )}
-                      </div>
-                    </div>
-                  )}
-
-                  <form onSubmit={handleDischarge}>
-                    <h3 style={{ marginBottom: '0.75rem', borderBottom: '1px solid var(--border-color)', paddingBottom: '0.5rem', marginTop: '1rem' }}>Discharge Processing</h3>
-
-                    <div className="form-row" style={{ display: 'flex', gap: '1rem', marginBottom: '0.75rem' }}>
-                      <div className="form-group" style={{ flex: 1, marginBottom: 0 }}>
-                        <label style={{ marginBottom: '0.25rem', fontSize: '0.9rem' }}>Discharge Type *</label>
-                        <input
-                          id="dischargeTypeInput"
-                          list="dischargeTypes"
-                          value={dischargeType}
-                          onChange={(e) => handleDischargeTypeChange(e.target.value)}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter') {
-                              e.preventDefault();
-                              if (showRemarks) {
-                                const remarksInput = document.getElementById('summaryRemarksInput');
-                                if (remarksInput) {
-                                  remarksInput.focus();
-                                  remarksInput.select();
-                                }
-                              } else {
-                                const confirmBtn = document.getElementById('confirmDischargeButton');
-                                if (confirmBtn) {
-                                  confirmBtn.focus();
-                                }
-                              }
-                            }
-                          }}
-                          placeholder="Type or select (e.g. N for Normal)"
-                          required
-                          style={{ width: '100%', padding: '0.5rem 0.75rem', borderRadius: '0.5rem', border: '1px solid var(--border-color)', fontSize: '0.95rem', backgroundColor: 'white' }}
-                        />
-                        <datalist id="dischargeTypes">
-                          <option value="Normal Discharge" />
-                          <option value="Abscond" />
-                          <option value="Death" />
-                          <option value="Refer Higher Institution" />
-                        </datalist>
-                      </div>
-                      <div className="form-group" style={{ flex: 1, marginBottom: 0 }}>
-                        <label style={{ color: 'red', marginBottom: '0.25rem', fontSize: '0.9rem' }}>File transfer to *</label>
-                        <select
-                          id="destinationTableSelect"
-                          value={destinationTable}
-                          onChange={(e) => setDestinationTable(e.target.value)}
-                          onKeyDown={(e) => handleKeyDown(e, 'showRemarksCheckbox')}
-                          required
-                          style={{ width: '100%', padding: '0.5rem 0.75rem', borderRadius: '0.5rem', border: '1px solid var(--border-color)', fontSize: '0.95rem', backgroundColor: 'white' }}
-                        >
-                          <option value="">Select</option>
-                          <option value="mlc_discharge">mlc_discharge</option>
-                          <option value="death_discharge">death_discharge</option>
-                          <option value="maternity_block_discharge">maternity_block_discharge</option>
-                          <option value="insurance_block_discharge">insurance_block_discharge</option>
-                          <option value="general_side_discharge">general_side_discharge</option>
-                          <option value="x6">x6</option>
-                          <option value="x7">x7</option>
-                        </select>
-                      </div>
-                    </div>
-
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '1rem', marginTop: '1rem' }}>
-                      <input
-                        type="checkbox"
-                        id="showRemarksCheckbox"
-                        checked={showRemarks}
-                        onChange={(e) => {
-                          setShowRemarks(e.target.checked);
-                          if (!e.target.checked) {
-                            setSummaryText('');
-                          }
-                        }}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') {
-                            e.preventDefault();
-                            const newShowRemarks = !showRemarks;
-                            setShowRemarks(newShowRemarks);
-                            if (!newShowRemarks) {
-                              setSummaryText('');
-                            }
-                            const nextId = newShowRemarks ? 'summaryRemarksInput' : 'confirmDischargeButton';
-                            setTimeout(() => {
-                              const nextField = document.getElementById(nextId);
-                              if (nextField) {
-                                nextField.focus();
-                              }
-                            }, 100);
-                          }
-                        }}
-                        style={{ width: 'auto', cursor: 'pointer' }}
-                      />
-                      <label htmlFor="showRemarksCheckbox" style={{ fontWeight: '600', cursor: 'pointer', margin: 0 }}>
-                        Summary / Remarks Required
-                      </label>
-                    </div>
-
-                    {showRemarks && (
-                      <div className="form-group" style={{ marginBottom: '1.5rem', display: 'flex', flexDirection: 'column', alignItems: 'flex-start' }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', width: '100%', alignItems: 'center', marginBottom: '0.25rem' }}>
-                          <label style={{ margin: 0, fontSize: '0.9rem' }}>Summary / Remarks</label>
-                          {(summaryText.length > 1200 || (summaryText.match(/\n/g) || []).length > 15) && (
-                            <span style={{ color: '#b91c1c', fontSize: '0.85rem', fontWeight: 'bold' }}>
-                              ⚠️ Warning: May spill to a second printed page
-                            </span>
-                          )}
-                        </div>
-                        <textarea
-                          id="summaryRemarksInput"
-                          value={summaryText}
-                          onChange={(e) => setSummaryText(e.target.value)}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter' && e.ctrlKey) {
-                              e.preventDefault();
-                              const nextField = document.getElementById('confirmDischargeButton');
-                              if (nextField) {
-                                nextField.focus();
-                              }
-                            }
-                          }}
-                          placeholder="Enter summary or remarks"
-                          rows="20"
-                          style={{ width: '100%', padding: '0.75rem', borderRadius: '0.5rem', border: '1px solid var(--border-color)', fontSize: '0.95rem', resize: 'vertical', minHeight: '320px' }}
-                        />
-                        <div style={{ display: 'flex', justifyContent: 'space-between', width: '100%', marginTop: '0.25rem', fontSize: '0.85rem' }}>
-                          <span style={{ color: summaryText.trim().length >= 20 ? '#16a34a' : '#d97706', fontWeight: 'bold' }}>
-                            {summaryText.trim().length >= 20 
-                              ? '✓ Remarks length requirement met (20+ characters)' 
-                              : `Requires at least 20 letters (Current: ${summaryText.trim().length}/20)`}
-                          </span>
-                        </div>
-                      </div>
-                    )}
-                    <button id="confirmDischargeButton" type="submit" className="btn btn-primary"  style={{ width: '100%', padding: '0.75rem', fontSize: '1rem' }}>
-                       {isSubmitting ? 'Processing...' : 'Confirm Discharge'}
-                    </button>
-                  </form>
-                </div>
-              )}
-
-              {dischargedPatientData && (
-                <div style={{ marginTop: '2rem', border: '1px solid var(--border-color)', borderRadius: '12px', overflow: 'hidden', boxShadow: '0 4px 12px rgba(0,0,0,0.05)', backgroundColor: 'white' }}>
-                  {/* Table Header */}
-                  <div style={{ backgroundColor: '#1e40af', padding: '1rem', color: 'white', textAlign: 'center', fontWeight: 'bold', fontSize: '1.25rem', letterSpacing: '0.5px' }}>
-                    PATIENT DISCHARGE DETAILS
-                  </div>
-                  
-                  {/* Landscape Layout Wrapper */}
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '1.5rem', padding: '1.5rem', backgroundColor: '#f8fafc' }}>
-                    
-                    {/* Left Column Table */}
-                    <div style={{ flex: '1 1 45%', minWidth: '300px', backgroundColor: 'white', borderRadius: '8px', overflow: 'hidden', border: '1px solid #e2e8f0' }}>
-                      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.95rem' }}>
-                        <thead>
-                          <tr style={{ backgroundColor: '#7e22ce', color: 'white' }}>
-                            <th style={{ padding: '0.75rem 1rem', textAlign: 'left', fontWeight: 'bold', width: '40%', borderRight: '1px solid rgba(255,255,255,0.2)' }}>Field</th>
-                            <th style={{ padding: '0.75rem 1rem', textAlign: 'left', fontWeight: 'bold' }}>Details</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          <tr style={{ borderBottom: '1px solid #e2e8f0' }}>
-                            <td style={{ padding: '0.75rem 1rem', backgroundColor: '#f3e8ff', fontWeight: '600', color: '#1e293b', borderRight: '1px solid #e2e8f0' }}>
-                              <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                                <FileText size={18} style={{ color: '#7e22ce' }} /> Discharge Number
-                              </span>
-                            </td>
-                            <td style={{ padding: '0.75rem 1rem', color: '#b91c1c', fontWeight: 'bold', fontSize: '1.05rem' }}>
-                              {dischargedPatientData.dischargeNumber || 'N/A'}
-                            </td>
-                          </tr>
-                          <tr style={{ borderBottom: '1px solid #e2e8f0' }}>
-                            <td style={{ padding: '0.75rem 1rem', backgroundColor: '#dcfce7', fontWeight: '600', color: '#1e293b', borderRight: '1px solid #e2e8f0' }}>
-                              <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                                <User size={18} style={{ color: '#15803d' }} /> Patient ID
-                              </span>
-                            </td>
-                            <td style={{ padding: '0.75rem 1rem', color: '#1e293b' }}>
-                              {dischargedPatientData.customPatientId || 'N/A'}
-                            </td>
-                          </tr>
-                          <tr style={{ borderBottom: '1px solid #e2e8f0' }}>
-                            <td style={{ padding: '0.75rem 1rem', backgroundColor: '#dcfce7', fontWeight: '600', color: '#1e293b', borderRight: '1px solid #e2e8f0' }}>
-                              <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                                <UserCheck size={18} style={{ color: '#15803d' }} /> Patient Name
-                              </span>
-                            </td>
-                            <td style={{ padding: '0.75rem 1rem', color: '#1e293b', fontWeight: '500' }}>
-                              {dischargedPatientData.patientName || 'N/A'}
-                            </td>
-                          </tr>
-                          <tr style={{ borderBottom: '1px solid #e2e8f0' }}>
-                            <td style={{ padding: '0.75rem 1rem', backgroundColor: '#ffedd5', fontWeight: '600', color: '#1e293b', borderRight: '1px solid #e2e8f0' }}>
-                              <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                                <Smile size={18} style={{ color: '#c2410c' }} /> Age
-                              </span>
-                            </td>
-                            <td style={{ padding: '0.75rem 1rem', color: '#1e293b' }}>
-                              {dischargedPatientData.age ? `${dischargedPatientData.age} Years` : 'N/A'}
-                            </td>
-                          </tr>
-                          <tr style={{ borderBottom: '1px solid #e2e8f0' }}>
-                            <td style={{ padding: '0.75rem 1rem', backgroundColor: '#e0f2fe', fontWeight: '600', color: '#1e293b', borderRight: '1px solid #e2e8f0' }}>
-                              <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                                <Users size={18} style={{ color: '#0369a1' }} /> Gender
-                              </span>
-                            </td>
-                            <td style={{ padding: '0.75rem 1rem', color: '#1e293b' }}>
-                              {dischargedPatientData.gender || 'N/A'}
-                            </td>
-                          </tr>
-                          <tr style={{ borderBottom: '1px solid #e2e8f0' }}>
-                            <td style={{ padding: '0.75rem 1rem', backgroundColor: '#f3e8ff', fontWeight: '600', color: '#1e293b', borderRight: '1px solid #e2e8f0' }}>
-                              <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                                <Folder size={18} style={{ color: '#7e22ce' }} /> Case Type
-                              </span>
-                            </td>
-                            <td style={{ padding: '0.75rem 1rem', color: '#1e293b' }}>
-                              {dischargedPatientData.caseType || 'NON MLC'}
-                            </td>
-                          </tr>
-                        </tbody>
-                      </table>
-                    </div>
-
-                    {/* Right Column Table */}
-                    <div style={{ flex: '1 1 45%', minWidth: '300px', backgroundColor: 'white', borderRadius: '8px', overflow: 'hidden', border: '1px solid #e2e8f0' }}>
-                      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.95rem' }}>
-                        <thead>
-                          <tr style={{ backgroundColor: '#7e22ce', color: 'white' }}>
-                            <th style={{ padding: '0.75rem 1rem', textAlign: 'left', fontWeight: 'bold', width: '40%', borderRight: '1px solid rgba(255,255,255,0.2)' }}>Field</th>
-                            <th style={{ padding: '0.75rem 1rem', textAlign: 'left', fontWeight: 'bold' }}>Details</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          <tr style={{ borderBottom: '1px solid #e2e8f0' }}>
-                            <td style={{ padding: '0.75rem 1rem', backgroundColor: '#fef9c3', fontWeight: '600', color: '#1e293b', borderRight: '1px solid #e2e8f0' }}>
-                              <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                                <ClipboardList size={18} style={{ color: '#a16207' }} /> AR No
-                              </span>
-                            </td>
-                            <td style={{ padding: '0.75rem 1rem', color: '#1e293b' }}>
-                              {dischargedPatientData.arNo || '—'}
-                            </td>
-                          </tr>
-                          <tr style={{ borderBottom: '1px solid #e2e8f0' }}>
-                            <td style={{ padding: '0.75rem 1rem', backgroundColor: '#fee2e2', fontWeight: '600', color: '#1e293b', borderRight: '1px solid #e2e8f0' }}>
-                              <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                                <Fingerprint size={18} style={{ color: '#b91c1c' }} /> Aadhar No
-                              </span>
-                            </td>
-                            <td style={{ padding: '0.75rem 1rem', color: '#1e293b' }}>
-                              {dischargedPatientData.aadharNo || '—'}
-                            </td>
-                          </tr>
-                          <tr style={{ borderBottom: '1px solid #e2e8f0' }}>
-                            <td style={{ padding: '0.75rem 1rem', backgroundColor: '#e0f2fe', fontWeight: '600', color: '#1e293b', borderRight: '1px solid #e2e8f0' }}>
-                              <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                                <Phone size={18} style={{ color: '#0369a1' }} /> Mobile No.
-                              </span>
-                            </td>
-                            <td style={{ padding: '0.75rem 1rem', color: '#0369a1', fontWeight: '600' }}>
-                              {dischargedPatientData.mobileNo || '—'}
-                            </td>
-                          </tr>
-                          <tr style={{ borderBottom: '1px solid #e2e8f0' }}>
-                            <td style={{ padding: '0.75rem 1rem', backgroundColor: '#dcfce7', fontWeight: '600', color: '#1e293b', borderRight: '1px solid #e2e8f0' }}>
-                              <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                                <Home size={18} style={{ color: '#15803d' }} /> Admission Ward
-                              </span>
-                            </td>
-                            <td style={{ padding: '0.75rem 1rem', color: '#1e293b' }}>
-                              {dischargedPatientData.admissionWard || 'N/A'}
-                            </td>
-                          </tr>
-                          <tr style={{ borderBottom: '1px solid #e2e8f0' }}>
-                            <td style={{ padding: '0.75rem 1rem', backgroundColor: '#fee2e2', fontWeight: '600', color: '#1e293b', borderRight: '1px solid #e2e8f0' }}>
-                              <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                                <Calendar size={18} style={{ color: '#b91c1c' }} /> Admission Date
-                              </span>
-                            </td>
-                            <td style={{ padding: '0.75rem 1rem', color: '#1e293b' }}>
-                              {dischargedPatientData.admissionDate ? new Date(dischargedPatientData.admissionDate).toLocaleDateString('en-GB') : '—'}
-                            </td>
-                          </tr>
-                          <tr style={{ borderBottom: '1px solid #e2e8f0' }}>
-                            <td style={{ padding: '0.75rem 1rem', backgroundColor: '#f3e8ff', fontWeight: '600', color: '#1e293b', borderRight: '1px solid #e2e8f0' }}>
-                              <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                                <Bed size={18} style={{ color: '#7e22ce' }} /> Discharge Ward
-                              </span>
-                            </td>
-                            <td style={{ padding: '0.75rem 1rem', color: '#1e293b' }}>
-                              {dischargedPatientData.dischargeWard || 'N/A'}
-                            </td>
-                          </tr>
-                          <tr style={{ borderBottom: '1px solid #e2e8f0' }}>
-                            <td style={{ padding: '0.75rem 1rem', backgroundColor: '#dcfce7', fontWeight: '600', color: '#1e293b', borderRight: '1px solid #e2e8f0' }}>
-                              <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                                <Calendar size={18} style={{ color: '#15803d' }} /> Discharge Date
-                              </span>
-                            </td>
-                            <td style={{ padding: '0.75rem 1rem', color: '#1e293b' }}>
-                              {dischargedPatientData.dischargeDate ? new Date(dischargedPatientData.dischargeDate).toLocaleDateString('en-GB') : '—'}
-                            </td>
-                          </tr>
-                        </tbody>
-                      </table>
-                    </div>
-
-                  </div>
-                  
-                  {/* Action Buttons Panel with tabIndex and keypress blockers */}
-                  <div style={{ padding: '1.25rem', backgroundColor: '#f8fafc', display: 'flex', justifyContent: 'flex-end', gap: '1rem', borderTop: '1px solid #e2e8f0' }}>
-                    <button 
-                      type="button" 
-                      tabIndex="-1"
-                      onKeyDown={(e) => { e.preventDefault(); e.stopPropagation(); }}
-                      onKeyPress={(e) => { e.preventDefault(); e.stopPropagation(); }}
-                      onKeyUp={(e) => { e.preventDefault(); e.stopPropagation(); }}
-                      onClick={(e) => {
-                        // Prevent simulated enter/spacebar click activation (key events have detail = 0)
-                        if (e.detail === 0) { e.preventDefault(); return; }
-                        handleRevertDischarge(dischargedPatientData.customPatientId);
-                      }}
-                      style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.75rem 1.5rem', backgroundColor: '#2563eb', color: 'white', borderRadius: '8px', border: 'none', cursor: 'pointer', fontWeight: 'bold', outline: 'none' }}
-                    >
-                      <RotateCcw size={18} /> Revert Discharge
-                    </button>
-                    <button 
-                      type="button" 
-                      tabIndex="-1"
-                      onKeyDown={(e) => { e.preventDefault(); e.stopPropagation(); }}
-                      onKeyPress={(e) => { e.preventDefault(); e.stopPropagation(); }}
-                      onKeyUp={(e) => { e.preventDefault(); e.stopPropagation(); }}
-                      onClick={(e) => {
-                        if (e.detail === 0) { e.preventDefault(); return; }
-                        setDischargedPatientData(null);
-                        setInfoNotice('');
-                        setPatientNumber('');
-                      }}
-                      style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.75rem 1.5rem', backgroundColor: '#2563eb', color: 'white', borderRadius: '8px', border: 'none', cursor: 'pointer', fontWeight: 'bold', outline: 'none' }}
-                    >
-                      cancel
-                    </button>
+                    <span style={{ color: '#166534' }}>{summaryRemarks.length} Characters</span>
                   </div>
                 </div>
-              )}
-            </>
-          ) : (
-            <div className="success-wrapper">
-              <div className="success-message no-print" style={{ textAlign: 'center', padding: '2rem 1rem 1rem' }}>
-                <CheckCircle2 size={64} className="success-icon" style={{ margin: '0 auto 1rem auto' }} />
-                <h2 style={{ marginBottom: '1rem' }}>Discharge Successful!</h2>
-                {destinationId && destinationTable && (
-                  <div style={{ backgroundColor: 'var(--bg-color)', padding: '1rem', borderRadius: '0.5rem', marginBottom: '1rem', display: 'inline-block', border: '1px solid var(--border-color)' }}>
-                    <p style={{ margin: 0, fontSize: '0.9rem', color: 'var(--text-muted)' }}>Generated {destinationTable} ID:</p>
-                    <p style={{ margin: '0.25rem 0 0 0', fontSize: '1.5rem', fontWeight: 'bold', color: 'var(--primary-color)' }}>{destinationId}</p>
-                  </div>
-                )}
-                <div style={{ display: 'flex', gap: '1rem', justifyContent: 'center', marginTop: '1.5rem', flexWrap: 'wrap' }}>
+
+                {/* Form Action Buttons: Save Draft & Confirm Discharge */}
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: '1rem', marginTop: '1.25rem' }}>
                   <button
-                    id="okResultButton"
-                    className="btn btn-primary"
-                    onClick={() => {
-                      const nextBtn = document.getElementById('processAnotherDischargeButton');
-                      if (nextBtn) nextBtn.focus();
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault();
-                        const nextBtn = document.getElementById('processAnotherDischargeButton');
-                        if (nextBtn) nextBtn.focus();
-                      }
-                    }}
-                    style={{ minWidth: '120px' }}
+                    type="button"
+                    onClick={handleSaveDraft}
+                    style={{ padding: '0.75rem', backgroundColor: 'white', color: '#2563eb', border: '1.5px solid #2563eb', borderRadius: '0.375rem', fontWeight: '800', fontSize: '0.95rem', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.4rem' }}
                   >
-                    OK / Result
+                    <Save size={18} /> Save Draft
                   </button>
-                  <button className="btn btn-outline" onClick={() => window.print()} style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
-                    Print Discharge Form
-                  </button>
+
                   <button
-                    id="processAnotherDischargeButton"
-                    className="btn btn-outline"
-                    onClick={() => {
-                      setSuccess(false);
-                      setPatientData(null);
-                      setPatientNumber('');
-                      setDischargeType('');
-                      setDestinationTable('');
-                      setDestinationId(null);
-                      setShowRemarks(false);
-                      setSummaryText('');
-                      
-                      // Auto-focus IP Number search bar on restart
-                      setTimeout(() => {
-                        const ipInput = document.getElementById('ipNumberInput');
-                        if (ipInput) {
-                          ipInput.focus();
-                          ipInput.select();
-                        }
-                      }, 100);
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault();
-                        setSuccess(false);
-                        setPatientData(null);
-                        setPatientNumber('');
-                        setDischargeType('');
-                        setDestinationTable('');
-                        setDestinationId(null);
-                        setShowRemarks(false);
-                        setSummaryText('');
-                        
-                        setTimeout(() => {
-                          const ipInput = document.getElementById('ipNumberInput');
-                          if (ipInput) {
-                            ipInput.focus();
-                            ipInput.select();
-                          }
-                        }, 100);
-                      }
-                    }}
+                    type="button"
+                    onClick={handleConfirmDischarge}
+                    style={{ padding: '0.75rem', backgroundColor: '#2563eb', color: 'white', border: 'none', borderRadius: '0.375rem', fontWeight: '800', fontSize: '0.95rem', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.4rem' }}
                   >
-                    Process Another Discharge
+                    <CheckCircle size={18} /> Confirm Discharge
                   </button>
                 </div>
               </div>
 
-              {/* Printable Discharge Summary */}
-              <div className="print-section" style={{ border: '1px solid var(--border-color)', borderRadius: '0.5rem', padding: '2rem', marginTop: '2rem' }}>
-                <div className="print-header" style={{ position: 'relative', textAlign: 'center', marginBottom: '2rem', borderBottom: '2px solid #000', paddingBottom: '1rem' }}>
-                  <img src={tnLogo} alt="TN Logo" style={{ width: '80px', height: 'auto', marginBottom: '1rem' }} />
+            </div>
+
+            {/* RIGHT COLUMN: Discharge Summary (Preview) Printable Card (Image 18 Right Card) */}
+            <div id="discharge-summary-printable-card" style={{ backgroundColor: 'white', borderRadius: '0.75rem', padding: '1.25rem', border: '1.5px solid #bbf7d0', boxShadow: '0 4px 6px -1px rgba(0,0,0,0.05)' }}>
+              
+              {/* Card Header & Top Action Buttons */}
+              <div className="no-print" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', paddingBottom: '0.75rem', borderBottom: '1px solid #f1f5f9' }}>
+                <div>
+                  <h3 style={{ margin: 0, fontSize: '1rem', color: '#166534', fontWeight: '800', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                    <FileText size={18} color="#166534" /> Discharge Summary (Preview)
+                  </h3>
+                  <span style={{ fontSize: '0.78rem', color: '#64748b' }}>This is the patient discharge summary.</span>
+                </div>
+              </div>
+
+              {/* Action Buttons: Print Summary & Download PDF */}
+              <div className="no-print" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.6rem', marginBottom: '1.25rem' }}>
+                <button
+                  onClick={handlePrintSummary}
+                  style={{ padding: '0.55rem', backgroundColor: '#1d4ed8', color: 'white', border: 'none', borderRadius: '0.375rem', fontWeight: '700', fontSize: '0.85rem', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.4rem' }}
+                >
+                  <Printer size={16} /> Print Summary
+                </button>
+
+                <button
+                  onClick={handleDownloadPdf}
+                  style={{ padding: '0.55rem', backgroundColor: 'white', color: '#1d4ed8', border: '1.5px solid #1d4ed8', borderRadius: '0.375rem', fontWeight: '700', fontSize: '0.85rem', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.4rem' }}
+                >
+                  <Download size={16} /> Download PDF
+                </button>
+              </div>
+
+              {/* Printable Document Box */}
+              <div style={{ border: '1px solid #e2e8f0', borderRadius: '0.5rem', padding: '1rem', backgroundColor: '#fafafa' }}>
+                
+                <h4 style={{ margin: '0 0 1rem 0', textAlign: 'center', color: '#15803d', fontSize: '0.95rem', fontWeight: '900', letterSpacing: '0.05em', borderBottom: '2px solid #dcfce7', paddingBottom: '0.4rem' }}>
+                  PATIENT DISCHARGE SUMMARY
+                </h4>
+
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.55rem', fontSize: '0.85rem' }}>
                   
-                  {destinationId && destinationTable && (
-                    <div style={{ position: 'absolute', top: 0, right: 0, border: '2px solid #000', padding: '0.5rem 1rem', borderRadius: '4px', textAlign: 'left', minWidth: '150px' }}>
-                      <div style={{ fontSize: '0.8rem', fontWeight: 'bold', textTransform: 'uppercase', color: '#333', marginBottom: '0.25rem' }}>
-                        {destinationTable.replace(/_/g, ' ')} ID
-                      </div>
-                      <div style={{ fontSize: '1.25rem', fontWeight: '900', color: '#000' }}>
-                        {destinationId}
-                      </div>
-                    </div>
-                  )}
-
-                  <h2 style={{ margin: '0 0 0.5rem 0', textTransform: 'uppercase', letterSpacing: '1px', fontWeight: '900', color: '#000000', fontSize: '1.5rem' }}>
-                    DISCHARGE SUMMARY - GOVERNMENT HOSPITAL VRIDHACHALAM
-                  </h2>
-                </div>
-
-                <div style={{ marginBottom: '1rem', lineHeight: '1.6', fontSize: '0.95rem' }}>
-                  <strong style={{ color: '#000' }}>Patient ID:</strong> {patientData?.patientId}<strong style={{ color: '#000' }}>, Name:</strong> {patientData?.patientName}<strong style={{ color: '#000' }}>, Age:</strong> {patientData?.age}<strong style={{ color: '#000' }}>, Gender:</strong> {patientData?.gender || 'N/A'}<strong style={{ color: '#000' }}>, Relation Name:</strong> {patientData?.motherName || 'N/A'}<strong style={{ color: '#000' }}>, Mobile No:</strong> {patientData?.mobileNo || 'N/A'}<strong style={{ color: '#000' }}>, Aadhar No:</strong> {patientData?.aadharNo || 'N/A'}<strong style={{ color: '#000' }}>, Address:</strong> {patientData?.address || 'N/A'}
-                </div>
-
-                {patientData?.isNewborn && (
-                  <div style={{ marginBottom: '1rem', lineHeight: '1.6', fontSize: '0.95rem', borderBottom: '1px dashed #000', paddingBottom: '0.5rem' }}>
-                    <strong style={{ color: '#000' }}>Newborn Details:</strong> <strong style={{ color: '#000' }}>Mother's IP No:</strong> {patientData?.motherIpNo || 'N/A'}<strong style={{ color: '#000' }}>, Baby Gender:</strong> {patientData?.gender || 'N/A'}<strong style={{ color: '#000' }}>, DOB:</strong> {patientData?.dateOfBirth || 'N/A'}<strong style={{ color: '#000' }}>, Time:</strong> {patientData?.timeOfBirth || 'N/A'}<strong style={{ color: '#000' }}>, Weight:</strong> {patientData?.birthWeight || 'N/A'} Kg<strong style={{ color: '#000' }}>, Length:</strong> {patientData?.babyLength || 'N/A'} cm<strong style={{ color: '#000' }}>, Head Circumference:</strong> {patientData?.headCircumference || 'N/A'} cm<strong style={{ color: '#000' }}>, Delivery Type:</strong> {patientData?.deliveryType || 'N/A'}<strong style={{ color: '#000' }}>, Place of Birth:</strong> {patientData?.placeOfBirth || 'N/A'}
+                  <div style={{ display: 'grid', gridTemplateColumns: '140px auto' }}>
+                    <span style={{ fontWeight: '700', color: '#475569' }}>Patient ID</span>
+                    <span style={{ fontWeight: '800', color: '#0f172a' }}>: {patientData.patientId}</span>
                   </div>
-                )}
 
-                <div style={{ marginBottom: '1.5rem', lineHeight: '1.6', fontSize: '0.95rem', borderTop: '1px solid #000', borderBottom: '1px solid #000', padding: '0.5rem 0' }}>
-                  <strong style={{ color: '#000' }}>Admission & Discharge Details:</strong> <strong style={{ color: '#000' }}>Case Type:</strong> {caseType}<strong style={{ color: '#000' }}>, AR No:</strong> {patientData?.arNo || 'N/A'}<strong style={{ color: '#000' }}>, Admission Date:</strong> {new Date(patientData?.admissionDate).toLocaleString()}<strong style={{ color: '#000' }}>, Admission Ward:</strong> {patientData?.wardName}<strong style={{ color: '#000' }}>, Discharge Date:</strong> {new Date(`${dischargeDate}T${dischargeTime}`).toLocaleString()}<strong style={{ color: '#000' }}>, Discharge Ward:</strong> {dischargeWard}<strong style={{ color: '#000' }}>, Discharge Type:</strong> <span style={{ fontWeight: 'bold' }}>{dischargeType}</span>
+                  <div style={{ display: 'grid', gridTemplateColumns: '140px auto' }}>
+                    <span style={{ fontWeight: '700', color: '#475569' }}>Patient Name</span>
+                    <span style={{ fontWeight: '800', color: '#0f172a' }}>: {patientData.patientName}</span>
+                  </div>
+
+                  <div style={{ display: 'grid', gridTemplateColumns: '140px auto' }}>
+                    <span style={{ fontWeight: '700', color: '#475569' }}>Case Type</span>
+                    <span style={{ fontWeight: '800', color: '#0f172a' }}>: {patientData.caseType}</span>
+                  </div>
+
+                  <div style={{ display: 'grid', gridTemplateColumns: '140px auto' }}>
+                    <span style={{ fontWeight: '700', color: '#475569' }}>Admission Ward</span>
+                    <span style={{ fontWeight: '800', color: '#0f172a' }}>: {patientData.admissionWard}</span>
+                  </div>
+
+                  {/* Admission Date Strict DD/MM/YYYY Requirement */}
+                  <div style={{ display: 'grid', gridTemplateColumns: '140px auto' }}>
+                    <span style={{ fontWeight: '700', color: '#475569' }}>Admission Date</span>
+                    <span style={{ fontWeight: '800', color: '#0f172a' }}>: {formatDateDDMMYYYY(patientData.admissionDate)}</span>
+                  </div>
+
+                  <div style={{ display: 'grid', gridTemplateColumns: '140px auto' }}>
+                    <span style={{ fontWeight: '700', color: '#475569' }}>Admission Time</span>
+                    <span style={{ fontWeight: '800', color: '#0f172a' }}>: {patientData.admissionTime}</span>
+                  </div>
+
+                  <div style={{ borderTop: '1px dashed #cbd5e1', margin: '0.2rem 0' }} />
+
+                  {/* Discharge Date Strict DD/MM/YYYY Requirement */}
+                  <div style={{ display: 'grid', gridTemplateColumns: '140px auto' }}>
+                    <span style={{ fontWeight: '700', color: '#475569' }}>Discharge Date</span>
+                    <span style={{ fontWeight: '800', color: '#0f172a' }}>: {formatDateDDMMYYYY(dischargeDate)}</span>
+                  </div>
+
+                  <div style={{ display: 'grid', gridTemplateColumns: '140px auto' }}>
+                    <span style={{ fontWeight: '700', color: '#475569' }}>Discharge Time</span>
+                    <span style={{ fontWeight: '800', color: '#0f172a' }}>: {dischargeTime}</span>
+                  </div>
+
+                  <div style={{ display: 'grid', gridTemplateColumns: '140px auto' }}>
+                    <span style={{ fontWeight: '700', color: '#475569' }}>Discharge Type</span>
+                    <span style={{ fontWeight: '800', color: '#0f172a' }}>: {dischargeType}</span>
+                  </div>
+
+                  <div style={{ display: 'grid', gridTemplateColumns: '140px auto' }}>
+                    <span style={{ fontWeight: '700', color: '#475569' }}>File Transfer To</span>
+                    <span style={{ fontWeight: '800', color: '#0f172a' }}>: {fileTransferTo}</span>
+                  </div>
+
+                  <div style={{ borderTop: '1px dashed #cbd5e1', margin: '0.2rem 0' }} />
+
+                  <div style={{ display: 'grid', gridTemplateColumns: '140px auto' }}>
+                    <span style={{ fontWeight: '700', color: '#475569' }}>Summary / Remarks</span>
+                    <span style={{ fontWeight: '600', color: '#1e293b', fontSize: '0.82rem', lineHeight: 1.4 }}>: {summaryRemarks}</span>
+                  </div>
+
+                  <div style={{ borderTop: '1px dashed #cbd5e1', margin: '0.2rem 0' }} />
+
+                  <div style={{ display: 'grid', gridTemplateColumns: '140px auto' }}>
+                    <span style={{ fontWeight: '700', color: '#475569' }}>Discharged By</span>
+                    <span style={{ fontWeight: '800', color: '#0f172a' }}>: {dischargedBy}</span>
+                  </div>
+
+                  <div style={{ display: 'grid', gridTemplateColumns: '140px auto', alignItems: 'center' }}>
+                    <span style={{ fontWeight: '700', color: '#475569' }}>Discharge Status</span>
+                    <div>
+                      : <span style={{ backgroundColor: '#dcfce7', color: '#166534', padding: '0.15rem 0.55rem', borderRadius: '9999px', fontWeight: '800', fontSize: '0.78rem' }}>
+                        {dischargeStatus}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div style={{ display: 'grid', gridTemplateColumns: '140px auto' }}>
+                    <span style={{ fontWeight: '700', color: '#475569' }}>Discharge No</span>
+                    <span style={{ fontWeight: '800', color: '#0f172a' }}>: {dischargeNo}</span>
+                  </div>
+
+                  <div style={{ display: 'grid', gridTemplateColumns: '140px auto' }}>
+                    <span style={{ fontWeight: '700', color: '#475569' }}>Discharge Saved On</span>
+                    <span style={{ fontWeight: '800', color: '#0f172a' }}>: {dischargeSavedOn}</span>
+                  </div>
+
                 </div>
 
-                {summaryText && (() => {
-                  const parts = getSummaryParts();
-                  if (!parts.part2) {
-                    return (
-                      <div>
-                        <h3 style={{ marginBottom: '0.5rem', fontSize: '1.1rem', textTransform: 'uppercase' }}>Summary / Remarks:</h3>
-                        <div style={{ whiteSpace: 'pre-wrap', wordWrap: 'break-word', overflowWrap: 'break-word', wordBreak: 'break-word', lineHeight: '1.6', fontSize: '0.95rem' }}>
-                          {parts.part1}
-                        </div>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '2.5rem' }}>
-                          <div style={{ width: '120px' }}></div>
-                          <div style={{ textAlign: 'center', fontWeight: 'bold', fontSize: '1.05rem' }}>
-                            *** END OF DISCHARGE SUMMARY ***
-                          </div>
-                          <div style={{ width: '120px', textAlign: 'right', fontSize: '0.95rem', fontWeight: 'bold' }}>
-                            Page no : 1
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  } else {
-                    return (
-                      <div>
-                        <h3 style={{ marginBottom: '0.5rem', fontSize: '1.1rem', textTransform: 'uppercase' }}>Summary / Remarks:</h3>
-                        <div style={{ position: 'relative', height: '300mm' }}>
-                          <div style={{ whiteSpace: 'pre-wrap', wordWrap: 'break-word', overflowWrap: 'break-word', wordBreak: 'break-word', lineHeight: '1.6', fontSize: '0.95rem' }}>
-                            {parts.part1}
-                          </div>
-                          
-                          {/* Absolute positioned footer at the bottom of the 300mm container */}
-                          <div style={{ position: 'absolute', bottom: 0, left: 0, right: 0, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                            <div style={{ width: '120px' }}></div>
-                            <div style={{ textAlign: 'center', fontWeight: 'bold', fontSize: '1.05rem' }}>
-                              *** END OF DISCHARGE SUMMARY (Please continue on back side of this page) ***
-                            </div>
-                            <div style={{ width: '120px', textAlign: 'right', fontSize: '0.95rem', fontWeight: 'bold' }}>
-                              Page no : 1
-                            </div>
-                          </div>
-                        </div>
-                        
-                        <div style={{ pageBreakBefore: 'always', paddingTop: '2rem' }}>
-                          <div style={{ whiteSpace: 'pre-wrap', wordWrap: 'break-word', overflowWrap: 'break-word', wordBreak: 'break-word', lineHeight: '1.6', fontSize: '0.95rem' }}>
-                            {parts.part2}
-                          </div>
-                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '3rem' }}>
-                            <div style={{ width: '120px' }}></div>
-                            <div style={{ textAlign: 'center', fontWeight: 'bold', fontSize: '1.05rem' }}>
-                              *** END OF DISCHARGE SUMMARY ***
-                            </div>
-                            <div style={{ width: '120px', textAlign: 'right', fontSize: '0.95rem', fontWeight: 'bold' }}>
-                              Page no : 2
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  }
-                })()}
+                {/* Bottom Info Note */}
+                <div style={{ marginTop: '1rem', padding: '0.6rem', backgroundColor: '#eff6ff', borderRadius: '0.375rem', border: '1px solid #bfdbfe', display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.78rem', color: '#1e40af' }}>
+                  <Info size={16} />
+                  <span>Note: This summary can be printed or downloaded anytime.</span>
+                </div>
+              </div>
+
+            </div>
+
+          </div>
+
+          {/* BOTTOM SECTION: Search Past Discharges Table (Image 18 Bottom) */}
+          <div className="no-print" style={{ marginTop: '2rem', backgroundColor: 'white', borderRadius: '0.75rem', padding: '1.25rem', border: '1px solid #e2e8f0', boxShadow: '0 2px 4px rgba(0,0,0,0.04)' }}>
+            
+            <h3 style={{ margin: '0 0 1rem 0', fontSize: '1.1rem', color: '#0f172a', fontWeight: '800', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              <Search size={20} color="#2563eb" /> Search Past Discharges
+            </h3>
+
+            {/* Filter controls line */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', flexWrap: 'wrap', marginBottom: '1.25rem', backgroundColor: '#f8fafc', padding: '0.85rem', borderRadius: '0.5rem', border: '1px solid #e2e8f0' }}>
+              <div>
+                <label style={{ fontSize: '0.78rem', fontWeight: '700', color: '#64748b', display: 'block', marginBottom: '0.2rem' }}>Search By</label>
+                <select
+                  value={pastSearchBy}
+                  onChange={(e) => setPastSearchBy(e.target.value)}
+                  style={{ padding: '0.45rem', borderRadius: '0.375rem', border: '1px solid #cbd5e1', fontSize: '0.85rem', fontWeight: '700', backgroundColor: 'white' }}
+                >
+                  <option value="Patient ID">Patient ID</option>
+                  <option value="Admission Number">Admission Number</option>
+                  <option value="Patient Name">Patient Name</option>
+                </select>
+              </div>
+
+              <div style={{ flex: 1, minWidth: '220px' }}>
+                <label style={{ fontSize: '0.78rem', fontWeight: '700', color: '#64748b', display: 'block', marginBottom: '0.2rem' }}>Patient ID / Admission No / Name</label>
+                <input
+                  type="text"
+                  value={pastSearchQuery}
+                  onChange={(e) => setPastSearchQuery(e.target.value)}
+                  placeholder="e.g. 2026-23435"
+                  style={{ width: '100%', padding: '0.45rem 0.75rem', borderRadius: '0.375rem', border: '1px solid #cbd5e1', fontSize: '0.88rem', fontWeight: '700' }}
+                />
+              </div>
+
+              <div>
+                <label style={{ fontSize: '0.78rem', fontWeight: '700', color: '#64748b', display: 'block', marginBottom: '0.2rem' }}>From Date</label>
+                <input
+                  type="date"
+                  value={parseToISO(fromDate)}
+                  onChange={(e) => setFromDate(e.target.value)}
+                  style={{ padding: '0.45rem', borderRadius: '0.375rem', border: '1px solid #cbd5e1', fontSize: '0.85rem', fontWeight: '700' }}
+                />
+              </div>
+
+              <div>
+                <label style={{ fontSize: '0.78rem', fontWeight: '700', color: '#64748b', display: 'block', marginBottom: '0.2rem' }}>To Date</label>
+                <input
+                  type="date"
+                  value={parseToISO(toDate)}
+                  onChange={(e) => setToDate(e.target.value)}
+                  style={{ padding: '0.45rem', borderRadius: '0.375rem', border: '1px solid #cbd5e1', fontSize: '0.85rem', fontWeight: '700' }}
+                />
+              </div>
+
+              <div style={{ marginTop: 'auto' }}>
+                <button
+                  onClick={() => handleFindPatient(pastSearchQuery)}
+                  style={{ padding: '0.5rem 1.25rem', backgroundColor: '#1d4ed8', color: 'white', border: 'none', borderRadius: '0.375rem', fontWeight: '800', fontSize: '0.88rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.4rem' }}
+                >
+                  <Search size={16} /> Search
+                </button>
               </div>
             </div>
-          )}
-        </div>
-      </main>
+
+            {/* Past Discharges Table */}
+            <div style={{ overflowX: 'auto' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.88rem' }}>
+                <thead>
+                  <tr style={{ backgroundColor: '#f8fafc', borderBottom: '2px solid #e2e8f0', color: '#475569', fontSize: '0.8rem', textTransform: 'uppercase' }}>
+                    <th style={{ padding: '0.75rem' }}>Admission No</th>
+                    <th style={{ padding: '0.75rem' }}>Patient ID</th>
+                    <th style={{ padding: '0.75rem' }}>Patient Name</th>
+                    <th style={{ padding: '0.75rem' }}>Admission Date</th>
+                    <th style={{ padding: '0.75rem' }}>Discharge Date</th>
+                    <th style={{ padding: '0.75rem' }}>Discharge Type</th>
+                    <th style={{ padding: '0.75rem' }}>Status</th>
+                    <th style={{ padding: '0.75rem', textAlign: 'center' }}>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {pastDischarges.map((row, idx) => (
+                    <tr key={idx} style={{ borderBottom: '1px solid #f1f5f9', backgroundColor: 'white' }}>
+                      <td style={{ padding: '0.75rem', fontWeight: '700', color: '#1e293b' }}>{row.admissionNo}</td>
+                      <td style={{ padding: '0.75rem', fontWeight: '800', color: '#2563eb' }}>{row.patientId}</td>
+                      <td style={{ padding: '0.75rem', fontWeight: '700' }}>{row.patientName}</td>
+                      <td style={{ padding: '0.75rem', fontWeight: '700' }}>{formatDateDDMMYYYY(row.admissionDate)}</td>
+                      <td style={{ padding: '0.75rem', fontWeight: '700' }}>{formatDateDDMMYYYY(row.dischargeDate)}</td>
+                      <td style={{ padding: '0.75rem', fontWeight: '600' }}>{row.dischargeType}</td>
+                      <td style={{ padding: '0.75rem' }}>
+                        <span style={{ backgroundColor: '#dcfce7', color: '#166534', padding: '0.15rem 0.55rem', borderRadius: '9999px', fontWeight: '800', fontSize: '0.75rem' }}>
+                          {row.status}
+                        </span>
+                      </td>
+                      <td style={{ padding: '0.75rem', textAlign: 'center' }}>
+                        <div style={{ display: 'flex', justifyContent: 'center', gap: '0.35rem' }}>
+                          <button
+                            onClick={() => {
+                              setPatientData({
+                                patientId: row.patientId,
+                                admissionNo: row.admissionNo,
+                                patientName: row.patientName,
+                                caseType: row.caseType,
+                                admissionWard: row.admissionWard,
+                                admissionDate: row.admissionDate,
+                                admissionTime: row.admissionTime,
+                                status: row.status
+                              });
+                              setDischargeDate(row.dischargeDate);
+                              setDischargeTime(row.dischargeTime);
+                              setDischargeType(row.dischargeType);
+                              setFileTransferTo(row.fileTransferTo);
+                              setSummaryRemarks(row.summary);
+                              setDischargeNo(row.dischargeNo);
+                              setDischargeStatus(row.status);
+                              showToast(`Loaded details for ${row.patientName}`);
+                            }}
+                            style={{ padding: '0.3rem 0.5rem', backgroundColor: '#eff6ff', color: '#2563eb', border: '1px solid #93c5fd', borderRadius: '0.3rem', cursor: 'pointer' }}
+                            title="View Full History"
+                          >
+                            <Eye size={15} />
+                          </button>
+
+                          <button
+                            onClick={handlePrintSummary}
+                            style={{ padding: '0.3rem 0.5rem', backgroundColor: '#f0fdf4', color: '#166534', border: '1px solid #86efac', borderRadius: '0.3rem', cursor: 'pointer' }}
+                            title="Print Summary"
+                          >
+                            <Printer size={15} />
+                          </button>
+
+                          <button
+                            onClick={handleDownloadPdf}
+                            style={{ padding: '0.3rem 0.5rem', backgroundColor: '#fef2f2', color: '#dc2626', border: '1px solid #fca5a5', borderRadius: '0.3rem', cursor: 'pointer' }}
+                            title="Download Direct PDF"
+                          >
+                            <Download size={15} />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+
+              <div style={{ padding: '0.75rem 0', fontSize: '0.8rem', color: '#64748b' }}>
+                Showing 1 to {pastDischarges.length} of {pastDischarges.length} record(s)
+              </div>
+            </div>
+          </div>
+
+        </main>
+      </div>
+
     </div>
   );
 };

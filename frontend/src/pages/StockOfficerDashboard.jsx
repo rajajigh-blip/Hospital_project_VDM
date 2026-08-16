@@ -9,6 +9,28 @@ import './StockDashboard.css';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
 
+const formatDateDDMMYYYY = (dateVal) => {
+  if (!dateVal || dateVal === 'N/A' || dateVal === '—') return dateVal || '—';
+  const s = String(dateVal).trim();
+  if (/^\d{4}-\d{2}-\d{2}/.test(s)) {
+    const parts = s.split('T')[0].split('-');
+    return `${parts[2]}/${parts[1]}/${parts[0]}`;
+  }
+  if (/^\d{2}\/\d{2}\/\d{4}/.test(s)) return s;
+  if (/^\d{2}-\d{2}-\d{4}/.test(s)) {
+    const parts = s.split('-');
+    return `${parts[0]}/${parts[1]}/${parts[2]}`;
+  }
+  const dateObj = new Date(s);
+  if (dateObj && !isNaN(dateObj.getTime())) {
+    const dd = String(dateObj.getDate()).padStart(2, '0');
+    const mm = String(dateObj.getMonth() + 1).padStart(2, '0');
+    const yyyy = dateObj.getFullYear();
+    return `${dd}/${mm}/${yyyy}`;
+  }
+  return s;
+};
+
 const FILTER_COLUMNS = [
   'Bill Register No',
   'Received Date',
@@ -1032,13 +1054,13 @@ const StockOfficerDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => 
                                     ● {b.status || 'Pending Verification'}
                                   </span>
                                 </td>
-                                <td style={{ padding: '0.6rem', fontSize: '0.85rem' }}>📅 {b.receivedDate || '—'}</td>
+                                <td style={{ padding: '0.6rem', fontSize: '0.85rem' }}>📅 {formatDateDDMMYYYY(b.receivedDate)}</td>
                                 <td style={{ fontWeight: '600', padding: '0.6rem', fontSize: '0.88rem' }}>{b.companyNameAndAddress ? b.companyNameAndAddress.split(',')[0].trim() : (b.companyName || '—')}</td>
                                 <td style={{ fontSize: '0.82rem', color: '#64748b', padding: '0.6rem' }}>{b.companyNameAndAddress ? b.companyNameAndAddress.split(',').slice(1).join(', ').trim() : '—'}</td>
                                 <td style={{ fontWeight: '700', color: '#1d4ed8', padding: '0.6rem', fontSize: '0.88rem' }}>{b.invoiceNo || '—'}</td>
-                                <td style={{ padding: '0.6rem', fontSize: '0.85rem' }}>{b.invoiceDate || '—'}</td>
+                                <td style={{ padding: '0.6rem', fontSize: '0.85rem' }}>{formatDateDDMMYYYY(b.invoiceDate)}</td>
                                 <td style={{ padding: '0.6rem', fontSize: '0.85rem' }}>{b.supplyOrderNo || 'N/A'}</td>
-                                <td style={{ padding: '0.6rem', fontSize: '0.85rem' }}>{b.supplyOrderDate || 'N/A'}</td>
+                                <td style={{ padding: '0.6rem', fontSize: '0.85rem' }}>{formatDateDDMMYYYY(b.supplyOrderDate)}</td>
                                 <td style={{ padding: '0.6rem', fontSize: '0.85rem' }}>{getSubHead(b)}</td>
                                 <td style={{ padding: '0.6rem', fontSize: '0.85rem' }}>{getDetailHead(b)}</td>
                               </tr>
@@ -1209,13 +1231,13 @@ const StockOfficerDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => 
                                   ● {bill.status || 'Pending Verification'}
                                 </span>
                               </td>
-                              <td style={{ padding: '1rem' }}>📅 {bill.receivedDate || '—'}</td>
+                              <td style={{ padding: '1rem' }}>📅 {formatDateDDMMYYYY(bill.receivedDate)}</td>
                               <td style={{ padding: '1rem', fontWeight: '600' }}>{companyName}</td>
                               <td style={{ padding: '1rem', fontSize: '0.88rem', color: '#64748b' }}>{address}</td>
                               <td style={{ padding: '1rem', fontWeight: '600', color: '#1d4ed8' }}>{bill.invoiceNo || '—'}</td>
-                              <td style={{ padding: '1rem' }}>{bill.invoiceDate || '—'}</td>
+                              <td style={{ padding: '1rem' }}>{formatDateDDMMYYYY(bill.invoiceDate)}</td>
                               <td style={{ padding: '1rem' }}>{bill.supplyOrderNo || 'N/A'}</td>
-                              <td style={{ padding: '1rem' }}>{bill.supplyOrderDate || 'N/A'}</td>
+                              <td style={{ padding: '1rem' }}>{formatDateDDMMYYYY(bill.supplyOrderDate)}</td>
                               <td style={{ padding: '1rem' }}>{getSubHead(bill)}</td>
                               <td style={{ padding: '1rem' }}>{getDetailHead(bill)}</td>
                             </tr>
