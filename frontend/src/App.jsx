@@ -199,7 +199,7 @@ const HIDE_HEADER_PATHS = [
   '/letters-login', '/record-room-login', '/tender-login',
   '/accounts', '/accounts-login', '/accounts-register',
   '/bill-section-login', '/bill-section-register',
-  '/departments'
+  '/departments', '/discharge', '/admin', '/stock-dashboard', '/bill-section-dashboard'
 ];
 
 

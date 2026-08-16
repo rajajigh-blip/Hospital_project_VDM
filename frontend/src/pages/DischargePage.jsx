@@ -79,7 +79,7 @@ const DischargePage = () => {
   const [fileTransferTo, setFileTransferTo] = useState('maternity_block_discharge');
   const [summaryRemarks, setSummaryRemarks] = useState('Patient delivered a healthy baby. Both mother and baby are stable. No complications during stay. Advised regular checkup and rest. Diet and medicine instructions given.');
   const [summaryRequired, setSummaryRequired] = useState(true);
-  const [dischargedBy, setDischargedBy] = useState('Stock Officer 1 (SO-1)');
+  const [dischargedBy, setDischargedBy] = useState('Duty Medical Officer (DMO)');
   const [dischargeNo, setDischargeNo] = useState('DIS-2026-08-000123');
   const [dischargeStatus, setDischargeStatus] = useState('DISCHARGED');
   const [dischargeSavedOn, setDischargeSavedOn] = useState('16/08/2026 10:40 AM');
@@ -389,17 +389,9 @@ const DischargePage = () => {
 
         {/* Date Display (DD/MM/YYYY Format Strict Requirement!) */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '1.5rem' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', backgroundColor: '#f1f5f9', padding: '0.4rem 0.85rem', borderRadius: '0.5rem', fontSize: '0.88rem', fontWeight: '700', color: '#334155' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', backgroundColor: '#f1f5f9', padding: '0.45rem 0.9rem', borderRadius: '0.5rem', fontSize: '0.88rem', fontWeight: '700', color: '#334155' }}>
             <Calendar size={18} color="#2563eb" />
             <span>16/08/2026 Saturday</span>
-          </div>
-
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
-            <div style={{ width: '32px', height: '32px', backgroundColor: '#2563eb', color: 'white', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: '800' }}>S</div>
-            <div>
-              <div style={{ fontSize: '0.85rem', fontWeight: '700', color: '#0f172a' }}>Stock Officer 1</div>
-              <div style={{ fontSize: '0.75rem', color: '#64748b' }}>SO-1</div>
-            </div>
           </div>
         </div>
       </header>
