@@ -124,6 +124,27 @@ const DateInputDDMMYYYY = ({ value, onChange, disabled, style }) => {
   );
 };
 
+// Helper to check if a field has a valid, non-empty value
+const hasVal = (val) => {
+  if (val === null || val === undefined) return false;
+  const s = String(val).trim();
+  return s !== '' && s !== '—' && s !== 'null' && s !== 'undefined';
+};
+
+// Helper to compute / auto-fill File Transfer To based on ward, case type, and discharge type
+const computeFileTransferTo = (ward, caseTypeVal, dischType) => {
+  if (dischType === 'Death') return 'death_discharge';
+  if (caseTypeVal === 'MLC') return 'mlc_discharge';
+  const w = (ward || '').toLowerCase();
+  if (w.includes('labour') || w.includes('maternity') || w.includes('postnatal') || w.includes('gynec') || w.includes('female')) {
+    return 'maternity_block_discharge';
+  }
+  if (w.includes('insurance') || w.includes('cmchis') || w.includes('scheme')) {
+    return 'insurance_block_discharge';
+  }
+  return 'general_side_discharge';
+};
+
 const DischargePage = () => {
   const navigate = useNavigate();
 
@@ -149,7 +170,13 @@ const DischargePage = () => {
   const [dischargeTime, setDischargeTime] = useState('10:38 AM');
   const [manualEdit, setManualEdit] = useState(false);
   const [dischargeType, setDischargeType] = useState('Normal Discharge');
-  const [fileTransferTo, setFileTransferTo] = useState('maternity_block_discharge');
+  const [fileTransferTo, setFileTransferTo] = useState(() => computeFileTransferTo('Labour Ward', 'NON MLC', 'Normal Discharge'));
+
+  // Auto-fill File Transfer To field when ward, case type, or discharge type changes
+  useEffect(() => {
+    const autoFilled = computeFileTransferTo(patientData.admissionWard, patientData.caseType, dischargeType);
+    setFileTransferTo(autoFilled);
+  }, [patientData.admissionWard, patientData.caseType, dischargeType]);
   const [summaryRemarks, setSummaryRemarks] = useState('Patient delivered a healthy baby. Both mother and baby are stable. No complications during stay. Advised regular checkup and rest. Diet and medicine instructions given.');
   const [summaryRequired, setSummaryRequired] = useState(true);
   const [dischargedBy, setDischargedBy] = useState('Duty Medical Officer (DMO)');
@@ -1019,87 +1046,117 @@ const DischargePage = () => {
 
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '0.55rem', fontSize: '0.85rem' }}>
                   
-                  <div style={{ display: 'grid', gridTemplateColumns: '140px auto' }}>
-                    <span style={{ fontWeight: '700', color: '#475569' }}>Patient ID</span>
-                    <span style={{ fontWeight: '800', color: '#0f172a' }}>: {patientData.patientId}</span>
-                  </div>
+                  {hasVal(patientData.patientId) && (
+                    <div style={{ display: 'grid', gridTemplateColumns: '140px auto' }}>
+                      <span style={{ fontWeight: '700', color: '#475569' }}>Patient ID</span>
+                      <span style={{ fontWeight: '800', color: '#0f172a' }}>: {patientData.patientId}</span>
+                    </div>
+                  )}
 
-                  <div style={{ display: 'grid', gridTemplateColumns: '140px auto' }}>
-                    <span style={{ fontWeight: '700', color: '#475569' }}>Patient Name</span>
-                    <span style={{ fontWeight: '800', color: '#0f172a' }}>: {patientData.patientName}</span>
-                  </div>
+                  {hasVal(patientData.patientName) && (
+                    <div style={{ display: 'grid', gridTemplateColumns: '140px auto' }}>
+                      <span style={{ fontWeight: '700', color: '#475569' }}>Patient Name</span>
+                      <span style={{ fontWeight: '800', color: '#0f172a' }}>: {patientData.patientName}</span>
+                    </div>
+                  )}
 
-                  <div style={{ display: 'grid', gridTemplateColumns: '140px auto' }}>
-                    <span style={{ fontWeight: '700', color: '#475569' }}>Case Type</span>
-                    <span style={{ fontWeight: '800', color: '#0f172a' }}>: {patientData.caseType}</span>
-                  </div>
+                  {hasVal(patientData.caseType) && (
+                    <div style={{ display: 'grid', gridTemplateColumns: '140px auto' }}>
+                      <span style={{ fontWeight: '700', color: '#475569' }}>Case Type</span>
+                      <span style={{ fontWeight: '800', color: '#0f172a' }}>: {patientData.caseType}</span>
+                    </div>
+                  )}
 
-                  <div style={{ display: 'grid', gridTemplateColumns: '140px auto' }}>
-                    <span style={{ fontWeight: '700', color: '#475569' }}>Admission Ward</span>
-                    <span style={{ fontWeight: '800', color: '#0f172a' }}>: {patientData.admissionWard}</span>
-                  </div>
+                  {hasVal(patientData.admissionWard) && (
+                    <div style={{ display: 'grid', gridTemplateColumns: '140px auto' }}>
+                      <span style={{ fontWeight: '700', color: '#475569' }}>Admission Ward</span>
+                      <span style={{ fontWeight: '800', color: '#0f172a' }}>: {patientData.admissionWard}</span>
+                    </div>
+                  )}
 
                   {/* Admission Date Strict DD/MM/YYYY Requirement */}
-                  <div style={{ display: 'grid', gridTemplateColumns: '140px auto' }}>
-                    <span style={{ fontWeight: '700', color: '#475569' }}>Admission Date</span>
-                    <span style={{ fontWeight: '800', color: '#0f172a' }}>: {formatDateDDMMYYYY(patientData.admissionDate)}</span>
-                  </div>
+                  {hasVal(patientData.admissionDate) && (
+                    <div style={{ display: 'grid', gridTemplateColumns: '140px auto' }}>
+                      <span style={{ fontWeight: '700', color: '#475569' }}>Admission Date</span>
+                      <span style={{ fontWeight: '800', color: '#0f172a' }}>: {formatDateDDMMYYYY(patientData.admissionDate)}</span>
+                    </div>
+                  )}
 
-                  <div style={{ display: 'grid', gridTemplateColumns: '140px auto' }}>
-                    <span style={{ fontWeight: '700', color: '#475569' }}>Admission Time</span>
-                    <span style={{ fontWeight: '800', color: '#0f172a' }}>: {patientData.admissionTime}</span>
-                  </div>
+                  {hasVal(patientData.admissionTime) && (
+                    <div style={{ display: 'grid', gridTemplateColumns: '140px auto' }}>
+                      <span style={{ fontWeight: '700', color: '#475569' }}>Admission Time</span>
+                      <span style={{ fontWeight: '800', color: '#0f172a' }}>: {patientData.admissionTime}</span>
+                    </div>
+                  )}
 
                   <div style={{ borderTop: '1px dashed #cbd5e1', margin: '0.2rem 0' }} />
 
                   {/* Discharge Date Strict DD/MM/YYYY Requirement */}
-                  <div style={{ display: 'grid', gridTemplateColumns: '140px auto' }}>
-                    <span style={{ fontWeight: '700', color: '#475569' }}>Discharge Date</span>
-                    <span style={{ fontWeight: '800', color: '#0f172a' }}>: {formatDateDDMMYYYY(dischargeDate)}</span>
-                  </div>
-
-                  <div style={{ display: 'grid', gridTemplateColumns: '140px auto' }}>
-                    <span style={{ fontWeight: '700', color: '#475569' }}>Discharge Time</span>
-                    <span style={{ fontWeight: '800', color: '#0f172a' }}>: {dischargeTime}</span>
-                  </div>
-
-                  <div style={{ display: 'grid', gridTemplateColumns: '140px auto' }}>
-                    <span style={{ fontWeight: '700', color: '#475569' }}>Discharge Type</span>
-                    <span style={{ fontWeight: '800', color: '#0f172a' }}>: {dischargeType}</span>
-                  </div>
-
-                  <div style={{ display: 'grid', gridTemplateColumns: '140px auto' }}>
-                    <span style={{ fontWeight: '700', color: '#475569' }}>File Transfer To</span>
-                    <span style={{ fontWeight: '800', color: '#0f172a' }}>: {fileTransferTo}</span>
-                  </div>
-
-                  <div style={{ borderTop: '1px dashed #cbd5e1', margin: '0.2rem 0' }} />
-
-                  <div style={{ display: 'grid', gridTemplateColumns: '140px auto' }}>
-                    <span style={{ fontWeight: '700', color: '#475569' }}>Summary / Remarks</span>
-                    <span style={{ fontWeight: '600', color: '#1e293b', fontSize: '0.82rem', lineHeight: 1.4 }}>: {summaryRemarks}</span>
-                  </div>
-
-                  <div style={{ borderTop: '1px dashed #cbd5e1', margin: '0.2rem 0' }} />
-
-                  <div style={{ display: 'grid', gridTemplateColumns: '140px auto' }}>
-                    <span style={{ fontWeight: '700', color: '#475569' }}>Discharged By</span>
-                    <span style={{ fontWeight: '800', color: '#0f172a' }}>: {dischargedBy}</span>
-                  </div>
-
-                  <div style={{ display: 'grid', gridTemplateColumns: '140px auto', alignItems: 'center' }}>
-                    <span style={{ fontWeight: '700', color: '#475569' }}>Discharge Status</span>
-                    <div>
-                      : <span style={{ backgroundColor: '#f0fdf4', color: '#166534', border: '1px solid #bbf7d0', padding: '0.15rem 0.55rem', borderRadius: '9999px', fontWeight: '800', fontSize: '0.78rem' }}>
-                        {dischargeStatus}
-                      </span>
+                  {hasVal(dischargeDate) && (
+                    <div style={{ display: 'grid', gridTemplateColumns: '140px auto' }}>
+                      <span style={{ fontWeight: '700', color: '#475569' }}>Discharge Date</span>
+                      <span style={{ fontWeight: '800', color: '#0f172a' }}>: {formatDateDDMMYYYY(dischargeDate)}</span>
                     </div>
-                  </div>
+                  )}
 
-                  <div style={{ display: 'grid', gridTemplateColumns: '140px auto' }}>
-                    <span style={{ fontWeight: '700', color: '#475569' }}>Discharge No</span>
-                    <span style={{ fontWeight: '800', color: '#0f172a' }}>: {dischargeNo}</span>
-                  </div>
+                  {hasVal(dischargeTime) && (
+                    <div style={{ display: 'grid', gridTemplateColumns: '140px auto' }}>
+                      <span style={{ fontWeight: '700', color: '#475569' }}>Discharge Time</span>
+                      <span style={{ fontWeight: '800', color: '#0f172a' }}>: {dischargeTime}</span>
+                    </div>
+                  )}
+
+                  {hasVal(dischargeType) && (
+                    <div style={{ display: 'grid', gridTemplateColumns: '140px auto' }}>
+                      <span style={{ fontWeight: '700', color: '#475569' }}>Discharge Type</span>
+                      <span style={{ fontWeight: '800', color: '#0f172a' }}>: {dischargeType}</span>
+                    </div>
+                  )}
+
+                  {hasVal(fileTransferTo) && (
+                    <div style={{ display: 'grid', gridTemplateColumns: '140px auto' }}>
+                      <span style={{ fontWeight: '700', color: '#475569' }}>File Transfer To</span>
+                      <span style={{ fontWeight: '800', color: '#0f172a' }}>: {fileTransferTo}</span>
+                    </div>
+                  )}
+
+                  {hasVal(summaryRemarks) && (
+                    <>
+                      <div style={{ borderTop: '1px dashed #cbd5e1', margin: '0.2rem 0' }} />
+                      <div style={{ display: 'grid', gridTemplateColumns: '140px auto' }}>
+                        <span style={{ fontWeight: '700', color: '#475569' }}>Summary / Remarks</span>
+                        <span style={{ fontWeight: '600', color: '#1e293b', fontSize: '0.82rem', lineHeight: 1.4 }}>: {summaryRemarks}</span>
+                      </div>
+                    </>
+                  )}
+
+                  {hasVal(dischargedBy) && (
+                    <>
+                      <div style={{ borderTop: '1px dashed #cbd5e1', margin: '0.2rem 0' }} />
+                      <div style={{ display: 'grid', gridTemplateColumns: '140px auto' }}>
+                        <span style={{ fontWeight: '700', color: '#475569' }}>Discharged By</span>
+                        <span style={{ fontWeight: '800', color: '#0f172a' }}>: {dischargedBy}</span>
+                      </div>
+                    </>
+                  )}
+
+                  {hasVal(dischargeStatus) && (
+                    <div style={{ display: 'grid', gridTemplateColumns: '140px auto', alignItems: 'center' }}>
+                      <span style={{ fontWeight: '700', color: '#475569' }}>Discharge Status</span>
+                      <div>
+                        : <span style={{ backgroundColor: '#f0fdf4', color: '#166534', border: '1px solid #bbf7d0', padding: '0.15rem 0.55rem', borderRadius: '9999px', fontWeight: '800', fontSize: '0.78rem' }}>
+                          {dischargeStatus}
+                        </span>
+                      </div>
+                    </div>
+                  )}
+
+                  {hasVal(dischargeNo) && (
+                    <div style={{ display: 'grid', gridTemplateColumns: '140px auto' }}>
+                      <span style={{ fontWeight: '700', color: '#475569' }}>Discharge No</span>
+                      <span style={{ fontWeight: '800', color: '#0f172a' }}>: {dischargeNo}</span>
+                    </div>
+                  )}
 
                   <div style={{ display: 'grid', gridTemplateColumns: '140px auto' }}>
                     <span style={{ fontWeight: '700', color: '#475569' }}>Discharge Saved On</span>
