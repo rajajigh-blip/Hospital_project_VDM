@@ -316,6 +316,28 @@ const DischargePage = () => {
     }
   };
 
+  // Helper to convert logo image to Base64 for PDF rendering
+  const getImageBase64 = (url) => {
+    return new Promise((resolve) => {
+      const img = new Image();
+      img.crossOrigin = 'Anonymous';
+      img.onload = () => {
+        const canvas = document.createElement('canvas');
+        canvas.width = img.width;
+        canvas.height = img.height;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0);
+        try {
+          resolve(canvas.toDataURL('image/png'));
+        } catch (e) {
+          resolve(null);
+        }
+      };
+      img.onerror = () => resolve(null);
+      img.src = url;
+    });
+  };
+
   // Direct PDF Download (Without Print Window!) - Uses Light Ink-Saving White Background
   const handleDownloadPdf = async () => {
     try {
@@ -326,13 +348,19 @@ const DischargePage = () => {
       // Top Hospital Header (Light Ink-Saving Background)
       doc.setFillColor(255, 255, 255);
       doc.rect(0, 0, 210, 24, 'F');
+
+      // Tamil Nadu Government Logo in TOP CENTER
+      const logoBase64 = await getImageBase64(tnLogo);
+      if (logoBase64) {
+        doc.addImage(logoBase64, 'PNG', 96, 2, 18, 18);
+      }
       
       // Left Title
       doc.setTextColor(15, 23, 42);
-      doc.setFontSize(13);
+      doc.setFontSize(12);
       doc.setFont('helvetica', 'bold');
       doc.text("GOVERNMENT HOSPITAL, VIRUDHACHALAM", 14, 10);
-      doc.setFontSize(8);
+      doc.setFontSize(7.5);
       doc.setTextColor(100, 116, 139);
       doc.setFont('helvetica', 'normal');
       doc.text("CUDDALORE DISTRICT — PATIENT DISCHARGE SUMMARY", 14, 16);
@@ -348,13 +376,13 @@ const DischargePage = () => {
       // Horizontal Red Line Divider (Image 22 Match)
       doc.setDrawColor(220, 38, 38);
       doc.setLineWidth(0.75);
-      doc.line(14, 23, 196, 23);
+      doc.line(14, 22, 196, 22);
 
       // Centered Title: Discharge Summary (Image 22 Match)
       doc.setTextColor(22, 101, 52);
       doc.setFontSize(12);
       doc.setFont('helvetica', 'bold');
-      doc.text("Discharge Summary", 105, 30, { align: 'center' });
+      doc.text("Discharge Summary", 105, 28, { align: 'center' });
 
       // Summary Table Fields
       const rows = [
@@ -838,19 +866,19 @@ const DischargePage = () => {
               {/* Printable Document Box (Ink-Saving Light White Background) */}
               <div style={{ border: '1px solid #cbd5e1', borderRadius: '0.5rem', padding: '1.25rem', backgroundColor: '#ffffff' }}>
                 
-                {/* Header Layout (Image 22 Match) */}
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.6rem', flexWrap: 'wrap', gap: '0.5rem' }}>
+                {/* Header Layout with Tamil Nadu Logo in TOP CENTER (Image 23 Match) */}
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr auto 1fr', alignItems: 'center', marginBottom: '0.6rem', gap: '0.5rem' }}>
                   <div>
-                    <h3 style={{ margin: 0, fontSize: '1.05rem', color: '#0f172a', fontWeight: '800' }}>
+                    <h3 style={{ margin: 0, fontSize: '1rem', color: '#0f172a', fontWeight: '800', lineHeight: '1.2' }}>
                       GOVERNMENT HOSPITAL, VIRUDHACHALAM
                     </h3>
-                    <span style={{ fontSize: '0.75rem', color: '#64748b', fontWeight: '700', textTransform: 'uppercase' }}>
+                    <span style={{ fontSize: '0.72rem', color: '#64748b', fontWeight: '700', textTransform: 'uppercase' }}>
                       CUDDALORE DISTRICT — PATIENT DISCHARGE SUMMARY
                     </span>
                   </div>
 
-                  <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
-                    <img src={tnLogo} alt="TN Emblem" style={{ width: '48px', height: '48px', objectFit: 'contain' }} />
+                  <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', padding: '0 0.5rem' }}>
+                    <img src={tnLogo} alt="Tamil Nadu Government Logo" style={{ width: '52px', height: '52px', objectFit: 'contain' }} />
                   </div>
 
                   <div style={{ fontSize: '0.82rem', color: '#0f172a', textAlign: 'right', fontWeight: '700', lineHeight: '1.35' }}>
