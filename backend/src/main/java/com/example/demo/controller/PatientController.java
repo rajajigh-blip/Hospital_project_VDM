@@ -49,28 +49,6 @@ public class PatientController {
         }
     }
 
-    @DeleteMapping("/inactive")
-    public ResponseEntity<java.util.Map<String, Object>> deleteInactivePatients() {
-        try {
-            int deletedCount = patientService.deleteInactivePatients();
-            java.util.Map<String, Object> res = new java.util.HashMap<>();
-            res.put("success", true);
-            res.put("message", "Successfully removed " + deletedCount + " inactive record(s).");
-            res.put("deletedCount", deletedCount);
-            return ResponseEntity.ok(res);
-        } catch (Exception e) {
-            java.util.Map<String, Object> err = new java.util.HashMap<>();
-            err.put("success", false);
-            err.put("error", e.getMessage());
-            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(err);
-        }
-    }
-
-    @PostMapping("/delete-inactive")
-    public ResponseEntity<java.util.Map<String, Object>> deleteInactivePatientsPost() {
-        return deleteInactivePatients();
-    }
-
     @GetMapping("/next-id")
     public ResponseEntity<String> getNextPatientId() {
         try {

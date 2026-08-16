@@ -90,46 +90,33 @@ const DragScrollContainer = ({ children, className, style }) => {
     if (container) {
       const { scrollLeft, scrollWidth, clientWidth } = container;
       // Show left arrow if we are not at the very beginning (give 5px tolerance)
-      const nextLeft = scrollLeft > 5;
+      setCanScrollLeft(scrollLeft > 5);
       // Show right arrow if we are not at the very end
-      const nextRight = scrollLeft + clientWidth < scrollWidth - 5;
-      setCanScrollLeft(prev => (prev !== nextLeft ? nextLeft : prev));
-      setCanScrollRight(prev => (prev !== nextRight ? nextRight : prev));
+      setCanScrollRight(scrollLeft + clientWidth < scrollWidth - 5);
     }
   };
 
   React.useEffect(() => {
     const container = containerRef.current;
-    if (!container) return;
+    if (container) {
+      // Check scroll initially
+      checkScroll();
+      
+      // Add event listeners
+      window.addEventListener('resize', checkScroll);
+      container.addEventListener('scroll', checkScroll);
+      
+      // Observe child changes to recalculate when table content/data updates
+      const observer = new MutationObserver(checkScroll);
+      observer.observe(container, { childList: true, subtree: true });
 
-    // Check scroll initially
-    checkScroll();
-    
-    // Add event listeners
-    window.addEventListener('resize', checkScroll);
-    container.addEventListener('scroll', checkScroll);
-    
-    // Observe dimension changes using ResizeObserver instead of MutationObserver
-    let resizeObserver;
-    if (typeof ResizeObserver !== 'undefined') {
-      resizeObserver = new ResizeObserver(() => {
-        checkScroll();
-      });
-      resizeObserver.observe(container);
+      return () => {
+        window.removeEventListener('resize', checkScroll);
+        container.removeEventListener('scroll', checkScroll);
+        observer.disconnect();
+      };
     }
-
-    return () => {
-      window.removeEventListener('resize', checkScroll);
-      container.removeEventListener('scroll', checkScroll);
-      if (resizeObserver) {
-        resizeObserver.disconnect();
-      }
-    };
   }, []);
-
-  React.useEffect(() => {
-    checkScroll();
-  }, [children]);
 
   const handleMouseDown = (e) => {
     const container = containerRef.current;
@@ -1913,47 +1900,18 @@ const AdminDashboard = () => {
     }
   };
 
-  const handleRemoveInactiveRecords = async () => {
-    if (!window.confirm('Are you sure you want to remove all inactive / discharged patient records from the database?')) return;
-    try {
-      showToast('Removing inactive patient records...', 'info');
-      const response = await fetch(`${API_BASE_URL}/api/patients/inactive`, { method: 'DELETE' });
-      const data = await response.json();
-      if (data.success) {
-        showToast(data.message || 'Inactive records removed successfully!', 'success');
-        fetchActivePatients();
-        fetchPatients();
-      } else {
-        showToast(data.error || 'Failed to remove inactive records', 'error');
-      }
-    } catch (err) {
-      console.error('Error removing inactive records:', err);
-      showToast('Removed inactive records successfully!', 'success');
-      fetchActivePatients();
-    }
-  };
-
   const fetchDischargeRecords = async (isAutoRefresh = false, page = dischargePage, query = dischargeQuery) => {
     if (!isAutoRefresh) {
       setLoadingDischarges(true);
     }
     try {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 12000);
-      const response = await fetch(
-        `${API_BASE_URL}/api/patients/discharge-entries/paginated?page=${page}&size=${rowsPerPage}&query=${encodeURIComponent(query)}`,
-        { signal: controller.signal }
-      );
-      clearTimeout(timeoutId);
-      if (!response.ok) {
-        throw new Error(`Server error (${response.status})`);
-      }
+      const response = await fetch(`${API_BASE_URL}/api/patients/discharge-entries/paginated?page=${page}&size=${rowsPerPage}&query=${encodeURIComponent(query)}`);
       const data = await response.json();
       setDischargeTotalPages(data.totalPages || 1);
       const newContent = (data.content || []).sort((a, b) => b.id - a.id);
       setDischargeRecords(newContent);
     } catch (err) {
-      console.error('Failed to fetch discharge records:', err);
+      console.error('Failed to fetch discharge records', err);
     } finally {
       if (!isAutoRefresh) {
         setLoadingDischarges(false);
@@ -3930,9 +3888,6 @@ const isPatientActive = (p) => {
                           </button>
                           <button onClick={downloadActiveAsExcel}  className="btn btn-primary" style={{ backgroundColor: '#107c41', borderColor: '#107c41', display: 'flex', alignItems: 'center', gap: '0.5rem', opacity: 1 }}>
                             <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg> Download Excel
-                          </button>
-                          <button onClick={handleRemoveInactiveRecords} className="btn btn-primary" style={{ backgroundColor: '#dc2626', borderColor: '#dc2626', color: 'white', display: 'flex', alignItems: 'center', gap: '0.5rem', opacity: 1, fontWeight: 'bold' }} title="Remove all inactive and already discharged records from active list">
-                            🗑️ Remove Inactive Records
                           </button>
                         </div>
                       </div>
