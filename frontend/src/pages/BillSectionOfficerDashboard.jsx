@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import * as XLSX from 'xlsx';
+import jsPDF from 'jspdf';
+import autoTable from 'jspdf-autotable';
 import './BillSectionOfficerDashboard.css';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
@@ -52,42 +54,54 @@ const BillSectionOfficerDashboard = () => {
     }
   };
 
-  // Item 2: Duplicate Invoice Nos Set calculation
-  const duplicateInvoiceNos = useMemo(() => {
-    const counts = {};
-    pendingBills.forEach(b => {
-      if (b.invoiceNo && String(b.invoiceNo).trim()) {
-        const inv = String(b.invoiceNo).trim().toLowerCase();
-        counts[inv] = (counts[inv] || 0) + 1;
+  // Duplicate Invoice Groups Calculation
+  const duplicateGroups = useMemo(() => {
+    const map = {};
+    pendingBills.forEach(bill => {
+      if (bill.invoiceNo && String(bill.invoiceNo).trim()) {
+        const inv = String(bill.invoiceNo).trim().toLowerCase();
+        if (!map[inv]) {
+          map[inv] = {
+            invoiceNo: String(bill.invoiceNo).trim(),
+            bills: []
+          };
+        }
+        map[inv].bills.push(bill);
       }
     });
-    const dupes = new Set();
-    Object.keys(counts).forEach(inv => {
-      if (counts[inv] > 1) dupes.add(inv);
+
+    const groups = [];
+    Object.keys(map).forEach(inv => {
+      if (map[inv].bills.length > 1) {
+        // Sort bills inside group by BR No or ID
+        map[inv].bills.sort((a, b) => (a.id || 0) - (b.id || 0));
+        groups.push(map[inv]);
+      }
     });
-    return dupes;
+
+    return groups;
   }, [pendingBills]);
 
-  // Exact duplicate bills list and count (Item 2 - verify count)
-  const duplicateBillsList = useMemo(() => {
-    return pendingBills.filter(b => {
-      const inv = b.invoiceNo ? String(b.invoiceNo).trim().toLowerCase() : '';
-      return inv && duplicateInvoiceNos.has(inv);
-    });
-  }, [pendingBills, duplicateInvoiceNos]);
+  // Total Duplicate Records across all duplicate groups
+  const totalDuplicateRecordsCount = useMemo(() => {
+    return duplicateGroups.reduce((acc, g) => acc + g.bills.length, 0);
+  }, [duplicateGroups]);
 
-  // Filtered Pending Bills based on Duplicate toggle
-  const displayedPendingBills = useMemo(() => {
-    return pendingBills.filter(bill => {
-      if (showDuplicatesOnly) {
-        const inv = bill.invoiceNo ? String(bill.invoiceNo).trim().toLowerCase() : '';
-        if (!inv || !duplicateInvoiceNos.has(inv)) return false;
+  // Helper to extract short BR Number e.g. "5" from "2025-5"
+  const extractBRNo = (bill) => {
+    if (!bill) return '';
+    if (bill.billRegisterNo) {
+      const str = String(bill.billRegisterNo).trim();
+      if (str.includes('-')) {
+        const parts = str.split('-');
+        return parts[parts.length - 1];
       }
-      return true;
-    });
-  }, [pendingBills, showDuplicatesOnly, duplicateInvoiceNos]);
+      return str;
+    }
+    return bill.id ? String(bill.id) : '';
+  };
 
-  // Company Abstract (Item 4 & Item 3)
+  // Company Abstract for Item 4
   const companyAbstract = useMemo(() => {
     const map = {};
     pendingBills.forEach(b => {
@@ -104,7 +118,10 @@ const BillSectionOfficerDashboard = () => {
 
   const toggleSelectAll = (e) => {
     if (e.target.checked) {
-      setSelectedBills(new Set(displayedPendingBills.map(b => b.id)));
+      const allIds = showDuplicatesOnly 
+        ? duplicateGroups.flatMap(g => g.bills.map(b => b.id))
+        : pendingBills.map(b => b.id);
+      setSelectedBills(new Set(allIds));
     } else {
       setSelectedBills(new Set());
     }
@@ -203,8 +220,66 @@ const BillSectionOfficerDashboard = () => {
     }
   };
 
-  // Item 1: Full Excel Export Handler
-  const handleExportExcel = () => {
+  // Delete All Filtered Duplicates
+  const handleDeleteAllDuplicates = async () => {
+    const allDuplicateIds = duplicateGroups.flatMap(g => g.bills.map(b => b.id));
+    if (allDuplicateIds.length === 0) {
+      alert("No duplicate bills to delete.");
+      return;
+    }
+    if (!window.confirm(`Are you sure you want to DELETE ALL ${allDuplicateIds.length} duplicate bill(s) across ${duplicateGroups.length} groups?`)) return;
+
+    setProcessing(true);
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/bill-section/delete`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(allDuplicateIds),
+      });
+      const data = await response.json();
+      if (response.ok) {
+        alert(data.message || 'All Duplicate bills successfully deleted');
+        setSelectedBills(new Set());
+        fetchPendingBills();
+      } else {
+        alert(data.message || 'Failed to delete duplicate bills');
+      }
+    } catch (error) {
+      console.error("Delete error:", error);
+      alert('Connection error');
+    } finally {
+      setProcessing(false);
+    }
+  };
+
+  // Helper for Direct PDF File Download (No Print Dialog!)
+  const downloadDirectPdfFile = (title, headers, rows, filename) => {
+    const doc = new jsPDF('p', 'mm', 'a4');
+    
+    doc.setFontSize(15);
+    doc.setTextColor(30, 58, 138);
+    doc.text("Government Hospital Virudhachalam", 14, 15);
+    
+    doc.setFontSize(11);
+    doc.setTextColor(71, 85, 105);
+    doc.text(title, 14, 22);
+
+    autoTable(doc, {
+      startY: 26,
+      head: [headers],
+      body: rows,
+      theme: 'grid',
+      headStyles: { fillColor: [55, 48, 163], textColor: 255, fontStyle: 'bold' },
+      styles: { fontSize: 8.5, cellPadding: 2.5 },
+      alternateRowStyles: { fillColor: [248, 250, 252] }
+    });
+
+    // Save directly to file - NO print window!
+    doc.save(filename);
+  };
+
+  // Header Direct Excel Download (No print window!)
+  const handleHeaderExcelDownload = () => {
     const pendingData = pendingBills.map((b, idx) => ({
       'S.No': idx + 1,
       'BR No': b.billRegisterNo || '',
@@ -232,12 +307,55 @@ const BillSectionOfficerDashboard = () => {
     XLSX.writeFile(wb, "Bill_Section_Officer_Route2_Report.xlsx");
   };
 
-  // Item 1: Full PDF / Print Handler
-  const handlePrintPdf = () => {
-    window.print();
+  // Header Direct PDF Download (No print window!)
+  const handleHeaderPdfDownload = () => {
+    const headers = ['S.No', 'BR No', 'Company Name', 'Invoice No', 'Invoice Date', 'Amount (INR)'];
+    const rows = pendingBills.map((b, i) => [
+      i + 1,
+      b.billRegisterNo || '-',
+      b.companyNameAndAddress ? b.companyNameAndAddress.split(',')[0].trim() : (b.companyName || '-'),
+      b.invoiceNo || '-',
+      b.invoiceDate || '-',
+      `Rs. ${(b.amount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`
+    ]);
+    downloadDirectPdfFile("Bill Section Officer Route-2 Report", headers, rows, "Bill_Section_Officer_Route2_Report.pdf");
   };
 
-  // Item 3: Per-Company Excel Download
+  // Filtered Duplicate Excel Download
+  const handleDuplicateExcelDownload = () => {
+    const allDuplicateBills = duplicateGroups.flatMap(g => g.bills);
+    const reportData = allDuplicateBills.map((b, idx) => ({
+      'S.No': idx + 1,
+      'BR No': b.billRegisterNo || '',
+      'Company Name': b.companyNameAndAddress ? b.companyNameAndAddress.split(',')[0].trim() : (b.companyName || ''),
+      'Invoice No': b.invoiceNo || '',
+      'Invoice Date': b.invoiceDate || '',
+      'Amount (₹)': b.amount || 0,
+      'Received Date': b.receivedDate || ''
+    }));
+
+    const wb = XLSX.utils.book_new();
+    const ws = XLSX.utils.json_to_sheet(reportData);
+    XLSX.utils.book_append_sheet(wb, ws, "Duplicate Bills");
+    XLSX.writeFile(wb, `Duplicate_Bills_Report_${duplicateGroups.length}_Groups.xlsx`);
+  };
+
+  // Filtered Duplicate PDF Download (No print window!)
+  const handleDuplicatePdfDownload = () => {
+    const allDuplicateBills = duplicateGroups.flatMap(g => g.bills);
+    const headers = ['S.No', 'BR No', 'Company Name', 'Invoice No', 'Invoice Date', 'Amount (INR)'];
+    const rows = allDuplicateBills.map((b, i) => [
+      i + 1,
+      b.billRegisterNo || '-',
+      b.companyNameAndAddress ? b.companyNameAndAddress.split(',')[0].trim() : (b.companyName || '-'),
+      b.invoiceNo || '-',
+      b.invoiceDate || '-',
+      `Rs. ${(b.amount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`
+    ]);
+    downloadDirectPdfFile(`Duplicate Bills Only Report (${duplicateGroups.length} Groups)`, headers, rows, `Duplicate_Bills_Report_${duplicateGroups.length}_Groups.pdf`);
+  };
+
+  // Per-Company Excel Download (No print window!)
   const handleCompanyDownloadExcel = (companyName) => {
     const companyBills = pendingBills.filter(b => {
       const parts = b.companyNameAndAddress ? b.companyNameAndAddress.split(',') : [''];
@@ -263,7 +381,7 @@ const BillSectionOfficerDashboard = () => {
     XLSX.writeFile(wb, `${safeFileName}_Pending_Bills.xlsx`);
   };
 
-  // Item 3: Per-Company PDF Download
+  // Per-Company PDF Download (No print window!)
   const handleCompanyDownloadPdf = (companyName) => {
     const companyBills = pendingBills.filter(b => {
       const parts = b.companyNameAndAddress ? b.companyNameAndAddress.split(',') : [''];
@@ -271,74 +389,17 @@ const BillSectionOfficerDashboard = () => {
       return comp.toLowerCase() === companyName.toLowerCase();
     });
 
-    const totalAmt = companyBills.reduce((acc, b) => acc + (b.amount || 0), 0);
+    const headers = ['S.No', 'BR No', 'Invoice No', 'Invoice Date', 'Amount (INR)'];
+    const rows = companyBills.map((b, i) => [
+      i + 1,
+      b.billRegisterNo || '-',
+      b.invoiceNo || '-',
+      b.invoiceDate || '-',
+      `Rs. ${(b.amount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`
+    ]);
 
-    const htmlContent = `
-      <!DOCTYPE html>
-      <html>
-        <head>
-          <title>Pending Bills - ${companyName}</title>
-          <style>
-            body { font-family: Arial, sans-serif; padding: 25px; color: #1e293b; }
-            h2 { color: #1e3a8a; margin-bottom: 5px; }
-            h3 { color: #3b82f6; margin-top: 0; margin-bottom: 20px; }
-            .info-box { background: #f8fafc; border: 1px solid #cbd5e1; padding: 12px 18px; border-radius: 6px; margin-bottom: 20px; }
-            table { width: 100%; border-collapse: collapse; margin-top: 10px; }
-            th, td { border: 1px solid #cbd5e1; padding: 10px 14px; text-align: left; font-size: 14px; }
-            th { background-color: #f1f5f9; color: #334155; font-weight: bold; }
-            .amount { text-align: right; font-weight: 600; }
-            .total-row { font-weight: bold; background-color: #f8fafc; font-size: 15px; }
-          </style>
-        </head>
-        <body>
-          <h2>Government Hospital Virudhachalam</h2>
-          <h3>Bill Section Officer (Route-2) - Company Pending Statement</h3>
-          
-          <div class="info-box">
-            <div><b>Company Name:</b> ${companyName}</div>
-            <div><b>Total Pending Bills:</b> ${companyBills.length}</div>
-            <div><b>Total Amount:</b> ₹${totalAmt.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</div>
-          </div>
-
-          <table>
-            <thead>
-              <tr>
-                <th style="width: 50px;">S.No</th>
-                <th>BR No</th>
-                <th>Invoice No</th>
-                <th>Invoice Date</th>
-                <th style="text-align: right;">Amount (₹)</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${companyBills.map((b, i) => `
-                <tr>
-                  <td>${i + 1}</td>
-                  <td><b>${b.billRegisterNo || '-'}</b></td>
-                  <td>${b.invoiceNo || '-'}</td>
-                  <td>${b.invoiceDate || '-'}</td>
-                  <td class="amount">₹${(b.amount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
-                </tr>
-              `).join('')}
-            </tbody>
-            <tfoot>
-              <tr class="total-row">
-                <td colspan="4" style="text-align: right;">TOTAL AMOUNT:</td>
-                <td class="amount" style="color: #047857;">₹${totalAmt.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
-              </tr>
-            </tfoot>
-          </table>
-        </body>
-      </html>
-    `;
-
-    const printWindow = window.open('', '_blank');
-    printWindow.document.write(htmlContent);
-    printWindow.document.close();
-    printWindow.focus();
-    setTimeout(() => {
-      printWindow.print();
-    }, 300);
+    const safeFileName = companyName.replace(/[^a-zA-Z0-9]/g, '_');
+    downloadDirectPdfFile(`Company Pending Statement - ${companyName}`, headers, rows, `${safeFileName}_Pending_Bills.pdf`);
   };
 
   const calculateRunningTotalAndDays = (billsList) => {
@@ -373,9 +434,9 @@ const BillSectionOfficerDashboard = () => {
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
-            {/* Item 1: Separate PDF and Excel Download Header Buttons */}
+            {/* Direct PDF Download Header Button (No print dialog!) */}
             <button
-              onClick={handlePrintPdf}
+              onClick={handleHeaderPdfDownload}
               style={{
                 padding: '0.6rem 1.1rem',
                 backgroundColor: '#6366f1',
@@ -390,13 +451,14 @@ const BillSectionOfficerDashboard = () => {
                 fontSize: '0.9rem',
                 boxShadow: '0 2px 4px rgba(0,0,0,0.2)'
               }}
-              title="Print or Save PDF Statement"
+              title="Direct PDF Download (No Print Window)"
             >
               📄 Pdf Download
             </button>
 
+            {/* Direct Excel Download Header Button (No print dialog!) */}
             <button
-              onClick={handleExportExcel}
+              onClick={handleHeaderExcelDownload}
               style={{
                 padding: '0.6rem 1.1rem',
                 backgroundColor: '#10b981',
@@ -411,7 +473,7 @@ const BillSectionOfficerDashboard = () => {
                 fontSize: '0.9rem',
                 boxShadow: '0 2px 4px rgba(0,0,0,0.2)'
               }}
-              title="Download Full Excel Report"
+              title="Direct Excel File Download"
             >
               📊 Excel Download
             </button>
@@ -422,7 +484,7 @@ const BillSectionOfficerDashboard = () => {
           </div>
         </div>
         
-        {/* Item 2: Top Toolbar Controls */}
+        {/* Top Toolbar Controls */}
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem', marginTop: '0.5rem' }}>
           <div style={{ display: 'flex', gap: '1rem' }}>
             <button 
@@ -462,7 +524,7 @@ const BillSectionOfficerDashboard = () => {
               🗑️ Delete
             </button>
 
-            {/* Item 2: Find Duplicate Bills (Invoice No) verified badge count */}
+            {/* Showing Duplicate Bills Only Toggle Button (Item 1 & 2) */}
             <button
               onClick={() => setShowDuplicatesOnly(!showDuplicatesOnly)}
               style={{
@@ -489,7 +551,7 @@ const BillSectionOfficerDashboard = () => {
                 fontSize: '0.78rem',
                 fontWeight: '800'
               }}>
-                {duplicateBillsList.length}
+                {duplicateGroups.length}
               </span>
             </button>
           </div>
@@ -499,90 +561,242 @@ const BillSectionOfficerDashboard = () => {
       <main style={{ padding: '1.5rem', maxWidth: '1400px', margin: '0 auto', width: '100%' }}>
         
         {activeTab === 'final-bill-list' && (
-          <div style={{ backgroundColor: 'white', borderRadius: '1rem', boxShadow: '0 4px 6px -1px rgba(0,0,0,0.1)', overflow: 'hidden' }}>
-            <div style={{ padding: '1.5rem', borderBottom: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', backgroundColor: '#f8fafc', flexWrap: 'wrap', gap: '1rem' }}>
-              <h2 style={{ margin: 0, color: '#1e293b', fontSize: '1.25rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                <span style={{ color: '#4f46e5' }}>●</span> Pending Finalization ({displayedPendingBills.length} bills)
-                {showDuplicatesOnly && <span style={{ fontSize: '0.85rem', color: '#ca8a04', marginLeft: '0.5rem' }}>(Duplicates Only)</span>}
-              </h2>
-
-              <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
-                <button 
-                  onClick={handlePayAll}
-                  disabled={processing || pendingBills.length === 0}
-                  style={{ padding: '0.6rem 1.25rem', backgroundColor: '#10b981', color: 'white', border: 'none', borderRadius: '0.5rem', fontWeight: '600', cursor: processing || pendingBills.length === 0 ? 'not-allowed' : 'pointer', opacity: processing || pendingBills.length === 0 ? 0.7 : 1, display: 'flex', alignItems: 'center', gap: '0.4rem' }}
-                >
-                  📄 Pay All
-                </button>
-                <button 
-                  onClick={handlePaySelected}
-                  disabled={processing || selectedBills.size === 0}
-                  style={{ padding: '0.6rem 1.25rem', backgroundColor: '#3b82f6', color: 'white', border: 'none', borderRadius: '0.5rem', fontWeight: '600', cursor: processing || selectedBills.size === 0 ? 'not-allowed' : 'pointer', opacity: processing || selectedBills.size === 0 ? 0.7 : 1, display: 'flex', alignItems: 'center', gap: '0.4rem' }}
-                >
-                  ✓ Pay Selected Bills ({selectedBills.size})
-                </button>
-                <button 
-                  onClick={handleDeleteSelected}
-                  disabled={processing || selectedBills.size === 0}
-                  style={{ padding: '0.6rem 1.25rem', backgroundColor: '#ef4444', color: 'white', border: 'none', borderRadius: '0.5rem', fontWeight: '600', cursor: processing || selectedBills.size === 0 ? 'not-allowed' : 'pointer', opacity: processing || selectedBills.size === 0 ? 0.7 : 1, display: 'flex', alignItems: 'center', gap: '0.4rem' }}
-                >
-                  🗑️ Delete Selected
-                </button>
-              </div>
-            </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
             
-            <div className="master-table-container" style={{ margin: 0, borderRadius: 0, boxShadow: 'none' }}>
-              <table className="master-table">
-                <thead>
-                  <tr>
-                    <th style={{ width: '40px', textAlign: 'center' }}>
-                      <input 
-                        type="checkbox" 
-                        checked={displayedPendingBills.length > 0 && displayedPendingBills.every(b => selectedBills.has(b.id))}
-                        onChange={toggleSelectAll}
-                        style={{ width: '16px', height: '16px', accentColor: '#4f46e5', cursor: 'pointer' }}
-                      />
-                    </th>
-                    <th>BR No</th>
-                    <th>Company Name</th>
-                    <th>Invoice No</th>
-                    <th>Invoice Date</th>
-                    <th style={{ textAlign: 'right' }}>Amount (₹)</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {loading ? (
-                    <tr><td colSpan="6" style={{ textAlign: 'center', padding: '2rem' }}>Loading bills...</td></tr>
-                  ) : displayedPendingBills.length === 0 ? (
-                    <tr><td colSpan="6" style={{ textAlign: 'center', padding: '2rem', color: '#64748b' }}>{showDuplicatesOnly ? 'No duplicate bills found.' : 'No pending bills in Route-2.'}</td></tr>
-                  ) : (
-                    displayedPendingBills.map((b) => (
-                      <tr 
-                        key={b.id} 
-                        style={{ backgroundColor: selectedBills.has(b.id) ? '#eff6ff' : 'transparent', cursor: 'pointer' }}
-                        onClick={() => toggleBillSelect(b.id)}
-                      >
-                        <td style={{ textAlign: 'center' }} onClick={e => e.stopPropagation()}>
+            {/* If Duplicate Filter is ON: Render Duplicate Groups View (Matching Mockup Image 8) */}
+            {showDuplicatesOnly ? (
+              <div style={{ backgroundColor: 'white', borderRadius: '1rem', boxShadow: '0 4px 6px -1px rgba(0,0,0,0.1)', padding: '1.5rem', border: '2px solid #fde047' }}>
+                
+                {/* Duplicate Banner & Action Bar */}
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem', paddingBottom: '1rem', borderBottom: '2px solid #fef08a', marginBottom: '1.5rem' }}>
+                  <div>
+                    <h2 style={{ margin: 0, color: '#854d0e', fontSize: '1.35rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                      🔍 Duplicate Bills Only ({duplicateGroups.length})
+                    </h2>
+                    <span style={{ fontSize: '0.88rem', color: '#a16207', fontWeight: '500' }}>
+                      (Showing groups of same Invoice No.)
+                    </span>
+                  </div>
+
+                  {/* Actions Bar for Filtered Duplicate List */}
+                  <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', alignItems: 'center' }}>
+                    <button
+                      onClick={handleDuplicateExcelDownload}
+                      style={{ padding: '0.55rem 1rem', backgroundColor: '#059669', color: 'white', border: 'none', borderRadius: '0.4rem', fontWeight: '700', cursor: 'pointer', fontSize: '0.85rem', display: 'flex', alignItems: 'center', gap: '0.3rem' }}
+                      title="Direct Excel Download of all duplicate records"
+                    >
+                      📥 Download (All {duplicateGroups.length})
+                    </button>
+
+                    <button
+                      onClick={handleDuplicateExcelDownload}
+                      style={{ padding: '0.55rem 1rem', backgroundColor: '#10b981', color: 'white', border: 'none', borderRadius: '0.4rem', fontWeight: '700', cursor: 'pointer', fontSize: '0.85rem', display: 'flex', alignItems: 'center', gap: '0.3rem' }}
+                      title="Direct Excel File Download (No print window)"
+                    >
+                      📊 Excel Download
+                    </button>
+
+                    <button
+                      onClick={handleDeleteAllDuplicates}
+                      style={{ padding: '0.55rem 1rem', backgroundColor: '#dc2626', color: 'white', border: 'none', borderRadius: '0.4rem', fontWeight: '700', cursor: 'pointer', fontSize: '0.85rem', display: 'flex', alignItems: 'center', gap: '0.3rem' }}
+                      title="Delete all duplicate bills shown on screen"
+                    >
+                      🗑️ Delete (All {duplicateGroups.length})
+                    </button>
+
+                    <button
+                      onClick={handleDuplicatePdfDownload}
+                      style={{ padding: '0.55rem 1rem', backgroundColor: '#2563eb', color: 'white', border: 'none', borderRadius: '0.4rem', fontWeight: '700', cursor: 'pointer', fontSize: '0.85rem', display: 'flex', alignItems: 'center', gap: '0.3rem' }}
+                      title="Direct PDF File Download (No print window)"
+                    >
+                      📄 PDF Download
+                    </button>
+                  </div>
+                </div>
+
+                {/* Duplicate Groups List */}
+                {duplicateGroups.length === 0 ? (
+                  <div style={{ textAlign: 'center', padding: '3rem', color: '#64748b' }}>
+                    <h3>No duplicate bills found.</h3>
+                  </div>
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+                    {duplicateGroups.map((group, gIdx) => (
+                      <div key={gIdx} style={{ border: '1.5px solid #cbd5e1', borderRadius: '0.75rem', overflow: 'hidden', backgroundColor: '#fafafa', boxShadow: '0 2px 4px rgba(0,0,0,0.03)' }}>
+                        
+                        {/* Group Header */}
+                        <div style={{ padding: '0.75rem 1.25rem', backgroundColor: '#f3e8ff', borderBottom: '1px solid #e9d5ff', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                            <span style={{ fontWeight: '800', color: '#6b21a8', fontSize: '1.05rem' }}>
+                              Duplicate, Duplicate ({group.bills.map(b => extractBRNo(b)).join(', ')})
+                            </span>
+                            <span style={{ padding: '0.15rem 0.6rem', backgroundColor: '#d8b4fe', color: '#581c87', borderRadius: '9999px', fontSize: '0.78rem', fontWeight: '800' }}>
+                              Count: {group.bills.length}
+                            </span>
+                          </div>
+
+                          <span style={{ padding: '0.2rem 0.6rem', backgroundColor: '#e0e7ff', color: '#3730a3', borderRadius: '0.375rem', fontSize: '0.82rem', fontWeight: '700' }}>
+                            Invoice No: {group.invoiceNo}
+                          </span>
+                        </div>
+
+                        {/* Group Table */}
+                        <div className="master-table-container" style={{ margin: 0, borderRadius: 0, boxShadow: 'none' }}>
+                          <table className="master-table">
+                            <thead style={{ backgroundColor: '#ffffff' }}>
+                              <tr>
+                                <th style={{ width: '40px', textAlign: 'center' }}>
+                                  <input
+                                    type="checkbox"
+                                    checked={group.bills.every(b => selectedBills.has(b.id))}
+                                    onChange={(e) => {
+                                      const next = new Set(selectedBills);
+                                      if (e.target.checked) {
+                                        group.bills.forEach(b => next.add(b.id));
+                                      } else {
+                                        group.bills.forEach(b => next.delete(b.id));
+                                      }
+                                      setSelectedBills(next);
+                                    }}
+                                    style={{ width: '16px', height: '16px', accentColor: '#4f46e5', cursor: 'pointer' }}
+                                  />
+                                </th>
+                                <th>BR No</th>
+                                <th>Company Name</th>
+                                <th>Invoice No</th>
+                                <th>Invoice Date</th>
+                                <th style={{ textAlign: 'right' }}>Amount (₹)</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {group.bills.map(b => (
+                                <tr
+                                  key={b.id}
+                                  style={{ backgroundColor: selectedBills.has(b.id) ? '#eff6ff' : 'white', cursor: 'pointer' }}
+                                  onClick={() => toggleBillSelect(b.id)}
+                                >
+                                  <td style={{ textAlign: 'center' }} onClick={e => e.stopPropagation()}>
+                                    <input
+                                      type="checkbox"
+                                      checked={selectedBills.has(b.id)}
+                                      onChange={() => toggleBillSelect(b.id)}
+                                      style={{ width: '16px', height: '16px', accentColor: '#4f46e5', cursor: 'pointer' }}
+                                    />
+                                  </td>
+                                  <td style={{ fontWeight: '700', color: '#334155' }}>{b.billRegisterNo}</td>
+                                  <td style={{ fontWeight: '500' }}>{b.companyNameAndAddress}</td>
+                                  <td style={{ fontWeight: '600', color: '#1e293b' }}>{b.invoiceNo}</td>
+                                  <td>{b.invoiceDate}</td>
+                                  <td style={{ textAlign: 'right', fontWeight: '700', color: '#0f172a' }}>
+                                    ₹{b.amount?.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {/* Footer Totals Bar */}
+                <div style={{ marginTop: '1.5rem', padding: '1rem 1.25rem', backgroundColor: '#f8fafc', borderRadius: '0.5rem', border: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem', fontWeight: '800', fontSize: '0.98rem' }}>
+                  <span style={{ color: '#dc2626' }}>
+                    Total Duplicate Groups (Invoice Numbers) : {duplicateGroups.length}
+                  </span>
+                  <span style={{ color: '#1e293b' }}>
+                    Total Duplicate Records : {totalDuplicateRecordsCount}
+                  </span>
+                </div>
+              </div>
+            ) : (
+              /* Normal Pending Finalization List View */
+              <div style={{ backgroundColor: 'white', borderRadius: '1rem', boxShadow: '0 4px 6px -1px rgba(0,0,0,0.1)', overflow: 'hidden' }}>
+                <div style={{ padding: '1.5rem', borderBottom: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', backgroundColor: '#f8fafc', flexWrap: 'wrap', gap: '1rem' }}>
+                  <h2 style={{ margin: 0, color: '#1e293b', fontSize: '1.25rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                    <span style={{ color: '#4f46e5' }}>●</span> Pending Finalization ({displayedPendingBills.length} bills)
+                  </h2>
+
+                  <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
+                    <button 
+                      onClick={handlePayAll}
+                      disabled={processing || pendingBills.length === 0}
+                      style={{ padding: '0.6rem 1.25rem', backgroundColor: '#10b981', color: 'white', border: 'none', borderRadius: '0.5rem', fontWeight: '600', cursor: processing || pendingBills.length === 0 ? 'not-allowed' : 'pointer', opacity: processing || pendingBills.length === 0 ? 0.7 : 1, display: 'flex', alignItems: 'center', gap: '0.4rem' }}
+                    >
+                      📄 Pay All
+                    </button>
+                    <button 
+                      onClick={handlePaySelected}
+                      disabled={processing || selectedBills.size === 0}
+                      style={{ padding: '0.6rem 1.25rem', backgroundColor: '#3b82f6', color: 'white', border: 'none', borderRadius: '0.5rem', fontWeight: '600', cursor: processing || selectedBills.size === 0 ? 'not-allowed' : 'pointer', opacity: processing || selectedBills.size === 0 ? 0.7 : 1, display: 'flex', alignItems: 'center', gap: '0.4rem' }}
+                    >
+                      ✓ Pay Selected Bills ({selectedBills.size})
+                    </button>
+                    <button 
+                      onClick={handleDeleteSelected}
+                      disabled={processing || selectedBills.size === 0}
+                      style={{ padding: '0.6rem 1.25rem', backgroundColor: '#ef4444', color: 'white', border: 'none', borderRadius: '0.5rem', fontWeight: '600', cursor: processing || selectedBills.size === 0 ? 'not-allowed' : 'pointer', opacity: processing || selectedBills.size === 0 ? 0.7 : 1, display: 'flex', alignItems: 'center', gap: '0.4rem' }}
+                    >
+                      🗑️ Delete Selected
+                    </button>
+                  </div>
+                </div>
+                
+                <div className="master-table-container" style={{ margin: 0, borderRadius: 0, boxShadow: 'none' }}>
+                  <table className="master-table">
+                    <thead>
+                      <tr>
+                        <th style={{ width: '40px', textAlign: 'center' }}>
                           <input 
                             type="checkbox" 
-                            checked={selectedBills.has(b.id)}
-                            onChange={() => toggleBillSelect(b.id)}
+                            checked={displayedPendingBills.length > 0 && displayedPendingBills.every(b => selectedBills.has(b.id))}
+                            onChange={toggleSelectAll}
                             style={{ width: '16px', height: '16px', accentColor: '#4f46e5', cursor: 'pointer' }}
                           />
-                        </td>
-                        <td style={{ fontWeight: '600', color: '#334155' }}>{b.billRegisterNo}</td>
-                        <td style={{ fontWeight: '500' }}>{b.companyNameAndAddress}</td>
-                        <td>{b.invoiceNo}</td>
-                        <td>{b.invoiceDate}</td>
-                        <td style={{ textAlign: 'right', fontWeight: '600', color: '#0f172a' }}>
-                          ₹{b.amount?.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-                        </td>
+                        </th>
+                        <th>BR No</th>
+                        <th>Company Name</th>
+                        <th>Invoice No</th>
+                        <th>Invoice Date</th>
+                        <th style={{ textAlign: 'right' }}>Amount (₹)</th>
                       </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
+                    </thead>
+                    <tbody>
+                      {loading ? (
+                        <tr><td colSpan="6" style={{ textAlign: 'center', padding: '2rem' }}>Loading bills...</td></tr>
+                      ) : displayedPendingBills.length === 0 ? (
+                        <tr><td colSpan="6" style={{ textAlign: 'center', padding: '2rem', color: '#64748b' }}>No pending bills in Route-2.</td></tr>
+                      ) : (
+                        displayedPendingBills.map((b) => (
+                          <tr 
+                            key={b.id} 
+                            style={{ backgroundColor: selectedBills.has(b.id) ? '#eff6ff' : 'transparent', cursor: 'pointer' }}
+                            onClick={() => toggleBillSelect(b.id)}
+                          >
+                            <td style={{ textAlign: 'center' }} onClick={e => e.stopPropagation()}>
+                              <input 
+                                type="checkbox" 
+                                checked={selectedBills.has(b.id)}
+                                onChange={() => toggleBillSelect(b.id)}
+                                style={{ width: '16px', height: '16px', accentColor: '#4f46e5', cursor: 'pointer' }}
+                              />
+                            </td>
+                            <td style={{ fontWeight: '600', color: '#334155' }}>{b.billRegisterNo}</td>
+                            <td style={{ fontWeight: '500' }}>{b.companyNameAndAddress}</td>
+                            <td>{b.invoiceNo}</td>
+                            <td>{b.invoiceDate}</td>
+                            <td style={{ textAlign: 'right', fontWeight: '600', color: '#0f172a' }}>
+                              ₹{b.amount?.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
           </div>
         )}
 
@@ -648,7 +862,7 @@ const BillSectionOfficerDashboard = () => {
               </div>
             </div>
 
-            {/* Item 4 & Item 3: Abstract for company Total Pending bills and amount with Download Pdf/Excel per row */}
+            {/* Abstract for company Total Pending bills and amount with Download Pdf/Excel Column */}
             <div style={{ backgroundColor: 'white', borderRadius: '1rem', boxShadow: '0 4px 6px -1px rgba(0,0,0,0.1)', overflow: 'hidden' }}>
               <div style={{ padding: '1.25rem 1.5rem', borderBottom: '1px solid #e2e8f0', backgroundColor: '#eff6ff', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <h3 style={{ margin: 0, color: '#1e40af', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
@@ -661,7 +875,6 @@ const BillSectionOfficerDashboard = () => {
                     <tr>
                       <th style={{ width: '60px' }}>S.No</th>
                       <th>Company Name</th>
-                      {/* Item 3: Download Pdf/Excel column */}
                       <th style={{ textAlign: 'center' }}>Download Pdf/Excel</th>
                       <th style={{ textAlign: 'center' }}>Total Pending Bills</th>
                       <th style={{ textAlign: 'right' }}>Total Pending Amount (₹)</th>
@@ -677,7 +890,7 @@ const BillSectionOfficerDashboard = () => {
                         <tr key={idx}>
                           <td>{idx + 1}</td>
                           <td style={{ fontWeight: '600', color: '#1e293b' }}>{item.companyName}</td>
-                          {/* Item 3: Action Buttons per Company */}
+                          {/* Per-Company Direct PDF & Direct Excel Download Buttons */}
                           <td style={{ textAlign: 'center' }}>
                             <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'center' }}>
                               <button
@@ -696,7 +909,7 @@ const BillSectionOfficerDashboard = () => {
                                   gap: '0.25rem',
                                   boxShadow: '0 1px 3px rgba(0,0,0,0.1)'
                                 }}
-                                title={`Download PDF Statement for ${item.companyName}`}
+                                title={`Direct PDF Download for ${item.companyName}`}
                               >
                                 📄 PDF
                               </button>
@@ -716,7 +929,7 @@ const BillSectionOfficerDashboard = () => {
                                   gap: '0.25rem',
                                   boxShadow: '0 1px 3px rgba(0,0,0,0.1)'
                                 }}
-                                title={`Download Excel Statement for ${item.companyName}`}
+                                title={`Direct Excel Download for ${item.companyName}`}
                               >
                                 📊 Excel
                               </button>
@@ -747,12 +960,11 @@ const BillSectionOfficerDashboard = () => {
               </div>
             </div>
 
-            {/* Pending List */}
+            {/* Pending List Table */}
             <div style={{ backgroundColor: 'white', borderRadius: '1rem', boxShadow: '0 4px 6px -1px rgba(0,0,0,0.1)', overflow: 'hidden' }}>
               <div style={{ padding: '1.25rem 1.5rem', borderBottom: '1px solid #e2e8f0', backgroundColor: '#fff7ed', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <h3 style={{ margin: 0, color: '#9a3412', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                   <span style={{ color: '#f97316' }}>●</span> B. PENDING LIST ({displayedPendingBills.length})
-                  {showDuplicatesOnly && <span style={{ fontSize: '0.85rem', color: '#ca8a04', marginLeft: '0.5rem' }}>(Duplicates Only)</span>}
                 </h3>
               </div>
               <div className="master-table-container" style={{ margin: 0, borderRadius: 0, boxShadow: 'none', maxHeight: '400px' }}>
@@ -773,7 +985,7 @@ const BillSectionOfficerDashboard = () => {
                     {loading ? (
                       <tr><td colSpan="8" style={{ textAlign: 'center', padding: '1.5rem' }}>Loading...</td></tr>
                     ) : displayedPendingBills.length === 0 ? (
-                      <tr><td colSpan="8" style={{ textAlign: 'center', padding: '1.5rem', color: '#64748b' }}>{showDuplicatesOnly ? 'No duplicate bills found.' : 'No pending bills found.'}</td></tr>
+                      <tr><td colSpan="8" style={{ textAlign: 'center', padding: '1.5rem', color: '#64748b' }}>No pending bills found.</td></tr>
                     ) : (
                       calculateRunningTotalAndDays(displayedPendingBills).map((b, idx) => (
                         <tr key={b.id}>
