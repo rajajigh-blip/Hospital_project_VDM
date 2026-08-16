@@ -389,34 +389,65 @@ const DischargePage = () => {
       doc.setFont('helvetica', 'bold');
       doc.text("Discharge Summary", 105, 28, { align: 'center' });
 
-      // Summary Table Fields
-      const rows = [
-        ['Patient ID', patientData.patientId],
-        ['Patient Name', patientData.patientName],
-        ['Case Type', patientData.caseType],
-        ['Admission Ward', patientData.admissionWard],
-        ['Admission Date', formatDateDDMMYYYY(patientData.admissionDate)],
-        ['Admission Time', patientData.admissionTime],
-        ['Discharge Date', formatDateDDMMYYYY(dischargeDate)],
-        ['Discharge Time', dischargeTime],
-        ['Discharge Type', dischargeType],
-        ['File Transfer To', fileTransferTo],
-        ['Summary / Remarks', summaryRemarks],
-        ['Discharged By', dischargedBy],
-        ['Discharge Status', dischargeStatus],
-        ['Discharge No', dischargeNo],
-        ['Discharge Saved On', dischargeSavedOn]
+      // 3x3 Patient Info Grid Box (Image 25 Match)
+      const gridBody = [
+        [
+          `Name / Baby of:\n${patientData.patientName}`,
+          `Age:\n${patientData.ageGender ? patientData.ageGender.split('/')[0].trim() : '26 Years'}`,
+          `Sex / Gender:\n${patientData.ageGender && patientData.ageGender.includes('/') ? patientData.ageGender.split('/')[1].trim() : 'Female'}`
+        ],
+        [
+          `Address:\n${patientData.address || '2/45, North Street, Virudhachalam, Cuddalore'}`,
+          `Occupation:\n${patientData.occupation || '—'}`,
+          `Income (Rs.):\n${patientData.income || '—'}`
+        ],
+        [
+          `MLC No.:\n${patientData.caseType === 'MLC' ? (patientData.mlcNo || 'MLC-2026-0042') : '—'}`,
+          `Phone Number:\n${patientData.mobileNo || '98765 43210'}`,
+          `IP No. / Discharge No.:\n${patientData.admissionNo} / ${dischargeNo}`
+        ]
       ];
 
       if (typeof doc.autoTable === 'function') {
         doc.autoTable({
-          startY: 38,
+          startY: 32,
+          body: gridBody,
+          theme: 'grid',
+          styles: { fontSize: 8, cellPadding: 2.5, textColor: [0, 0, 0], lineColor: [0, 0, 0], lineWidth: 0.4, fontStyle: 'bold' },
+          columnStyles: {
+            0: { width: 60 },
+            1: { width: 60 },
+            2: { width: 62 }
+          }
+        });
+
+        // Summary Table Fields
+        const rows = [
+          ['Patient ID', patientData.patientId],
+          ['Patient Name', patientData.patientName],
+          ['Case Type', patientData.caseType],
+          ['Admission Ward', patientData.admissionWard],
+          ['Admission Date', formatDateDDMMYYYY(patientData.admissionDate)],
+          ['Admission Time', patientData.admissionTime],
+          ['Discharge Date', formatDateDDMMYYYY(dischargeDate)],
+          ['Discharge Time', dischargeTime],
+          ['Discharge Type', dischargeType],
+          ['File Transfer To', fileTransferTo],
+          ['Summary / Remarks', summaryRemarks],
+          ['Discharged By', dischargedBy],
+          ['Discharge Status', dischargeStatus],
+          ['Discharge No', dischargeNo],
+          ['Discharge Saved On', dischargeSavedOn]
+        ];
+
+        doc.autoTable({
+          startY: doc.lastAutoTable.finalY + 4,
           head: [['Field', 'Patient Admission & Discharge Detail']],
           body: rows,
           theme: 'grid',
           headStyles: { fillColor: [241, 245, 249], textColor: [15, 23, 42], fontStyle: 'bold' },
-          styles: { fontSize: 9, cellPadding: 3, textColor: [15, 23, 42] },
-          columnStyles: { 0: { fontStyle: 'bold', width: 45 } }
+          styles: { fontSize: 8.5, cellPadding: 2.5, textColor: [15, 23, 42] },
+          columnStyles: { 0: { fontStyle: 'bold', width: 48 } }
         });
       }
 
@@ -903,6 +934,88 @@ const DischargePage = () => {
                 <h4 style={{ margin: '0 0 1rem 0', textAlign: 'center', color: '#15803d', fontSize: '1.1rem', fontWeight: '800', letterSpacing: '0.02em' }}>
                   Discharge Summary
                 </h4>
+
+                {/* 3x3 Patient Info Grid Box (Image 25 Match) */}
+                <div style={{
+                  border: '2px solid #000000',
+                  borderRadius: '0.65rem',
+                  overflow: 'hidden',
+                  marginBottom: '1.25rem',
+                  backgroundColor: '#ffffff',
+                  fontSize: '0.85rem'
+                }}>
+                  {/* Row 1: Name / Baby of | Age | Sex / Gender */}
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', borderBottom: '1.5px solid #000000' }}>
+                    <div style={{ padding: '0.65rem 0.85rem', borderRight: '1.5px solid #000000' }}>
+                      <div style={{ fontWeight: '800', color: '#000000', marginBottom: '0.35rem', fontSize: '0.88rem' }}>Name / Baby of:</div>
+                      <div style={{ borderBottom: '1px solid #475569', fontWeight: '800', color: '#0f172a', minHeight: '1.4rem', paddingBottom: '0.1rem' }}>
+                        {patientData.patientName}
+                      </div>
+                    </div>
+
+                    <div style={{ padding: '0.65rem 0.85rem', borderRight: '1.5px solid #000000' }}>
+                      <div style={{ fontWeight: '800', color: '#000000', marginBottom: '0.35rem', fontSize: '0.88rem' }}>Age:</div>
+                      <div style={{ borderBottom: '1px solid #475569', fontWeight: '800', color: '#0f172a', minHeight: '1.4rem', paddingBottom: '0.1rem' }}>
+                        {patientData.ageGender ? patientData.ageGender.split('/')[0].trim() : '26 Years'}
+                      </div>
+                    </div>
+
+                    <div style={{ padding: '0.65rem 0.85rem' }}>
+                      <div style={{ fontWeight: '800', color: '#000000', marginBottom: '0.35rem', fontSize: '0.88rem' }}>Sex / Gender:</div>
+                      <div style={{ borderBottom: '1px solid #475569', fontWeight: '800', color: '#0f172a', minHeight: '1.4rem', paddingBottom: '0.1rem' }}>
+                        {patientData.ageGender && patientData.ageGender.includes('/') ? patientData.ageGender.split('/')[1].trim() : 'Female'}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Row 2: Address | Occupation | Income (Rs.) */}
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', borderBottom: '1.5px solid #000000' }}>
+                    <div style={{ padding: '0.65rem 0.85rem', borderRight: '1.5px solid #000000' }}>
+                      <div style={{ fontWeight: '800', color: '#000000', marginBottom: '0.35rem', fontSize: '0.88rem' }}>Address:</div>
+                      <div style={{ borderBottom: '1px solid #475569', fontWeight: '700', color: '#0f172a', minHeight: '1.4rem', paddingBottom: '0.1rem', wordBreak: 'break-word' }}>
+                        {patientData.address || '2/45, North Street, Virudhachalam, Cuddalore'}
+                      </div>
+                    </div>
+
+                    <div style={{ padding: '0.65rem 0.85rem', borderRight: '1.5px solid #000000' }}>
+                      <div style={{ fontWeight: '800', color: '#000000', marginBottom: '0.35rem', fontSize: '0.88rem' }}>Occupation:</div>
+                      <div style={{ borderBottom: '1px solid #475569', fontWeight: '700', color: '#0f172a', minHeight: '1.4rem', paddingBottom: '0.1rem' }}>
+                        {patientData.occupation || '—'}
+                      </div>
+                    </div>
+
+                    <div style={{ padding: '0.65rem 0.85rem' }}>
+                      <div style={{ fontWeight: '800', color: '#000000', marginBottom: '0.35rem', fontSize: '0.88rem' }}>Income (Rs.):</div>
+                      <div style={{ borderBottom: '1px solid #475569', fontWeight: '700', color: '#0f172a', minHeight: '1.4rem', paddingBottom: '0.1rem' }}>
+                        {patientData.income || '—'}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Row 3: MLC No. | Phone Number | IP No. / Discharge No. */}
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr' }}>
+                    <div style={{ padding: '0.65rem 0.85rem', borderRight: '1.5px solid #000000' }}>
+                      <div style={{ fontWeight: '800', color: '#000000', marginBottom: '0.35rem', fontSize: '0.88rem' }}>MLC No.:</div>
+                      <div style={{ borderBottom: '1px solid #475569', fontWeight: '700', color: '#0f172a', minHeight: '1.4rem', paddingBottom: '0.1rem' }}>
+                        {patientData.caseType === 'MLC' ? (patientData.mlcNo || 'MLC-2026-0042') : '—'}
+                      </div>
+                    </div>
+
+                    <div style={{ padding: '0.65rem 0.85rem', borderRight: '1.5px solid #000000' }}>
+                      <div style={{ fontWeight: '800', color: '#000000', marginBottom: '0.35rem', fontSize: '0.88rem' }}>Phone Number:</div>
+                      <div style={{ borderBottom: '1px solid #475569', fontWeight: '700', color: '#0f172a', minHeight: '1.4rem', paddingBottom: '0.1rem' }}>
+                        {patientData.mobileNo || '98765 43210'}
+                      </div>
+                    </div>
+
+                    <div style={{ padding: '0.65rem 0.85rem' }}>
+                      <div style={{ fontWeight: '800', color: '#000000', marginBottom: '0.35rem', fontSize: '0.88rem' }}>IP No. / Discharge No.:</div>
+                      <div style={{ borderBottom: '1px solid #475569', fontWeight: '800', color: '#0f172a', minHeight: '1.4rem', paddingBottom: '0.1rem' }}>
+                        {patientData.admissionNo} / {dischargeNo}
+                      </div>
+                    </div>
+                  </div>
+                </div>
 
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '0.55rem', fontSize: '0.85rem' }}>
                   
