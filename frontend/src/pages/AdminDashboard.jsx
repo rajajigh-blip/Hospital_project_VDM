@@ -2082,7 +2082,17 @@ const AdminDashboard = () => {
     });
   });
 
-  const filteredActivePatients = activePatients.filter(patient => {
+// Helper to check if a patient is strictly ACTIVE and NOT DISCHARGED (Image 32 Requirement)
+const isPatientActive = (p) => {
+  if (!p) return false;
+  const statusStr = String(p.status || '').toUpperCase();
+  const dischStatusStr = String(p.dischargeStatus || '').toUpperCase();
+  if (statusStr === 'DISCHARGED' || dischStatusStr === 'COMPLETED' || statusStr === 'COMPLETED') return false;
+  if (p.dischargeDate && String(p.dischargeDate).trim() !== '' && String(p.dischargeDate).trim() !== '—') return false;
+  return true;
+};
+
+  const filteredActivePatients = activePatients.filter(isPatientActive).filter(patient => {
     return filters.every(filter => {
       const searchColumn = filter.column;
       if (searchColumn === 'Admission Date' && filter.subType === 'Between') {
@@ -2609,7 +2619,7 @@ const AdminDashboard = () => {
   };
 
   const getActiveReportFilteredData = () => {
-    return activePatients.filter(p => {
+    return activePatients.filter(isPatientActive).filter(p => {
       let match = true;
       if (activeReportWard && p.wardName !== activeReportWard) match = false;
       
@@ -3992,6 +4002,38 @@ const AdminDashboard = () => {
                           </div>
                         </div>
                       )}
+
+                      {/* Active Patient List Filter Success Banner (Image 32 AFTER Match) */}
+                      <div style={{
+                        marginTop: '1.25rem',
+                        padding: '0.75rem 1.25rem',
+                        backgroundColor: '#f0fdf4',
+                        border: '1px solid #bbf7d0',
+                        borderRadius: '0.5rem',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '0.75rem',
+                        fontSize: '0.85rem',
+                        color: '#166534',
+                        fontWeight: '600'
+                      }}>
+                        <span style={{
+                          backgroundColor: '#16a34a',
+                          color: 'white',
+                          width: '20px',
+                          height: '20px',
+                          borderRadius: '50%',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          fontSize: '0.75rem',
+                          fontWeight: '900',
+                          flexShrink: 0
+                        }}>✓</span>
+                        <div>
+                          <strong>Filter Applied:</strong> Showing only <strong>ACTIVE</strong> status records. Discharged completed records are removed from Active Patient List. List is clean, accurate and easy to manage.
+                        </div>
+                      </div>
                     </>
                   )}
                 </>
