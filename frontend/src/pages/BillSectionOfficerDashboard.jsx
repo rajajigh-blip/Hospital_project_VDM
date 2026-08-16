@@ -30,10 +30,13 @@ const BillSectionOfficerDashboard = () => {
       const response = await fetch(`${API_BASE_URL}/api/bill-section/pending`);
       if (response.ok) {
         const data = await response.json();
-        setPendingBills(data);
+        setPendingBills(Array.isArray(data) ? data : []);
+      } else {
+        setPendingBills([]);
       }
     } catch (error) {
       console.error("Error fetching pending bills:", error);
+      setPendingBills([]);
     } finally {
       setLoading(false);
     }
@@ -45,10 +48,13 @@ const BillSectionOfficerDashboard = () => {
       const response = await fetch(`${API_BASE_URL}/api/bill-section/paid`);
       if (response.ok) {
         const data = await response.json();
-        setPaidBills(data);
+        setPaidBills(Array.isArray(data) ? data : []);
+      } else {
+        setPaidBills([]);
       }
     } catch (error) {
       console.error("Error fetching paid bills:", error);
+      setPaidBills([]);
     } finally {
       setLoading(false);
     }
@@ -57,8 +63,9 @@ const BillSectionOfficerDashboard = () => {
   // Duplicate Invoice Groups Calculation
   const duplicateGroups = useMemo(() => {
     const map = {};
-    pendingBills.forEach(bill => {
-      if (bill.invoiceNo && String(bill.invoiceNo).trim()) {
+    const list = Array.isArray(pendingBills) ? pendingBills : [];
+    list.forEach(bill => {
+      if (bill && bill.invoiceNo && String(bill.invoiceNo).trim()) {
         const inv = String(bill.invoiceNo).trim().toLowerCase();
         if (!map[inv]) {
           map[inv] = {
@@ -84,7 +91,7 @@ const BillSectionOfficerDashboard = () => {
 
   // Total Duplicate Records across all duplicate groups
   const totalDuplicateRecordsCount = useMemo(() => {
-    return duplicateGroups.reduce((acc, g) => acc + g.bills.length, 0);
+    return (duplicateGroups || []).reduce((acc, g) => acc + (g?.bills?.length || 0), 0);
   }, [duplicateGroups]);
 
   // Helper to extract short BR Number e.g. "5" from "2025-5"
@@ -104,7 +111,9 @@ const BillSectionOfficerDashboard = () => {
   // Company Abstract for Item 4
   const companyAbstract = useMemo(() => {
     const map = {};
-    pendingBills.forEach(b => {
+    const list = Array.isArray(pendingBills) ? pendingBills : [];
+    list.forEach(b => {
+      if (!b) return;
       const parts = b.companyNameAndAddress ? b.companyNameAndAddress.split(',') : [''];
       const company = parts[0] ? parts[0].trim() : (b.companyName || 'Unknown Company');
       if (!map[company]) {
