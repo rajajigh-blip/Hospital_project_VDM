@@ -712,50 +712,62 @@ const AdminDashboard = () => {
   };
 
   const downloadActiveAsExcel = () => {
-    if (filteredActivePatients.length === 0) return;
+    try {
+      const activeData = (filteredActivePatients && filteredActivePatients.length > 0)
+        ? filteredActivePatients
+        : (typeof getActiveReportFilteredData === 'function' ? getActiveReportFilteredData() : []);
 
-    // Define the headers
-    const headers = [
-      'Patient ID', 'Name', 'Age', 'Gender', 'Case Type', 'AR No',
-      'Aadhar No', 'Mobile', 'Ward', 'Admission Date', 'Admission Time',
-      'Occupation', 'Income', 'Relation Name', 'Address',
-      "Mother's Admission IP No", 'Baby Gender', 'Date of Birth', 'Time of Birth',
-      'Birth Weight (Kg)', 'Length (cm)', 'Head Circumference (cm)', 'Delivery Type', 'Place of Birth'
-    ];
+      if (!activeData || activeData.length === 0) {
+        alert('No active patient records available to download for the selected period/filter.');
+        return;
+      }
 
-    // Map the filtered patients to rows
-    const rows = filteredActivePatients.map(p => [
-      p.patientId || '',
-      p.patientName || '',
-      p.age || '',
-      p.gender || '',
-      p.caseType || '',
-      p.arNo || '',
-      p.aadharNo || '',
-      p.mobileNo || '',
-      p.wardName || '',
-      p.admissionDate || '',
-      formatTime12Hour(p.admissionTime),
-      p.occupation || '',
-      p.income || '',
-      p.motherName || '',
-      p.address || '',
-      p.motherIpNo || '',
-      p.isNewborn ? (p.gender || '') : '',
-      p.dateOfBirth || '',
-      p.timeOfBirth || '',
-      p.birthWeight || '',
-      p.babyLength || '',
-      p.headCircumference || '',
-      p.deliveryType || '',
-      p.placeOfBirth || ''
-    ]);
+      // Define the headers
+      const headers = [
+        'Patient ID', 'Name', 'Age', 'Gender', 'Case Type', 'AR No',
+        'Aadhar No', 'Mobile', 'Ward', 'Admission Date', 'Admission Time',
+        'Occupation', 'Income', 'Relation Name', 'Address',
+        "Mother's Admission IP No", 'Baby Gender', 'Date of Birth', 'Time of Birth',
+        'Birth Weight (Kg)', 'Length (cm)', 'Head Circumference (cm)', 'Delivery Type', 'Place of Birth'
+      ];
 
-    const worksheet = XLSX.utils.aoa_to_sheet([headers, ...rows]);
-    const workbook = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(workbook, worksheet, "Active Patients");
-    const dateStr = new Date(new Date().getTime() - new Date().getTimezoneOffset() * 60000).toISOString().split('T')[0];
-    XLSX.writeFile(workbook, `Active_Patients_${dateStr}.xlsx`);
+      // Map the filtered patients to rows
+      const rows = activeData.map(p => [
+        p.patientId || '',
+        p.patientName || '',
+        p.age || '',
+        p.gender || '',
+        p.caseType || '',
+        p.arNo || '',
+        p.aadharNo || '',
+        p.mobileNo || '',
+        p.wardName || '',
+        p.admissionDate || '',
+        formatTime12Hour(p.admissionTime),
+        p.occupation || '',
+        p.income || '',
+        p.motherName || '',
+        p.address || '',
+        p.motherIpNo || '',
+        p.isNewborn ? (p.gender || '') : '',
+        p.dateOfBirth || '',
+        p.timeOfBirth || '',
+        p.birthWeight || '',
+        p.babyLength || '',
+        p.headCircumference || '',
+        p.deliveryType || '',
+        p.placeOfBirth || ''
+      ]);
+
+      const worksheet = XLSX.utils.aoa_to_sheet([headers, ...rows]);
+      const workbook = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(workbook, worksheet, "Active Patients");
+      const dateStr = new Date(new Date().getTime() - new Date().getTimezoneOffset() * 60000).toISOString().split('T')[0];
+      XLSX.writeFile(workbook, `Active_Patients_${dateStr}.xlsx`);
+    } catch (err) {
+      console.error('Error downloading Excel:', err);
+      alert('Failed to download Excel file: ' + err.message);
+    }
   };
 
   const downloadDischargeAsExcel = () => {
@@ -2635,92 +2647,108 @@ const AdminDashboard = () => {
   };
 
   const generateActiveReportPDF = () => {
-    const doc = new jsPDF();
-    const activeData = getActiveReportFilteredData();
-    
-    // Group by ward
-    const wardStats = {};
-    let totalMale = 0, totalFemale = 0, totalMaleChild = 0, totalFemaleChild = 0, grandTotal = 0;
-
-    activeData.forEach(p => {
-      const wardName = p.wardName || 'Unknown Ward';
-      if (!wardStats[wardName]) {
-        wardStats[wardName] = { male: 0, female: 0, maleChild: 0, femaleChild: 0, total: 0 };
+    try {
+      const doc = new jsPDF();
+      const activeData = getActiveReportFilteredData() || [];
+      
+      if (!activeData || activeData.length === 0) {
+        alert('No active patient data found for the selected filter period to generate PDF.');
+        return;
       }
 
-      const ageNum = parseInt(p.age) || 0;
-      const isChild = p.isNewborn || (ageNum <= 12 && (p.ageUnit === 'Years' || !p.ageUnit));
-      const gender = (p.isNewborn ? p.babyGender : p.gender) || p.gender || '';
-      const upperGender = gender.toUpperCase();
+      // Group by ward
+      const wardStats = {};
+      let totalMale = 0, totalFemale = 0, totalMaleChild = 0, totalFemaleChild = 0, grandTotal = 0;
 
-      if (isChild) {
-        if (upperGender === 'MALE' || upperGender === 'MALE CHILD') {
-          wardStats[wardName].maleChild++;
-          totalMaleChild++;
-        } else if (upperGender === 'FEMALE' || upperGender === 'FEMALE CHILD') {
-          wardStats[wardName].femaleChild++;
-          totalFemaleChild++;
+      activeData.forEach(p => {
+        const wardName = p.wardName || 'Unknown Ward';
+        if (!wardStats[wardName]) {
+          wardStats[wardName] = { male: 0, female: 0, maleChild: 0, femaleChild: 0, total: 0 };
         }
-      } else {
-        if (upperGender === 'MALE') {
-          wardStats[wardName].male++;
-          totalMale++;
-        } else if (upperGender === 'FEMALE') {
-          wardStats[wardName].female++;
-          totalFemale++;
+
+        const ageNum = parseInt(p.age) || 0;
+        const isChild = p.isNewborn || (ageNum <= 12 && (p.ageUnit === 'Years' || !p.ageUnit));
+        const gender = (p.isNewborn ? p.babyGender : p.gender) || p.gender || '';
+        const upperGender = gender.toUpperCase();
+
+        if (isChild) {
+          if (upperGender === 'MALE' || upperGender === 'MALE CHILD') {
+            wardStats[wardName].maleChild++;
+            totalMaleChild++;
+          } else if (upperGender === 'FEMALE' || upperGender === 'FEMALE CHILD') {
+            wardStats[wardName].femaleChild++;
+            totalFemaleChild++;
+          }
+        } else {
+          if (upperGender === 'MALE') {
+            wardStats[wardName].male++;
+            totalMale++;
+          } else if (upperGender === 'FEMALE') {
+            wardStats[wardName].female++;
+            totalFemale++;
+          }
         }
+        wardStats[wardName].total++;
+        grandTotal++;
+      });
+
+      const bodyData = Object.keys(wardStats).map((ward, index) => [
+        index + 1,
+        ward,
+        wardStats[ward].male,
+        wardStats[ward].female,
+        wardStats[ward].maleChild,
+        wardStats[ward].femaleChild,
+        wardStats[ward].total
+      ]);
+
+      // Add Grand Total row
+      bodyData.push([
+        '',
+        'Grand Total',
+        totalMale,
+        totalFemale,
+        totalMaleChild,
+        totalFemaleChild,
+        grandTotal
+      ]);
+
+      // Add title
+      doc.setFontSize(16);
+      doc.text('Active Patients Summary Report', 14, 20);
+      
+      doc.setFontSize(11);
+      let y = 30;
+      if (activeReportWard) { doc.text(`Ward: ${activeReportWard}`, 14, y); y += 6; }
+      if (activeReportDateFrom) { doc.text(`From: ${activeReportDateFrom}`, 14, y); y += 6; }
+      if (activeReportDateTo) { doc.text(`To: ${activeReportDateTo}`, 14, y); y += 6; }
+      
+      const autoTableOptions = {
+        startY: y + 5,
+        head: [['Si.No', 'Ward Name', 'Male', 'Female', 'Male Child', 'Female Child', 'Total']],
+        body: bodyData,
+        theme: 'grid',
+        headStyles: { fillColor: [0, 51, 102] },
+        didParseCell: function (cellData) {
+          // Highlight Grand Total row
+          if (cellData.section === 'body' && cellData.row.index === bodyData.length - 1) {
+            cellData.cell.styles.fontStyle = 'bold';
+            cellData.cell.styles.fillColor = [240, 240, 240];
+          }
+        }
+      };
+
+      if (typeof doc.autoTable === 'function') {
+        doc.autoTable(autoTableOptions);
+      } else if (typeof autoTable === 'function') {
+        autoTable(doc, autoTableOptions);
       }
-      wardStats[wardName].total++;
-      grandTotal++;
-    });
-
-    const bodyData = Object.keys(wardStats).map((ward, index) => [
-      index + 1,
-      ward,
-      wardStats[ward].male,
-      wardStats[ward].female,
-      wardStats[ward].maleChild,
-      wardStats[ward].femaleChild,
-      wardStats[ward].total
-    ]);
-
-    // Add Grand Total row
-    bodyData.push([
-      '',
-      'Grand Total',
-      totalMale,
-      totalFemale,
-      totalMaleChild,
-      totalFemaleChild,
-      grandTotal
-    ]);
-
-    // Add title
-    doc.setFontSize(16);
-    doc.text('Active Patients Summary Report', 14, 20);
-    
-    doc.setFontSize(11);
-    let y = 30;
-    if (activeReportWard) { doc.text(`Ward: ${activeReportWard}`, 14, y); y += 6; }
-    if (activeReportDateFrom) { doc.text(`From: ${activeReportDateFrom}`, 14, y); y += 6; }
-    if (activeReportDateTo) { doc.text(`To: ${activeReportDateTo}`, 14, y); y += 6; }
-    
-    autoTable(doc, {
-      startY: y + 5,
-      head: [['Si.No', 'Ward Name', 'Male', 'Female', 'Male Child', 'Female Child', 'Total']],
-      body: bodyData,
-      theme: 'grid',
-      headStyles: { fillColor: [0, 51, 102] },
-      didParseCell: function (cellData) {
-        // Highlight Grand Total row
-        if (cellData.section === 'body' && cellData.row.index === bodyData.length - 1) {
-          cellData.cell.styles.fontStyle = 'bold';
-          cellData.cell.styles.fillColor = [240, 240, 240];
-        }
-      }
-    });
-    
-    doc.save('Active_Patients_Report.pdf');
+      
+      doc.save('Active_Patients_Report.pdf');
+    } catch (err) {
+      console.error('Error generating PDF:', err);
+      alert('Failed to download PDF: ' + err.message);
+    }
   };
 
   return (
