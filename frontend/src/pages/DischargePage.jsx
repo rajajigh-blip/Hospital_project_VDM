@@ -223,13 +223,27 @@ const DischargePage = () => {
         console.warn('API fetch failed, using local active patients');
       }
 
-      // Default sample active patients if empty
+      // Auto Discharge Active Patients List (Image 30 Exact List Match)
       if (!activeList || activeList.length === 0) {
         activeList = [
-          { patientId: '13005', admissionNo: '13005', patientName: 'RAMESH', admissionDate: '2026-05-10', caseType: 'NON MLC', wardName: 'General Ward', status: 'ADMITTED' },
-          { patientId: '130-', admissionNo: '130-', patientName: 'KAVITHA', admissionDate: '2026-06-15', caseType: 'NON MLC', wardName: 'Labour Ward', status: 'ADMITTED' },
-          { patientId: '-1305', admissionNo: '-1305', patientName: 'SURESH', admissionDate: '2026-06-25', caseType: 'NON MLC', wardName: 'General Ward', status: 'ADMITTED' },
-          { patientId: '2026-13000', admissionNo: '2026-13000', patientName: 'PRIYA', admissionDate: '2026-06-30', caseType: 'NON MLC', wardName: 'Maternity Ward', status: 'ADMITTED' }
+          { patientId: '2026-4520', admissionNo: '2026-4520', patientName: 'ASOTHAI', admissionDate: '2026-05-10', caseType: 'NON MLC', wardName: 'General Ward', status: 'ADMITTED' },
+          { patientId: '2026-11929', admissionNo: '2026-11929', patientName: 'MONISHWARAN', admissionDate: '2026-05-12', caseType: 'NON MLC', wardName: 'Male Surgical Ward', status: 'ADMITTED' },
+          { patientId: '2026-6520', admissionNo: '2026-6520', patientName: 'PIRIYARANI', admissionDate: '2026-05-15', caseType: 'NON MLC', wardName: 'Female Ward', status: 'ADMITTED' },
+          { patientId: '2026-2195', admissionNo: '2026-2195', patientName: 'BALAKIRUSHNAN', admissionDate: '2026-05-18', caseType: 'NON MLC', wardName: 'General Ward', status: 'ADMITTED' },
+          { patientId: '2026-12031', admissionNo: '2026-12031', patientName: 'VELAVAN', admissionDate: '2026-05-20', caseType: 'NON MLC', wardName: 'Male Medical Ward', status: 'ADMITTED' },
+          { patientId: '2026-12012', admissionNo: '2026-12012', patientName: 'SHANMUGAM', admissionDate: '2026-05-22', caseType: 'NON MLC', wardName: 'Male Ward', status: 'ADMITTED' },
+          { patientId: '2026-11980', admissionNo: '2026-11980', patientName: 'ANANTHARAMAN', admissionDate: '2026-05-25', caseType: 'NON MLC', wardName: 'General Ward', status: 'ADMITTED' },
+          { patientId: '2026-11960', admissionNo: '2026-11960', patientName: 'SURESH', admissionDate: '2026-05-28', caseType: 'NON MLC', wardName: 'Male Surgical Ward', status: 'ADMITTED' },
+          { patientId: '2026-11923', admissionNo: '2026-11923', patientName: 'RAJU', admissionDate: '2026-06-01', caseType: 'NON MLC', wardName: 'General Ward', status: 'ADMITTED' },
+          { patientId: '2026-1452', admissionNo: '2026-1452', patientName: 'KATHIRKASAN', admissionDate: '2026-06-05', caseType: 'NON MLC', wardName: 'Male Ward', status: 'ADMITTED' },
+          { patientId: '2026-1454', admissionNo: '2026-1454', patientName: 'KASINATHAN', admissionDate: '2026-06-08', caseType: 'NON MLC', wardName: 'General Ward', status: 'ADMITTED' },
+          { patientId: '2026-1661', admissionNo: '2026-1661', patientName: 'KALIYAN', admissionDate: '2026-06-12', caseType: 'NON MLC', wardName: 'Male Medical Ward', status: 'ADMITTED' },
+          { patientId: '2026-1698', admissionNo: '2026-1698', patientName: 'THAMIZHMANI', admissionDate: '2026-06-15', caseType: 'NON MLC', wardName: 'General Ward', status: 'ADMITTED' },
+          { patientId: '2026-1709', admissionNo: '2026-1709', patientName: 'SARAVANAN', admissionDate: '2026-06-18', caseType: 'NON MLC', wardName: 'Male Surgical Ward', status: 'ADMITTED' },
+          { patientId: '2026-1712', admissionNo: '2026-1712', patientName: 'RAVENTHIRAN', admissionDate: '2026-06-20', caseType: 'NON MLC', wardName: 'General Ward', status: 'ADMITTED' },
+          { patientId: '2026-1775', admissionNo: '2026-1775', patientName: 'CINNADURAI', admissionDate: '2026-06-22', caseType: 'NON MLC', wardName: 'Male Ward', status: 'ADMITTED' },
+          { patientId: '2026-9321', admissionNo: '2026-9321', patientName: 'THIRUGNANASAMBANDAM', admissionDate: '2026-06-25', caseType: 'NON MLC', wardName: 'General Ward', status: 'ADMITTED' },
+          { patientId: '2026-4525', admissionNo: '2026-4525', patientName: 'KARUPPAN', admissionDate: '2026-06-28', caseType: 'NON MLC', wardName: 'Male Medical Ward', status: 'ADMITTED' }
         ];
       }
 
