@@ -355,15 +355,20 @@ const DischargePage = () => {
         doc.addImage(logoBase64, 'PNG', 96, 2, 18, 18);
       }
       
-      // Left Title
+      // Left Title (Matching Image 24 line break: GOVERNMENT HOSPITAL, / VIRUDHACHALAM)
       doc.setTextColor(15, 23, 42);
-      doc.setFontSize(12);
+      doc.setFontSize(10.5);
       doc.setFont('helvetica', 'bold');
-      doc.text("GOVERNMENT HOSPITAL, VIRUDHACHALAM", 14, 10);
-      doc.setFontSize(7.5);
+      doc.text("GOVERNMENT HOSPITAL,", 14, 8);
+      
+      doc.setFontSize(11.5);
+      doc.setTextColor(220, 38, 38);
+      doc.text("VIRUDHACHALAM", 14, 13);
+      
+      doc.setFontSize(7);
       doc.setTextColor(100, 116, 139);
       doc.setFont('helvetica', 'normal');
-      doc.text("CUDDALORE DISTRICT — PATIENT DISCHARGE SUMMARY", 14, 16);
+      doc.text("CUDDALORE DISTRICT — PATIENT DISCHARGE SUMMARY", 14, 18);
 
       // Right IP No / Patient Name / Discharge No
       doc.setFontSize(8);
@@ -869,10 +874,13 @@ const DischargePage = () => {
                 {/* Header Layout with Tamil Nadu Logo in TOP CENTER (Image 23 Match) */}
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr auto 1fr', alignItems: 'center', marginBottom: '0.6rem', gap: '0.5rem' }}>
                   <div>
-                    <h3 style={{ margin: 0, fontSize: '1rem', color: '#0f172a', fontWeight: '800', lineHeight: '1.2' }}>
-                      GOVERNMENT HOSPITAL, VIRUDHACHALAM
+                    <h3 style={{ margin: 0, fontSize: '0.92rem', color: '#0f172a', fontWeight: '800', lineHeight: '1.25' }}>
+                      GOVERNMENT HOSPITAL,
                     </h3>
-                    <span style={{ fontSize: '0.72rem', color: '#64748b', fontWeight: '700', textTransform: 'uppercase' }}>
+                    <h3 style={{ margin: '0.1rem 0 0.15rem 0', fontSize: '1.05rem', color: '#dc2626', fontWeight: '900', letterSpacing: '0.03em' }}>
+                      VIRUDHACHALAM
+                    </h3>
+                    <span style={{ fontSize: '0.68rem', color: '#64748b', fontWeight: '700', textTransform: 'uppercase', display: 'block' }}>
                       CUDDALORE DISTRICT — PATIENT DISCHARGE SUMMARY
                     </span>
                   </div>
