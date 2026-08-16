@@ -609,40 +609,57 @@ const StockOfficerDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => 
   };
 
   return (
-    <div className="stock-dashboard-container" style={isUnifiedView ? { padding: 0 } : {}}>
-      {/* Sidebar */}
+    <div className="stock-dashboard-container" style={{ padding: 0, width: '100%' }}>
+      {/* Top Navigation Header Bar (Image 17 Top Header) */}
       {!isUnifiedView && (
-        <aside className="stock-sidebar">
-          <div className="sidebar-brand">
-            <Package size={22} />
-            <span>Inventory System</span>
+        <header style={{
+          backgroundColor: 'white',
+          borderBottom: '1px solid #e2e8f0',
+          padding: '0.75rem 1.25rem',
+          display: 'flex',
+          justify: 'space-between',
+          alignItems: 'center',
+          flexWrap: 'wrap',
+          gap: '1rem',
+          boxShadow: '0 1px 3px rgba(0,0,0,0.03)'
+        }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
+            <h2 style={{ margin: 0, fontSize: '1.15rem', color: '#0f172a', fontWeight: '800', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              <span style={{ fontSize: '1.3rem' }}>🏛️</span> Government Hospital Virudhachalam
+            </h2>
+            <span style={{ padding: '0.25rem 0.65rem', backgroundColor: '#fef3c7', color: '#b45309', borderRadius: '0.375rem', fontWeight: '700', fontSize: '0.82rem', display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}>
+              <Package size={15} /> Inventory System
+            </span>
           </div>
 
-          <div className="officer-badge">
-            <div className="badge-avatar">{officerType.charAt(0)}</div>
-            <div className="badge-info">
-              <div className="officer-name">{officerName}</div>
-              <div className="officer-role">{officerType}</div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', padding: '0.35rem 0.75rem', backgroundColor: '#f8fafc', borderRadius: '9999px', border: '1px solid #e2e8f0' }}>
+              <div style={{ width: '28px', height: '28px', backgroundColor: '#d97706', color: 'white', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: '800', fontSize: '0.85rem' }}>
+                {officerType.charAt(0)}
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column' }}>
+                <span style={{ fontSize: '0.85rem', fontWeight: '700', color: '#1e293b', lineHeight: 1.1 }}>{officerName}</span>
+                <span style={{ fontSize: '0.75rem', color: '#64748b' }}>{officerType}</span>
+              </div>
             </div>
-          </div>
 
-          <nav className="sidebar-nav">
-            <button className="nav-item active">
-              <FileText size={18} /> My Assigned Bills
+            <button style={{ padding: '0.45rem 0.9rem', backgroundColor: '#fff7ed', color: '#c2410c', border: '1px solid #ffedd5', borderRadius: '0.375rem', fontWeight: '700', fontSize: '0.85rem', display: 'flex', alignItems: 'center', gap: '0.4rem', cursor: 'pointer' }}>
+              <FileText size={15} /> My Assigned Bills
             </button>
-          </nav>
 
-          <div style={{ marginTop: 'auto', padding: '1rem' }}>
-            <button className="btn btn-outline btn-block" onClick={handleLogout} style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#ef4444', borderColor: '#fca5a5' }}>
-              <LogOut size={18} style={{ marginRight: '0.5rem' }} /> Logout
+            <button
+              onClick={handleLogout}
+              style={{ padding: '0.45rem 0.9rem', backgroundColor: '#ffffff', color: '#ef4444', border: '1px solid #fca5a5', borderRadius: '0.375rem', fontWeight: '700', fontSize: '0.85rem', display: 'flex', alignItems: 'center', gap: '0.4rem', cursor: 'pointer' }}
+            >
+              <LogOut size={15} /> Logout
             </button>
           </div>
-        </aside>
+        </header>
       )}
 
-      {/* Main Content (Streamlined Full Width Layout - Matching Image 16 AFTER) */}
-      <main className="stock-main-content" style={isUnifiedView ? { margin: 0, padding: 0 } : {}}>
-        <div className="stock-content-area" style={{ paddingTop: '0.75rem' }}>
+      {/* Main Content (100% Full Width Layout - Filling empty sidebar space) */}
+      <main className="stock-main-content" style={{ margin: 0, padding: 0, width: '100%', maxWidth: '100%' }}>
+        <div className="stock-content-area" style={{ paddingTop: '1rem', width: '100%', maxWidth: '100%' }}>
           
           {/* Top Page Header Line: Title + Right Action Buttons (Image 16 AFTER) */}
           <div className="stock-page-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem', marginBottom: '0.75rem' }}>
