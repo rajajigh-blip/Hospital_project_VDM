@@ -2089,6 +2089,26 @@ const isPatientActive = (p) => {
   const dischStatusStr = String(p.dischargeStatus || '').toUpperCase();
   if (statusStr === 'DISCHARGED' || dischStatusStr === 'COMPLETED' || statusStr === 'COMPLETED') return false;
   if (p.dischargeDate && String(p.dischargeDate).trim() !== '' && String(p.dischargeDate).trim() !== '—') return false;
+
+  // Cross-check against discharge records (discharge_entry and category discharge tables)
+  if (dischargeRecords && dischargeRecords.length > 0) {
+    const pId = p.patientId || p.customPatientId;
+    if (pId) {
+      const normP = String(pId).trim().toUpperCase();
+      const isDischarged = dischargeRecords.some(d => {
+        const dId = d.customPatientId || (d.patient && d.patient.patientId);
+        if (!dId) return false;
+        const normD = String(dId).trim().toUpperCase();
+        const isMatch = normP === normD || normP.replace(/^2026-/, '') === normD.replace(/^2026-/, '');
+        if (isMatch) {
+          const disNo = String(d.dischargeNumber || '');
+          return !disNo.endsWith('-Re admitted');
+        }
+        return false;
+      });
+      if (isDischarged) return false;
+    }
+  }
   return true;
 };
 
