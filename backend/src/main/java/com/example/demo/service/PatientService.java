@@ -244,8 +244,50 @@ public class PatientService {
         masterAdmissionRepository.findByPatientId(patientId).ifPresent(masterAdmissionRepository::delete);
     }
 
+    @Transactional
+    public int deleteInactivePatients() {
+        int count = 0;
+        try {
+            // 1. Delete from active_patients where status is DISCHARGED, INACTIVE, or COMPLETED
+            int c1 = jdbcTemplate.update(
+                "DELETE FROM active_patients WHERE UPPER(status) IN ('DISCHARGED', 'INACTIVE', 'COMPLETED') OR (status IS NOT NULL AND UPPER(status) <> 'ADMITTED')"
+            );
+            count += c1;
+
+            // 2. Delete from active_patients where patient_id exists in discharge_entry table
+            int c2 = jdbcTemplate.update(
+                "DELETE FROM active_patients WHERE patient_id IN (SELECT custom_patient_id FROM discharge_entry WHERE custom_patient_id IS NOT NULL) OR patient_id IN (SELECT patient_id FROM discharge_entry WHERE patient_id IS NOT NULL)"
+            );
+            count += c2;
+
+            // 3. Delete from active_patients where patient_id exists in destination discharge tables
+            String[] destTables = {"mlc_discharge", "death_discharge", "maternity_block_discharge", "insurance_block_discharge", "general_side_discharge", "x6", "x7"};
+            for (String table : destTables) {
+                try {
+                    int cDest = jdbcTemplate.update(
+                        "DELETE FROM active_patients WHERE patient_id IN (SELECT custom_patient_id FROM " + table + " WHERE custom_patient_id IS NOT NULL)"
+                    );
+                    count += cDest;
+                } catch (Exception ignored) {}
+            }
+        } catch (Exception e) {
+            System.err.println("Error deleting inactive patients: " + e.getMessage());
+        }
+        return count;
+    }
+
     public java.util.List<Patient> getAllPatients() {
+        try { deleteInactivePatients(); } catch (Exception ignored) {}
         return patientRepository.findActivePatientsPaginatedAll(org.springframework.data.domain.Pageable.unpaged()).getContent();
+    }
+
+    public org.springframework.data.domain.Page<Patient> getActivePatientsPaginated(String query, int page, int size) {
+        try { deleteInactivePatients(); } catch (Exception ignored) {}
+        org.springframework.data.domain.Pageable pageable = org.springframework.data.domain.PageRequest.of(page, size, org.springframework.data.domain.Sort.by(org.springframework.data.domain.Sort.Direction.DESC, "id"));
+        if (query != null && !query.trim().isEmpty()) {
+            return patientRepository.findActivePatientsPaginated(query, pageable);
+        }
+        return patientRepository.findActivePatientsPaginatedAll(pageable);
     }
 
     public java.util.List<DischargeEntry> getAllDischargeEntries() {
@@ -343,14 +385,6 @@ public class PatientService {
             return masterAdmissionRepository.searchPatients(query, pageable);
         }
         return masterAdmissionRepository.findAllOrderByIdDesc(pageable);
-    }
-
-    public org.springframework.data.domain.Page<Patient> getActivePatientsPaginated(String query, int page, int size) {
-        org.springframework.data.domain.Pageable pageable = org.springframework.data.domain.PageRequest.of(page, size, org.springframework.data.domain.Sort.by(org.springframework.data.domain.Sort.Direction.DESC, "id"));
-        if (query != null && !query.trim().isEmpty()) {
-            return patientRepository.findActivePatientsPaginated(query, pageable);
-        }
-        return patientRepository.findActivePatientsPaginatedAll(pageable);
     }
 
     public org.springframework.data.domain.Page<com.example.demo.entity.RecordMovement> getRecordMovementsPaginated(String recordType, String query, int page, int size) {
