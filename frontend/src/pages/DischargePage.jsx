@@ -324,23 +324,37 @@ const DischargePage = () => {
       const doc = new jsPDF('p', 'mm', 'a4');
       
       // Top Hospital Header (Light Ink-Saving Background)
-      doc.setFillColor(248, 250, 252);
+      doc.setFillColor(255, 255, 255);
       doc.rect(0, 0, 210, 24, 'F');
       
+      // Left Title
       doc.setTextColor(15, 23, 42);
-      doc.setFontSize(14);
+      doc.setFontSize(13);
       doc.setFont('helvetica', 'bold');
-      doc.text("GOVERNMENT HOSPITAL, VIRUDHACHALAM", 14, 12);
-      doc.setFontSize(9);
+      doc.text("GOVERNMENT HOSPITAL, VIRUDHACHALAM", 14, 10);
+      doc.setFontSize(8);
       doc.setTextColor(100, 116, 139);
       doc.setFont('helvetica', 'normal');
-      doc.text("CUDDALORE DISTRICT — PATIENT DISCHARGE SUMMARY", 14, 18);
+      doc.text("CUDDALORE DISTRICT — PATIENT DISCHARGE SUMMARY", 14, 16);
 
-      // Section Title
+      // Right IP No / Patient Name / Discharge No
+      doc.setFontSize(8);
+      doc.setFont('helvetica', 'bold');
+      doc.setTextColor(15, 23, 42);
+      doc.text(`IP No: ${patientData.admissionNo}`, 196, 9, { align: 'right' });
+      doc.text(`Patient Name: ${patientData.patientName}`, 196, 14, { align: 'right' });
+      doc.text(`Discharge No: ${dischargeNo}`, 196, 19, { align: 'right' });
+
+      // Horizontal Red Line Divider (Image 22 Match)
+      doc.setDrawColor(220, 38, 38);
+      doc.setLineWidth(0.75);
+      doc.line(14, 23, 196, 23);
+
+      // Centered Title: Discharge Summary (Image 22 Match)
       doc.setTextColor(22, 101, 52);
       doc.setFontSize(12);
       doc.setFont('helvetica', 'bold');
-      doc.text("PATIENT DISCHARGE SUMMARY", 14, 34);
+      doc.text("Discharge Summary", 105, 30, { align: 'center' });
 
       // Summary Table Fields
       const rows = [
@@ -822,10 +836,36 @@ const DischargePage = () => {
               </div>
 
               {/* Printable Document Box (Ink-Saving Light White Background) */}
-              <div style={{ border: '1px solid #e2e8f0', borderRadius: '0.5rem', padding: '1.1rem', backgroundColor: '#ffffff' }}>
+              <div style={{ border: '1px solid #cbd5e1', borderRadius: '0.5rem', padding: '1.25rem', backgroundColor: '#ffffff' }}>
                 
-                <h4 style={{ margin: '0 0 1rem 0', textAlign: 'center', color: '#166534', fontSize: '0.95rem', fontWeight: '900', letterSpacing: '0.05em', borderBottom: '2px solid #e2e8f0', paddingBottom: '0.4rem' }}>
-                  PATIENT DISCHARGE SUMMARY
+                {/* Header Layout (Image 22 Match) */}
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.6rem', flexWrap: 'wrap', gap: '0.5rem' }}>
+                  <div>
+                    <h3 style={{ margin: 0, fontSize: '1.05rem', color: '#0f172a', fontWeight: '800' }}>
+                      GOVERNMENT HOSPITAL, VIRUDHACHALAM
+                    </h3>
+                    <span style={{ fontSize: '0.75rem', color: '#64748b', fontWeight: '700', textTransform: 'uppercase' }}>
+                      CUDDALORE DISTRICT — PATIENT DISCHARGE SUMMARY
+                    </span>
+                  </div>
+
+                  <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
+                    <img src={tnLogo} alt="TN Emblem" style={{ width: '48px', height: '48px', objectFit: 'contain' }} />
+                  </div>
+
+                  <div style={{ fontSize: '0.82rem', color: '#0f172a', textAlign: 'right', fontWeight: '700', lineHeight: '1.35' }}>
+                    <div><span style={{ color: '#475569' }}>IP No:</span> {patientData.admissionNo}</div>
+                    <div><span style={{ color: '#475569' }}>Patient Name:</span> {patientData.patientName}</div>
+                    <div><span style={{ color: '#475569' }}>Discharge No:</span> {dischargeNo}</div>
+                  </div>
+                </div>
+
+                {/* Horizontal Red Line Divider (Image 22 Match) */}
+                <div style={{ borderBottom: '2px solid #dc2626', marginBottom: '1rem', marginTop: '0.4rem' }} />
+
+                {/* Centered Title: Discharge Summary (Image 22 Match) */}
+                <h4 style={{ margin: '0 0 1rem 0', textAlign: 'center', color: '#15803d', fontSize: '1.1rem', fontWeight: '800', letterSpacing: '0.02em' }}>
+                  Discharge Summary
                 </h4>
 
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '0.55rem', fontSize: '0.85rem' }}>
