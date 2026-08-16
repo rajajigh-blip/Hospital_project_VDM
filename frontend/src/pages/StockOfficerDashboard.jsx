@@ -365,7 +365,6 @@ const StockOfficerDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => 
     });
   };
 
-  // Direct PDF Export for Stock Officer (Landscape A4, Direct Save - No Print Dialog!)
   const downloadDirectPdfFile = (title, headers, rows, filename) => {
     try {
       const doc = new jsPDF('l', 'mm', 'a4');
@@ -615,7 +614,7 @@ const StockOfficerDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => 
       {!isUnifiedView && (
         <aside className="stock-sidebar">
           <div className="sidebar-brand">
-            <Package size={24} />
+            <Package size={22} />
             <span>Inventory System</span>
           </div>
 
@@ -633,28 +632,6 @@ const StockOfficerDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => 
             </button>
           </nav>
 
-          {/* Left Sidebar Instructional Card matching Image 15 */}
-          <div style={{ margin: '1rem', padding: '1rem', backgroundColor: '#f0fdf4', border: '1.5px solid #bbf7d0', borderRadius: '0.75rem', fontSize: '0.85rem' }}>
-            <h4 style={{ margin: '0 0 0.5rem 0', color: '#166534', display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.95rem' }}>
-              ❓ What is Duplicate?
-            </h4>
-            <p style={{ margin: '0 0 0.75rem 0', color: '#15803d', lineHeight: '1.4' }}>
-              If the <b>Invoice No</b> is same in two or more bills, those bills are considered as <b>Duplicate Entries</b>.
-              <br />
-              <span style={{ fontSize: '0.8rem', color: '#166534', fontStyle: 'italic', display: 'block', marginTop: '0.25rem' }}>
-                Example: BR.No. 5 and 14 have same Invoice No (SRA-25/10-12) &rarr; They are grouped together.
-              </span>
-            </p>
-
-            <h5 style={{ margin: '0 0 0.4rem 0', color: '#166534', fontWeight: '800' }}>💡 Key Points</h5>
-            <ul style={{ margin: 0, paddingLeft: '1.1rem', color: '#15803d', display: 'flex', flexDirection: 'column', gap: '0.3rem' }}>
-              <li>Duplicate is based on same Invoice Number.</li>
-              <li>Bills with same Invoice No are shown under one group.</li>
-              <li>Example: (5, 14) means BR.No 5 and 14 have same Invoice No.</li>
-              <li>Total groups count and total records count are shown below.</li>
-            </ul>
-          </div>
-
           <div style={{ marginTop: 'auto', padding: '1rem' }}>
             <button className="btn btn-outline btn-block" onClick={handleLogout} style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#ef4444', borderColor: '#fca5a5' }}>
               <LogOut size={18} style={{ marginRight: '0.5rem' }} /> Logout
@@ -663,219 +640,215 @@ const StockOfficerDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => 
         </aside>
       )}
 
-      {/* Main Content */}
+      {/* Main Content (Streamlined Full Width Layout - Matching Image 16 AFTER) */}
       <main className="stock-main-content" style={isUnifiedView ? { margin: 0, padding: 0 } : {}}>
-        <header className="stock-topbar">
-          {isUnifiedView && onBackToDash && (
-            <button className="btn btn-outline" onClick={onBackToDash} style={{ marginRight: '1rem', display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.5rem 1rem' }}>
-              <ArrowLeft size={16} /> Back to Dashboard
-            </button>
-          )}
-          <div className="topbar-title">
-            Dashboard Overview
-          </div>
-        </header>
-
-        <div className="stock-content-area">
-          <div className="stock-page-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
+        <div className="stock-content-area" style={{ paddingTop: '0.75rem' }}>
+          
+          {/* Top Page Header Line: Title + Right Action Buttons (Image 16 AFTER) */}
+          <div className="stock-page-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem', marginBottom: '0.75rem' }}>
             <div>
-              <h1 style={{ margin: 0, marginBottom: '0.25rem' }}>Assigned Bills & Invoices</h1>
-              <p style={{ margin: 0 }}>Manage the items and bills forwarded to your department.</p>
+              <h1 style={{ margin: 0, fontSize: '1.6rem', color: '#0f172a', fontWeight: '800', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                {isUnifiedView && onBackToDash && (
+                  <button className="btn btn-outline" onClick={onBackToDash} style={{ padding: '0.35rem 0.75rem', fontSize: '0.85rem', display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}>
+                    <ArrowLeft size={16} /> Back
+                  </button>
+                )}
+                Assigned Bills & Invoices
+              </h1>
+              <p style={{ margin: '0.2rem 0 0 0', color: '#64748b', fontSize: '0.88rem' }}>Manage the items and bills forwarded to your department.</p>
             </div>
-            <button
-              onClick={handleExportExcel}
-              style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.5rem 1rem', borderRadius: '0.4rem', border: '1.5px solid #10b981', backgroundColor: '#ecfdf5', color: '#059669', cursor: 'pointer', fontWeight: '600', fontSize: '0.9rem' }}
-            >
-              <Download size={16} /> Export Excel
-            </button>
+
+            {/* Action Buttons Row (Image 16 AFTER) */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap', position: 'relative' }}>
+              <button
+                onClick={handleExportExcel}
+                style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.55rem 1rem', borderRadius: '0.4rem', border: '1.5px solid #10b981', backgroundColor: '#ecfdf5', color: '#059669', cursor: 'pointer', fontWeight: '700', fontSize: '0.88rem' }}
+              >
+                <Download size={16} /> Export Excel
+              </button>
+
+              <button
+                onClick={() => setShowBulkPanel(!showBulkPanel)}
+                disabled={isProcessingBulk || selectedBills.size === 0}
+                style={{
+                  padding: '0.55rem 1.1rem',
+                  backgroundColor: '#3b82f6',
+                  color: 'white',
+                  border: 'none',
+                  borderRadius: '0.375rem',
+                  fontWeight: '700',
+                  cursor: (isProcessingBulk || selectedBills.size === 0) ? 'not-allowed' : 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.4rem',
+                  fontSize: '0.88rem',
+                  opacity: (isProcessingBulk || selectedBills.size === 0) ? 0.7 : 1
+                }}
+              >
+                <span style={{ fontSize: '1rem' }}>➔</span> Forward to Record Clerk <span style={{ fontSize: '0.75rem' }}>{showBulkPanel ? '▲' : '▼'}</span>
+              </button>
+
+              {showBulkPanel && selectedBills.size > 0 && (
+                <div style={{
+                  position: 'absolute',
+                  right: 0,
+                  top: '115%',
+                  zIndex: 100,
+                  backgroundColor: 'white',
+                  border: '1.5px solid #93c5fd',
+                  borderRadius: '0.75rem',
+                  padding: '1.25rem',
+                  boxShadow: '0 10px 25px -5px rgba(0,0,0,0.2)',
+                  width: '320px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '0.85rem'
+                }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid #e2e8f0', paddingBottom: '0.5rem' }}>
+                    <span style={{ fontWeight: '700', fontSize: '0.92rem', color: '#1e293b' }}>
+                      Bulk Action Panel ({selectedBills.size} selected)
+                    </span>
+                    <button
+                      onClick={() => setShowBulkPanel(false)}
+                      style={{ border: 'none', background: 'none', color: '#64748b', fontWeight: 'bold', cursor: 'pointer', fontSize: '1rem' }}
+                    >
+                      ✕
+                    </button>
+                  </div>
+
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                    <label style={{ fontSize: '0.8rem', fontWeight: '700', color: '#475569', margin: 0 }}>
+                      Stock Book Name <span style={{ color: '#ef4444' }}>*</span>
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="e.g. Main Stock Book Vol-1"
+                      value={bulkStockBookName}
+                      onChange={(e) => setBulkStockBookName(e.target.value)}
+                      style={{ padding: '0.5rem 0.75rem', borderRadius: '0.375rem', border: '1px solid #cbd5e1', fontSize: '0.88rem' }}
+                    />
+                  </div>
+
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                    <label style={{ fontSize: '0.8rem', fontWeight: '700', color: '#475569', margin: 0 }}>
+                      Page No <span style={{ color: '#ef4444' }}>*</span>
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="e.g. Page 45"
+                      value={bulkPageNo}
+                      onChange={(e) => setBulkPageNo(e.target.value)}
+                      style={{ padding: '0.5rem 0.75rem', borderRadius: '0.375rem', border: '1px solid #cbd5e1', fontSize: '0.88rem' }}
+                    />
+                  </div>
+
+                  <button
+                    onClick={() => { setShowBulkPanel(false); handleBulkProcessAction('RECORD_CLERK'); }}
+                    disabled={isProcessingBulk}
+                    style={{
+                      padding: '0.6rem',
+                      backgroundColor: '#2563eb',
+                      color: 'white',
+                      border: 'none',
+                      borderRadius: '0.375rem',
+                      fontWeight: '700',
+                      fontSize: '0.9rem',
+                      cursor: 'pointer'
+                    }}
+                  >
+                    ➔ Forward to Record Clerk
+                  </button>
+                </div>
+              )}
+
+              <button
+                onClick={() => handleBulkProcessAction('REJECT')}
+                disabled={isProcessingBulk || selectedBills.size === 0}
+                style={{ padding: '0.55rem 1rem', backgroundColor: '#f97316', color: 'white', border: 'none', borderRadius: '0.375rem', fontWeight: '700', fontSize: '0.88rem', cursor: (isProcessingBulk || selectedBills.size === 0) ? 'not-allowed' : 'pointer', opacity: (isProcessingBulk || selectedBills.size === 0) ? 0.7 : 1 }}
+              >
+                Reject
+              </button>
+
+              <button
+                onClick={handleBulkDelete}
+                disabled={isProcessingBulk || selectedBills.size === 0}
+                style={{ padding: '0.55rem 1rem', backgroundColor: '#ef4444', color: 'white', border: 'none', borderRadius: '0.375rem', fontWeight: '700', fontSize: '0.88rem', cursor: (isProcessingBulk || selectedBills.size === 0) ? 'not-allowed' : 'pointer', display: 'flex', alignItems: 'center', gap: '0.3rem', opacity: (isProcessingBulk || selectedBills.size === 0) ? 0.7 : 1 }}
+              >
+                <Trash2 size={15} /> Delete
+              </button>
+            </div>
           </div>
 
           {error && <div className="error-alert">{error}</div>}
 
-          {/* Bulk Action Toolbar */}
-          <div style={{ marginBottom: '1.5rem' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '2rem', marginBottom: '1rem', fontWeight: '700', fontSize: '0.95rem' }}>
-              <span>Total Bills: <span style={{ color: '#3b82f6' }}>{bills.length}</span></span>
-              <span>Total Amount: <span style={{ color: '#3b82f6' }}>₹{bills.reduce((acc, b) => acc + (parseFloat(b.amount) || 0), 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span></span>
-            </div>
-
-            <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', flexWrap: 'wrap' }}>
+          {/* Sub-Header Statistics & Duplicate Toggle Row (Image 16 AFTER) */}
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem', marginBottom: '1rem', backgroundColor: 'white', padding: '0.75rem 1.25rem', borderRadius: '0.5rem', border: '1px solid #e2e8f0', boxShadow: '0 1px 3px rgba(0,0,0,0.03)' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '1.5rem', flexWrap: 'wrap', fontWeight: '700', fontSize: '0.92rem' }}>
+              <span>Total Bills: <span style={{ color: '#1d4ed8' }}>{bills.length}</span></span>
+              <span>Total Amount: <span style={{ color: '#1d4ed8' }}>₹{bills.reduce((acc, b) => acc + (parseFloat(b.amount) || 0), 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span></span>
+              
               <button 
                 onClick={handleSelectAll} 
-                style={{ padding: '0.5rem 1rem', backgroundColor: '#eff6ff', color: '#1d4ed8', border: '1.5px solid #3b82f6', borderRadius: '0.25rem', fontWeight: '600', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.5rem' }}
+                style={{ padding: '0.4rem 0.85rem', backgroundColor: '#eff6ff', color: '#1d4ed8', border: '1.5px solid #93c5fd', borderRadius: '0.375rem', fontWeight: '700', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.85rem' }}
               >
-                <div style={{ width: '16px', height: '16px', backgroundColor: '#3b82f6', borderRadius: '3px', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'white', fontSize: '10px' }}>✓</div>
-                Select All ({bills.length})
+                ✓ Select All ({bills.length})
               </button>
               
-              <span style={{ color: '#3b82f6', fontWeight: '600', fontSize: '0.95rem' }}>
+              <span style={{ color: '#2563eb', fontWeight: '700', fontSize: '0.88rem' }}>
                 {selectedBills.size} item(s) selected
               </span>
-
-              <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap', position: 'relative' }}>
-                <button
-                  onClick={() => setShowBulkPanel(!showBulkPanel)}
-                  disabled={isProcessingBulk || selectedBills.size === 0}
-                  style={{
-                    padding: '0.6rem 1.25rem',
-                    backgroundColor: '#3b82f6',
-                    color: 'white',
-                    border: 'none',
-                    borderRadius: '0.375rem',
-                    fontWeight: '700',
-                    cursor: (isProcessingBulk || selectedBills.size === 0) ? 'not-allowed' : 'pointer',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '0.5rem',
-                    opacity: (isProcessingBulk || selectedBills.size === 0) ? 0.7 : 1
-                  }}
-                >
-                  <span style={{ fontSize: '1.1rem' }}>➔</span> Forward to Record Clerk <span style={{ fontSize: '0.75rem', marginLeft: '0.25rem' }}>{showBulkPanel ? '▲' : '▼'}</span>
-                </button>
-
-                {showBulkPanel && selectedBills.size > 0 && (
-                  <div style={{
-                    position: 'absolute',
-                    right: 0,
-                    top: '115%',
-                    zIndex: 100,
-                    backgroundColor: 'white',
-                    border: '1.5px solid #93c5fd',
-                    borderRadius: '0.75rem',
-                    padding: '1.25rem',
-                    boxShadow: '0 10px 25px -5px rgba(0,0,0,0.2), 0 8px 10px -6px rgba(0,0,0,0.1)',
-                    width: '340px',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: '0.85rem'
-                  }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid #e2e8f0', paddingBottom: '0.5rem' }}>
-                      <span style={{ fontWeight: '700', fontSize: '0.92rem', color: '#1e293b' }}>
-                        Bulk Action Panel ({selectedBills.size} selected)
-                      </span>
-                      <button
-                        onClick={() => setShowBulkPanel(false)}
-                        style={{ border: 'none', background: 'none', color: '#64748b', fontWeight: 'bold', cursor: 'pointer', fontSize: '1rem' }}
-                      >
-                        ✕
-                      </button>
-                    </div>
-
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-                      <label style={{ fontSize: '0.8rem', fontWeight: '700', color: '#475569', margin: 0 }}>
-                        Stock Book Name <span style={{ color: '#ef4444' }}>*</span>
-                      </label>
-                      <input
-                        type="text"
-                        placeholder="e.g. Main Stock Book Vol-1"
-                        value={bulkStockBookName}
-                        onChange={(e) => setBulkStockBookName(e.target.value)}
-                        style={{ padding: '0.5rem 0.75rem', borderRadius: '0.375rem', border: '1px solid #cbd5e1', fontSize: '0.88rem' }}
-                      />
-                    </div>
-
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-                      <label style={{ fontSize: '0.8rem', fontWeight: '700', color: '#475569', margin: 0 }}>
-                        Page No <span style={{ color: '#ef4444' }}>*</span>
-                      </label>
-                      <input
-                        type="text"
-                        placeholder="e.g. Page 45"
-                        value={bulkPageNo}
-                        onChange={(e) => setBulkPageNo(e.target.value)}
-                        style={{ padding: '0.5rem 0.75rem', borderRadius: '0.375rem', border: '1px solid #cbd5e1', fontSize: '0.88rem' }}
-                      />
-                    </div>
-
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', marginTop: '0.25rem' }}>
-                      <button
-                        onClick={() => { setShowBulkPanel(false); handleBulkProcessAction('RECORD_CLERK'); }}
-                        disabled={isProcessingBulk}
-                        style={{
-                          padding: '0.6rem',
-                          backgroundColor: '#2563eb',
-                          color: 'white',
-                          border: 'none',
-                          borderRadius: '0.375rem',
-                          fontWeight: '700',
-                          fontSize: '0.9rem',
-                          cursor: 'pointer'
-                        }}
-                      >
-                        ➔ Forward to Record Clerk
-                      </button>
-                    </div>
-                  </div>
-                )}
-
-                <button
-                  onClick={() => handleBulkProcessAction('REJECT')}
-                  disabled={isProcessingBulk || selectedBills.size === 0}
-                  style={{ padding: '0.6rem 1rem', backgroundColor: '#f97316', color: 'white', border: 'none', borderRadius: '0.375rem', fontWeight: '600', cursor: (isProcessingBulk || selectedBills.size === 0) ? 'not-allowed' : 'pointer', display: 'flex', alignItems: 'center', gap: '0.4rem', opacity: (isProcessingBulk || selectedBills.size === 0) ? 0.7 : 1 }}
-                >
-                  Reject
-                </button>
-
-                <button
-                  onClick={handleBulkDelete}
-                  disabled={isProcessingBulk || selectedBills.size === 0}
-                  style={{ padding: '0.6rem 1rem', backgroundColor: '#dc2626', color: 'white', border: 'none', borderRadius: '0.375rem', fontWeight: '600', cursor: (isProcessingBulk || selectedBills.size === 0) ? 'not-allowed' : 'pointer', display: 'flex', alignItems: 'center', gap: '0.4rem', opacity: (isProcessingBulk || selectedBills.size === 0) ? 0.7 : 1 }}
-                >
-                  <Trash2 size={16} /> Delete
-                </button>
-              </div>
             </div>
+
+            {/* Find Duplicate Bills (Invoice No) Toggle Button (Image 16 AFTER) */}
+            <button
+              onClick={() => { setShowDuplicatesOnly(!showDuplicatesOnly); setCurrentPage(1); }}
+              style={{
+                padding: '0.45rem 1rem',
+                borderRadius: '0.4rem',
+                border: showDuplicatesOnly ? '2px solid #ca8a04' : '1.5px solid #fde047',
+                backgroundColor: showDuplicatesOnly ? '#fefce8' : '#fef9c3',
+                color: '#854d0e',
+                fontWeight: '800',
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.5rem',
+                fontSize: '0.88rem',
+                boxShadow: '0 2px 4px rgba(0,0,0,0.05)'
+              }}
+            >
+              🔍 {showDuplicatesOnly ? 'Showing Duplicate Bills Only' : 'Find Duplicate Bills (Invoice No)'}
+              <span style={{
+                backgroundColor: '#ca8a04',
+                color: 'white',
+                borderRadius: '9999px',
+                padding: '0.1rem 0.55rem',
+                fontSize: '0.78rem',
+                fontWeight: '800'
+              }}>
+                {duplicateGroups.length}
+              </span>
+            </button>
           </div>
 
           {/* Filter Section */}
-          <div style={{ backgroundColor: 'white', padding: '0.75rem 1rem', borderRadius: '0.5rem', marginBottom: '1rem', boxShadow: '0 2px 4px rgba(0,0,0,0.05)' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', flexWrap: 'wrap', gap: '0.75rem' }}>
-              <h3 style={{ fontSize: '1.1rem', color: '#1e293b', margin: 0, display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#6366f1" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"></polygon></svg>
+          <div style={{ backgroundColor: 'white', padding: '0.75rem 1rem', borderRadius: '0.5rem', marginBottom: '1rem', boxShadow: '0 2px 4px rgba(0,0,0,0.05)', border: '1px solid #e2e8f0' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
+              <h3 style={{ fontSize: '1rem', color: '#1e293b', margin: 0, display: 'flex', alignItems: 'center', gap: '0.4rem', fontWeight: '700' }}>
+                <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#4f46e5" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"></polygon></svg>
                 Advanced Filters
               </h3>
-
-              {/* Find Duplicate Bills (Invoice No) Button (Item 1) */}
-              <button
-                onClick={() => { setShowDuplicatesOnly(!showDuplicatesOnly); setCurrentPage(1); }}
-                style={{
-                  padding: '0.45rem 1rem',
-                  borderRadius: '0.4rem',
-                  border: showDuplicatesOnly ? '2px solid #eab308' : '1.5px solid #cbd5e1',
-                  backgroundColor: showDuplicatesOnly ? '#fefce8' : '#f8fafc',
-                  color: showDuplicatesOnly ? '#854d0e' : '#334155',
-                  fontWeight: '700',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '0.5rem',
-                  fontSize: '0.88rem',
-                  transition: 'all 0.15s ease-in-out'
-                }}
-              >
-                🔍 {showDuplicatesOnly ? 'Showing Duplicate Bills Only' : 'Find Duplicate Bills (Invoice No)'}
-                <span style={{
-                  backgroundColor: showDuplicatesOnly ? '#ca8a04' : '#64748b',
-                  color: 'white',
-                  borderRadius: '9999px',
-                  padding: '0.1rem 0.55rem',
-                  fontSize: '0.75rem',
-                  fontWeight: '800'
-                }}>
-                  {duplicateGroups.length}
-                </span>
-              </button>
             </div>
 
             {filters.map((filter, index) => (
-              <div key={index} style={{ display: 'flex', gap: '1rem', marginBottom: '0.75rem', alignItems: 'center', flexWrap: 'wrap' }}>
+              <div key={index} style={{ display: 'flex', gap: '0.75rem', marginBottom: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
                 <input
                   type="text"
                   placeholder={`Search by ${filter.column}...`}
                   value={filter.value}
                   onChange={(e) => updateFilter(index, 'value', e.target.value)}
                   list={filter.column === 'Company Name' ? 'stock-company-suggestions' : undefined}
-                  style={{ flexGrow: 1, padding: '0.5rem 0.75rem', borderRadius: '0.4rem', border: '1px solid #e2e8f0', fontSize: '0.88rem', minWidth: '150px' }}
+                  style={{ flexGrow: 1, padding: '0.45rem 0.75rem', borderRadius: '0.375rem', border: '1px solid #cbd5e1', fontSize: '0.88rem' }}
                 />
                 {filter.column === 'Company Name' && (
                   <datalist id="stock-company-suggestions">
@@ -885,7 +858,7 @@ const StockOfficerDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => 
                 <select
                   value={filter.column}
                   onChange={(e) => updateFilter(index, 'column', e.target.value)}
-                  style={{ padding: '0.5rem 0.75rem', borderRadius: '0.4rem', border: '1px solid #e2e8f0', fontSize: '0.88rem', backgroundColor: 'white', minWidth: '150px' }}
+                  style={{ padding: '0.45rem 0.75rem', borderRadius: '0.375rem', border: '1px solid #cbd5e1', fontSize: '0.88rem', backgroundColor: 'white', fontWeight: '600' }}
                 >
                   <option value="All Columns">All Columns</option>
                   {FILTER_COLUMNS.map(col => (
@@ -895,47 +868,39 @@ const StockOfficerDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => 
                 {filters.length > 1 && (
                   <button
                     onClick={() => removeFilter(index)}
-                    style={{ padding: '0.75rem', borderRadius: '0.5rem', border: 'none', backgroundColor: '#fee2e2', color: '#ef4444', cursor: 'pointer', fontWeight: 'bold' }}
+                    style={{ padding: '0.45rem 0.75rem', borderRadius: '0.375rem', border: 'none', backgroundColor: '#fee2e2', color: '#ef4444', cursor: 'pointer', fontWeight: 'bold' }}
                     title="Remove Filter"
                   >
-                    X
+                    ✕
                   </button>
                 )}
               </div>
             ))}
-            <div>
-              <button
-                onClick={addFilter}
-                style={{ padding: '0.5rem 1rem', borderRadius: '0.5rem', border: '1px dashed #6366f1', backgroundColor: 'transparent', color: '#6366f1', cursor: 'pointer', fontWeight: '500', fontSize: '0.9rem' }}
-              >
-                + Add Filter
-              </button>
-            </div>
           </div>
 
-          {/* If showDuplicatesOnly is TRUE: Render Grouped Duplicate Cards View (Matching Image 15) */}
+          {/* If showDuplicatesOnly is TRUE: Render Grouped Duplicate View (Image 16 AFTER Exact Match) */}
           {showDuplicatesOnly ? (
-            <div style={{ backgroundColor: 'white', borderRadius: '0.75rem', boxShadow: '0 4px 6px -1px rgba(0,0,0,0.05)', padding: '1.5rem', border: '2px solid #fde047', marginBottom: '1.5rem' }}>
+            <div style={{ backgroundColor: 'white', borderRadius: '0.75rem', boxShadow: '0 4px 6px -1px rgba(0,0,0,0.05)', padding: '1.25rem', border: '2px solid #fde047', marginBottom: '1.5rem', width: '100%' }}>
               
-              {/* Duplicate Banner Header & Action Buttons (Item 4) */}
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem', paddingBottom: '1rem', borderBottom: '2px solid #fef08a', marginBottom: '1.5rem' }}>
+              {/* Duplicate Banner Header & 4 Action Buttons */}
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem', paddingBottom: '0.75rem', borderBottom: '2px solid #fef08a', marginBottom: '1.25rem' }}>
                 <div>
-                  <h2 style={{ margin: 0, color: '#854d0e', fontSize: '1.35rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                  <h2 style={{ margin: 0, color: '#854d0e', fontSize: '1.3rem', display: 'flex', alignItems: 'center', gap: '0.5rem', fontWeight: '800' }}>
                     🔍 Duplicate Bills Only (Invoice No)
-                    <span style={{ backgroundColor: '#ca8a04', color: 'white', borderRadius: '9999px', padding: '0.1rem 0.6rem', fontSize: '0.85rem', fontWeight: '800' }}>
+                    <span style={{ backgroundColor: '#ca8a04', color: 'white', borderRadius: '9999px', padding: '0.1rem 0.6rem', fontSize: '0.82rem', fontWeight: '800' }}>
                       {duplicateGroups.length}
                     </span>
                   </h2>
-                  <span style={{ fontSize: '0.88rem', color: '#a16207', fontWeight: '500' }}>
+                  <span style={{ fontSize: '0.82rem', color: '#a16207', fontWeight: '600' }}>
                     (Showing groups of same Invoice Number. Only duplicate groups are shown)
                   </span>
                 </div>
 
-                {/* 4 Action Buttons matching Image 15 */}
-                <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', alignItems: 'center' }}>
+                {/* 4 Action Buttons matching Image 16 AFTER */}
+                <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center' }}>
                   <button
                     onClick={handleDuplicateExcelDownload}
-                    style={{ padding: '0.55rem 1rem', backgroundColor: '#059669', color: 'white', border: 'none', borderRadius: '0.4rem', fontWeight: '700', cursor: 'pointer', fontSize: '0.85rem', display: 'flex', alignItems: 'center', gap: '0.3rem' }}
+                    style={{ padding: '0.5rem 0.9rem', backgroundColor: '#059669', color: 'white', border: 'none', borderRadius: '0.375rem', fontWeight: '700', cursor: 'pointer', fontSize: '0.85rem', display: 'flex', alignItems: 'center', gap: '0.3rem' }}
                     title="Download all displayed duplicate records"
                   >
                     📥 Download ({duplicateGroups.length})
@@ -943,7 +908,7 @@ const StockOfficerDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => 
 
                   <button
                     onClick={handleDuplicateExcelDownload}
-                    style={{ padding: '0.55rem 1rem', backgroundColor: '#10b981', color: 'white', border: 'none', borderRadius: '0.4rem', fontWeight: '700', cursor: 'pointer', fontSize: '0.85rem', display: 'flex', alignItems: 'center', gap: '0.3rem' }}
+                    style={{ padding: '0.5rem 0.9rem', backgroundColor: '#10b981', color: 'white', border: 'none', borderRadius: '0.375rem', fontWeight: '700', cursor: 'pointer', fontSize: '0.85rem', display: 'flex', alignItems: 'center', gap: '0.3rem' }}
                     title="Direct Excel file download (No print dialog)"
                   >
                     📊 Excel Download
@@ -951,7 +916,7 @@ const StockOfficerDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => 
 
                   <button
                     onClick={handleDuplicatePdfDownload}
-                    style={{ padding: '0.55rem 1rem', backgroundColor: '#dc2626', color: 'white', border: 'none', borderRadius: '0.4rem', fontWeight: '700', cursor: 'pointer', fontSize: '0.85rem', display: 'flex', alignItems: 'center', gap: '0.3rem' }}
+                    style={{ padding: '0.5rem 0.9rem', backgroundColor: '#dc2626', color: 'white', border: 'none', borderRadius: '0.375rem', fontWeight: '700', cursor: 'pointer', fontSize: '0.85rem', display: 'flex', alignItems: 'center', gap: '0.3rem' }}
                     title="Direct PDF file download (No print dialog)"
                   >
                     📄 PDF Download
@@ -959,7 +924,7 @@ const StockOfficerDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => 
 
                   <button
                     onClick={handleDeleteAllDuplicates}
-                    style={{ padding: '0.55rem 1rem', backgroundColor: '#b91c1c', color: 'white', border: 'none', borderRadius: '0.4rem', fontWeight: '700', cursor: 'pointer', fontSize: '0.85rem', display: 'flex', alignItems: 'center', gap: '0.3rem' }}
+                    style={{ padding: '0.5rem 0.9rem', backgroundColor: '#b91c1c', color: 'white', border: 'none', borderRadius: '0.375rem', fontWeight: '700', cursor: 'pointer', fontSize: '0.85rem', display: 'flex', alignItems: 'center', gap: '0.3rem' }}
                     title="Delete all duplicate bills shown on screen"
                   >
                     🗑️ Delete ({duplicateGroups.length})
@@ -967,38 +932,38 @@ const StockOfficerDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => 
                 </div>
               </div>
 
-              {/* Render Duplicate Groups */}
+              {/* Render Duplicate Group Cards (Image 16 AFTER) */}
               {duplicateGroups.length === 0 ? (
                 <div style={{ textAlign: 'center', padding: '3rem', color: '#64748b' }}>
                   <h3>No duplicate bills found for Invoice No.</h3>
                 </div>
               ) : (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
                   {duplicateGroups.map((group, gIdx) => (
-                    <div key={gIdx} style={{ border: '1.5px solid #cbd5e1', borderRadius: '0.75rem', overflow: 'hidden', backgroundColor: '#fafafa', boxShadow: '0 2px 4px rgba(0,0,0,0.03)' }}>
+                    <div key={gIdx} style={{ border: '1.5px solid #fecdd3', borderRadius: '0.6rem', overflow: 'hidden', backgroundColor: '#fff1f2', boxShadow: '0 2px 4px rgba(0,0,0,0.03)' }}>
                       
-                      {/* Group Header */}
-                      <div style={{ padding: '0.75rem 1.25rem', backgroundColor: '#fff1f2', borderBottom: '1px solid #fecdd3', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
+                      {/* Group Header Card */}
+                      <div style={{ padding: '0.6rem 1rem', backgroundColor: '#ffe4e6', borderBottom: '1px solid #fecdd3', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-                          <span style={{ fontWeight: '800', color: '#9f1239', fontSize: '1.05rem' }}>
+                          <span style={{ fontWeight: '800', color: '#9f1239', fontSize: '1rem' }}>
                             Duplicate ({group.bills.map(b => extractShortBRNo(b)).join(', ')})
                           </span>
-                          <span style={{ padding: '0.15rem 0.6rem', backgroundColor: '#fecdd3', color: '#881337', borderRadius: '9999px', fontSize: '0.78rem', fontWeight: '800' }}>
+                          <span style={{ padding: '0.15rem 0.55rem', backgroundColor: '#fecdd3', color: '#881337', borderRadius: '9999px', fontSize: '0.75rem', fontWeight: '800' }}>
                             Count: {group.bills.length}
                           </span>
                         </div>
 
-                        <span style={{ padding: '0.2rem 0.65rem', backgroundColor: '#eff6ff', color: '#1e40af', borderRadius: '0.375rem', fontSize: '0.82rem', fontWeight: '700' }}>
+                        <span style={{ padding: '0.15rem 0.55rem', backgroundColor: '#eff6ff', color: '#1d4ed8', borderRadius: '0.375rem', fontSize: '0.8rem', fontWeight: '800' }}>
                           Invoice No: {group.invoiceNo}
                         </span>
                       </div>
 
-                      {/* Group Table */}
-                      <div style={{ overflowX: 'auto' }}>
-                        <table className="table table-bordered table-hover" style={{ width: 'max-content', minWidth: '100%', margin: 0, borderCollapse: 'collapse', textAlign: 'left' }}>
-                          <thead style={{ backgroundColor: '#ffffff' }}>
+                      {/* Group Full Width Table */}
+                      <div style={{ overflowX: 'auto', backgroundColor: 'white' }}>
+                        <table className="table table-bordered table-hover" style={{ width: '100%', margin: 0, borderCollapse: 'collapse', textAlign: 'left' }}>
+                          <thead style={{ backgroundColor: '#f8fafc' }}>
                             <tr>
-                              <th style={{ width: '40px', padding: '0.75rem', textAlign: 'center' }}>
+                              <th style={{ width: '40px', padding: '0.6rem', textAlign: 'center' }}>
                                 <input
                                   type="checkbox"
                                   checked={group.bills.every(b => selectedBills.has(b.id))}
@@ -1011,20 +976,20 @@ const StockOfficerDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => 
                                     }
                                     setSelectedBills(next);
                                   }}
-                                  style={{ width: '16px', height: '16px', accentColor: '#4f46e5', cursor: 'pointer' }}
+                                  style={{ width: '15px', height: '15px', accentColor: '#4f46e5', cursor: 'pointer' }}
                                 />
                               </th>
-                              <th style={{ padding: '0.75rem' }}>Bill Reg No</th>
-                              <th style={{ padding: '0.75rem' }}>Status</th>
-                              <th style={{ padding: '0.75rem' }}>Received Date</th>
-                              <th style={{ padding: '0.75rem' }}>Company Name</th>
-                              <th style={{ padding: '0.75rem' }}>Address</th>
-                              <th style={{ padding: '0.75rem' }}>Invoice No</th>
-                              <th style={{ padding: '0.75rem' }}>Invoice Date</th>
-                              <th style={{ padding: '0.75rem' }}>Supply Order No</th>
-                              <th style={{ padding: '0.75rem' }}>Supply Order Date</th>
-                              <th style={{ padding: '0.75rem' }}>Sub Head</th>
-                              <th style={{ padding: '0.75rem' }}>Detail Head</th>
+                              <th style={{ padding: '0.6rem' }}>Bill Reg No</th>
+                              <th style={{ padding: '0.6rem' }}>Status</th>
+                              <th style={{ padding: '0.6rem' }}>Received Date</th>
+                              <th style={{ padding: '0.6rem' }}>Company Name</th>
+                              <th style={{ padding: '0.6rem' }}>Address</th>
+                              <th style={{ padding: '0.6rem' }}>Invoice No</th>
+                              <th style={{ padding: '0.6rem' }}>Invoice Date</th>
+                              <th style={{ padding: '0.6rem' }}>Supply Order No</th>
+                              <th style={{ padding: '0.6rem' }}>Supply Order Date</th>
+                              <th style={{ padding: '0.6rem' }}>Sub Head</th>
+                              <th style={{ padding: '0.6rem' }}>Detail Head</th>
                             </tr>
                           </thead>
                           <tbody>
@@ -1034,31 +999,31 @@ const StockOfficerDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => 
                                 style={{ backgroundColor: selectedBills.has(b.id) ? '#eff6ff' : 'white', cursor: 'pointer' }}
                                 onClick={() => toggleSelectBill(b.id)}
                               >
-                                <td style={{ textAlign: 'center', padding: '0.75rem' }} onClick={e => e.stopPropagation()}>
+                                <td style={{ textAlign: 'center', padding: '0.6rem' }} onClick={e => e.stopPropagation()}>
                                   <input
                                     type="checkbox"
                                     checked={selectedBills.has(b.id)}
                                     onChange={() => toggleSelectBill(b.id)}
-                                    style={{ width: '16px', height: '16px', accentColor: '#4f46e5', cursor: 'pointer' }}
+                                    style={{ width: '15px', height: '15px', accentColor: '#4f46e5', cursor: 'pointer' }}
                                   />
                                 </td>
-                                <td style={{ fontWeight: '700', color: '#1e293b', padding: '0.75rem' }}>
+                                <td style={{ fontWeight: '700', color: '#1e293b', padding: '0.6rem' }}>
                                   {formatBillRegisterNo(b.billRegisterNo, b.receivedDate, b.invoiceDate, b.id)}
                                 </td>
-                                <td style={{ padding: '0.75rem' }}>
-                                  <span style={{ padding: '0.2rem 0.6rem', borderRadius: '1rem', fontSize: '0.78rem', fontWeight: '600', backgroundColor: '#dcfce7', color: '#166534', display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}>
+                                <td style={{ padding: '0.6rem' }}>
+                                  <span style={{ padding: '0.15rem 0.55rem', borderRadius: '1rem', fontSize: '0.75rem', fontWeight: '700', backgroundColor: '#dcfce7', color: '#166534', display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>
                                     ● {b.status || 'Pending Verification'}
                                   </span>
                                 </td>
-                                <td style={{ padding: '0.75rem' }}>📅 {b.receivedDate || '—'}</td>
-                                <td style={{ fontWeight: '600', padding: '0.75rem' }}>{b.companyNameAndAddress ? b.companyNameAndAddress.split(',')[0].trim() : (b.companyName || '—')}</td>
-                                <td style={{ fontSize: '0.85rem', color: '#64748b', padding: '0.75rem' }}>{b.companyNameAndAddress ? b.companyNameAndAddress.split(',').slice(1).join(', ').trim() : '—'}</td>
-                                <td style={{ fontWeight: '700', color: '#1d4ed8', padding: '0.75rem' }}>{b.invoiceNo || '—'}</td>
-                                <td style={{ padding: '0.75rem' }}>{b.invoiceDate || '—'}</td>
-                                <td style={{ padding: '0.75rem' }}>{b.supplyOrderNo || 'N/A'}</td>
-                                <td style={{ padding: '0.75rem' }}>{b.supplyOrderDate || 'N/A'}</td>
-                                <td style={{ padding: '0.75rem' }}>{getSubHead(b)}</td>
-                                <td style={{ padding: '0.75rem' }}>{getDetailHead(b)}</td>
+                                <td style={{ padding: '0.6rem', fontSize: '0.85rem' }}>📅 {b.receivedDate || '—'}</td>
+                                <td style={{ fontWeight: '600', padding: '0.6rem', fontSize: '0.88rem' }}>{b.companyNameAndAddress ? b.companyNameAndAddress.split(',')[0].trim() : (b.companyName || '—')}</td>
+                                <td style={{ fontSize: '0.82rem', color: '#64748b', padding: '0.6rem' }}>{b.companyNameAndAddress ? b.companyNameAndAddress.split(',').slice(1).join(', ').trim() : '—'}</td>
+                                <td style={{ fontWeight: '700', color: '#1d4ed8', padding: '0.6rem', fontSize: '0.88rem' }}>{b.invoiceNo || '—'}</td>
+                                <td style={{ padding: '0.6rem', fontSize: '0.85rem' }}>{b.invoiceDate || '—'}</td>
+                                <td style={{ padding: '0.6rem', fontSize: '0.85rem' }}>{b.supplyOrderNo || 'N/A'}</td>
+                                <td style={{ padding: '0.6rem', fontSize: '0.85rem' }}>{b.supplyOrderDate || 'N/A'}</td>
+                                <td style={{ padding: '0.6rem', fontSize: '0.85rem' }}>{getSubHead(b)}</td>
+                                <td style={{ padding: '0.6rem', fontSize: '0.85rem' }}>{getDetailHead(b)}</td>
                               </tr>
                             ))}
                           </tbody>
@@ -1069,8 +1034,8 @@ const StockOfficerDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => 
                 </div>
               )}
 
-              {/* Grouped Summary Footer Bar matching Image 15 */}
-              <div style={{ marginTop: '1.5rem', padding: '1rem 1.25rem', backgroundColor: '#f8fafc', borderRadius: '0.5rem', border: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem', fontWeight: '800', fontSize: '0.98rem' }}>
+              {/* Grouped Summary Footer Bar matching Image 16 AFTER */}
+              <div style={{ marginTop: '1.25rem', padding: '0.85rem 1.25rem', backgroundColor: '#f8fafc', borderRadius: '0.5rem', border: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem', fontWeight: '800', fontSize: '0.95rem' }}>
                 <span style={{ color: '#b91c1c' }}>
                   Total Duplicate Groups (Invoice Numbers) : {duplicateGroups.length}
                 </span>
@@ -1082,7 +1047,6 @@ const StockOfficerDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => 
           ) : (
             /* Normal Table View */
             <>
-              {/* Top Horizontal Scrollbar (Item 3) */}
               {filteredBills.length > 0 && !loading && (
                 <div
                   ref={topScrollRef}
@@ -1115,7 +1079,6 @@ const StockOfficerDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => 
                   </div>
                 ) : (
                   <>
-                    {/* Top Pagination Bar */}
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0.75rem 1rem', backgroundColor: '#f8fafc', borderBottom: '1px solid #e2e8f0', flexWrap: 'wrap', gap: '0.75rem' }}>
                       <div style={{ fontSize: '0.88rem', color: '#475569', fontWeight: '600' }}>
                         Showing {((safeCurrentPage - 1) * pageSize) + 1} to {Math.min(safeCurrentPage * pageSize, filteredBills.length)} of {filteredBills.length} bills
@@ -1244,7 +1207,6 @@ const StockOfficerDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => 
                       </tbody>
                     </table>
 
-                    {/* Bottom Pagination Bar */}
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0.75rem 1rem', backgroundColor: '#f8fafc', borderTop: '1px solid #e2e8f0', flexWrap: 'wrap', gap: '0.75rem' }}>
                       <div style={{ fontSize: '0.88rem', color: '#475569', fontWeight: '600' }}>
                         Showing {((safeCurrentPage - 1) * pageSize) + 1} to {Math.min(safeCurrentPage * pageSize, filteredBills.length)} of {filteredBills.length} bills
@@ -1298,45 +1260,6 @@ const StockOfficerDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => 
             </>
           )}
 
-          {/* Bottom Instructional Step-by-Step Flow Bar matching Image 15 */}
-          <div style={{ marginTop: '2rem', backgroundColor: '#eff6ff', padding: '1.5rem 2rem', borderRadius: '0.75rem', border: '1.5px solid #bfdbfe', boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.05)' }}>
-            <h4 style={{ color: '#1e3a8a', marginBottom: '1.25rem', fontSize: '1.15rem', fontWeight: '800', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-              <span>💡</span> How Duplicate Invoice Grouping Works:
-            </h4>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '1rem', alignItems: 'stretch' }}>
-              
-              <div style={{ backgroundColor: 'white', padding: '1rem', borderRadius: '0.5rem', border: '1px solid #dbeafe', display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
-                <div style={{ width: '28px', height: '28px', backgroundColor: '#2563eb', color: 'white', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: '800', fontSize: '0.85rem' }}>1</div>
-                <div style={{ fontWeight: '700', color: '#1e293b', fontSize: '0.88rem' }}>Click "Find Duplicate Bills (Invoice No)"</div>
-              </div>
-
-              <div style={{ backgroundColor: 'white', padding: '1rem', borderRadius: '0.5rem', border: '1px solid #dbeafe', display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
-                <div style={{ width: '28px', height: '28px', backgroundColor: '#2563eb', color: 'white', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: '800', fontSize: '0.85rem' }}>2</div>
-                <div style={{ fontWeight: '700', color: '#1e293b', fontSize: '0.88rem' }}>System scans all bills and finds Invoice Nos appearing &gt; 1 time</div>
-              </div>
-
-              <div style={{ backgroundColor: 'white', padding: '1rem', borderRadius: '0.5rem', border: '1px solid #dbeafe', display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
-                <div style={{ width: '28px', height: '28px', backgroundColor: '#2563eb', color: 'white', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: '800', fontSize: '0.85rem' }}>3</div>
-                <div style={{ fontWeight: '700', color: '#1e293b', fontSize: '0.88rem' }}>Bills with same Invoice No are grouped together</div>
-              </div>
-
-              <div style={{ backgroundColor: 'white', padding: '1rem', borderRadius: '0.5rem', border: '1px solid #dbeafe', display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
-                <div style={{ width: '28px', height: '28px', backgroundColor: '#2563eb', color: 'white', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: '800', fontSize: '0.85rem' }}>4</div>
-                <div style={{ fontWeight: '700', color: '#1e293b', fontSize: '0.88rem' }}>Only duplicate groups are displayed on screen</div>
-              </div>
-
-              <div style={{ backgroundColor: 'white', padding: '1rem', borderRadius: '0.5rem', border: '1px solid #dbeafe', display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
-                <div style={{ width: '28px', height: '28px', backgroundColor: '#2563eb', color: 'white', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: '800', fontSize: '0.85rem' }}>5</div>
-                <div style={{ fontWeight: '700', color: '#1e293b', fontSize: '0.88rem' }}>Now you can Download / Delete / Excel / PDF Download</div>
-              </div>
-
-              <div style={{ backgroundColor: 'white', padding: '1rem', borderRadius: '0.5rem', border: '1px solid #dbeafe', display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
-                <div style={{ width: '28px', height: '28px', backgroundColor: '#dc2626', color: 'white', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: '800', fontSize: '0.85rem' }}>6</div>
-                <div style={{ fontWeight: '700', color: '#991b1b', fontSize: '0.88rem' }}>Actions will be applied only to currently shown duplicate list</div>
-              </div>
-
-            </div>
-          </div>
         </div>
       </main>
 
