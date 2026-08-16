@@ -95,8 +95,7 @@ function PublicRoute({ children, tokenKey = 'jwtToken', loginRedirect = null, ta
 // ✅ Dedicated guard for Bill Section Officer
 function BillSectionProtectedRoute({ children }) {
   const token = localStorage.getItem('billSectionToken') || localStorage.getItem('unifiedBillToken') || localStorage.getItem('jwtToken');
-  const userRole = localStorage.getItem('userRole');
-  if (!token && userRole !== 'BILL_SECTION_OFFICER') {
+  if (!token) {
     return <Navigate to="/bill-section-login" replace />;
   }
   return children;

@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import * as XLSX from 'xlsx';
 import jsPDF from 'jspdf';
-import autoTable from 'jspdf-autotable';
+import 'jspdf-autotable';
 import './BillSectionOfficerDashboard.css';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
@@ -254,28 +254,37 @@ const BillSectionOfficerDashboard = () => {
 
   // Helper for Direct PDF File Download (No Print Dialog!)
   const downloadDirectPdfFile = (title, headers, rows, filename) => {
-    const doc = new jsPDF('p', 'mm', 'a4');
-    
-    doc.setFontSize(15);
-    doc.setTextColor(30, 58, 138);
-    doc.text("Government Hospital Virudhachalam", 14, 15);
-    
-    doc.setFontSize(11);
-    doc.setTextColor(71, 85, 105);
-    doc.text(title, 14, 22);
+    try {
+      const doc = new jsPDF('p', 'mm', 'a4');
+      
+      doc.setFontSize(15);
+      doc.setTextColor(30, 58, 138);
+      doc.text("Government Hospital Virudhachalam", 14, 15);
+      
+      doc.setFontSize(11);
+      doc.setTextColor(71, 85, 105);
+      doc.text(title, 14, 22);
 
-    autoTable(doc, {
-      startY: 26,
-      head: [headers],
-      body: rows,
-      theme: 'grid',
-      headStyles: { fillColor: [55, 48, 163], textColor: 255, fontStyle: 'bold' },
-      styles: { fontSize: 8.5, cellPadding: 2.5 },
-      alternateRowStyles: { fillColor: [248, 250, 252] }
-    });
+      const tableOptions = {
+        startY: 26,
+        head: [headers],
+        body: rows,
+        theme: 'grid',
+        headStyles: { fillColor: [55, 48, 163], textColor: 255, fontStyle: 'bold' },
+        styles: { fontSize: 8.5, cellPadding: 2.5 },
+        alternateRowStyles: { fillColor: [248, 250, 252] }
+      };
 
-    // Save directly to file - NO print window!
-    doc.save(filename);
+      if (typeof doc.autoTable === 'function') {
+        doc.autoTable(tableOptions);
+      }
+
+      doc.save(filename);
+    } catch (err) {
+      console.error("Direct PDF Error:", err);
+      alert("Notice: Direct PDF download encountered an issue. Using Excel export instead.");
+      handleHeaderExcelDownload();
+    }
   };
 
   // Header Direct Excel Download (No print window!)
