@@ -125,6 +125,18 @@ const BillSectionOfficerDashboard = () => {
     return Object.values(map).sort((a, b) => b.totalAmount - a.totalAmount);
   }, [pendingBills]);
 
+  // Filtered Pending Bills based on Duplicate toggle
+  const displayedPendingBills = useMemo(() => {
+    const list = Array.isArray(pendingBills) ? pendingBills : [];
+    if (!showDuplicatesOnly) return list;
+
+    const duplicateInvoices = new Set(duplicateGroups.map(g => g.invoiceNo.toLowerCase()));
+    return list.filter(b => {
+      const inv = b && b.invoiceNo ? String(b.invoiceNo).trim().toLowerCase() : '';
+      return inv && duplicateInvoices.has(inv);
+    });
+  }, [pendingBills, showDuplicatesOnly, duplicateGroups]);
+
   const toggleSelectAll = (e) => {
     if (e.target.checked) {
       const allIds = showDuplicatesOnly 
