@@ -2099,8 +2099,7 @@ const isPatientActive = (p) => {
         const dId = d.customPatientId || (d.patient && d.patient.patientId);
         if (!dId) return false;
         const normD = String(dId).trim().toUpperCase();
-        const isMatch = normP === normD || normP.replace(/^2026-/, '') === normD.replace(/^2026-/, '');
-        if (isMatch) {
+        if (normP === normD) {
           const disNo = String(d.dischargeNumber || '');
           return !disNo.endsWith('-Re admitted');
         }
