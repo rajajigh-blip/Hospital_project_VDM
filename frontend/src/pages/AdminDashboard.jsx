@@ -1687,7 +1687,7 @@ const AdminDashboard = () => {
     setPatientIdEditAllowed(true);
     
     // Fetch exact server time to ensure dates/times are internet-based, not local computer-based
-    fetch(`${API_BASE_URL}/api/server-time`)
+    fetch(`${API_BASE_URL}/api/patients/server-time`)
       .then(res => res.json())
       .then(data => {
          if (data && data.datetime) {

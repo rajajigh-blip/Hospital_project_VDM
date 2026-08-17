@@ -59,7 +59,8 @@ public class SecurityConfig {
                     "/api/bill-section-officer/**",
                     "/api/bills/**",
                     "/api/companies/**",
-                    "/api/patients/**"
+                    "/api/patients/**",
+                    "/api/server-time"
                 ).permitAll()
                 .requestMatchers("/api/bills/clear-all", "/api/bills/clear-all/**").hasRole("SUPER_ADMIN")
                 .anyRequest().authenticated()
