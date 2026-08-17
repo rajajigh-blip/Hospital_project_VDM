@@ -78,6 +78,16 @@ public class PatientController {
         }
     }
 
+    @PostMapping("/sync-active")
+    public ResponseEntity<String> syncActivePatients() {
+        try {
+            patientService.syncActivePatientsFromMaster();
+            return ResponseEntity.ok("Active patients synced successfully from master admission table.");
+        } catch (Exception e) {
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body("Failed to sync: " + e.getMessage());
+        }
+    }
+
     @GetMapping
     public ResponseEntity<java.util.List<Patient>> getAllPatients() {
         try {

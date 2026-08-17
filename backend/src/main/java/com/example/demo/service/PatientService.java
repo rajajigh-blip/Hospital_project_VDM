@@ -244,8 +244,62 @@ public class PatientService {
         masterAdmissionRepository.findByPatientId(patientId).ifPresent(masterAdmissionRepository::delete);
     }
 
+    @org.springframework.transaction.annotation.Transactional
+    public void syncActivePatientsFromMaster() {
+        try {
+            java.util.List<MasterAdmission> allMasters = masterAdmissionRepository.findAll();
+            for (MasterAdmission master : allMasters) {
+                if (master.getPatientId() == null || master.getPatientId().trim().isEmpty()) continue;
+                String pId = master.getPatientId().trim();
+                
+                // Skip if status is explicitly DISCHARGED
+                if ("DISCHARGED".equalsIgnoreCase(master.getStatus())) continue;
+                
+                // Skip if patient exists in discharge_entry (unless re-admitted)
+                java.util.Optional<DischargeEntry> dOpt = findDischargeEntryRobustly(pId);
+                if (dOpt.isPresent()) {
+                    String disNum = dOpt.get().getDischargeNumber();
+                    if (disNum == null || !disNum.endsWith("-Re admitted")) {
+                        continue;
+                    }
+                }
+                
+                // If not present in active_patients, create/sync it
+                if (!patientRepository.findByPatientId(pId).isPresent()) {
+                    Patient p = new Patient();
+                    p.setPatientId(master.getPatientId());
+                    p.setPatientName(master.getPatientName());
+                    p.setAge(master.getAge());
+                    p.setGender(master.getGender());
+                    p.setCaseType(master.getCaseType());
+                    p.setArNo(master.getArNo());
+                    p.setAadharNo(master.getAadharNo());
+                    p.setMobileNo(master.getMobileNo());
+                    p.setWardName(master.getWardName());
+                    p.setAdmissionDate(master.getAdmissionDate());
+                    p.setAdmissionTime(master.getAdmissionTime());
+                    p.setOccupation(master.getOccupation());
+                    p.setIncome(master.getIncome());
+                    p.setMotherName(master.getMotherName());
+                    p.setAddress(master.getAddress());
+                    p.setStatus(master.getStatus() != null ? master.getStatus() : "ADMITTED");
+                    p.setOpNo(master.getOpNo());
+                    p.setCreatedAt(master.getCreatedAt());
+                    patientRepository.save(p);
+                }
+            }
+        } catch (Exception e) {
+            System.err.println("Error syncing active patients from master: " + e.getMessage());
+        }
+    }
+
     public java.util.List<Patient> getAllPatients() {
-        return patientRepository.findActivePatientsPaginatedAll(org.springframework.data.domain.Pageable.unpaged()).getContent();
+        org.springframework.data.domain.Page<Patient> pageRes = patientRepository.findActivePatientsPaginatedAll(org.springframework.data.domain.Pageable.unpaged());
+        if (pageRes.isEmpty()) {
+            syncActivePatientsFromMaster();
+            pageRes = patientRepository.findActivePatientsPaginatedAll(org.springframework.data.domain.Pageable.unpaged());
+        }
+        return pageRes.getContent();
     }
 
     public java.util.List<DischargeEntry> getAllDischargeEntries() {
@@ -347,10 +401,17 @@ public class PatientService {
 
     public org.springframework.data.domain.Page<Patient> getActivePatientsPaginated(String query, int page, int size) {
         org.springframework.data.domain.Pageable pageable = org.springframework.data.domain.PageRequest.of(page, size, org.springframework.data.domain.Sort.by(org.springframework.data.domain.Sort.Direction.DESC, "id"));
+        org.springframework.data.domain.Page<Patient> result;
         if (query != null && !query.trim().isEmpty()) {
-            return patientRepository.findActivePatientsPaginated(query, pageable);
+            result = patientRepository.findActivePatientsPaginated(query, pageable);
+        } else {
+            result = patientRepository.findActivePatientsPaginatedAll(pageable);
         }
-        return patientRepository.findActivePatientsPaginatedAll(pageable);
+        if (result.isEmpty() && (query == null || query.trim().isEmpty())) {
+            syncActivePatientsFromMaster();
+            result = patientRepository.findActivePatientsPaginatedAll(pageable);
+        }
+        return result;
     }
 
     public org.springframework.data.domain.Page<com.example.demo.entity.RecordMovement> getRecordMovementsPaginated(String recordType, String query, int page, int size) {
