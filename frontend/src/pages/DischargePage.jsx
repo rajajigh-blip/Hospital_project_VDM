@@ -191,7 +191,7 @@ const DischargePage = () => {
     const autoFilled = computeFileTransferTo(patientData.admissionWard, patientData.caseType, dischargeType);
     setFileTransferTo(autoFilled);
   }, [patientData.admissionWard, patientData.caseType, dischargeType]);
-  const [summaryRemarks, setSummaryRemarks] = useState('Patient delivered a healthy baby. Both mother and baby are stable. No complications during stay. Advised regular checkup and rest. Diet and medicine instructions given.');
+  const [summaryRemarks, setSummaryRemarks] = useState('');
   const [summaryRequired, setSummaryRequired] = useState(true);
   const [dischargedBy, setDischargedBy] = useState('Duty Medical Officer (DMO)');
   const [dischargeNo, setDischargeNo] = useState('DIS-2026-08-000123');
@@ -797,64 +797,6 @@ const DischargePage = () => {
               Patient Discharge
             </h2>
 
-            {/* Auto Discharge 16/08/2026 RUN Box (Image 28 Exact Match) */}
-            <div style={{
-              backgroundColor: '#fff5f5',
-              border: '2px solid #ef4444',
-              borderRadius: '0.75rem',
-              padding: '0.65rem 1.15rem',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '1rem',
-              boxShadow: '0 2px 4px rgba(239, 68, 68, 0.08)'
-            }}>
-              <div>
-                <div style={{ fontSize: '1.05rem', fontWeight: '900', color: '#dc2626', letterSpacing: '-0.01em' }}>
-                  Auto Discharge 16/08/2026
-                </div>
-                <div style={{ fontSize: '0.72rem', color: '#7f1d1d', fontWeight: '700' }}>
-                  Discharge all eligible patients up to IP No. 30/06/2026
-                </div>
-              </div>
-
-              <button
-                onClick={handleRunAutoDischarge}
-                disabled={!autoDischargeLock || autoDischargeProcessing}
-                style={{
-                  padding: '0.45rem 1.35rem',
-                  backgroundColor: autoDischargeLock ? '#dc2626' : '#94a3b8',
-                  color: 'white',
-                  border: 'none',
-                  borderRadius: '0.5rem',
-                  fontWeight: '900',
-                  fontSize: '0.95rem',
-                  cursor: autoDischargeLock ? 'pointer' : 'not-allowed',
-                  boxShadow: autoDischargeLock ? '0 2px 4px rgba(220,38,38,0.25)' : 'none',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '0.3rem',
-                  transition: 'all 0.2s ease'
-                }}
-                title={autoDischargeLock ? 'Click to RUN Auto Discharge' : 'Lock must be checked before clicking RUN'}
-              >
-                {autoDischargeProcessing ? 'RUNNING...' : 'RUN'}
-              </button>
-
-              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start' }}>
-                <label style={{ fontSize: '0.85rem', fontWeight: '800', color: '#1e293b', display: 'flex', alignItems: 'center', gap: '0.3rem', cursor: 'pointer' }}>
-                  <input
-                    type="checkbox"
-                    checked={autoDischargeLock}
-                    onChange={(e) => setAutoDischargeLock(e.target.checked)}
-                    style={{ width: '16px', height: '16px', accentColor: '#dc2626' }}
-                  />
-                  Lock
-                </label>
-                <span style={{ fontSize: '0.7rem', color: '#b91c1c', fontWeight: '700', marginTop: '0.1rem', backgroundColor: '#fef2f2', padding: '0.1rem 0.35rem', borderRadius: '0.2rem', border: '1px solid #fca5a5' }}>
-                  Lock must be checked. Then click RUN
-                </span>
-              </div>
-            </div>
           </div>
 
           {/* Grid Layout: Left Form (60%) + Right Discharge Summary Preview Card (40%) */}
