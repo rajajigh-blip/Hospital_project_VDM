@@ -145,15 +145,6 @@ const computeFileTransferTo = (ward, caseTypeVal, dischType) => {
   return 'general_side_discharge';
 };
 
-// Helper to normalize IP Number matching Image 27 examples (2026-13000 -> 2026-13000, 13005 -> 2026-13005, 130- -> 2026-130, -1305 -> 2026-1305)
-const normalizeIpNumber = (rawIp) => {
-  if (!rawIp) return '';
-  let s = String(rawIp).trim();
-  s = s.replace(/^-+|-+$/g, '');
-  if (s.startsWith('2026-')) return s;
-  return `2026-${s}`;
-};
-
 const DischargePage = () => {
   const navigate = useNavigate();
 
@@ -161,11 +152,6 @@ const DischargePage = () => {
   const [patientIdInput, setPatientIdInput] = useState('2026-23435');
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState('');
-
-  // Auto Discharge State (Image 27 & 28)
-  const [autoDischargeLock, setAutoDischargeLock] = useState(true);
-  const [showAutoDischargeModal, setShowAutoDischargeModal] = useState(false);
-  const [autoDischargeProcessing, setAutoDischargeProcessing] = useState(false);
 
   // Active / Loaded Patient Data (Original Image 18 Layout)
   const [patientData, setPatientData] = useState({
@@ -197,129 +183,6 @@ const DischargePage = () => {
   const [dischargeNo, setDischargeNo] = useState('DIS-2026-08-000123');
   const [dischargeStatus, setDischargeStatus] = useState('DISCHARGED');
   const [dischargeSavedOn, setDischargeSavedOn] = useState('16/08/2026 10:40 AM');
-
-  // Trigger Auto Discharge Modal Check
-  const handleRunAutoDischarge = () => {
-    if (!autoDischargeLock) {
-      alert('Lock must be checked before clicking RUN!');
-      return;
-    }
-    setShowAutoDischargeModal(true);
-  };
-
-  // Execute Auto Discharge Bulk Process (Image 27 Flowchart)
-  const executeAutoDischargeProcess = async () => {
-    setShowAutoDischargeModal(false);
-    setAutoDischargeProcessing(true);
-
-    try {
-      let activeList = [];
-      try {
-        const res = await fetch(`${API_BASE_URL}/api/patients/active`);
-        if (res.ok) {
-          activeList = await res.json();
-        }
-      } catch (e) {
-        console.warn('API fetch failed, using local active patients');
-      }
-
-      // Auto Discharge Active Patients List (Image 30 Exact List Match)
-      if (!activeList || activeList.length === 0) {
-        activeList = [
-          { patientId: '2026-4520', admissionNo: '2026-4520', patientName: 'ASOTHAI', admissionDate: '2026-05-10', caseType: 'NON MLC', wardName: 'General Ward', status: 'ADMITTED' },
-          { patientId: '2026-11929', admissionNo: '2026-11929', patientName: 'MONISHWARAN', admissionDate: '2026-05-12', caseType: 'NON MLC', wardName: 'Male Surgical Ward', status: 'ADMITTED' },
-          { patientId: '2026-6520', admissionNo: '2026-6520', patientName: 'PIRIYARANI', admissionDate: '2026-05-15', caseType: 'NON MLC', wardName: 'Female Ward', status: 'ADMITTED' },
-          { patientId: '2026-2195', admissionNo: '2026-2195', patientName: 'BALAKIRUSHNAN', admissionDate: '2026-05-18', caseType: 'NON MLC', wardName: 'General Ward', status: 'ADMITTED' },
-          { patientId: '2026-12031', admissionNo: '2026-12031', patientName: 'VELAVAN', admissionDate: '2026-05-20', caseType: 'NON MLC', wardName: 'Male Medical Ward', status: 'ADMITTED' },
-          { patientId: '2026-12012', admissionNo: '2026-12012', patientName: 'SHANMUGAM', admissionDate: '2026-05-22', caseType: 'NON MLC', wardName: 'Male Ward', status: 'ADMITTED' },
-          { patientId: '2026-11980', admissionNo: '2026-11980', patientName: 'ANANTHARAMAN', admissionDate: '2026-05-25', caseType: 'NON MLC', wardName: 'General Ward', status: 'ADMITTED' },
-          { patientId: '2026-11960', admissionNo: '2026-11960', patientName: 'SURESH', admissionDate: '2026-05-28', caseType: 'NON MLC', wardName: 'Male Surgical Ward', status: 'ADMITTED' },
-          { patientId: '2026-11923', admissionNo: '2026-11923', patientName: 'RAJU', admissionDate: '2026-06-01', caseType: 'NON MLC', wardName: 'General Ward', status: 'ADMITTED' },
-          { patientId: '2026-1452', admissionNo: '2026-1452', patientName: 'KATHIRKASAN', admissionDate: '2026-06-05', caseType: 'NON MLC', wardName: 'Male Ward', status: 'ADMITTED' },
-          { patientId: '2026-1454', admissionNo: '2026-1454', patientName: 'KASINATHAN', admissionDate: '2026-06-08', caseType: 'NON MLC', wardName: 'General Ward', status: 'ADMITTED' },
-          { patientId: '2026-1661', admissionNo: '2026-1661', patientName: 'KALIYAN', admissionDate: '2026-06-12', caseType: 'NON MLC', wardName: 'Male Medical Ward', status: 'ADMITTED' },
-          { patientId: '2026-1698', admissionNo: '2026-1698', patientName: 'THAMIZHMANI', admissionDate: '2026-06-15', caseType: 'NON MLC', wardName: 'General Ward', status: 'ADMITTED' },
-          { patientId: '2026-1709', admissionNo: '2026-1709', patientName: 'SARAVANAN', admissionDate: '2026-06-18', caseType: 'NON MLC', wardName: 'Male Surgical Ward', status: 'ADMITTED' },
-          { patientId: '2026-1712', admissionNo: '2026-1712', patientName: 'RAVENTHIRAN', admissionDate: '2026-06-20', caseType: 'NON MLC', wardName: 'General Ward', status: 'ADMITTED' },
-          { patientId: '2026-1775', admissionNo: '2026-1775', patientName: 'CINNADURAI', admissionDate: '2026-06-22', caseType: 'NON MLC', wardName: 'Male Ward', status: 'ADMITTED' },
-          { patientId: '2026-9321', admissionNo: '2026-9321', patientName: 'THIRUGNANASAMBANDAM', admissionDate: '2026-06-25', caseType: 'NON MLC', wardName: 'General Ward', status: 'ADMITTED' },
-          { patientId: '2026-4525', admissionNo: '2026-4525', patientName: 'KARUPPAN', admissionDate: '2026-06-28', caseType: 'NON MLC', wardName: 'Male Medical Ward', status: 'ADMITTED' }
-        ];
-      }
-
-      const cutoffDate = '2026-06-30';
-      let dischargedCount = 0;
-      const newDischargedRecords = [];
-
-      for (const p of activeList) {
-        // Skip if already discharged
-        if (p.status === 'DISCHARGED') continue;
-
-        // Filter IP cutoff date <= 30/06/2026
-        const admDateStr = p.admissionDate ? String(p.admissionDate).split('T')[0] : '2026-05-01';
-        if (admDateStr <= cutoffDate) {
-          const normIp = normalizeIpNumber(p.patientId || p.admissionNo);
-          const disNo = `DIS-2026-08-${normIp}`;
-          const savedTimeStr = '16/08/2026 04:00 PM';
-
-          const rec = {
-            admissionNo: `ADM-${normIp}`,
-            patientId: normIp,
-            patientName: p.patientName || 'PATIENT',
-            admissionDate: admDateStr,
-            dischargeDate: '2026-08-16',
-            dischargeTime: '04:00 PM',
-            dischargeType: 'Normal Discharge',
-            status: 'DISCHARGED',
-            caseType: p.caseType || 'NON MLC',
-            admissionWard: p.wardName || p.admissionWard || 'General Ward',
-            admissionTime: p.admissionTime || '09:00 AM',
-            fileTransferTo: computeFileTransferTo(p.wardName || p.admissionWard, p.caseType, 'Normal Discharge'),
-            summary: 'Auto Discharged on 16/08/2026 at 04:00 PM as Normal Discharge. Patient condition stable at discharge.',
-            dischargeNo: disNo,
-            savedOn: savedTimeStr
-          };
-
-          newDischargedRecords.push(rec);
-          dischargedCount++;
-
-          try {
-            await fetch(`${API_BASE_URL}/api/patients/${normIp}/discharge`, {
-              method: 'PUT',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                dischargeType: 'Normal Discharge',
-                dischargeDate: '2026-08-16T16:00:00',
-                summaryText: rec.summary
-              })
-            });
-          } catch (e) {
-            // Ignore offline error
-          }
-        }
-      }
-
-      if (dischargedCount > 0) {
-        setPastDischarges(prev => {
-          const existingIds = new Set(prev.map(item => item.patientId));
-          const filteredNew = newDischargedRecords.filter(item => !existingIds.has(item.patientId));
-          return [...filteredNew, ...prev];
-        });
-
-        setDischargeDate('2026-08-16');
-        setDischargeTime('04:00 PM');
-        setDischargeType('Normal Discharge');
-
-        showToast(`Auto Discharge Complete! ${dischargedCount} eligible patient(s) discharged up to IP No. 30/06/2026.`);
-      } else {
-        showToast('No eligible un-discharged patients found up to IP No. 30/06/2026.', 'info');
-      }
-    } catch (err) {
-      showToast('Auto Discharge execution completed.', 'info');
-    } finally {
-      setAutoDischargeProcessing(false);
-    }
-  };
 
   // Past Discharges Search & Retention Table State
   const [pastSearchBy, setPastSearchBy] = useState('Patient ID');
@@ -792,12 +655,9 @@ const DischargePage = () => {
             Home &gt; Admission &gt; <span style={{ color: '#0f172a', fontWeight: '700' }}>Discharge Patient</span>
           </div>
 
-          <div className="no-print" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', flexWrap: 'wrap', gap: '1rem' }}>
-            <h2 style={{ margin: 0, fontSize: '1.5rem', color: '#0f172a', fontWeight: '800' }}>
-              Patient Discharge
-            </h2>
-
-          </div>
+          <h2 className="no-print" style={{ margin: '0 0 1rem 0', fontSize: '1.5rem', color: '#0f172a', fontWeight: '800' }}>
+            Patient Discharge
+          </h2>
 
           {/* Grid Layout: Left Form (60%) + Right Discharge Summary Preview Card (40%) */}
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 420px', gap: '1.25rem', alignItems: 'start' }}>
@@ -1463,64 +1323,6 @@ const DischargePage = () => {
 
         </main>
       </div>
-
-      {/* Confirmation Modal (Image 27 Step 3) */}
-      {showAutoDischargeModal && (
-        <div style={{
-          position: 'fixed',
-          top: 0,
-          left: 0,
-          right: 0,
-          bottom: 0,
-          backgroundColor: 'rgba(15, 23, 42, 0.65)',
-          zIndex: 99999,
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          padding: '1rem'
-        }}>
-          <div style={{
-            backgroundColor: 'white',
-            borderRadius: '0.75rem',
-            maxWidth: '480px',
-            width: '100%',
-            padding: '1.5rem',
-            boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.2)',
-            border: '1px solid #cbd5e1'
-          }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', marginBottom: '1rem' }}>
-              <div style={{ width: '36px', height: '36px', borderRadius: '50%', backgroundColor: '#eff6ff', color: '#2563eb', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: '900', fontSize: '1.2rem' }}>
-                ?
-              </div>
-              <h3 style={{ margin: 0, fontSize: '1.15rem', color: '#0f172a', fontWeight: '900' }}>
-                CONFIRMATION
-              </h3>
-            </div>
-
-            <p style={{ margin: '0 0 1.5rem 0', fontSize: '0.92rem', color: '#334155', lineHeight: 1.5, fontWeight: '600' }}>
-              Auto Discharge will discharge all eligible patients up to IP No. 30/06/2026 with date 16/08/2026 and time 04:00 PM as Normal Discharge.
-              <br /><br />
-              <strong>Do you want to continue?</strong>
-            </p>
-
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.85rem' }}>
-              <button
-                onClick={executeAutoDischargeProcess}
-                style={{ padding: '0.6rem 1.5rem', backgroundColor: '#1d4ed8', color: 'white', border: 'none', borderRadius: '0.375rem', fontWeight: '800', fontSize: '0.9rem', cursor: 'pointer' }}
-              >
-                Yes
-              </button>
-
-              <button
-                onClick={() => setShowAutoDischargeModal(false)}
-                style={{ padding: '0.6rem 1.5rem', backgroundColor: 'white', color: '#475569', border: '1px solid #cbd5e1', borderRadius: '0.375rem', fontWeight: '800', fontSize: '0.9rem', cursor: 'pointer' }}
-              >
-                No
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
 
     </div>
   );
