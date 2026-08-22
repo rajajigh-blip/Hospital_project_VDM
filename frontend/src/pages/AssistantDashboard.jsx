@@ -252,6 +252,10 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
   // Support both old localStorage keys (assistantType/assistantName) and new unified login keys (assistantRole/assistantName)
   const assistantName = isUnifiedView ? unifiedType : (localStorage.getItem('assistantName') || localStorage.getItem('assistantType') || localStorage.getItem('assistantRole'));
   const assistantType = isUnifiedView ? unifiedType : (localStorage.getItem('assistantType') || localStorage.getItem('assistantRole') || 'RC');
+  const [selectedAsstTab, setSelectedAsstTab] = useState(
+    assistantType === 'A2' || assistantType === 'S2' ? 'A2' :
+    assistantType === 'A3' || assistantType === 'CMCHIS-1' ? 'A3' : 'A1'
+  );
 
   const getAssistantWiseStats = (asstKey) => {
     const asstPending = bills.filter(b => b.assistantTypeSource === asstKey || b.sourceAssistant === asstKey);
@@ -275,13 +279,14 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
       return;
     }
     fetchBills();
-  }, [assistantName, assistantType, navigate]);
+  }, [assistantName, assistantType, selectedAsstTab, navigate]);
 
-  const fetchBills = async () => {
+  const fetchBills = async (overrideType) => {
     setLoading(true);
     setError(''); // Clear any previous error state
     try {
-      const typeToFetch = assistantType || localStorage.getItem('assistantType') || localStorage.getItem('assistantRole') || 'RC';
+      const activeRole = assistantType || localStorage.getItem('assistantType') || localStorage.getItem('assistantRole') || 'RC';
+      const typeToFetch = overrideType || (['ASST', 'A1', 'A2', 'A3', 'S1', 'S2', 'CMCHIS-1'].includes(activeRole) ? selectedAsstTab : activeRole);
       // Use the detailed assistant tables API
       const response = await fetch(`${API_BASE_URL}/api/assistant-tables/${typeToFetch}`);
       if (response.ok) {
@@ -1939,20 +1944,51 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                 ? 'Dashboard: JAO (Approver) Section'
                 : (assistantType === 'OS' || assistantType === 'OS_VERIFIER' || assistantType === 'SD' || assistantType === 'DO')
                 ? 'Dashboard: Office Superintendent (Verifier) Section'
-                : (assistantType === 'A1' || assistantType === 'S1')
+                : (selectedAsstTab === 'A1' || assistantType === 'A1' || assistantType === 'S1')
                 ? 'Dashboard: Bill Assistant-1 (S1) Section'
-                : (assistantType === 'A2' || assistantType === 'S2')
+                : (selectedAsstTab === 'A2' || assistantType === 'A2' || assistantType === 'S2')
                 ? 'Dashboard: Bill Assistant-2 (S2) Section'
-                : (assistantType === 'A3' || assistantType === 'CMCHIS-1')
+                : (selectedAsstTab === 'A3' || assistantType === 'A3' || assistantType === 'CMCHIS-1')
                 ? 'Dashboard: Bill CMCHIS-1 (CMCHIS-1) Section'
                 : assistantType === 'A4'
                 ? 'Dashboard: Accountant Section'
-                : `Dashboard: ${assistantType} Section`}
+                : 'Dashboard: Bill Assistant-1 (S1) Section'}
             </h1>
             {(assistantType === 'JAO' || assistantType === 'JAO_APPROVER') && (
               <p style={{ color: '#64748b', fontSize: '0.9rem', marginTop: '0.25rem' }}>
                 அனைத்து பில்கள் மற்றும் அவற்றின் நிலை பற்றி மேலாண்மை செய்யவும்
               </p>
+            )}
+            {['ASST', 'A1', 'A2', 'A3', 'S1', 'S2', 'CMCHIS-1'].includes(assistantType) && (
+              <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem', flexWrap: 'wrap' }}>
+                {[
+                  { key: 'A1', label: 'Bill Assistant-1 (S1)' },
+                  { key: 'A2', label: 'Bill Assistant-2 (S2)' },
+                  { key: 'A3', label: 'Bill CMCHIS-1 (CMCHIS-1)' }
+                ].map(tab => (
+                  <button
+                    key={tab.key}
+                    onClick={() => {
+                      setSelectedAsstTab(tab.key);
+                      fetchBills(tab.key);
+                    }}
+                    style={{
+                      padding: '0.4rem 0.9rem',
+                      borderRadius: '0.35rem',
+                      fontWeight: '700',
+                      fontSize: '0.85rem',
+                      cursor: 'pointer',
+                      border: selectedAsstTab === tab.key ? '2px solid #4f46e5' : '1px solid #cbd5e1',
+                      backgroundColor: selectedAsstTab === tab.key ? '#4f46e5' : '#ffffff',
+                      color: selectedAsstTab === tab.key ? '#ffffff' : '#334155',
+                      boxShadow: selectedAsstTab === tab.key ? '0 2px 6px rgba(79, 70, 229, 0.25)' : 'none',
+                      transition: 'all 0.15s'
+                    }}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
             )}
           </div>
 
