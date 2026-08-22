@@ -130,30 +130,22 @@ const DepartmentsPage = () => {
             
             {/* Stock Officers Row (5 cols) */}
             <div className="dept-grid dept-grid-5 mb-3">
-              {[1, 2, 3, 4, 5].map((soNum) => {
-                const pendingCount = pipelineStats[`so${soNum}`]?.pending || 0;
-                return (
-                  <div 
-                    key={soNum} 
-                    className="dept-item-card" 
-                    onClick={() => navigate(`/stock-login?officer=SO-${soNum}`)}
-                  >
-                    <div className="dept-item-icon-wrap" style={{ backgroundColor: '#f3e8ff', color: '#9333ea' }}>
-                      <PackageCheck size={20} />
-                    </div>
-                    <div className="dept-item-info">
-                      <h3 className="dept-item-title">{`Stock Officer-${soNum} Login`}</h3>
-                      <p className="dept-item-subtitle">{`Stock Officer-${soNum}`}</p>
-                    </div>
-                    <div className="pipeline-badge-container">
-                      <span className="pipeline-badge-red" title={`${pendingCount} Pending Bills`}>
-                        {pendingCount}
-                      </span>
-                    </div>
-                    <div className="dept-item-arrow"><ChevronRight size={16} /></div>
+              {[1, 2, 3, 4, 5].map((soNum) => (
+                <div 
+                  key={soNum} 
+                  className="dept-item-card" 
+                  onClick={() => navigate(`/stock-login?officer=SO-${soNum}`)}
+                >
+                  <div className="dept-item-icon-wrap" style={{ backgroundColor: '#f3e8ff', color: '#9333ea' }}>
+                    <PackageCheck size={20} />
                   </div>
-                );
-              })}
+                  <div className="dept-item-info">
+                    <h3 className="dept-item-title">{`Stock Officer-${soNum} Login`}</h3>
+                    <p className="dept-item-subtitle">{`Stock Officer-${soNum}`}</p>
+                  </div>
+                  <div className="dept-item-arrow"><ChevronRight size={16} /></div>
+                </div>
+              ))}
             </div>
 
             {/* Stage Verification Row (4 cols) */}
@@ -166,14 +158,6 @@ const DepartmentsPage = () => {
                   <h3 className="dept-item-title">Record Clerk Login</h3>
                   <p className="dept-item-subtitle">Record Clerk</p>
                 </div>
-                <div className="pipeline-badge-container">
-                  <span className="pipeline-badge-red" title="Pending Bills">
-                    {pipelineStats.rc?.pending || 0}
-                  </span>
-                  <span className="pipeline-badge-green" title="Forwarded / Completed Bills">
-                    {pipelineStats.rc?.completed || 0}
-                  </span>
-                </div>
                 <div className="dept-item-arrow"><ChevronRight size={16} /></div>
               </div>
 
@@ -184,14 +168,6 @@ const DepartmentsPage = () => {
                 <div className="dept-item-info">
                   <h3 className="dept-item-title">Bill Assistant Login</h3>
                   <p className="dept-item-subtitle">Bill Assistant (S1, S2, CMCHIS-1)</p>
-                </div>
-                <div className="pipeline-badge-container">
-                  <span className="pipeline-badge-red" title="Pending Bills">
-                    {pipelineStats.asst?.pending || 0}
-                  </span>
-                  <span className="pipeline-badge-green" title="Completed / Forwarded Bills">
-                    {pipelineStats.asst?.completed || 0}
-                  </span>
                 </div>
                 <div className="dept-item-arrow"><ChevronRight size={16} /></div>
               </div>
@@ -204,14 +180,6 @@ const DepartmentsPage = () => {
                   <h3 className="dept-item-title">Office Superintendent Login (Verifier)</h3>
                   <p className="dept-item-subtitle">Verifier</p>
                 </div>
-                <div className="pipeline-badge-container">
-                  <span className="pipeline-badge-red" title="Pending Verification">
-                    {pipelineStats.os?.pending || 0}
-                  </span>
-                  <span className="pipeline-badge-green" title="Forwarded to JAO">
-                    {pipelineStats.os?.completed || 0}
-                  </span>
-                </div>
                 <div className="dept-item-arrow"><ChevronRight size={16} /></div>
               </div>
 
@@ -222,14 +190,6 @@ const DepartmentsPage = () => {
                 <div className="dept-item-info">
                   <h3 className="dept-item-title">JAO Login (Approver)</h3>
                   <p className="dept-item-subtitle">Approver</p>
-                </div>
-                <div className="pipeline-badge-container">
-                  <span className="pipeline-badge-red" title="Pending Approval">
-                    {pipelineStats.jao?.pending || 0}
-                  </span>
-                  <span className="pipeline-badge-green" title="Closed / Paid Bills">
-                    {pipelineStats.jao?.completed || 0}
-                  </span>
                 </div>
                 <div className="dept-item-arrow"><ChevronRight size={16} /></div>
               </div>
