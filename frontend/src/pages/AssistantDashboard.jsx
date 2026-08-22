@@ -3,10 +3,11 @@ import { useNavigate } from 'react-router-dom';
 import * as XLSX from 'xlsx';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
-import { Users, LogOut, FileText, Download, Calendar, ArrowRight, ClipboardCheck, Edit, X, Check, ArrowLeft, AlertCircle, Trash2, CheckCircle, BarChart2, List, Eye, Lock } from 'lucide-react';
+import { Users, LogOut, FileText, Download, Calendar, ArrowRight, ClipboardCheck, Edit, X, Check, ArrowLeft, AlertCircle, Trash2, CheckCircle, BarChart2, List, Eye, Lock, PackageCheck, FolderSearch, UserCheck2, ShieldCheck, Scale, ChevronRight } from 'lucide-react';
 import { SuccessModal, ConfirmModal } from '../components/UIComponents';
 import { RobotoRegular } from '../assets/Roboto-Regular';
 import './StockDashboard.css';
+import './DepartmentsPage.css';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080';
 
@@ -228,6 +229,24 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
   const [bulkTargetAssistant, setBulkTargetAssistant] = useState('A1');
   const [modalError, setModalError] = useState('');
   const [showDuplicatesOnly, setShowDuplicatesOnly] = useState(false);
+  const [pipelineStats, setPipelineStats] = useState({});
+
+  useEffect(() => {
+    const fetchPipelineStats = async () => {
+      try {
+        const res = await fetch(`${API_BASE_URL}/api/bills/workflow/pipeline-stats`);
+        if (res.ok) {
+          const data = await res.json();
+          setPipelineStats(data || {});
+        }
+      } catch (err) {
+        console.error('Error fetching pipeline stats:', err);
+      }
+    };
+    fetchPipelineStats();
+    const interval = setInterval(fetchPipelineStats, 10000);
+    return () => clearInterval(interval);
+  }, []);
   
   const navigate = useNavigate();
   // Support both old localStorage keys (assistantType/assistantName) and new unified login keys (assistantRole/assistantName)
@@ -2451,6 +2470,133 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
               >
                 + Add Filter
               </button>
+            </div>
+          </div>
+
+          {/* Route 1: Stock/Admin Verification Pipeline Navigation Cards */}
+          <div style={{ marginBottom: '1.5rem', backgroundColor: '#ffffff', padding: '1rem 1.25rem', borderRadius: '0.6rem', border: '1px solid #e2e8f0', boxShadow: '0 2px 4px rgba(0,0,0,0.03)' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.75rem' }}>
+              <h3 style={{ margin: 0, fontSize: '0.95rem', fontWeight: '800', color: '#1e293b', display: 'flex', alignItems: 'center', gap: '0.5rem', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
+                <span style={{ backgroundColor: '#eff6ff', color: '#2563eb', padding: '0.2rem 0.5rem', borderRadius: '0.3rem', fontSize: '0.75rem', fontWeight: '800' }}>ROUTE 1</span>
+                Stock / Admin Verification Pipeline
+              </h3>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem', fontSize: '0.75rem', fontWeight: '700' }}>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem', color: '#dc2626' }}>
+                  <span style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: '#dc2626', display: 'inline-block' }}></span>
+                  Red = Pending
+                </span>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem', color: '#059669' }}>
+                  <span style={{ width: '8px', height: '8px', borderRadius: '2px', backgroundColor: '#059669', display: 'inline-block' }}></span>
+                  Green = Forwarded / Closed
+                </span>
+              </div>
+            </div>
+
+            {/* Stock Officers Row (5 cols) */}
+            <div className="dept-grid dept-grid-5 mb-3">
+              {[1, 2, 3, 4, 5].map((soNum) => {
+                const pendingCount = pipelineStats[`so${soNum}`]?.pending || 0;
+                return (
+                  <div 
+                    key={soNum} 
+                    className="dept-item-card" 
+                    onClick={() => navigate(`/stock-login?officer=SO-${soNum}`)}
+                  >
+                    <div className="dept-item-icon-wrap" style={{ backgroundColor: '#f3e8ff', color: '#9333ea' }}>
+                      <PackageCheck size={20} />
+                    </div>
+                    <div className="dept-item-info">
+                      <h3 className="dept-item-title">{`Stock Officer-${soNum} Login`}</h3>
+                      <p className="dept-item-subtitle">{`Stock Officer-${soNum}`}</p>
+                    </div>
+                    <div className="pipeline-badge-container">
+                      <span className="pipeline-badge-red" title={`${pendingCount} Pending Bills`}>
+                        {pendingCount}
+                      </span>
+                    </div>
+                    <div className="dept-item-arrow"><ChevronRight size={16} /></div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Stage Verification Row (4 cols) */}
+            <div className="dept-grid dept-grid-4">
+              <div className="dept-item-card" onClick={() => navigate('/assistant-login?role=RC')}>
+                <div className="dept-item-icon-wrap" style={{ backgroundColor: '#fef9c3', color: '#ca8a04' }}>
+                  <FolderSearch size={22} />
+                </div>
+                <div className="dept-item-info">
+                  <h3 className="dept-item-title">Record Clerk Login</h3>
+                  <p className="dept-item-subtitle">Record Clerk</p>
+                </div>
+                <div className="pipeline-badge-container">
+                  <span className="pipeline-badge-red" title="Pending Bills">
+                    {pipelineStats.rc?.pending || 0}
+                  </span>
+                  <span className="pipeline-badge-green" title="Forwarded / Completed Bills">
+                    {pipelineStats.rc?.completed || 0}
+                  </span>
+                </div>
+                <div className="dept-item-arrow"><ChevronRight size={16} /></div>
+              </div>
+
+              <div className="dept-item-card" onClick={() => navigate('/assistant-login?role=ASST')}>
+                <div className="dept-item-icon-wrap" style={{ backgroundColor: '#e0e7ff', color: '#4f46e5' }}>
+                  <UserCheck2 size={22} />
+                </div>
+                <div className="dept-item-info">
+                  <h3 className="dept-item-title">Bill Assistant Login</h3>
+                  <p className="dept-item-subtitle">Bill Assistant (S1, S2, CMCHIS-1)</p>
+                </div>
+                <div className="pipeline-badge-container">
+                  <span className="pipeline-badge-red" title="Pending Bills">
+                    {pipelineStats.asst?.pending || 0}
+                  </span>
+                  <span className="pipeline-badge-green" title="Completed / Forwarded Bills">
+                    {pipelineStats.asst?.completed || 0}
+                  </span>
+                </div>
+                <div className="dept-item-arrow"><ChevronRight size={16} /></div>
+              </div>
+
+              <div className="dept-item-card" onClick={() => navigate('/assistant-login?role=OS')}>
+                <div className="dept-item-icon-wrap" style={{ backgroundColor: '#dbeafe', color: '#2563eb' }}>
+                  <ShieldCheck size={22} />
+                </div>
+                <div className="dept-item-info">
+                  <h3 className="dept-item-title">Office Superintendent Login (Verifier)</h3>
+                  <p className="dept-item-subtitle">Verifier</p>
+                </div>
+                <div className="pipeline-badge-container">
+                  <span className="pipeline-badge-red" title="Pending Verification">
+                    {pipelineStats.os?.pending || 0}
+                  </span>
+                  <span className="pipeline-badge-green" title="Forwarded to JAO">
+                    {pipelineStats.os?.completed || 0}
+                  </span>
+                </div>
+                <div className="dept-item-arrow"><ChevronRight size={16} /></div>
+              </div>
+
+              <div className="dept-item-card" onClick={() => navigate('/assistant-login?role=JAO')}>
+                <div className="dept-item-icon-wrap" style={{ backgroundColor: '#ffedd5', color: '#ea580c' }}>
+                  <Scale size={22} />
+                </div>
+                <div className="dept-item-info">
+                  <h3 className="dept-item-title">JAO Login (Approver)</h3>
+                  <p className="dept-item-subtitle">Approver</p>
+                </div>
+                <div className="pipeline-badge-container">
+                  <span className="pipeline-badge-red" title="Pending Approval">
+                    {pipelineStats.jao?.pending || 0}
+                  </span>
+                  <span className="pipeline-badge-green" title="Closed / Paid Bills">
+                    {pipelineStats.jao?.completed || 0}
+                  </span>
+                </div>
+                <div className="dept-item-arrow"><ChevronRight size={16} /></div>
+              </div>
             </div>
           </div>
 
