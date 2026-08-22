@@ -533,7 +533,9 @@ public class NewBillDetailService {
                 repository.save(bill);
 
                 // Also create/update StockOfficerBill entry
-                StockOfficerBill officerBill = new StockOfficerBill();
+                java.util.Optional<StockOfficerBill> existingStockOpt = stockOfficerBillRepository.findByBillRegisterNo(bill.getBillRegisterNo());
+                StockOfficerBill officerBill = existingStockOpt.orElseGet(StockOfficerBill::new);
+                officerBill.setStatus("PENDING");
                 officerBill.setTargetOfficer(stockOfficer);
                 officerBill.setBillRegisterNo(bill.getBillRegisterNo());
                 officerBill.setReceivedDate(bill.getReceivedDate());

@@ -64,22 +64,25 @@ public class AssistantTableController {
             } else if ("A2".equalsIgnoreCase(assistantType)) {
                 return ResponseEntity.ok(a2Repository.findAllByOrderByIdDesc());
             } else if ("A3".equalsIgnoreCase(assistantType)) {
-                // A3 sees ALL records from all assistant tables combined
-                List<AssistantBaseTable> all = new java.util.ArrayList<>();
-                all.addAll(a1Repository.findAll());
-                all.addAll(a2Repository.findAll());
-                all.addAll(a3Repository.findAll());
-                all.addAll(assistantBillRepository.findAll());
-                all.sort((x, y) -> Long.compare(y.getId() == null ? 0 : y.getId(), x.getId() == null ? 0 : x.getId()));
-                return ResponseEntity.ok(all);
+                return ResponseEntity.ok(a3Repository.findAllByOrderByIdDesc());
             } else if ("A4".equalsIgnoreCase(assistantType)) {
                 return ResponseEntity.ok(a4Repository.findAllByOrderByIdDesc());
             } else if ("RC".equalsIgnoreCase(assistantType) || "ASST".equalsIgnoreCase(assistantType)) {
                 return ResponseEntity.ok(assistantBillRepository.findAllByOrderByIdDesc());
             } else if ("JAO".equalsIgnoreCase(assistantType) || "JAO_APPROVER".equalsIgnoreCase(assistantType)) {
                 List<AssistantBaseTable> jaoList = new java.util.ArrayList<>();
-                approvalBillRepository.findAll().stream().filter(b -> (b.getStatus() != null && b.getStatus().contains("JAO")) || "PAID_CLOSED".equalsIgnoreCase(b.getStatus()) || "Paid".equalsIgnoreCase(b.getPendingPaid())).forEach(jaoList::add);
-                assistantBillRepository.findAll().stream().filter(b -> (b.getStatus() != null && b.getStatus().contains("JAO")) || "PAID_CLOSED".equalsIgnoreCase(b.getStatus()) || "Paid".equalsIgnoreCase(b.getPendingPaid())).forEach(jaoList::add);
+                approvalBillRepository.findAll().stream()
+                    .filter(b -> (b.getStatus() != null && b.getStatus().contains("JAO")) || "PAID_CLOSED".equalsIgnoreCase(b.getStatus()) || "Paid".equalsIgnoreCase(b.getPendingPaid()))
+                    .forEach(b -> {
+                        b.setAssistantTypeSource(b.getSourceAssistant() != null ? b.getSourceAssistant() : "A1");
+                        jaoList.add(b);
+                    });
+                assistantBillRepository.findAll().stream()
+                    .filter(b -> (b.getStatus() != null && b.getStatus().contains("JAO")) || "PAID_CLOSED".equalsIgnoreCase(b.getStatus()) || "Paid".equalsIgnoreCase(b.getPendingPaid()))
+                    .forEach(b -> {
+                        b.setAssistantTypeSource(b.getTargetAssistant() != null ? b.getTargetAssistant() : "RC");
+                        jaoList.add(b);
+                    });
 
                 java.util.Map<String, AssistantBaseTable> map = new java.util.LinkedHashMap<>();
                 for (AssistantBaseTable b : jaoList) {
@@ -99,43 +102,50 @@ public class AssistantTableController {
                 result.sort((x, y) -> Long.compare(y.getId() == null ? 0 : y.getId(), x.getId() == null ? 0 : x.getId()));
                 return ResponseEntity.ok(result);
             } else {
-                java.util.Set<String> jaoRegNos = newBillDetailRepository.findAll().stream()
-                    .filter(nb -> "JAO_APPROVER".equalsIgnoreCase(nb.getCurrentStage()) || 
-                                  "MEDICAL_OFFICER".equalsIgnoreCase(nb.getCurrentStage()) || 
-                                  "PAID_CLOSED".equalsIgnoreCase(nb.getCurrentStage()) ||
-                                  (nb.getBillStatus() != null && nb.getBillStatus().contains("JAO")))
-                    .map(NewBillDetail::getBillRegisterNo)
-                    .filter(java.util.Objects::nonNull)
-                    .collect(java.util.stream.Collectors.toSet());
-
                 List<AssistantBaseTable> verifierList = new java.util.ArrayList<>();
                 approvalBillRepository.findAll().stream()
-                    .filter(b -> b.getBillRegisterNo() == null || !jaoRegNos.contains(b.getBillRegisterNo()))
-                    .filter(b -> b.getStatus() == null || (!b.getStatus().contains("JAO") && !b.getStatus().contains("PAID")))
-                    .forEach(verifierList::add);
+                    .forEach(b -> {
+                        b.setAssistantTypeSource(b.getSourceAssistant() != null ? b.getSourceAssistant() : "A1");
+                        verifierList.add(b);
+                    });
                 
                 a1Repository.findAll().stream()
-                    .filter(b -> b.getBillRegisterNo() == null || !jaoRegNos.contains(b.getBillRegisterNo()))
-                    .filter(b -> b.getStatus() != null && (b.getStatus().contains("FORWARD") || b.getStatus().contains("DISTRIBUTE")) && !b.getStatus().contains("JAO"))
-                    .forEach(verifierList::add);
+                    .filter(b -> b.getStatus() != null && (b.getStatus().contains("FORWARD") || b.getStatus().contains("DISTRIBUTE") || b.getStatus().contains("JAO") || b.getStatus().contains("PAID")))
+                    .forEach(b -> {
+                        b.setAssistantTypeSource("A1");
+                        verifierList.add(b);
+                    });
                 a2Repository.findAll().stream()
-                    .filter(b -> b.getBillRegisterNo() == null || !jaoRegNos.contains(b.getBillRegisterNo()))
-                    .filter(b -> b.getStatus() != null && (b.getStatus().contains("FORWARD") || b.getStatus().contains("DISTRIBUTE")) && !b.getStatus().contains("JAO"))
-                    .forEach(verifierList::add);
+                    .filter(b -> b.getStatus() != null && (b.getStatus().contains("FORWARD") || b.getStatus().contains("DISTRIBUTE") || b.getStatus().contains("JAO") || b.getStatus().contains("PAID")))
+                    .forEach(b -> {
+                        b.setAssistantTypeSource("A2");
+                        verifierList.add(b);
+                    });
                 a3Repository.findAll().stream()
-                    .filter(b -> b.getBillRegisterNo() == null || !jaoRegNos.contains(b.getBillRegisterNo()))
-                    .filter(b -> b.getStatus() != null && (b.getStatus().contains("FORWARD") || b.getStatus().contains("DISTRIBUTE")) && !b.getStatus().contains("JAO"))
-                    .forEach(verifierList::add);
+                    .filter(b -> b.getStatus() != null && (b.getStatus().contains("FORWARD") || b.getStatus().contains("DISTRIBUTE") || b.getStatus().contains("JAO") || b.getStatus().contains("PAID")))
+                    .forEach(b -> {
+                        b.setAssistantTypeSource("A3");
+                        verifierList.add(b);
+                    });
                 assistantBillRepository.findAll().stream()
-                    .filter(b -> b.getBillRegisterNo() == null || !jaoRegNos.contains(b.getBillRegisterNo()))
-                    .filter(b -> b.getStatus() != null && (b.getStatus().contains("FORWARD") || b.getStatus().contains("DISTRIBUTE")) && !b.getStatus().contains("JAO"))
-                    .forEach(verifierList::add);
+                    .filter(b -> b.getStatus() != null && (b.getStatus().contains("FORWARD") || b.getStatus().contains("DISTRIBUTE") || b.getStatus().contains("JAO") || b.getStatus().contains("PAID")))
+                    .forEach(b -> {
+                        b.setAssistantTypeSource("RC");
+                        verifierList.add(b);
+                    });
 
                 java.util.Map<String, AssistantBaseTable> map = new java.util.LinkedHashMap<>();
                 for (AssistantBaseTable b : verifierList) {
                     String key = (b.getBillRegisterNo() != null && !b.getBillRegisterNo().isBlank()) ? b.getBillRegisterNo() : String.valueOf(b.getId());
                     if (!map.containsKey(key)) {
                         map.put(key, b);
+                    } else {
+                        AssistantBaseTable existing = map.get(key);
+                        boolean existingIsPaidOrJao = existing.getStatus() != null && (existing.getStatus().contains("JAO") || existing.getStatus().contains("PAID"));
+                        boolean newIsPaidOrJao = b.getStatus() != null && (b.getStatus().contains("JAO") || b.getStatus().contains("PAID"));
+                        if (!existingIsPaidOrJao && newIsPaidOrJao) {
+                            map.put(key, b);
+                        }
                     }
                 }
                 List<AssistantBaseTable> result = new java.util.ArrayList<>(map.values());

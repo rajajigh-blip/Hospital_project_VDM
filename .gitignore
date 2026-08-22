@@ -9,7 +9,7 @@ target/
 frontend/node_modules/
 frontend/dist/
 backend/target/
-
-.vercel
-
-.vercel
+*.sql
+backups/
+scratch/
+.env*

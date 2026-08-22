@@ -16,13 +16,20 @@ const BillSectionOfficerDashboard = () => {
   const [showDuplicatesOnly, setShowDuplicatesOnly] = useState(false);
 
   useEffect(() => {
-    if (activeTab === 'final-bill-list' || activeTab === 'reports') {
-      fetchPendingBills();
+    const token = localStorage.getItem('billSectionToken') || localStorage.getItem('jwtToken');
+    if (!token) {
+      window.location.href = '/bill-section-login';
+      return;
     }
-    if (activeTab === 'reports') {
-      fetchPaidBills();
-    }
+    fetchPendingBills();
+    fetchPaidBills();
   }, [activeTab]);
+
+  const handleLogout = () => {
+    localStorage.clear();
+    sessionStorage.clear();
+    window.location.href = '/';
+  };
 
   const fetchPendingBills = async () => {
     setLoading(true);
@@ -508,8 +515,15 @@ const BillSectionOfficerDashboard = () => {
               📊 Excel Download
             </button>
 
-            <button onClick={() => window.location.href = '/'} style={{ padding: '0.6rem 1.25rem', backgroundColor: 'rgba(255,255,255,0.2)', color: 'white', border: '1px solid rgba(255,255,255,0.4)', borderRadius: '0.5rem', fontWeight: '600', cursor: 'pointer', transition: 'all 0.2s' }}>
-              ← Back to Home
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', padding: '0.35rem 0.75rem', backgroundColor: 'rgba(255,255,255,0.15)', borderRadius: '9999px', border: '1px solid rgba(255,255,255,0.3)', color: 'white' }}>
+              <div style={{ display: 'flex', flexDirection: 'column' }}>
+                <span style={{ fontSize: '0.85rem', fontWeight: '700', lineHeight: 1.1 }}>{localStorage.getItem('billSectionName') || 'Bill Section Officer'}</span>
+                <span style={{ fontSize: '0.75rem', color: '#e0e7ff' }}>Route-2 Approver</span>
+              </div>
+            </div>
+
+            <button onClick={handleLogout} style={{ padding: '0.6rem 1.25rem', backgroundColor: '#ef4444', color: 'white', border: 'none', borderRadius: '0.5rem', fontWeight: '700', cursor: 'pointer', transition: 'all 0.2s', display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
+              🚪 Logout
             </button>
           </div>
         </div>
@@ -592,6 +606,49 @@ const BillSectionOfficerDashboard = () => {
         
         {activeTab === 'final-bill-list' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
+            
+            {/* Stats Bar */}
+            <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap' }}>
+              {/* Pending Bills */}
+              <div style={{ flex: '1 1 200px', backgroundColor: '#fefce8', borderRadius: '0.6rem', padding: '0.75rem 1.25rem', display: 'flex', alignItems: 'center', gap: '0.75rem', border: '1.5px solid #fef08a' }}>
+                <div style={{ fontSize: '1.25rem' }}>⏳</div>
+                <div>
+                  <div style={{ fontSize: '1.5rem', fontWeight: '800', color: '#854d0e', lineHeight: 1 }}>{pendingBills.length}</div>
+                  <div style={{ fontSize: '0.78rem', fontWeight: '600', color: '#ca8a04' }}>Pending Bills</div>
+                </div>
+              </div>
+
+              {/* Pending Amount */}
+              <div style={{ flex: '1 1 200px', backgroundColor: '#fff1f2', borderRadius: '0.6rem', padding: '0.75rem 1.25rem', display: 'flex', alignItems: 'center', gap: '0.75rem', border: '1.5px solid #fecdd3' }}>
+                <div style={{ fontSize: '1.25rem' }}>💰</div>
+                <div>
+                  <div style={{ fontSize: '1.5rem', fontWeight: '800', color: '#9f1239', lineHeight: 1 }}>
+                    ₹{pendingBills.reduce((sum, b) => sum + (parseFloat(b.amount) || 0), 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  </div>
+                  <div style={{ fontSize: '0.78rem', fontWeight: '600', color: '#e11d48' }}>Pending Amount</div>
+                </div>
+              </div>
+
+              {/* Paid / Completed Bills */}
+              <div style={{ flex: '1 1 200px', backgroundColor: '#ecfdf5', borderRadius: '0.6rem', padding: '0.75rem 1.25rem', display: 'flex', alignItems: 'center', gap: '0.75rem', border: '1.5px solid #a7f3d0' }}>
+                <div style={{ fontSize: '1.25rem' }}>✅</div>
+                <div>
+                  <div style={{ fontSize: '1.5rem', fontWeight: '800', color: '#065f46', lineHeight: 1 }}>{paidBills.length}</div>
+                  <div style={{ fontSize: '0.78rem', fontWeight: '600', color: '#059669' }}>Paid / Completed Bills</div>
+                </div>
+              </div>
+
+              {/* Paid / Completed Amount */}
+              <div style={{ flex: '1 1 200px', backgroundColor: '#eff6ff', borderRadius: '0.6rem', padding: '0.75rem 1.25rem', display: 'flex', alignItems: 'center', gap: '0.75rem', border: '1.5px solid #bfdbfe' }}>
+                <div style={{ fontSize: '1.25rem' }}>💵</div>
+                <div>
+                  <div style={{ fontSize: '1.5rem', fontWeight: '800', color: '#1e3a8a', lineHeight: 1 }}>
+                    ₹{paidBills.reduce((sum, b) => sum + (parseFloat(b.amount) || 0), 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  </div>
+                  <div style={{ fontSize: '0.78rem', fontWeight: '600', color: '#2563eb' }}>Paid / Completed Amount</div>
+                </div>
+              </div>
+            </div>
             
             {/* If Duplicate Filter is ON: Render Duplicate Groups View (Matching Mockup Image 8) */}
             {showDuplicatesOnly ? (

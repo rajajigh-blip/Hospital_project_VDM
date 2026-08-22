@@ -21,7 +21,10 @@ import {
   X,
   ChevronDown,
   ChevronRight,
-  Banknote
+  Banknote,
+  UserCheck,
+  Copy,
+  ArrowRightCircle
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import jsPDF from 'jspdf';
@@ -1141,6 +1144,14 @@ const AdminDashboard = () => {
   const [formErrors, setFormErrors] = useState({});
   const [manualPatientId, setManualPatientId] = useState(false);
 
+  // Re-Admission State Variables
+  const [oldIpInput, setOldIpInput] = useState('');
+  const [isReadmissionMode, setIsReadmissionMode] = useState(false);
+  const [showReAdmitWizard, setShowReAdmitWizard] = useState(false);
+  const [readmitMatches, setReadmitMatches] = useState([]);
+  const [selectedMatchIndex, setSelectedMatchIndex] = useState(0);
+  const [detailsVerified, setDetailsVerified] = useState(false);
+
   const [manualAdmissionDate, setManualAdmissionDate] = useState(false);
   const [manualOccupationEdit, setManualOccupationEdit] = useState(false);
   const [manualAddressEdit, setManualAddressEdit] = useState(false);
@@ -1396,6 +1407,166 @@ const AdminDashboard = () => {
       setPrintError(`Error connecting to server: ${error.message}`);
     } finally {
       setIsFetchingPrint(false);
+    }
+  };
+
+  const handleOldIpSearch = async () => {
+    if (!oldIpInput.trim()) {
+      alert("Please enter an IP number or Name to search.");
+      return;
+    }
+    
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/patients/master-admissions/paginated?query=${encodeURIComponent(oldIpInput.trim())}&size=50`);
+      if (res.ok) {
+        const data = await res.json();
+        const content = data.content || [];
+        
+        if (content.length > 0) {
+          const enrichedContent = await Promise.all(content.map(async (patient) => {
+            let activeCheck = false;
+            try {
+              const activeRes = await fetch(`${API_BASE_URL}/api/patients/id/${patient.patientId}`);
+              if (activeRes.ok) {
+                activeCheck = true;
+              }
+            } catch (err) {
+              console.warn("Active check failed for " + patient.patientId, err);
+            }
+
+            try {
+              const dischargeRes = await fetch(`${API_BASE_URL}/api/patients/discharge-entry/${patient.patientId}`);
+              if (dischargeRes.ok) {
+                const dischargeData = await dischargeRes.json();
+                return { 
+                  ...patient, 
+                  status: activeCheck ? "ADMITTED" : "DISCHARGED", 
+                  destinationTable: dischargeData.destinationTable,
+                  destinationTableId: dischargeData.destinationTableId || dischargeData.id
+                };
+              }
+            } catch (err) {
+              console.warn("Discharge check failed for " + patient.patientId, err);
+            }
+            return { ...patient, status: activeCheck ? "ADMITTED" : "DISCHARGED" };
+          }));
+
+          setReadmitMatches(enrichedContent);
+          setSelectedMatchIndex(0);
+          setDetailsVerified(false);
+          setShowReAdmitWizard(true);
+        } else {
+          if (/^\d+$/.test(oldIpInput.trim())) {
+            const currentYearId = `${new Date().getFullYear()}-${oldIpInput.trim()}`;
+            const fallbackRes = await fetch(`${API_BASE_URL}/api/patients/master-admissions/by-patient-id/${currentYearId}`);
+            if (fallbackRes.ok) {
+              const patient = await fallbackRes.json();
+              let activeCheck = false;
+              try {
+                const activeRes = await fetch(`${API_BASE_URL}/api/patients/id/${currentYearId}`);
+                if (activeRes.ok) {
+                  activeCheck = true;
+                }
+              } catch (err) {}
+
+              let enriched = { ...patient, status: activeCheck ? "ADMITTED" : "DISCHARGED" };
+              try {
+                const dischargeRes = await fetch(`${API_BASE_URL}/api/patients/discharge-entry/${currentYearId}`);
+                if (dischargeRes.ok) {
+                  const dischargeData = await dischargeRes.json();
+                  enriched.status = activeCheck ? "ADMITTED" : "DISCHARGED";
+                  enriched.destinationTable = dischargeData.destinationTable;
+                  enriched.destinationTableId = dischargeData.destinationTableId || dischargeData.id;
+                }
+              } catch (err) {}
+              setReadmitMatches([enriched]);
+              setSelectedMatchIndex(0);
+              setDetailsVerified(false);
+              setShowReAdmitWizard(true);
+              return;
+            }
+          }
+          alert("No patient records found matching: " + oldIpInput);
+        }
+      } else {
+        alert("Failed to search patient records.");
+      }
+    } catch (err) {
+      console.error("Error searching old IP:", err);
+      alert("Error connecting to server: " + err.message);
+    }
+  };
+
+  const handleReAdmitWizardConfirm = async (actionType) => {
+    const selectedPatient = readmitMatches[selectedMatchIndex];
+    if (!selectedPatient) return;
+    
+    const username = localStorage.getItem('username') || sessionStorage.getItem('username') || 'admin';
+    const token = localStorage.getItem('token') || sessionStorage.getItem('token');
+    const headers = {
+      'Content-Type': 'application/json',
+      'username': username
+    };
+    if (token) {
+      headers['Authorization'] = `Bearer ${token}`;
+    }
+
+    if (actionType === 'MOVE') {
+      try {
+        const res = await fetch(`${API_BASE_URL}/api/patients/bulk-undo-discharge`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ patientIds: [selectedPatient.patientId] })
+        });
+        if (res.ok) {
+          alert(`Successfully Re-Admitted patient ${selectedPatient.patientId} (${selectedPatient.patientName}) and moved to Active Patients list.`);
+          setShowReAdmitWizard(false);
+          setOldIpInput('');
+          // Switch to Active Patients tab and refresh lists
+          setActiveTab('ACTIVE_PATIENTS');
+          fetchActivePatients();
+          fetchPatients();
+          fetchDischargeRecords();
+        } else {
+          const errMsg = await res.text();
+          alert("Failed to Re-Admit patient: " + errMsg);
+        }
+      } catch (err) {
+        console.error("Error in Re-Admission:", err);
+        alert("Error connecting to server: " + err.message);
+      }
+    } else if (actionType === 'COPY') {
+      // Pre-populate Admission form
+      setFormData({
+        patientId: selectedPatient.patientId,
+        patientName: selectedPatient.patientName || '',
+        age: selectedPatient.age || '',
+        gender: selectedPatient.gender || '',
+        caseType: selectedPatient.caseType || 'NON MLC',
+        arNo: selectedPatient.arNo || '',
+        aadharNo: selectedPatient.aadharNo || '',
+        mobileNo: selectedPatient.mobileNo || '',
+        wardName: selectedPatient.wardName || '',
+        admissionDate: new Date().toLocaleDateString('en-CA'),
+        admissionTime: new Date().toLocaleTimeString('en-US', { hour12: false, hour: '2-digit', minute: '2-digit' }),
+        occupation: selectedPatient.occupation || '',
+        income: selectedPatient.income || '',
+        motherName: selectedPatient.motherName || '',
+        address: selectedPatient.address || '',
+        opNo: selectedPatient.opNo || '',
+        isNewborn: selectedPatient.isNewborn || false,
+        motherIpNo: selectedPatient.motherIpNo || '',
+        dateOfBirth: selectedPatient.dateOfBirth || '',
+        timeOfBirth: selectedPatient.timeOfBirth || '',
+        birthWeight: selectedPatient.birthWeight || '',
+        babyLength: selectedPatient.babyLength || '',
+        headCircumference: selectedPatient.headCircumference || '',
+        deliveryType: selectedPatient.deliveryType || '',
+        placeOfBirth: selectedPatient.placeOfBirth || ''
+      });
+      setIsReadmissionMode(true);
+      setShowReAdmitWizard(false);
+      alert(`Patient details for ${selectedPatient.patientId} copied to Admission form. You can now edit and confirm Re-Admission.`);
     }
   };
 
@@ -2490,7 +2661,7 @@ const isPatientActive = (p) => {
       let requiredFields = [];
 
       if (isNewborn) {
-        requiredFields = ['patientName', 'wardName', 'street', 'village', 'taluk', 'district', 'state', 'mobileNo', 'income', 'caseType'];
+        requiredFields = ['patientName', 'wardName', 'street', 'village', 'taluk', 'district', 'state', 'income', 'caseType'];
         if (formData.caseType === 'MLC') requiredFields.push('arNo');
 
         if (!motherIpNo) {
@@ -2506,7 +2677,7 @@ const isPatientActive = (p) => {
           errors.confirmGender = "Genders do not match";
         }
       } else {
-        requiredFields = ['patientName', 'age', 'gender', 'income', 'mobileNo', 'caseType', 'wardName', 'relationPrefix', 'relativeName', 'street', 'village', 'taluk', 'district', 'state'];
+        requiredFields = ['patientName', 'age', 'gender', 'income', 'caseType', 'wardName', 'relationPrefix', 'relativeName', 'street', 'village', 'taluk', 'district', 'state'];
         if (formData.caseType === 'MLC') requiredFields.push('arNo');
       }
 
@@ -2552,11 +2723,48 @@ const isPatientActive = (p) => {
         gender: isNewborn ? babyGender : formData.gender
       };
 
-      const response = await fetch(`${API_BASE_URL}/api/patients/admit`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      });
+      let response;
+      const username = localStorage.getItem('username') || sessionStorage.getItem('username') || 'admin';
+      const token = localStorage.getItem('token') || sessionStorage.getItem('token');
+      const authHeaders = {
+        'Content-Type': 'application/json',
+        'username': username
+      };
+      if (token) {
+        authHeaders['Authorization'] = `Bearer ${token}`;
+      }
+
+      if (isReadmissionMode) {
+        // 1. Reactivate the patient first via bulk-undo-discharge (safely auto-discovers table)
+        const undoRes = await fetch(`${API_BASE_URL}/api/patients/bulk-undo-discharge`, {
+          method: 'POST',
+          headers: authHeaders,
+          body: JSON.stringify({ patientIds: [payload.patientId] })
+        });
+        
+        if (!undoRes.ok) {
+          throw new Error("Re-admission reactivation failed. / மறு அனுமதி செயல்படுத்தல் தோல்வியடைந்தது.");
+        }
+
+        const undoResult = await undoRes.json();
+        if (undoResult[payload.patientId] !== "SUCCESS") {
+          throw new Error(undoResult[payload.patientId] || "Re-admission failed.");
+        }
+
+        // 2. Perform PUT request to save any modifications (especially Admission Date & Time, Ward, etc.)
+        response = await fetch(`${API_BASE_URL}/api/patients/id/${payload.patientId}`, {
+          method: 'PUT',
+          headers: authHeaders,
+          body: JSON.stringify(payload)
+        });
+      } else {
+        // Standard New Admission
+        response = await fetch(`${API_BASE_URL}/api/patients/admit`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+      }
 
       if (response.ok) {
         const savedPatient = await response.json();
@@ -2596,6 +2804,8 @@ const isPatientActive = (p) => {
   };
 
   const handleNewAdmission = () => {
+    setIsReadmissionMode(false);
+    setOldIpInput('');
     setFormData({
       patientPrefix: '', patientName: '', opNo: '', age: '', motherName: '', relationPrefix: '', relativeName: '', patientId: '',
       admissionDate: getCurrentDate(), admissionTime: getCurrentTime(), wardName: '', mobileNo: '', aadharNo: '',
@@ -3345,6 +3555,238 @@ const isPatientActive = (p) => {
             </div>
           </div>
         )}
+
+        {showReAdmitWizard && (() => {
+          const selectedPatient = readmitMatches[selectedMatchIndex];
+          const isAlreadyActive = selectedPatient && selectedPatient.status === 'ADMITTED';
+          return (
+            <div className="modal-overlay no-print" style={{ zIndex: 500, backgroundColor: 'rgba(15, 23, 42, 0.8)', display: 'flex', alignItems: 'center', justifyContent: 'center', position: 'fixed', top: 0, left: 0, right: 0, bottom: 0 }}>
+              <div className="modal-content" style={{ maxWidth: '950px', width: '95%', backgroundColor: '#FFFFFF', color: '#1e293b', borderRadius: '12px', boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04)', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
+                
+                {/* Header */}
+                <div className="modal-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', backgroundColor: '#0284c7', padding: '1rem 1.5rem', color: '#FFFFFF' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <UserCheck size={22} />
+                    <h3 style={{ margin: 0, fontSize: '1.2rem', fontWeight: '600' }}>Patient Re-Admission Wizard (மறு அனுமதி செயல்முறை)</h3>
+                  </div>
+                  <button 
+                    className="close-btn" 
+                    onClick={() => setShowReAdmitWizard(false)} 
+                    style={{ color: '#E2E8F0', background: 'none', border: 'none', cursor: 'pointer', fontSize: '20px' }}
+                  >
+                    ✕
+                  </button>
+                </div>
+
+                {/* Progress Steps Header */}
+                <div style={{ display: 'flex', justifyContent: 'space-around', background: '#F8FAFC', padding: '12px', borderBottom: '1px solid #E2E8F0', fontSize: '12px', fontWeight: 'bold' }}>
+                  <div style={{ color: '#0284c7', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: '20px', height: '20px', borderRadius: '50%', background: '#0284c7', color: 'white', fontSize: '10px' }}>1</span>
+                    Search
+                  </div>
+                  <div style={{ color: '#0284c7', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: '20px', height: '20px', borderRadius: '50%', background: '#0284c7', color: 'white', fontSize: '10px' }}>2</span>
+                    Select Patient
+                  </div>
+                  <div style={{ color: '#0284c7', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: '20px', height: '20px', borderRadius: '50%', background: '#0284c7', color: 'white', fontSize: '10px' }}>3</span>
+                    Verify Details
+                  </div>
+                  <div style={{ color: detailsVerified ? '#16A34A' : '#64748B', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: '20px', height: '20px', borderRadius: '50%', background: detailsVerified ? '#16A34A' : '#cbd5e1', color: 'white', fontSize: '10px' }}>4</span>
+                    Confirm Record
+                  </div>
+                  <div style={{ color: detailsVerified ? '#0284c7' : '#64748B', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: '20px', height: '20px', borderRadius: '50%', background: detailsVerified ? '#0284c7' : '#cbd5e1', color: 'white', fontSize: '10px' }}>5</span>
+                    Re-Admit
+                  </div>
+                </div>
+
+                {/* Wizard Body */}
+                <div className="modal-body" style={{ padding: '1.5rem', backgroundColor: '#FFFFFF', display: 'flex', flexDirection: 'column', gap: '1rem', overflowY: 'auto', maxHeight: '70vh' }}>
+                  
+                  {/* Warning Banner if already active */}
+                  {isAlreadyActive && (
+                    <div style={{ padding: '12px 18px', background: '#fee2e2', border: '1px solid #fca5a5', borderRadius: '8px', color: '#b91c1c', fontSize: '13px', fontWeight: 'bold', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <X size={18} style={{ flexShrink: 0 }} />
+                      <span>This patient is currently an ACTIVE patient. Reactivation/Re-admission is blocked. (இந்த நோயாளி ஏற்கனவே சிகிச்சையில் உள்ளார். மீண்டும் அனுமதிப்பது தடுக்கப்பட்டுள்ளது.)</span>
+                    </div>
+                  )}
+
+                  {/* Result Navigation (Step 2) */}
+                  {readmitMatches.length > 1 && (
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 16px', background: '#eff6ff', borderRadius: '8px', border: '1px solid #bfdbfe' }}>
+                      <span style={{ fontWeight: 'bold', fontSize: '13px', color: '#1e40af' }}>
+                        Found {readmitMatches.length} matching records. Displaying Record {selectedMatchIndex + 1} of {readmitMatches.length}
+                      </span>
+                      <div style={{ display: 'flex', gap: '6px' }}>
+                        <button 
+                          type="button" 
+                          disabled={selectedMatchIndex === 0}
+                          onClick={() => setSelectedMatchIndex(0)}
+                          style={{ padding: '4px 8px', fontSize: '12px', border: '1px solid #bfdbfe', background: 'white', cursor: 'pointer', borderRadius: '4px', opacity: selectedMatchIndex === 0 ? 0.5 : 1 }}
+                        >
+                          |&lt; First
+                        </button>
+                        <button 
+                          type="button" 
+                          disabled={selectedMatchIndex === 0}
+                          onClick={() => setSelectedMatchIndex(selectedMatchIndex - 1)}
+                          style={{ padding: '4px 8px', fontSize: '12px', border: '1px solid #bfdbfe', background: 'white', cursor: 'pointer', borderRadius: '4px', opacity: selectedMatchIndex === 0 ? 0.5 : 1 }}
+                        >
+                          &lt; Prev
+                        </button>
+                        <button 
+                          type="button" 
+                          disabled={selectedMatchIndex === readmitMatches.length - 1}
+                          onClick={() => setSelectedMatchIndex(selectedMatchIndex + 1)}
+                          style={{ padding: '4px 8px', fontSize: '12px', border: '1px solid #bfdbfe', background: 'white', cursor: 'pointer', borderRadius: '4px', opacity: selectedMatchIndex === readmitMatches.length - 1 ? 0.5 : 1 }}
+                        >
+                          Next &gt;
+                        </button>
+                        <button 
+                          type="button" 
+                          disabled={selectedMatchIndex === readmitMatches.length - 1}
+                          onClick={() => setSelectedMatchIndex(readmitMatches.length - 1)}
+                          style={{ padding: '4px 8px', fontSize: '12px', border: '1px solid #bfdbfe', background: 'white', cursor: 'pointer', borderRadius: '4px', opacity: selectedMatchIndex === readmitMatches.length - 1 ? 0.5 : 1 }}
+                        >
+                          Last &gt;|
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Details Verification Panels (Step 3) */}
+                  {selectedPatient && (
+                    <div style={{ border: '2px solid #cbd5e1', borderRadius: '8px', overflow: 'hidden' }}>
+                      {/* Sub-header showing IP and Name */}
+                      <div style={{ background: '#475569', color: 'white', padding: '10px 15px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <span style={{ fontWeight: 'bold', fontSize: '15px' }}>IP NO: {selectedPatient.patientId}</span>
+                        <span style={{ fontWeight: 'bold', fontSize: '15px' }}>Name: {selectedPatient.patientName}</span>
+                        <span style={{ background: selectedPatient.status === 'ADMITTED' ? '#10b981' : '#f59e0b', color: 'white', padding: '2px 8px', borderRadius: '4px', fontSize: '11px', fontWeight: 'bold' }}>
+                          {selectedPatient.status}
+                        </span>
+                      </div>
+
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '0', background: '#F8FAFC' }}>
+                        {/* Panel 1: Personal Details */}
+                        <div style={{ padding: '15px', borderRight: '1px solid #cbd5e1' }}>
+                          <h4 style={{ margin: '0 0 10px 0', borderBottom: '2px solid #166534', color: '#166534', fontSize: '12px', fontWeight: 'bold', paddingBottom: '4px' }}>
+                            PERSONAL DETAILS (தனிப்பட்ட விவரங்கள்)
+                          </h4>
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', fontSize: '13px' }}>
+                            <div><strong style={{ color: '#475569' }}>Name:</strong> {selectedPatient.patientName}</div>
+                            <div><strong style={{ color: '#475569' }}>Age / Gender:</strong> {selectedPatient.age} Yrs / {selectedPatient.gender}</div>
+                            <div><strong style={{ color: '#475569' }}>Mobile No:</strong> {selectedPatient.mobileNo || 'N/A'}</div>
+                            <div><strong style={{ color: '#475569' }}>Aadhar No:</strong> {selectedPatient.aadharNo || 'N/A'}</div>
+                            <div><strong style={{ color: '#475569' }}>Mother's Name:</strong> {selectedPatient.motherName || 'N/A'}</div>
+                          </div>
+                        </div>
+
+                        {/* Panel 2: Identity & Admission */}
+                        <div style={{ padding: '15px', borderRight: '1px solid #cbd5e1' }}>
+                          <h4 style={{ margin: '0 0 10px 0', borderBottom: '2px solid #1e40af', color: '#1e40af', fontSize: '12px', fontWeight: 'bold', paddingBottom: '4px' }}>
+                            IDENTITY & ADMISSION (அடையாளம் & அனுமதி)
+                          </h4>
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', fontSize: '13px' }}>
+                            <div><strong style={{ color: '#475569' }}>Case Type:</strong> {selectedPatient.caseType || 'NON MLC'}</div>
+                            <div><strong style={{ color: '#475569' }}>AR No (MLC):</strong> {selectedPatient.arNo || 'N/A'}</div>
+                            <div><strong style={{ color: '#475569' }}>Admission Date:</strong> {selectedPatient.admissionDate || 'N/A'}</div>
+                            <div><strong style={{ color: '#475569' }}>Admission Time:</strong> {selectedPatient.admissionTime || 'N/A'}</div>
+                            <div><strong style={{ color: '#475569' }}>OP No:</strong> {selectedPatient.opNo || 'N/A'}</div>
+                          </div>
+                        </div>
+
+                        {/* Panel 3: Ward & Address */}
+                        <div style={{ padding: '15px' }}>
+                          <h4 style={{ margin: '0 0 10px 0', borderBottom: '2px solid #6b21a8', color: '#6b21a8', fontSize: '12px', fontWeight: 'bold', paddingBottom: '4px' }}>
+                            WARD & ADDRESS (வார்டு & முகவரி)
+                          </h4>
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', fontSize: '13px' }}>
+                            <div><strong style={{ color: '#475569' }}>Ward Name:</strong> {selectedPatient.wardName || 'N/A'}</div>
+                            <div><strong style={{ color: '#475569' }}>Occupation:</strong> {selectedPatient.occupation || 'N/A'}</div>
+                            <div><strong style={{ color: '#475569' }}>Income:</strong> {selectedPatient.income || 'N/A'}</div>
+                            <div><strong style={{ color: '#475569' }}>Address:</strong> {selectedPatient.address || 'N/A'}</div>
+                            {selectedPatient.isNewborn && (
+                              <div style={{ background: '#e0f2fe', padding: '6px', borderRadius: '4px', marginTop: '4px', fontSize: '11px' }}>
+                                <strong>Newborn Baby:</strong> Mother's IP {selectedPatient.motherIpNo || 'N/A'}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Confirm Box (Step 4) */}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '15px', background: '#f0fdf4', borderRadius: '8px', border: '1px solid #bbf7d0', marginTop: '10px' }}>
+                    <input
+                      type="checkbox"
+                      id="chkDetailsVerified"
+                      checked={detailsVerified}
+                      onChange={(e) => setDetailsVerified(e.target.checked)}
+                      style={{ width: '22px', height: '22px', cursor: 'pointer' }}
+                    />
+                    <label htmlFor="chkDetailsVerified" style={{ fontWeight: 'bold', color: '#166534', cursor: 'pointer', fontSize: '14px', userSelect: 'none' }}>
+                      ✓ I have verified the patient's personal and admission records. (நோயாளி விவரங்கள் சரிபார்க்கப்பட்டது)
+                    </label>
+                  </div>
+                </div>
+
+                {/* Wizard Footer (Step 5 Actions) */}
+                <div className="modal-footer" style={{ display: 'flex', justifyContent: 'space-between', padding: '15px 20px', background: '#F1F5F9', borderTop: '1px solid #E2E8F0' }}>
+                  <button 
+                    type="button" 
+                    onClick={() => setShowReAdmitWizard(false)}
+                    style={{ padding: '10px 20px', border: '1px solid #cbd5e1', background: 'white', borderRadius: '6px', fontWeight: 'bold', cursor: 'pointer' }}
+                  >
+                    Cancel
+                  </button>
+                  <div style={{ display: 'flex', gap: '12px' }}>
+                    <button 
+                      type="button"
+                      disabled={!detailsVerified || isAlreadyActive}
+                      onClick={() => handleReAdmitWizardConfirm('COPY')}
+                      style={{
+                        padding: '10px 20px',
+                        background: (detailsVerified && !isAlreadyActive) ? '#6b21a8' : '#e2e8f0',
+                        color: (detailsVerified && !isAlreadyActive) ? 'white' : '#94a3b8',
+                        border: 'none',
+                        borderRadius: '6px',
+                        fontWeight: 'bold',
+                        cursor: (detailsVerified && !isAlreadyActive) ? 'pointer' : 'not-allowed',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '6px'
+                      }}
+                    >
+                      <Copy size={16} /> COPY TO ADMISSION FORM
+                    </button>
+                    <button 
+                      type="button"
+                      disabled={!detailsVerified || isAlreadyActive}
+                      onClick={() => handleReAdmitWizardConfirm('MOVE')}
+                      style={{
+                        padding: '10px 20px',
+                        background: (detailsVerified && !isAlreadyActive) ? '#16a34a' : '#e2e8f0',
+                        color: (detailsVerified && !isAlreadyActive) ? 'white' : '#94a3b8',
+                        border: 'none',
+                        borderRadius: '6px',
+                        fontWeight: 'bold',
+                        cursor: (detailsVerified && !isAlreadyActive) ? 'pointer' : 'not-allowed',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '6px'
+                      }}
+                    >
+                      <ArrowRightCircle size={16} /> MOVE TO ACTION RECORD
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
 
         <div className={`form-container glass-panel ${activeTab === 'ADMISSION' ? 'admission-form-container-override' : ''}`}>
           {activeTab === 'DASHBOARD' && (
@@ -4108,6 +4550,7 @@ const isPatientActive = (p) => {
                               </th>
                               <th style={{ padding: '1rem' }}>Discharge Number</th>
                               <th style={{ padding: '1rem' }}>Record Room Status</th>
+                              <th style={{ padding: '1rem' }}>Status / Remark</th>
                               <th style={{ padding: '1rem' }}>Patient ID</th>
                               <th style={{ padding: '1rem' }}>Name</th>
                               <th style={{ padding: '1rem' }}>Age</th>
@@ -4196,6 +4639,15 @@ const isPatientActive = (p) => {
                                       </span>
                                     ) : (
                                       <span style={{ color: '#94a3b8', fontStyle: 'italic', fontSize: '0.85rem' }}>In Store</span>
+                                    )}
+                                  </td>
+                                  <td style={{ padding: '1rem' }}>
+                                    {record.dischargeNumber && record.dischargeNumber.includes('-Re admitted') ? (
+                                      <span style={{ color: '#dc2626', fontWeight: 'bold', border: '1px solid #fee2e2', backgroundColor: '#fee2e2', padding: '2px 8px', borderRadius: '4px', fontSize: '0.8rem' }}>
+                                        RE-ADMITTED
+                                      </span>
+                                    ) : (
+                                      <span style={{ color: '#16a34a', fontWeight: 'bold', fontSize: '0.8rem' }}>ACTIVE DISCHARGE</span>
                                     )}
                                   </td>
                                   <td style={{ padding: '1rem' }}>{record.customPatientId || record.patient?.patientId}</td>
@@ -5020,6 +5472,7 @@ const isPatientActive = (p) => {
                         <tr style={{ backgroundColor: '#f8fafc', borderBottom: '2px solid var(--border-color)' }}>
                           <th style={{ padding: '1rem' }}>patient_{selectedDestinationTable}_id</th>
                           <th style={{ padding: '1rem' }}>Patient ID</th>
+                          <th style={{ padding: '1rem' }}>Status / Remark</th>
                           <th style={{ padding: '1rem' }}>Patient Name</th>
                           <th style={{ padding: '1rem' }}>Relation Name</th>
                           <th style={{ padding: '1rem' }}>Admission Date</th>
@@ -5039,12 +5492,21 @@ const isPatientActive = (p) => {
                       </thead>
                       <tbody>
                         {filteredDestinationRecords.length === 0 ? (
-                          <tr><td colSpan="17" style={{ padding: '1rem', textAlign: 'center' }}>No records match the current filters.</td></tr>
+                          <tr><td colSpan="18" style={{ padding: '1rem', textAlign: 'center' }}>No records match the current filters.</td></tr>
                         ) : (
                           filteredDestinationRecords.map((record, i) => (
                             <tr key={i} style={{ borderBottom: '1px solid var(--border-color)' }}>
                               <td style={{ padding: '1rem', fontWeight: '500' }}>{record.destinationTableId || 'N/A'}</td>
                               <td style={{ padding: '1rem', fontWeight: '500' }}>{record.customPatientId || 'N/A'}</td>
+                              <td style={{ padding: '1rem' }}>
+                                {record.dischargeNumber && record.dischargeNumber.includes('-Re admitted') ? (
+                                  <span style={{ color: '#dc2626', fontWeight: 'bold', border: '1px solid #fee2e2', backgroundColor: '#fee2e2', padding: '2px 8px', borderRadius: '4px', fontSize: '0.8rem' }}>
+                                    RE-ADMITTED
+                                  </span>
+                                ) : (
+                                  <span style={{ color: '#16a34a', fontWeight: 'bold', fontSize: '0.8rem' }}>ACTIVE DISCHARGE</span>
+                                )}
+                              </td>
                               <td style={{ padding: '1rem', fontWeight: '600' }}>{record.patientName || 'N/A'}</td>
                               <td style={{ padding: '1rem' }}>{record.motherName || 'N/A'}</td>
                               <td style={{ padding: '1rem' }}>{record.admissionDate || 'N/A'}</td>
@@ -6098,39 +6560,77 @@ const isPatientActive = (p) => {
                           const prefixPart = hasHyphen ? String(currentId).split('-')[0] + '-' : '';
                           const serialPart = hasHyphen ? String(currentId).split('-')[1] : (currentId || '');
                           return (
-                            <div className="new-form-group">
-                              <label className="new-form-label" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                                <span>IP NO (AUTO-GENERATED)</span>
-                                <label className="edit-btn" style={{ cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '11px', fontWeight: 'bold', color: '#0284c7' }}>
-                                  <input 
-                                    type="checkbox" 
-                                    checked={manualPatientId} 
-                                    onChange={handleIpEditToggle}
-                                    style={{ margin: 0, cursor: 'pointer' }}
-                                  /> EDIT
+                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                              <div className="new-form-group">
+                                <label className="new-form-label" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                                  <span>IP NO (AUTO-GENERATED)</span>
+                                  <label className="edit-btn" style={{ cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '11px', fontWeight: 'bold', color: '#0284c7' }}>
+                                    <input 
+                                      type="checkbox" 
+                                      checked={manualPatientId} 
+                                      onChange={handleIpEditToggle}
+                                      style={{ margin: 0, cursor: 'pointer' }}
+                                    /> EDIT
+                                  </label>
                                 </label>
-                              </label>
-                              <div style={{ display: 'flex', border: '1px solid #cbd5e1', borderRadius: '2px', overflow: 'hidden' }}>
-                                {hasHyphen && (
-                                  <div style={{ padding: '4px 6px', background: '#f1f5f9', fontWeight: 'bold', color: '#64748b', borderRight: '1px solid #cbd5e1', width: '30%', display: 'flex', alignItems: 'center', fontSize: '11px' }}>
-                                    {prefixPart}
-                                  </div>
-                                )}
-                                <input
-                                  type="text"
-                                  className="new-form-input"
-                                  value={manualPatientId ? (formData.patientId !== undefined ? (hasHyphen && String(formData.patientId).includes('-') ? String(formData.patientId).split('-')[1] : formData.patientId) : serialPart) : (hasHyphen ? serialPart : (currentId || ''))}
-                                  onChange={(e) => {
-                                    if (manualPatientId) {
-                                      const val = e.target.value;
-                                      const fullVal = hasHyphen ? `${prefixPart}${val}` : val;
-                                      setFormData(prev => ({ ...prev, patientId: fullVal }));
-                                    }
-                                  }}
-                                  disabled={!manualPatientId}
-                                  style={{ border: 'none', borderRadius: 0, width: hasHyphen ? '70%' : '100%', padding: '4px 8px', backgroundColor: manualPatientId ? '#ffffff' : '#f8fafc' }}
-                                  placeholder={manualPatientId ? "Enter IP" : (hasHyphen ? serialPart : (currentId || ''))}
-                                />
+                                <div style={{ display: 'flex', border: '1px solid #cbd5e1', borderRadius: '2px', overflow: 'hidden' }}>
+                                  {hasHyphen && (
+                                    <div style={{ padding: '4px 6px', background: '#f1f5f9', fontWeight: 'bold', color: '#64748b', borderRight: '1px solid #cbd5e1', width: '30%', display: 'flex', alignItems: 'center', fontSize: '11px' }}>
+                                      {prefixPart}
+                                    </div>
+                                  )}
+                                  <input
+                                    type="text"
+                                    className="new-form-input"
+                                    value={manualPatientId ? (formData.patientId !== undefined ? (hasHyphen && String(formData.patientId).includes('-') ? String(formData.patientId).split('-')[1] : formData.patientId) : serialPart) : (hasHyphen ? serialPart : (currentId || ''))}
+                                    onChange={(e) => {
+                                      if (manualPatientId) {
+                                        const val = e.target.value;
+                                        const fullVal = hasHyphen ? `${prefixPart}${val}` : val;
+                                        setFormData(prev => ({ ...prev, patientId: fullVal }));
+                                      }
+                                    }}
+                                    disabled={!manualPatientId}
+                                    style={{ border: 'none', borderRadius: 0, width: hasHyphen ? '70%' : '100%', padding: '4px 8px', backgroundColor: manualPatientId ? '#ffffff' : '#f8fafc' }}
+                                    placeholder={manualPatientId ? "Enter IP" : (hasHyphen ? serialPart : (currentId || ''))}
+                                  />
+                                </div>
+                              </div>
+
+                              <div className="new-form-group">
+                                <label className="new-form-label" style={{ color: '#0284c7' }}>OLD IP No / Name (Re-admit)</label>
+                                <div style={{ display: 'flex', gap: '4px' }}>
+                                  <input
+                                    type="text"
+                                    className="new-form-input"
+                                    placeholder="Search old record..."
+                                    value={oldIpInput}
+                                    onChange={(e) => setOldIpInput(e.target.value)}
+                                    style={{ flexGrow: 1 }}
+                                    onKeyDown={(e) => {
+                                      if (e.key === 'Enter') {
+                                        e.preventDefault();
+                                        handleOldIpSearch();
+                                      }
+                                    }}
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={handleOldIpSearch}
+                                    style={{
+                                      background: '#0284c7',
+                                      color: 'white',
+                                      border: 'none',
+                                      borderRadius: '4px',
+                                      padding: '0 12px',
+                                      cursor: 'pointer',
+                                      fontWeight: 'bold',
+                                      fontSize: '14px'
+                                    }}
+                                  >
+                                    🔍
+                                  </button>
+                                </div>
                               </div>
                             </div>
                           );
@@ -6464,7 +6964,7 @@ const isPatientActive = (p) => {
                         </div>
 
                         <div className="new-form-group">
-                          <label className="new-form-label">MOBILE NO *</label>
+                          <label className="new-form-label">MOBILE NO</label>
                           <input 
                             type="tel" 
                             className="new-form-input"
@@ -6474,7 +6974,6 @@ const isPatientActive = (p) => {
                             onChange={handleChange} 
                             onKeyDown={(e) => handleKeyDown(e, 'mobileNo')} 
                             disabled={isFieldDisabled('mobileNo')}
-                            required 
                             placeholder="Enter Mobile Number"
                           />
                         </div>
@@ -6690,18 +7189,41 @@ const isPatientActive = (p) => {
                   </div>
 
                   <div className="new-form-footer">
-                    <button type="button" className="new-btn-cancel" onClick={() => window.history.back()}>
-                      ✖ Cancel
-                    </button>
                     <button 
-                      type="submit" 
-                      ref={fieldRefs.submit} 
-                      className="new-btn-save" 
-                      onClick={() => setPrintImmediately(true)}
-                      disabled={isSubmitting || (isNewborn ? false : isFieldDisabled('street'))}
+                      type="button" 
+                      className="new-btn-cancel" 
+                      onClick={() => {
+                        if (isReadmissionMode) {
+                          setIsReadmissionMode(false);
+                          handleNewAdmission();
+                        } else {
+                          window.history.back();
+                        }
+                      }}
                     >
-                      🖨️ {isSubmitting ? 'Submitting...' : 'Save & Print'}
+                      ✖ Cancel {isReadmissionMode && '(மறு அனுமதி ரத்து)'}
                     </button>
+                    {isReadmissionMode ? (
+                      <button 
+                        type="submit" 
+                        ref={fieldRefs.submit} 
+                        className="new-btn-save" 
+                        style={{ backgroundColor: '#6b21a8' }}
+                        disabled={isSubmitting}
+                      >
+                        ✓ {isSubmitting ? 'Re-admitting...' : 'Confirm Re-Admission & Save (மறு அனுமதி உறுதிப்படுத்து)'}
+                      </button>
+                    ) : (
+                      <button 
+                        type="submit" 
+                        ref={fieldRefs.submit} 
+                        className="new-btn-save" 
+                        onClick={() => setPrintImmediately(true)}
+                        disabled={isSubmitting || (isNewborn ? false : isFieldDisabled('street'))}
+                      >
+                        🖨️ {isSubmitting ? 'Submitting...' : 'Save & Print'}
+                      </button>
+                    )}
                   </div>
                 </form>
               </div>

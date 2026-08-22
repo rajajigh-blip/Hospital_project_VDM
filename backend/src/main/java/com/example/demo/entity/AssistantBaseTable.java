@@ -65,6 +65,12 @@ public class AssistantBaseTable {
     @Column(name = "status")
     private String status = "ACTIVE";  // ACTIVE, FORWARDED_TO_DISTRIBUTE
 
+    @Transient
+    private String assistantTypeSource;
+
+    public String getAssistantTypeSource() { return assistantTypeSource; }
+    public void setAssistantTypeSource(String assistantTypeSource) { this.assistantTypeSource = assistantTypeSource; }
+
     @Column(name = "attached_invoice_name")
     private String attachedInvoiceName;
 

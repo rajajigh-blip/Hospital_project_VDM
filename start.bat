@@ -9,7 +9,7 @@ echo.
 
 :: 1. Start Backend using Maven Wrapper
 echo [1/2] Starting Backend on port 8080...
-start "Backend Server" cmd /k "cd /d f:\Hospital-Admission-System-main\backend && .\mvnw.cmd spring-boot:run"
+start "Backend Server" cmd /k "cd /d f:\Hospital-Admission-System-main\Hospital-Admission-System-main\backend && .\mvnw.cmd spring-boot:run"
 
 :: Wait for backend to initialize
 echo Waiting 15 seconds for backend to start...
@@ -17,7 +17,7 @@ timeout /t 15 /nobreak >nul
 
 :: 2. Start Frontend using npm run dev
 echo [2/2] Starting Frontend on port 5173...
-start "Frontend Server" cmd /k "cd /d f:\Hospital-Admission-System-main\frontend && npm run dev"
+start "Frontend Server" cmd /k "cd /d f:\Hospital-Admission-System-main\Hospital-Admission-System-main\frontend && npm run dev"
 
 :: Wait for frontend to start
 echo Waiting 5 seconds for frontend to initialize...

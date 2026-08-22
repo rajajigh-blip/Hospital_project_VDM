@@ -208,9 +208,11 @@ const getDetailHead = (bill) => {
 
 const StockOfficerDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
   const [bills, setBills] = useState([]);
+  const [paidBills, setPaidBills] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [selectedBills, setSelectedBills] = useState(new Set());
+  const allBillsRaw = useRef([]); // stores full (non-deduped) list for bulk expand
   const [isProcessingBulk, setIsProcessingBulk] = useState(false);
   const [filters, setFilters] = useState([{ column: 'All Columns', value: '' }]);
   const [showDuplicatesOnly, setShowDuplicatesOnly] = useState(false);
@@ -219,6 +221,7 @@ const StockOfficerDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => 
   const [bulkStockBookName, setBulkStockBookName] = useState('');
   const [bulkPageNo, setBulkPageNo] = useState('');
   const [showBulkPanel, setShowBulkPanel] = useState(false);
+  const [currentView, setCurrentView] = useState('pending'); // 'pending' or 'paid'
 
   const topScrollRef = useRef(null);
   const tableContainerRef = useRef(null);
@@ -243,18 +246,80 @@ const StockOfficerDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => 
   const officerType = isUnifiedView ? unifiedType : (localStorage.getItem('stockOfficerType') || localStorage.getItem('stockOfficerName') || 'SO-1');
   const officerName = isUnifiedView ? unifiedType : (localStorage.getItem('stockOfficerName') || localStorage.getItem('stockOfficerType') || 'Stock Officer 1');
 
+  const getCoreCompanyName = (name) => {
+    if (!name) return "";
+    let clean = name.split(",")[0];
+    clean = clean.toLowerCase()
+                 .replace(/\b(private|limited|pvt|ltd|co|company|corp|corporation)\b/g, " ")
+                 .replace(/[^a-z0-9\s]/g, " ")
+                 .replace(/\s+/g, " ")
+                 .trim();
+    const words = clean.split(" ");
+    if (words.length >= 2) {
+        return words[0] + " " + words[1];
+    } else if (words.length === 1) {
+        return words[0];
+    }
+    return "";
+  };
+
   const fetchAssignedBills = async () => {
     setLoading(true);
     try {
       const token = localStorage.getItem('jwtToken') || localStorage.getItem('stockOfficerToken');
       const headers = token ? { 'Authorization': `Bearer ${token}` } : {};
+      
       const response = await fetch(`${API_BASE_URL}/api/stock-officer-bills/officer/${officerType}`, { headers });
       if (response.ok) {
         const rawData = await response.json();
         const data = Array.isArray(rawData) ? rawData : (rawData.content || []);
-        setBills(data.sort((a, b) => (b.id || 0) - (a.id || 0)));
+        
+        const uniqueBills = [];
+        const seenKeys = new Set();
+        const sortedData = data.sort((a, b) => (b.id || 0) - (a.id || 0));
+        allBillsRaw.current = sortedData; // keep full raw list for bulk expand
+        for (const bill of sortedData) {
+          const inv = bill.invoiceNo ? bill.invoiceNo.trim().toLowerCase() : "";
+          const comp = bill.companyNameAndAddress || "";
+          const core = getCoreCompanyName(comp);
+          const key = `${core}|${inv}`;
+          if (inv && core) {
+            if (!seenKeys.has(key)) {
+              seenKeys.add(key);
+              uniqueBills.push(bill);
+            }
+          } else {
+            uniqueBills.push(bill);
+          }
+        }
+        setBills(uniqueBills);
       } else {
         setError('Failed to load bills.');
+      }
+
+      const responsePaid = await fetch(`${API_BASE_URL}/api/stock-officer-bills/officer/${officerType}/paid`, { headers });
+      if (responsePaid.ok) {
+        const rawPaidData = await responsePaid.json();
+        const paidData = Array.isArray(rawPaidData) ? rawPaidData : (rawPaidData.content || []);
+        
+        const uniquePaid = [];
+        const seenPaidKeys = new Set();
+        const sortedPaid = paidData.sort((a, b) => (b.id || 0) - (a.id || 0));
+        for (const bill of sortedPaid) {
+          const inv = bill.invoiceNo ? bill.invoiceNo.trim().toLowerCase() : "";
+          const comp = bill.companyNameAndAddress || "";
+          const core = getCoreCompanyName(comp);
+          const key = `${core}|${inv}`;
+          if (inv && core) {
+            if (!seenPaidKeys.has(key)) {
+              seenPaidKeys.add(key);
+              uniquePaid.push(bill);
+            }
+          } else {
+            uniquePaid.push(bill);
+          }
+        }
+        setPaidBills(uniquePaid);
       }
     } catch (err) {
       setError('Connection error.');
@@ -322,31 +387,72 @@ const StockOfficerDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => 
     setIsProcessingBulk(true);
     try {
       const selectedList = bills.filter(b => selectedBills.has(b.id));
+
+      // Expand selected IDs to include ALL duplicate bills (same invoice+company)
+      // so every grouped bill gets forwarded, not just the unique representative shown in UI
+      const expandedIds = new Set(Array.from(selectedBills));
+      for (const selId of selectedBills) {
+        const selBill = allBillsRaw.current.find(b => b.id === selId);
+        if (selBill && selBill.invoiceNo && selBill.companyNameAndAddress) {
+          const selInv = selBill.invoiceNo.trim().toLowerCase();
+          const selCore = getCoreCompanyName(selBill.companyNameAndAddress);
+          allBillsRaw.current.forEach(b => {
+            if (b.id !== selId && b.invoiceNo) {
+              const bInv = b.invoiceNo.trim().toLowerCase();
+              const bCore = getCoreCompanyName(b.companyNameAndAddress || '');
+              if (selInv === bInv && selCore.toLowerCase() === bCore.toLowerCase()) {
+                expandedIds.add(b.id);
+              }
+            }
+          });
+        }
+      }
+
       const payload = {
-        ids: Array.from(selectedBills),
-        action: action,
+        ids: Array.from(expandedIds),
+        operation: action,
         stockBookName: bulkStockBookName,
         pageNo: bulkPageNo
       };
 
-      const res = await fetch(`${API_BASE_URL}/api/stock-officer-bills/bulk-action`, {
+      const token = localStorage.getItem('jwtToken') || localStorage.getItem('stockOfficerToken');
+      const res = await fetch(`${API_BASE_URL}/api/stock-officer-bills/forward-bills`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+        },
         body: JSON.stringify(payload)
       });
-      const data = await res.json();
-      if (res.ok && data.success) {
+
+      let data;
+      try {
+        data = await res.json();
+      } catch (parseErr) {
+        data = null;
+      }
+
+      if (res.ok && data && data.success) {
         setSelectedBills(new Set());
         setBulkStockBookName('');
         setBulkPageNo('');
         setShowBulkPanel(false);
-        setSuccessModal({ isOpen: true, message: data.message || `Successfully processed ${selectedList.length} bill(s)!` });
+        setSuccessModal({ isOpen: true, message: data.message || `Successfully processed ${selectedList?.length ?? 0} bill(s)!` });
         fetchAssignedBills();
+      } else if (!res.ok) {
+        if (res.status === 401 || res.status === 403) {
+          alert('Your session has expired or access was denied. Please log in again.');
+          localStorage.clear();
+          navigate('/stock-login');
+          return;
+        }
+        const errorMsg = (data && data.message) ? data.message : `Server returned HTTP ${res.status}. Please contact the administrator.`;
+        alert(`Error (${res.status}): ${errorMsg}`);
       } else {
-        alert(data.message || 'Failed to process bulk action');
+        alert((data && data.message) || 'Failed to process action');
       }
     } catch (err) {
-      alert('Error processing bulk action');
+      alert('Error processing action: ' + (err.message || err));
     } finally {
       setIsProcessingBulk(false);
     }
@@ -365,9 +471,13 @@ const StockOfficerDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => 
         setConfirmModal(prev => ({ ...prev, isOpen: false }));
         setLoading(true);
         try {
+          const delToken = localStorage.getItem('jwtToken') || localStorage.getItem('stockOfficerToken');
           const res = await fetch(`${API_BASE_URL}/api/bills/bulk-delete`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: {
+              'Content-Type': 'application/json',
+              ...(delToken ? { 'Authorization': `Bearer ${delToken}` } : {})
+            },
             body: JSON.stringify({ regNos: selectedRegNos })
           });
           const data = await res.json();
@@ -493,9 +603,13 @@ const StockOfficerDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => 
         setConfirmModal(prev => ({ ...prev, isOpen: false }));
         setLoading(true);
         try {
+          const dupToken = localStorage.getItem('jwtToken') || localStorage.getItem('stockOfficerToken');
           const res = await fetch(`${API_BASE_URL}/api/bills/bulk-delete`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: {
+              'Content-Type': 'application/json',
+              ...(dupToken ? { 'Authorization': `Bearer ${dupToken}` } : {})
+            },
             body: JSON.stringify({ regNos: selectedRegNos })
           });
           const data = await res.json();
@@ -526,14 +640,15 @@ const StockOfficerDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => 
 
   const uniqueCompanies = useMemo(() => {
     const companies = new Set();
-    bills.forEach(b => {
+    const sourceBills = currentView === 'paid' ? paidBills : bills;
+    sourceBills.forEach(b => {
       if (b.companyNameAndAddress) {
         const name = b.companyNameAndAddress.split(',')[0].trim();
         if (name) companies.add(name);
       }
     });
     return Array.from(companies).sort();
-  }, [bills]);
+  }, [bills, paidBills, currentView]);
 
   const updateFilter = (index, field, value) => {
     const newFilters = [...filters];
@@ -543,8 +658,9 @@ const StockOfficerDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => 
   };
 
   const filteredBills = useMemo(() => {
+    const sourceBills = currentView === 'paid' ? paidBills : bills;
     const duplicateInvoices = new Set(duplicateGroups.map(g => g.invoiceNo.toLowerCase()));
-    return bills.filter(bill => {
+    return sourceBills.filter(bill => {
       if (showDuplicatesOnly) {
         const inv = bill.invoiceNo ? String(bill.invoiceNo).trim().toLowerCase() : '';
         if (!inv || !duplicateInvoices.has(inv)) {
@@ -603,15 +719,35 @@ const StockOfficerDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => 
         return checkMatch(valueToCheck);
       });
     });
-  }, [bills, showDuplicatesOnly, duplicateGroups, filters]);
+  }, [bills, paidBills, currentView, showDuplicatesOnly, duplicateGroups, filters]);
+
+  const billsWithStats = useMemo(() => {
+    let sum = 0;
+    return filteredBills.map(b => {
+      sum += (parseFloat(b.amount) || 0);
+      const receivedDate = b.receivedDate ? new Date(b.receivedDate) : null;
+      let daysPending = '-';
+      if (receivedDate) {
+        const isPaid = b.status === 'PAID_CLOSED' || b.pendingPaid === 'Paid';
+        const endDate = isPaid && b.paidDate ? new Date(b.paidDate) : new Date();
+        const diffTime = Math.abs(endDate - receivedDate);
+        daysPending = Math.ceil(diffTime / (1000 * 60 * 60 * 24)) + " days";
+      }
+      return {
+        ...b,
+        runningTotal: sum,
+        daysPending
+      };
+    });
+  }, [filteredBills]);
 
   const totalPages = Math.ceil(filteredBills.length / pageSize) || 1;
   const safeCurrentPage = Math.min(Math.max(1, currentPage), totalPages);
 
   const paginatedBills = useMemo(() => {
     const start = (safeCurrentPage - 1) * pageSize;
-    return filteredBills.slice(start, start + pageSize);
-  }, [filteredBills, safeCurrentPage, pageSize]);
+    return billsWithStats.slice(start, start + pageSize);
+  }, [billsWithStats, safeCurrentPage, pageSize]);
 
   const handleSelectAll = () => {
     if (selectedBills.size === filteredBills.length) {
@@ -815,6 +951,112 @@ const StockOfficerDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => 
               >
                 <Trash2 size={15} /> Delete
               </button>
+            </div>
+          </div>
+
+          {/* Stats Bar */}
+          <div style={{ display: 'flex', gap: '1rem', marginBottom: '1.25rem', flexWrap: 'wrap' }}>
+            {/* Pending Bills */}
+            <div 
+              onClick={() => { setCurrentView('pending'); setShowDuplicatesOnly(false); setCurrentPage(1); }}
+              style={{ 
+                flex: '1 1 200px', 
+                backgroundColor: '#fefce8', 
+                borderRadius: '0.6rem', 
+                padding: '0.75rem 1.25rem', 
+                display: 'flex', 
+                alignItems: 'center', 
+                gap: '0.75rem', 
+                border: currentView === 'pending' ? '2.5px solid #ca8a04' : '1.5px solid #fef08a', 
+                cursor: 'pointer',
+                transition: 'all 0.2s',
+                boxShadow: currentView === 'pending' ? '0 4px 12px rgba(202, 138, 4, 0.15)' : 'none',
+                transform: currentView === 'pending' ? 'scale(1.02)' : 'none'
+              }}
+            >
+              <div style={{ fontSize: '1.25rem' }}>⏳</div>
+              <div>
+                <div style={{ fontSize: '1.5rem', fontWeight: '800', color: '#854d0e', lineHeight: 1 }}>{bills.length}</div>
+                <div style={{ fontSize: '0.78rem', fontWeight: '600', color: '#ca8a04' }}>Pending Bills</div>
+              </div>
+            </div>
+
+            {/* Pending Amount */}
+            <div 
+              onClick={() => { setCurrentView('pending'); setShowDuplicatesOnly(false); setCurrentPage(1); }}
+              style={{ 
+                flex: '1 1 200px', 
+                backgroundColor: '#fff1f2', 
+                borderRadius: '0.6rem', 
+                padding: '0.75rem 1.25rem', 
+                display: 'flex', 
+                alignItems: 'center', 
+                gap: '0.75rem', 
+                border: currentView === 'pending' ? '2.5px solid #e11d48' : '1.5px solid #fecdd3', 
+                cursor: 'pointer',
+                transition: 'all 0.2s',
+                boxShadow: currentView === 'pending' ? '0 4px 12px rgba(225, 29, 72, 0.15)' : 'none',
+                transform: currentView === 'pending' ? 'scale(1.02)' : 'none'
+              }}
+            >
+              <div style={{ fontSize: '1.25rem' }}>💰</div>
+              <div>
+                <div style={{ fontSize: '1.5rem', fontWeight: '800', color: '#9f1239', lineHeight: 1 }}>
+                  ₹{bills.reduce((sum, b) => sum + (parseFloat(b.amount) || 0), 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                </div>
+                <div style={{ fontSize: '0.78rem', fontWeight: '600', color: '#e11d48' }}>Pending Amount</div>
+              </div>
+            </div>
+
+            {/* Paid / Completed Bills */}
+            <div 
+              onClick={() => { setCurrentView('paid'); setShowDuplicatesOnly(false); setCurrentPage(1); }}
+              style={{ 
+                flex: '1 1 200px', 
+                backgroundColor: '#ecfdf5', 
+                borderRadius: '0.6rem', 
+                padding: '0.75rem 1.25rem', 
+                display: 'flex', 
+                alignItems: 'center', 
+                gap: '0.75rem', 
+                border: currentView === 'paid' ? '2.5px solid #059669' : '1.5px solid #a7f3d0', 
+                cursor: 'pointer',
+                transition: 'all 0.2s',
+                boxShadow: currentView === 'paid' ? '0 4px 12px rgba(5, 150, 105, 0.15)' : 'none',
+                transform: currentView === 'paid' ? 'scale(1.02)' : 'none'
+              }}
+            >
+              <div style={{ fontSize: '1.25rem' }}>✅</div>
+              <div>
+                <div style={{ fontSize: '1.5rem', fontWeight: '800', color: '#065f46', lineHeight: 1 }}>{paidBills.length}</div>
+                <div style={{ fontSize: '0.78rem', fontWeight: '600', color: '#059669' }}>Paid / Completed Bills</div>
+              </div>
+            </div>
+
+            {/* Paid / Completed Amount */}
+            <div 
+              onClick={() => { setCurrentView('paid'); setShowDuplicatesOnly(false); setCurrentPage(1); }}
+              style={{ 
+                flex: '1 1 200px', 
+                backgroundColor: '#eff6ff', 
+                borderRadius: '0.6rem', 
+                padding: '0.75rem 1.25rem', 
+                display: 'flex', 
+                alignItems: 'center', 
+                gap: '0.75rem', 
+                border: currentView === 'paid' ? '2.5px solid #2563eb' : '1.5px solid #bfdbfe', 
+                cursor: 'pointer',
+                transition: 'all 0.2s',
+                boxShadow: currentView === 'paid' ? '0 4px 12px rgba(37, 99, 235, 0.15)' : 'none',
+                transform: currentView === 'paid' ? 'scale(1.02)' : 'none'
+              }}
+            >
+              <div style={{ fontSize: '1.25rem' }}>💵</div>
+              <div>
+                <div style={{ fontSize: '1.5rem', fontWeight: '800', color: '#1e3a8a', lineHeight: 1 }}>
+                  ₹{paidBills.reduce((sum, b) => sum + (parseFloat(b.amount) || 0), 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                </div>
+                <div style={{ fontSize: '0.78rem', fontWeight: '600', color: '#2563eb' }}>Paid / Completed Amount</div>
             </div>
           </div>
 
@@ -1195,6 +1437,9 @@ const StockOfficerDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => 
                           <th style={{ padding: '1rem' }}>Address</th>
                           <th style={{ padding: '1rem' }}>Invoice No</th>
                           <th style={{ padding: '1rem' }}>Invoice Date</th>
+                          <th style={{ padding: '1rem', color: '#1e3a8a', backgroundColor: '#eff6ff' }}>Invoice Amount (₹)</th>
+                          <th style={{ padding: '1rem', color: '#1e3a8a', backgroundColor: '#eff6ff' }}>Running Total (₹)</th>
+                          <th style={{ padding: '1rem', color: '#9f1239', backgroundColor: '#fff1f2' }}>No. of Days Pending</th>
                           <th style={{ padding: '1rem' }}>Supply Order No</th>
                           <th style={{ padding: '1rem' }}>Supply Order Date</th>
                           <th style={{ padding: '1rem' }}>Sub Head</th>
@@ -1236,6 +1481,15 @@ const StockOfficerDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => 
                               <td style={{ padding: '1rem', fontSize: '0.88rem', color: '#64748b' }}>{address}</td>
                               <td style={{ padding: '1rem', fontWeight: '600', color: '#1d4ed8' }}>{bill.invoiceNo || '—'}</td>
                               <td style={{ padding: '1rem' }}>{formatDateDDMMYYYY(bill.invoiceDate)}</td>
+                              <td style={{ padding: '1rem', fontWeight: '800', color: '#1e3a8a', backgroundColor: '#eff6ff' }}>
+                                ₹{(bill.amount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                              </td>
+                              <td style={{ padding: '1rem', fontWeight: '800', color: '#1e3a8a', backgroundColor: '#eff6ff' }}>
+                                ₹{(bill.runningTotal || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                              </td>
+                              <td style={{ padding: '1rem', fontWeight: '800', color: '#9f1239', backgroundColor: '#fff1f2' }}>
+                                📅 {bill.daysPending}
+                              </td>
                               <td style={{ padding: '1rem' }}>{bill.supplyOrderNo || 'N/A'}</td>
                               <td style={{ padding: '1rem' }}>{formatDateDDMMYYYY(bill.supplyOrderDate)}</td>
                               <td style={{ padding: '1rem' }}>{getSubHead(bill)}</td>
@@ -1299,6 +1553,7 @@ const StockOfficerDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => 
             </>
           )}
 
+        </div>
         </div>
       </main>
 

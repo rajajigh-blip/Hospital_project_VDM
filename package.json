@@ -1,0 +1,10 @@
+{
+  "name": "hospital-admission-system",
+  "version": "1.0.0",
+  "scripts": {
+    "build": "cd frontend && npm install && npm run build && cd .. && mkdir -p dist && cp -r frontend/dist/* dist/"
+  },
+  "dependencies": {
+    "pg": "^8.23.0"
+  }
+}

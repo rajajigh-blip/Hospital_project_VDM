@@ -3,10 +3,12 @@ package com.example.demo.service;
 import com.example.demo.entity.DischargeEntry;
 import com.example.demo.entity.MasterAdmission;
 import com.example.demo.entity.Patient;
+import com.example.demo.entity.RecordRoomAuditTrail;
 import com.example.demo.repository.DischargeEntryRepository;
 import com.example.demo.repository.MasterAdmissionRepository;
 import com.example.demo.repository.PatientRepository;
 import com.example.demo.repository.RecordMovementRepository;
+import com.example.demo.repository.RecordRoomAuditTrailRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -33,6 +35,9 @@ public class PatientService {
 
     @Autowired
     private RecordMovementRepository recordMovementRepository;
+
+    @Autowired
+    private RecordRoomAuditTrailRepository auditTrailRepository;
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
@@ -620,7 +625,13 @@ public class PatientService {
         patient.setArNo(updatedData.getArNo());
         patient.setGender(updatedData.getGender());
         patient.setOpNo(updatedData.getOpNo());
-        // Note: intentionally not updating admission date/time or status
+        
+        if (updatedData.getAdmissionDate() != null) {
+            patient.setAdmissionDate(updatedData.getAdmissionDate());
+        }
+        if (updatedData.getAdmissionTime() != null) {
+            patient.setAdmissionTime(updatedData.getAdmissionTime());
+        }
 
         if (idChanged) {
             patient.setPatientId(newPatientId);
@@ -643,6 +654,14 @@ public class PatientService {
             master.setArNo(updatedData.getArNo());
             master.setGender(updatedData.getGender());
             master.setOpNo(updatedData.getOpNo());
+            
+            if (updatedData.getAdmissionDate() != null) {
+                master.setAdmissionDate(updatedData.getAdmissionDate());
+            }
+            if (updatedData.getAdmissionTime() != null) {
+                master.setAdmissionTime(updatedData.getAdmissionTime());
+            }
+
             if (idChanged) {
                 master.setPatientId(newPatientId);
             }
@@ -845,6 +864,11 @@ public class PatientService {
 
     @Transactional
     public void undoDischarge(String patientId, String destinationTable, String destinationId) {
+        undoDischarge(patientId, destinationTable, destinationId, "admin");
+    }
+
+    @Transactional
+    public void undoDischarge(String patientId, String destinationTable, String destinationId, String username) {
         // Resolve actual patient ID from database robustly
         String resolvedPatientId = patientId;
         java.util.Optional<DischargeEntry> entryOpt = findDischargeEntryRobustly(patientId);
@@ -926,10 +950,22 @@ public class PatientService {
                 existingActive.setStatus("ADMITTED");
                 patientRepository.save(existingActive);
             }
+
+            // 5. Write audit trail log
+            try {
+                String details = String.format("Re-admitted patient %s (Name: %s) back to active list.", finalResolvedPatientId, master.getPatientName());
+                auditTrailRepository.save(new RecordRoomAuditTrail(username != null ? username : "admin", "RE_ADMIT", details));
+            } catch (Exception ex) {
+                System.err.println("Warning: Could not save re-admission audit trail log: " + ex.getMessage());
+            }
         }
     }
 
     public java.util.Map<String, String> bulkUndoDischarge(java.util.List<String> patientIds) {
+        return bulkUndoDischarge(patientIds, "admin");
+    }
+
+    public java.util.Map<String, String> bulkUndoDischarge(java.util.List<String> patientIds, String username) {
         java.util.Map<String, String> results = new java.util.LinkedHashMap<>();
         String[] destinationTables = {
             "mlc_discharge", "death_discharge", "maternity_block_discharge",
@@ -966,7 +1002,7 @@ public class PatientService {
                     } catch (Exception ignored) {}
                 }
                 
-                undoDischarge(actualDbPatientId, foundTable, foundDestId);
+                undoDischarge(actualDbPatientId, foundTable, foundDestId, username);
                 results.put(patientId, "SUCCESS");
             } catch (Exception e) {
                 System.err.println("Error during undoDischarge for patient " + patientId + ": " + e.getMessage());
@@ -1137,6 +1173,20 @@ public class PatientService {
             try { entry.setDeliveryType(rs.getString("delivery_type")); } catch (Exception e) {}
             try { entry.setPlaceOfBirth(rs.getString("place_of_birth")); } catch (Exception e) {}
             try { entry.setAddress(rs.getString("address")); } catch (Exception e) {}
+            try {
+                String pId = rs.getString("custom_patient_id");
+                if (pId != null) {
+                    try {
+                        String dn = jdbcTemplate.queryForObject(
+                            "SELECT discharge_number FROM discharge_entry WHERE custom_patient_id = ? LIMIT 1",
+                            String.class, pId
+                        );
+                        entry.setDischargeNumber(dn);
+                    } catch (Exception ex) {
+                        // ignore if not found
+                    }
+                }
+            } catch (Exception e) {}
             return entry;
         }, dataParams.toArray());
         

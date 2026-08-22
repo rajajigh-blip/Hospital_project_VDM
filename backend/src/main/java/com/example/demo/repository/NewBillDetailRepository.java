@@ -37,6 +37,8 @@ public interface NewBillDetailRepository extends JpaRepository<NewBillDetail, Lo
 
     List<NewBillDetail> findByInvoiceNoIgnoreCase(String invoiceNo);
 
+    List<NewBillDetail> findByTargetStockOfficerIgnoreCaseAndBillStatusIgnoreCase(String targetStockOfficer, String billStatus);
+
     @Query("SELECT COUNT(b) > 0 FROM NewBillDetail b WHERE b.id != :id AND LOWER(b.invoiceNo) = LOWER(:invoiceNo) AND (LOWER(b.companyNameAndAddress) = LOWER(:companyName) OR LOWER(b.companyNameAndAddress) LIKE LOWER(CONCAT(:companyName, ', %')) OR LOWER(b.companyNameAndAddress) LIKE LOWER(CONCAT(:companyName, ',%')))")
     boolean existsByInvoiceNoAndCompanyNameAndIdNot(@Param("invoiceNo") String invoiceNo, @Param("companyName") String companyName, @Param("id") Long id);
 }

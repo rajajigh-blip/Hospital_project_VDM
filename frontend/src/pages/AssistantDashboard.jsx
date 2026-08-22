@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import * as XLSX from 'xlsx';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
-import { Users, LogOut, FileText, Download, Calendar, ArrowRight, ClipboardCheck, Edit, X, Check, ArrowLeft, AlertCircle, Trash2, CheckCircle, BarChart2 } from 'lucide-react';
+import { Users, LogOut, FileText, Download, Calendar, ArrowRight, ClipboardCheck, Edit, X, Check, ArrowLeft, AlertCircle, Trash2, CheckCircle, BarChart2, List } from 'lucide-react';
 import { SuccessModal, ConfirmModal } from '../components/UIComponents';
 import { RobotoRegular } from '../assets/Roboto-Regular';
 import './StockDashboard.css';
@@ -200,6 +200,8 @@ const getDetailHead = (bill) => {
 const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
   const [bills, setBills] = useState([]);
   const [paidBills, setPaidBills] = useState([]);
+  const [forwardedBills, setForwardedBills] = useState([]);
+  const [allBills, setAllBills] = useState([]);
   const [activeTab, setActiveTab] = useState('tasks');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -231,6 +233,22 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
   const assistantName = isUnifiedView ? unifiedType : (localStorage.getItem('assistantName') || localStorage.getItem('assistantType') || localStorage.getItem('assistantRole'));
   const assistantType = isUnifiedView ? unifiedType : (localStorage.getItem('assistantType') || localStorage.getItem('assistantRole') || 'RC');
 
+  const getAssistantWiseStats = (asstKey) => {
+    const asstPending = bills.filter(b => b.assistantTypeSource === asstKey || b.sourceAssistant === asstKey);
+    const pendingCount = asstPending.length;
+    const pendingSum = asstPending.reduce((sum, b) => sum + (parseFloat(b.amount) || 0), 0);
+
+    const asstForwarded = forwardedBills.filter(b => b.assistantTypeSource === asstKey || b.sourceAssistant === asstKey);
+    const forwardedCount = asstForwarded.length;
+    const forwardedSum = asstForwarded.reduce((sum, b) => sum + (parseFloat(b.amount) || 0), 0);
+
+    const asstPaid = paidBills.filter(b => b.assistantTypeSource === asstKey || b.sourceAssistant === asstKey);
+    const paidCount = asstPaid.length;
+    const paidSum = asstPaid.reduce((sum, b) => sum + (parseFloat(b.amount) || 0), 0);
+
+    return { pendingCount, pendingSum, forwardedCount, forwardedSum, paidCount, paidSum };
+  };
+
   useEffect(() => {
     if (!assistantType) {
       navigate('/');
@@ -250,28 +268,43 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         const rawData = await response.json();
         const data = Array.isArray(rawData) ? rawData : (rawData.content || []);
         
-        const isDistributeOfficer = assistantType === 'OS' || assistantType === 'OS_VERIFIER' || assistantType === 'SD' || assistantType === 'DO' || assistantType === 'ASST';
-
         // Filter out Paid / Closed bills and bills forwarded away from this stage
         const pendingOnly = data.filter(b => {
           const isPaid = b.pendingPaid === 'Paid' || b.pendingPaid === 'paid' || b.status === 'PAID_CLOSED';
-          const isForwardedAway = (assistantType !== 'JAO' && assistantType !== 'JAO_APPROVER' && (b.status === 'FORWARDED_TO_JAO' || b.status === 'FORWARDED_TO_JAO_APPROVER')) ||
-                                  (b.status === 'FORWARDED_TO_DISTRIBUTE' && !isDistributeOfficer) ||
-                                  (assistantType === 'RC' && b.status && b.status.startsWith('FORWARDED_TO_A'));
-          return !isPaid && !isForwardedAway;
+          if (isPaid) return false;
+
+          if (typeToFetch === 'RC') {
+            const rcForwarded = b.status && (b.status.startsWith('FORWARDED_TO_A') || b.status === 'FORWARDED_TO_DISTRIBUTE' || b.status === 'FORWARDED_TO_JAO');
+            return !rcForwarded;
+          } else if (['A1', 'A2', 'A3', 'A4', 'ASST'].includes(typeToFetch)) {
+            const asstForwarded = b.status === 'FORWARDED_TO_DISTRIBUTE' || b.status === 'FORWARDED_TO_JAO';
+            return !asstForwarded;
+          } else if (['OS', 'OS_VERIFIER', 'SD', 'DO'].includes(typeToFetch)) {
+            const osForwarded = b.status === 'FORWARDED_TO_JAO';
+            return !osForwarded;
+          } else if (['JAO', 'JAO_APPROVER'].includes(typeToFetch)) {
+            return true;
+          }
+          return true;
         });
 
         const paidOnly = data.filter(b => 
-          b.pendingPaid === 'Paid' || 
-          b.pendingPaid === 'paid' || 
-          b.pendingPaid === 'Process' || 
           b.status === 'PAID_CLOSED' || 
-          (b.paymentMode && b.paymentMode.trim() !== '') ||
-          (b.paidDate && b.paidDate.trim() !== '')
+          b.pendingPaid === 'Paid' || 
+          b.pendingPaid === 'paid'
+        );
+
+        const forwardedOnly = data.filter(b => 
+          b.status === 'FORWARDED_TO_JAO' && 
+          b.status !== 'PAID_CLOSED' && 
+          b.pendingPaid !== 'Paid' && 
+          b.pendingPaid !== 'paid'
         );
 
         setBills(pendingOnly.sort((a, b) => (b.id || 0) - (a.id || 0)));
         setPaidBills(paidOnly.sort((a, b) => (b.id || 0) - (a.id || 0)));
+        setForwardedBills(forwardedOnly.sort((a, b) => (b.id || 0) - (a.id || 0)));
+        setAllBills(data.sort((a, b) => (b.id || 0) - (a.id || 0)));
       } else {
         setError('Failed to load assigned tasks.');
       }
@@ -1223,7 +1256,12 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     setFilters(newFilters);
   };
 
-  const currentSourceBills = activeTab === 'paid' ? paidBills : bills;
+  const currentSourceBills = (() => {
+    if (activeTab === 'paid') return paidBills;
+    if (activeTab === 'forwarded') return forwardedBills;
+    if (activeTab === 'all') return allBills;
+    return bills;
+  })();
   const filteredBills = currentSourceBills.filter(bill => {
     return filters.every(filter => {
       const searchColumn = filter.column;
@@ -1273,6 +1311,26 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
       return checkMatch(valueToCheck);
     });
   });
+
+  const billsWithStats = useMemo(() => {
+    let sum = 0;
+    return filteredBills.map(b => {
+      sum += (parseFloat(b.amount) || 0);
+      const receivedDate = b.receivedDate ? new Date(b.receivedDate) : null;
+      let daysPending = '-';
+      if (receivedDate) {
+        const isPaid = b.pendingPaid === 'Paid' || b.pendingPaid === 'paid' || b.status === 'PAID_CLOSED';
+        const endDate = isPaid && b.paidDate ? new Date(b.paidDate) : new Date();
+        const diffTime = Math.abs(endDate - receivedDate);
+        daysPending = Math.ceil(diffTime / (1000 * 60 * 60 * 24)) + " days";
+      }
+      return {
+        ...b,
+        runningTotal: sum,
+        daysPending
+      };
+    });
+  }, [filteredBills]);
 
   const handleSelectAll = (e) => {
     if (e.target.checked) {
@@ -1663,14 +1721,38 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
               <span>Pending list</span>
             </button>
 
-            <button 
-              className={`stock-nav-item ${activeTab === 'paid' ? 'active' : ''}`}
-              onClick={() => setActiveTab('paid')}
-              style={{ color: activeTab === 'paid' ? '#be185d' : '#831843', fontWeight: activeTab === 'paid' ? '700' : '600' }}
-            >
-              <CheckCircle size={18} />
-              <span>Paid/closed bill list</span>
-            </button>
+            {assistantType !== 'RC' && (
+              <button 
+                className={`stock-nav-item ${activeTab === 'paid' ? 'active' : ''}`}
+                onClick={() => setActiveTab('paid')}
+                style={{ color: activeTab === 'paid' ? '#be185d' : '#831843', fontWeight: activeTab === 'paid' ? '700' : '600' }}
+              >
+                <CheckCircle size={18} />
+                <span>Paid/closed bill list</span>
+              </button>
+            )}
+
+            {['OS', 'OS_VERIFIER', 'SD', 'DO'].includes(assistantType) && (
+              <>
+                <button 
+                  className={`stock-nav-item ${activeTab === 'forwarded' ? 'active' : ''}`}
+                  onClick={() => setActiveTab('forwarded')}
+                  style={{ color: activeTab === 'forwarded' ? '#be185d' : '#831843', fontWeight: activeTab === 'forwarded' ? '700' : '600' }}
+                >
+                  <ArrowRight size={18} />
+                  <span>Forwarded to JAO</span>
+                </button>
+
+                <button 
+                  className={`stock-nav-item ${activeTab === 'all' ? 'active' : ''}`}
+                  onClick={() => setActiveTab('all')}
+                  style={{ color: activeTab === 'all' ? '#be185d' : '#831843', fontWeight: activeTab === 'all' ? '700' : '600' }}
+                >
+                  <List size={18} />
+                  <span>All Bills (அனைத்தும்)</span>
+                </button>
+              </>
+            )}
 
             <div style={{ marginTop: '0.75rem', paddingTop: '0.75rem', borderTop: '1px solid #f1f5f9' }}>
               <div style={{ padding: '0.3rem 0.75rem', fontSize: '0.85rem', fontWeight: '800', color: '#be185d', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
@@ -1682,12 +1764,14 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
               >
                 • Pending list
               </button>
-              <button 
-                onClick={handleExportExcel}
-                style={{ background: 'none', border: 'none', padding: '0.4rem 0.75rem 0.4rem 1.75rem', fontSize: '0.85rem', color: '#831843', fontWeight: '600', cursor: 'pointer', display: 'block', textAlign: 'left', width: '100%' }}
-              >
-                • Paid list
-              </button>
+              {assistantType !== 'RC' && (
+                <button 
+                  onClick={handleExportExcel}
+                  style={{ background: 'none', border: 'none', padding: '0.4rem 0.75rem 0.4rem 1.75rem', fontSize: '0.85rem', color: '#831843', fontWeight: '600', cursor: 'pointer', display: 'block', textAlign: 'left', width: '100%' }}
+                >
+                  • Paid list
+                </button>
+              )}
             </div>
           </div>
           
@@ -1718,12 +1802,14 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
             >
               <FileText size={16} /> Pending REPORT
             </button>
-            <button
-              onClick={handleExportExcel}
-              style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.5rem 1rem', borderRadius: '0.4rem', border: '1.5px solid #10b981', backgroundColor: '#ecfdf5', color: '#059669', cursor: 'pointer', fontWeight: '600', fontSize: '0.9rem' }}
-            >
-              <Download size={16} /> Export Excel
-            </button>
+            {assistantType !== 'RC' && (
+              <button
+                onClick={handleExportExcel}
+                style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.5rem 1rem', borderRadius: '0.4rem', border: '1.5px solid #10b981', backgroundColor: '#ecfdf5', color: '#059669', cursor: 'pointer', fontWeight: '600', fontSize: '0.9rem' }}
+              >
+                <Download size={16} /> Export Excel
+              </button>
+            )}
           </div>
         </header>
 
@@ -1743,28 +1829,47 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
 
           {/* Stats bar */}
           <div style={{ display: 'flex', gap: '1rem', marginBottom: '1.25rem', flexWrap: 'wrap' }}>
-            <div style={{ backgroundColor: '#fdf2f8', borderRadius: '0.6rem', padding: '0.75rem 1.25rem', display: 'flex', alignItems: 'center', gap: '0.75rem', border: '1.5px solid #fbcfe8' }}>
-              <div style={{ fontSize: '1.25rem' }}>📁</div>
-              <div>
-                <div style={{ fontSize: '1.5rem', fontWeight: '800', color: '#831843', lineHeight: 1 }}>{bills.length}</div>
-                <div style={{ fontSize: '0.78rem', fontWeight: '600', color: '#be185d' }}>Total Bills</div>
-              </div>
-            </div>
-            <div style={{ backgroundColor: '#eff6ff', borderRadius: '0.6rem', padding: '0.75rem 1.25rem', display: 'flex', alignItems: 'center', gap: '0.75rem', border: '1.5px solid #bfdbfe' }}>
-              <div style={{ fontSize: '1.25rem' }}>🔄</div>
-              <div>
-                <div style={{ fontSize: '1.5rem', fontWeight: '800', color: '#1e3a8a', lineHeight: 1 }}>{bills.filter(b => b.status === 'FORWARDED_TO_DISTRIBUTE' || b.paymentMode || b.paymentChequeTokenNo || b.paidDate).length}</div>
-                <div style={{ fontSize: '0.78rem', fontWeight: '600', color: '#2563eb' }}>Process</div>
-              </div>
-            </div>
-            <div style={{ backgroundColor: '#fefce8', borderRadius: '0.6rem', padding: '0.75rem 1.25rem', display: 'flex', alignItems: 'center', gap: '0.75rem', border: '1.5px solid #fef08a' }}>
+            {/* Pending Bills */}
+            <div 
+              onClick={() => setActiveTab('pending')}
+              style={{ 
+                backgroundColor: '#fefce8', 
+                borderRadius: '0.6rem', 
+                padding: '0.75rem 1.25rem', 
+                display: 'flex', 
+                alignItems: 'center', 
+                gap: '0.75rem', 
+                border: activeTab === 'pending' ? '2.5px solid #ca8a04' : '1.5px solid #fef08a', 
+                cursor: 'pointer',
+                transition: 'all 0.2s',
+                boxShadow: activeTab === 'pending' ? '0 4px 12px rgba(202, 138, 4, 0.15)' : 'none',
+                transform: activeTab === 'pending' ? 'scale(1.02)' : 'none'
+              }}
+            >
               <div style={{ fontSize: '1.25rem' }}>⏳</div>
               <div>
-                <div style={{ fontSize: '1.5rem', fontWeight: '800', color: '#854d0e', lineHeight: 1 }}>{bills.filter(b => b.status !== 'FORWARDED_TO_DISTRIBUTE' && !b.paymentMode && !b.paymentChequeTokenNo && !b.paidDate).length}</div>
-                <div style={{ fontSize: '0.78rem', fontWeight: '600', color: '#ca8a04' }}>Pending</div>
+                <div style={{ fontSize: '1.5rem', fontWeight: '800', color: '#854d0e', lineHeight: 1 }}>{bills.length}</div>
+                <div style={{ fontSize: '0.78rem', fontWeight: '600', color: '#ca8a04' }}>Pending Bills</div>
               </div>
             </div>
-            <div style={{ backgroundColor: '#fff1f2', borderRadius: '0.6rem', padding: '0.75rem 1.25rem', display: 'flex', alignItems: 'center', gap: '0.75rem', border: '1.5px solid #fecdd3' }}>
+
+            {/* Pending Amount */}
+            <div 
+              onClick={() => setActiveTab('pending')}
+              style={{ 
+                backgroundColor: '#fff1f2', 
+                borderRadius: '0.6rem', 
+                padding: '0.75rem 1.25rem', 
+                display: 'flex', 
+                alignItems: 'center', 
+                gap: '0.75rem', 
+                border: activeTab === 'pending' ? '2.5px solid #e11d48' : '1.5px solid #fecdd3', 
+                cursor: 'pointer',
+                transition: 'all 0.2s',
+                boxShadow: activeTab === 'pending' ? '0 4px 12px rgba(225, 29, 72, 0.15)' : 'none',
+                transform: activeTab === 'pending' ? 'scale(1.02)' : 'none'
+              }}
+            >
               <div style={{ fontSize: '1.25rem' }}>💰</div>
               <div>
                 <div style={{ fontSize: '1.5rem', fontWeight: '800', color: '#9f1239', lineHeight: 1 }}>
@@ -1773,7 +1878,131 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                 <div style={{ fontSize: '0.78rem', fontWeight: '600', color: '#e11d48' }}>Pending Amount</div>
               </div>
             </div>
+
+            {/* Forwarded Bills (OS only) */}
+            {['OS', 'OS_VERIFIER', 'SD', 'DO'].includes(assistantType) && (
+              <div 
+                onClick={() => setActiveTab('forwarded')}
+                style={{ 
+                  backgroundColor: '#eff6ff', 
+                  borderRadius: '0.6rem', 
+                  padding: '0.75rem 1.25rem', 
+                  display: 'flex', 
+                  alignItems: 'center', 
+                  gap: '0.75rem', 
+                  border: activeTab === 'forwarded' ? '2.5px solid #2563eb' : '1.5px solid #bfdbfe', 
+                  cursor: 'pointer',
+                  transition: 'all 0.2s',
+                  boxShadow: activeTab === 'forwarded' ? '0 4px 12px rgba(37, 99, 235, 0.15)' : 'none',
+                  transform: activeTab === 'forwarded' ? 'scale(1.02)' : 'none'
+                }}
+              >
+                <div style={{ fontSize: '1.25rem' }}>➔</div>
+                <div>
+                  <div style={{ fontSize: '1.5rem', fontWeight: '800', color: '#1e3a8a', lineHeight: 1 }}>{forwardedBills.length}</div>
+                  <div style={{ fontSize: '0.78rem', fontWeight: '600', color: '#2563eb' }}>Forwarded to JAO</div>
+                </div>
+              </div>
+            )}
+
+            {/* Forwarded Amount (OS only) */}
+            {['OS', 'OS_VERIFIER', 'SD', 'DO'].includes(assistantType) && (
+              <div 
+                onClick={() => setActiveTab('forwarded')}
+                style={{ 
+                  backgroundColor: '#f5f3ff', 
+                  borderRadius: '0.6rem', 
+                  padding: '0.75rem 1.25rem', 
+                  display: 'flex', 
+                  alignItems: 'center', 
+                  gap: '0.75rem', 
+                  border: activeTab === 'forwarded' ? '2.5px solid #7c3aed' : '1.5px solid #ddd6fe', 
+                  cursor: 'pointer',
+                  transition: 'all 0.2s',
+                  boxShadow: activeTab === 'forwarded' ? '0 4px 12px rgba(124, 58, 237, 0.15)' : 'none',
+                  transform: activeTab === 'forwarded' ? 'scale(1.02)' : 'none'
+                }}
+              >
+                <div style={{ fontSize: '1.25rem' }}>💵</div>
+                <div>
+                  <div style={{ fontSize: '1.5rem', fontWeight: '800', color: '#5b21b6', lineHeight: 1 }}>
+                    ₹{forwardedBills.reduce((sum, b) => sum + (parseFloat(b.amount) || 0), 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  </div>
+                  <div style={{ fontSize: '0.78rem', fontWeight: '600', color: '#7c3aed' }}>Forwarded Amount</div>
+                </div>
+              </div>
+            )}
+
+            {/* Paid / Completed Bills (Hidden for Record Clerk) */}
+            {assistantType !== 'RC' && (
+              <div style={{ backgroundColor: '#ecfdf5', borderRadius: '0.6rem', padding: '0.75rem 1.25rem', display: 'flex', alignItems: 'center', gap: '0.75rem', border: '1.5px solid #a7f3d0' }}>
+                <div style={{ fontSize: '1.25rem' }}>✅</div>
+                <div>
+                  <div style={{ fontSize: '1.5rem', fontWeight: '800', color: '#065f46', lineHeight: 1 }}>{paidBills.length}</div>
+                  <div style={{ fontSize: '0.78rem', fontWeight: '600', color: '#059669' }}>Paid / Completed Bills</div>
+                </div>
+              </div>
+            )}
+
+            {/* Paid / Completed Amount (Hidden for Record Clerk) */}
+            {assistantType !== 'RC' && (
+              <div style={{ backgroundColor: '#eff6ff', borderRadius: '0.6rem', padding: '0.75rem 1.25rem', display: 'flex', alignItems: 'center', gap: '0.75rem', border: '1.5px solid #bfdbfe' }}>
+                <div style={{ fontSize: '1.25rem' }}>💵</div>
+                <div>
+                  <div style={{ fontSize: '1.5rem', fontWeight: '800', color: '#1e3a8a', lineHeight: 1 }}>
+                    ₹{paidBills.reduce((sum, b) => sum + (parseFloat(b.amount) || 0), 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  </div>
+                  <div style={{ fontSize: '0.78rem', fontWeight: '600', color: '#2563eb' }}>Paid / Completed Amount</div>
+                </div>
+              </div>
+            )}
           </div>
+
+          {/* Assistant-wise Summary Breakdown for OS / Verifier */}
+          {['OS', 'OS_VERIFIER', 'SD', 'DO'].includes(assistantType) && (
+            <div style={{ backgroundColor: '#ffffff', padding: '1.25rem', borderRadius: '0.8rem', border: '1px solid #e2e8f0', marginBottom: '1.25rem', boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}>
+              <h3 style={{ margin: '0 0 1rem 0', fontSize: '1.1rem', fontWeight: '800', color: '#be185d', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                👤 Assistant-wise Summary Breakdown
+              </h3>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '1rem' }}>
+                {['A1', 'A2', 'A3'].map(asst => {
+                  const label = asst === 'A1' ? 'Assistant-1 (B1)' : asst === 'A2' ? 'Assistant-2 (B2)' : 'Assistant-3 (B3 - CMCHIS)';
+                  const stats = getAssistantWiseStats(asst);
+                  return (
+                    <div key={asst} style={{ border: '1.5px solid #fbcfe8', borderRadius: '0.6rem', padding: '1rem', backgroundColor: '#fff5f7' }}>
+                      <h4 style={{ margin: '0 0 0.75rem 0', color: '#be185d', fontWeight: '800', fontSize: '0.95rem', borderBottom: '1.5px solid #fbcfe8', paddingBottom: '0.4rem' }}>
+                        {label}
+                      </h4>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.5rem', fontSize: '0.88rem' }}>
+                        <span style={{ color: '#831843', fontWeight: '700' }}>Pending Bills:</span>
+                        <span style={{ color: '#0f172a', fontWeight: '800' }}>{stats.pendingCount} Bills</span>
+                      </div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.5rem', fontSize: '0.88rem' }}>
+                        <span style={{ color: '#831843', fontWeight: '700' }}>Pending Amount:</span>
+                        <span style={{ color: '#9f1239', fontWeight: '800' }}>₹{stats.pendingSum.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
+                      </div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.5rem', fontSize: '0.88rem', borderTop: '1px dashed #fbcfe8', paddingTop: '0.5rem' }}>
+                        <span style={{ color: '#831843', fontWeight: '700' }}>Forwarded to JAO:</span>
+                        <span style={{ color: '#1e3a8a', fontWeight: '800' }}>{stats.forwardedCount} Bills</span>
+                      </div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.5rem', fontSize: '0.88rem' }}>
+                        <span style={{ color: '#831843', fontWeight: '700' }}>Forwarded Amount:</span>
+                        <span style={{ color: '#2563eb', fontWeight: '800' }}>₹{stats.forwardedSum.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
+                      </div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.5rem', fontSize: '0.88rem', borderTop: '1px dashed #fbcfe8', paddingTop: '0.5rem' }}>
+                        <span style={{ color: '#831843', fontWeight: '700' }}>Paid / Completed:</span>
+                        <span style={{ color: '#059669', fontWeight: '800' }}>{stats.paidCount} Bills</span>
+                      </div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.88rem' }}>
+                        <span style={{ color: '#831843', fontWeight: '700' }}>Paid / Completed Amount:</span>
+                        <span style={{ color: '#065f46', fontWeight: '800' }}>₹{stats.paidSum.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           {/* Quick Filter Toggle Buttons for JAO / All Portals */}
           <div style={{ display: 'flex', gap: '1rem', marginBottom: '1.25rem', flexWrap: 'wrap', alignItems: 'center' }}>
@@ -1818,6 +2047,52 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
               <span style={{ width: '14px', height: '14px', borderRadius: '50%', backgroundColor: '#ef4444', display: 'inline-block' }}></span>
               Pending bills & Amount (நிலுவையில் உள்ள பில்கள் & தொகை)
             </button>
+
+            {['OS', 'OS_VERIFIER', 'SD', 'DO'].includes(assistantType) && (
+              <>
+                <button
+                  onClick={() => setActiveTab('forwarded')}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.6rem',
+                    padding: '0.6rem 1.25rem',
+                    borderRadius: '0.5rem',
+                    border: activeTab === 'forwarded' ? '2px solid #3b82f6' : '1.5px solid #93c5fd',
+                    backgroundColor: activeTab === 'forwarded' ? '#eff6ff' : '#ffffff',
+                    color: '#1e3a8a',
+                    fontWeight: '700',
+                    cursor: 'pointer',
+                    boxShadow: '0 2px 4px rgba(0,0,0,0.04)',
+                    fontSize: '0.9rem'
+                  }}
+                >
+                  <span style={{ width: '14px', height: '14px', borderRadius: '50%', backgroundColor: '#3b82f6', display: 'inline-block' }}></span>
+                  Forwarded to JAO (JAO-விற்கு அனுப்பப்பட்டவை)
+                </button>
+
+                <button
+                  onClick={() => setActiveTab('all')}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.6rem',
+                    padding: '0.6rem 1.25rem',
+                    borderRadius: '0.5rem',
+                    border: activeTab === 'all' ? '2px solid #6b7280' : '1.5px solid #d1d5db',
+                    backgroundColor: activeTab === 'all' ? '#f3f4f6' : '#ffffff',
+                    color: '#374151',
+                    fontWeight: '700',
+                    cursor: 'pointer',
+                    boxShadow: '0 2px 4px rgba(0,0,0,0.04)',
+                    fontSize: '0.9rem'
+                  }}
+                >
+                  <span style={{ width: '14px', height: '14px', borderRadius: '50%', backgroundColor: '#6b7280', display: 'inline-block' }}></span>
+                  All Bills (அனைத்தும்)
+                </button>
+              </>
+            )}
           </div>
 
           {error && <div className="error-alert">{error}</div>}
@@ -2122,7 +2397,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                     ? 'There are no completed or paid bills to display.'
                     : (assistantType === 'OS' || assistantType === 'OS_VERIFIER' || assistantType === 'SD' || assistantType === 'DO'
                       ? 'You have no bills for verification at this time.'
-                      : 'You have no pending bills to process at this time.')}
+                  : 'You have no pending bills to process at this time.')}
                 </p>
               </div>
             ) : (
@@ -2145,7 +2420,9 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                     <th style={{ padding: '0.75rem', color: '#831843', fontWeight: '600', fontSize: '0.85rem' }}>Address</th>
                     <th style={{ padding: '0.75rem', color: '#831843', fontWeight: '600', fontSize: '0.85rem' }}>Invoice No</th>
                     <th style={{ padding: '0.75rem', color: '#831843', fontWeight: '600', fontSize: '0.85rem' }}>Invoice Date</th>
-                    <th style={{ padding: '0.75rem', color: '#831843', fontWeight: '600', fontSize: '0.85rem' }}>Amount</th>
+                    <th style={{ padding: '0.75rem', color: '#1e3a8a', backgroundColor: '#eff6ff', fontWeight: '600', fontSize: '0.85rem' }}>Invoice Amount (₹)</th>
+                    <th style={{ padding: '0.75rem', color: '#1e3a8a', backgroundColor: '#eff6ff', fontWeight: '600', fontSize: '0.85rem' }}>Running Total (₹)</th>
+                    <th style={{ padding: '0.75rem', color: '#9f1239', backgroundColor: '#fff1f2', fontWeight: '600', fontSize: '0.85rem' }}>No. of Days Pending</th>
                     <th style={{ padding: '0.75rem', color: '#831843', fontWeight: '600', fontSize: '0.85rem' }}>Supply Order No</th>
                     <th style={{ padding: '0.75rem', color: '#831843', fontWeight: '600', fontSize: '0.85rem' }}>Supply Order Date</th>
                     <th style={{ padding: '0.75rem', color: '#831843', fontWeight: '600', fontSize: '0.85rem' }}>Sub Head</th>
@@ -2168,7 +2445,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredBills.map((bill, index) => {
+                  {billsWithStats.map((bill, index) => {
                     const parts = bill.companyNameAndAddress ? bill.companyNameAndAddress.split(', ') : [''];
                     const cName = parts[0] || '-';
                     const cAddr = parts.length > 1 ? parts.slice(1).join(', ') : '-';
@@ -2208,7 +2485,15 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                       <td style={{ padding: '0.75rem', maxWidth: '180px' }}>{cAddr}</td>
                       <td style={{ padding: '0.75rem' }}>{bill.invoiceNo}</td>
                       <td style={{ padding: '0.75rem', whiteSpace: 'nowrap' }}>{bill.invoiceDate}</td>
-                      <td style={{ padding: '0.75rem', fontWeight: 'bold' }}>{bill.amount}</td>
+                      <td style={{ padding: '0.75rem', fontWeight: '800', color: '#1e3a8a', backgroundColor: '#eff6ff' }}>
+                        ₹{(parseFloat(bill.amount) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                      </td>
+                      <td style={{ padding: '0.75rem', fontWeight: '800', color: '#1e3a8a', backgroundColor: '#eff6ff' }}>
+                        ₹{(bill.runningTotal || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                      </td>
+                      <td style={{ padding: '0.75rem', fontWeight: '800', color: '#9f1239', backgroundColor: '#fff1f2' }}>
+                        📅 {bill.daysPending}
+                      </td>
                       <td style={{ padding: '0.75rem' }}>{bill.supplyOrderNo}</td>
                       <td style={{ padding: '0.75rem', whiteSpace: 'nowrap' }}>{bill.supplyOrderDate}</td>
                       <td style={{ padding: '0.75rem' }}>{getSubHead(bill)}</td>

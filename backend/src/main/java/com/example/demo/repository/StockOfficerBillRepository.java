@@ -11,4 +11,5 @@ public interface StockOfficerBillRepository extends JpaRepository<StockOfficerBi
     List<StockOfficerBill> findByTargetOfficerOrderByCreatedAtDesc(String targetOfficer);
     List<StockOfficerBill> findByTargetOfficerAndStatusOrderByCreatedAtDesc(String targetOfficer, String status);
     List<StockOfficerBill> findByStatusOrderByCreatedAtDesc(String status);
+    java.util.Optional<StockOfficerBill> findByBillRegisterNo(String billRegisterNo);
 }

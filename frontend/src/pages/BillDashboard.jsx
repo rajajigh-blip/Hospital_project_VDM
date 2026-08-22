@@ -451,61 +451,22 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
   let runningSum = 0;
   const billsWithRunningTotal = sortedFilteredBills.map(b => {
     runningSum += (parseFloat(b.amount) || 0);
+    const receivedDate = b.receivedDate ? new Date(b.receivedDate) : null;
+    let daysPending = '-';
+    if (receivedDate) {
+      const isPaid = b.pendingPaid === 'Paid' || b.pendingPaid === 'paid' || b.billStatus === 'PAID_CLOSED' || b.billStatus === 'APPROVED';
+      const endDate = isPaid && b.paidDate ? new Date(b.paidDate) : new Date();
+      const diffTime = Math.abs(endDate - receivedDate);
+      daysPending = Math.ceil(diffTime / (1000 * 60 * 60 * 24)) + " days";
+    }
     return {
       ...b,
-      runningTotal: runningSum
+      runningTotal: runningSum,
+      daysPending
     };
   });
 
-  const getAbstractReportData = () => {
-    const groups = {};
-    bills.forEach(b => {
-      if (!b || !b.companyNameAndAddress) return;
-      const cKey = b.companyNameAndAddress;
-      if (!groups[cKey]) {
-        groups[cKey] = {
-          companyNameAndAddress: cKey,
-          minDate: null,
-          maxDate: null,
-          totalAmount: 0
-        };
-      }
-      
-      const amt = parseFloat(b.amount) || 0;
-      groups[cKey].totalAmount += amt;
-      
-      const bDateStr = b.invoiceDate || b.receivedDate;
-      if (bDateStr) {
-        const bDate = new Date(bDateStr);
-        if (!isNaN(bDate.getTime())) {
-          if (!groups[cKey].minDate || bDate < groups[cKey].minDate) {
-            groups[cKey].minDate = bDate;
-          }
-          if (!groups[cKey].maxDate || bDate > groups[cKey].maxDate) {
-            groups[cKey].maxDate = bDate;
-          }
-        }
-      }
-    });
-    
-    return Object.values(groups).map((g, index) => {
-      const formatDateStr = (d) => {
-        if (!d) return '-';
-        const dd = String(d.getDate()).padStart(2, '0');
-        const mm = String(d.getMonth() + 1).padStart(2, '0');
-        const yyyy = d.getFullYear();
-        return `${dd}-${mm}-${yyyy}`;
-      };
-      
-      return {
-        slNo: index + 1,
-        companyNameAndAddress: g.companyNameAndAddress,
-        periodFrom: formatDateStr(g.minDate),
-        periodUpto: formatDateStr(g.maxDate),
-        amount: g.totalAmount
-      };
-    });
-  };
+
 
   const getSelectedCompanyPendingAmount = () => {
     if (!formData.companyName) return 0;
@@ -680,15 +641,26 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
         console.log("REGISTERED BILLS EXTRACTED:", billsArray);
         setBills(billsArray.sort(compareBillsInOrder));
       }
-      const allRes = await fetch(`${API_BASE_URL}/api/bills?size=10000&_t=${timestamp}`, { cache: 'no-store' });
-      if (allRes.ok) {
-        const allData = await allRes.json();
-        const allBillsArray = extractBills(allData);
-        setAllBills(allBillsArray);
-      }
+      // Stop blocking loading state here so UI renders instantly!
+      setLoadingBills(false);
+
+      // Fetch all bills in background without blocking UI loading
+      fetch(`${API_BASE_URL}/api/bills?size=10000&_t=${timestamp}`, { cache: 'no-store' })
+        .then(allRes => {
+          if (allRes.ok) {
+            return allRes.json();
+          }
+          return null;
+        })
+        .then(allData => {
+          if (allData) {
+            const allBillsArray = extractBills(allData);
+            setAllBills(allBillsArray);
+          }
+        })
+        .catch(err => console.error("Failed to fetch all bills in background", err));
     } catch (err) {
       console.error("Failed to fetch bills", err);
-    } finally {
       setLoadingBills(false);
     }
   };
@@ -1383,14 +1355,6 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
               <Building2 size={20} style={{ flexShrink: 0 }} />
               <span>Company Details</span>
             </button>
-            <button 
-              className={`bill-nav-item ${activeTab === 'ABSTRACT_REPORT' ? 'active' : ''}`}
-              onClick={() => setActiveTab('ABSTRACT_REPORT')}
-              title={isSidebarCollapsed ? "Abstract Report" : ""}
-            >
-              <BookOpen size={20} style={{ flexShrink: 0 }} />
-              <span>Abstract Report</span>
-            </button>
           </div>
           <div className="bill-sidebar-footer">
             <button 
@@ -1433,12 +1397,6 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                 style={{ background: 'none', border: 'none', borderBottom: activeTab === 'COMPANY_MASTER' ? '3px solid #4f46e5' : '3px solid transparent', padding: '0.5rem 0', cursor: 'pointer', fontWeight: '600', color: activeTab === 'COMPANY_MASTER' ? '#4f46e5' : '#64748b', fontSize: '1.05rem', transition: 'all 0.2s' }}
               >
                 Company Details
-              </button>
-              <button 
-                onClick={() => setActiveTab('ABSTRACT_REPORT')}
-                style={{ background: 'none', border: 'none', borderBottom: activeTab === 'ABSTRACT_REPORT' ? '3px solid #4f46e5' : '3px solid transparent', padding: '0.5rem 0', cursor: 'pointer', fontWeight: '600', color: activeTab === 'ABSTRACT_REPORT' ? '#4f46e5' : '#64748b', fontSize: '1.05rem', transition: 'all 0.2s' }}
-              >
-                Abstract Report
               </button>
             </div>
           )}
@@ -2066,21 +2024,22 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                         <th>Bill Register No</th>
                         <th>Invoice No</th>
                         <th>Date</th>
-                        <th>Amount</th>
-                        <th>Running Total Amount</th>
+                        <th>Invoice Amount (₹)</th>
+                        <th>Running Total Amount (₹)</th>
+                        <th>No. of Days Pending</th>
                         <th style={{ width: '40px', textAlign: 'center' }}></th>
                       </tr>
                     </thead>
                     <tbody>
                       {loadingBills ? (
                         <tr>
-                          <td colSpan="9" style={{ textAlign: 'center', padding: '2rem', color: '#64748b' }}>
+                          <td colSpan="10" style={{ textAlign: 'center', padding: '2rem', color: '#64748b' }}>
                             Loading registered bills...
                           </td>
                         </tr>
                       ) : billsWithRunningTotal.length === 0 ? (
                         <tr>
-                          <td colSpan="9" style={{ textAlign: 'center', padding: '2rem', color: '#64748b' }}>
+                          <td colSpan="10" style={{ textAlign: 'center', padding: '2rem', color: '#64748b' }}>
                             No registered bills found.
                           </td>
                         </tr>
@@ -2116,6 +2075,9 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                               </td>
                               <td style={{ fontWeight: '600', color: '#4f46e5', textAlign: 'right' }}>
                                 ₹{b.runningTotal.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                              </td>
+                              <td style={{ fontWeight: '700', color: '#b91c1c', textAlign: 'center' }}>
+                                📅 {b.daysPending}
                               </td>
                               <td onClick={e => e.stopPropagation()} style={{ textAlign: 'center' }}>
                                 <button 
@@ -2468,70 +2430,6 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
               <CompanyMasterView />
             </div>
           )}
-
-          {activeTab === 'ABSTRACT_REPORT' && (() => {
-            const abstractData = getAbstractReportData();
-            return (
-              <div style={{ flexGrow: 1, overflowY: 'auto', padding: '2rem' }}>
-                <div style={{ backgroundColor: 'white', padding: '2.5rem', borderRadius: '1rem', boxShadow: '0 4px 6px -1px rgba(0,0,0,0.1)', border: '1px solid #e2e8f0', maxWidth: '1200px', margin: '0 auto' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem' }}>
-                    <h2 style={{ fontSize: '1.5rem', color: '#1e3a8a', fontWeight: '700' }}>Abstract Report</h2>
-                    <button
-                      onClick={() => {
-                        const exportData = abstractData.map(d => ({
-                          'Sl.No': d.slNo,
-                          'Company Name & Address': (d.companyNameAndAddress || '').substring(0, 20),
-                          'Period From': d.periodFrom,
-                          'Period Upto': d.periodUpto,
-                          'Total Amount': d.amount
-                        }));
-                        const ws = XLSX.utils.json_to_sheet(exportData);
-                        const wb = XLSX.utils.book_new();
-                        XLSX.utils.book_append_sheet(wb, ws, "Abstract");
-                        XLSX.writeFile(wb, "Bill_Register_Abstract_Report.xlsx");
-                      }}
-                      style={{ backgroundColor: '#10b981', color: 'white', padding: '0.6rem 1.2rem', borderRadius: '0.5rem', border: 'none', fontWeight: '600', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.9rem' }}
-                    >
-                      <Download size={16} /> Download Abstract Excel
-                    </button>
-                  </div>
-                  
-                  <div className="master-table-container">
-                    <table className="master-table">
-                      <thead>
-                        <tr>
-                          <th>Sl.No</th>
-                          <th>Company Name & Address</th>
-                          <th>Period From</th>
-                          <th>Period Upto</th>
-                          <th style={{ textAlign: 'right' }}>Amount</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {abstractData.length === 0 ? (
-                          <tr>
-                            <td colSpan="5" style={{ padding: '2rem', textAlign: 'center', color: '#64748b' }}>No data available to generate abstract.</td>
-                          </tr>
-                        ) : (
-                          abstractData.map(d => (
-                            <tr key={d.slNo}>
-                              <td>{d.slNo}</td>
-                              <td style={{ fontWeight: '500', color: '#1e293b' }}>{d.companyNameAndAddress}</td>
-                              <td>{d.periodFrom}</td>
-                              <td>{d.periodUpto}</td>
-                              <td style={{ fontWeight: '600', color: '#0f172a', textAlign: 'right' }}>
-                                ₹{d.amount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-                              </td>
-                            </tr>
-                          ))
-                        )}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              </div>
-            );
-          })()}
         </div>
       </main>
     </div>

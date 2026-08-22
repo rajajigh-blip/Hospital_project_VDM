@@ -48,18 +48,31 @@ public class SecurityConfig {
                     "/api/*/verify-otp",
                     "/api/admin/official/**",
                     "/uploads/**",
-                    "/api/form16/search",
-                    "/api/form16/download/**",
+                    "/api/form16/**",
                     "/api/accounts",
                     "/api/accounts/*",
                     "/api/accounts/**",
-                    "/api/stock-officer-bills/**",
+                    "/api/accounts-access/**",
+                    "/api/assistant-access/**",
+                    "/api/assistant-bills/**",
                     "/api/assistant-tables/**",
+                    "/api/bill-register-access/**",
                     "/api/bill-section/**",
                     "/api/bill-section-officer/**",
                     "/api/bills/**",
                     "/api/companies/**",
                     "/api/patients/**",
+                    "/api/letters/**",
+                    "/api/manual-edit-control/**",
+                    "/api/record-room/**",
+                    "/api/records/**",
+                    "/api/stock-items/**",
+                    "/api/stock-officer-access/**",
+                    "/api/stock-officer-bills/**",
+                    "/api/stock-received-access/**",
+                    "/api/stock-transactions/**",
+                    "/api/tenders/**",
+                    "/api/upload/**",
                     "/api/server-time"
                 ).permitAll()
                 .requestMatchers("/api/bills/clear-all", "/api/bills/clear-all/**").hasRole("SUPER_ADMIN")
@@ -73,13 +86,13 @@ public class SecurityConfig {
     @Bean
     public CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration configuration = new CorsConfiguration();
-        configuration.setAllowedOriginPatterns(Arrays.asList("http://localhost:[*]", "http://127.0.0.1:[*]", "https://www.ghvdm.org", "https://ghvdm.org"));
+        configuration.setAllowedOriginPatterns(Arrays.asList("*"));
         configuration.setAllowedMethods(Arrays.asList("GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"));
         configuration.setAllowedHeaders(Arrays.asList("*"));
         configuration.setAllowCredentials(true);
         
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
-        source.registerCorsConfiguration("/api/**", configuration);
+        source.registerCorsConfiguration("/**", configuration);
         return source;
     }
 }

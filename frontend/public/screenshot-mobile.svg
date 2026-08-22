@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 390 844" width="390" height="844">
+  <rect width="390" height="844" fill="#f8fafc"/>
+  <!-- Status bar -->
+  <rect width="390" height="44" fill="#1e3a8a"/>
+  <text x="195" y="28" font-family="Arial" font-size="14" fill="white" text-anchor="middle" font-weight="bold">Hospital System</text>
+  <!-- Card 1 -->
+  <rect x="16" y="60" width="170" height="90" rx="12" fill="white" filter="drop-shadow(0 2px 8px rgba(0,0,0,0.12))"/>
+  <text x="36" y="95" font-family="Arial" font-size="22" fill="#0f172a" font-weight="bold">957</text>
+  <text x="36" y="118" font-family="Arial" font-size="11" fill="#64748b">Pending Bills</text>
+  <rect x="204" y="60" width="170" height="90" rx="12" fill="white" filter="drop-shadow(0 2px 8px rgba(0,0,0,0.12))"/>
+  <text x="224" y="95" font-family="Arial" font-size="16" fill="#0f172a" font-weight="bold">₹83.3L</text>
+  <text x="224" y="118" font-family="Arial" font-size="11" fill="#64748b">Pending Amount</text>
+  <!-- Section title -->
+  <text x="16" y="178" font-family="Arial" font-size="15" fill="#0f172a" font-weight="bold">Assigned Bills</text>
+  <!-- Bill cards -->
+  <rect x="16" y="192" width="358" height="80" rx="10" fill="white" filter="drop-shadow(0 1px 4px rgba(0,0,0,0.08))"/>
+  <text x="36" y="222" font-family="Arial" font-size="13" fill="#0f172a" font-weight="600">2026-443</text>
+  <rect x="250" y="206" width="65" height="22" rx="10" fill="#dcfce7"/>
+  <text x="264" y="221" font-family="Arial" font-size="10" fill="#166534">PENDING</text>
+  <text x="36" y="246" font-family="Arial" font-size="11" fill="#64748b">MEDI GLOBE SYSTEMS</text>
+  <text x="270" y="246" font-family="Arial" font-size="12" fill="#1e3a8a" font-weight="600">₹2,807</text>
+  <rect x="16" y="284" width="358" height="80" rx="10" fill="white" filter="drop-shadow(0 1px 4px rgba(0,0,0,0.08))"/>
+  <text x="36" y="314" font-family="Arial" font-size="13" fill="#0f172a" font-weight="600">2026-340</text>
+  <rect x="250" y="298" width="65" height="22" rx="10" fill="#dcfce7"/>
+  <text x="264" y="313" font-family="Arial" font-size="10" fill="#166534">PENDING</text>
+  <text x="36" y="338" font-family="Arial" font-size="11" fill="#64748b">ESAR ENTERPRISES</text>
+  <text x="270" y="338" font-family="Arial" font-size="12" fill="#1e3a8a" font-weight="600">₹5,239</text>
+  <rect x="16" y="376" width="358" height="80" rx="10" fill="white" filter="drop-shadow(0 1px 4px rgba(0,0,0,0.08))"/>
+  <text x="36" y="406" font-family="Arial" font-size="13" fill="#0f172a" font-weight="600">2026-341</text>
+  <rect x="250" y="390" width="65" height="22" rx="10" fill="#dcfce7"/>
+  <text x="264" y="405" font-family="Arial" font-size="10" fill="#166534">PENDING</text>
+  <text x="36" y="430" font-family="Arial" font-size="11" fill="#64748b">MEDI GLOBE SYSTEMS</text>
+  <text x="270" y="430" font-family="Arial" font-size="12" fill="#1e3a8a" font-weight="600">₹4,898</text>
+  <!-- Bottom nav -->
+  <rect x="0" y="784" width="390" height="60" fill="white" filter="drop-shadow(0 -2px 8px rgba(0,0,0,0.08))"/>
+  <text x="195" y="820" font-family="Arial" font-size="11" fill="#64748b" text-anchor="middle">Government Hospital Virudhachalam</text>
+</svg>

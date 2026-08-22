@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192" width="192" height="192">
+  <rect width="192" height="192" rx="32" fill="#1e3a8a"/>
+  <!-- Hospital Cross -->
+  <rect x="72" y="36" width="48" height="120" rx="8" fill="white"/>
+  <rect x="36" y="72" width="120" height="48" rx="8" fill="white"/>
+  <!-- Small heart accent -->
+  <circle cx="96" cy="96" r="16" fill="#2563eb"/>
+</svg>

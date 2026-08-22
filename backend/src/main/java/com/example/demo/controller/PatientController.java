@@ -365,11 +365,14 @@ public class PatientController {
     }
 
     @PostMapping("/{patientId}/undo-discharge")
-    public ResponseEntity<Void> undoDischarge(@PathVariable String patientId, @RequestBody java.util.Map<String, String> payload) {
+    public ResponseEntity<Void> undoDischarge(
+            @PathVariable String patientId, 
+            @RequestBody java.util.Map<String, String> payload,
+            @RequestHeader(value = "username", required = false) String username) {
         try {
             String destinationTable = payload.get("destinationTable");
             String destinationIdStr = payload.get("destinationId");
-            patientService.undoDischarge(patientId, destinationTable, destinationIdStr);
+            patientService.undoDischarge(patientId, destinationTable, destinationIdStr, username != null ? username : "admin");
             return ResponseEntity.ok().build();
         } catch (Exception e) {
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();
@@ -377,13 +380,15 @@ public class PatientController {
     }
 
     @PostMapping("/bulk-undo-discharge")
-    public ResponseEntity<java.util.Map<String, String>> bulkUndoDischarge(@RequestBody java.util.Map<String, java.util.List<String>> payload) {
+    public ResponseEntity<java.util.Map<String, String>> bulkUndoDischarge(
+            @RequestBody java.util.Map<String, java.util.List<String>> payload,
+            @RequestHeader(value = "username", required = false) String username) {
         try {
             java.util.List<String> patientIds = payload.get("patientIds");
             if (patientIds == null || patientIds.isEmpty()) {
                 return ResponseEntity.badRequest().body(java.util.Collections.singletonMap("error", "No patient IDs provided"));
             }
-            java.util.Map<String, String> results = patientService.bulkUndoDischarge(patientIds);
+            java.util.Map<String, String> results = patientService.bulkUndoDischarge(patientIds, username != null ? username : "admin");
             return ResponseEntity.ok(results);
         } catch (Exception e) {
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(java.util.Collections.singletonMap("error", e.getMessage()));
