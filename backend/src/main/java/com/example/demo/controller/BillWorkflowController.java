@@ -78,7 +78,11 @@ public class BillWorkflowController {
                 String st = b.getStatus();
                 return st == null || (!st.startsWith("FORWARDED") && !"PAID_CLOSED".equalsIgnoreCase(st) && !"Paid".equalsIgnoreCase(b.getPendingPaid()));
             }).count();
-            stats.put("rc", Map.of("pending", rcPending));
+            long rcCompleted = rcList.stream().filter(b -> {
+                String st = b.getStatus();
+                return st != null && (st.startsWith("FORWARDED") || "PAID_CLOSED".equalsIgnoreCase(st) || "Paid".equalsIgnoreCase(b.getPendingPaid()));
+            }).count();
+            stats.put("rc", Map.of("pending", rcPending, "completed", rcCompleted));
 
             // Assistant (A1, A2, A3, A4)
             List<A1> a1List = a1Repository.findAll();

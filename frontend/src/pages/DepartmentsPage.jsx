@@ -170,6 +170,9 @@ const DepartmentsPage = () => {
                   <span className="pipeline-badge-red" title="Pending Bills">
                     {pipelineStats.rc?.pending || 0}
                   </span>
+                  <span className="pipeline-badge-green" title="Forwarded / Completed Bills">
+                    {pipelineStats.rc?.completed || 0}
+                  </span>
                 </div>
                 <div className="dept-item-arrow"><ChevronRight size={16} /></div>
               </div>
