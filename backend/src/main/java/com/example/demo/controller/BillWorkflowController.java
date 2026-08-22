@@ -100,6 +100,18 @@ public class BillWorkflowController {
                     + a3List.stream().filter(b -> "FORWARDED_TO_DISTRIBUTE".equals(b.getStatus()) || "PAID_CLOSED".equals(b.getStatus()) || "Paid".equalsIgnoreCase(b.getPendingPaid())).count()
                     + a4List.stream().filter(b -> "FORWARDED_TO_DISTRIBUTE".equals(b.getStatus()) || "PAID_CLOSED".equals(b.getStatus()) || "Paid".equalsIgnoreCase(b.getPendingPaid())).count();
 
+            long a1Pending = a1List.stream().filter(b -> !"FORWARDED_TO_DISTRIBUTE".equals(b.getStatus()) && !"PAID_CLOSED".equals(b.getStatus()) && !"Paid".equalsIgnoreCase(b.getPendingPaid())).count();
+            long a1Completed = a1List.stream().filter(b -> "FORWARDED_TO_DISTRIBUTE".equals(b.getStatus()) || "PAID_CLOSED".equals(b.getStatus()) || "Paid".equalsIgnoreCase(b.getPendingPaid())).count();
+            stats.put("a1", Map.of("pending", a1Pending, "completed", a1Completed));
+
+            long a2Pending = a2List.stream().filter(b -> !"FORWARDED_TO_DISTRIBUTE".equals(b.getStatus()) && !"PAID_CLOSED".equals(b.getStatus()) && !"Paid".equalsIgnoreCase(b.getPendingPaid())).count();
+            long a2Completed = a2List.stream().filter(b -> "FORWARDED_TO_DISTRIBUTE".equals(b.getStatus()) || "PAID_CLOSED".equals(b.getStatus()) || "Paid".equalsIgnoreCase(b.getPendingPaid())).count();
+            stats.put("a2", Map.of("pending", a2Pending, "completed", a2Completed));
+
+            long a3Pending = a3List.stream().filter(b -> !"FORWARDED_TO_DISTRIBUTE".equals(b.getStatus()) && !"PAID_CLOSED".equals(b.getStatus()) && !"Paid".equalsIgnoreCase(b.getPendingPaid())).count();
+            long a3Completed = a3List.stream().filter(b -> "FORWARDED_TO_DISTRIBUTE".equals(b.getStatus()) || "PAID_CLOSED".equals(b.getStatus()) || "Paid".equalsIgnoreCase(b.getPendingPaid())).count();
+            stats.put("a3", Map.of("pending", a3Pending, "completed", a3Completed));
+
             stats.put("asst", Map.of("pending", asstPending, "completed", asstCompleted));
 
             // Office Superintendent (Verifier)

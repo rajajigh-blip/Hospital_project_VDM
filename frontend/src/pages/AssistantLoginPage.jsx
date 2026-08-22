@@ -7,7 +7,10 @@ const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org
 
 const ROLE_INFO = {
   RC: { title: 'Record Clerk Login', subtitle: 'Access record verification & file processing queue', icon: FileText },
-  ASST: { title: 'Bill Assistant Login', subtitle: 'Bill Assistant (S1, S2, CMCHIS-1) verification queue', icon: Users },
+  A1: { title: 'Bill Assistant-1 (S1) Login', subtitle: 'Access S1 bill scrutiny & payment calculation queue', icon: Users },
+  A2: { title: 'Bill Assistant-2 (S2) Login', subtitle: 'Access S2 bill scrutiny & payment calculation queue', icon: Users },
+  A3: { title: 'Bill CMCHIS-1 (CMCHIS-1) Login', subtitle: 'Access CMCHIS-1 bill scrutiny & payment calculation queue', icon: Users },
+  ASST: { title: 'Bill Assistant-1 (S1) Login', subtitle: 'Access S1 bill scrutiny & payment calculation queue', icon: Users },
   OS: { title: 'Office Superintendent Login (Verifier)', subtitle: 'Access verification & approval queue', icon: CheckCircle },
   JAO: { title: 'JAO Login (Approver)', subtitle: 'Access administrative approval & payment queue', icon: Award },
   MO: { title: 'Bill Section Officer – BSO Login (Way-1 Final)', subtitle: 'Access Way-1 final approval queue', icon: Award }

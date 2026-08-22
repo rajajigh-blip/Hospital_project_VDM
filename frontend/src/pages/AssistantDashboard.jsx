@@ -1944,51 +1944,20 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                 ? 'Dashboard: JAO (Approver) Section'
                 : (assistantType === 'OS' || assistantType === 'OS_VERIFIER' || assistantType === 'SD' || assistantType === 'DO')
                 ? 'Dashboard: Office Superintendent (Verifier) Section'
-                : (selectedAsstTab === 'A1' || assistantType === 'A1' || assistantType === 'S1')
+                : (assistantType === 'A1' || assistantType === 'S1' || assistantType === 'ASST')
                 ? 'Dashboard: Bill Assistant-1 (S1) Section'
-                : (selectedAsstTab === 'A2' || assistantType === 'A2' || assistantType === 'S2')
+                : (assistantType === 'A2' || assistantType === 'S2')
                 ? 'Dashboard: Bill Assistant-2 (S2) Section'
-                : (selectedAsstTab === 'A3' || assistantType === 'A3' || assistantType === 'CMCHIS-1')
+                : (assistantType === 'A3' || assistantType === 'CMCHIS-1')
                 ? 'Dashboard: Bill CMCHIS-1 (CMCHIS-1) Section'
                 : assistantType === 'A4'
                 ? 'Dashboard: Accountant Section'
-                : 'Dashboard: Bill Assistant-1 (S1) Section'}
+                : `Dashboard: ${assistantType} Section`}
             </h1>
             {(assistantType === 'JAO' || assistantType === 'JAO_APPROVER') && (
               <p style={{ color: '#64748b', fontSize: '0.9rem', marginTop: '0.25rem' }}>
                 அனைத்து பில்கள் மற்றும் அவற்றின் நிலை பற்றி மேலாண்மை செய்யவும்
               </p>
-            )}
-            {['ASST', 'A1', 'A2', 'A3', 'S1', 'S2', 'CMCHIS-1'].includes(assistantType) && (
-              <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem', flexWrap: 'wrap' }}>
-                {[
-                  { key: 'A1', label: 'Bill Assistant-1 (S1)' },
-                  { key: 'A2', label: 'Bill Assistant-2 (S2)' },
-                  { key: 'A3', label: 'Bill CMCHIS-1 (CMCHIS-1)' }
-                ].map(tab => (
-                  <button
-                    key={tab.key}
-                    onClick={() => {
-                      setSelectedAsstTab(tab.key);
-                      fetchBills(tab.key);
-                    }}
-                    style={{
-                      padding: '0.4rem 0.9rem',
-                      borderRadius: '0.35rem',
-                      fontWeight: '700',
-                      fontSize: '0.85rem',
-                      cursor: 'pointer',
-                      border: selectedAsstTab === tab.key ? '2px solid #4f46e5' : '1px solid #cbd5e1',
-                      backgroundColor: selectedAsstTab === tab.key ? '#4f46e5' : '#ffffff',
-                      color: selectedAsstTab === tab.key ? '#ffffff' : '#334155',
-                      boxShadow: selectedAsstTab === tab.key ? '0 2px 6px rgba(79, 70, 229, 0.25)' : 'none',
-                      transition: 'all 0.15s'
-                    }}
-                  >
-                    {tab.label}
-                  </button>
-                ))}
-              </div>
             )}
           </div>
 
@@ -2556,8 +2525,8 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
               })}
             </div>
 
-            {/* Stage Verification Row (4 cols) */}
-            <div className="dept-grid dept-grid-4">
+            {/* Stage Verification Row (6 cards) */}
+            <div className="dept-grid dept-grid-3">
               <div className="dept-item-card" onClick={() => navigate('/assistant-login?role=RC')}>
                 <div className="dept-item-icon-wrap" style={{ backgroundColor: '#fef9c3', color: '#ca8a04' }}>
                   <FolderSearch size={22} />
@@ -2577,20 +2546,58 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                 <div className="dept-item-arrow"><ChevronRight size={16} /></div>
               </div>
 
-              <div className="dept-item-card" onClick={() => navigate('/assistant-login?role=ASST')}>
+              <div className="dept-item-card" onClick={() => navigate('/assistant-login?role=A1')}>
                 <div className="dept-item-icon-wrap" style={{ backgroundColor: '#e0e7ff', color: '#4f46e5' }}>
                   <UserCheck2 size={22} />
                 </div>
                 <div className="dept-item-info">
-                  <h3 className="dept-item-title">Bill Assistant Login</h3>
-                  <p className="dept-item-subtitle">Bill Assistant (S1, S2, CMCHIS-1)</p>
+                  <h3 className="dept-item-title">Bill Assistant-1 (S1) Login</h3>
+                  <p className="dept-item-subtitle">Bill Assistant-1 (S1)</p>
                 </div>
                 <div className="pipeline-badge-container">
                   <span className="pipeline-badge-red" title="Pending Bills">
-                    {pipelineStats.asst?.pending || 0}
+                    {pipelineStats.a1?.pending || pipelineStats.asst?.pending || 0}
                   </span>
                   <span className="pipeline-badge-green" title="Completed / Forwarded Bills">
-                    {pipelineStats.asst?.completed || 0}
+                    {pipelineStats.a1?.completed || 0}
+                  </span>
+                </div>
+                <div className="dept-item-arrow"><ChevronRight size={16} /></div>
+              </div>
+
+              <div className="dept-item-card" onClick={() => navigate('/assistant-login?role=A2')}>
+                <div className="dept-item-icon-wrap" style={{ backgroundColor: '#ede9fe', color: '#7c3aed' }}>
+                  <UserCheck2 size={22} />
+                </div>
+                <div className="dept-item-info">
+                  <h3 className="dept-item-title">Bill Assistant-2 (S2) Login</h3>
+                  <p className="dept-item-subtitle">Bill Assistant-2 (S2)</p>
+                </div>
+                <div className="pipeline-badge-container">
+                  <span className="pipeline-badge-red" title="Pending Bills">
+                    {pipelineStats.a2?.pending || 0}
+                  </span>
+                  <span className="pipeline-badge-green" title="Completed / Forwarded Bills">
+                    {pipelineStats.a2?.completed || 0}
+                  </span>
+                </div>
+                <div className="dept-item-arrow"><ChevronRight size={16} /></div>
+              </div>
+
+              <div className="dept-item-card" onClick={() => navigate('/assistant-login?role=A3')}>
+                <div className="dept-item-icon-wrap" style={{ backgroundColor: '#fdf2f8', color: '#be185d' }}>
+                  <UserCheck2 size={22} />
+                </div>
+                <div className="dept-item-info">
+                  <h3 className="dept-item-title">Bill CMCHIS-1 (CMCHIS-1) Login</h3>
+                  <p className="dept-item-subtitle">Bill CMCHIS-1 (CMCHIS-1)</p>
+                </div>
+                <div className="pipeline-badge-container">
+                  <span className="pipeline-badge-red" title="Pending Bills">
+                    {pipelineStats.a3?.pending || 0}
+                  </span>
+                  <span className="pipeline-badge-green" title="Completed / Forwarded Bills">
+                    {pipelineStats.a3?.completed || 0}
                   </span>
                 </div>
                 <div className="dept-item-arrow"><ChevronRight size={16} /></div>
