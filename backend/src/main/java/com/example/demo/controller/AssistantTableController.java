@@ -103,11 +103,6 @@ public class AssistantTableController {
                 return ResponseEntity.ok(result);
             } else {
                 List<AssistantBaseTable> verifierList = new java.util.ArrayList<>();
-                approvalBillRepository.findAll().stream()
-                    .forEach(b -> {
-                        b.setAssistantTypeSource(b.getSourceAssistant() != null ? b.getSourceAssistant() : "A1");
-                        verifierList.add(b);
-                    });
                 
                 a1Repository.findAll().stream()
                     .filter(b -> b.getStatus() != null && (b.getStatus().contains("FORWARD") || b.getStatus().contains("DISTRIBUTE") || b.getStatus().contains("JAO") || b.getStatus().contains("PAID")))
@@ -127,10 +122,23 @@ public class AssistantTableController {
                         b.setAssistantTypeSource("A3");
                         verifierList.add(b);
                     });
+                a4Repository.findAll().stream()
+                    .filter(b -> b.getStatus() != null && (b.getStatus().contains("FORWARD") || b.getStatus().contains("DISTRIBUTE") || b.getStatus().contains("JAO") || b.getStatus().contains("PAID")))
+                    .forEach(b -> {
+                        b.setAssistantTypeSource("A4");
+                        verifierList.add(b);
+                    });
                 assistantBillRepository.findAll().stream()
                     .filter(b -> b.getStatus() != null && (b.getStatus().contains("FORWARD") || b.getStatus().contains("DISTRIBUTE") || b.getStatus().contains("JAO") || b.getStatus().contains("PAID")))
                     .forEach(b -> {
                         b.setAssistantTypeSource("RC");
+                        verifierList.add(b);
+                    });
+                approvalBillRepository.findAll().stream()
+                    .forEach(b -> {
+                        if (b.getAssistantTypeSource() == null || b.getAssistantTypeSource().isBlank()) {
+                            b.setAssistantTypeSource(b.getSourceAssistant() != null ? b.getSourceAssistant() : "A1");
+                        }
                         verifierList.add(b);
                     });
 

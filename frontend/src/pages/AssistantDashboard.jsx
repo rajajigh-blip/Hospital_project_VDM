@@ -475,6 +475,59 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     return type || 'Officer';
   };
 
+  const getReceivedFromStatus = (bill, currentRole) => {
+    if (!bill) return 'Previous Stage';
+
+    // If bill already has a specific "Received from ..." status (other than generic "Received from Assistant"), return it
+    if (bill.status && bill.status.startsWith('Received from ')) {
+      if (bill.status !== 'Received from Assistant' && bill.status !== 'Received from Previous Stage') {
+        return bill.status;
+      }
+    }
+
+    if (currentRole === 'RC') {
+      return 'Received from Bill Entry';
+    }
+
+    if (['A1', 'A2', 'A3', 'A4'].includes(currentRole)) {
+      return 'Received from Record Clerk';
+    }
+
+    if (['OS', 'OS_VERIFIER', 'SD', 'DO'].includes(currentRole)) {
+      const src = String(bill.assistantTypeSource || bill.sourceAssistant || bill.targetAssistant || '').toUpperCase();
+      if (src === 'A1' || src.includes('A1') || src.includes('B1') || src.includes('ASSISTANT-1') || src.includes('ASST-1')) {
+        return 'Received from Assistant-1 (B1)';
+      }
+      if (src === 'A2' || src.includes('A2') || src.includes('B2') || src.includes('ASSISTANT-2') || src.includes('ASST-2')) {
+        return 'Received from Assistant-2 (B2)';
+      }
+      if (src === 'A3' || src.includes('A3') || src.includes('B3') || src.includes('ASSISTANT-3') || src.includes('ASST-3') || src.includes('CMCHIS')) {
+        return 'Received from Assistant-3 (B3 - CMCHIS)';
+      }
+      if (src === 'A4' || src.includes('A4') || src.includes('ACCOUNTANT')) {
+        return 'Received from Accountant (A4)';
+      }
+
+      // Check paymentMode or supplyTo
+      const pm = String(bill.paymentMode || '').toUpperCase();
+      const st = String(bill.supplyTo || '').toUpperCase();
+      if (pm.includes('CMCHIS') || st.includes('CMCHIS')) {
+        return 'Received from Assistant-3 (B3 - CMCHIS)';
+      }
+      if (pm.includes('IFHRM') || pm.includes('NEFT')) {
+        return 'Received from Assistant-1 (B1)';
+      }
+
+      return 'Received from Assistant-1 (B1)';
+    }
+
+    if (['JAO', 'JAO_APPROVER'].includes(currentRole)) {
+      return 'Received from Office Superintendent (Verifier)';
+    }
+
+    return 'Received from Previous Stage';
+  };
+
   const getDescriptiveStatus = (bill) => {
     const assistantLabel = getAssistantLabel(assistantType);
     const pendingDays = calculatePendingDays(bill.receivedDate);
@@ -2537,23 +2590,9 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                           <span style={{ backgroundColor: '#e0e7ff', color: '#3730a3', padding: '0.25rem 0.6rem', borderRadius: '9999px', fontSize: '0.75rem', fontWeight: '700', whiteSpace: 'nowrap' }}>
                             ✓ Forwarded to DO
                           </span>
-                        ) : bill.status && bill.status.startsWith('Received from') ? (
-                          <span style={{ backgroundColor: '#dbeafe', color: '#1e40af', padding: '0.25rem 0.6rem', borderRadius: '9999px', fontSize: '0.75rem', fontWeight: '700', whiteSpace: 'nowrap' }}>
-                            📨 {bill.status}
-                          </span>
                         ) : (
                           <span style={{ backgroundColor: '#ecfdf5', color: '#065f46', padding: '0.25rem 0.6rem', borderRadius: '9999px', fontSize: '0.75rem', fontWeight: '700', whiteSpace: 'nowrap' }}>
-                            📨 Received from {
-                              assistantType === 'RC' ? 'Bill Entry'
-                              : ['A1', 'A2', 'A3', 'A4'].includes(assistantType) ? 'Record Clerk'
-                              : ['OS', 'OS_VERIFIER', 'SD', 'DO'].includes(assistantType) 
-                                ? (bill.assistantTypeSource === 'A1' ? 'Assistant-1 (B1)' 
-                                   : bill.assistantTypeSource === 'A2' ? 'Assistant-2 (B2)' 
-                                   : bill.assistantTypeSource === 'A3' ? 'Assistant-3 (B3-CMCHIS)' 
-                                   : 'Assistant')
-                              : ['JAO', 'JAO_APPROVER'].includes(assistantType) ? 'Office Superintendent (Verifier)'
-                              : 'Previous Stage'
-                            }
+                            📨 {getReceivedFromStatus(bill, assistantType)}
                           </span>
                         )}
                       </td>
