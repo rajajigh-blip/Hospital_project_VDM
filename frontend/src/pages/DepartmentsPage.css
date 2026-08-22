@@ -257,3 +257,42 @@
     grid-template-columns: 1fr;
   }
 }
+
+.pipeline-badge-container {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin-left: auto;
+  margin-right: 0.4rem;
+  flex-shrink: 0;
+}
+
+.pipeline-badge-red {
+  background-color: #fee2e2;
+  color: #dc2626;
+  border: 1.5px solid #f87171;
+  font-size: 0.8rem;
+  font-weight: 800;
+  padding: 0.15rem 0.55rem;
+  border-radius: 9999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  box-shadow: 0 1px 2px rgba(220, 38, 38, 0.1);
+}
+
+.pipeline-badge-green {
+  background-color: #ecfdf5;
+  color: #059669;
+  border: 1.5px solid #34d399;
+  font-size: 0.8rem;
+  font-weight: 800;
+  padding: 0.15rem 0.55rem;
+  border-radius: 0.25rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  box-shadow: 0 1px 2px rgba(5, 150, 105, 0.1);
+}

@@ -1,16 +1,27 @@
 package com.example.demo.controller;
 
+import com.example.demo.entity.A1;
+import com.example.demo.entity.A2;
+import com.example.demo.entity.A3;
+import com.example.demo.entity.A4;
 import com.example.demo.entity.ApprovalBill;
 import com.example.demo.entity.AssistantBill;
 import com.example.demo.entity.NewBillDetail;
+import com.example.demo.entity.StockOfficerBill;
+import com.example.demo.repository.A1Repository;
+import com.example.demo.repository.A2Repository;
+import com.example.demo.repository.A3Repository;
+import com.example.demo.repository.A4Repository;
 import com.example.demo.repository.ApprovalBillRepository;
 import com.example.demo.repository.AssistantBillRepository;
 import com.example.demo.repository.NewBillDetailRepository;
+import com.example.demo.repository.StockOfficerBillRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDateTime;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -28,6 +39,85 @@ public class BillWorkflowController {
 
     @Autowired
     private AssistantBillRepository assistantBillRepository;
+
+    @Autowired
+    private StockOfficerBillRepository stockOfficerBillRepository;
+
+    @Autowired
+    private A1Repository a1Repository;
+
+    @Autowired
+    private A2Repository a2Repository;
+
+    @Autowired
+    private A3Repository a3Repository;
+
+    @Autowired
+    private A4Repository a4Repository;
+
+    // Get live pipeline stats for Route 1 verification cards
+    @GetMapping("/pipeline-stats")
+    public ResponseEntity<?> getPipelineStats() {
+        try {
+            Map<String, Object> stats = new HashMap<>();
+
+            // Stock Officers 1..5
+            List<StockOfficerBill> soBills = stockOfficerBillRepository.findByStatusOrderByCreatedAtDesc("PENDING");
+            for (int i = 1; i <= 5; i++) {
+                String soKey = "SO-" + i;
+                long count = soBills.stream().filter(b -> {
+                    String t = b.getTargetOfficer();
+                    return t != null && (t.equalsIgnoreCase(soKey) || t.contains(soKey) || t.contains(String.valueOf(i)));
+                }).count();
+                stats.put("so" + i, Map.of("pending", count));
+            }
+
+            // Record Clerk
+            List<AssistantBill> rcList = assistantBillRepository.findAll();
+            long rcPending = rcList.stream().filter(b -> {
+                String st = b.getStatus();
+                return st == null || (!st.startsWith("FORWARDED") && !"PAID_CLOSED".equalsIgnoreCase(st) && !"Paid".equalsIgnoreCase(b.getPendingPaid()));
+            }).count();
+            stats.put("rc", Map.of("pending", rcPending));
+
+            // Assistant (A1, A2, A3, A4)
+            List<A1> a1List = a1Repository.findAll();
+            List<A2> a2List = a2Repository.findAll();
+            List<A3> a3List = a3Repository.findAll();
+            List<A4> a4List = a4Repository.findAll();
+
+            long asstPending = a1List.stream().filter(b -> !"FORWARDED_TO_DISTRIBUTE".equals(b.getStatus()) && !"PAID_CLOSED".equals(b.getStatus()) && !"Paid".equalsIgnoreCase(b.getPendingPaid())).count()
+                    + a2List.stream().filter(b -> !"FORWARDED_TO_DISTRIBUTE".equals(b.getStatus()) && !"PAID_CLOSED".equals(b.getStatus()) && !"Paid".equalsIgnoreCase(b.getPendingPaid())).count()
+                    + a3List.stream().filter(b -> !"FORWARDED_TO_DISTRIBUTE".equals(b.getStatus()) && !"PAID_CLOSED".equals(b.getStatus()) && !"Paid".equalsIgnoreCase(b.getPendingPaid())).count()
+                    + a4List.stream().filter(b -> !"FORWARDED_TO_DISTRIBUTE".equals(b.getStatus()) && !"PAID_CLOSED".equals(b.getStatus()) && !"Paid".equalsIgnoreCase(b.getPendingPaid())).count();
+
+            long asstCompleted = a1List.stream().filter(b -> "FORWARDED_TO_DISTRIBUTE".equals(b.getStatus()) || "PAID_CLOSED".equals(b.getStatus()) || "Paid".equalsIgnoreCase(b.getPendingPaid())).count()
+                    + a2List.stream().filter(b -> "FORWARDED_TO_DISTRIBUTE".equals(b.getStatus()) || "PAID_CLOSED".equals(b.getStatus()) || "Paid".equalsIgnoreCase(b.getPendingPaid())).count()
+                    + a3List.stream().filter(b -> "FORWARDED_TO_DISTRIBUTE".equals(b.getStatus()) || "PAID_CLOSED".equals(b.getStatus()) || "Paid".equalsIgnoreCase(b.getPendingPaid())).count()
+                    + a4List.stream().filter(b -> "FORWARDED_TO_DISTRIBUTE".equals(b.getStatus()) || "PAID_CLOSED".equals(b.getStatus()) || "Paid".equalsIgnoreCase(b.getPendingPaid())).count();
+
+            stats.put("asst", Map.of("pending", asstPending, "completed", asstCompleted));
+
+            // Office Superintendent (Verifier)
+            long osPending = a1List.stream().filter(b -> "FORWARDED_TO_DISTRIBUTE".equals(b.getStatus())).count()
+                    + a2List.stream().filter(b -> "FORWARDED_TO_DISTRIBUTE".equals(b.getStatus())).count()
+                    + a3List.stream().filter(b -> "FORWARDED_TO_DISTRIBUTE".equals(b.getStatus())).count()
+                    + a4List.stream().filter(b -> "FORWARDED_TO_DISTRIBUTE".equals(b.getStatus())).count();
+
+            long osCompleted = approvalBillRepository.findAll().stream().filter(b -> b.getStatus() != null && (b.getStatus().contains("JAO") || "PAID_CLOSED".equalsIgnoreCase(b.getStatus()) || "Paid".equalsIgnoreCase(b.getPendingPaid()))).count();
+            stats.put("os", Map.of("pending", osPending, "completed", osCompleted));
+
+            // JAO (Approver)
+            List<ApprovalBill> allApprovals = approvalBillRepository.findAll();
+            long jaoPending = allApprovals.stream().filter(b -> b.getStatus() != null && b.getStatus().contains("JAO") && !"PAID_CLOSED".equalsIgnoreCase(b.getStatus()) && !"Paid".equalsIgnoreCase(b.getPendingPaid())).count();
+            long jaoClosed = allApprovals.stream().filter(b -> "PAID_CLOSED".equalsIgnoreCase(b.getStatus()) || "Paid".equalsIgnoreCase(b.getPendingPaid())).count();
+            stats.put("jao", Map.of("pending", jaoPending, "completed", jaoClosed));
+
+            return ResponseEntity.ok(stats);
+        } catch (Exception e) {
+            return ResponseEntity.status(500).body(Map.of("error", e.getMessage()));
+        }
+    }
 
     // Get bills by stage
     @GetMapping("/stage/{stage}")
@@ -150,13 +240,14 @@ public class BillWorkflowController {
             Long billId = Long.valueOf(payload.get("id").toString());
             String previousStage = (String) payload.get("previousStage");
             String returnReason = (String) payload.get("returnReason");
+            String sourceAssistant = (String) payload.getOrDefault("sourceAssistant", null);
 
             String billRegNo = null;
 
             Optional<ApprovalBill> appOpt = approvalBillRepository.findById(billId);
             if (appOpt.isPresent()) {
                 ApprovalBill app = appOpt.get();
-                app.setStatus("RETURNED");
+                app.setStatus("RETURNED_TO_RC");
                 app.setApprovalStatus("RETURNED");
                 approvalBillRepository.save(app);
                 billRegNo = app.getBillRegisterNo();
@@ -165,7 +256,7 @@ public class BillWorkflowController {
             Optional<AssistantBill> rcOpt = assistantBillRepository.findById(billId);
             if (rcOpt.isPresent()) {
                 AssistantBill rc = rcOpt.get();
-                rc.setStatus("RETURNED");
+                rc.setStatus("RETURNED_TO_RC");
                 assistantBillRepository.save(rc);
                 if (billRegNo == null) billRegNo = rc.getBillRegisterNo();
             }
@@ -175,25 +266,71 @@ public class BillWorkflowController {
                 opt = repository.findByBillRegisterNo(billRegNo);
             }
 
+            // Determine the source dashboard name for status
+            String sourceDashboardName = "Assistant";
+            if (sourceAssistant != null) {
+                if ("A1".equalsIgnoreCase(sourceAssistant)) sourceDashboardName = "Assistant-1 (B1)";
+                else if ("A2".equalsIgnoreCase(sourceAssistant)) sourceDashboardName = "Assistant-2 (B2)";
+                else if ("A3".equalsIgnoreCase(sourceAssistant)) sourceDashboardName = "Assistant-3 (B3-CMCHIS)";
+                else if ("A4".equalsIgnoreCase(sourceAssistant)) sourceDashboardName = "Accountant";
+                else if ("OS".equalsIgnoreCase(sourceAssistant) || "OS_VERIFIER".equalsIgnoreCase(sourceAssistant)) sourceDashboardName = "Office Superintendent (Verifier)";
+                else if ("JAO".equalsIgnoreCase(sourceAssistant) || "JAO_APPROVER".equalsIgnoreCase(sourceAssistant)) sourceDashboardName = "JAO (Approver)";
+                else sourceDashboardName = sourceAssistant;
+            }
+
             if (opt.isPresent()) {
                 NewBillDetail bill = opt.get();
                 bill.setCurrentStage(previousStage);
                 bill.setReturnReason(returnReason);
-                bill.setBillStatus("RETURNED");
+                bill.setBillStatus("Received from " + sourceDashboardName);
                 bill.setUpdatedAt(LocalDateTime.now());
                 repository.save(bill);
                 if (billRegNo == null) billRegNo = bill.getBillRegisterNo();
             }
 
+            // Delete from assistant-specific tables (A1/A2/A3/A4) so bill is removed from their dashboard
             if (billRegNo != null) {
                 String finalRegNo = billRegNo;
+                
+                // Delete from A1 table
+                a1Repository.findAll().stream()
+                    .filter(b -> finalRegNo.equals(b.getBillRegisterNo()))
+                    .forEach(b -> {
+                        b.setStatus("RETURNED_TO_RC");
+                        a1Repository.save(b);
+                    });
+                
+                // Delete from A2 table
+                a2Repository.findAll().stream()
+                    .filter(b -> finalRegNo.equals(b.getBillRegisterNo()))
+                    .forEach(b -> {
+                        b.setStatus("RETURNED_TO_RC");
+                        a2Repository.save(b);
+                    });
+                
+                // Delete from A3 table
+                a3Repository.findAll().stream()
+                    .filter(b -> finalRegNo.equals(b.getBillRegisterNo()))
+                    .forEach(b -> {
+                        b.setStatus("RETURNED_TO_RC");
+                        a3Repository.save(b);
+                    });
+                
+                // Delete from A4 table
+                a4Repository.findAll().stream()
+                    .filter(b -> finalRegNo.equals(b.getBillRegisterNo()))
+                    .forEach(b -> {
+                        b.setStatus("RETURNED_TO_RC");
+                        a4Repository.save(b);
+                    });
+
                 approvalBillRepository.findByBillRegisterNo(finalRegNo).ifPresent(app -> {
-                    app.setStatus("RETURNED");
+                    app.setStatus("RETURNED_TO_RC");
                     app.setApprovalStatus("RETURNED");
                     approvalBillRepository.save(app);
                 });
                 assistantBillRepository.findByBillRegisterNo(finalRegNo).forEach(rc -> {
-                    rc.setStatus("RETURNED");
+                    rc.setStatus("RETURNED_TO_RC");
                     assistantBillRepository.save(rc);
                 });
             }
