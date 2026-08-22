@@ -464,68 +464,65 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
 
   const getAssistantLabel = (type) => {
     if (type === 'RC') return 'Record Clerk';
-    if (type === 'ASST') return 'Assistant';
-    if (type === 'OS') return 'Office Superintendent (Verifier)';
-    if (type === 'JAO') return 'JAO (Approver)';
+    if (type === 'ASST') return 'Bill Assistant';
+    if (type === 'OS' || type === 'OS_VERIFIER' || type === 'SD' || type === 'DO') return 'Office Superintendent (Verifier)';
+    if (type === 'JAO' || type === 'JAO_APPROVER') return 'JAO (Approver)';
     if (type === 'MO') return 'Bill Section Officer – BSO (Way-1 Final)';
-    if (type === 'A1') return 'B1';
-    if (type === 'A2') return 'B2';
-    if (type === 'A3') return 'B3(CMCHIS)';
+    if (type === 'A1' || type === 'S1') return 'Bill Assistant-1 (S1)';
+    if (type === 'A2' || type === 'S2') return 'Bill Assistant-2 (S2)';
+    if (type === 'A3' || type === 'CMCHIS-1') return 'Bill CMCHIS-1 (CMCHIS-1)';
     if (type === 'A4') return 'Accountant';
     return type || 'Officer';
   };
 
   const getReceivedFromStatus = (bill, currentRole) => {
-    if (!bill) return 'Previous Stage';
-
-    // If bill already has a specific "Received from ..." status (other than generic "Received from Assistant"), return it
-    if (bill.status && bill.status.startsWith('Received from ')) {
-      if (bill.status !== 'Received from Assistant' && bill.status !== 'Received from Previous Stage') {
-        return bill.status;
-      }
-    }
+    if (!bill) return 'Rd from Previous Stage';
 
     if (currentRole === 'RC') {
-      return 'Received from Bill Entry';
+      return 'Rd from Billing';
     }
 
-    if (['A1', 'A2', 'A3', 'A4'].includes(currentRole)) {
-      return 'Received from Record Clerk';
+    if (['A1', 'A2', 'A3', 'A4', 'ASST', 'S1', 'S2', 'CMCHIS-1'].includes(currentRole)) {
+      return 'Rd from RC';
     }
 
     if (['OS', 'OS_VERIFIER', 'SD', 'DO'].includes(currentRole)) {
       const src = String(bill.assistantTypeSource || bill.sourceAssistant || bill.targetAssistant || '').toUpperCase();
-      if (src === 'A1' || src.includes('A1') || src.includes('B1') || src.includes('ASSISTANT-1') || src.includes('ASST-1')) {
-        return 'Received from Assistant-1 (B1)';
+      if (src === 'A1' || src === 'S1' || src.includes('A1') || src.includes('S1') || src.includes('B1') || src.includes('ASSISTANT-1') || src.includes('ASST-1')) {
+        return 'Rd from S1';
       }
-      if (src === 'A2' || src.includes('A2') || src.includes('B2') || src.includes('ASSISTANT-2') || src.includes('ASST-2')) {
-        return 'Received from Assistant-2 (B2)';
+      if (src === 'A2' || src === 'S2' || src.includes('A2') || src.includes('S2') || src.includes('B2') || src.includes('ASSISTANT-2') || src.includes('ASST-2')) {
+        return 'Rd from S2';
       }
-      if (src === 'A3' || src.includes('A3') || src.includes('B3') || src.includes('ASSISTANT-3') || src.includes('ASST-3') || src.includes('CMCHIS')) {
-        return 'Received from Assistant-3 (B3 - CMCHIS)';
+      if (src === 'A3' || src === 'CMCHIS-1' || src.includes('A3') || src.includes('B3') || src.includes('ASSISTANT-3') || src.includes('ASST-3') || src.includes('CMCHIS')) {
+        return 'Rd from CMCHIS-1';
       }
       if (src === 'A4' || src.includes('A4') || src.includes('ACCOUNTANT')) {
-        return 'Received from Accountant (A4)';
+        return 'Rd from A4';
       }
 
       // Check paymentMode or supplyTo
       const pm = String(bill.paymentMode || '').toUpperCase();
       const st = String(bill.supplyTo || '').toUpperCase();
       if (pm.includes('CMCHIS') || st.includes('CMCHIS')) {
-        return 'Received from Assistant-3 (B3 - CMCHIS)';
+        return 'Rd from CMCHIS-1';
       }
       if (pm.includes('IFHRM') || pm.includes('NEFT')) {
-        return 'Received from Assistant-1 (B1)';
+        return 'Rd from S1';
       }
 
-      return 'Received from Assistant-1 (B1)';
+      return 'Rd from S1';
     }
 
     if (['JAO', 'JAO_APPROVER'].includes(currentRole)) {
-      return 'Received from Office Superintendent (Verifier)';
+      return 'Rd from OS';
     }
 
-    return 'Received from Previous Stage';
+    if (currentRole === 'MO') {
+      return 'Rd from JAO';
+    }
+
+    return 'Rd from Previous Stage';
   };
 
   const getDescriptiveStatus = (bill) => {
@@ -1448,7 +1445,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
   const handleStageForward = async (bill, skipConfirm = false) => {
     if (assistantType === 'RC') {
       const targetAssistant = rowTargetAssistants[bill.id] || 'A1';
-      const targetName = targetAssistant === 'A1' ? 'Assistant-1' : targetAssistant === 'A2' ? 'Assistant-2' : 'Assistant-3';
+      const targetName = targetAssistant === 'A1' ? 'Bill Assistant-1 (S1)' : targetAssistant === 'A2' ? 'Bill Assistant-2 (S2)' : 'Bill CMCHIS-1 (CMCHIS-1)';
 
       if (!skipConfirm && !window.confirm(`Forward bill ${bill.billRegisterNo || bill.id} to ${targetName}?`)) return;
 
@@ -1598,7 +1595,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     if (selectedBills.size === 0) return;
 
     if (assistantType === 'RC') {
-      const targetName = bulkTargetAssistant === 'A1' ? 'Assistant-1' : bulkTargetAssistant === 'A2' ? 'Assistant-2' : 'Assistant-3';
+      const targetName = bulkTargetAssistant === 'A1' ? 'Bill Assistant-1 (S1)' : bulkTargetAssistant === 'A2' ? 'Bill Assistant-2 (S2)' : 'Bill CMCHIS-1 (CMCHIS-1)';
 
       if (!skipConfirm && !window.confirm(`Forward ${selectedBills.size} selected bill(s) to ${targetName}?`)) return;
 
@@ -1641,10 +1638,9 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
       if (isDistributeOfficer) {
         await Promise.all(
           Array.from(selectedBills).map(id => 
-            fetch(`${API_BASE_URL}/api/bills/workflow/forward`, {
+            fetch(`${API_BASE_URL}/api/assistant-tables/${assistantType}/${id}/forward-to-distribute`, {
               method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ id, targetStage: 'JAO_APPROVER' })
+              headers: { 'Content-Type': 'application/json' }
             })
           )
         );
@@ -1924,12 +1920,12 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                 ? 'Dashboard: JAO (Approver) Section'
                 : (assistantType === 'OS' || assistantType === 'OS_VERIFIER' || assistantType === 'SD' || assistantType === 'DO')
                 ? 'Dashboard: Office Superintendent (Verifier) Section'
-                : assistantType === 'A1'
-                ? 'Dashboard: Assistant-1 (B1) Section'
-                : assistantType === 'A2'
-                ? 'Dashboard: Assistant-2 (B2) Section'
-                : assistantType === 'A3'
-                ? 'Dashboard: Assistant-3 (B3 - CMCHIS) Section'
+                : (assistantType === 'A1' || assistantType === 'S1')
+                ? 'Dashboard: Bill Assistant-1 (S1) Section'
+                : (assistantType === 'A2' || assistantType === 'S2')
+                ? 'Dashboard: Bill Assistant-2 (S2) Section'
+                : (assistantType === 'A3' || assistantType === 'CMCHIS-1')
+                ? 'Dashboard: Bill CMCHIS-1 (CMCHIS-1) Section'
                 : assistantType === 'A4'
                 ? 'Dashboard: Accountant Section'
                 : `Dashboard: ${assistantType} Section`}
@@ -2250,9 +2246,9 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                       cursor: 'pointer'
                     }}
                   >
-                    <option value="A1">Assistant-1 (A1)</option>
-                    <option value="A2">Assistant-2 (A2)</option>
-                    <option value="A3">Assistant-3 (A3)</option>
+                    <option value="A1">Bill Assistant-1 (S1)</option>
+                    <option value="A2">Bill Assistant-2 (S2)</option>
+                    <option value="A3">Bill CMCHIS-1 (CMCHIS-1)</option>
                   </select>
                 </div>
               )}
@@ -2650,9 +2646,9 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                                 onChange={(e) => setRowTargetAssistants(prev => ({ ...prev, [bill.id]: e.target.value }))}
                                 style={{ padding: '0.35rem 0.5rem', fontSize: '0.82rem', borderRadius: '0.25rem', border: '1.5px solid #4f46e5', backgroundColor: '#f5f3ff', color: '#3730a3', fontWeight: '700', cursor: 'pointer' }}
                               >
-                                <option value="A1">Assistant-1</option>
-                                <option value="A2">Assistant-2</option>
-                                <option value="A3">Assistant-3</option>
+                                <option value="A1">Bill Assistant-1 (S1)</option>
+                                <option value="A2">Bill Assistant-2 (S2)</option>
+                                <option value="A3">Bill CMCHIS-1 (CMCHIS-1)</option>
                               </select>
                             )}
                             {assistantType === 'RC' && (

@@ -179,8 +179,8 @@ const DepartmentsPage = () => {
                   <UserCheck2 size={22} />
                 </div>
                 <div className="dept-item-info">
-                  <h3 className="dept-item-title">Assistant Login</h3>
-                  <p className="dept-item-subtitle">Assistant</p>
+                  <h3 className="dept-item-title">Bill Assistant Login</h3>
+                  <p className="dept-item-subtitle">Bill Assistant (S1, S2, CMCHIS-1)</p>
                 </div>
                 <div className="pipeline-badge-container">
                   <span className="pipeline-badge-red" title="Pending Bills">

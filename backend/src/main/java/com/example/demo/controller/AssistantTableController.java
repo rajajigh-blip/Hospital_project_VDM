@@ -390,22 +390,63 @@ public class AssistantTableController {
 
                 return ResponseEntity.ok(Map.of("success", true, "message", "Bill approved and moved to Paid/Closed list successfully"));
             } else {
+                String regNo = null;
                 Optional<ApprovalBill> appOpt = approvalBillRepository.findById(id);
                 if (appOpt.isPresent()) {
                     ApprovalBill app = appOpt.get();
                     app.setStatus("FORWARDED_TO_JAO");
                     approvalBillRepository.save(app);
-                    syncNewBillDetailStatus(app.getBillRegisterNo(), "FORWARDED_TO_JAO");
-                    return ResponseEntity.ok(Map.of("success", true, "message", "Bill forwarded to JAO successfully"));
+                    regNo = app.getBillRegisterNo();
                 }
                 Optional<AssistantBill> rcOpt = assistantBillRepository.findById(id);
                 if (rcOpt.isPresent()) {
                     AssistantBill rc = rcOpt.get();
                     rc.setStatus("FORWARDED_TO_JAO");
                     assistantBillRepository.save(rc);
-                    syncNewBillDetailStatus(rc.getBillRegisterNo(), "FORWARDED_TO_JAO");
-                    return ResponseEntity.ok(Map.of("success", true, "message", "Bill forwarded to JAO successfully"));
+                    if (regNo == null) regNo = rc.getBillRegisterNo();
                 }
+                Optional<A1> a1Opt = a1Repository.findById(id);
+                if (a1Opt.isPresent()) {
+                    A1 a1 = a1Opt.get();
+                    a1.setStatus("FORWARDED_TO_JAO");
+                    a1Repository.save(a1);
+                    if (regNo == null) regNo = a1.getBillRegisterNo();
+                }
+                Optional<A2> a2Opt = a2Repository.findById(id);
+                if (a2Opt.isPresent()) {
+                    A2 a2 = a2Opt.get();
+                    a2.setStatus("FORWARDED_TO_JAO");
+                    a2Repository.save(a2);
+                    if (regNo == null) regNo = a2.getBillRegisterNo();
+                }
+                Optional<A3> a3Opt = a3Repository.findById(id);
+                if (a3Opt.isPresent()) {
+                    A3 a3 = a3Opt.get();
+                    a3.setStatus("FORWARDED_TO_JAO");
+                    a3Repository.save(a3);
+                    if (regNo == null) regNo = a3.getBillRegisterNo();
+                }
+                Optional<A4> a4Opt = a4Repository.findById(id);
+                if (a4Opt.isPresent()) {
+                    A4 a4 = a4Opt.get();
+                    a4.setStatus("FORWARDED_TO_JAO");
+                    a4Repository.save(a4);
+                    if (regNo == null) regNo = a4.getBillRegisterNo();
+                }
+
+                if (regNo != null) {
+                    final String finalRegNo = regNo;
+                    approvalBillRepository.findByBillRegisterNo(finalRegNo).ifPresent(app -> {
+                        app.setStatus("FORWARDED_TO_JAO");
+                        approvalBillRepository.save(app);
+                    });
+                    a1Repository.findByBillRegisterNo(finalRegNo).ifPresent(a -> { a.setStatus("FORWARDED_TO_JAO"); a1Repository.save(a); });
+                    a2Repository.findByBillRegisterNo(finalRegNo).ifPresent(a -> { a.setStatus("FORWARDED_TO_JAO"); a2Repository.save(a); });
+                    a3Repository.findByBillRegisterNo(finalRegNo).ifPresent(a -> { a.setStatus("FORWARDED_TO_JAO"); a3Repository.save(a); });
+                    a4Repository.findByBillRegisterNo(finalRegNo).ifPresent(a -> { a.setStatus("FORWARDED_TO_JAO"); a4Repository.save(a); });
+                    syncNewBillDetailStatus(finalRegNo, "FORWARDED_TO_JAO");
+                }
+                return ResponseEntity.ok(Map.of("success", true, "message", "Bill forwarded to JAO successfully"));
             }
 
             if (bill == null) {
