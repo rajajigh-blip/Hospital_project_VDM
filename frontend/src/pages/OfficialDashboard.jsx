@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ShieldCheck, LogOut, Check, X, Clock, UserCheck, Lock, Unlock } from 'lucide-react';
+import { LiveReportModal } from '../components/LiveReportModal';
 import './OfficialDashboard.css';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
@@ -10,6 +11,7 @@ const FILTER_COLUMNS = [
 ];
 
 const OfficialDashboard = () => {
+  const [showLiveReportModal, setShowLiveReportModal] = useState(false);
   const [pendingAdmins, setPendingAdmins] = useState([]);
   const [grantedAdmins, setGrantedAdmins] = useState([]);
   const [pendingBillAccesses, setPendingBillAccesses] = useState([]);
@@ -745,9 +747,32 @@ const OfficialDashboard = () => {
           <ShieldCheck size={24} className="brand-icon" />
           <span>Higher Official Dashboard</span>
         </div>
-        <button onClick={handleLogout} className="btn-logout">
-          <LogOut size={18} /> Logout
-        </button>
+        <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
+          <button 
+            onClick={() => setShowLiveReportModal(true)} 
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '0.45rem',
+              padding: '0.45rem 1rem',
+              borderRadius: '0.4rem',
+              border: '1.5px solid #0f172a',
+              backgroundColor: '#0f172a',
+              color: '#ffffff',
+              cursor: 'pointer',
+              fontWeight: '800',
+              fontSize: '0.85rem',
+              boxShadow: '0 2px 5px rgba(0,0,0,0.2)'
+            }}
+            title="Open Hospital Live Pipeline Report"
+          >
+            <span style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: '#22c55e', display: 'inline-block', boxShadow: '0 0 6px #22c55e' }}></span>
+            LIVE REPORT
+          </button>
+          <button onClick={handleLogout} className="btn-logout">
+            <LogOut size={18} /> Logout
+          </button>
+        </div>
       </nav>
 
       <main className="dashboard-content">
@@ -891,6 +916,13 @@ const OfficialDashboard = () => {
           )}
         </div>
       </main>
+
+      {/* Live Pipeline Report Modal */}
+      <LiveReportModal
+        isOpen={showLiveReportModal}
+        onClose={() => setShowLiveReportModal(false)}
+        roleTitle="HIGHER OFFICIAL LEVEL"
+      />
     </div>
   );
 };

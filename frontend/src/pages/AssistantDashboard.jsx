@@ -5,6 +5,7 @@ import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { Users, LogOut, FileText, Download, Calendar, ArrowRight, ClipboardCheck, Edit, X, Check, ArrowLeft, AlertCircle, Trash2, CheckCircle, BarChart2, List, Eye, Lock, PackageCheck, FolderSearch, UserCheck2, ShieldCheck, Scale, ChevronRight } from 'lucide-react';
 import { SuccessModal, ConfirmModal } from '../components/UIComponents';
+import { LiveReportModal } from '../components/LiveReportModal';
 import { RobotoRegular } from '../assets/Roboto-Regular';
 import './StockDashboard.css';
 import './DepartmentsPage.css';
@@ -225,6 +226,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
   const [successModal, setSuccessModal] = useState({ isOpen: false, message: '' });
   const [confirmModal, setConfirmModal] = useState({ isOpen: false, message: '', onConfirm: null, title: '' });
   const [showPendingReportModal, setShowPendingReportModal] = useState(false);
+  const [showLiveReportModal, setShowLiveReportModal] = useState(false);
   const [rowTargetAssistants, setRowTargetAssistants] = useState({});
   const [bulkTargetAssistant, setBulkTargetAssistant] = useState('A1');
   const [modalError, setModalError] = useState('');
@@ -1912,6 +1914,14 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
           </div>
           <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
             <button
+              onClick={() => setShowLiveReportModal(true)}
+              style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', padding: '0.5rem 1rem', borderRadius: '0.4rem', border: '1.5px solid #0f172a', backgroundColor: '#0f172a', color: '#ffffff', cursor: 'pointer', fontWeight: '800', fontSize: '0.9rem', boxShadow: '0 2px 5px rgba(15,23,42,0.2)' }}
+              title="Open Hospital Live Pipeline Report"
+            >
+              <span style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: '#22c55e', display: 'inline-block', boxShadow: '0 0 6px #22c55e' }}></span>
+              LIVE REPORT
+            </button>
+            <button
               onClick={() => setShowPendingReportModal(true)}
               style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.5rem 1rem', borderRadius: '0.4rem', border: '1.5px solid #ca8a04', backgroundColor: '#fefce8', color: '#854d0e', cursor: 'pointer', fontWeight: '600', fontSize: '0.9rem' }}
             >
@@ -3265,6 +3275,19 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         message={confirmModal.message} 
         onConfirm={confirmModal.onConfirm} 
         onCancel={() => setConfirmModal({ ...confirmModal, isOpen: false })} 
+      />
+
+      {/* Live Pipeline Report Modal */}
+      <LiveReportModal
+        isOpen={showLiveReportModal}
+        onClose={() => setShowLiveReportModal(false)}
+        roleTitle={
+          assistantType === 'JAO' || assistantType === 'JAO_APPROVER'
+            ? 'JAO (APPROVER) LEVEL'
+            : (assistantType === 'OS' || assistantType === 'OS_VERIFIER' || assistantType === 'SD' || assistantType === 'DO')
+            ? 'OS / SUPERINTENDENT LEVEL'
+            : `${assistantType} LEVEL`
+        }
       />
     </div>
   );

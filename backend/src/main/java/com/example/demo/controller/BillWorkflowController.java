@@ -129,6 +129,22 @@ public class BillWorkflowController {
             long jaoClosed = allApprovals.stream().filter(b -> "PAID_CLOSED".equalsIgnoreCase(b.getStatus()) || "Paid".equalsIgnoreCase(b.getPendingPaid())).count();
             stats.put("jao", Map.of("pending", jaoPending, "completed", jaoClosed));
 
+            // Billing Entry
+            List<NewBillDetail> allNewBills = repository.findAll();
+            long billingEntryPending = allNewBills.stream().filter(b -> b.getStatus() == null || "PENDING".equalsIgnoreCase(b.getStatus()) || "SAVED".equalsIgnoreCase(b.getStatus())).count();
+            stats.put("billingEntry", Map.of("pending", billingEntryPending, "total", (long) allNewBills.size()));
+
+            long totalBills = Math.max(allNewBills.size(), (rcList.size() + a1List.size() + a2List.size() + a3List.size() + allApprovals.size()));
+            long totalPaid = jaoClosed;
+            long totalPending = soBills.size() + rcPending + asstPending + osPending + jaoPending;
+            double pendingPct = totalBills > 0 ? (Math.round(((double) totalPending / totalBills) * 1000.0) / 10.0) : 0.0;
+            stats.put("summary", Map.of(
+                "totalBills", totalBills,
+                "totalPaid", totalPaid,
+                "totalPending", totalPending,
+                "pendingPercent", pendingPct
+            ));
+
             return ResponseEntity.ok(stats);
         } catch (Exception e) {
             return ResponseEntity.status(500).body(Map.of("error", e.getMessage()));
