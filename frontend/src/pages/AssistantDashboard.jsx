@@ -1795,7 +1795,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
               Task Overview
             </div>
           </div>
-          <div style={{ display: 'flex', gap: '0.5rem' }}>
+          <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
             <button
               onClick={() => setShowPendingReportModal(true)}
               style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.5rem 1rem', borderRadius: '0.4rem', border: '1.5px solid #ca8a04', backgroundColor: '#fefce8', color: '#854d0e', cursor: 'pointer', fontWeight: '600', fontSize: '0.9rem' }}
@@ -1810,13 +1810,22 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                 <Download size={16} /> Export Excel
               </button>
             )}
+            <button
+              onClick={handleLogout}
+              style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.5rem 1rem', borderRadius: '0.4rem', border: '1.5px solid #ef4444', backgroundColor: '#fef2f2', color: '#dc2626', cursor: 'pointer', fontWeight: '600', fontSize: '0.9rem' }}
+              title="Logout"
+            >
+              <LogOut size={16} /> Logout
+            </button>
           </div>
         </header>
 
         <div className="stock-content-area">
           <div className="stock-page-header">
             <h1>
-              {assistantType === 'JAO' || assistantType === 'JAO_APPROVER'
+              {assistantType === 'RC'
+                ? 'Dashboard: Record Clerk Section'
+                : (assistantType === 'JAO' || assistantType === 'JAO_APPROVER')
                 ? 'JAO Dashboard'
                 : `Assigned Bills (${assistantType === 'OS' || assistantType === 'OS_VERIFIER' || assistantType === 'SD' || assistantType === 'DO' ? 'Verifier Register' : `${assistantType} Register`})`}
             </h1>
