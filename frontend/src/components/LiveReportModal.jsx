@@ -5,7 +5,7 @@ import {
 } from 'lucide-react';
 import './LiveReportModal.css';
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080';
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
 
 export const LiveReportModal = ({ isOpen, onClose, roleTitle = 'OS / SUPERINTENDENT LEVEL' }) => {
   const [stats, setStats] = useState(null);
@@ -18,17 +18,95 @@ export const LiveReportModal = ({ isOpen, onClose, roleTitle = 'OS / SUPERINTEND
   const fetchStats = async () => {
     setLoading(true);
     try {
-      const res = await fetch(`${API_BASE_URL}/api/bills/workflow/pipeline-stats`);
-      if (res.ok) {
-        const data = await res.json();
-        setStats(data);
-        const now = new Date();
-        const formattedDate = now.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
-        const formattedTime = now.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true });
-        setLastUpdated(`${formattedDate} | ${formattedTime}`);
+      // 1. Fetch from pipeline-stats endpoint
+      let pipeData = {};
+      try {
+        const res = await fetch(`${API_BASE_URL}/api/bills/workflow/pipeline-stats`);
+        if (res.ok) {
+          pipeData = await res.json();
+        }
+      } catch (e) {
+        console.warn('pipeline-stats endpoint error, falling back to tables:', e);
       }
+
+      // 2. Fetch assistant tables to ensure complete accurate live counts
+      const [rA1, rA2, rA3, rRC, rOS, rJAO] = await Promise.allSettled([
+        fetch(`${API_BASE_URL}/api/assistant-tables/A1`).then(r => r.ok ? r.json() : []),
+        fetch(`${API_BASE_URL}/api/assistant-tables/A2`).then(r => r.ok ? r.json() : []),
+        fetch(`${API_BASE_URL}/api/assistant-tables/A3`).then(r => r.ok ? r.json() : []),
+        fetch(`${API_BASE_URL}/api/assistant-tables/RC`).then(r => r.ok ? r.json() : []),
+        fetch(`${API_BASE_URL}/api/assistant-tables/OS`).then(r => r.ok ? r.json() : []),
+        fetch(`${API_BASE_URL}/api/assistant-tables/JAO`).then(r => r.ok ? r.json() : [])
+      ]);
+
+      const getList = (resObj) => resObj.status === 'fulfilled' && Array.isArray(resObj.value) ? resObj.value : [];
+      const listA1 = getList(rA1);
+      const listA2 = getList(rA2);
+      const listA3 = getList(rA3);
+      const listRC = getList(rRC);
+      const listOS = getList(rOS);
+      const listJAO = getList(rJAO);
+
+      const isPaid = (b) => b.pendingPaid === 'Paid' || b.pendingPaid === 'paid' || b.status === 'PAID_CLOSED';
+      
+      const a1Pending = listA1.filter(b => !isPaid(b) && b.status !== 'FORWARDED_TO_DISTRIBUTE').length;
+      const a1Paid = listA1.filter(b => isPaid(b) || b.status === 'FORWARDED_TO_DISTRIBUTE').length;
+
+      const a2Pending = listA2.filter(b => !isPaid(b) && b.status !== 'FORWARDED_TO_DISTRIBUTE').length;
+      const a2Paid = listA2.filter(b => isPaid(b) || b.status === 'FORWARDED_TO_DISTRIBUTE').length;
+
+      const a3Pending = listA3.filter(b => !isPaid(b) && b.status !== 'FORWARDED_TO_DISTRIBUTE').length;
+      const a3Paid = listA3.filter(b => isPaid(b) || b.status === 'FORWARDED_TO_DISTRIBUTE').length;
+
+      const rcPending = listRC.filter(b => !isPaid(b) && (!b.status || !b.status.startsWith('FORWARDED'))).length;
+      const rcPaid = listRC.filter(b => isPaid(b) || (b.status && b.status.startsWith('FORWARDED'))).length;
+
+      const osPending = listOS.filter(b => !isPaid(b) && b.status !== 'FORWARDED_TO_JAO').length;
+      const osPaid = listOS.filter(b => isPaid(b) || b.status === 'FORWARDED_TO_JAO').length;
+
+      const jaoPending = listJAO.filter(b => !isPaid(b)).length;
+      const jaoPaid = listJAO.filter(b => isPaid(b)).length;
+
+      const so1 = pipeData.so1?.pending || 0;
+      const so2 = pipeData.so2?.pending || 0;
+      const so3 = pipeData.so3?.pending || 0;
+      const so4 = pipeData.so4?.pending || 0;
+      const so5 = pipeData.so5?.pending || 0;
+      const billingEntry = pipeData.billingEntry?.pending || 0;
+
+      const totalPending = so1 + so2 + so3 + so4 + so5 + billingEntry + rcPending + a1Pending + a2Pending + a3Pending + osPending + jaoPending;
+      const totalPaid = jaoPaid;
+      const totalBills = Math.max(totalPending + totalPaid, (listRC.length + listA1.length + listA2.length + listA3.length + listJAO.length));
+      const pendingPercent = totalBills > 0 ? ((totalPending / totalBills) * 100).toFixed(1) : '0.0';
+
+      const mergedStats = {
+        so1: { pending: so1 },
+        so2: { pending: so2 },
+        so3: { pending: so3 },
+        so4: { pending: so4 },
+        so5: { pending: so5 },
+        billingEntry: { pending: billingEntry },
+        rc: { pending: rcPending, completed: rcPaid },
+        a1: { pending: a1Pending, completed: a1Paid },
+        a2: { pending: a2Pending, completed: a2Paid },
+        a3: { pending: a3Pending, completed: a3Paid },
+        os: { pending: osPending, completed: osPaid },
+        jao: { pending: jaoPending, completed: jaoPaid },
+        summary: {
+          totalBills,
+          totalPaid,
+          totalPending,
+          pendingPercent
+        }
+      };
+
+      setStats(mergedStats);
+      const now = new Date();
+      const formattedDate = now.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+      const formattedTime = now.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true });
+      setLastUpdated(`${formattedDate} | ${formattedTime}`);
     } catch (err) {
-      console.error('Error fetching live report stats:', err);
+      console.error('Error in fetchStats:', err);
     } finally {
       setLoading(false);
     }
