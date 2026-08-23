@@ -386,34 +386,22 @@ const StockOfficerDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => 
 
     setIsProcessingBulk(true);
     try {
+      const selectedIds = Array.from(selectedBills);
       const selectedList = bills.filter(b => selectedBills.has(b.id));
 
-      // Expand selected IDs to include ALL duplicate bills (same invoice+company)
-      // so every grouped bill gets forwarded, not just the unique representative shown in UI
-      const expandedIds = new Set(Array.from(selectedBills));
-      for (const selId of selectedBills) {
-        const selBill = allBillsRaw.current.find(b => b.id === selId);
-        if (selBill && selBill.invoiceNo && selBill.companyNameAndAddress) {
-          const selInv = selBill.invoiceNo.trim().toLowerCase();
-          const selCore = getCoreCompanyName(selBill.companyNameAndAddress);
-          allBillsRaw.current.forEach(b => {
-            if (b.id !== selId && b.invoiceNo) {
-              const bInv = b.invoiceNo.trim().toLowerCase();
-              const bCore = getCoreCompanyName(b.companyNameAndAddress || '');
-              if (selInv === bInv && selCore.toLowerCase() === bCore.toLowerCase()) {
-                expandedIds.add(b.id);
-              }
-            }
-          });
-        }
-      }
-
       const payload = {
-        ids: Array.from(expandedIds),
+        ids: selectedIds,
         operation: action,
         stockBookName: bulkStockBookName,
         pageNo: bulkPageNo
       };
+
+      // Optimistically remove from pending bills state for instant response
+      setBills(prev => prev.filter(b => !selectedBills.has(b.id)));
+      setSelectedBills(new Set());
+      setBulkStockBookName('');
+      setBulkPageNo('');
+      setShowBulkPanel(false);
 
       const token = localStorage.getItem('jwtToken') || localStorage.getItem('stockOfficerToken');
       const res = await fetch(`${API_BASE_URL}/api/stock-officer-bills/forward-bills`, {
@@ -433,11 +421,7 @@ const StockOfficerDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => 
       }
 
       if (res.ok && data && data.success) {
-        setSelectedBills(new Set());
-        setBulkStockBookName('');
-        setBulkPageNo('');
-        setShowBulkPanel(false);
-        setSuccessModal({ isOpen: true, message: data.message || `Successfully processed ${selectedList?.length ?? 0} bill(s)!` });
+        setSuccessModal({ isOpen: true, message: data.message || `Successfully forwarded ${selectedIds.length} bill(s) to Record Clerk!` });
         fetchAssignedBills();
       } else if (!res.ok) {
         if (res.status === 401 || res.status === 403) {
@@ -448,8 +432,10 @@ const StockOfficerDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => 
         }
         const errorMsg = (data && data.message) ? data.message : `Server returned HTTP ${res.status}. Please contact the administrator.`;
         alert(`Error (${res.status}): ${errorMsg}`);
+        fetchAssignedBills();
       } else {
         alert((data && data.message) || 'Failed to process action');
+        fetchAssignedBills();
       }
     } catch (err) {
       alert('Error processing action: ' + (err.message || err));

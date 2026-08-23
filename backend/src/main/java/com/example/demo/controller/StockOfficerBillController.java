@@ -41,6 +41,9 @@ public class StockOfficerBillController {
     @Autowired
     private AssistantBillRepository assistantBillRepository;
 
+    @jakarta.persistence.PersistenceContext
+    private jakarta.persistence.EntityManager entityManager;
+
     @GetMapping("/test")
     public ResponseEntity<String> test() {
         return ResponseEntity.ok("Controller is reachable");
@@ -473,255 +476,117 @@ public class StockOfficerBillController {
                 return ResponseEntity.badRequest().body(Map.of("success", false, "message", "No bills selected"));
             }
 
-            Set<Long> processedIdSet = new java.util.HashSet<>();
-            Set<String> processedRegNos = new java.util.HashSet<>();
-            int count = 0;
+            // 1. Fetch matching StockOfficerBills in ONE single fast query
+            List<StockOfficerBill> billsToProcess = new java.util.ArrayList<>();
+            if (!idList.isEmpty()) {
+                billsToProcess.addAll(repository.findAllById(idList));
+            }
+            if (!regNoList.isEmpty()) {
+                for (String reg : regNoList) {
+                    repository.findByBillRegisterNo(reg).ifPresent(billsToProcess::add);
+                }
+            }
 
-            // 1. Process bills by ID
-            for (Long id : idList) {
-                if (processedIdSet.contains(id)) continue;
-                Optional<StockOfficerBill> billOpt = repository.findById(id);
-                if (billOpt.isPresent()) {
-                    StockOfficerBill bill = billOpt.get();
-                    processedIdSet.add(id);
-                    if (bill.getBillRegisterNo() != null) {
-                        processedRegNos.add(bill.getBillRegisterNo());
-                    }
+            if (billsToProcess.isEmpty()) {
+                return ResponseEntity.ok(Map.of("success", true, "count", 0, "message", "0 Bill(s) processed."));
+            }
 
-                    // Update Master Record in NewBillDetail
-                    Optional<NewBillDetail> nbOpt = newBillDetailRepository.findByBillRegisterNo(bill.getBillRegisterNo());
-                    if (nbOpt.isPresent()) {
-                        NewBillDetail nb = nbOpt.get();
-                        if ("RECORD_CLERK".equalsIgnoreCase(action) || "DISTRIBUTE".equalsIgnoreCase(action)) {
-                            nb.setStockBookName(stockBookName);
-                            nb.setStockBookPageNo(pageNo);
-                            nb.setBillStatus("FORWARDED_TO_RECORD_CLERK");
-                            nb.setCurrentStage("RECORD_CLERK");
-                            nb.setPendingPaid("Process");
-                        } else if ("REJECT".equalsIgnoreCase(action)) {
-                            nb.setBillStatus("REJECTED_BY_STOCK");
-                            nb.setPendingPaid("Pending");
-                        }
-                        newBillDetailRepository.save(nb);
-                    }
+            Set<String> regNos = new java.util.HashSet<>();
+            List<AssistantBill> rcBillsToSave = new java.util.ArrayList<>();
+            List<RejectedBill> rejectedBillsToSave = new java.util.ArrayList<>();
+            LocalDateTime now = LocalDateTime.now();
 
+            for (StockOfficerBill bill : billsToProcess) {
+                if (bill.getBillRegisterNo() != null && !bill.getBillRegisterNo().isBlank()) {
+                    regNos.add(bill.getBillRegisterNo());
+                }
+
+                if ("RECORD_CLERK".equalsIgnoreCase(action) || "DISTRIBUTE".equalsIgnoreCase(action)) {
+                    bill.setStatus("FORWARDED_TO_RECORD_CLERK");
+                    bill.setStockBookName(stockBookName);
+                    bill.setPageNo(pageNo);
+
+                    AssistantBill rcBill = new AssistantBill();
+                    rcBill.setBillRegisterNo(bill.getBillRegisterNo());
+                    rcBill.setTargetAssistant("RC");
+                    rcBill.setSourceStockOfficer(bill.getTargetOfficer());
+                    rcBill.setStockBookName(stockBookName);
+                    rcBill.setStockBookPageNo(pageNo);
+                    rcBill.setReceivedDate(bill.getReceivedDate());
+                    rcBill.setCompanyNameAndAddress(bill.getCompanyNameAndAddress());
+                    rcBill.setInvoiceNo(bill.getInvoiceNo());
+                    rcBill.setInvoiceDate(bill.getInvoiceDate());
+                    rcBill.setAmount(bill.getAmount());
+                    rcBill.setAttachedInvoiceName(bill.getAttachedInvoiceName());
+                    rcBill.setAttachedInvoiceType(bill.getAttachedInvoiceType());
+                    rcBill.setAttachedInvoiceData(bill.getAttachedInvoiceData());
+                    rcBill.setAttachedSupplyOrderName(bill.getAttachedSupplyOrderName());
+                    rcBill.setAttachedSupplyOrderType(bill.getAttachedSupplyOrderType());
+                    rcBill.setAttachedSupplyOrderData(bill.getAttachedSupplyOrderData());
+                    rcBill.setSupplyOrderNo(bill.getSupplyOrderNo());
+                    rcBill.setSupplyOrderDate(bill.getSupplyOrderDate());
+                    rcBill.setSupplyTo(bill.getSupplyTo());
+                    rcBill.setStatus("FORWARDED_TO_RECORD_CLERK");
+                    rcBill.setForwardedAt(now);
+                    rcBillsToSave.add(rcBill);
+                } else if ("REJECT".equalsIgnoreCase(action)) {
+                    bill.setStatus("REJECTED");
+
+                    RejectedBill rejected = new RejectedBill();
+                    rejected.setBillRegisterNo(bill.getBillRegisterNo());
+                    rejected.setRejectStockOfficer(bill.getTargetOfficer());
+                    rejected.setStockBookName(stockBookName);
+                    rejected.setPageNo(pageNo);
+                    rejected.setReceivedDate(bill.getReceivedDate());
+                    rejected.setCompanyNameAndAddress(bill.getCompanyNameAndAddress());
+                    rejected.setInvoiceNo(bill.getInvoiceNo());
+                    rejected.setInvoiceDate(bill.getInvoiceDate());
+                    rejected.setAmount(bill.getAmount());
+                    rejected.setAttachedInvoiceName(bill.getAttachedInvoiceName());
+                    rejected.setAttachedInvoiceType(bill.getAttachedInvoiceType());
+                    rejected.setAttachedInvoiceData(bill.getAttachedInvoiceData());
+                    rejected.setAttachedSupplyOrderName(bill.getAttachedSupplyOrderName());
+                    rejected.setAttachedSupplyOrderType(bill.getAttachedSupplyOrderType());
+                    rejected.setAttachedSupplyOrderData(bill.getAttachedSupplyOrderData());
+                    rejected.setSupplyOrderNo(bill.getSupplyOrderNo());
+                    rejected.setSupplyOrderDate(bill.getSupplyOrderDate());
+                    rejected.setSupplyTo(bill.getSupplyTo());
+                    rejected.setRejectedAt(now);
+                    rejectedBillsToSave.add(rejected);
+                }
+            }
+
+            // 2. High-speed bulk updates for NewBillDetail in chunks of 500
+            if (!regNos.isEmpty()) {
+                List<String> regList = new java.util.ArrayList<>(regNos);
+                for (int i = 0; i < regList.size(); i += 500) {
+                    List<String> chunk = regList.subList(i, Math.min(i + 500, regList.size()));
                     if ("RECORD_CLERK".equalsIgnoreCase(action) || "DISTRIBUTE".equalsIgnoreCase(action)) {
-                        bill.setStatus("FORWARDED_TO_RECORD_CLERK");
-                        bill.setStockBookName(stockBookName);
-                        bill.setPageNo(pageNo);
-
-                        AssistantBill rcBill = new AssistantBill();
-                        rcBill.setBillRegisterNo(bill.getBillRegisterNo());
-                        rcBill.setTargetAssistant("RC");
-                        rcBill.setSourceStockOfficer(bill.getTargetOfficer());
-                        rcBill.setStockBookName(stockBookName);
-                        rcBill.setStockBookPageNo(pageNo);
-                        rcBill.setReceivedDate(bill.getReceivedDate());
-                        rcBill.setCompanyNameAndAddress(bill.getCompanyNameAndAddress());
-                        rcBill.setInvoiceNo(bill.getInvoiceNo());
-                        rcBill.setInvoiceDate(bill.getInvoiceDate());
-                        rcBill.setAmount(bill.getAmount());
-                        rcBill.setAttachedInvoiceName(bill.getAttachedInvoiceName());
-                        rcBill.setAttachedInvoiceType(bill.getAttachedInvoiceType());
-                        rcBill.setAttachedInvoiceData(bill.getAttachedInvoiceData());
-                        rcBill.setAttachedSupplyOrderName(bill.getAttachedSupplyOrderName());
-                        rcBill.setAttachedSupplyOrderType(bill.getAttachedSupplyOrderType());
-                        rcBill.setAttachedSupplyOrderData(bill.getAttachedSupplyOrderData());
-                        rcBill.setSupplyOrderNo(bill.getSupplyOrderNo());
-                        rcBill.setSupplyOrderDate(bill.getSupplyOrderDate());
-                        rcBill.setSupplyTo(bill.getSupplyTo());
-                        rcBill.setStatus("FORWARDED_TO_RECORD_CLERK");
-                        rcBill.setForwardedAt(LocalDateTime.now());
-
-                        assistantBillRepository.save(rcBill);
-                        count++;
+                        entityManager.createQuery("UPDATE NewBillDetail nb SET nb.stockBookName = :sb, nb.stockBookPageNo = :pg, nb.billStatus = 'FORWARDED_TO_RECORD_CLERK', nb.currentStage = 'RECORD_CLERK', nb.pendingPaid = 'Process' WHERE nb.billRegisterNo IN :regs")
+                                .setParameter("sb", stockBookName)
+                                .setParameter("pg", pageNo)
+                                .setParameter("regs", chunk)
+                                .executeUpdate();
                     } else if ("REJECT".equalsIgnoreCase(action)) {
-                        bill.setStatus("REJECTED");
-
-                        RejectedBill rejected = new RejectedBill();
-                        rejected.setBillRegisterNo(bill.getBillRegisterNo());
-                        rejected.setRejectStockOfficer(bill.getTargetOfficer());
-                        rejected.setStockBookName(stockBookName);
-                        rejected.setPageNo(pageNo);
-                        rejected.setReceivedDate(bill.getReceivedDate());
-                        rejected.setCompanyNameAndAddress(bill.getCompanyNameAndAddress());
-                        rejected.setInvoiceNo(bill.getInvoiceNo());
-                        rejected.setInvoiceDate(bill.getInvoiceDate());
-                        rejected.setAmount(bill.getAmount());
-                        rejected.setAttachedInvoiceName(bill.getAttachedInvoiceName());
-                        rejected.setAttachedInvoiceType(bill.getAttachedInvoiceType());
-                        rejected.setAttachedInvoiceData(bill.getAttachedInvoiceData());
-                        rejected.setAttachedSupplyOrderName(bill.getAttachedSupplyOrderName());
-                        rejected.setAttachedSupplyOrderType(bill.getAttachedSupplyOrderType());
-                        rejected.setAttachedSupplyOrderData(bill.getAttachedSupplyOrderData());
-                        rejected.setSupplyOrderNo(bill.getSupplyOrderNo());
-                        rejected.setSupplyOrderDate(bill.getSupplyOrderDate());
-                        rejected.setSupplyTo(bill.getSupplyTo());
-                        rejected.setRejectedAt(LocalDateTime.now());
-
-                        rejectedBillRepository.save(rejected);
-                        count++;
-                    }
-                    repository.save(bill);
-
-                    // Duplicate processing cascade — forward duplicate invoices from same company
-                    if (bill.getInvoiceNo() != null && !bill.getInvoiceNo().trim().isEmpty()) {
-                        String invNo = bill.getInvoiceNo().trim();
-                        String comp = bill.getCompanyNameAndAddress();
-                        String core1 = com.example.demo.service.NewBillDetailService.getCoreCompanyName(comp);
-
-                        List<StockOfficerBill> duplicates = repository.findByStatusOrderByCreatedAtDesc("PENDING");
-                        for (StockOfficerBill dup : duplicates) {
-                            if (dup.getId().equals(bill.getId()) || processedIdSet.contains(dup.getId())) continue;
-                            String otherInv = dup.getInvoiceNo();
-                            if (otherInv != null && invNo.equalsIgnoreCase(otherInv.trim())) {
-                                String otherComp = dup.getCompanyNameAndAddress();
-                                String core2 = com.example.demo.service.NewBillDetailService.getCoreCompanyName(otherComp);
-                                if (core1.equalsIgnoreCase(core2)) {
-                                    processedIdSet.add(dup.getId());
-                                    if (dup.getBillRegisterNo() != null) processedRegNos.add(dup.getBillRegisterNo());
-
-                                    Optional<NewBillDetail> dupNbOpt = newBillDetailRepository.findByBillRegisterNo(dup.getBillRegisterNo());
-                                    if (dupNbOpt.isPresent()) {
-                                        NewBillDetail dupNb = dupNbOpt.get();
-                                        if (!"REJECT".equalsIgnoreCase(action)) {
-                                            dupNb.setStockBookName(stockBookName);
-                                            dupNb.setStockBookPageNo(pageNo);
-                                            dupNb.setBillStatus("FORWARDED_TO_RECORD_CLERK");
-                                            dupNb.setCurrentStage("RECORD_CLERK");
-                                            dupNb.setPendingPaid("Process");
-                                        } else {
-                                            dupNb.setBillStatus("REJECTED_BY_STOCK");
-                                            dupNb.setPendingPaid("Pending");
-                                        }
-                                        newBillDetailRepository.save(dupNb);
-                                    }
-
-                                    if (!"REJECT".equalsIgnoreCase(action)) {
-                                        dup.setStockBookName(stockBookName);
-                                        dup.setPageNo(pageNo);
-                                        dup.setStatus("FORWARDED_TO_RECORD_CLERK");
-
-                                        AssistantBill dupRcBill = new AssistantBill();
-                                        dupRcBill.setBillRegisterNo(dup.getBillRegisterNo());
-                                        dupRcBill.setTargetAssistant("RC");
-                                        dupRcBill.setSourceStockOfficer(dup.getTargetOfficer());
-                                        dupRcBill.setStockBookName(stockBookName);
-                                        dupRcBill.setStockBookPageNo(pageNo);
-                                        dupRcBill.setReceivedDate(dup.getReceivedDate());
-                                        dupRcBill.setCompanyNameAndAddress(dup.getCompanyNameAndAddress());
-                                        dupRcBill.setInvoiceNo(dup.getInvoiceNo());
-                                        dupRcBill.setInvoiceDate(dup.getInvoiceDate());
-                                        dupRcBill.setAmount(dup.getAmount());
-                                        dupRcBill.setAttachedInvoiceName(dup.getAttachedInvoiceName());
-                                        dupRcBill.setAttachedInvoiceType(dup.getAttachedInvoiceType());
-                                        dupRcBill.setAttachedInvoiceData(dup.getAttachedInvoiceData());
-                                        dupRcBill.setAttachedSupplyOrderName(dup.getAttachedSupplyOrderName());
-                                        dupRcBill.setAttachedSupplyOrderType(dup.getAttachedSupplyOrderType());
-                                        dupRcBill.setAttachedSupplyOrderData(dup.getAttachedSupplyOrderData());
-                                        dupRcBill.setSupplyOrderNo(dup.getSupplyOrderNo());
-                                        dupRcBill.setSupplyOrderDate(dup.getSupplyOrderDate());
-                                        dupRcBill.setSupplyTo(dup.getSupplyTo());
-                                        dupRcBill.setStatus("FORWARDED_TO_RECORD_CLERK");
-                                        dupRcBill.setForwardedAt(LocalDateTime.now());
-                                        assistantBillRepository.save(dupRcBill);
-                                        count++;
-                                    } else {
-                                        dup.setStatus("REJECTED");
-
-                                        RejectedBill dupRejected = new RejectedBill();
-                                        dupRejected.setBillRegisterNo(dup.getBillRegisterNo());
-                                        dupRejected.setRejectStockOfficer(dup.getTargetOfficer());
-                                        dupRejected.setStockBookName(stockBookName);
-                                        dupRejected.setPageNo(pageNo);
-                                        dupRejected.setReceivedDate(dup.getReceivedDate());
-                                        dupRejected.setCompanyNameAndAddress(dup.getCompanyNameAndAddress());
-                                        dupRejected.setInvoiceNo(dup.getInvoiceNo());
-                                        dupRejected.setInvoiceDate(dup.getInvoiceDate());
-                                        dupRejected.setAmount(dup.getAmount());
-                                        dupRejected.setAttachedInvoiceName(dup.getAttachedInvoiceName());
-                                        dupRejected.setAttachedInvoiceType(dup.getAttachedInvoiceType());
-                                        dupRejected.setAttachedInvoiceData(dup.getAttachedInvoiceData());
-                                        dupRejected.setAttachedSupplyOrderName(dup.getAttachedSupplyOrderName());
-                                        dupRejected.setAttachedSupplyOrderType(dup.getAttachedSupplyOrderType());
-                                        dupRejected.setAttachedSupplyOrderData(dup.getAttachedSupplyOrderData());
-                                        dupRejected.setSupplyOrderNo(dup.getSupplyOrderNo());
-                                        dupRejected.setSupplyOrderDate(dup.getSupplyOrderDate());
-                                        dupRejected.setSupplyTo(dup.getSupplyTo());
-                                        dupRejected.setRejectedAt(LocalDateTime.now());
-                                        rejectedBillRepository.save(dupRejected);
-                                        count++;
-                                    }
-                                    repository.save(dup);
-                                }
-                            }
-                        }
+                        entityManager.createQuery("UPDATE NewBillDetail nb SET nb.billStatus = 'REJECTED_BY_STOCK', nb.pendingPaid = 'Pending' WHERE nb.billRegisterNo IN :regs")
+                                .setParameter("regs", chunk)
+                                .executeUpdate();
                     }
                 }
             }
 
-            // 2. Process bills by Register Number if any
-            for (String regNo : regNoList) {
-                if (processedRegNos.contains(regNo)) continue;
-                Optional<StockOfficerBill> billOpt = repository.findByBillRegisterNo(regNo);
-                if (billOpt.isPresent()) {
-                    StockOfficerBill bill = billOpt.get();
-                    if (!processedIdSet.contains(bill.getId())) {
-                        processedIdSet.add(bill.getId());
-                        processedRegNos.add(regNo);
+            // 3. Batch save all updated StockOfficerBills
+            repository.saveAll(billsToProcess);
 
-                        Optional<NewBillDetail> nbOpt = newBillDetailRepository.findByBillRegisterNo(regNo);
-                        if (nbOpt.isPresent()) {
-                            NewBillDetail nb = nbOpt.get();
-                            if ("RECORD_CLERK".equalsIgnoreCase(action) || "DISTRIBUTE".equalsIgnoreCase(action)) {
-                                nb.setStockBookName(stockBookName);
-                                nb.setStockBookPageNo(pageNo);
-                                nb.setBillStatus("FORWARDED_TO_RECORD_CLERK");
-                                nb.setCurrentStage("RECORD_CLERK");
-                                nb.setPendingPaid("Process");
-                            } else if ("REJECT".equalsIgnoreCase(action)) {
-                                nb.setBillStatus("REJECTED_BY_STOCK");
-                                nb.setPendingPaid("Pending");
-                            }
-                            newBillDetailRepository.save(nb);
-                        }
-
-                        if ("RECORD_CLERK".equalsIgnoreCase(action) || "DISTRIBUTE".equalsIgnoreCase(action)) {
-                            bill.setStatus("FORWARDED_TO_RECORD_CLERK");
-                            bill.setStockBookName(stockBookName);
-                            bill.setPageNo(pageNo);
-
-                            AssistantBill rcBill = new AssistantBill();
-                            rcBill.setBillRegisterNo(bill.getBillRegisterNo());
-                            rcBill.setTargetAssistant("RC");
-                            rcBill.setSourceStockOfficer(bill.getTargetOfficer());
-                            rcBill.setStockBookName(stockBookName);
-                            rcBill.setStockBookPageNo(pageNo);
-                            rcBill.setReceivedDate(bill.getReceivedDate());
-                            rcBill.setCompanyNameAndAddress(bill.getCompanyNameAndAddress());
-                            rcBill.setInvoiceNo(bill.getInvoiceNo());
-                            rcBill.setInvoiceDate(bill.getInvoiceDate());
-                            rcBill.setAmount(bill.getAmount());
-                            rcBill.setAttachedInvoiceName(bill.getAttachedInvoiceName());
-                            rcBill.setAttachedInvoiceType(bill.getAttachedInvoiceType());
-                            rcBill.setAttachedInvoiceData(bill.getAttachedInvoiceData());
-                            rcBill.setAttachedSupplyOrderName(bill.getAttachedSupplyOrderName());
-                            rcBill.setAttachedSupplyOrderType(bill.getAttachedSupplyOrderType());
-                            rcBill.setAttachedSupplyOrderData(bill.getAttachedSupplyOrderData());
-                            rcBill.setSupplyOrderNo(bill.getSupplyOrderNo());
-                            rcBill.setSupplyOrderDate(bill.getSupplyOrderDate());
-                            rcBill.setSupplyTo(bill.getSupplyTo());
-                            rcBill.setStatus("FORWARDED_TO_RECORD_CLERK");
-                            rcBill.setForwardedAt(LocalDateTime.now());
-
-                            assistantBillRepository.save(rcBill);
-                            count++;
-                        }
-                        repository.save(bill);
-                    }
-                }
+            // 4. Batch save all AssistantBill or RejectedBill records
+            if (!rcBillsToSave.isEmpty()) {
+                assistantBillRepository.saveAll(rcBillsToSave);
+            }
+            if (!rejectedBillsToSave.isEmpty()) {
+                rejectedBillRepository.saveAll(rejectedBillsToSave);
             }
 
+            int count = billsToProcess.size();
             String msg = count + " Bill(s) Processed Successfully.";
             if ("REJECT".equalsIgnoreCase(action)) {
                 msg = count + " Bill(s) Rejected Successfully.";
