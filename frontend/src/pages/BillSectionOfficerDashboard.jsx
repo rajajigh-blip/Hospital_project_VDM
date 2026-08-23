@@ -39,7 +39,14 @@ const BillSectionOfficerDashboard = () => {
       const response = await fetch(`${API_BASE_URL}/api/deleted-bills`);
       if (response.ok) {
         const data = await response.json();
-        setDeletedBills(Array.isArray(data) ? data : []);
+        console.log("Fetched deleted bills:", data);
+        if (Array.isArray(data)) {
+          setDeletedBills(data);
+        } else if (data && Array.isArray(data.deletedBills)) {
+          setDeletedBills(data.deletedBills);
+        } else {
+          setDeletedBills([]);
+        }
       } else {
         setDeletedBills([]);
       }
@@ -241,6 +248,9 @@ const BillSectionOfficerDashboard = () => {
       alert("Please select at least one bill to delete.");
       return;
     }
+    const selectedList = pendingBills.filter(b => selectedBills.has(b.id));
+    console.log("Selected bills to delete:", selectedList);
+
     if (!window.confirm(`Are you sure you want to DELETE ${selectedBills.size} selected bill(s) from Route-2?`)) return;
 
     setProcessing(true);
@@ -251,9 +261,28 @@ const BillSectionOfficerDashboard = () => {
         body: JSON.stringify([...selectedBills]),
       });
       const data = await response.json();
-      if (response.ok) {
-        alert(data.message || 'Bills successfully deleted and routed to Superintendent/JAO');
+      console.log("Delete API response:", data);
+
+      if (response.ok && data.success !== false) {
+        // 1. Remove deleted bills from pending list immediately
+        setPendingBills(prev => prev.filter(b => !selectedBills.has(b.id)));
+
+        // 2. Update deleted bills state immediately
+        if (data.deletedBills && Array.isArray(data.deletedBills)) {
+          setDeletedBills(data.deletedBills);
+        } else {
+          const newDeletedEntries = selectedList.map(b => ({
+            ...b,
+            deletedAt: new Date().toISOString(),
+            deletedBy: 'Billing Section Officer',
+            deletedFromStage: 'BILL_SECTION',
+            deleteReason: 'Deleted from Bill Section Dashboard'
+          }));
+          setDeletedBills(prev => [...newDeletedEntries, ...prev]);
+        }
+
         setSelectedBills(new Set());
+        alert(data.message || 'Bills successfully deleted and routed to Superintendent/JAO');
         fetchPendingBills();
         fetchDeletedBills();
       } else {
@@ -261,7 +290,7 @@ const BillSectionOfficerDashboard = () => {
       }
     } catch (error) {
       console.error("Delete error:", error);
-      alert('Connection error');
+      alert('Connection error deleting bills');
     } finally {
       setProcessing(false);
     }
@@ -388,7 +417,8 @@ const BillSectionOfficerDashboard = () => {
 
   // Delete All Filtered Duplicates
   const handleDeleteAllDuplicates = async () => {
-    const allDuplicateIds = duplicateGroups.flatMap(g => g.bills.map(b => b.id));
+    const allDuplicateBills = duplicateGroups.flatMap(g => g.bills);
+    const allDuplicateIds = allDuplicateBills.map(b => b.id);
     if (allDuplicateIds.length === 0) {
       alert("No duplicate bills to delete.");
       return;
@@ -403,16 +433,31 @@ const BillSectionOfficerDashboard = () => {
         body: JSON.stringify(allDuplicateIds),
       });
       const data = await response.json();
-      if (response.ok) {
-        alert(data.message || 'All Duplicate bills successfully deleted');
+      if (response.ok && data.success !== false) {
+        const deletedIdSet = new Set(allDuplicateIds);
+        setPendingBills(prev => prev.filter(b => !deletedIdSet.has(b.id)));
+        if (data.deletedBills && Array.isArray(data.deletedBills)) {
+          setDeletedBills(data.deletedBills);
+        } else {
+          const newDeletedEntries = allDuplicateBills.map(b => ({
+            ...b,
+            deletedAt: new Date().toISOString(),
+            deletedBy: 'Billing Section Officer',
+            deletedFromStage: 'BILL_SECTION',
+            deleteReason: 'Duplicate bills cleanup from Bill Section'
+          }));
+          setDeletedBills(prev => [...newDeletedEntries, ...prev]);
+        }
         setSelectedBills(new Set());
+        alert(data.message || 'All Duplicate bills successfully deleted');
         fetchPendingBills();
+        fetchDeletedBills();
       } else {
         alert(data.message || 'Failed to delete duplicate bills');
       }
     } catch (error) {
       console.error("Delete error:", error);
-      alert('Connection error');
+      alert('Connection error deleting duplicate bills');
     } finally {
       setProcessing(false);
     }
