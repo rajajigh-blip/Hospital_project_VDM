@@ -1,16 +1,6 @@
-const CACHE_NAME = 'hospital-app-v35';
-const urlsToCache = [
-  '/',
-  '/index.html',
-  '/manifest.json'
-];
+const CACHE_NAME = 'hospital-app-v36';
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => {
-      return cache.addAll(urlsToCache);
-    })
-  );
   self.skipWaiting();
 });
 
@@ -24,28 +14,19 @@ self.addEventListener('activate', (event) => {
           }
         })
       );
-    })
+    }).then(() => self.clients.claim())
   );
-  self.clients.claim();
 });
 
 self.addEventListener('fetch', (event) => {
-  // Only handle GET requests
   if (event.request.method !== 'GET') return;
-  
-  // Skip API network requests from cache to ensure fresh data
   if (event.request.url.includes('/api/')) return;
 
-  // Use Network-First strategy
+  // Always fetch fresh from network
   event.respondWith(
     fetch(event.request)
-      .then((networkResponse) => {
-        // Optionally cache the new response here
-        return networkResponse;
-      })
-      .catch(() => {
-        // Fallback to cache if offline
-        return caches.match(event.request);
-      })
+      .then((response) => response)
+      .catch(() => caches.match(event.request))
   );
 });
+
