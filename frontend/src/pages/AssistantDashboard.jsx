@@ -1659,10 +1659,18 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     setFilters(newFilters.length ? newFilters : [{ column: 'All Columns', value: '' }]);
   };
 
+  const currentSourceBills = (() => {
+    if (activeTab === 'deleted') return deletedBills || [];
+    if (activeTab === 'paid') return paidBills || [];
+    if (activeTab === 'forwarded') return forwardedBills || [];
+    if (activeTab === 'all') return allBills || [];
+    return bills || [];
+  })();
+
   const uniqueCompanies = useMemo(() => {
     const companies = new Set();
     currentSourceBills.forEach(b => {
-      if (b.companyNameAndAddress) {
+      if (b && b.companyNameAndAddress) {
         const name = b.companyNameAndAddress.split(',')[0].trim();
         if (name) companies.add(name);
       }
@@ -1682,13 +1690,6 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     setFilters(newFilters);
   };
 
-  const currentSourceBills = (() => {
-    if (activeTab === 'deleted') return deletedBills;
-    if (activeTab === 'paid') return paidBills;
-    if (activeTab === 'forwarded') return forwardedBills;
-    if (activeTab === 'all') return allBills;
-    return bills;
-  })();
   const filteredBills = currentSourceBills.filter(bill => {
     return filters.every(filter => {
       const searchColumn = filter.column;

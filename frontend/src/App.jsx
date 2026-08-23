@@ -331,7 +331,7 @@ function AppLayout() {
           <Route path="/assistant-register" element={<AssistantRegisterPage />} />
           <Route path="/assistant-dashboard" element={
             <AssistantProtectedRoute>
-              <AssistantDashboard />
+              <ErrorBoundary><AssistantDashboard /></ErrorBoundary>
             </AssistantProtectedRoute>
           } />
 
