@@ -361,13 +361,20 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
             const delData = await delRes.json();
             let serverBills = Array.isArray(delData) ? delData : (delData?.deletedBills || []);
             const map = new Map();
-            serverBills.forEach(b => {
-              const key = b.billRegisterNo || b.id;
-              if (key) map.set(key, b);
+            const getBillKey = (b, idx) => {
+              if (b.billRegisterNo && String(b.billRegisterNo).trim()) return 'reg_' + String(b.billRegisterNo).trim();
+              if (b.id != null && !String(b.id).startsWith('del_')) return 'id_' + String(b.id);
+              if (b.invoiceNo && String(b.invoiceNo).trim()) return 'inv_' + String(b.invoiceNo).trim();
+              return 'item_' + idx;
+            };
+
+            serverBills.forEach((b, i) => {
+              const k = getBillKey(b, i);
+              map.set(k, b);
             });
-            local.forEach(b => {
-              const key = b.billRegisterNo || b.id;
-              if (key && !map.has(key)) map.set(key, b);
+            local.forEach((b, i) => {
+              const k = getBillKey(b, 'local_' + i);
+              if (!map.has(k)) map.set(k, b);
             });
             const merged = Array.from(map.values()).sort((a, b) => new Date(b.deletedAt || 0) - new Date(a.deletedAt || 0));
             setDeletedBills(merged);
