@@ -115,7 +115,16 @@ function StockOfficerProtectedRoute({ children }) {
   return children;
 }
 
-// Client-Side Router Protection Guard (for all non-letters sections)
+// ✅ Dedicated guard for Assistant / Record Clerk
+function AssistantProtectedRoute({ children }) {
+  const token = localStorage.getItem('jwtToken') || localStorage.getItem('assistantToken');
+  const asstType = localStorage.getItem('assistantType') || localStorage.getItem('assistantRole');
+  const userRole = localStorage.getItem('userRole');
+  if (!token && !asstType && userRole !== 'ASSISTANT') {
+    return <Navigate to="/assistant-login" replace />;
+  }
+  return children;
+}
 function ProtectedRoute({ children, allowedRoles, redirectTo = '/' }) {
   const token = localStorage.getItem('jwtToken');
   console.log('[Security Guard] Checking path:', window.location.pathname);
@@ -321,9 +330,9 @@ function AppLayout() {
           } />
           <Route path="/assistant-register" element={<AssistantRegisterPage />} />
           <Route path="/assistant-dashboard" element={
-            <ProtectedRoute allowedRoles={['ASSISTANT']} redirectTo="/assistant-login">
+            <AssistantProtectedRoute>
               <AssistantDashboard />
-            </ProtectedRoute>
+            </AssistantProtectedRoute>
           } />
 
           {/* Letter Management */}
