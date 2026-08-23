@@ -762,37 +762,37 @@ const StockOfficerDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => 
     });
   };
 
+  const getHeaderTitle = () => {
+    let name = officerName || 'Stock1';
+    let type = officerType || 'SO-1';
+    if (name.toLowerCase().includes('stock') && !name.includes('(')) {
+      const num = type.replace(/\D+/g, '') || name.replace(/\D+/g, '') || '1';
+      return `Stock${num} (SO-${num})`;
+    }
+    return `${name} (${type})`;
+  };
+
   return (
-    <div className="stock-dashboard-container" style={{ padding: 0, width: '100%' }}>
-      {/* Top Navigation Header Bar (Image 17 Top Header) */}
+    <div className="stock-dashboard-container" style={{ width: '100vw', maxWidth: '100%', minHeight: '100vh', margin: 0, padding: 0, backgroundColor: '#f8fafc', overflowX: 'hidden' }}>
+      {/* Top Navbar */}
       {!isUnifiedView && (
-        <header style={{
-          backgroundColor: 'white',
-          borderBottom: '1px solid #e2e8f0',
-          padding: '0.75rem 1.25rem',
-          display: 'flex',
-          justify: 'space-between',
-          alignItems: 'center',
-          flexWrap: 'wrap',
-          gap: '1rem',
-          boxShadow: '0 1px 3px rgba(0,0,0,0.03)'
-        }}>
+        <header className="stock-top-nav" style={{ width: '100%', maxWidth: '100%', margin: 0, padding: '0.75rem 2rem', backgroundColor: '#ffffff', borderBottom: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
-            <h2 style={{ margin: 0, fontSize: '1.15rem', color: '#0f172a', fontWeight: '800', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-              <span style={{ fontSize: '1.3rem' }}>🏛️</span> Government Hospital Virudhachalam
+            <h2 style={{ margin: 0, fontSize: '1.2rem', color: '#0f172a', fontWeight: '800', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              <span style={{ fontSize: '1.4rem' }}>🏛️</span> Government Hospital Virudhachalam
             </h2>
-            <span style={{ padding: '0.25rem 0.65rem', backgroundColor: '#fef3c7', color: '#b45309', borderRadius: '0.375rem', fontWeight: '700', fontSize: '0.82rem', display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}>
-              <Package size={15} /> Inventory System
+            <span style={{ backgroundColor: '#fef3c7', color: '#b45309', padding: '0.2rem 0.6rem', borderRadius: '0.375rem', fontSize: '0.75rem', fontWeight: '700', border: '1px solid #fde68a' }}>
+              📦 Inventory System
             </span>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', flexWrap: 'wrap' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', padding: '0.35rem 0.75rem', backgroundColor: '#f8fafc', borderRadius: '9999px', border: '1px solid #e2e8f0' }}>
-              <div style={{ width: '28px', height: '28px', backgroundColor: '#d97706', color: 'white', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: '800', fontSize: '0.85rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', backgroundColor: '#f1f5f9', padding: '0.35rem 0.75rem', borderRadius: '2rem' }}>
+              <div style={{ width: '28px', height: '28px', borderRadius: '50%', backgroundColor: '#ea580c', color: 'white', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 'bold', fontSize: '0.85rem' }}>
                 {officerType.charAt(0)}
               </div>
-              <div style={{ display: 'flex', flexDirection: 'column' }}>
-                <span style={{ fontSize: '0.85rem', fontWeight: '700', color: '#1e293b', lineHeight: 1.1 }}>{officerName}</span>
+              <div style={{ display: 'flex', flexDirection: 'column', lineHeight: 1.1 }}>
+                <span style={{ fontSize: '0.85rem', fontWeight: '700', color: '#1e293b' }}>{officerName}</span>
                 <span style={{ fontSize: '0.75rem', color: '#64748b' }}>{officerType}</span>
               </div>
             </div>
@@ -824,7 +824,7 @@ const StockOfficerDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => 
                     <ArrowLeft size={16} /> Back
                   </button>
                 )}
-                Assigned Bills & Invoices
+                {getHeaderTitle()}
               </h1>
               <p style={{ margin: '0.2rem 0 0 0', color: '#64748b', fontSize: '0.88rem' }}>Manage the items and bills forwarded to your department.</p>
             </div>
