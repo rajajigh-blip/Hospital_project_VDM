@@ -1819,13 +1819,15 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
 
         // 2. Remove from active bills immediately
         setBills(prev => prev.filter(b => b.id !== bill.id && b.billRegisterNo !== bill.billRegisterNo));
+        setAllBills(prev => prev.filter(b => b.id !== bill.id && b.billRegisterNo !== bill.billRegisterNo));
 
         try {
           const res = await fetch(`${API_BASE_URL}/api/bills/bulk-delete`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
-              regNos: [bill.billRegisterNo],
+              regNos: bill.billRegisterNo ? [bill.billRegisterNo] : [],
+              ids: bill.id ? [bill.id] : [],
               deletedBy: assistantName || assistantType,
               deletedFromStage: assistantType,
               deleteReason: `Deleted from ${assistantType} Dashboard`
@@ -1844,8 +1846,15 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
 
   const handleBulkDelete = () => {
     if (selectedBills.size === 0) return;
-    const selectedList = bills.filter(b => selectedBills.has(b.id));
+    const pool = [...billsWithStats, ...finalFilteredBills, ...allBills, ...bills];
+    const poolMap = new Map();
+    pool.forEach(b => {
+      if (b && b.id != null) poolMap.set(b.id, b);
+    });
+
+    const selectedList = Array.from(selectedBills).map(id => poolMap.get(id)).filter(Boolean);
     const selectedRegNos = selectedList.map(b => b.billRegisterNo).filter(Boolean);
+    const selectedIds = Array.from(selectedBills);
 
     setConfirmModal({
       isOpen: true,
@@ -1879,7 +1888,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
 
         // 2. Remove from active bills immediately
         setBills(prev => prev.filter(b => !selectedBills.has(b.id)));
-        const idsToDelete = Array.from(selectedBills);
+        setAllBills(prev => prev.filter(b => !selectedBills.has(b.id)));
         setSelectedBills(new Set());
 
         try {
@@ -1888,13 +1897,14 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               regNos: selectedRegNos,
+              ids: selectedIds,
               deletedBy: assistantName || assistantType,
               deletedFromStage: assistantType,
               deleteReason: `Bulk deleted from ${assistantType} Dashboard`
             })
           });
           const data = await res.json();
-          setSuccessModal({ isOpen: true, message: data.message || `${idsToDelete.length} bill(s) deleted and routed to Superintendent/JAO successfully!` });
+          setSuccessModal({ isOpen: true, message: data.message || `${selectedIds.length} bill(s) deleted and routed to Superintendent/JAO successfully!` });
           fetchBills();
         } catch (err) {
           console.warn('Bulk delete network notice, archived locally:', err);

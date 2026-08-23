@@ -255,23 +255,60 @@ public class NewBillDetailController {
         }
     }
 
+    @Autowired
+    private com.example.demo.repository.DeletedBillRepository deletedBillRepository;
+
     @PostMapping("/bulk-delete")
     public ResponseEntity<?> bulkDeleteBills(@RequestBody Map<String, Object> payload) {
         Object regNosObj = payload.get("regNos");
-        List<String> regNos = null;
+        List<String> regNos = new java.util.ArrayList<>();
         if (regNosObj instanceof List<?>) {
-            regNos = ((List<?>) regNosObj).stream().map(Object::toString).toList();
+            for (Object item : (List<?>) regNosObj) {
+                if (item != null && !item.toString().isBlank()) {
+                    regNos.add(item.toString().trim());
+                }
+            }
         }
-        if (regNos == null || regNos.isEmpty()) {
-            return ResponseEntity.badRequest().body(Map.of("success", false, "message", "No bill register numbers provided"));
+
+        // Also check if numeric ids were sent
+        Object idsObj = payload.get("ids");
+        if (idsObj instanceof List<?>) {
+            for (Object item : (List<?>) idsObj) {
+                if (item != null) {
+                    try {
+                        Long id = Long.valueOf(item.toString());
+                        service.getAllBillDetails().stream().filter(b -> b.getId().equals(id)).findFirst()
+                                .ifPresent(b -> {
+                                    if (b.getBillRegisterNo() != null && !regNos.contains(b.getBillRegisterNo())) {
+                                        regNos.add(b.getBillRegisterNo());
+                                    }
+                                });
+                    } catch (Exception ignored) {}
+                }
+            }
         }
+
+        if (regNos.isEmpty()) {
+            return ResponseEntity.badRequest().body(Map.of("success", false, "message", "No valid bill register numbers or IDs provided"));
+        }
+
         String deletedBy = payload.containsKey("deletedBy") && payload.get("deletedBy") != null ? payload.get("deletedBy").toString() : "Dashboard User";
         String deletedFromStage = payload.containsKey("deletedFromStage") && payload.get("deletedFromStage") != null ? payload.get("deletedFromStage").toString() : "WORKFLOW";
         String deleteReason = payload.containsKey("deleteReason") && payload.get("deleteReason") != null ? payload.get("deleteReason").toString() : "Deleted from dashboard";
 
         try {
             int deletedCount = service.bulkDeleteBills(regNos, deletedBy, deletedFromStage, deleteReason);
-            return ResponseEntity.ok(Map.of("success", true, "message", "Successfully deleted " + deletedCount + " bill(s) and routed to Superintendent / JAO Dashboard."));
+            List<com.example.demo.entity.DeletedBill> allDeleted = deletedBillRepository.findAllByOrderByDeletedAtDesc();
+            Double totalAmount = deletedBillRepository.sumTotalAmount();
+            if (totalAmount == null) totalAmount = 0.0;
+
+            return ResponseEntity.ok(Map.of(
+                    "success", true,
+                    "message", "Successfully deleted " + deletedCount + " bill(s) and routed to Superintendent / JAO Dashboard.",
+                    "deletedCount", allDeleted.size(),
+                    "deletedAmount", totalAmount,
+                    "deletedBills", allDeleted
+            ));
         } catch (Exception e) {
             e.printStackTrace();
             return ResponseEntity.status(500).body(Map.of("success", false, "message", "Failed to delete bills: " + e.getMessage()));
