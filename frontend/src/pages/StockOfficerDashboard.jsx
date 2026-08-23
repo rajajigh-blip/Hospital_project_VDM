@@ -1004,56 +1004,6 @@ const StockOfficerDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => 
               </div>
             </div>
 
-            {/* Paid / Completed Bills */}
-            <div 
-              onClick={() => { setCurrentView('paid'); setShowDuplicatesOnly(false); setCurrentPage(1); }}
-              style={{ 
-                flex: '1 1 200px', 
-                backgroundColor: '#ecfdf5', 
-                borderRadius: '0.6rem', 
-                padding: '0.75rem 1.25rem', 
-                display: 'flex', 
-                alignItems: 'center', 
-                gap: '0.75rem', 
-                border: currentView === 'paid' ? '2.5px solid #059669' : '1.5px solid #a7f3d0', 
-                cursor: 'pointer',
-                transition: 'all 0.2s',
-                boxShadow: currentView === 'paid' ? '0 4px 12px rgba(5, 150, 105, 0.15)' : 'none',
-                transform: currentView === 'paid' ? 'scale(1.02)' : 'none'
-              }}
-            >
-              <div style={{ fontSize: '1.25rem' }}>✅</div>
-              <div>
-                <div style={{ fontSize: '1.5rem', fontWeight: '800', color: '#065f46', lineHeight: 1 }}>{paidBills.length}</div>
-                <div style={{ fontSize: '0.78rem', fontWeight: '600', color: '#059669' }}>Paid / Completed Bills</div>
-              </div>
-            </div>
-
-            {/* Paid / Completed Amount */}
-            <div 
-              onClick={() => { setCurrentView('paid'); setShowDuplicatesOnly(false); setCurrentPage(1); }}
-              style={{ 
-                flex: '1 1 200px', 
-                backgroundColor: '#eff6ff', 
-                borderRadius: '0.6rem', 
-                padding: '0.75rem 1.25rem', 
-                display: 'flex', 
-                alignItems: 'center', 
-                gap: '0.75rem', 
-                border: currentView === 'paid' ? '2.5px solid #2563eb' : '1.5px solid #bfdbfe', 
-                cursor: 'pointer',
-                transition: 'all 0.2s',
-                boxShadow: currentView === 'paid' ? '0 4px 12px rgba(37, 99, 235, 0.15)' : 'none',
-                transform: currentView === 'paid' ? 'scale(1.02)' : 'none'
-              }}
-            >
-              <div style={{ fontSize: '1.25rem' }}>💵</div>
-              <div>
-                <div style={{ fontSize: '1.5rem', fontWeight: '800', color: '#1e3a8a', lineHeight: 1 }}>
-                  ₹{paidBills.reduce((sum, b) => sum + (parseFloat(b.amount) || 0), 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                </div>
-                <div style={{ fontSize: '0.78rem', fontWeight: '600', color: '#2563eb' }}>Paid / Completed Amount</div>
-            </div>
           </div>
 
           {error && <div className="error-alert">{error}</div>}
@@ -1549,7 +1499,6 @@ const StockOfficerDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => 
             </>
           )}
 
-        </div>
         </div>
       </main>
 

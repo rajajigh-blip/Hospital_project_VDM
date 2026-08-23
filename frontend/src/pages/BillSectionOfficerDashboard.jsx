@@ -1,10 +1,254 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import * as XLSX from 'xlsx';
 import jsPDF from 'jspdf';
 import 'jspdf-autotable';
 import './BillSectionOfficerDashboard.css';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
+
+const CompanyMultiSelectDropdown = ({ companies = [], selectedCompanies = [], onChange, placeholder = "Search by Company Name..." }) => {
+  const [isOpen, setIsOpen] = useState(false);
+  const [search, setSearch] = useState('');
+  const dropdownRef = useRef(null);
+
+  useEffect(() => {
+    const handleClickOutside = (e) => {
+      if (dropdownRef.current && !dropdownRef.current.contains(e.target)) {
+        setIsOpen(false);
+      }
+    };
+    if (isOpen) {
+      document.addEventListener('mousedown', handleClickOutside);
+    }
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, [isOpen]);
+
+  const filtered = useMemo(() => {
+    if (!search.trim()) return companies;
+    const s = search.toLowerCase().trim();
+    return companies.filter(c => c && c.toLowerCase().includes(s));
+  }, [companies, search]);
+
+  const isAllSelected = filtered.length > 0 && filtered.every(c => selectedCompanies.includes(c));
+
+  const toggleSelectAll = () => {
+    if (isAllSelected) {
+      const filteredSet = new Set(filtered);
+      onChange(selectedCompanies.filter(c => !filteredSet.has(c)));
+    } else {
+      const newSet = new Set([...selectedCompanies, ...filtered]);
+      onChange(Array.from(newSet));
+    }
+  };
+
+  const toggleCompany = (comp) => {
+    if (selectedCompanies.includes(comp)) {
+      onChange(selectedCompanies.filter(c => c !== comp));
+    } else {
+      onChange([...selectedCompanies, comp]);
+    }
+  };
+
+  return (
+    <div ref={dropdownRef} style={{ position: 'relative', flexGrow: 1, minWidth: '220px' }}>
+      {/* Dropdown Trigger Box */}
+      <div
+        onClick={() => setIsOpen(!isOpen)}
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          padding: '0.45rem 0.75rem',
+          borderRadius: '0.4rem',
+          border: selectedCompanies.length > 0 ? '1.5px solid #4f46e5' : '1px solid #cbd5e1',
+          backgroundColor: selectedCompanies.length > 0 ? '#eef2ff' : '#ffffff',
+          cursor: 'pointer',
+          minHeight: '38px',
+          gap: '0.5rem',
+          userSelect: 'none',
+          boxShadow: isOpen ? '0 0 0 2px rgba(79, 70, 229, 0.2)' : 'none'
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1 }}>
+          {selectedCompanies.length === 0 ? (
+            <span style={{ color: '#94a3b8', fontSize: '0.88rem' }}>{placeholder}</span>
+          ) : selectedCompanies.length === 1 ? (
+            <span style={{ color: '#4f46e5', fontWeight: '700', fontSize: '0.88rem' }}>{selectedCompanies[0]}</span>
+          ) : (
+            <span style={{ backgroundColor: '#4f46e5', color: 'white', padding: '0.15rem 0.6rem', borderRadius: '9999px', fontSize: '0.8rem', fontWeight: '800' }}>
+              ✓ {selectedCompanies.length} Companies Selected
+            </span>
+          )}
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+          {selectedCompanies.length > 0 && (
+            <span
+              onClick={(e) => { e.stopPropagation(); onChange([]); }}
+              title="Clear Selection"
+              style={{ color: '#ef4444', fontWeight: 'bold', fontSize: '1rem', padding: '0 0.2rem', cursor: 'pointer' }}
+            >
+              ✕
+            </span>
+          )}
+          <span style={{ color: '#64748b', fontSize: '0.75rem', transform: isOpen ? 'rotate(180deg)' : 'none', transition: 'transform 0.15s' }}>
+            ▼
+          </span>
+        </div>
+      </div>
+
+      {/* Dropdown Panel Menu */}
+      {isOpen && (
+        <div style={{
+          position: 'absolute',
+          top: 'calc(100% + 4px)',
+          left: 0,
+          right: 0,
+          backgroundColor: '#ffffff',
+          borderRadius: '0.5rem',
+          border: '1.5px solid #e2e8f0',
+          boxShadow: '0 10px 25px -5px rgba(0, 0, 0, 0.15), 0 8px 10px -6px rgba(0, 0, 0, 0.1)',
+          zIndex: 1050,
+          minWidth: '300px',
+          maxHeight: '380px',
+          display: 'flex',
+          flexDirection: 'column',
+          overflow: 'hidden'
+        }}>
+          {/* Inner Search Box */}
+          <div style={{ padding: '0.6rem 0.75rem', borderBottom: '1px solid #f1f5f9', backgroundColor: '#f8fafc', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+            <span style={{ color: '#94a3b8' }}>🔍</span>
+            <input
+              type="text"
+              placeholder="Search Company Name..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              autoFocus
+              style={{
+                width: '100%',
+                border: 'none',
+                outline: 'none',
+                backgroundColor: 'transparent',
+                fontSize: '0.88rem',
+                color: '#1e293b',
+                fontWeight: '500'
+              }}
+            />
+            {search && (
+              <span onClick={() => setSearch('')} style={{ cursor: 'pointer', color: '#94a3b8', fontSize: '0.85rem' }}>✕</span>
+            )}
+          </div>
+
+          {/* Select All & Action Bar */}
+          <div style={{
+            padding: '0.5rem 0.75rem',
+            borderBottom: '1px solid #f1f5f9',
+            backgroundColor: '#ffffff',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            fontSize: '0.82rem',
+            fontWeight: '700'
+          }}>
+            <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer', color: '#1e293b' }}>
+              <input
+                type="checkbox"
+                checked={isAllSelected}
+                onChange={toggleSelectAll}
+                style={{ width: '16px', height: '16px', accentColor: '#4f46e5', cursor: 'pointer' }}
+              />
+              <span>Select All ({filtered.length})</span>
+            </label>
+            {selectedCompanies.length > 0 && (
+              <button
+                type="button"
+                onClick={() => onChange([])}
+                style={{ border: 'none', backgroundColor: 'transparent', color: '#ef4444', cursor: 'pointer', fontWeight: '700', fontSize: '0.8rem' }}
+              >
+                Clear ({selectedCompanies.length})
+              </button>
+            )}
+          </div>
+
+          {/* Company Items List */}
+          <div style={{ overflowY: 'auto', maxHeight: '240px', padding: '0.3rem 0' }}>
+            {filtered.length === 0 ? (
+              <div style={{ padding: '1rem', textAlign: 'center', color: '#94a3b8', fontSize: '0.85rem' }}>
+                No companies match "{search}"
+              </div>
+            ) : (
+              filtered.map(comp => {
+                const isChecked = selectedCompanies.includes(comp);
+                return (
+                  <label
+                    key={comp}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '0.6rem',
+                      padding: '0.45rem 0.75rem',
+                      cursor: 'pointer',
+                      fontSize: '0.85rem',
+                      color: isChecked ? '#4f46e5' : '#334155',
+                      fontWeight: isChecked ? '700' : '500',
+                      backgroundColor: isChecked ? '#eef2ff' : 'transparent',
+                      transition: 'background-color 0.1s'
+                    }}
+                    onMouseEnter={(e) => {
+                      if (!isChecked) e.currentTarget.style.backgroundColor = '#f8fafc';
+                    }}
+                    onMouseLeave={(e) => {
+                      if (!isChecked) e.currentTarget.style.backgroundColor = 'transparent';
+                    }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={isChecked}
+                      onChange={() => toggleCompany(comp)}
+                      style={{ width: '16px', height: '16px', accentColor: '#4f46e5', cursor: 'pointer', flexShrink: 0 }}
+                    />
+                    <span style={{ wordBreak: 'break-word', lineHeight: 1.25 }}>{comp}</span>
+                  </label>
+                );
+              })
+            )}
+          </div>
+
+          {/* Footer Summary */}
+          <div style={{
+            padding: '0.45rem 0.75rem',
+            borderTop: '1px solid #f1f5f9',
+            backgroundColor: '#f8fafc',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            fontSize: '0.8rem'
+          }}>
+            <span style={{ color: '#64748b', fontWeight: '600' }}>
+              {selectedCompanies.length} of {companies.length} selected
+            </span>
+            <button
+              type="button"
+              onClick={() => setIsOpen(false)}
+              style={{
+                backgroundColor: '#4f46e5',
+                color: 'white',
+                border: 'none',
+                borderRadius: '0.3rem',
+                padding: '0.25rem 0.75rem',
+                fontSize: '0.8rem',
+                fontWeight: '700',
+                cursor: 'pointer'
+              }}
+            >
+              Done
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
 
 const BillSectionOfficerDashboard = () => {
   const getLocalDeletedBills = () => {
@@ -31,6 +275,7 @@ const BillSectionOfficerDashboard = () => {
   const [loading, setLoading] = useState(false);
   const [processing, setProcessing] = useState(false);
   const [showDuplicatesOnly, setShowDuplicatesOnly] = useState(false);
+  const [filters, setFilters] = useState([{ column: 'All Columns', value: '', selectedCompanies: [] }]);
 
   useEffect(() => {
     const token = localStorage.getItem('billSectionToken') || localStorage.getItem('jwtToken');
@@ -185,24 +430,103 @@ const BillSectionOfficerDashboard = () => {
     return Object.values(map).sort((a, b) => b.totalAmount - a.totalAmount);
   }, [pendingBills]);
 
-  // Filtered Pending Bills based on Duplicate toggle
+  const uniqueCompanies = useMemo(() => {
+    const list = activeTab === 'deleted' ? deletedBills : activeTab === 'paid' ? paidBills : pendingBills;
+    const companies = new Set();
+    list.forEach(b => {
+      if (b.companyNameAndAddress) {
+        const name = b.companyNameAndAddress.split(',')[0].trim();
+        if (name) companies.add(name);
+      }
+    });
+    return Array.from(companies).sort((a, b) => a.localeCompare(b));
+  }, [activeTab, deletedBills, paidBills, pendingBills]);
+
+  const addFilter = () => {
+    setFilters([...filters, { column: 'All Columns', value: '', selectedCompanies: [] }]);
+  };
+
+  const removeFilter = (index) => {
+    const newFilters = filters.filter((_, i) => i !== index);
+    setFilters(newFilters.length ? newFilters : [{ column: 'All Columns', value: '', selectedCompanies: [] }]);
+  };
+
+  const updateFilter = (index, field, value) => {
+    const newFilters = [...filters];
+    newFilters[index][field] = value;
+    if (field === 'selectedCompanies') {
+      newFilters[index].value = Array.isArray(value) ? value.join(', ') : value;
+    }
+    if (field === 'column' && value === 'Company Name' && !newFilters[index].selectedCompanies) {
+      newFilters[index].selectedCompanies = [];
+    }
+    setFilters(newFilters);
+  };
+
+  // Filtered Pending Bills based on Duplicate toggle and Filters
   const displayedPendingBills = useMemo(() => {
     const list = Array.isArray(pendingBills) ? pendingBills : [];
-    if (!showDuplicatesOnly) return list;
+    let result = list;
+    if (showDuplicatesOnly) {
+      const duplicateInvoices = new Set(duplicateGroups.map(g => g.invoiceNo.toLowerCase()));
+      result = result.filter(b => {
+        const inv = b && b.invoiceNo ? String(b.invoiceNo).trim().toLowerCase() : '';
+        return inv && duplicateInvoices.has(inv);
+      });
+    }
 
-    const duplicateInvoices = new Set(duplicateGroups.map(g => g.invoiceNo.toLowerCase()));
-    return list.filter(b => {
-      const inv = b && b.invoiceNo ? String(b.invoiceNo).trim().toLowerCase() : '';
-      return inv && duplicateInvoices.has(inv);
+    return result.filter(bill => {
+      return filters.every(filter => {
+        const searchColumn = filter.column;
+        const query = filter.value ? filter.value.toLowerCase().trim() : '';
+
+        if (searchColumn === 'Company Name') {
+          const selectedList = filter.selectedCompanies && filter.selectedCompanies.length > 0
+            ? filter.selectedCompanies
+            : (filter.value ? filter.value.split(',').map(s => s.trim()).filter(Boolean) : []);
+          if (selectedList.length > 0) {
+            const compName = bill.companyNameAndAddress ? bill.companyNameAndAddress.split(',')[0].trim().toLowerCase() : '';
+            return selectedList.some(sel => {
+              const s = sel.toLowerCase().trim();
+              return compName === s || compName.includes(s) || s.includes(compName);
+            });
+          }
+          if (!query) return true;
+          return (bill.companyNameAndAddress || '').toLowerCase().includes(query);
+        }
+
+        if (!query) return true;
+
+        const checkMatch = (val) => {
+          if (val == null) return false;
+          return val.toString().toLowerCase().includes(query);
+        };
+
+        if (searchColumn === 'All Columns') {
+          return (
+            checkMatch(bill.billRegisterNo) ||
+            checkMatch(bill.companyNameAndAddress) ||
+            checkMatch(bill.invoiceNo) ||
+            checkMatch(bill.invoiceDate) ||
+            checkMatch(bill.amount) ||
+            checkMatch(bill.supplyOrderNo)
+          );
+        }
+
+        switch (searchColumn) {
+          case 'BR No': return checkMatch(bill.billRegisterNo);
+          case 'Invoice No': return checkMatch(bill.invoiceNo);
+          case 'Invoice Date': return checkMatch(bill.invoiceDate);
+          case 'Amount': return checkMatch(bill.amount);
+          default: return true;
+        }
+      });
     });
-  }, [pendingBills, showDuplicatesOnly, duplicateGroups]);
+  }, [pendingBills, showDuplicatesOnly, duplicateGroups, filters]);
 
   const toggleSelectAll = (e) => {
     if (e.target.checked) {
-      const allIds = showDuplicatesOnly 
-        ? duplicateGroups.flatMap(g => g.bills.map(b => b.id))
-        : pendingBills.map(b => b.id);
-      setSelectedBills(new Set(allIds));
+      setSelectedBills(new Set(displayedPendingBills.map(b => b.id)));
     } else {
       setSelectedBills(new Set());
     }
@@ -937,6 +1261,66 @@ const BillSectionOfficerDashboard = () => {
         {activeTab === 'final-bill-list' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
             
+            {/* Advanced Filters Section */}
+            <div style={{ backgroundColor: 'white', padding: '1rem 1.25rem', borderRadius: '0.75rem', boxShadow: '0 2px 4px rgba(0,0,0,0.05)', border: '1px solid #e2e8f0', maxWidth: '750px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
+                <h3 style={{ fontSize: '1.05rem', color: '#1e293b', margin: 0, display: 'flex', alignItems: 'center', gap: '0.5rem', fontWeight: '700' }}>
+                  <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#4f46e5" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"></polygon></svg>
+                  Advanced Filters
+                </h3>
+              </div>
+
+              {filters.map((filter, index) => (
+                <div key={index} style={{ display: 'flex', gap: '0.75rem', marginBottom: '0.75rem', alignItems: 'center', flexWrap: 'wrap' }}>
+                  {filter.column === 'Company Name' ? (
+                    <CompanyMultiSelectDropdown
+                      companies={uniqueCompanies}
+                      selectedCompanies={filter.selectedCompanies || (filter.value ? filter.value.split(',').map(s => s.trim()).filter(Boolean) : [])}
+                      onChange={(newSelected) => updateFilter(index, 'selectedCompanies', newSelected)}
+                      placeholder="Search by Company Name..."
+                    />
+                  ) : (
+                    <input
+                      type="text"
+                      placeholder={`Search by ${filter.column}...`}
+                      value={filter.value}
+                      onChange={(e) => updateFilter(index, 'value', e.target.value)}
+                      style={{ flexGrow: 1, padding: '0.5rem 0.75rem', borderRadius: '0.4rem', border: '1px solid #e2e8f0', fontSize: '0.88rem', minWidth: '150px' }}
+                    />
+                  )}
+                  <select
+                    value={filter.column}
+                    onChange={(e) => updateFilter(index, 'column', e.target.value)}
+                    style={{ padding: '0.5rem 0.75rem', borderRadius: '0.4rem', border: '1px solid #e2e8f0', fontSize: '0.88rem', backgroundColor: 'white', minWidth: '150px' }}
+                  >
+                    <option value="All Columns">All Columns</option>
+                    <option value="Company Name">Company Name</option>
+                    <option value="BR No">BR No</option>
+                    <option value="Invoice No">Invoice No</option>
+                    <option value="Invoice Date">Invoice Date</option>
+                    <option value="Amount">Amount</option>
+                  </select>
+                  {filters.length > 1 && (
+                    <button
+                      onClick={() => removeFilter(index)}
+                      style={{ padding: '0.5rem 0.75rem', borderRadius: '0.4rem', border: 'none', backgroundColor: '#fee2e2', color: '#ef4444', cursor: 'pointer', fontWeight: 'bold' }}
+                      title="Remove Filter"
+                    >
+                      ✕
+                    </button>
+                  )}
+                </div>
+              ))}
+              <div>
+                <button
+                  onClick={addFilter}
+                  style={{ padding: '0.4rem 0.85rem', borderRadius: '0.4rem', border: '1px dashed #4f46e5', backgroundColor: 'transparent', color: '#4f46e5', cursor: 'pointer', fontWeight: '600', fontSize: '0.85rem' }}
+                >
+                  + Add Filter
+                </button>
+              </div>
+            </div>
+
             {/* If Duplicate Filter is ON: Render Duplicate Groups View (Matching Mockup Image 8) */}
             {showDuplicatesOnly ? (
               <div style={{ backgroundColor: 'white', borderRadius: '1rem', boxShadow: '0 4px 6px -1px rgba(0,0,0,0.1)', padding: '1.5rem', border: '2px solid #fde047' }}>
