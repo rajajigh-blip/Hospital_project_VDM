@@ -62,7 +62,6 @@ const LandingPage = () => {
                   <Link to="/stock-login?officer=SO-3" className="dropdown-item">📦 Stock Officer-3 Login</Link>
                   <Link to="/stock-login?officer=SO-4" className="dropdown-item">📦 Stock Officer-4 Login</Link>
                   <Link to="/stock-login?officer=SO-5" className="dropdown-item">📦 Stock Officer-5 Login</Link>
-                  <Link to="/assistant-login?role=RC" className="dropdown-item">📁 Record Clerk Login</Link>
                   <Link to="/assistant-login?role=ASST" className="dropdown-item">👤 Assistant Login</Link>
                   <Link to="/assistant-login?role=OS" className="dropdown-item">👔 Office Superintendent Login (Verifier)</Link>
                   <Link to="/assistant-login?role=JAO" className="dropdown-item">⚖️ JAO Login (Approver)</Link>

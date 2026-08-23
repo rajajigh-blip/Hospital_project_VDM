@@ -148,19 +148,8 @@ const DepartmentsPage = () => {
               ))}
             </div>
 
-            {/* Stage Verification Row (6 cards) */}
+            {/* Stage Verification Row */}
             <div className="dept-grid dept-grid-3">
-              <div className="dept-item-card" onClick={() => navigate('/assistant-login?role=RC')}>
-                <div className="dept-item-icon-wrap" style={{ backgroundColor: '#fef9c3', color: '#ca8a04' }}>
-                  <FolderSearch size={22} />
-                </div>
-                <div className="dept-item-info">
-                  <h3 className="dept-item-title">Record Clerk Login</h3>
-                  <p className="dept-item-subtitle">Record Clerk</p>
-                </div>
-                <div className="dept-item-arrow"><ChevronRight size={16} /></div>
-              </div>
-
               <div className="dept-item-card" onClick={() => navigate('/assistant-login?role=A1')}>
                 <div className="dept-item-icon-wrap" style={{ backgroundColor: '#e0e7ff', color: '#4f46e5' }}>
                   <UserCheck2 size={22} />
