@@ -478,7 +478,12 @@ const StockOfficerDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => 
               'Content-Type': 'application/json',
               ...(delToken ? { 'Authorization': `Bearer ${delToken}` } : {})
             },
-            body: JSON.stringify({ regNos: selectedRegNos })
+            body: JSON.stringify({
+              regNos: selectedRegNos,
+              deletedBy: officerName || officerType,
+              deletedFromStage: 'STOCK_OFFICER',
+              deleteReason: `Deleted from ${officerType} Dashboard`
+            })
           });
           const data = await res.json();
           if (res.ok && data.success) {
@@ -610,7 +615,12 @@ const StockOfficerDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => 
               'Content-Type': 'application/json',
               ...(dupToken ? { 'Authorization': `Bearer ${dupToken}` } : {})
             },
-            body: JSON.stringify({ regNos: selectedRegNos })
+            body: JSON.stringify({
+              regNos: selectedRegNos,
+              deletedBy: officerName || officerType,
+              deletedFromStage: 'STOCK_OFFICER',
+              deleteReason: `Duplicate bills cleanup from ${officerType}`
+            })
           });
           const data = await res.json();
           if (res.ok && data.success) {

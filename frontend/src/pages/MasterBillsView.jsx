@@ -567,11 +567,16 @@ Please verify the Invoice Number before proceeding.`);
           const res = await fetch(`${API_BASE_URL}/api/bills/bulk-delete`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ regNos: [regNo] })
+            body: JSON.stringify({
+              regNos: [regNo],
+              deletedBy: 'Master Bills Admin',
+              deletedFromStage: 'MASTER_VIEW',
+              deleteReason: 'Deleted from Master Bills View'
+            })
           });
           const data = await res.json();
           if (data.success) {
-            setSuccessModal({ isOpen: true, message: data.message || 'Bill deleted successfully!' });
+            setSuccessModal({ isOpen: true, message: data.message || 'Bill deleted and routed to Superintendent/JAO successfully!' });
             // Safely remove the bill from the local state
             setBills(prev => prev.filter(b => b.id !== bill.id));
             setAllBills(prev => prev.filter(b => b.id !== bill.id));
@@ -596,7 +601,7 @@ Please verify the Invoice Number before proceeding.`);
     setConfirmModal({
       isOpen: true,
       title: 'Bulk Delete Bills',
-      message: `Are you sure you want to permanently delete the ${selectedBills.size} selected bill(s)? This action cannot be undone.`,
+      message: `Are you sure you want to delete the ${selectedBills.size} selected bill(s)? They will be routed to Superintendent / JAO Dashboard.`,
       onConfirm: async () => {
         setConfirmModal(prev => ({ ...prev, isOpen: false }));
         setLoading(true);
@@ -604,12 +609,17 @@ Please verify the Invoice Number before proceeding.`);
           const res = await fetch(`${API_BASE_URL}/api/bills/bulk-delete`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ regNos: selectedRegNos })
+            body: JSON.stringify({
+              regNos: selectedRegNos,
+              deletedBy: 'Master Bills Admin',
+              deletedFromStage: 'MASTER_VIEW',
+              deleteReason: 'Bulk deleted from Master Bills View'
+            })
           });
           const data = await res.json();
           if (data.success) {
             setSelectedBills(new Set());
-            setSuccessModal({ isOpen: true, message: data.message || `${selectedBills.size} bill(s) deleted successfully!` });
+            setSuccessModal({ isOpen: true, message: data.message || `${selectedBills.size} bill(s) deleted and routed to Superintendent/JAO successfully!` });
             fetchBills();
           } else {
             setError(data.message || 'Failed to bulk delete bills');

@@ -11,6 +11,8 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
+import com.example.demo.entity.DeletedBill;
+import com.example.demo.repository.DeletedBillRepository;
 import com.example.demo.repository.StockOfficerBillRepository;
 import com.example.demo.entity.StockOfficerBill;
 import com.example.demo.repository.A1Repository;
@@ -23,6 +25,11 @@ import com.example.demo.repository.ApprovedBillRepository;
 import com.example.demo.repository.RejectedBillRepository;
 import com.example.demo.repository.BillSectionOfficerBillRepository;
 import com.example.demo.entity.BillSectionOfficerBill;
+import com.example.demo.entity.AssistantBill;
+import com.example.demo.entity.A1;
+import com.example.demo.entity.A2;
+import com.example.demo.entity.A3;
+import com.example.demo.entity.ApprovalBill;
 import org.springframework.transaction.annotation.Transactional;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
@@ -45,15 +52,81 @@ public class NewBillDetailService {
     @Autowired private ApprovedBillRepository approvedBillRepository;
     @Autowired private RejectedBillRepository rejectedBillRepository;
     @Autowired private BillSectionOfficerBillRepository billSectionOfficerBillRepository;
+    @Autowired private DeletedBillRepository deletedBillRepository;
 
     @PersistenceContext
     private EntityManager entityManager;
 
     @Transactional
     public int bulkDeleteBills(List<String> regNos) {
+        return bulkDeleteBills(regNos, "User", "WORKFLOW", "Deleted from dashboard");
+    }
+
+    @Transactional
+    public int bulkDeleteBills(List<String> regNos, String deletedBy, String deletedFromStage, String deleteReason) {
         int count = 0;
         for (String regNo : regNos) {
+            if (regNo == null || regNo.trim().isEmpty()) continue;
             boolean deletedAny = false;
+
+            // 1. Check NewBillDetail first to archive full details
+            Optional<NewBillDetail> opt = repository.findByBillRegisterNo(regNo);
+            NewBillDetail masterBill = opt.orElse(null);
+
+            DeletedBill deletedBill = new DeletedBill();
+            deletedBill.setBillRegisterNo(regNo);
+            deletedBill.setDeletedAt(LocalDateTime.now());
+            deletedBill.setDeletedBy(deletedBy != null && !deletedBy.isBlank() ? deletedBy : "Dashboard User");
+            deletedBill.setDeletedFromStage(deletedFromStage != null && !deletedFromStage.isBlank() ? deletedFromStage : "WORKFLOW");
+            deletedBill.setDeleteReason(deleteReason != null && !deleteReason.isBlank() ? deleteReason : "Deleted from dashboard");
+
+            if (masterBill != null) {
+                deletedBill.setReceivedDate(masterBill.getReceivedDate());
+                deletedBill.setCompanyNameAndAddress(masterBill.getCompanyNameAndAddress());
+                deletedBill.setInvoiceNo(masterBill.getInvoiceNo());
+                deletedBill.setInvoiceDate(masterBill.getInvoiceDate());
+                deletedBill.setAmount(masterBill.getAmount());
+                deletedBill.setAttachedInvoiceName(masterBill.getAttachedInvoiceName());
+                deletedBill.setAttachedInvoiceType(masterBill.getAttachedInvoiceType());
+                deletedBill.setAttachedInvoiceData(masterBill.getAttachedInvoiceData());
+                deletedBill.setAttachedSupplyOrderName(masterBill.getAttachedSupplyOrderName());
+                deletedBill.setAttachedSupplyOrderType(masterBill.getAttachedSupplyOrderType());
+                deletedBill.setAttachedSupplyOrderData(masterBill.getAttachedSupplyOrderData());
+                deletedBill.setSupplyOrderNo(masterBill.getSupplyOrderNo());
+                deletedBill.setSupplyOrderDate(masterBill.getSupplyOrderDate());
+                deletedBill.setSupplyTo(masterBill.getSupplyTo());
+                deletedBill.setBillForwardTo(masterBill.getBillForwardTo());
+                deletedBill.setStockBookName(masterBill.getStockBookName());
+                deletedBill.setStockBookPageNo(masterBill.getStockBookPageNo());
+                deletedBill.setTargetStockOfficer(masterBill.getTargetStockOfficer());
+                deletedBill.setWorkflowType(masterBill.getWorkflowType());
+                deletedBill.setOriginalStage(masterBill.getCurrentStage());
+                deletedBill.setOriginalStatus(masterBill.getBillStatus());
+            } else {
+                // Try to find in StockOfficerBill or AssistantBill
+                Optional<StockOfficerBill> soOpt = stockOfficerBillRepository.findByBillRegisterNo(regNo);
+                if (soOpt.isPresent()) {
+                    StockOfficerBill sob = soOpt.get();
+                    deletedBill.setReceivedDate(sob.getReceivedDate());
+                    deletedBill.setCompanyNameAndAddress(sob.getCompanyNameAndAddress());
+                    deletedBill.setInvoiceNo(sob.getInvoiceNo());
+                    deletedBill.setInvoiceDate(sob.getInvoiceDate());
+                    deletedBill.setAmount(sob.getAmount());
+                    deletedBill.setAttachedInvoiceName(sob.getAttachedInvoiceName());
+                    deletedBill.setAttachedInvoiceType(sob.getAttachedInvoiceType());
+                    deletedBill.setAttachedInvoiceData(sob.getAttachedInvoiceData());
+                    deletedBill.setAttachedSupplyOrderName(sob.getAttachedSupplyOrderName());
+                    deletedBill.setAttachedSupplyOrderType(sob.getAttachedSupplyOrderType());
+                    deletedBill.setAttachedSupplyOrderData(sob.getAttachedSupplyOrderData());
+                    deletedBill.setSupplyOrderNo(sob.getSupplyOrderNo());
+                    deletedBill.setSupplyOrderDate(sob.getSupplyOrderDate());
+                    deletedBill.setSupplyTo(sob.getSupplyTo());
+                    deletedBill.setTargetStockOfficer(sob.getTargetOfficer());
+                }
+            }
+
+            // Save to DeletedBill table
+            deletedBillRepository.save(deletedBill);
 
             // Wipe the bill from all workflow tables using JPQL
             int deletedStockOfficer = entityManager.createQuery("DELETE FROM StockOfficerBill WHERE billRegisterNo = :regNo").setParameter("regNo", regNo).executeUpdate();
@@ -73,21 +146,204 @@ public class NewBillDetailService {
             }
 
             // Finally delete the master record if it exists
-            Optional<NewBillDetail> opt = repository.findByBillRegisterNo(regNo);
-            if (opt.isPresent()) {
-                repository.deleteById(opt.get().getId());
+            if (masterBill != null) {
+                repository.deleteById(masterBill.getId());
                 deletedAny = true;
             }
 
-            if (deletedAny) {
-                count++;
-            }
+            count++;
         }
         return count;
     }
 
+    @Transactional
+    public NewBillDetail restoreDeletedBill(Long deletedBillId) {
+        DeletedBill db = deletedBillRepository.findById(deletedBillId)
+                .orElseThrow(() -> new RuntimeException("Deleted bill not found with id: " + deletedBillId));
+
+        NewBillDetail bill = new NewBillDetail();
+        bill.setBillRegisterNo(db.getBillRegisterNo());
+        bill.setReceivedDate(db.getReceivedDate());
+        bill.setCompanyNameAndAddress(db.getCompanyNameAndAddress());
+        bill.setInvoiceNo(db.getInvoiceNo());
+        bill.setInvoiceDate(db.getInvoiceDate());
+        bill.setAmount(db.getAmount());
+        bill.setAttachedInvoiceName(db.getAttachedInvoiceName());
+        bill.setAttachedInvoiceType(db.getAttachedInvoiceType());
+        bill.setAttachedInvoiceData(db.getAttachedInvoiceData());
+        bill.setAttachedSupplyOrderName(db.getAttachedSupplyOrderName());
+        bill.setAttachedSupplyOrderType(db.getAttachedSupplyOrderType());
+        bill.setAttachedSupplyOrderData(db.getAttachedSupplyOrderData());
+        bill.setSupplyOrderNo(db.getSupplyOrderNo());
+        bill.setSupplyOrderDate(db.getSupplyOrderDate());
+        bill.setSupplyTo(db.getSupplyTo());
+        bill.setBillForwardTo(db.getBillForwardTo());
+        bill.setStockBookName(db.getStockBookName());
+        bill.setStockBookPageNo(db.getStockBookPageNo());
+        bill.setTargetStockOfficer(db.getTargetStockOfficer());
+        bill.setWorkflowType(db.getWorkflowType() != null ? db.getWorkflowType() : "WAY_1");
+        bill.setCurrentStage(db.getOriginalStage() != null ? db.getOriginalStage() : "REGISTERING");
+        bill.setBillStatus(db.getOriginalStatus() != null ? db.getOriginalStatus() : "PENDING");
+        bill.setPendingPaid("Process");
+        bill.setCreatedAt(LocalDateTime.now());
+        bill.setUpdatedAt(LocalDateTime.now());
+
+        NewBillDetail saved = repository.save(bill);
+
+        // Also recreate in the stage table it was deleted from
+        String stage = db.getDeletedFromStage();
+        if (stage == null || stage.isBlank()) stage = db.getOriginalStage();
+
+        if ("STOCK_OFFICER".equalsIgnoreCase(stage) || (stage != null && stage.startsWith("Stock Officer"))) {
+            StockOfficerBill sob = new StockOfficerBill();
+            sob.setTargetOfficer(db.getTargetStockOfficer() != null ? db.getTargetStockOfficer() : "Stock Officer-1");
+            sob.setBillRegisterNo(saved.getBillRegisterNo());
+            sob.setReceivedDate(saved.getReceivedDate());
+            sob.setCompanyNameAndAddress(saved.getCompanyNameAndAddress());
+            sob.setInvoiceNo(saved.getInvoiceNo());
+            sob.setInvoiceDate(saved.getInvoiceDate());
+            sob.setAmount(saved.getAmount());
+            sob.setAttachedInvoiceName(saved.getAttachedInvoiceName());
+            sob.setAttachedInvoiceType(saved.getAttachedInvoiceType());
+            sob.setAttachedInvoiceData(saved.getAttachedInvoiceData());
+            sob.setAttachedSupplyOrderName(saved.getAttachedSupplyOrderName());
+            sob.setAttachedSupplyOrderType(saved.getAttachedSupplyOrderType());
+            sob.setAttachedSupplyOrderData(saved.getAttachedSupplyOrderData());
+            sob.setSupplyOrderNo(saved.getSupplyOrderNo());
+            sob.setSupplyOrderDate(saved.getSupplyOrderDate());
+            sob.setSupplyTo(saved.getSupplyTo());
+            sob.setStatus("PENDING");
+            sob.setCreatedAt(LocalDateTime.now());
+            stockOfficerBillRepository.save(sob);
+        } else if ("RC".equalsIgnoreCase(stage) || "RECORD_CLERK".equalsIgnoreCase(stage)) {
+            AssistantBill ab = new AssistantBill();
+            ab.setBillRegisterNo(saved.getBillRegisterNo());
+            ab.setReceivedDate(saved.getReceivedDate());
+            ab.setCompanyNameAndAddress(saved.getCompanyNameAndAddress());
+            ab.setInvoiceNo(saved.getInvoiceNo());
+            ab.setInvoiceDate(saved.getInvoiceDate());
+            ab.setAmount(saved.getAmount());
+            ab.setAttachedInvoiceName(saved.getAttachedInvoiceName());
+            ab.setAttachedInvoiceType(saved.getAttachedInvoiceType());
+            ab.setAttachedInvoiceData(saved.getAttachedInvoiceData());
+            ab.setAttachedSupplyOrderName(saved.getAttachedSupplyOrderName());
+            ab.setAttachedSupplyOrderType(saved.getAttachedSupplyOrderType());
+            ab.setAttachedSupplyOrderData(saved.getAttachedSupplyOrderData());
+            ab.setSupplyOrderNo(saved.getSupplyOrderNo());
+            ab.setSupplyOrderDate(saved.getSupplyOrderDate());
+            ab.setSupplyTo(saved.getSupplyTo());
+            ab.setPendingPaid("Process");
+            ab.setStatus("PENDING");
+            ab.setTargetAssistant("RC");
+            assistantBillRepository.save(ab);
+        } else if ("A1".equalsIgnoreCase(stage)) {
+            A1 a1 = new A1();
+            a1.setBillRegisterNo(saved.getBillRegisterNo());
+            a1.setReceivedDate(saved.getReceivedDate());
+            a1.setCompanyNameAndAddress(saved.getCompanyNameAndAddress());
+            a1.setInvoiceNo(saved.getInvoiceNo());
+            a1.setInvoiceDate(saved.getInvoiceDate());
+            a1.setAmount(saved.getAmount());
+            a1.setAttachedInvoiceName(saved.getAttachedInvoiceName());
+            a1.setAttachedInvoiceType(saved.getAttachedInvoiceType());
+            a1.setAttachedInvoiceData(saved.getAttachedInvoiceData());
+            a1.setAttachedSupplyOrderName(saved.getAttachedSupplyOrderName());
+            a1.setAttachedSupplyOrderType(saved.getAttachedSupplyOrderType());
+            a1.setAttachedSupplyOrderData(saved.getAttachedSupplyOrderData());
+            a1.setSupplyOrderNo(saved.getSupplyOrderNo());
+            a1.setSupplyOrderDate(saved.getSupplyOrderDate());
+            a1.setSupplyTo(saved.getSupplyTo());
+            a1.setPendingPaid("Process");
+            a1.setStatus("PENDING");
+            a1Repository.save(a1);
+        } else if ("A2".equalsIgnoreCase(stage)) {
+            A2 a2 = new A2();
+            a2.setBillRegisterNo(saved.getBillRegisterNo());
+            a2.setReceivedDate(saved.getReceivedDate());
+            a2.setCompanyNameAndAddress(saved.getCompanyNameAndAddress());
+            a2.setInvoiceNo(saved.getInvoiceNo());
+            a2.setInvoiceDate(saved.getInvoiceDate());
+            a2.setAmount(saved.getAmount());
+            a2.setAttachedInvoiceName(saved.getAttachedInvoiceName());
+            a2.setAttachedInvoiceType(saved.getAttachedInvoiceType());
+            a2.setAttachedInvoiceData(saved.getAttachedInvoiceData());
+            a2.setAttachedSupplyOrderName(saved.getAttachedSupplyOrderName());
+            a2.setAttachedSupplyOrderType(saved.getAttachedSupplyOrderType());
+            a2.setAttachedSupplyOrderData(saved.getAttachedSupplyOrderData());
+            a2.setSupplyOrderNo(saved.getSupplyOrderNo());
+            a2.setSupplyOrderDate(saved.getSupplyOrderDate());
+            a2.setSupplyTo(saved.getSupplyTo());
+            a2.setPendingPaid("Process");
+            a2.setStatus("PENDING");
+            a2Repository.save(a2);
+        } else if ("A3".equalsIgnoreCase(stage)) {
+            A3 a3 = new A3();
+            a3.setBillRegisterNo(saved.getBillRegisterNo());
+            a3.setReceivedDate(saved.getReceivedDate());
+            a3.setCompanyNameAndAddress(saved.getCompanyNameAndAddress());
+            a3.setInvoiceNo(saved.getInvoiceNo());
+            a3.setInvoiceDate(saved.getInvoiceDate());
+            a3.setAmount(saved.getAmount());
+            a3.setAttachedInvoiceName(saved.getAttachedInvoiceName());
+            a3.setAttachedInvoiceType(saved.getAttachedInvoiceType());
+            a3.setAttachedInvoiceData(saved.getAttachedInvoiceData());
+            a3.setAttachedSupplyOrderName(saved.getAttachedSupplyOrderName());
+            a3.setAttachedSupplyOrderType(saved.getAttachedSupplyOrderType());
+            a3.setAttachedSupplyOrderData(saved.getAttachedSupplyOrderData());
+            a3.setSupplyOrderNo(saved.getSupplyOrderNo());
+            a3.setSupplyOrderDate(saved.getSupplyOrderDate());
+            a3.setSupplyTo(saved.getSupplyTo());
+            a3.setPendingPaid("Process");
+            a3.setStatus("PENDING");
+            a3Repository.save(a3);
+        } else if ("BILL_SECTION".equalsIgnoreCase(stage)) {
+            BillSectionOfficerBill bsob = new BillSectionOfficerBill();
+            bsob.setBillRegisterNo(saved.getBillRegisterNo());
+            bsob.setReceivedDate(saved.getReceivedDate());
+            bsob.setCompanyNameAndAddress(saved.getCompanyNameAndAddress());
+            bsob.setInvoiceNo(saved.getInvoiceNo());
+            bsob.setInvoiceDate(saved.getInvoiceDate());
+            bsob.setAmount(saved.getAmount());
+            bsob.setStatus("PENDING");
+            bsob.setCreatedAt(LocalDateTime.now());
+            billSectionOfficerBillRepository.save(bsob);
+        } else {
+            // Default to AssistantBill or StockOfficerBill
+            AssistantBill ab = new AssistantBill();
+            ab.setBillRegisterNo(saved.getBillRegisterNo());
+            ab.setReceivedDate(saved.getReceivedDate());
+            ab.setCompanyNameAndAddress(saved.getCompanyNameAndAddress());
+            ab.setInvoiceNo(saved.getInvoiceNo());
+            ab.setInvoiceDate(saved.getInvoiceDate());
+            ab.setAmount(saved.getAmount());
+            ab.setAttachedInvoiceName(saved.getAttachedInvoiceName());
+            ab.setAttachedInvoiceType(saved.getAttachedInvoiceType());
+            ab.setAttachedInvoiceData(saved.getAttachedInvoiceData());
+            ab.setAttachedSupplyOrderName(saved.getAttachedSupplyOrderName());
+            ab.setAttachedSupplyOrderType(saved.getAttachedSupplyOrderType());
+            ab.setAttachedSupplyOrderData(saved.getAttachedSupplyOrderData());
+            ab.setSupplyOrderNo(saved.getSupplyOrderNo());
+            ab.setSupplyOrderDate(saved.getSupplyOrderDate());
+            ab.setSupplyTo(saved.getSupplyTo());
+            ab.setPendingPaid("Process");
+            ab.setStatus("PENDING");
+            ab.setTargetAssistant("RC");
+            assistantBillRepository.save(ab);
+        }
+
+        // Delete from DeletedBill table
+        deletedBillRepository.deleteById(deletedBillId);
+
+        return saved;
+    }
+
     public void deleteById(Long id) {
-        repository.deleteById(id);
+        Optional<NewBillDetail> opt = repository.findById(id);
+        if (opt.isPresent()) {
+            bulkDeleteBills(List.of(opt.get().getBillRegisterNo()));
+        } else {
+            repository.deleteById(id);
+        }
     }
 
     public int extractYearFromBill(NewBillDetail b) {

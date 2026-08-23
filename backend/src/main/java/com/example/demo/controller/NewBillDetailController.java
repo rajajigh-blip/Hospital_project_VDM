@@ -256,14 +256,22 @@ public class NewBillDetailController {
     }
 
     @PostMapping("/bulk-delete")
-    public ResponseEntity<?> bulkDeleteBills(@RequestBody Map<String, List<String>> payload) {
-        List<String> regNos = payload.get("regNos");
+    public ResponseEntity<?> bulkDeleteBills(@RequestBody Map<String, Object> payload) {
+        Object regNosObj = payload.get("regNos");
+        List<String> regNos = null;
+        if (regNosObj instanceof List<?>) {
+            regNos = ((List<?>) regNosObj).stream().map(Object::toString).toList();
+        }
         if (regNos == null || regNos.isEmpty()) {
             return ResponseEntity.badRequest().body(Map.of("success", false, "message", "No bill register numbers provided"));
         }
+        String deletedBy = payload.containsKey("deletedBy") && payload.get("deletedBy") != null ? payload.get("deletedBy").toString() : "Dashboard User";
+        String deletedFromStage = payload.containsKey("deletedFromStage") && payload.get("deletedFromStage") != null ? payload.get("deletedFromStage").toString() : "WORKFLOW";
+        String deleteReason = payload.containsKey("deleteReason") && payload.get("deleteReason") != null ? payload.get("deleteReason").toString() : "Deleted from dashboard";
+
         try {
-            int deletedCount = service.bulkDeleteBills(regNos);
-            return ResponseEntity.ok(Map.of("success", true, "message", "Successfully permanently deleted " + deletedCount + " bill(s) from the system."));
+            int deletedCount = service.bulkDeleteBills(regNos, deletedBy, deletedFromStage, deleteReason);
+            return ResponseEntity.ok(Map.of("success", true, "message", "Successfully deleted " + deletedCount + " bill(s) and routed to Superintendent / JAO Dashboard."));
         } catch (Exception e) {
             e.printStackTrace();
             return ResponseEntity.status(500).body(Map.of("success", false, "message", "Failed to delete bills: " + e.getMessage()));

@@ -84,11 +84,31 @@ public class BillSectionOfficerController {
         return ResponseEntity.ok(java.util.Map.of("message", "Bills marked as FINAL PAID successfully."));
     }
 
+    @Autowired
+    private com.example.demo.repository.DeletedBillRepository deletedBillRepository;
+
     @PostMapping("/delete")
     public ResponseEntity<?> deleteBills(@RequestBody List<Long> ids) {
         for (Long id : ids) {
-            repository.deleteById(id);
+            Optional<BillSectionOfficerBill> opt = repository.findById(id);
+            if (opt.isPresent()) {
+                BillSectionOfficerBill bsob = opt.get();
+                com.example.demo.entity.DeletedBill db = new com.example.demo.entity.DeletedBill();
+                db.setBillRegisterNo(bsob.getBillRegisterNo());
+                db.setReceivedDate(bsob.getReceivedDate());
+                db.setCompanyNameAndAddress(bsob.getCompanyNameAndAddress());
+                db.setInvoiceNo(bsob.getInvoiceNo());
+                db.setInvoiceDate(bsob.getInvoiceDate());
+                db.setAmount(bsob.getAmount());
+                db.setDeletedFromStage("BILL_SECTION");
+                db.setDeletedBy("Billing Section Officer");
+                db.setDeleteReason("Deleted from Bill Section Dashboard");
+                db.setDeletedAt(java.time.LocalDateTime.now());
+                deletedBillRepository.save(db);
+
+                repository.deleteById(id);
+            }
         }
-        return ResponseEntity.ok(java.util.Map.of("message", "Bills deleted from Bill Section successfully."));
+        return ResponseEntity.ok(java.util.Map.of("message", "Bills deleted from Bill Section and routed to Superintendent / JAO Dashboard successfully."));
     }
 }

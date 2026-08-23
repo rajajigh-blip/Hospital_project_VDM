@@ -547,12 +547,17 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
   };
 
   const handleDeleteBill = async (bill) => {
-    if (!window.confirm(`Are you sure you want to permanently delete bill ${bill.billRegisterNo}?`)) return;
+    if (!window.confirm(`Are you sure you want to delete bill ${bill.billRegisterNo}? It will be routed to Superintendent / JAO Dashboard.`)) return;
     try {
       const response = await fetch(`${API_BASE_URL}/api/bills/bulk-delete`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ regNos: [bill.billRegisterNo] })
+        body: JSON.stringify({
+          regNos: [bill.billRegisterNo],
+          deletedBy: 'Billing Entry User',
+          deletedFromStage: 'REGISTERING',
+          deleteReason: 'Deleted from Billing Register Dashboard'
+        })
       });
       const data = await response.json();
       if (response.ok && data.success) {
@@ -575,13 +580,18 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
     const selectedList = bills.filter(b => selectedBills.has(b.id));
     const selectedRegNos = selectedList.map(b => b.billRegisterNo).filter(Boolean);
 
-    if (!window.confirm(`Are you sure you want to permanently delete the ${selectedBills.size} selected bill(s)?`)) return;
+    if (!window.confirm(`Are you sure you want to delete the ${selectedBills.size} selected bill(s)? They will be routed to Superintendent / JAO Dashboard.`)) return;
 
     try {
       const response = await fetch(`${API_BASE_URL}/api/bills/bulk-delete`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ regNos: selectedRegNos })
+        body: JSON.stringify({
+          regNos: selectedRegNos,
+          deletedBy: 'Billing Entry User',
+          deletedFromStage: 'REGISTERING',
+          deleteReason: 'Bulk deleted from Billing Register Dashboard'
+        })
       });
       const data = await response.json();
       if (response.ok && data.success) {

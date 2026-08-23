@@ -64,12 +64,13 @@ public class BillWorkflowController {
             // Stock Officers 1..5
             List<StockOfficerBill> soBills = stockOfficerBillRepository.findByStatusOrderByCreatedAtDesc("PENDING");
             for (int i = 1; i <= 5; i++) {
-                String soKey = "SO-" + i;
+                final int officerNum = i;
+                String soKey = "SO-" + officerNum;
                 long count = soBills.stream().filter(b -> {
                     String t = b.getTargetOfficer();
-                    return t != null && (t.equalsIgnoreCase(soKey) || t.contains(soKey) || t.contains(String.valueOf(i)));
+                    return t != null && (t.equalsIgnoreCase(soKey) || t.contains(soKey) || t.contains(String.valueOf(officerNum)));
                 }).count();
-                stats.put("so" + i, Map.of("pending", count));
+                stats.put("so" + officerNum, Map.of("pending", count));
             }
 
             // Record Clerk
@@ -131,7 +132,7 @@ public class BillWorkflowController {
 
             // Billing Entry
             List<NewBillDetail> allNewBills = repository.findAll();
-            long billingEntryPending = allNewBills.stream().filter(b -> b.getStatus() == null || "PENDING".equalsIgnoreCase(b.getStatus()) || "SAVED".equalsIgnoreCase(b.getStatus())).count();
+            long billingEntryPending = allNewBills.stream().filter(b -> b.getBillStatus() == null || "PENDING".equalsIgnoreCase(b.getBillStatus()) || "SAVED".equalsIgnoreCase(b.getBillStatus())).count();
             stats.put("billingEntry", Map.of("pending", billingEntryPending, "total", (long) allNewBills.size()));
 
             long totalBills = Math.max(allNewBills.size(), (rcList.size() + a1List.size() + a2List.size() + a3List.size() + allApprovals.size()));
