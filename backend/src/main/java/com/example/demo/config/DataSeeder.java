@@ -104,6 +104,14 @@ public class DataSeeder implements CommandLineRunner {
             System.out.println("Startup Migration: FK drop skipped - " + ex.getMessage());
         }
 
+        // Drop NOT NULL constraint on account_transaction.voucher_no to allow optional voucher/cheque entries
+        try {
+            jdbcTemplate.execute("ALTER TABLE account_transaction ALTER COLUMN voucher_no DROP NOT NULL;");
+            System.out.println("Startup Migration: Dropped NOT NULL on account_transaction.voucher_no");
+        } catch (Exception e) {
+            System.out.println("Startup Migration: voucher_no DROP NOT NULL skipped - " + e.getMessage());
+        }
+
         // Backfill existing records
         try {
             String[] destTables = {"mlc_discharge", "death_discharge", "maternity_block_discharge", "insurance_block_discharge", "general_side_discharge", "x6", "x7"};

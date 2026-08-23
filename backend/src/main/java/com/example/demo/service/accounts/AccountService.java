@@ -75,8 +75,8 @@ public class AccountService {
             transaction.setChequeNo(null);
         }
 
-        // Prevent duplicate cheques/vouchers
-        if (transaction.getChequeNo() != null && !transaction.getChequeNo().trim().isEmpty()) {
+        // Prevent duplicate cheques/vouchers only when a real non-empty value exists
+        if (transaction.getChequeNo() != null && !transaction.getChequeNo().trim().isEmpty() && !"-".equals(transaction.getChequeNo().trim())) {
             boolean duplicateCheque = (transaction.getId() == null) 
                 ? transactionRepository.existsByChequeNo(transaction.getChequeNo())
                 : transactionRepository.existsByChequeNoAndIdNot(transaction.getChequeNo(), transaction.getId());
@@ -84,7 +84,7 @@ public class AccountService {
                 throw new RuntimeException("Duplicate Cheque Number.");
             }
         }
-        if (transaction.getVoucherNo() != null && !transaction.getVoucherNo().trim().isEmpty()) {
+        if (transaction.getVoucherNo() != null && !transaction.getVoucherNo().trim().isEmpty() && !"-".equals(transaction.getVoucherNo().trim())) {
             boolean duplicateVoucher = (transaction.getId() == null)
                 ? transactionRepository.existsByVoucherNo(transaction.getVoucherNo())
                 : transactionRepository.existsByVoucherNoAndIdNot(transaction.getVoucherNo(), transaction.getId());

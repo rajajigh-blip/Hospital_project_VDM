@@ -147,8 +147,8 @@ const CashBookEntryForm = ({ ledgers = [], onSuccess, defaultLedger = '', editTr
           transactionMode: mode,
           particulars: formData.details,
           details: formData.details,
-          voucherNo: (formData.referenceType === 'CR No' || formData.referenceType === 'Vr No') ? formData.referenceNumber : null,
-          chequeNo: formData.referenceType === 'Cheque No' ? formData.referenceNumber : null,
+          voucherNo: (formData.referenceType === 'CR No' || formData.referenceType === 'Vr No') ? (formData.referenceNumber && formData.referenceNumber.trim() ? formData.referenceNumber.trim() : null) : null,
+          chequeNo: formData.referenceType === 'Cheque No' ? (formData.referenceNumber && formData.referenceNumber.trim() ? formData.referenceNumber.trim() : null) : null,
           receiptAmount: receipt,
           expenditureAmount: payment
         };
