@@ -337,6 +337,69 @@ public class NewBillDetailService {
         return saved;
     }
 
+    @Transactional
+    public NewBillDetail pushBackToBillingEntry(Long deletedBillId, String reason) {
+        DeletedBill db = deletedBillRepository.findById(deletedBillId)
+                .orElseThrow(() -> new RuntimeException("Deleted bill not found with id: " + deletedBillId));
+
+        String regNo = db.getBillRegisterNo();
+
+        // Clear any workflow table records for this billRegisterNo
+        if (regNo != null && !regNo.isBlank()) {
+            try {
+                entityManager.createQuery("DELETE FROM StockOfficerBill WHERE billRegisterNo = :regNo").setParameter("regNo", regNo).executeUpdate();
+                entityManager.createQuery("DELETE FROM A1 WHERE billRegisterNo = :regNo").setParameter("regNo", regNo).executeUpdate();
+                entityManager.createQuery("DELETE FROM A2 WHERE billRegisterNo = :regNo").setParameter("regNo", regNo).executeUpdate();
+                entityManager.createQuery("DELETE FROM A3 WHERE billRegisterNo = :regNo").setParameter("regNo", regNo).executeUpdate();
+                entityManager.createQuery("DELETE FROM A4 WHERE billRegisterNo = :regNo").setParameter("regNo", regNo).executeUpdate();
+                entityManager.createQuery("DELETE FROM AssistantBill WHERE billRegisterNo = :regNo").setParameter("regNo", regNo).executeUpdate();
+                entityManager.createQuery("DELETE FROM ApprovalBill WHERE billRegisterNo = :regNo").setParameter("regNo", regNo).executeUpdate();
+                entityManager.createQuery("DELETE FROM ApprovedBill WHERE billRegisterNo = :regNo").setParameter("regNo", regNo).executeUpdate();
+                entityManager.createQuery("DELETE FROM RejectedBill WHERE billRegisterNo = :regNo").setParameter("regNo", regNo).executeUpdate();
+                entityManager.createQuery("DELETE FROM BillSectionOfficerBill WHERE billRegisterNo = :regNo").setParameter("regNo", regNo).executeUpdate();
+            } catch (Exception e) {}
+        }
+
+        Optional<NewBillDetail> existingOpt = regNo != null ? repository.findByBillRegisterNo(regNo) : Optional.empty();
+        NewBillDetail bill = existingOpt.orElseGet(NewBillDetail::new);
+
+        bill.setBillRegisterNo(db.getBillRegisterNo());
+        bill.setReceivedDate(db.getReceivedDate());
+        bill.setCompanyNameAndAddress(db.getCompanyNameAndAddress());
+        bill.setInvoiceNo(db.getInvoiceNo());
+        bill.setInvoiceDate(db.getInvoiceDate());
+        bill.setAmount(db.getAmount());
+        bill.setAttachedInvoiceName(db.getAttachedInvoiceName());
+        bill.setAttachedInvoiceType(db.getAttachedInvoiceType());
+        bill.setAttachedInvoiceData(db.getAttachedInvoiceData());
+        bill.setAttachedSupplyOrderName(db.getAttachedSupplyOrderName());
+        bill.setAttachedSupplyOrderType(db.getAttachedSupplyOrderType());
+        bill.setAttachedSupplyOrderData(db.getAttachedSupplyOrderData());
+        bill.setSupplyOrderNo(db.getSupplyOrderNo());
+        bill.setSupplyOrderDate(db.getSupplyOrderDate());
+        bill.setSupplyTo(db.getSupplyTo());
+        bill.setBillForwardTo(db.getBillForwardTo());
+        bill.setStockBookName(db.getStockBookName());
+        bill.setStockBookPageNo(db.getStockBookPageNo());
+        bill.setTargetStockOfficer(db.getTargetStockOfficer() != null ? db.getTargetStockOfficer() : "Stock Officer-1");
+        bill.setWorkflowType(db.getWorkflowType() != null ? db.getWorkflowType() : "WAY_1");
+        bill.setCurrentStage("REGISTERING");
+        bill.setBillStatus("REGISTERING");
+        bill.setPendingPaid("Process");
+        bill.setReturnReason(reason != null && !reason.isBlank() ? reason : "Pushed back from Deleted Bills to Billing Entry");
+        if (bill.getCreatedAt() == null) {
+            bill.setCreatedAt(LocalDateTime.now());
+        }
+        bill.setUpdatedAt(LocalDateTime.now());
+
+        NewBillDetail saved = repository.save(bill);
+
+        // Delete from DeletedBill table
+        deletedBillRepository.deleteById(deletedBillId);
+
+        return saved;
+    }
+
     public void deleteById(Long id) {
         Optional<NewBillDetail> opt = repository.findById(id);
         if (opt.isPresent()) {

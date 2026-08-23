@@ -100,6 +100,49 @@ public class DeletedBillController {
         return ResponseEntity.ok(Map.of("success", true, "message", "Successfully restored " + count + " bill(s) to active workflow."));
     }
 
+    @PostMapping("/push-back/{id}")
+    public ResponseEntity<?> pushBackToBillingEntry(@PathVariable Long id, @RequestBody(required = false) Map<String, String> body) {
+        String reason = body != null ? body.get("reason") : null;
+        try {
+            NewBillDetail restored = newBillDetailService.pushBackToBillingEntry(id, reason);
+            return ResponseEntity.ok(Map.of(
+                    "success", true,
+                    "message", "Bill " + restored.getBillRegisterNo() + " pushed back successfully to Billing Entry Dashboard!",
+                    "bill", restored
+            ));
+        } catch (Exception e) {
+            e.printStackTrace();
+            return ResponseEntity.status(500).body(Map.of("success", false, "message", "Failed to push back bill: " + e.getMessage()));
+        }
+    }
+
+    @PostMapping("/bulk-push-back")
+    public ResponseEntity<?> bulkPushBackToBillingEntry(@RequestBody Map<String, Object> payload) {
+        Object idsObj = payload.get("ids");
+        List<Long> ids = new ArrayList<>();
+        if (idsObj instanceof List<?>) {
+            for (Object item : (List<?>) idsObj) {
+                try {
+                    ids.add(Long.valueOf(item.toString()));
+                } catch (Exception ignored) {}
+            }
+        }
+        String reason = payload.containsKey("reason") && payload.get("reason") != null ? payload.get("reason").toString() : "Bulk pushed back to Billing Entry";
+        if (ids.isEmpty()) {
+            return ResponseEntity.badRequest().body(Map.of("success", false, "message", "No bill IDs provided for push back"));
+        }
+        int count = 0;
+        for (Long id : ids) {
+            try {
+                newBillDetailService.pushBackToBillingEntry(id, reason);
+                count++;
+            } catch (Exception e) {
+                e.printStackTrace();
+            }
+        }
+        return ResponseEntity.ok(Map.of("success", true, "message", "Successfully pushed back " + count + " bill(s) to Billing Entry Dashboard."));
+    }
+
     @DeleteMapping("/{id}")
     public ResponseEntity<?> permanentDelete(@PathVariable Long id) {
         try {

@@ -1865,6 +1865,40 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     });
   };
 
+  const handlePushBackDeletedBill = (delBill) => {
+    const displayNo = delBill.billRegisterNo || delBill.id;
+    const reason = window.prompt(`Enter reason for pushing back Bill Register No. "${displayNo}" to Billing Entry:`, 'Pushed back from Deleted Bills to Billing Entry');
+    if (reason === null) return;
+
+    setConfirmModal({
+      isOpen: true,
+      title: 'Push Back to Billing Entry',
+      message: `Are you sure you want to push back Bill Register No. "${displayNo}" to Billing Entry Dashboard?`,
+      onConfirm: async () => {
+        setConfirmModal(prev => ({ ...prev, isOpen: false }));
+        setLoading(true);
+        try {
+          const res = await fetch(`${API_BASE_URL}/api/deleted-bills/push-back/${delBill.id}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ reason: reason })
+          });
+          const data = await res.json();
+          if (res.ok && data.success) {
+            setSuccessModal({ isOpen: true, message: data.message || 'Bill pushed back to Billing Entry successfully!' });
+            fetchBills();
+          } else {
+            setError(data.message || 'Failed to push back bill');
+          }
+        } catch (err) {
+          setError('Error pushing back bill');
+        } finally {
+          setLoading(false);
+        }
+      }
+    });
+  };
+
   return (
     <div className={isUnifiedView ? "unified-view-container" : "stock-dashboard-wrapper"}>
       {!isUnifiedView && (
@@ -2799,6 +2833,13 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                               <Eye size={13} /> View
                             </button>
                             <button
+                              onClick={() => handlePushBackDeletedBill(bill)}
+                              style={{ padding: '0.3rem 0.6rem', backgroundColor: '#eff6ff', color: '#1d4ed8', border: '1px solid #bfdbfe', borderRadius: '0.3rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.25rem', fontSize: '0.78rem', fontWeight: '700' }}
+                              title="Push Back to Billing Entry Dashboard"
+                            >
+                              ↩️ Push Back
+                            </button>
+                            <button
                               onClick={() => handleRestoreDeletedBill(bill)}
                               style={{ padding: '0.3rem 0.6rem', backgroundColor: '#ecfdf5', color: '#059669', border: '1px solid #a7f3d0', borderRadius: '0.3rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.25rem', fontSize: '0.78rem', fontWeight: '700' }}
                               title="Restore Bill to Active Workflow"
@@ -3456,6 +3497,18 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                   <FileText size={15} /> Download Supply Order
                 </a>
               )}
+              <button
+                type="button"
+                onClick={() => {
+                  const b = viewingDeletedBill;
+                  setViewingDeletedBill(null);
+                  handlePushBackDeletedBill(b);
+                }}
+                style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.5rem 1rem', borderRadius: '0.35rem', border: 'none', backgroundColor: '#2563eb', color: 'white', cursor: 'pointer', fontWeight: '700', fontSize: '0.88rem' }}
+                title="Push Back directly to Billing Entry Dashboard"
+              >
+                ↩️ Push Back to Billing Entry
+              </button>
               <button
                 type="button"
                 onClick={() => {
