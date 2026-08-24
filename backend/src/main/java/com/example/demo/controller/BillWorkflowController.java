@@ -563,7 +563,8 @@ public class BillWorkflowController {
                     else if ("ACCOUNTANT".equals(targetNorm)) targetNorm = "A4";
                     else if ("OS_VERIFIER".equals(targetNorm) || "SUPERINTENDENT".equals(targetNorm) || "VERIFIER".equals(targetNorm)) targetNorm = "OS";
                     else if ("JAO_APPROVER".equals(targetNorm) || "APPROVER".equals(targetNorm)) targetNorm = "JAO";
-                    else if ("BILLING_ENTRY".equals(targetNorm) || "RECORD_CLERK".equals(targetNorm)) targetNorm = "RC";
+                    else if ("BILLING_ENTRY".equals(targetNorm) || "ENTRY".equals(targetNorm) || "NEW_BILLS".equals(targetNorm)) targetNorm = "BILLING_ENTRY";
+                    else if ("RECORD_CLERK".equals(targetNorm) || "RC".equals(targetNorm)) targetNorm = "RC";
 
                     // Update Master NewBillDetail
                     if (master != null) {
@@ -575,7 +576,20 @@ public class BillWorkflowController {
                     }
 
                     // Remove or update from existing tables depending on destination
-                    if ("RC".equals(targetNorm)) {
+                    if ("BILLING_ENTRY".equals(targetNorm)) {
+                        a1Repository.findAll().stream().filter(b -> finalRegNo.equals(b.getBillRegisterNo())).forEach(a1Repository::delete);
+                        a2Repository.findAll().stream().filter(b -> finalRegNo.equals(b.getBillRegisterNo())).forEach(a2Repository::delete);
+                        a3Repository.findAll().stream().filter(b -> finalRegNo.equals(b.getBillRegisterNo())).forEach(a3Repository::delete);
+                        a4Repository.findAll().stream().filter(b -> finalRegNo.equals(b.getBillRegisterNo())).forEach(a4Repository::delete);
+                        assistantBillRepository.findByBillRegisterNo(finalRegNo).forEach(assistantBillRepository::delete);
+                        approvalBillRepository.findByBillRegisterNo(finalRegNo).ifPresent(approvalBillRepository::delete);
+
+                        if (master != null) {
+                            master.setCurrentStage("BILLING_ENTRY");
+                            master.setBillStatus("PENDING");
+                            repository.save(master);
+                        }
+                    } else if ("RC".equals(targetNorm)) {
                         a1Repository.findAll().stream().filter(b -> finalRegNo.equals(b.getBillRegisterNo())).forEach(a1Repository::delete);
                         a2Repository.findAll().stream().filter(b -> finalRegNo.equals(b.getBillRegisterNo())).forEach(a2Repository::delete);
                         a3Repository.findAll().stream().filter(b -> finalRegNo.equals(b.getBillRegisterNo())).forEach(a3Repository::delete);

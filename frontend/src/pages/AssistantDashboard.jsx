@@ -3823,7 +3823,8 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', marginBottom: '1.25rem', maxHeight: '240px', overflowY: 'auto' }}>
               {[
-                { id: 'RC', label: 'Billing Entry / Record Clerk (RC)', icon: '📄', desc: 'Initial registration & bill entry stage' },
+                { id: 'BILLING_ENTRY', label: 'Billing Entry (New Bill Entry / Drafts)', icon: '📝', desc: 'Initial bill entry & registration stage' },
+                { id: 'RC', label: 'Record Clerk (RC Section)', icon: '📄', desc: 'Record Clerk section & inward distribution' },
                 { id: 'A1', label: 'Bill Assistant-1 (S1 / B1)', icon: '👨‍💼', desc: 'Government & standard purchase bills' },
                 { id: 'A2', label: 'Bill Assistant-2 (S2 / B2)', icon: '👨‍💼', desc: 'Special & dietary purchase bills' },
                 { id: 'A3', label: 'Bill Assistant-3 (B3 - CMCHIS)', icon: '👨‍💼', desc: 'CMCHIS trust & insurance bills' },
