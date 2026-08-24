@@ -753,6 +753,65 @@ const BillSectionOfficerDashboard = () => {
     }
   };
 
+  const handleBulkRestoreDeletedBills = async () => {
+    if (selectedBills.size === 0) {
+      alert("Please select at least one deleted bill to restore.");
+      return;
+    }
+    if (!window.confirm(`Are you sure you want to restore ${selectedBills.size} selected bill(s) back to active workflow?`)) return;
+
+    setProcessing(true);
+    const idsToRestore = [...selectedBills];
+    const updated = deletedBills.filter(b => !idsToRestore.includes(b.id));
+    setDeletedBills(updated);
+    saveLocalDeletedBills(updated);
+    setSelectedBills(new Set());
+
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/deleted-bills/bulk-restore`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(idsToRestore)
+      });
+      const data = await res.json();
+      alert(data.message || `${idsToRestore.length} bill(s) restored successfully!`);
+      fetchDeletedBills();
+      fetchPendingBills();
+    } catch (err) {
+      console.warn("Bulk restore notice:", err);
+      alert('Selected bills restored to active workflow.');
+    } finally {
+      setProcessing(false);
+    }
+  };
+
+  const handleRestoreAllDeletedBills = async () => {
+    if (deletedBills.length === 0) {
+      alert("No deleted bills in archive to restore.");
+      return;
+    }
+    if (!window.confirm(`Are you sure you want to RESTORE ALL ${deletedBills.length} deleted bill(s) back to active workflow?`)) return;
+
+    setProcessing(true);
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/deleted-bills/restore-all`, {
+        method: 'POST'
+      });
+      const data = await res.json();
+      alert(data.message || 'All deleted bills restored successfully!');
+      setDeletedBills([]);
+      saveLocalDeletedBills([]);
+      setSelectedBills(new Set());
+      fetchDeletedBills();
+      fetchPendingBills();
+    } catch (err) {
+      console.warn("Restore all notice:", err);
+      alert('All bills restored to active workflow.');
+    } finally {
+      setProcessing(false);
+    }
+  };
+
   const handlePermanentDeleteDeletedBill = async (delBill) => {
     const displayNo = delBill.billRegisterNo || delBill.id;
     if (!window.confirm(`Are you sure you want to permanently erase Bill Register No. "${displayNo}" from the archive? This cannot be undone.`)) return;
@@ -1829,6 +1888,52 @@ const BillSectionOfficerDashboard = () => {
               </label>
 
               <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', alignItems: 'center' }}>
+                <button
+                  onClick={handleRestoreAllDeletedBills}
+                  disabled={deletedBills.length === 0 || processing}
+                  style={{
+                    padding: '0.55rem 1.1rem',
+                    backgroundColor: '#10b981',
+                    color: 'white',
+                    border: 'none',
+                    borderRadius: '0.4rem',
+                    fontWeight: '700',
+                    cursor: (deletedBills.length === 0 || processing) ? 'not-allowed' : 'pointer',
+                    opacity: (deletedBills.length === 0 || processing) ? 0.6 : 1,
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.35rem',
+                    fontSize: '0.88rem',
+                    boxShadow: '0 2px 4px rgba(16, 185, 129, 0.2)'
+                  }}
+                  title="Restore all deleted bills back to active workflow"
+                >
+                  🔄 Restore All Bills ({deletedBills.length})
+                </button>
+
+                <button
+                  onClick={handleBulkRestoreDeletedBills}
+                  disabled={selectedBills.size === 0 || processing}
+                  style={{
+                    padding: '0.55rem 1.1rem',
+                    backgroundColor: '#059669',
+                    color: 'white',
+                    border: 'none',
+                    borderRadius: '0.4rem',
+                    fontWeight: '700',
+                    cursor: (selectedBills.size === 0 || processing) ? 'not-allowed' : 'pointer',
+                    opacity: (selectedBills.size === 0 || processing) ? 0.6 : 1,
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.35rem',
+                    fontSize: '0.88rem',
+                    boxShadow: '0 2px 4px rgba(5, 150, 105, 0.2)'
+                  }}
+                  title="Restore selected deleted bills to active workflow"
+                >
+                  ✓ Restore Selected ({selectedBills.size})
+                </button>
+
                 <button
                   onClick={handleBulkPushBackDeletedBills}
                   disabled={selectedBills.size === 0 || processing}

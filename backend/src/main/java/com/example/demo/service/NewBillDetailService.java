@@ -331,10 +331,42 @@ public class NewBillDetailService {
             assistantBillRepository.save(ab);
         }
 
+        // Ensure BillSectionOfficerBill entry is recreated/updated for Route 2
+        try {
+            java.util.Optional<BillSectionOfficerBill> existingSecOpt = billSectionOfficerBillRepository.findByBillRegisterNo(saved.getBillRegisterNo());
+            BillSectionOfficerBill sectionBill = existingSecOpt.orElseGet(BillSectionOfficerBill::new);
+            sectionBill.setBillRegisterNo(saved.getBillRegisterNo());
+            sectionBill.setReceivedDate(saved.getReceivedDate());
+            sectionBill.setCompanyNameAndAddress(saved.getCompanyNameAndAddress());
+            sectionBill.setInvoiceNo(saved.getInvoiceNo());
+            sectionBill.setInvoiceDate(saved.getInvoiceDate());
+            sectionBill.setAmount(saved.getAmount());
+            if (sectionBill.getCreatedAt() == null) {
+                sectionBill.setCreatedAt(LocalDateTime.now());
+            }
+            sectionBill.setStatus("PENDING");
+            billSectionOfficerBillRepository.save(sectionBill);
+        } catch (Exception ignored) {}
+
         // Delete from DeletedBill table
         deletedBillRepository.deleteById(deletedBillId);
 
         return saved;
+    }
+
+    @Transactional
+    public int restoreAllDeletedBills() {
+        List<DeletedBill> allDeleted = deletedBillRepository.findAll();
+        int count = 0;
+        for (DeletedBill db : allDeleted) {
+            try {
+                restoreDeletedBill(db.getId());
+                count++;
+            } catch (Exception e) {
+                e.printStackTrace();
+            }
+        }
+        return count;
     }
 
     @Transactional
@@ -651,7 +683,26 @@ public class NewBillDetailService {
             @SuppressWarnings("unused")
             NewBillDetail saved = repository.save(bill);
 
-            // No immediate forward during bulk upload.
+            // Also create/update BillSectionOfficerBill entry (Route 2)
+            try {
+                java.util.Optional<BillSectionOfficerBill> existingSecOpt = billSectionOfficerBillRepository.findByBillRegisterNo(saved.getBillRegisterNo());
+                BillSectionOfficerBill sectionBill = existingSecOpt.orElseGet(BillSectionOfficerBill::new);
+                sectionBill.setBillRegisterNo(saved.getBillRegisterNo());
+                sectionBill.setReceivedDate(saved.getReceivedDate());
+                sectionBill.setCompanyNameAndAddress(saved.getCompanyNameAndAddress());
+                sectionBill.setInvoiceNo(saved.getInvoiceNo());
+                sectionBill.setInvoiceDate(saved.getInvoiceDate());
+                sectionBill.setAmount(saved.getAmount());
+                if (sectionBill.getCreatedAt() == null) {
+                    sectionBill.setCreatedAt(LocalDateTime.now());
+                }
+                if (sectionBill.getStatus() == null) {
+                    sectionBill.setStatus("PENDING");
+                }
+                billSectionOfficerBillRepository.save(sectionBill);
+            } catch (Exception e) {
+                // Ignore failure to prevent breaking bulk upload
+            }
         }
         return bills;
     }
@@ -832,7 +883,24 @@ public class NewBillDetailService {
             }
 
             bill.setUpdatedAt(LocalDateTime.now());
-            return repository.save(bill);
+            NewBillDetail saved = repository.save(bill);
+
+            try {
+                if (saved.getBillRegisterNo() != null) {
+                    java.util.Optional<BillSectionOfficerBill> secOpt = billSectionOfficerBillRepository.findByBillRegisterNo(saved.getBillRegisterNo());
+                    if (secOpt.isPresent()) {
+                        BillSectionOfficerBill sb = secOpt.get();
+                        sb.setReceivedDate(saved.getReceivedDate());
+                        sb.setCompanyNameAndAddress(saved.getCompanyNameAndAddress());
+                        sb.setInvoiceNo(saved.getInvoiceNo());
+                        sb.setInvoiceDate(saved.getInvoiceDate());
+                        sb.setAmount(saved.getAmount());
+                        billSectionOfficerBillRepository.save(sb);
+                    }
+                }
+            } catch (Exception ignored) {}
+
+            return saved;
         }).orElseThrow(() -> new RuntimeException("Bill not found with id " + id));
     }
 

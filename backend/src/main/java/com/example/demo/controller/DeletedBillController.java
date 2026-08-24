@@ -100,6 +100,16 @@ public class DeletedBillController {
         return ResponseEntity.ok(Map.of("success", true, "message", "Successfully restored " + count + " bill(s) to active workflow."));
     }
 
+    @PostMapping("/restore-all")
+    public ResponseEntity<?> restoreAllBills() {
+        int count = newBillDetailService.restoreAllDeletedBills();
+        return ResponseEntity.ok(Map.of(
+                "success", true,
+                "message", "Successfully restored all " + count + " deleted bill(s) to active workflow.",
+                "count", count
+        ));
+    }
+
     @PostMapping("/push-back/{id}")
     public ResponseEntity<?> pushBackToBillingEntry(@PathVariable Long id, @RequestBody(required = false) Map<String, String> body) {
         String reason = body != null ? body.get("reason") : null;

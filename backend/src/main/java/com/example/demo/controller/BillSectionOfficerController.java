@@ -62,12 +62,71 @@ public class BillSectionOfficerController {
 
     @GetMapping("/pending")
     public List<BillSectionOfficerBill> getPendingBills() {
+        syncPendingBillsFromMaster();
         return repository.findByStatusOrderByIdDesc("PENDING");
+    }
+
+    private void syncPendingBillsFromMaster() {
+        try {
+            List<com.example.demo.entity.NewBillDetail> masterBills = newBillDetailRepository.findAll();
+            for (com.example.demo.entity.NewBillDetail mb : masterBills) {
+                if (mb.getBillRegisterNo() == null || mb.getBillRegisterNo().isBlank()) continue;
+                
+                // Skip if bill was deleted
+                if (deletedBillRepository.findByBillRegisterNo(mb.getBillRegisterNo()).isPresent()) {
+                    continue;
+                }
+
+                Optional<BillSectionOfficerBill> opt = repository.findByBillRegisterNo(mb.getBillRegisterNo());
+                if (opt.isEmpty()) {
+                    BillSectionOfficerBill bsob = new BillSectionOfficerBill();
+                    bsob.setBillRegisterNo(mb.getBillRegisterNo());
+                    bsob.setReceivedDate(mb.getReceivedDate());
+                    bsob.setCompanyNameAndAddress(mb.getCompanyNameAndAddress());
+                    bsob.setInvoiceNo(mb.getInvoiceNo());
+                    bsob.setInvoiceDate(mb.getInvoiceDate());
+                    bsob.setAmount(mb.getAmount());
+                    bsob.setCreatedAt(mb.getCreatedAt() != null ? mb.getCreatedAt() : java.time.LocalDateTime.now());
+                    bsob.setStatus("FINAL_PAID".equalsIgnoreCase(mb.getBillStatus()) || "Paid".equalsIgnoreCase(mb.getPendingPaid()) ? "FINAL PAID" : "PENDING");
+                    repository.save(bsob);
+                } else {
+                    BillSectionOfficerBill bsob = opt.get();
+                    boolean changed = false;
+                    if (mb.getAmount() != null && !mb.getAmount().equals(bsob.getAmount())) {
+                        bsob.setAmount(mb.getAmount());
+                        changed = true;
+                    }
+                    if (mb.getInvoiceNo() != null && !mb.getInvoiceNo().equals(bsob.getInvoiceNo())) {
+                        bsob.setInvoiceNo(mb.getInvoiceNo());
+                        changed = true;
+                    }
+                    if (mb.getReceivedDate() != null && !mb.getReceivedDate().equals(bsob.getReceivedDate())) {
+                        bsob.setReceivedDate(mb.getReceivedDate());
+                        changed = true;
+                    }
+                    if (mb.getCompanyNameAndAddress() != null && !mb.getCompanyNameAndAddress().equals(bsob.getCompanyNameAndAddress())) {
+                        bsob.setCompanyNameAndAddress(mb.getCompanyNameAndAddress());
+                        changed = true;
+                    }
+                    if (changed) {
+                        repository.save(bsob);
+                    }
+                }
+            }
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
     }
 
     @GetMapping("/paid")
     public List<BillSectionOfficerBill> getPaidBills() {
         return repository.findByStatusOrderByIdDesc("FINAL PAID");
+    }
+
+    @PostMapping("/sync")
+    public ResponseEntity<?> manualSyncBills() {
+        syncPendingBillsFromMaster();
+        return ResponseEntity.ok(java.util.Map.of("success", true, "message", "Bill Section bills synced successfully."));
     }
 
     @PostMapping("/pay")
@@ -79,6 +138,17 @@ public class BillSectionOfficerController {
                 bill.setStatus("FINAL PAID");
                 bill.setPaidDate(LocalDate.now());
                 repository.save(bill);
+
+                if (bill.getBillRegisterNo() != null) {
+                    Optional<com.example.demo.entity.NewBillDetail> masterOpt = newBillDetailRepository.findByBillRegisterNo(bill.getBillRegisterNo());
+                    if (masterOpt.isPresent()) {
+                        com.example.demo.entity.NewBillDetail master = masterOpt.get();
+                        master.setBillStatus("FINAL_PAID");
+                        master.setPendingPaid("Paid");
+                        master.setPaidDate(LocalDate.now());
+                        newBillDetailRepository.save(master);
+                    }
+                }
             }
         }
         return ResponseEntity.ok(java.util.Map.of("message", "Bills marked as FINAL PAID successfully."));
