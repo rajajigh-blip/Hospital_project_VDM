@@ -180,6 +180,11 @@ export const LiveReportModal = ({ isOpen, onClose, roleTitle = 'OS / SUPERINTEND
 
   const stageList = [
     { label: 'Billing Entry', count: stats?.billingEntry?.count || 0, amount: stats?.billingEntry?.amount || 0 },
+    { label: 'SO-1', count: stats?.so1?.count || 0, amount: stats?.so1?.amount || 0 },
+    { label: 'SO-2', count: stats?.so2?.count || 0, amount: stats?.so2?.amount || 0 },
+    { label: 'SO-3', count: stats?.so3?.count || 0, amount: stats?.so3?.amount || 0 },
+    { label: 'SO-4', count: stats?.so4?.count || 0, amount: stats?.so4?.amount || 0 },
+    { label: 'SO-5', count: stats?.so5?.count || 0, amount: stats?.so5?.amount || 0 },
     { label: 'RC Section', count: stats?.rc?.count || 0, amount: stats?.rc?.amount || 0 },
     { label: 'S1 (Asst-1)', count: stats?.a1?.count || 0, amount: stats?.a1?.amount || 0 },
     { label: 'S2 (Asst-2)', count: stats?.a2?.count || 0, amount: stats?.a2?.amount || 0 },
@@ -188,60 +193,9 @@ export const LiveReportModal = ({ isOpen, onClose, roleTitle = 'OS / SUPERINTEND
     { label: 'JAO (Approver)', count: stats?.jao?.count || 0, amount: stats?.jao?.amount || 0 }
   ];
 
-  const officerRows = [
-    {
-      code: 'RC',
-      badgeColor: '#0891b2',
-      name: 'Record Clerk Section (RC)',
-      apiType: 'RC',
-      count: stats?.rc?.count || 0,
-      amount: stats?.rc?.amount || 0
-    },
-    {
-      code: 'S1',
-      badgeColor: '#dc2626',
-      name: 'Bill Assistant-1 (S1)',
-      apiType: 'A1',
-      count: stats?.a1?.count || 0,
-      amount: stats?.a1?.amount || 0
-    },
-    {
-      code: 'S2',
-      badgeColor: '#b91c1c',
-      name: 'Bill Assistant-2 (S2)',
-      apiType: 'A2',
-      count: stats?.a2?.count || 0,
-      amount: stats?.a2?.amount || 0
-    },
-    {
-      code: 'CMCHIS-1',
-      badgeColor: '#7c3aed',
-      name: 'Bill CMCHIS-1 (CMCHIS-1)',
-      apiType: 'A3',
-      count: stats?.a3?.count || 0,
-      amount: stats?.a3?.amount || 0
-    },
-    {
-      code: 'OS',
-      badgeColor: '#2563eb',
-      name: 'Office Superintendent (Verifier)',
-      apiType: 'OS',
-      count: stats?.os?.count || 0,
-      amount: stats?.os?.amount || 0
-    },
-    {
-      code: 'JAO',
-      badgeColor: '#ea580c',
-      name: 'Joint Accounts Officer (Approver)',
-      apiType: 'JAO',
-      count: stats?.jao?.count || 0,
-      amount: stats?.jao?.amount || 0
-    }
-  ];
-
   return (
     <div className="live-report-overlay" onClick={onClose}>
-      <div className="live-report-modal" onClick={e => e.stopPropagation()}>
+      <div className="live-report-modal" onClick={e => e.stopPropagation()} style={{ maxWidth: '1200px' }}>
         {/* Header */}
         <div className="live-report-header">
           <div className="live-report-title-group">
@@ -268,9 +222,9 @@ export const LiveReportModal = ({ isOpen, onClose, roleTitle = 'OS / SUPERINTEND
           </div>
         </div>
 
-        <div className="live-report-content">
+        <div className="live-report-content" style={{ padding: '1.5rem' }}>
           {/* Top 2 Clean KPI Cards (Total Pending Count & Total Pending Amount) */}
-          <div className="live-kpi-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))' }}>
+          <div className="live-kpi-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', marginBottom: '1.5rem' }}>
             <div className="live-kpi-card kpi-red">
               <div className="kpi-icon-wrap icon-red">
                 <AlertCircle size={28} />
@@ -293,28 +247,28 @@ export const LiveReportModal = ({ isOpen, onClose, roleTitle = 'OS / SUPERINTEND
           </div>
 
           {/* Section 1: Pending Bills & Amount by Stage Flow */}
-          <div className="live-section-box">
-            <div className="live-section-header">
+          <div className="live-section-box" style={{ padding: '1.5rem 1rem' }}>
+            <div className="live-section-header" style={{ marginBottom: '1.5rem' }}>
               <span className="live-section-badge">PENDING BILLS BY STAGE (நிலைகள் வாரியாக நிலுவை பில்கள் & தொகை)</span>
             </div>
 
-            <div className="live-stage-flow">
+            <div className="live-stage-flow" style={{ overflowX: 'auto', paddingBottom: '0.75rem' }}>
               {stageList.map((stage, idx) => (
                 <React.Fragment key={stage.label}>
-                  <div className="live-stage-node" style={{ minWidth: '110px' }}>
+                  <div className="live-stage-node" style={{ minWidth: '105px', flexShrink: 0 }}>
                     <div className="stage-icon-circle">
                       <FileText size={18} color="#dc2626" />
                     </div>
-                    <div className="stage-name" style={{ fontWeight: '700' }}>{stage.label}</div>
-                    <div className="stage-count" style={{ color: '#dc2626', fontWeight: '800', fontSize: '1.1rem' }}>
+                    <div className="stage-name" style={{ fontWeight: '700', fontSize: '0.85rem' }}>{stage.label}</div>
+                    <div className="stage-count" style={{ color: '#dc2626', fontWeight: '800', fontSize: '1.15rem' }}>
                       {stage.count} <span style={{ fontSize: '0.75rem', color: '#64748b' }}>Bills</span>
                     </div>
-                    <div style={{ fontSize: '0.75rem', fontWeight: '700', color: '#1e3a8a', marginTop: '2px' }}>
+                    <div style={{ fontSize: '0.78rem', fontWeight: '700', color: '#1e3a8a', marginTop: '3px' }}>
                       {formatCurrency(stage.amount)}
                     </div>
                   </div>
                   {idx < stageList.length - 1 && (
-                    <div className="stage-arrow-divider">
+                    <div className="stage-arrow-divider" style={{ flexShrink: 0 }}>
                       <span className="dashed-line"></span>
                       <ArrowRight size={14} color="#94a3b8" />
                     </div>
@@ -323,126 +277,6 @@ export const LiveReportModal = ({ isOpen, onClose, roleTitle = 'OS / SUPERINTEND
               ))}
             </div>
           </div>
-
-          {/* Section 2: Pending Bills & Amount by Section / Officer Table */}
-          <div className="live-section-box">
-            <div className="live-section-header">
-              <span className="live-section-badge">PENDING BILLS BY SECTION / OFFICER (பிரிவு வாரியாக நிலுவைப் பட்டியல்)</span>
-              <span style={{ fontSize: '0.8rem', color: '#64748b', fontWeight: '600' }}>
-                (அதிகாரியை கிளிக் செய்து நடவடிக்கை எடுக்கப்படாத பில்களைக் காண்க)
-              </span>
-            </div>
-
-            <div className="live-table-wrapper">
-              <table className="live-officer-table">
-                <thead>
-                  <tr>
-                    <th style={{ width: '15%' }}>பிரிவு குறியீடு (Code)</th>
-                    <th style={{ width: '40%' }}>பிரிவு / அதிகாரி பெயர் (Section / Officer)</th>
-                    <th style={{ width: '20%', textAlign: 'center' }}>
-                      <span className="table-header-dot red-dot"></span> நிலுவை பில்கள் (Pending Bills)
-                    </th>
-                    <th style={{ width: '25%', textAlign: 'right', paddingRight: '1.5rem' }}>
-                      💰 நிலுவைத் தொகை (Pending Amount ₹)
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {officerRows.map((row) => {
-                    const isSelected = selectedOfficer?.key === row.apiType;
-                    return (
-                      <tr 
-                        key={row.code}
-                        onClick={() => handleViewOfficerBills(row.apiType, row.name)}
-                        className={`officer-row ${isSelected ? 'row-active' : ''}`}
-                        title="Click to view pending bills list"
-                        style={{ cursor: 'pointer' }}
-                      >
-                        <td>
-                          <span className="officer-code-pill" style={{ backgroundColor: row.badgeColor }}>
-                            {row.code}
-                          </span>
-                        </td>
-                        <td className="officer-name-cell">
-                          <strong>{row.name}</strong>
-                          <span className="view-bills-hint">பட்டியலைக் காண்க (View List) <ChevronRight size={13} /></span>
-                        </td>
-                        <td className="center-cell">
-                          <div className="pending-badge-cell" style={{ fontSize: '0.95rem', fontWeight: '800' }}>
-                            {row.count}
-                          </div>
-                        </td>
-                        <td style={{ textAlign: 'right', paddingRight: '1.5rem', fontWeight: '800', color: '#1e3a8a', fontSize: '0.95rem' }}>
-                          {formatCurrency(row.amount)}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </div>
-
-          {/* Drilldown List for Selected Officer */}
-          {selectedOfficer && (
-            <div className="live-drilldown-box">
-              <div className="drilldown-header">
-                <h4>
-                  ⚠️ <strong>{selectedOfficer.name}</strong> — நடவடிக்கை எடுக்கப்படாமல் நிலுவையில் உள்ள பில்கள் ({officerBills.length})
-                </h4>
-                <button className="drilldown-close" onClick={() => setSelectedOfficer(null)}>
-                  Hide List ✕
-                </button>
-              </div>
-
-              {loadingBills ? (
-                <div style={{ padding: '1.5rem', textAlign: 'center', color: '#64748b', fontWeight: '600' }}>
-                  பில்கள் விவரங்கள் ஏற்றப்படுகின்றன... ⏳
-                </div>
-              ) : officerBills.length === 0 ? (
-                <div style={{ padding: '1.5rem', textAlign: 'center', color: '#059669', fontWeight: '700' }}>
-                  ✅ இந்த பிரிவில் எந்த பில்லும் நிலுவையில் இல்லை! (No pending bills)
-                </div>
-              ) : (
-                <div className="drilldown-table-wrap">
-                  <table className="drilldown-table">
-                    <thead>
-                      <tr>
-                        <th>#</th>
-                        <th>Bill Reg No</th>
-                        <th>Received Date</th>
-                        <th>Company / Supplier Name</th>
-                        <th>Invoice No</th>
-                        <th>Head of Account</th>
-                        <th style={{ textAlign: 'right' }}>Amount (₹)</th>
-                        <th>Status</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {officerBills.map((bill, index) => (
-                        <tr key={bill.id || index}>
-                          <td>{index + 1}</td>
-                          <td><strong>{bill.billRegisterNo || bill.billNo || '—'}</strong></td>
-                          <td>{bill.receivedDate || bill.date || '—'}</td>
-                          <td>{bill.companyNameAndAddress || bill.supplierName || '—'}</td>
-                          <td>{bill.invoiceNo || '—'}</td>
-                          <td>{bill.supplyTo || bill.headOfAccount || '—'}</td>
-                          <td style={{ fontWeight: '800', color: '#dc2626', textAlign: 'right' }}>
-                            {formatCurrency(bill.amount || bill.billNetAmount || 0)}
-                          </td>
-                          <td>
-                            <span className="drilldown-status-badge">
-                              {bill.status || 'Pending Action'}
-                            </span>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </div>
-          )}
         </div>
       </div>
     </div>
