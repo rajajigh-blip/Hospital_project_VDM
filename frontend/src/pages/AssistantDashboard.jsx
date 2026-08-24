@@ -2745,11 +2745,18 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                   onClick={() => {
                     if (['A1', 'A2', 'A3', 'A4', 'ASST'].includes(assistantType)) {
                       const selectedList = bills.filter(b => selectedBills.has(b.id));
-                      const hasUnfilled = selectedList.some(b => !isBillPaymentLocked(b));
-                      if (hasUnfilled) {
-                        alert('Please enter and save Payment Details for all selected bills before forwarding to Verifier.');
+                      const targets = selectedList.length > 0 ? selectedList : finalFilteredBills;
+                      if (targets.length === 0) {
+                        alert('Please select at least one bill to forward to Verifier.');
                         return;
                       }
+                      if (targets.length === 1) {
+                        openEditModal(targets[0]);
+                      } else {
+                        setSelectedBills(new Set(targets.map(b => b.id)));
+                        openBulkEditModal();
+                      }
+                      return;
                     }
                     handleBulkForwardToDistribute(false);
                   }}
@@ -3404,29 +3411,16 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                   </select>
                 </div>
 
-                <div style={{ display: 'flex', gap: '1rem' }}>
-                  <div style={{ flex: 1 }}>
-                    <label style={{ display: 'block', marginBottom: '0.5rem', fontSize: '0.875rem', fontWeight: '500', color: '#475569' }}>Paid Invoice Amount</label>
-                    <input 
-                      type="text" 
-                      value={editForm.paidInvoiceAmount || ''} 
-                      disabled
-                      readOnly
-                      placeholder="Auto-filled"
-                      style={{ width: '100%', padding: '0.5rem', borderRadius: '0.25rem', border: '1px solid #cbd5e1', backgroundColor: '#f1f5f9', color: '#334155', fontWeight: '600', cursor: 'not-allowed' }}
-                    />
-                  </div>
-                  <div style={{ flex: 1 }}>
-                    <label style={{ display: 'block', marginBottom: '0.5rem', fontSize: '0.875rem', fontWeight: '500', color: '#475569' }}>Bill Gross Amount</label>
-                    <input 
-                      type="text" 
-                      value={editForm.billNetAmount || ''} 
-                      disabled
-                      readOnly
-                      placeholder="Auto-filled"
-                      style={{ width: '100%', padding: '0.5rem', borderRadius: '0.25rem', border: '1px solid #cbd5e1', backgroundColor: '#f1f5f9', color: '#334155', fontWeight: '600', cursor: 'not-allowed' }}
-                    />
-                  </div>
+                <div>
+                  <label style={{ display: 'block', marginBottom: '0.5rem', fontSize: '0.875rem', fontWeight: '500', color: '#475569' }}>Bill Gross Amount</label>
+                  <input 
+                    type="text" 
+                    value={editForm.billNetAmount || ''} 
+                    disabled
+                    readOnly
+                    placeholder="Auto-filled"
+                    style={{ width: '100%', padding: '0.5rem', borderRadius: '0.25rem', border: '1px solid #cbd5e1', backgroundColor: '#f1f5f9', color: '#334155', fontWeight: '600', cursor: 'not-allowed' }}
+                  />
                 </div>
 
                 <div>
@@ -3477,11 +3471,11 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                 </div>
                 
                 <div style={{ marginTop: '1.5rem', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-                  <div style={{ border: '1px solid #f97316', padding: '0.75rem', borderRadius: '0.5rem', display: 'flex', gap: '0.5rem', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', backgroundColor: '#fff7ed' }}>
+                  <div style={{ border: '1px solid #f97316', padding: '0.75rem', borderRadius: '0.5rem', display: 'flex', gap: '0.75rem', alignItems: 'center', justifyContent: 'flex-end', flexWrap: 'wrap', backgroundColor: '#fff7ed' }}>
                     {!isCurrentModalLocked && (
                       <button 
                         type="submit" 
-                        style={{ flex: 1, padding: '0.55rem 0.75rem', border: 'none', borderRadius: '0.25rem', background: '#059669', color: 'white', cursor: 'pointer', fontWeight: '700', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.25rem', fontSize: '0.88rem' }}
+                        style={{ flex: 1, padding: '0.6rem 1rem', border: 'none', borderRadius: '0.25rem', background: '#059669', color: 'white', cursor: 'pointer', fontWeight: '700', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.35rem', fontSize: '0.9rem' }}
                       >
                         <Check size={16} /> {isBulkEditing ? `Save & Lock ${selectedBills.size} Bills` : 'Save & Lock Payment Details'}
                       </button>
@@ -3490,63 +3484,9 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                     <button 
                       type="button" 
                       onClick={() => { setEditingBill(null); setIsBulkEditing(false); setModalError(''); }} 
-                      style={{ flex: isCurrentModalLocked ? 1 : 'none', padding: '0.55rem 0.85rem', border: '1px solid #cbd5e1', borderRadius: '0.25rem', background: 'white', cursor: 'pointer', fontWeight: '600', fontSize: '0.88rem', color: '#334155' }}
+                      style={{ padding: '0.6rem 1.1rem', border: '1px solid #cbd5e1', borderRadius: '0.25rem', background: 'white', cursor: 'pointer', fontWeight: '600', fontSize: '0.9rem', color: '#334155' }}
                     >
                       {isCurrentModalLocked ? 'Close View' : 'Cancel'}
-                    </button>
-
-                    <button 
-                      type="button" 
-                      onClick={() => {
-                        if (isBulkEditing) {
-                          const prevStageLabel = assistantType === 'OS' || assistantType === 'OS_VERIFIER' ? 'Assistant' : 'Record Clerk';
-                          const prevStageKey = assistantType === 'OS' || assistantType === 'OS_VERIFIER' ? 'ASSISTANT' : 'RECORD_CLERK';
-                          const reason = window.prompt(`Reason for returning ${selectedBills.size} selected bill(s) to ${prevStageLabel}:`);
-                          if (reason !== null) {
-                            Promise.all(
-                              Array.from(selectedBills).map(id => 
-                                fetch(`${API_BASE_URL}/api/bills/workflow/return`, {
-                                  method: 'POST',
-                                  headers: { 'Content-Type': 'application/json' },
-                                  body: JSON.stringify({ id, previousStage: prevStageKey, returnReason: reason, sourceAssistant: assistantType })
-                                })
-                              )
-                            ).then(() => {
-                              setEditingBill(null);
-                              setIsBulkEditing(false);
-                              setModalError('');
-                              setSelectedBills(new Set());
-                              fetchBills();
-                              setSuccessModal({ isOpen: true, message: `${selectedBills.size} bill(s) returned to ${prevStageLabel} successfully!` });
-                            });
-                          }
-                        } else if (editingBill) {
-                          handleStageReturn(editingBill);
-                          setEditingBill(null);
-                          setModalError('');
-                        }
-                      }} 
-                      style={{ padding: '0.55rem 0.85rem', border: 'none', borderRadius: '0.25rem', background: '#d97706', color: 'white', cursor: 'pointer', fontWeight: '700', display: 'flex', alignItems: 'center', gap: '0.25rem', fontSize: '0.88rem' }}
-                    >
-                      <ArrowLeft size={15} /> Return
-                    </button>
-
-                    <button 
-                      type="button" 
-                      onClick={() => {
-                        if (isBulkEditing) {
-                          handleBulkDelete();
-                          setIsBulkEditing(false);
-                          setModalError('');
-                        } else if (editingBill) {
-                          handleDeleteBill(editingBill);
-                          setEditingBill(null);
-                          setModalError('');
-                        }
-                      }} 
-                      style={{ padding: '0.55rem 0.85rem', border: 'none', borderRadius: '0.25rem', background: '#dc2626', color: 'white', cursor: 'pointer', fontWeight: '700', display: 'flex', alignItems: 'center', gap: '0.25rem', fontSize: '0.88rem' }}
-                    >
-                      <Trash2 size={15} /> Delete
                     </button>
                   </div>
                 </div>
