@@ -627,6 +627,11 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
       const data = await res.json();
       if (data.success) {
         alert(data.message || 'Bills forwarded successfully');
+        try {
+          const stored = JSON.parse(localStorage.getItem('local_billing_entry_pushed_bills') || '[]');
+          const updated = stored.filter(s => !forwardedIds.has(s.id));
+          localStorage.setItem('local_billing_entry_pushed_bills', JSON.stringify(updated));
+        } catch (e) {}
         setBills(prev => prev.filter(b => !forwardedIds.has(b.id)));
         setAllBills(prev => prev.filter(b => !forwardedIds.has(b.id)));
         setSelectedBills(new Set());
@@ -666,8 +671,14 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
         setAllBills(allList);
       }
 
+      let localPushed = [];
+      try {
+        localPushed = JSON.parse(localStorage.getItem('local_billing_entry_pushed_bills') || '[]');
+      } catch (e) {}
+
       const map = new Map();
       registeredList.forEach(b => { if (b && b.id != null) map.set(b.id, b); });
+      localPushed.forEach(b => { if (b && (b.id != null || b.billRegisterNo)) map.set(b.id || b.billRegisterNo, b); });
 
       allList.forEach(b => {
         if (!b) return;

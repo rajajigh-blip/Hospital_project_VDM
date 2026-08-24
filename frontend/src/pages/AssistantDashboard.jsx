@@ -1985,6 +1985,14 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     const successMsg = actionType === 'PUSHBACK' ? 'Pushback Successfully' : 'Forwarded Successfully';
     setSuccessModal({ isOpen: true, message: `${successMsg}! (${count} bill(s) moved to ${selectedTargetStage})` });
 
+    if (selectedTargetStage === 'BILLING_ENTRY') {
+      try {
+        const stored = JSON.parse(localStorage.getItem('local_billing_entry_pushed_bills') || '[]');
+        const updated = [...billsToMove, ...stored.filter(s => !billsToMove.some(m => m.billRegisterNo === s.billRegisterNo || m.id === s.id))];
+        localStorage.setItem('local_billing_entry_pushed_bills', JSON.stringify(updated));
+      } catch (e) {}
+    }
+
     // 3. Call backend universal move API
     try {
       await fetch(`${API_BASE_URL}/api/bills/workflow/move-bills`, {
