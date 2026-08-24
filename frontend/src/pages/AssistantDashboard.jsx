@@ -3617,37 +3617,37 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                 <div style={{ marginTop: '1.5rem', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
                   <div style={{ border: '1px solid #f97316', padding: '0.75rem', borderRadius: '0.5rem', display: 'flex', gap: '0.65rem', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', backgroundColor: '#fff7ed' }}>
                     {!isCurrentModalLocked && (
-                      <>
-                        <button 
-                          type="submit" 
-                          style={{ flex: 1, padding: '0.6rem 0.85rem', border: 'none', borderRadius: '0.25rem', background: '#059669', color: 'white', cursor: 'pointer', fontWeight: '700', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.35rem', fontSize: '0.88rem' }}
-                        >
-                          <Check size={16} /> {isBulkEditing ? `Save & Lock (${selectedBills.size})` : 'Save & Lock'}
-                        </button>
+                      <button 
+                        type="submit" 
+                        style={{ flex: 1, padding: '0.6rem 0.85rem', border: 'none', borderRadius: '0.25rem', background: '#059669', color: 'white', cursor: 'pointer', fontWeight: '700', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.35rem', fontSize: '0.88rem' }}
+                      >
+                        <Check size={16} /> {isBulkEditing ? `Save & Lock (${selectedBills.size})` : 'Save & Lock'}
+                      </button>
+                    )}
 
-                        <button 
-                          type="button" 
-                          onClick={handleSaveAndForward}
-                          style={{ 
-                            flex: 1, 
-                            padding: '0.6rem 0.85rem', 
-                            border: 'none', 
-                            borderRadius: '0.25rem', 
-                            background: '#1d4ed8', 
-                            color: 'white', 
-                            cursor: 'pointer', 
-                            fontWeight: '700', 
-                            display: 'flex', 
-                            alignItems: 'center', 
-                            justifyContent: 'center', 
-                            gap: '0.35rem', 
-                            fontSize: '0.88rem',
-                            boxShadow: isSavedInModal ? '0 0 0 3px rgba(37, 99, 235, 0.4)' : 'none'
-                          }}
-                        >
-                          <ArrowRight size={16} /> Forwarded
-                        </button>
-                      </>
+                    {['A1', 'A2', 'A3', 'A4', 'ASST'].includes(assistantType) && (
+                      <button 
+                        type="button" 
+                        onClick={handleSaveAndForward}
+                        style={{ 
+                          flex: 1, 
+                          padding: '0.6rem 0.85rem', 
+                          border: 'none', 
+                          borderRadius: '0.25rem', 
+                          background: '#1d4ed8', 
+                          color: 'white', 
+                          cursor: 'pointer', 
+                          fontWeight: '700', 
+                          display: 'flex', 
+                          alignItems: 'center', 
+                          justifyContent: 'center', 
+                          gap: '0.35rem', 
+                          fontSize: '0.88rem',
+                          boxShadow: '0 2px 4px rgba(29, 78, 216, 0.25)'
+                        }}
+                      >
+                        <ArrowRight size={16} /> Forwarded
+                      </button>
                     )}
 
                     <button 
