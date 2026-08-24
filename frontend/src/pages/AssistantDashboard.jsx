@@ -3471,14 +3471,27 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                 </div>
 
                 <div>
-                  <label style={{ display: 'block', marginBottom: '0.5rem', fontSize: '0.875rem', fontWeight: '500', color: '#475569' }}>Bill Gross Amount</label>
+                  <label style={{ display: 'block', marginBottom: '0.5rem', fontSize: '0.875rem', fontWeight: '500', color: '#475569' }}>
+                    Bill Gross Amount {!isCurrentModalLocked && <span style={{ color: '#dc2626', fontWeight: 'bold' }}>*</span>}
+                  </label>
                   <input 
-                    type="text" 
-                    value={editForm.billNetAmount || ''} 
-                    disabled
-                    readOnly
-                    placeholder="Auto-filled"
-                    style={{ width: '100%', padding: '0.5rem', borderRadius: '0.25rem', border: '1px solid #cbd5e1', backgroundColor: '#f1f5f9', color: '#334155', fontWeight: '600', cursor: 'not-allowed' }}
+                    type="number" 
+                    step="0.01"
+                    disabled={isCurrentModalLocked}
+                    readOnly={isCurrentModalLocked}
+                    value={editForm.billNetAmount ?? ''} 
+                    onChange={(e) => setEditForm({...editForm, billNetAmount: e.target.value, paidInvoiceAmount: e.target.value})}
+                    placeholder="Enter Bill Gross Amount"
+                    style={{ 
+                      width: '100%', 
+                      padding: '0.5rem', 
+                      borderRadius: '0.25rem', 
+                      border: '1px solid #cbd5e1', 
+                      backgroundColor: isCurrentModalLocked ? '#f1f5f9' : 'white', 
+                      color: isCurrentModalLocked ? '#334155' : 'inherit', 
+                      fontWeight: '600', 
+                      cursor: isCurrentModalLocked ? 'not-allowed' : 'text' 
+                    }}
                   />
                 </div>
 
