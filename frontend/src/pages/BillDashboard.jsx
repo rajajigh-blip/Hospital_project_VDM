@@ -649,63 +649,49 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
   };
 
   const fetchBills = async () => {
-    setLoadingBills(true);
     try {
       const timestamp = new Date().getTime();
       
-      const [regRes, allRes] = await Promise.allSettled([
-        fetch(`${API_BASE_URL}/api/bills/registering?size=10000&_t=${timestamp}`, { cache: 'no-store' }),
-        fetch(`${API_BASE_URL}/api/bills?size=10000&_t=${timestamp}`, { cache: 'no-store' })
-      ]);
-
-      let registeredList = [];
-      if (regRes.status === 'fulfilled' && regRes.value && regRes.value.ok) {
-        const regData = await regRes.value.json();
-        registeredList = extractBills(regData);
-      }
-
-      let allList = [];
-      if (allRes.status === 'fulfilled' && allRes.value && allRes.value.ok) {
-        const allData = await allRes.value.json();
-        allList = extractBills(allData);
-        setAllBills(allList);
-      }
-
       let localPushed = [];
       try {
         localPushed = JSON.parse(localStorage.getItem('local_billing_entry_pushed_bills') || '[]');
       } catch (e) {}
 
+      if (localPushed.length > 0) {
+        setBills(prev => {
+          const map = new Map(prev.map(b => [b.id || b.billRegisterNo, b]));
+          localPushed.forEach(b => { if (b) map.set(b.id || b.billRegisterNo, b); });
+          return Array.from(map.values()).sort(compareBillsInOrder);
+        });
+      }
+
+      const regRes = await fetch(`${API_BASE_URL}/api/bills/registering?size=2000&_t=${timestamp}`, { cache: 'no-store' });
+      let registeredList = [];
+      if (regRes.ok) {
+        const regData = await regRes.json();
+        registeredList = extractBills(regData);
+      }
+
       const map = new Map();
       registeredList.forEach(b => { if (b && b.id != null) map.set(b.id, b); });
       localPushed.forEach(b => { if (b && (b.id != null || b.billRegisterNo)) map.set(b.id || b.billRegisterNo, b); });
 
-      allList.forEach(b => {
-        if (!b) return;
-        const stage = String(b.currentStage || '').toUpperCase();
-        const status = String(b.billStatus || '').toUpperCase();
-        const retReason = String(b.returnReason || '').toUpperCase();
-        const isBillingEntry = stage === 'BILLING_ENTRY' || stage === 'REGISTERING' || status === 'REGISTERING' || status.includes('BILLING ENTRY') || status.includes('PUSHED BACK') || retReason.includes('BILLING ENTRY') || (!b.targetStockOfficer && !b.currentStage);
-        if (isBillingEntry) {
-          map.set(b.id, b);
-        }
-      });
-
-      // If map is empty, use all non-paid bills from allList so table is never empty
-      if (map.size === 0 && allList.length > 0) {
-        allList.forEach(b => {
-          if (b && b.billStatus !== 'PAID_CLOSED' && b.billStatus !== 'APPROVED') {
-            map.set(b.id, b);
-          }
-        });
-      }
-
       const finalBills = Array.from(map.values()).sort(compareBillsInOrder);
-      console.log("FINAL REGISTERED BILLS FOR BILLING ENTRY:", finalBills.length);
       setBills(finalBills);
+      setLoadingBills(false);
+
+      fetch(`${API_BASE_URL}/api/bills/master?size=2000&_t=${timestamp}`, { cache: 'no-store' })
+        .then(res => res.ok ? res.json() : null)
+        .then(data => {
+          if (data) {
+            const masterList = extractBills(data);
+            setAllBills(masterList);
+          }
+        })
+        .catch(err => console.warn('Background master load:', err));
+
     } catch (err) {
       console.error("Failed to fetch bills", err);
-    } finally {
       setLoadingBills(false);
     }
   };
@@ -1080,6 +1066,21 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
 
         if (data.success) {
           setSuccessMsg('Bill details saved successfully!');
+          const newCreatedBill = {
+            id: data.id || ('bill_' + Date.now()),
+            billRegisterNo: finalBillNo,
+            receivedDate: formData.receivedDate || getCurrentDate(),
+            companyNameAndAddress: combinedCompanyDetails,
+            invoiceNo: formData.invoiceNo || '',
+            invoiceDate: formData.invoiceDate || '',
+            amount: parseFloat(formData.amount) || 0,
+            supplyOrderNo: formData.supplyOrderNo || '',
+            supplyOrderDate: formData.supplyOrderDate || '',
+            supplyTo: formData.supplyTo || '',
+            billStatus: 'REGISTERING',
+            currentStage: 'REGISTERING'
+          };
+          setBills(prev => [newCreatedBill, ...prev.filter(b => b.billRegisterNo !== finalBillNo)].sort(compareBillsInOrder));
           setFormData({
             billRegisterNo: '',
             receivedDate: getCurrentDate(),
