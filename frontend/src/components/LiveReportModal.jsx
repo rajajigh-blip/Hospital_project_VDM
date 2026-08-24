@@ -179,19 +179,22 @@ export const LiveReportModal = ({ isOpen, onClose, roleTitle = 'OS / SUPERINTEND
   const totalPendingAmount = summary.totalPendingAmount || 0;
 
   const stageList = [
-    { label: 'Billing Entry', count: stats?.billingEntry?.count || 0, amount: stats?.billingEntry?.amount || 0 },
-    { label: 'SO-1', count: stats?.so1?.count || 0, amount: stats?.so1?.amount || 0 },
-    { label: 'SO-2', count: stats?.so2?.count || 0, amount: stats?.so2?.amount || 0 },
-    { label: 'SO-3', count: stats?.so3?.count || 0, amount: stats?.so3?.amount || 0 },
-    { label: 'SO-4', count: stats?.so4?.count || 0, amount: stats?.so4?.amount || 0 },
-    { label: 'SO-5', count: stats?.so5?.count || 0, amount: stats?.so5?.amount || 0 },
-    { label: 'RC Section', count: stats?.rc?.count || 0, amount: stats?.rc?.amount || 0 },
-    { label: 'S1 (Asst-1)', count: stats?.a1?.count || 0, amount: stats?.a1?.amount || 0 },
-    { label: 'S2 (Asst-2)', count: stats?.a2?.count || 0, amount: stats?.a2?.amount || 0 },
-    { label: 'CMCHIS-1', count: stats?.a3?.count || 0, amount: stats?.a3?.amount || 0 },
+    { label: 'JAO (Approver)', count: stats?.jao?.count || 0, amount: stats?.jao?.amount || 0 },
     { label: 'OS (Verifier)', count: stats?.os?.count || 0, amount: stats?.os?.amount || 0 },
-    { label: 'JAO (Approver)', count: stats?.jao?.count || 0, amount: stats?.jao?.amount || 0 }
+    { label: 'CMCHIS-1', count: stats?.a3?.count || 0, amount: stats?.a3?.amount || 0 },
+    { label: 'S2 (Asst-2)', count: stats?.a2?.count || 0, amount: stats?.a2?.amount || 0 },
+    { label: 'S1 (Asst-1)', count: stats?.a1?.count || 0, amount: stats?.a1?.amount || 0 },
+    { label: 'RC Section', count: stats?.rc?.count || 0, amount: stats?.rc?.amount || 0 },
+    { label: 'SO-5', count: stats?.so5?.count || 0, amount: stats?.so5?.amount || 0 },
+    { label: 'SO-4', count: stats?.so4?.count || 0, amount: stats?.so4?.amount || 0 },
+    { label: 'SO-3', count: stats?.so3?.count || 0, amount: stats?.so3?.amount || 0 },
+    { label: 'SO-2', count: stats?.so2?.count || 0, amount: stats?.so2?.amount || 0 },
+    { label: 'SO-1', count: stats?.so1?.count || 0, amount: stats?.so1?.amount || 0 },
+    { label: 'Billing Entry', count: stats?.billingEntry?.count || 0, amount: stats?.billingEntry?.amount || 0 }
   ];
+
+  // Seamless continuous ticker loop
+  const tickerItems = [...stageList, ...stageList];
 
   return (
     <div className="live-report-overlay" onClick={onClose}>
@@ -246,35 +249,37 @@ export const LiveReportModal = ({ isOpen, onClose, roleTitle = 'OS / SUPERINTEND
             </div>
           </div>
 
-          {/* Section 1: Pending Bills & Amount by Stage Flow */}
-          <div className="live-section-box" style={{ padding: '1.5rem 1rem' }}>
-            <div className="live-section-header" style={{ marginBottom: '1.5rem' }}>
+          {/* Section 1: Pending Bills & Amount by TV News Marquee Live Ticker */}
+          <div className="live-section-box" style={{ padding: '1.25rem 1rem' }}>
+            <div className="live-section-header" style={{ marginBottom: '1rem' }}>
               <span className="live-section-badge">PENDING BILLS BY STAGE (நிலைகள் வாரியாக நிலுவை பில்கள் & தொகை)</span>
+              <span style={{ fontSize: '0.8rem', color: '#64748b', fontWeight: '600' }}>
+                (வலமிருந்து இடமாக இயங்கும் நேரலை தகவல் • சுட்டியை வைத்தால் நிற்கும் ⏸️)
+              </span>
             </div>
 
-            <div className="live-stage-flow" style={{ overflowX: 'auto', paddingBottom: '0.75rem' }}>
-              {stageList.map((stage, idx) => (
-                <React.Fragment key={stage.label}>
-                  <div className="live-stage-node" style={{ minWidth: '105px', flexShrink: 0 }}>
-                    <div className="stage-icon-circle">
-                      <FileText size={18} color="#dc2626" />
+            <div className="live-ticker-container" title="Pause ticker by hovering mouse">
+              <div className="live-ticker-track">
+                {tickerItems.map((stage, idx) => (
+                  <React.Fragment key={`${stage.label}-${idx}`}>
+                    <div className="live-stage-node">
+                      <div className="stage-icon-circle">
+                        <FileText size={18} color="#dc2626" />
+                      </div>
+                      <div className="stage-name">{stage.label}</div>
+                      <div className="stage-count">
+                        {stage.count} <span style={{ fontSize: '0.72rem', color: '#64748b', fontWeight: 'normal' }}>Bills</span>
+                      </div>
+                      <div style={{ fontSize: '0.78rem', fontWeight: '700', color: '#1e3a8a', marginTop: '3px' }}>
+                        {formatCurrency(stage.amount)}
+                      </div>
                     </div>
-                    <div className="stage-name" style={{ fontWeight: '700', fontSize: '0.85rem' }}>{stage.label}</div>
-                    <div className="stage-count" style={{ color: '#dc2626', fontWeight: '800', fontSize: '1.15rem' }}>
-                      {stage.count} <span style={{ fontSize: '0.75rem', color: '#64748b' }}>Bills</span>
+                    <div className="stage-arrow-divider">
+                      <ArrowRight size={16} color="#f97316" />
                     </div>
-                    <div style={{ fontSize: '0.78rem', fontWeight: '700', color: '#1e3a8a', marginTop: '3px' }}>
-                      {formatCurrency(stage.amount)}
-                    </div>
-                  </div>
-                  {idx < stageList.length - 1 && (
-                    <div className="stage-arrow-divider" style={{ flexShrink: 0 }}>
-                      <span className="dashed-line"></span>
-                      <ArrowRight size={14} color="#94a3b8" />
-                    </div>
-                  )}
-                </React.Fragment>
-              ))}
+                  </React.Fragment>
+                ))}
+              </div>
             </div>
           </div>
         </div>
