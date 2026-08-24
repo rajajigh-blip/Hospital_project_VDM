@@ -1683,6 +1683,65 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     }
   };
 
+  const handleSaveAndForward = async (e) => {
+    if (e && e.preventDefault) e.preventDefault();
+    if (!validateMandatoryPaymentFields()) return;
+
+    try {
+      setLoading(true);
+      if (isBulkEditing) {
+        await Promise.all(
+          Array.from(selectedBills).map(id => {
+            const bill = bills.find(b => b.id === id);
+            const defaultAmt = bill && bill.amount ? bill.amount.toString() : '';
+            const payload = {
+              ...editForm,
+              paidInvoiceAmount: editForm.paidInvoiceAmount !== '' ? editForm.paidInvoiceAmount : defaultAmt,
+              billNetAmount: editForm.billNetAmount !== '' ? editForm.billNetAmount : defaultAmt
+            };
+            return fetch(`${API_BASE_URL}/api/assistant-tables/${assistantType}/${id}`, {
+              method: 'PUT',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(payload)
+            });
+          })
+        );
+        const selectedList = bills.filter(b => selectedBills.has(b.id));
+        setIsBulkEditing(false);
+        setEditingBill(null);
+        setModalError('');
+        setDestinationModal({
+          isOpen: true,
+          actionType: 'FORWARD',
+          billsToMove: selectedList,
+          selectedTargetStage: 'OS',
+          reason: 'Payment details entered and forwarded to Verifier'
+        });
+      } else if (editingBill) {
+        await fetch(`${API_BASE_URL}/api/assistant-tables/${assistantType}/${editingBill.id}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(editForm)
+        });
+        const currentBill = { ...editingBill, ...editForm };
+        setEditingBill(null);
+        setModalError('');
+        setDestinationModal({
+          isOpen: true,
+          actionType: 'FORWARD',
+          billsToMove: [currentBill],
+          selectedTargetStage: 'OS',
+          reason: 'Payment details entered and forwarded to Verifier'
+        });
+      }
+    } catch (err) {
+      console.error(err);
+      setModalError('Error saving and forwarding bill');
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const handleForwardToDistribute = async (bill) => {
     if (!bill.paymentMode && !bill.paidInvoiceAmount && !bill.billNetAmount) {
       alert('Please fill in at least the payment details (Payment Mode, Amount) before forwarding to Distribute Officer.');
@@ -3471,20 +3530,30 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                 </div>
                 
                 <div style={{ marginTop: '1.5rem', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-                  <div style={{ border: '1px solid #f97316', padding: '0.75rem', borderRadius: '0.5rem', display: 'flex', gap: '0.75rem', alignItems: 'center', justifyContent: 'flex-end', flexWrap: 'wrap', backgroundColor: '#fff7ed' }}>
+                  <div style={{ border: '1px solid #f97316', padding: '0.75rem', borderRadius: '0.5rem', display: 'flex', gap: '0.65rem', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', backgroundColor: '#fff7ed' }}>
                     {!isCurrentModalLocked && (
-                      <button 
-                        type="submit" 
-                        style={{ flex: 1, padding: '0.6rem 1rem', border: 'none', borderRadius: '0.25rem', background: '#059669', color: 'white', cursor: 'pointer', fontWeight: '700', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.35rem', fontSize: '0.9rem' }}
-                      >
-                        <Check size={16} /> {isBulkEditing ? `Save & Lock ${selectedBills.size} Bills` : 'Save & Lock Payment Details'}
-                      </button>
+                      <>
+                        <button 
+                          type="submit" 
+                          style={{ flex: 1, padding: '0.6rem 0.85rem', border: 'none', borderRadius: '0.25rem', background: '#059669', color: 'white', cursor: 'pointer', fontWeight: '700', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.35rem', fontSize: '0.88rem' }}
+                        >
+                          <Check size={16} /> {isBulkEditing ? `Save & Lock (${selectedBills.size})` : 'Save & Lock'}
+                        </button>
+
+                        <button 
+                          type="button" 
+                          onClick={handleSaveAndForward}
+                          style={{ flex: 1, padding: '0.6rem 0.85rem', border: 'none', borderRadius: '0.25rem', background: '#1d4ed8', color: 'white', cursor: 'pointer', fontWeight: '700', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.35rem', fontSize: '0.88rem' }}
+                        >
+                          <ArrowRight size={16} /> Forwarded
+                        </button>
+                      </>
                     )}
 
                     <button 
                       type="button" 
                       onClick={() => { setEditingBill(null); setIsBulkEditing(false); setModalError(''); }} 
-                      style={{ padding: '0.6rem 1.1rem', border: '1px solid #cbd5e1', borderRadius: '0.25rem', background: 'white', cursor: 'pointer', fontWeight: '600', fontSize: '0.9rem', color: '#334155' }}
+                      style={{ padding: '0.6rem 1rem', border: '1px solid #cbd5e1', borderRadius: '0.25rem', background: 'white', cursor: 'pointer', fontWeight: '600', fontSize: '0.88rem', color: '#334155' }}
                     >
                       {isCurrentModalLocked ? 'Close View' : 'Cancel'}
                     </button>
