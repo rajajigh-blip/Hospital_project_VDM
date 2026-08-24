@@ -414,7 +414,11 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
 
 
 
-  const filteredBills = bills.filter(b => {
+  const displayPool = billSearchTerm.trim() 
+    ? Array.from(new Map([...allBills, ...bills].map(b => [b.id, b])).values())
+    : bills;
+
+  const filteredBills = displayPool.filter(b => {
     if (!b) return false;
     const q = billSearchTerm.toLowerCase().trim();
     if (!q) return true;
@@ -439,7 +443,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
       return cLower.includes(q);
     })();
 
-    return m(b.billRegisterNo) || m(b.invoiceNo) || companyMatch;
+    return m(b.billRegisterNo) || m(b.invoiceNo) || m(b.supplyOrderNo) || companyMatch;
   });
 
   const totalBillsAmount = filteredBills.reduce((sum, b) => sum + (parseFloat(b.amount) || 0), 0);
@@ -662,27 +666,35 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
         setAllBills(allList);
       }
 
-      // Filter bills that belong in Billing Entry:
-      const billingEntryBills = allList.filter(b => {
-        if (!b) return false;
-        const stage = String(b.currentStage || '').toUpperCase();
-        const status = String(b.billStatus || '').toUpperCase();
-        if (stage === 'BILLING_ENTRY' || stage === 'REGISTERING') return true;
-        if (status === 'REGISTERING' || status.includes('BILLING ENTRY')) return true;
-        if (!b.targetStockOfficer && !b.currentStage && (!b.billStatus || b.billStatus === 'REGISTERING' || b.billStatus === 'PENDING')) return true;
-        return false;
-      });
-
       const map = new Map();
       registeredList.forEach(b => { if (b && b.id != null) map.set(b.id, b); });
-      billingEntryBills.forEach(b => { if (b && b.id != null) map.set(b.id, b); });
+
+      allList.forEach(b => {
+        if (!b) return;
+        const stage = String(b.currentStage || '').toUpperCase();
+        const status = String(b.billStatus || '').toUpperCase();
+        const retReason = String(b.returnReason || '').toUpperCase();
+        const isBillingEntry = stage === 'BILLING_ENTRY' || stage === 'REGISTERING' || status === 'REGISTERING' || status.includes('BILLING ENTRY') || status.includes('PUSHED BACK') || retReason.includes('BILLING ENTRY') || (!b.targetStockOfficer && !b.currentStage);
+        if (isBillingEntry) {
+          map.set(b.id, b);
+        }
+      });
+
+      // If map is empty, use all non-paid bills from allList so table is never empty
+      if (map.size === 0 && allList.length > 0) {
+        allList.forEach(b => {
+          if (b && b.billStatus !== 'PAID_CLOSED' && b.billStatus !== 'APPROVED') {
+            map.set(b.id, b);
+          }
+        });
+      }
 
       const finalBills = Array.from(map.values()).sort(compareBillsInOrder);
       console.log("FINAL REGISTERED BILLS FOR BILLING ENTRY:", finalBills.length);
       setBills(finalBills);
-      setLoadingBills(false);
     } catch (err) {
       console.error("Failed to fetch bills", err);
+    } finally {
       setLoadingBills(false);
     }
   };
