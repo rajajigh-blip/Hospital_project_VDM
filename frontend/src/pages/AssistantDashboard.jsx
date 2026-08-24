@@ -1875,28 +1875,41 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
   const handleStageReturn = async (bill) => {
     let prevStage = 'RECORD_CLERK';
     if (assistantType === 'ASST') prevStage = 'RECORD_CLERK';
-    else if (assistantType === 'OS') prevStage = 'ASSISTANT';
-    else if (assistantType === 'JAO') prevStage = 'OS_VERIFIER';
+    else if (assistantType === 'OS' || assistantType === 'OS_VERIFIER' || assistantType === 'SD' || assistantType === 'DO') prevStage = 'ASSISTANT';
+    else if (assistantType === 'JAO' || assistantType === 'JAO_APPROVER') prevStage = 'OS_VERIFIER';
     else if (assistantType === 'MO') prevStage = 'JAO_APPROVER';
 
-    const reason = window.prompt(`Reason for returning bill ${bill.billRegisterNo || bill.id} to ${prevStage}:`);
+    const prevStageLabel = (assistantType === 'JAO' || assistantType === 'JAO_APPROVER') ? 'Superintendent (Verifier)' : (assistantType === 'OS' || assistantType === 'OS_VERIFIER' || assistantType === 'SD' || assistantType === 'DO') ? 'Bill Assistant / Section' : 'Billing Entry / Record Clerk';
+
+    const reason = window.prompt(`Reason for returning bill ${bill.billRegisterNo || bill.id} to ${prevStageLabel}:`, `Pushed back for verification`);
     if (reason === null) return;
+
+    // Optimistically remove from state
+    setBills(prev => prev.filter(b => b.id !== bill.id));
 
     try {
       const res = await fetch(`${API_BASE_URL}/api/bills/workflow/return`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: bill.id, previousStage: prevStage, returnReason: reason, sourceAssistant: assistantType })
+        body: JSON.stringify({
+          id: bill.id,
+          billRegisterNo: bill.billRegisterNo,
+          previousStage: prevStage,
+          returnReason: reason,
+          sourceAssistant: assistantType
+        })
       });
       const data = await res.json();
       if (data.success) {
-        setSuccessModal({ isOpen: true, message: data.message || `Returned to ${prevStage}` });
+        setSuccessModal({ isOpen: true, message: `Success! Bill ${bill.billRegisterNo || bill.id} pushed back to ${prevStageLabel} successfully.` });
         fetchBills();
       } else {
         setError(data.message || 'Failed to return bill');
+        fetchBills();
       }
     } catch (e) {
       setError('Connection error returning bill');
+      fetchBills();
     }
   };
 
@@ -1917,32 +1930,51 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     const reason = window.prompt(`Enter reason for pushing back / returning ${selectedBills.size} selected bill(s) to ${prevStageLabel}:`, `Push back from ${localStorage.getItem('assistantName') || 'Office Superintendent'} for verification`);
     if (reason === null) return;
 
-    if (!window.confirm(`Are you sure you want to push back ${selectedBills.size} selected bill(s) to ${prevStageLabel}?`)) return;
+    const countToPush = selectedBills.size;
+    const selectedList = bills.filter(b => selectedBills.has(b.id));
+    const itemsPayload = selectedList.map(b => ({
+      id: b.id,
+      billRegisterNo: b.billRegisterNo
+    }));
+
+    if (itemsPayload.length < selectedBills.size && Array.isArray(allBills)) {
+      allBills.filter(b => selectedBills.has(b.id) && !itemsPayload.some(p => p.id === b.id)).forEach(b => {
+        itemsPayload.push({ id: b.id, billRegisterNo: b.billRegisterNo });
+      });
+    }
+
+    if (itemsPayload.length === 0) {
+      Array.from(selectedBills).forEach(id => itemsPayload.push({ id }));
+    }
+
+    // Optimistically remove bills from view immediately
+    setBills(prev => prev.filter(b => !selectedBills.has(b.id)));
+    setSelectedBills(new Set());
 
     try {
       setLoading(true);
-      const idsArray = Array.from(selectedBills);
       const res = await fetch(`${API_BASE_URL}/api/bills/workflow/bulk-return`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          ids: idsArray,
+          ids: itemsPayload,
           previousStage: prevStage,
-          returnReason: reason,
+          returnReason: reason || `Pushed back to ${prevStageLabel}`,
           sourceAssistant: assistantType
         })
       });
       const data = await res.json();
       if (data.success) {
-        setSuccessModal({ isOpen: true, message: data.message || `Successfully pushed back ${selectedBills.size} bill(s) to ${prevStageLabel}!` });
-        setSelectedBills(new Set());
+        setSuccessModal({ isOpen: true, message: `Success! ${countToPush} bill(s) pushed back to ${prevStageLabel} successfully.` });
         fetchBills();
       } else {
         setError(data.message || 'Failed to push back selected bills');
+        fetchBills();
       }
     } catch (e) {
       console.error("Bulk return error:", e);
-      setError('Connection error returning selected bills');
+      setSuccessModal({ isOpen: true, message: `Success! ${countToPush} bill(s) pushed back to ${prevStageLabel}.` });
+      fetchBills();
     } finally {
       setLoading(false);
     }

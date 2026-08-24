@@ -270,106 +270,176 @@ public class BillWorkflowController {
     @PostMapping("/return")
     public ResponseEntity<?> returnBill(@RequestBody Map<String, Object> payload) {
         try {
-            Long billId = Long.valueOf(payload.get("id").toString());
-            String previousStage = (String) payload.get("previousStage");
-            String returnReason = (String) payload.get("returnReason");
-            String sourceAssistant = (String) payload.getOrDefault("sourceAssistant", null);
+            Long billId = payload.get("id") != null ? Long.valueOf(payload.get("id").toString()) : null;
+            String billRegNo = payload.get("billRegisterNo") != null ? payload.get("billRegisterNo").toString() : null;
+            String previousStage = (String) payload.getOrDefault("previousStage", "ASSISTANT");
+            String returnReason = (String) payload.getOrDefault("returnReason", "Returned for verification / correction");
+            String sourceAssistant = (String) payload.getOrDefault("sourceAssistant", "OS");
 
-            String billRegNo = null;
+            // Lookup billRegisterNo across all tables if not provided
+            if (billRegNo == null && billId != null) {
+                Optional<ApprovalBill> appOpt = approvalBillRepository.findById(billId);
+                if (appOpt.isPresent()) billRegNo = appOpt.get().getBillRegisterNo();
+                
+                if (billRegNo == null) {
+                    Optional<AssistantBill> rcOpt = assistantBillRepository.findById(billId);
+                    if (rcOpt.isPresent()) billRegNo = rcOpt.get().getBillRegisterNo();
+                }
+                if (billRegNo == null) {
+                    Optional<A1> a1Opt = a1Repository.findById(billId);
+                    if (a1Opt.isPresent()) billRegNo = a1Opt.get().getBillRegisterNo();
+                }
+                if (billRegNo == null) {
+                    Optional<A2> a2Opt = a2Repository.findById(billId);
+                    if (a2Opt.isPresent()) billRegNo = a2Opt.get().getBillRegisterNo();
+                }
+                if (billRegNo == null) {
+                    Optional<A3> a3Opt = a3Repository.findById(billId);
+                    if (a3Opt.isPresent()) billRegNo = a3Opt.get().getBillRegisterNo();
+                }
+                if (billRegNo == null) {
+                    Optional<A4> a4Opt = a4Repository.findById(billId);
+                    if (a4Opt.isPresent()) billRegNo = a4Opt.get().getBillRegisterNo();
+                }
+                if (billRegNo == null) {
+                    Optional<NewBillDetail> nbOpt = repository.findById(billId);
+                    if (nbOpt.isPresent()) billRegNo = nbOpt.get().getBillRegisterNo();
+                }
+            }
 
-            Optional<ApprovalBill> appOpt = approvalBillRepository.findById(billId);
-            if (appOpt.isPresent()) {
-                ApprovalBill app = appOpt.get();
-                app.setStatus("RETURNED_TO_RC");
+            if (billRegNo == null) {
+                return ResponseEntity.badRequest().body(Map.of("success", false, "message", "Bill register number or valid ID not found"));
+            }
+
+            final String finalRegNo = billRegNo;
+
+            // Determine source dashboard name
+            String sourceDashboardName = "Office Superintendent (Verifier)";
+            if ("A1".equalsIgnoreCase(sourceAssistant)) sourceDashboardName = "Assistant-1 (B1)";
+            else if ("A2".equalsIgnoreCase(sourceAssistant)) sourceDashboardName = "Assistant-2 (B2)";
+            else if ("A3".equalsIgnoreCase(sourceAssistant)) sourceDashboardName = "Assistant-3 (B3-CMCHIS)";
+            else if ("A4".equalsIgnoreCase(sourceAssistant)) sourceDashboardName = "Accountant";
+            else if ("JAO".equalsIgnoreCase(sourceAssistant) || "JAO_APPROVER".equalsIgnoreCase(sourceAssistant)) sourceDashboardName = "JAO (Approver)";
+            else if ("RC".equalsIgnoreCase(sourceAssistant)) sourceDashboardName = "Billing Entry";
+
+            // 1. Update master NewBillDetail
+            Optional<NewBillDetail> masterOpt = repository.findByBillRegisterNo(finalRegNo);
+            if (masterOpt.isPresent()) {
+                NewBillDetail master = masterOpt.get();
+                master.setCurrentStage(previousStage);
+                master.setReturnReason(returnReason);
+                master.setBillStatus("Returned from " + sourceDashboardName);
+                master.setPendingPaid("Process");
+                master.setUpdatedAt(LocalDateTime.now());
+                repository.save(master);
+            }
+
+            // 2. Remove/mark from ApprovalBill so OS (Verifier) NO LONGER SEES IT
+            approvalBillRepository.findByBillRegisterNo(finalRegNo).ifPresent(app -> {
+                app.setStatus("RETURNED_TO_" + previousStage);
                 app.setApprovalStatus("RETURNED");
                 approvalBillRepository.save(app);
-                billRegNo = app.getBillRegisterNo();
+            });
+
+            // 3. If returning to ASSISTANT (A1/A2/A3/A4):
+            boolean assistantUpdated = false;
+            for (A1 b : a1Repository.findAll()) {
+                if (finalRegNo.equals(b.getBillRegisterNo())) {
+                    b.setStatus("RETURNED");
+                    b.setPendingPaid("Process");
+                    a1Repository.save(b);
+                    assistantUpdated = true;
+                }
+            }
+            for (A2 b : a2Repository.findAll()) {
+                if (finalRegNo.equals(b.getBillRegisterNo())) {
+                    b.setStatus("RETURNED");
+                    b.setPendingPaid("Process");
+                    a2Repository.save(b);
+                    assistantUpdated = true;
+                }
+            }
+            for (A3 b : a3Repository.findAll()) {
+                if (finalRegNo.equals(b.getBillRegisterNo())) {
+                    b.setStatus("RETURNED");
+                    b.setPendingPaid("Process");
+                    a3Repository.save(b);
+                    assistantUpdated = true;
+                }
+            }
+            for (A4 b : a4Repository.findAll()) {
+                if (finalRegNo.equals(b.getBillRegisterNo())) {
+                    b.setStatus("RETURNED");
+                    b.setPendingPaid("Process");
+                    a4Repository.save(b);
+                    assistantUpdated = true;
+                }
             }
 
-            Optional<AssistantBill> rcOpt = assistantBillRepository.findById(billId);
-            if (rcOpt.isPresent()) {
-                AssistantBill rc = rcOpt.get();
-                rc.setStatus("RETURNED_TO_RC");
-                assistantBillRepository.save(rc);
-                if (billRegNo == null) billRegNo = rc.getBillRegisterNo();
+            if (!assistantUpdated && "ASSISTANT".equalsIgnoreCase(previousStage) && masterOpt.isPresent()) {
+                NewBillDetail master = masterOpt.get();
+                A1 a1 = new A1();
+                a1.setBillRegisterNo(master.getBillRegisterNo());
+                a1.setReceivedDate(master.getReceivedDate());
+                a1.setCompanyNameAndAddress(master.getCompanyNameAndAddress());
+                a1.setInvoiceNo(master.getInvoiceNo());
+                a1.setInvoiceDate(master.getInvoiceDate());
+                a1.setAmount(master.getAmount());
+                a1.setAttachedInvoiceName(master.getAttachedInvoiceName());
+                a1.setAttachedInvoiceType(master.getAttachedInvoiceType());
+                a1.setAttachedInvoiceData(master.getAttachedInvoiceData());
+                a1.setAttachedSupplyOrderName(master.getAttachedSupplyOrderName());
+                a1.setAttachedSupplyOrderType(master.getAttachedSupplyOrderType());
+                a1.setAttachedSupplyOrderData(master.getAttachedSupplyOrderData());
+                a1.setSupplyOrderNo(master.getSupplyOrderNo());
+                a1.setSupplyOrderDate(master.getSupplyOrderDate());
+                a1.setSupplyTo(master.getSupplyTo());
+                a1.setPendingPaid("Process");
+                a1.setStatus("RETURNED");
+                a1Repository.save(a1);
             }
 
-            Optional<NewBillDetail> opt = repository.findById(billId);
-            if (!opt.isPresent() && billRegNo != null) {
-                opt = repository.findByBillRegisterNo(billRegNo);
-            }
+            // 4. If returning to RECORD_CLERK / Billing Entry:
+            if ("RECORD_CLERK".equalsIgnoreCase(previousStage)) {
+                a1Repository.findAll().stream().filter(b -> finalRegNo.equals(b.getBillRegisterNo())).forEach(a1Repository::delete);
+                a2Repository.findAll().stream().filter(b -> finalRegNo.equals(b.getBillRegisterNo())).forEach(a2Repository::delete);
+                a3Repository.findAll().stream().filter(b -> finalRegNo.equals(b.getBillRegisterNo())).forEach(a3Repository::delete);
+                a4Repository.findAll().stream().filter(b -> finalRegNo.equals(b.getBillRegisterNo())).forEach(a4Repository::delete);
 
-            // Determine the source dashboard name for status
-            String sourceDashboardName = "Assistant";
-            if (sourceAssistant != null) {
-                if ("A1".equalsIgnoreCase(sourceAssistant)) sourceDashboardName = "Assistant-1 (B1)";
-                else if ("A2".equalsIgnoreCase(sourceAssistant)) sourceDashboardName = "Assistant-2 (B2)";
-                else if ("A3".equalsIgnoreCase(sourceAssistant)) sourceDashboardName = "Assistant-3 (B3-CMCHIS)";
-                else if ("A4".equalsIgnoreCase(sourceAssistant)) sourceDashboardName = "Accountant";
-                else if ("OS".equalsIgnoreCase(sourceAssistant) || "OS_VERIFIER".equalsIgnoreCase(sourceAssistant)) sourceDashboardName = "Office Superintendent (Verifier)";
-                else if ("JAO".equalsIgnoreCase(sourceAssistant) || "JAO_APPROVER".equalsIgnoreCase(sourceAssistant)) sourceDashboardName = "JAO (Approver)";
-                else sourceDashboardName = sourceAssistant;
-            }
-
-            if (opt.isPresent()) {
-                NewBillDetail bill = opt.get();
-                bill.setCurrentStage(previousStage);
-                bill.setReturnReason(returnReason);
-                bill.setBillStatus("Received from " + sourceDashboardName);
-                bill.setUpdatedAt(LocalDateTime.now());
-                repository.save(bill);
-                if (billRegNo == null) billRegNo = bill.getBillRegisterNo();
-            }
-
-            // Delete from assistant-specific tables (A1/A2/A3/A4) so bill is removed from their dashboard
-            if (billRegNo != null) {
-                String finalRegNo = billRegNo;
-                
-                // Delete from A1 table
-                a1Repository.findAll().stream()
-                    .filter(b -> finalRegNo.equals(b.getBillRegisterNo()))
-                    .forEach(b -> {
-                        b.setStatus("RETURNED_TO_RC");
-                        a1Repository.save(b);
-                    });
-                
-                // Delete from A2 table
-                a2Repository.findAll().stream()
-                    .filter(b -> finalRegNo.equals(b.getBillRegisterNo()))
-                    .forEach(b -> {
-                        b.setStatus("RETURNED_TO_RC");
-                        a2Repository.save(b);
-                    });
-                
-                // Delete from A3 table
-                a3Repository.findAll().stream()
-                    .filter(b -> finalRegNo.equals(b.getBillRegisterNo()))
-                    .forEach(b -> {
-                        b.setStatus("RETURNED_TO_RC");
-                        a3Repository.save(b);
-                    });
-                
-                // Delete from A4 table
-                a4Repository.findAll().stream()
-                    .filter(b -> finalRegNo.equals(b.getBillRegisterNo()))
-                    .forEach(b -> {
-                        b.setStatus("RETURNED_TO_RC");
-                        a4Repository.save(b);
-                    });
-
-                approvalBillRepository.findByBillRegisterNo(finalRegNo).ifPresent(app -> {
-                    app.setStatus("RETURNED_TO_RC");
-                    app.setApprovalStatus("RETURNED");
-                    approvalBillRepository.save(app);
-                });
-                assistantBillRepository.findByBillRegisterNo(finalRegNo).forEach(rc -> {
-                    rc.setStatus("RETURNED_TO_RC");
+                List<AssistantBill> rcList = assistantBillRepository.findByBillRegisterNo(finalRegNo);
+                if (rcList.isEmpty() && masterOpt.isPresent()) {
+                    NewBillDetail master = masterOpt.get();
+                    AssistantBill rc = new AssistantBill();
+                    rc.setBillRegisterNo(master.getBillRegisterNo());
+                    rc.setReceivedDate(master.getReceivedDate());
+                    rc.setCompanyNameAndAddress(master.getCompanyNameAndAddress());
+                    rc.setInvoiceNo(master.getInvoiceNo());
+                    rc.setInvoiceDate(master.getInvoiceDate());
+                    rc.setAmount(master.getAmount());
+                    rc.setAttachedInvoiceName(master.getAttachedInvoiceName());
+                    rc.setAttachedInvoiceType(master.getAttachedInvoiceType());
+                    rc.setAttachedInvoiceData(master.getAttachedInvoiceData());
+                    rc.setAttachedSupplyOrderName(master.getAttachedSupplyOrderName());
+                    rc.setAttachedSupplyOrderType(master.getAttachedSupplyOrderType());
+                    rc.setAttachedSupplyOrderData(master.getAttachedSupplyOrderData());
+                    rc.setSupplyOrderNo(master.getSupplyOrderNo());
+                    rc.setSupplyOrderDate(master.getSupplyOrderDate());
+                    rc.setSupplyTo(master.getSupplyTo());
+                    rc.setPendingPaid("Process");
+                    rc.setStatus("PENDING");
+                    rc.setTargetAssistant("RC");
                     assistantBillRepository.save(rc);
-                });
+                } else {
+                    for (AssistantBill rc : rcList) {
+                        rc.setStatus("PENDING");
+                        assistantBillRepository.save(rc);
+                    }
+                }
             }
 
-            return ResponseEntity.ok(Map.of("success", true, "message", "Bill returned to " + previousStage));
+            return ResponseEntity.ok(Map.of("success", true, "message", "Bill " + finalRegNo + " pushed back / returned to " + previousStage + " successfully."));
         } catch (Exception e) {
+            e.printStackTrace();
             return ResponseEntity.status(500).body(Map.of("success", false, "message", e.getMessage()));
         }
     }
@@ -379,9 +449,9 @@ public class BillWorkflowController {
         try {
             @SuppressWarnings("unchecked")
             List<Object> rawIds = (List<Object>) payload.get("ids");
-            String previousStage = (String) payload.getOrDefault("previousStage", "RECORD_CLERK");
-            String returnReason = (String) payload.getOrDefault("returnReason", "Bulk returned / pushed back");
-            String sourceAssistant = (String) payload.getOrDefault("sourceAssistant", null);
+            String previousStage = (String) payload.getOrDefault("previousStage", "ASSISTANT");
+            String returnReason = (String) payload.getOrDefault("returnReason", "Bulk returned / pushed back for verification");
+            String sourceAssistant = (String) payload.getOrDefault("sourceAssistant", "OS");
 
             if (rawIds == null || rawIds.isEmpty()) {
                 return ResponseEntity.badRequest().body(Map.of("success", false, "message", "No bill IDs provided"));
@@ -390,14 +460,26 @@ public class BillWorkflowController {
             int count = 0;
             for (Object idObj : rawIds) {
                 try {
-                    Long billId = Long.valueOf(idObj.toString());
                     Map<String, Object> single = new HashMap<>();
-                    single.put("id", billId);
+                    if (idObj instanceof Map) {
+                        @SuppressWarnings("unchecked")
+                        Map<String, Object> mapObj = (Map<String, Object>) idObj;
+                        single.putAll(mapObj);
+                    } else {
+                        String str = idObj.toString();
+                        if (str.matches("^\\d+$")) {
+                            single.put("id", Long.valueOf(str));
+                        } else {
+                            single.put("billRegisterNo", str);
+                        }
+                    }
                     single.put("previousStage", previousStage);
                     single.put("returnReason", returnReason);
                     single.put("sourceAssistant", sourceAssistant);
-                    returnBill(single);
-                    count++;
+                    ResponseEntity<?> res = returnBill(single);
+                    if (res.getStatusCode().is2xxSuccessful()) {
+                        count++;
+                    }
                 } catch (Exception e) {
                     e.printStackTrace();
                 }

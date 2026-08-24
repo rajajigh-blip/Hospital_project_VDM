@@ -105,36 +105,37 @@ public class AssistantTableController {
                 List<AssistantBaseTable> verifierList = new java.util.ArrayList<>();
                 
                 a1Repository.findAll().stream()
-                    .filter(b -> b.getStatus() != null && (b.getStatus().contains("FORWARD") || b.getStatus().contains("DISTRIBUTE") || b.getStatus().contains("JAO") || b.getStatus().contains("PAID")))
+                    .filter(b -> b.getStatus() != null && !b.getStatus().contains("RETURNED") && (b.getStatus().contains("FORWARD") || b.getStatus().contains("DISTRIBUTE") || b.getStatus().contains("JAO") || b.getStatus().contains("PAID")))
                     .forEach(b -> {
                         b.setAssistantTypeSource("A1");
                         verifierList.add(b);
                     });
                 a2Repository.findAll().stream()
-                    .filter(b -> b.getStatus() != null && (b.getStatus().contains("FORWARD") || b.getStatus().contains("DISTRIBUTE") || b.getStatus().contains("JAO") || b.getStatus().contains("PAID")))
+                    .filter(b -> b.getStatus() != null && !b.getStatus().contains("RETURNED") && (b.getStatus().contains("FORWARD") || b.getStatus().contains("DISTRIBUTE") || b.getStatus().contains("JAO") || b.getStatus().contains("PAID")))
                     .forEach(b -> {
                         b.setAssistantTypeSource("A2");
                         verifierList.add(b);
                     });
                 a3Repository.findAll().stream()
-                    .filter(b -> b.getStatus() != null && (b.getStatus().contains("FORWARD") || b.getStatus().contains("DISTRIBUTE") || b.getStatus().contains("JAO") || b.getStatus().contains("PAID")))
+                    .filter(b -> b.getStatus() != null && !b.getStatus().contains("RETURNED") && (b.getStatus().contains("FORWARD") || b.getStatus().contains("DISTRIBUTE") || b.getStatus().contains("JAO") || b.getStatus().contains("PAID")))
                     .forEach(b -> {
                         b.setAssistantTypeSource("A3");
                         verifierList.add(b);
                     });
                 a4Repository.findAll().stream()
-                    .filter(b -> b.getStatus() != null && (b.getStatus().contains("FORWARD") || b.getStatus().contains("DISTRIBUTE") || b.getStatus().contains("JAO") || b.getStatus().contains("PAID")))
+                    .filter(b -> b.getStatus() != null && !b.getStatus().contains("RETURNED") && (b.getStatus().contains("FORWARD") || b.getStatus().contains("DISTRIBUTE") || b.getStatus().contains("JAO") || b.getStatus().contains("PAID")))
                     .forEach(b -> {
                         b.setAssistantTypeSource("A4");
                         verifierList.add(b);
                     });
                 assistantBillRepository.findAll().stream()
-                    .filter(b -> b.getStatus() != null && (b.getStatus().contains("FORWARD") || b.getStatus().contains("DISTRIBUTE") || b.getStatus().contains("JAO") || b.getStatus().contains("PAID")))
+                    .filter(b -> b.getStatus() != null && !b.getStatus().contains("RETURNED") && (b.getStatus().contains("FORWARD") || b.getStatus().contains("DISTRIBUTE") || b.getStatus().contains("JAO") || b.getStatus().contains("PAID")))
                     .forEach(b -> {
                         b.setAssistantTypeSource("RC");
                         verifierList.add(b);
                     });
                 approvalBillRepository.findAll().stream()
+                    .filter(b -> b.getStatus() == null || (!b.getStatus().contains("RETURNED") && !"RETURNED".equalsIgnoreCase(b.getApprovalStatus())))
                     .forEach(b -> {
                         if (b.getAssistantTypeSource() == null || b.getAssistantTypeSource().isBlank()) {
                             b.setAssistantTypeSource(b.getSourceAssistant() != null ? b.getSourceAssistant() : "A1");
