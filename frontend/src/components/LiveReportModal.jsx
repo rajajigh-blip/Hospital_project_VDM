@@ -179,18 +179,18 @@ export const LiveReportModal = ({ isOpen, onClose, roleTitle = 'OS / SUPERINTEND
   const totalPendingAmount = summary.totalPendingAmount || 0;
 
   const stageList = [
-    { label: 'JAO (Approver)', count: stats?.jao?.count || 0, amount: stats?.jao?.amount || 0 },
-    { label: 'OS (Verifier)', count: stats?.os?.count || 0, amount: stats?.os?.amount || 0 },
-    { label: 'CMCHIS-1', count: stats?.a3?.count || 0, amount: stats?.a3?.amount || 0 },
-    { label: 'S2 (Asst-2)', count: stats?.a2?.count || 0, amount: stats?.a2?.amount || 0 },
-    { label: 'S1 (Asst-1)', count: stats?.a1?.count || 0, amount: stats?.a1?.amount || 0 },
-    { label: 'RC Section', count: stats?.rc?.count || 0, amount: stats?.rc?.amount || 0 },
+    { label: 'JAO', count: stats?.jao?.count || 0, amount: stats?.jao?.amount || 0 },
+    { label: 'OS', count: stats?.os?.count || 0, amount: stats?.os?.amount || 0 },
+    { label: 'CMCHIS', count: stats?.a3?.count || 0, amount: stats?.a3?.amount || 0 },
+    { label: 'Assistant-2', count: stats?.a2?.count || 0, amount: stats?.a2?.amount || 0 },
+    { label: 'Assistant-1', count: stats?.a1?.count || 0, amount: stats?.a1?.amount || 0 },
+    { label: 'RC', count: stats?.rc?.count || 0, amount: stats?.rc?.amount || 0 },
     { label: 'SO-5', count: stats?.so5?.count || 0, amount: stats?.so5?.amount || 0 },
     { label: 'SO-4', count: stats?.so4?.count || 0, amount: stats?.so4?.amount || 0 },
     { label: 'SO-3', count: stats?.so3?.count || 0, amount: stats?.so3?.amount || 0 },
     { label: 'SO-2', count: stats?.so2?.count || 0, amount: stats?.so2?.amount || 0 },
     { label: 'SO-1', count: stats?.so1?.count || 0, amount: stats?.so1?.amount || 0 },
-    { label: 'Billing Entry', count: stats?.billingEntry?.count || 0, amount: stats?.billingEntry?.amount || 0 }
+    { label: 'BILLING ENTRY', count: stats?.billingEntry?.count || 0, amount: stats?.billingEntry?.amount || 0 }
   ];
 
   // Seamless continuous ticker loop
