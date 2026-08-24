@@ -505,6 +505,13 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
   const [bulkTargetAssistant, setBulkTargetAssistant] = useState('A1');
   const [modalError, setModalError] = useState('');
   const [showDuplicatesOnly, setShowDuplicatesOnly] = useState(false);
+  const [destinationModal, setDestinationModal] = useState({
+    isOpen: false,
+    actionType: 'FORWARD', // 'FORWARD' or 'PUSHBACK'
+    billsToMove: [],
+    selectedTargetStage: 'A1',
+    reason: ''
+  });
   const [pipelineStats, setPipelineStats] = useState({});
   const [deletedBills, setDeletedBills] = useState(() => getLocalDeletedBills());
   const [viewingDeletedBill, setViewingDeletedBill] = useState(null);
@@ -618,9 +625,34 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         );
 
         setBills(pendingOnly.sort((a, b) => (b.id || 0) - (a.id || 0)));
-        setPaidBills(paidOnly.sort((a, b) => (b.id || 0) - (a.id || 0)));
         setForwardedBills(forwardedOnly.sort((a, b) => (b.id || 0) - (a.id || 0)));
         setAllBills(data.sort((a, b) => (b.id || 0) - (a.id || 0)));
+
+        // Centralized Paid Bills Master List
+        try {
+          const jaoRes = await fetch(`${API_BASE_URL}/api/assistant-tables/JAO`);
+          if (jaoRes.ok) {
+            const jaoRaw = await jaoRes.json();
+            const jaoData = Array.isArray(jaoRaw) ? jaoRaw : (jaoRaw.content || []);
+            const allPaidMap = new Map();
+            jaoData.forEach(b => {
+              const isPaid = b.pendingPaid === 'Paid' || b.pendingPaid === 'paid' || b.status === 'PAID_CLOSED';
+              if (isPaid) {
+                const key = (b.billRegisterNo && String(b.billRegisterNo).trim()) ? String(b.billRegisterNo).trim() : String(b.id);
+                allPaidMap.set(key, b);
+              }
+            });
+            paidOnly.forEach(b => {
+              const key = (b.billRegisterNo && String(b.billRegisterNo).trim()) ? String(b.billRegisterNo).trim() : String(b.id);
+              if (!allPaidMap.has(key)) allPaidMap.set(key, b);
+            });
+            setPaidBills(Array.from(allPaidMap.values()).sort((a, b) => (b.id || 0) - (a.id || 0)));
+          } else {
+            setPaidBills(paidOnly.sort((a, b) => (b.id || 0) - (a.id || 0)));
+          }
+        } catch (e) {
+          setPaidBills(paidOnly.sort((a, b) => (b.id || 0) - (a.id || 0)));
+        }
 
         // Always fetch deleted bills for all dashboards with local cache fallback
         const local = getLocalDeletedBills();
@@ -1841,141 +1873,100 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     setSelectedBills(newSelected);
   };
 
-  const handleStageForward = async (bill, skipConfirm = false) => {
-    if (assistantType === 'RC') {
-      const targetAssistant = rowTargetAssistants[bill.id] || 'A1';
-      const targetName = targetAssistant === 'A1' ? 'Bill Assistant-1 (S1)' : targetAssistant === 'A2' ? 'Bill Assistant-2 (S2)' : 'Bill CMCHIS-1 (CMCHIS-1)';
+  const handleStageForward = (bill) => {
+    let defaultTarget = 'OS';
+    if (assistantType === 'RC') defaultTarget = rowTargetAssistants[bill.id] || 'A1';
+    else if (['A1', 'A2', 'A3', 'A4', 'ASST'].includes(assistantType)) defaultTarget = 'OS';
+    else if (['OS', 'OS_VERIFIER', 'SD', 'DO'].includes(assistantType)) defaultTarget = 'JAO';
+    else if (['JAO', 'JAO_APPROVER'].includes(assistantType)) defaultTarget = 'JAO';
 
-      if (!skipConfirm && !window.confirm(`Forward bill ${bill.billRegisterNo || bill.id} to ${targetName}?`)) return;
-
-      try {
-        const res = await fetch(`${API_BASE_URL}/api/assistant-tables/RC/${bill.id}/forward-to-assistant`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ targetAssistant })
-        });
-        const data = await res.json();
-        if (res.ok && data.success) {
-          setSuccessModal({ isOpen: true, message: data.message || `Forwarded to ${targetName} successfully!` });
-          fetchBills();
-        } else {
-          setError(data.message || 'Failed to forward bill to Assistant');
-        }
-      } catch (e) {
-        setError('Connection error forwarding bill');
-      }
-      return;
-    }
-
-    const isDistributeOfficer = assistantType === 'OS' || assistantType === 'OS_VERIFIER' || assistantType === 'SD' || assistantType === 'DO';
-    const isJaoRole = assistantType === 'JAO' || assistantType === 'JAO_APPROVER';
-    const targetStageName = isDistributeOfficer ? 'JAO' : isJaoRole ? 'Paid/Closed' : 'Verifier -> Approval';
-
-    const confirmMsg = isJaoRole
-      ? `Approve and mark bill ${bill.billRegisterNo || bill.id} as Paid?`
-      : `Forward bill ${bill.billRegisterNo || bill.id} to ${targetStageName}?`;
-
-    if (!skipConfirm && !window.confirm(confirmMsg)) return;
-
-    try {
-      const res = await fetch(`${API_BASE_URL}/api/assistant-tables/${assistantType}/${bill.id}/forward-to-distribute`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' }
-      });
-      const data = await res.json();
-      if (res.ok && (data.success || data.message)) {
-        setSuccessModal({ isOpen: true, message: data.message || (isJaoRole ? 'Bill approved and moved to Paid/Closed list successfully!' : `Bill successfully forwarded to ${targetStageName}!`) });
-        await fetchBills();
-        if (isJaoRole) {
-          setActiveTab('paid');
-        }
-      } else {
-        setError(data.message || 'Failed to process bill');
-      }
-    } catch (e) {
-      setError('Connection error processing bill');
-    }
+    setDestinationModal({
+      isOpen: true,
+      actionType: 'FORWARD',
+      billsToMove: [bill],
+      selectedTargetStage: defaultTarget,
+      reason: ''
+    });
   };
 
-  const handleStageReturn = async (bill) => {
-    let prevStage = 'RECORD_CLERK';
-    if (assistantType === 'ASST') prevStage = 'RECORD_CLERK';
-    else if (assistantType === 'OS' || assistantType === 'OS_VERIFIER' || assistantType === 'SD' || assistantType === 'DO') prevStage = 'ASSISTANT';
-    else if (assistantType === 'JAO' || assistantType === 'JAO_APPROVER') prevStage = 'OS_VERIFIER';
-    else if (assistantType === 'MO') prevStage = 'JAO_APPROVER';
-
-    const prevStageLabel = (assistantType === 'JAO' || assistantType === 'JAO_APPROVER') ? 'Superintendent (Verifier)' : (assistantType === 'OS' || assistantType === 'OS_VERIFIER' || assistantType === 'SD' || assistantType === 'DO') ? 'Bill Assistant / Section' : 'Billing Entry / Record Clerk';
-
-    const reason = window.prompt(`Reason for returning bill ${bill.billRegisterNo || bill.id} to ${prevStageLabel}:`, `Pushed back for verification`);
-    if (reason === null) return;
-
-    // Save key to local storage
-    const activeRole = assistantType || localStorage.getItem('assistantType') || localStorage.getItem('assistantRole') || 'OS';
-    const keysSet = getPushedBackBillKeys(activeRole);
-    if (bill.billRegisterNo) keysSet.add(String(bill.billRegisterNo).trim());
-    if (bill.id != null) keysSet.add(String(bill.id));
-    savePushedBackBillKeys(activeRole, keysSet);
-
-    // Optimistically remove from state
-    setBills(prev => prev.filter(b => b.id !== bill.id && b.billRegisterNo !== bill.billRegisterNo));
-    setAllBills(prev => prev.filter(b => b.id !== bill.id && b.billRegisterNo !== bill.billRegisterNo));
-
-    setSuccessModal({ isOpen: true, message: `Success! Bill ${bill.billRegisterNo || bill.id} pushed back to ${prevStageLabel} successfully.` });
-
-    try {
-      await fetch(`${API_BASE_URL}/api/bills/workflow/return`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          id: bill.id,
-          billRegisterNo: bill.billRegisterNo,
-          previousStage: prevStage,
-          returnReason: reason,
-          sourceAssistant: assistantType
-        })
-      });
-      fetchBills();
-    } catch (e) {
-      fetchBills();
+  const handleStageReturn = (bill) => {
+    let defaultTarget = 'RC';
+    if (assistantType === 'ASST') defaultTarget = 'RC';
+    else if (['A1', 'A2', 'A3', 'A4'].includes(assistantType)) defaultTarget = 'RC';
+    else if (['OS', 'OS_VERIFIER', 'SD', 'DO'].includes(assistantType)) {
+      const src = String(bill.assistantTypeSource || bill.sourceAssistant || 'A1').toUpperCase();
+      if (src.includes('A2') || src.includes('S2')) defaultTarget = 'A2';
+      else if (src.includes('A3') || src.includes('CMCHIS')) defaultTarget = 'A3';
+      else defaultTarget = 'A1';
+    } else if (['JAO', 'JAO_APPROVER', 'MO'].includes(assistantType)) {
+      defaultTarget = 'OS';
     }
+
+    setDestinationModal({
+      isOpen: true,
+      actionType: 'PUSHBACK',
+      billsToMove: [bill],
+      selectedTargetStage: defaultTarget,
+      reason: ''
+    });
   };
 
-  const handleBulkReturn = async () => {
-    if (selectedBills.size === 0) {
-      alert("Please select at least one bill to push back / return.");
-      return;
-    }
-
-    let prevStage = 'RECORD_CLERK';
-    if (assistantType === 'ASST') prevStage = 'RECORD_CLERK';
-    else if (assistantType === 'OS' || assistantType === 'OS_VERIFIER' || assistantType === 'SD' || assistantType === 'DO') prevStage = 'ASSISTANT';
-    else if (assistantType === 'JAO' || assistantType === 'JAO_APPROVER') prevStage = 'OS_VERIFIER';
-    else if (assistantType === 'MO') prevStage = 'JAO_APPROVER';
-
-    const prevStageLabel = (assistantType === 'JAO' || assistantType === 'JAO_APPROVER') ? 'Superintendent (Verifier)' : (assistantType === 'OS' || assistantType === 'OS_VERIFIER' || assistantType === 'SD' || assistantType === 'DO') ? 'Bill Assistant / Section' : 'Billing Entry / Record Clerk';
-
-    const reason = window.prompt(`Enter reason for pushing back / returning ${selectedBills.size} selected bill(s) to ${prevStageLabel}:`, `Push back from ${localStorage.getItem('assistantName') || 'Office Superintendent'} for verification`);
-    if (reason === null) return;
-
-    const countToPush = selectedBills.size;
+  const handleBulkForwardToDistribute = () => {
     const selectedList = bills.filter(b => selectedBills.has(b.id));
-    const itemsPayload = selectedList.map(b => ({
+    if (selectedList.length === 0) {
+      alert("Please select at least one bill to forward.");
+      return;
+    }
+
+    let defaultTarget = 'OS';
+    if (assistantType === 'RC') defaultTarget = bulkTargetAssistant || 'A1';
+    else if (['A1', 'A2', 'A3', 'A4', 'ASST'].includes(assistantType)) defaultTarget = 'OS';
+    else if (['OS', 'OS_VERIFIER', 'SD', 'DO'].includes(assistantType)) defaultTarget = 'JAO';
+
+    setDestinationModal({
+      isOpen: true,
+      actionType: 'FORWARD',
+      billsToMove: selectedList,
+      selectedTargetStage: defaultTarget,
+      reason: ''
+    });
+  };
+
+  const handleBulkReturn = () => {
+    const selectedList = bills.filter(b => selectedBills.has(b.id));
+    if (selectedList.length === 0) {
+      alert("Please select at least one bill to push back.");
+      return;
+    }
+
+    let defaultTarget = 'RC';
+    if (['A1', 'A2', 'A3', 'A4', 'ASST'].includes(assistantType)) defaultTarget = 'RC';
+    else if (['OS', 'OS_VERIFIER', 'SD', 'DO'].includes(assistantType)) defaultTarget = 'A1';
+    else if (['JAO', 'JAO_APPROVER', 'MO'].includes(assistantType)) defaultTarget = 'OS';
+
+    setDestinationModal({
+      isOpen: true,
+      actionType: 'PUSHBACK',
+      billsToMove: selectedList,
+      selectedTargetStage: defaultTarget,
+      reason: ''
+    });
+  };
+
+  const handleConfirmDestinationMove = async () => {
+    const { actionType, billsToMove, selectedTargetStage, reason } = destinationModal;
+    if (!billsToMove || billsToMove.length === 0) {
+      setDestinationModal({ isOpen: false, actionType: 'FORWARD', billsToMove: [], selectedTargetStage: 'A1', reason: '' });
+      return;
+    }
+
+    const count = billsToMove.length;
+    const itemsPayload = billsToMove.map(b => ({
       id: b.id,
       billRegisterNo: b.billRegisterNo
     }));
 
-    if (itemsPayload.length < selectedBills.size && Array.isArray(allBills)) {
-      allBills.filter(b => selectedBills.has(b.id) && !itemsPayload.some(p => p.id === b.id)).forEach(b => {
-        itemsPayload.push({ id: b.id, billRegisterNo: b.billRegisterNo });
-      });
-    }
-
-    if (itemsPayload.length === 0) {
-      Array.from(selectedBills).forEach(id => itemsPayload.push({ id }));
-    }
-
-    // Save pushed back keys to local storage so they NEVER reappear on this dashboard
-    const activeRole = assistantType || localStorage.getItem('assistantType') || localStorage.getItem('assistantRole') || 'OS';
+    const activeRole = assistantType || localStorage.getItem('assistantType') || localStorage.getItem('assistantRole') || 'RC';
     const keysSet = getPushedBackBillKeys(activeRole);
     itemsPayload.forEach(item => {
       if (item.billRegisterNo) keysSet.add(String(item.billRegisterNo).trim());
@@ -1983,29 +1974,33 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     });
     savePushedBackBillKeys(activeRole, keysSet);
 
-    // Optimistically remove bills from view immediately
-    const selectedIdSet = new Set(selectedBills);
-    setBills(prev => prev.filter(b => !selectedIdSet.has(b.id) && !keysSet.has(String(b.billRegisterNo || '').trim()) && !keysSet.has(String(b.id))));
-    setAllBills(prev => prev.filter(b => !selectedIdSet.has(b.id) && !keysSet.has(String(b.billRegisterNo || '').trim()) && !keysSet.has(String(b.id))));
+    // 1. Instantly remove from view
+    const moveIdSet = new Set(billsToMove.map(b => b.id));
+    setBills(prev => prev.filter(b => !moveIdSet.has(b.id) && !keysSet.has(String(b.billRegisterNo || '').trim())));
+    setAllBills(prev => prev.filter(b => !moveIdSet.has(b.id) && !keysSet.has(String(b.billRegisterNo || '').trim())));
     setSelectedBills(new Set());
 
-    // Show success message modal immediately
-    setSuccessModal({ isOpen: true, message: `Success! ${countToPush} bill(s) pushed back to ${prevStageLabel} successfully.` });
+    // 2. Close modal & display exact requested success message
+    setDestinationModal({ isOpen: false, actionType: 'FORWARD', billsToMove: [], selectedTargetStage: 'A1', reason: '' });
+    const successMsg = actionType === 'PUSHBACK' ? 'Pushback Successfully' : 'Forwarded Successfully';
+    setSuccessModal({ isOpen: true, message: `${successMsg}! (${count} bill(s) moved to ${selectedTargetStage})` });
 
+    // 3. Call backend universal move API
     try {
-      await fetch(`${API_BASE_URL}/api/bills/workflow/bulk-return`, {
+      await fetch(`${API_BASE_URL}/api/bills/workflow/move-bills`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           ids: itemsPayload,
-          previousStage: prevStage,
-          returnReason: reason || `Pushed back to ${prevStageLabel}`,
-          sourceAssistant: assistantType
+          targetStage: selectedTargetStage,
+          action: actionType,
+          reason: reason || `${actionType} to ${selectedTargetStage}`,
+          sourceAssistant: activeRole
         })
       });
       fetchBills();
     } catch (e) {
-      console.error("Bulk return error:", e);
+      console.error('Error moving bills:', e);
       fetchBills();
     }
   };
@@ -2186,11 +2181,12 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
             })
           });
           const data = await res.json();
-          setSuccessModal({ isOpen: true, message: data.message || 'Bill deleted and routed to Superintendent/JAO successfully!' });
+          const deleteSuccessMsg = showDuplicatesOnly ? 'Duplicate Record Deleted Successfully' : 'Deleted Successfully';
+          setSuccessModal({ isOpen: true, message: data.message ? `${deleteSuccessMsg}! (${data.message})` : `${deleteSuccessMsg}!` });
           fetchBills();
         } catch (err) {
           console.warn('Delete network notice, archived locally:', err);
-          setSuccessModal({ isOpen: true, message: 'Bill deleted and archived locally.' });
+          setSuccessModal({ isOpen: true, message: showDuplicatesOnly ? 'Duplicate Record Deleted Successfully!' : 'Deleted Successfully!' });
         }
       }
     });
@@ -2256,11 +2252,12 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
             })
           });
           const data = await res.json();
-          setSuccessModal({ isOpen: true, message: data.message || `${selectedIds.length} bill(s) deleted and routed to Superintendent/JAO successfully!` });
+          const bulkDeleteSuccessMsg = showDuplicatesOnly ? 'Duplicate Record Deleted Successfully' : 'Deleted Successfully';
+          setSuccessModal({ isOpen: true, message: `${bulkDeleteSuccessMsg}! (${selectedIds.length} bill(s) moved to Deleted Archive)` });
           fetchBills();
         } catch (err) {
           console.warn('Bulk delete network notice, archived locally:', err);
-          setSuccessModal({ isOpen: true, message: 'Bills deleted and archived successfully.' });
+          setSuccessModal({ isOpen: true, message: showDuplicatesOnly ? 'Duplicate Record Deleted Successfully!' : 'Deleted Successfully!' });
         }
       }
     });
@@ -2774,6 +2771,28 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                   >
                     <span style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: '#e11d48', display: 'inline-block' }}></span>
                     Deleted Bills ({deletedBills.length})
+                  </button>
+                )}
+
+                {duplicateInvoiceData.count > 0 && (
+                  <button
+                    onClick={() => setShowDuplicatesOnly(!showDuplicatesOnly)}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '0.45rem',
+                      padding: '0.5rem 0.9rem',
+                      borderRadius: '0.4rem',
+                      border: showDuplicatesOnly ? '2px solid #b45309' : '1px solid #e2e8f0',
+                      backgroundColor: showDuplicatesOnly ? '#fef3c7' : '#f8fafc',
+                      color: showDuplicatesOnly ? '#92400e' : '#475569',
+                      fontWeight: '700',
+                      cursor: 'pointer',
+                      fontSize: '0.85rem'
+                    }}
+                  >
+                    <span style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: '#b45309', display: 'inline-block' }}></span>
+                    Duplicate Invoices ({duplicateInvoiceData.count})
                   </button>
                 )}
               </div>
@@ -3831,6 +3850,180 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                 style={{ padding: '0.5rem 1rem', borderRadius: '0.35rem', border: '1px solid #cbd5e1', backgroundColor: 'white', cursor: 'pointer', fontWeight: '600', fontSize: '0.88rem', color: '#334155' }}
               >
                 Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Select Destination Dashboard Modal */}
+      {destinationModal.isOpen && (
+        <div style={{
+          position: 'fixed',
+          top: 0,
+          left: 0,
+          right: 0,
+          bottom: 0,
+          backgroundColor: 'rgba(15, 23, 42, 0.65)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          zIndex: 9999,
+          backdropFilter: 'blur(3px)',
+          padding: '1rem'
+        }}>
+          <div style={{
+            backgroundColor: 'white',
+            borderRadius: '0.75rem',
+            padding: '1.75rem',
+            maxWidth: '520px',
+            width: '100%',
+            boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.2), 0 10px 10px -5px rgba(0, 0, 0, 0.1)',
+            border: destinationModal.actionType === 'PUSHBACK' ? '2px solid #f59e0b' : '2px solid #3b82f6',
+            animation: 'fadeIn 0.2s ease-out'
+          }}>
+            {/* Modal Header */}
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+                <span style={{ fontSize: '1.5rem' }}>
+                  {destinationModal.actionType === 'PUSHBACK' ? '↩️' : '🚀'}
+                </span>
+                <h3 style={{ margin: 0, fontSize: '1.2rem', fontWeight: '800', color: destinationModal.actionType === 'PUSHBACK' ? '#b45309' : '#1e40af' }}>
+                  {destinationModal.actionType === 'PUSHBACK' ? 'Pushback to Select Dashboard' : 'Forward to Select Dashboard'}
+                </h3>
+              </div>
+              <button 
+                onClick={() => setDestinationModal({ isOpen: false, actionType: 'FORWARD', billsToMove: [], selectedTargetStage: 'A1', reason: '' })}
+                style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#64748b', fontSize: '1.2rem', padding: '0.2rem' }}
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            {/* Selected Bills Count Notice */}
+            <div style={{
+              backgroundColor: destinationModal.actionType === 'PUSHBACK' ? '#fffbeb' : '#eff6ff',
+              border: destinationModal.actionType === 'PUSHBACK' ? '1px solid #fde68a' : '1px solid #bfdbfe',
+              padding: '0.75rem 1rem',
+              borderRadius: '0.5rem',
+              marginBottom: '1.25rem',
+              fontSize: '0.9rem',
+              color: destinationModal.actionType === 'PUSHBACK' ? '#92400e' : '#1e40af',
+              fontWeight: '700'
+            }}>
+              Selected Bills: {destinationModal.billsToMove.length} bill(s)
+            </div>
+
+            {/* Destination Selector List */}
+            <label style={{ display: 'block', fontWeight: '700', fontSize: '0.88rem', color: '#334155', marginBottom: '0.6rem' }}>
+              Select Target Destination Dashboard / Stage:
+            </label>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', marginBottom: '1.25rem', maxHeight: '240px', overflowY: 'auto' }}>
+              {[
+                { id: 'RC', label: 'Billing Entry / Record Clerk (RC)', icon: '📄', desc: 'Initial registration & bill entry stage' },
+                { id: 'A1', label: 'Bill Assistant-1 (S1 / B1)', icon: '👨‍💼', desc: 'Government & standard purchase bills' },
+                { id: 'A2', label: 'Bill Assistant-2 (S2 / B2)', icon: '👨‍💼', desc: 'Special & dietary purchase bills' },
+                { id: 'A3', label: 'Bill Assistant-3 (B3 - CMCHIS)', icon: '👨‍💼', desc: 'CMCHIS trust & insurance bills' },
+                { id: 'A4', label: 'Accountant (A4)', icon: '📊', desc: 'Accounting & payment preparation' },
+                { id: 'OS', label: 'Office Superintendent (Verifier)', icon: '🔍', desc: 'Verification & audit sanction stage' },
+                { id: 'JAO', label: 'JAO (Approver)', icon: '🏛️', desc: 'Final financial approval & payment execution' }
+              ].map(dest => (
+                <label 
+                  key={dest.id}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.75rem',
+                    padding: '0.65rem 0.85rem',
+                    borderRadius: '0.45rem',
+                    border: destinationModal.selectedTargetStage === dest.id 
+                      ? (destinationModal.actionType === 'PUSHBACK' ? '2px solid #d97706' : '2px solid #2563eb')
+                      : '1px solid #e2e8f0',
+                    backgroundColor: destinationModal.selectedTargetStage === dest.id 
+                      ? (destinationModal.actionType === 'PUSHBACK' ? '#fff7ed' : '#eff6ff')
+                      : '#f8fafc',
+                    cursor: 'pointer',
+                    transition: 'all 0.15s ease'
+                  }}
+                >
+                  <input 
+                    type="radio" 
+                    name="destinationStage" 
+                    value={dest.id} 
+                    checked={destinationModal.selectedTargetStage === dest.id}
+                    onChange={() => setDestinationModal(prev => ({ ...prev, selectedTargetStage: dest.id }))}
+                    style={{ cursor: 'pointer', accentColor: destinationModal.actionType === 'PUSHBACK' ? '#d97706' : '#2563eb' }}
+                  />
+                  <span style={{ fontSize: '1.2rem' }}>{dest.icon}</span>
+                  <div style={{ flex: 1 }}>
+                    <div style={{ fontWeight: '700', fontSize: '0.88rem', color: '#1e293b' }}>{dest.label}</div>
+                    <div style={{ fontSize: '0.75rem', color: '#64748b' }}>{dest.desc}</div>
+                  </div>
+                </label>
+              ))}
+            </div>
+
+            {/* Optional Reason / Remarks Input */}
+            <div style={{ marginBottom: '1.5rem' }}>
+              <label style={{ display: 'block', fontWeight: '700', fontSize: '0.85rem', color: '#334155', marginBottom: '0.4rem' }}>
+                {destinationModal.actionType === 'PUSHBACK' ? 'Reason for Pushback (Optional):' : 'Forward Remarks (Optional):'}
+              </label>
+              <input 
+                type="text"
+                value={destinationModal.reason}
+                onChange={(e) => setDestinationModal(prev => ({ ...prev, reason: e.target.value }))}
+                placeholder={destinationModal.actionType === 'PUSHBACK' ? 'e.g. Returned for correction / re-verification' : 'e.g. Forwarded for processing'}
+                style={{
+                  width: '100%',
+                  padding: '0.55rem 0.75rem',
+                  borderRadius: '0.4rem',
+                  border: '1px solid #cbd5e1',
+                  fontSize: '0.88rem',
+                  boxSizing: 'border-box'
+                }}
+              />
+            </div>
+
+            {/* Action Buttons */}
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem' }}>
+              <button
+                type="button"
+                onClick={() => setDestinationModal({ isOpen: false, actionType: 'FORWARD', billsToMove: [], selectedTargetStage: 'A1', reason: '' })}
+                style={{
+                  padding: '0.55rem 1rem',
+                  borderRadius: '0.4rem',
+                  border: '1px solid #cbd5e1',
+                  backgroundColor: 'white',
+                  color: '#475569',
+                  fontWeight: '600',
+                  cursor: 'pointer',
+                  fontSize: '0.88rem'
+                }}
+              >
+                Cancel
+              </button>
+
+              <button
+                type="button"
+                onClick={handleConfirmDestinationMove}
+                style={{
+                  padding: '0.55rem 1.25rem',
+                  borderRadius: '0.4rem',
+                  border: 'none',
+                  backgroundColor: destinationModal.actionType === 'PUSHBACK' ? '#d97706' : '#2563eb',
+                  color: 'white',
+                  fontWeight: '700',
+                  cursor: 'pointer',
+                  fontSize: '0.88rem',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.4rem',
+                  boxShadow: '0 2px 4px rgba(0,0,0,0.1)'
+                }}
+              >
+                <Check size={16} />
+                {destinationModal.actionType === 'PUSHBACK' ? `Pushback (${destinationModal.billsToMove.length})` : `Forward (${destinationModal.billsToMove.length})`}
               </button>
             </div>
           </div>
