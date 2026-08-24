@@ -643,32 +643,44 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
     setLoadingBills(true);
     try {
       const timestamp = new Date().getTime();
-      const response = await fetch(`${API_BASE_URL}/api/bills/registering?size=10000&_t=${timestamp}`, { cache: 'no-store' });
-      if (response.ok) {
-        const data = await response.json();
-        console.log("REGISTERED BILLS RAW RESPONSE:", data);
-        const billsArray = extractBills(data);
-        console.log("REGISTERED BILLS EXTRACTED:", billsArray);
-        setBills(billsArray.sort(compareBillsInOrder));
-      }
-      // Stop blocking loading state here so UI renders instantly!
-      setLoadingBills(false);
+      
+      const [regRes, allRes] = await Promise.allSettled([
+        fetch(`${API_BASE_URL}/api/bills/registering?size=10000&_t=${timestamp}`, { cache: 'no-store' }),
+        fetch(`${API_BASE_URL}/api/bills?size=10000&_t=${timestamp}`, { cache: 'no-store' })
+      ]);
 
-      // Fetch all bills in background without blocking UI loading
-      fetch(`${API_BASE_URL}/api/bills?size=10000&_t=${timestamp}`, { cache: 'no-store' })
-        .then(allRes => {
-          if (allRes.ok) {
-            return allRes.json();
-          }
-          return null;
-        })
-        .then(allData => {
-          if (allData) {
-            const allBillsArray = extractBills(allData);
-            setAllBills(allBillsArray);
-          }
-        })
-        .catch(err => console.error("Failed to fetch all bills in background", err));
+      let registeredList = [];
+      if (regRes.status === 'fulfilled' && regRes.value && regRes.value.ok) {
+        const regData = await regRes.value.json();
+        registeredList = extractBills(regData);
+      }
+
+      let allList = [];
+      if (allRes.status === 'fulfilled' && allRes.value && allRes.value.ok) {
+        const allData = await allRes.value.json();
+        allList = extractBills(allData);
+        setAllBills(allList);
+      }
+
+      // Filter bills that belong in Billing Entry:
+      const billingEntryBills = allList.filter(b => {
+        if (!b) return false;
+        const stage = String(b.currentStage || '').toUpperCase();
+        const status = String(b.billStatus || '').toUpperCase();
+        if (stage === 'BILLING_ENTRY' || stage === 'REGISTERING') return true;
+        if (status === 'REGISTERING' || status.includes('BILLING ENTRY')) return true;
+        if (!b.targetStockOfficer && !b.currentStage && (!b.billStatus || b.billStatus === 'REGISTERING' || b.billStatus === 'PENDING')) return true;
+        return false;
+      });
+
+      const map = new Map();
+      registeredList.forEach(b => { if (b && b.id != null) map.set(b.id, b); });
+      billingEntryBills.forEach(b => { if (b && b.id != null) map.set(b.id, b); });
+
+      const finalBills = Array.from(map.values()).sort(compareBillsInOrder);
+      console.log("FINAL REGISTERED BILLS FOR BILLING ENTRY:", finalBills.length);
+      setBills(finalBills);
+      setLoadingBills(false);
     } catch (err) {
       console.error("Failed to fetch bills", err);
       setLoadingBills(false);
