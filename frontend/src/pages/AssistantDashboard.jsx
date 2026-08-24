@@ -883,7 +883,12 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     if (!bill) return 'Rd from Previous Stage';
 
     if (currentRole === 'RC') {
-      return 'Rd from Billing';
+      const so = String(bill.targetStockOfficer || bill.stockOfficer || bill.billForwardTo || '').toUpperCase();
+      if (so.includes('2') || so.includes('SO-2') || so.includes('OFFICER-2')) return 'Rd from SO-2';
+      if (so.includes('3') || so.includes('SO-3') || so.includes('OFFICER-3')) return 'Rd from SO-3';
+      if (so.includes('4') || so.includes('SO-4') || so.includes('OFFICER-4')) return 'Rd from SO-4';
+      if (so.includes('5') || so.includes('SO-5') || so.includes('OFFICER-5')) return 'Rd from SO-5';
+      return 'Rd from SO-1';
     }
 
     if (['A1', 'A2', 'A3', 'A4', 'ASST', 'S1', 'S2', 'CMCHIS-1'].includes(currentRole)) {
