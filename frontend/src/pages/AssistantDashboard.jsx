@@ -481,6 +481,8 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     paidDate: '',
     paymentChequeTokenNo: ''
   });
+  const [isSavedInModal, setIsSavedInModal] = useState(false);
+  const [saveSuccessMsg, setSaveSuccessMsg] = useState('');
 
   const [successModal, setSuccessModal] = useState({ isOpen: false, message: '' });
   const [confirmModal, setConfirmModal] = useState({ isOpen: false, message: '', onConfirm: null, title: '' });
@@ -747,6 +749,8 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     setEditingBill(bill);
     setIsBulkEditing(false);
     setModalError('');
+    setIsSavedInModal(isBillPaymentLocked(bill));
+    setSaveSuccessMsg('');
     setEditForm({
       pendingPaid: bill.pendingPaid || 'Pending',
       paymentMode: bill.paymentMode || '',
@@ -768,9 +772,9 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         body: JSON.stringify(editForm)
       });
       if (response.ok) {
-        setEditingBill(null);
+        setIsSavedInModal(true);
+        setSaveSuccessMsg('✅ Saved Successfully! Click "Forwarded" to send bill to Verifier.');
         setModalError('');
-        setSuccessModal({ isOpen: true, message: 'Payment details saved and locked successfully!' });
         fetchBills();
         return true;
       } else {
@@ -1633,6 +1637,8 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     setIsBulkEditing(true);
     setEditingBill(null);
     setModalError('');
+    setIsSavedInModal(false);
+    setSaveSuccessMsg('');
     const selectedList = bills.filter(b => selectedBills.has(b.id));
     const totalSum = selectedList.reduce((sum, b) => sum + (parseFloat(b.amount) || 0), 0);
     const formattedSum = totalSum > 0 ? totalSum.toFixed(2) : '';
@@ -1668,11 +1674,9 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
           });
         })
       );
-      setIsBulkEditing(false);
-      setEditingBill(null);
+      setIsSavedInModal(true);
+      setSaveSuccessMsg(`✅ Saved Successfully for ${selectedBills.size} bill(s)! Click "Forwarded" to send to Verifier.`);
       setModalError('');
-      setSelectedBills(new Set());
-      setSuccessModal({ isOpen: true, message: `${selectedBills.size} bill(s) payment details saved and locked successfully!` });
       fetchBills();
       return true;
     } catch (error) {
@@ -1707,36 +1711,62 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
           })
         );
         const selectedList = bills.filter(b => selectedBills.has(b.id));
+        const itemsPayload = selectedList.map(b => ({
+          id: b.id,
+          billRegisterNo: b.billRegisterNo || '',
+          sourceAssistant: assistantType
+        }));
+        
+        await fetch(`${API_BASE_URL}/api/bills/workflow/move-bills`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            ids: itemsPayload,
+            targetStage: 'OS',
+            action: 'FORWARD',
+            reason: 'Payment details entered and forwarded to Verifier',
+            sourceAssistant: assistantType
+          })
+        });
+
         setIsBulkEditing(false);
         setEditingBill(null);
+        setIsSavedInModal(false);
+        setSaveSuccessMsg('');
         setModalError('');
-        setDestinationModal({
-          isOpen: true,
-          actionType: 'FORWARD',
-          billsToMove: selectedList,
-          selectedTargetStage: 'OS',
-          reason: 'Payment details entered and forwarded to Verifier'
-        });
+        setSelectedBills(new Set());
+        setSuccessModal({ isOpen: true, message: 'Forwarded Successfully to Verifier!' });
+        fetchBills();
       } else if (editingBill) {
         await fetch(`${API_BASE_URL}/api/assistant-tables/${assistantType}/${editingBill.id}`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(editForm)
         });
-        const currentBill = { ...editingBill, ...editForm };
-        setEditingBill(null);
-        setModalError('');
-        setDestinationModal({
-          isOpen: true,
-          actionType: 'FORWARD',
-          billsToMove: [currentBill],
-          selectedTargetStage: 'OS',
-          reason: 'Payment details entered and forwarded to Verifier'
+
+        await fetch(`${API_BASE_URL}/api/bills/workflow/move-bills`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            ids: [{ id: editingBill.id, billRegisterNo: editingBill.billRegisterNo || '', sourceAssistant: assistantType }],
+            targetStage: 'OS',
+            action: 'FORWARD',
+            reason: 'Payment details entered and forwarded to Verifier',
+            sourceAssistant: assistantType
+          })
         });
+
+        setEditingBill(null);
+        setIsBulkEditing(false);
+        setIsSavedInModal(false);
+        setSaveSuccessMsg('');
+        setModalError('');
+        setSuccessModal({ isOpen: true, message: 'Forwarded Successfully to Verifier!' });
+        fetchBills();
       }
     } catch (err) {
       console.error(err);
-      setModalError('Error saving and forwarding bill');
+      setModalError('Error forwarding bill to Verifier');
     } finally {
       setLoading(false);
     }
@@ -3416,6 +3446,12 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                 </div>
               )}
               
+              {saveSuccessMsg && (
+                <div style={{ backgroundColor: '#f0fdf4', color: '#166534', border: '1.5px solid #86efac', padding: '0.65rem 0.9rem', borderRadius: '0.375rem', fontSize: '0.88rem', fontWeight: '700', marginBottom: '1rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                  <span>{saveSuccessMsg}</span>
+                </div>
+              )}
+              
               {modalError && (
                 <div style={{ backgroundColor: '#fee2e2', color: '#991b1b', padding: '0.75rem 1rem', borderRadius: '0.375rem', fontSize: '0.85rem', fontWeight: '600', marginBottom: '1rem', border: '1.5px solid #fca5a5', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                   <span>⚠️</span> {modalError}
@@ -3556,7 +3592,22 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                         <button 
                           type="button" 
                           onClick={handleSaveAndForward}
-                          style={{ flex: 1, padding: '0.6rem 0.85rem', border: 'none', borderRadius: '0.25rem', background: '#1d4ed8', color: 'white', cursor: 'pointer', fontWeight: '700', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.35rem', fontSize: '0.88rem' }}
+                          style={{ 
+                            flex: 1, 
+                            padding: '0.6rem 0.85rem', 
+                            border: 'none', 
+                            borderRadius: '0.25rem', 
+                            background: '#1d4ed8', 
+                            color: 'white', 
+                            cursor: 'pointer', 
+                            fontWeight: '700', 
+                            display: 'flex', 
+                            alignItems: 'center', 
+                            justifyContent: 'center', 
+                            gap: '0.35rem', 
+                            fontSize: '0.88rem',
+                            boxShadow: isSavedInModal ? '0 0 0 3px rgba(37, 99, 235, 0.4)' : 'none'
+                          }}
                         >
                           <ArrowRight size={16} /> Forwarded
                         </button>
