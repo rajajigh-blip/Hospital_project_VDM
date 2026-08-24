@@ -1901,7 +1901,10 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
   };
 
   const handleBulkReturn = async () => {
-    if (selectedBills.size === 0) return;
+    if (selectedBills.size === 0) {
+      alert("Please select at least one bill to push back / return.");
+      return;
+    }
 
     let prevStage = 'RECORD_CLERK';
     if (assistantType === 'ASST') prevStage = 'RECORD_CLERK';
@@ -1909,26 +1912,36 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     else if (assistantType === 'JAO' || assistantType === 'JAO_APPROVER') prevStage = 'OS_VERIFIER';
     else if (assistantType === 'MO') prevStage = 'JAO_APPROVER';
 
-    const prevStageLabel = (assistantType === 'JAO' || assistantType === 'JAO_APPROVER') ? 'Superintendent (Verifier)' : prevStage;
+    const prevStageLabel = (assistantType === 'JAO' || assistantType === 'JAO_APPROVER') ? 'Superintendent (Verifier)' : (assistantType === 'OS' || assistantType === 'OS_VERIFIER' || assistantType === 'SD' || assistantType === 'DO') ? 'Bill Assistant / Section' : 'Billing Entry / Record Clerk';
 
-    const reason = window.prompt(`Reason for returning ${selectedBills.size} selected bill(s) to ${prevStageLabel}:`, 'Returned for correction');
+    const reason = window.prompt(`Enter reason for pushing back / returning ${selectedBills.size} selected bill(s) to ${prevStageLabel}:`, `Push back from ${localStorage.getItem('assistantName') || 'Office Superintendent'} for verification`);
     if (reason === null) return;
+
+    if (!window.confirm(`Are you sure you want to push back ${selectedBills.size} selected bill(s) to ${prevStageLabel}?`)) return;
 
     try {
       setLoading(true);
-      await Promise.all(
-        Array.from(selectedBills).map(id =>
-          fetch(`${API_BASE_URL}/api/bills/workflow/return`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ id, previousStage: prevStage, returnReason: reason, sourceAssistant: assistantType })
-          })
-        )
-      );
-      setSelectedBills(new Set());
-      setSuccessModal({ isOpen: true, message: `${selectedBills.size} bill(s) returned to ${prevStageLabel} successfully!` });
-      fetchBills();
+      const idsArray = Array.from(selectedBills);
+      const res = await fetch(`${API_BASE_URL}/api/bills/workflow/bulk-return`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ids: idsArray,
+          previousStage: prevStage,
+          returnReason: reason,
+          sourceAssistant: assistantType
+        })
+      });
+      const data = await res.json();
+      if (data.success) {
+        setSuccessModal({ isOpen: true, message: data.message || `Successfully pushed back ${selectedBills.size} bill(s) to ${prevStageLabel}!` });
+        setSelectedBills(new Set());
+        fetchBills();
+      } else {
+        setError(data.message || 'Failed to push back selected bills');
+      }
     } catch (e) {
+      console.error("Bulk return error:", e);
       setError('Connection error returning selected bills');
     } finally {
       setLoading(false);
@@ -2766,6 +2779,32 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                     `Bulk Forward to Verifier (${selectedBills.size > 0 ? selectedBills.size : finalFilteredBills.length})`
                   )}
                 </button>
+
+                {/* Bulk Push Back / Return Button */}
+                {assistantType !== 'RC' && (
+                  <button
+                    onClick={handleBulkReturn}
+                    disabled={selectedBills.size === 0 || isForwardingBulk}
+                    style={{ 
+                      backgroundColor: selectedBills.size > 0 ? '#d97706' : '#f1f5f9', 
+                      color: selectedBills.size > 0 ? 'white' : '#94a3b8', 
+                      padding: '0.5rem 1rem', 
+                      borderRadius: '0.4rem', 
+                      border: 'none', 
+                      fontWeight: '700', 
+                      cursor: (selectedBills.size > 0 && !isForwardingBulk) ? 'pointer' : 'not-allowed', 
+                      display: 'flex', 
+                      alignItems: 'center', 
+                      gap: '0.4rem',
+                      fontSize: '0.88rem',
+                      boxShadow: selectedBills.size > 0 ? '0 2px 4px rgba(217, 119, 6, 0.2)' : 'none'
+                    }}
+                    title="Push back / return selected bills to previous stage"
+                  >
+                    <ArrowLeft size={16} />
+                    Push Back Selected ({selectedBills.size})
+                  </button>
+                )}
 
                 {/* Bulk Delete */}
                 <button

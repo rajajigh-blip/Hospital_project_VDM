@@ -373,4 +373,39 @@ public class BillWorkflowController {
             return ResponseEntity.status(500).body(Map.of("success", false, "message", e.getMessage()));
         }
     }
+
+    @PostMapping("/bulk-return")
+    public ResponseEntity<?> bulkReturnBills(@RequestBody Map<String, Object> payload) {
+        try {
+            @SuppressWarnings("unchecked")
+            List<Object> rawIds = (List<Object>) payload.get("ids");
+            String previousStage = (String) payload.getOrDefault("previousStage", "RECORD_CLERK");
+            String returnReason = (String) payload.getOrDefault("returnReason", "Bulk returned / pushed back");
+            String sourceAssistant = (String) payload.getOrDefault("sourceAssistant", null);
+
+            if (rawIds == null || rawIds.isEmpty()) {
+                return ResponseEntity.badRequest().body(Map.of("success", false, "message", "No bill IDs provided"));
+            }
+
+            int count = 0;
+            for (Object idObj : rawIds) {
+                try {
+                    Long billId = Long.valueOf(idObj.toString());
+                    Map<String, Object> single = new HashMap<>();
+                    single.put("id", billId);
+                    single.put("previousStage", previousStage);
+                    single.put("returnReason", returnReason);
+                    single.put("sourceAssistant", sourceAssistant);
+                    returnBill(single);
+                    count++;
+                } catch (Exception e) {
+                    e.printStackTrace();
+                }
+            }
+
+            return ResponseEntity.ok(Map.of("success", true, "message", "Successfully pushed back " + count + " bill(s) to " + previousStage, "count", count));
+        } catch (Exception e) {
+            return ResponseEntity.status(500).body(Map.of("success", false, "message", e.getMessage()));
+        }
+    }
 }
