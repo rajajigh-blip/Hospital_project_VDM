@@ -1967,6 +1967,52 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     setSelectedBills(newSelected);
   };
 
+  const executeDirectForward = async (billsToMove, targetStage = 'OS', reason = 'Forwarded to Next Level') => {
+    if (!billsToMove || billsToMove.length === 0) return;
+
+    const count = billsToMove.length;
+    const itemsPayload = billsToMove.map(b => ({
+      id: b.id,
+      billRegisterNo: b.billRegisterNo
+    }));
+
+    const activeRole = assistantType || localStorage.getItem('assistantType') || localStorage.getItem('assistantRole') || 'RC';
+    const keysSet = getPushedBackBillKeys(activeRole);
+    itemsPayload.forEach(item => {
+      if (item.billRegisterNo) keysSet.add(String(item.billRegisterNo).trim());
+      if (item.id != null) keysSet.add(String(item.id));
+    });
+    savePushedBackBillKeys(activeRole, keysSet);
+
+    // 1. Instantly remove from view
+    const moveIdSet = new Set(billsToMove.map(b => b.id));
+    setBills(prev => prev.filter(b => !moveIdSet.has(b.id) && !keysSet.has(String(b.billRegisterNo || '').trim())));
+    setAllBills(prev => prev.filter(b => !moveIdSet.has(b.id) && !keysSet.has(String(b.billRegisterNo || '').trim())));
+    setSelectedBills(new Set());
+
+    // 2. Display Forwarded Successfully message
+    setSuccessModal({ isOpen: true, message: `Forwarded Successfully! (${count} bill(s) moved to ${targetStage})` });
+
+    // 3. Call backend universal move API
+    try {
+      await fetch(`${API_BASE_URL}/api/bills/workflow/move-bills`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ids: itemsPayload,
+          targetStage: targetStage,
+          action: 'FORWARD',
+          reason: reason,
+          sourceAssistant: activeRole
+        })
+      });
+      fetchBills();
+    } catch (e) {
+      console.error('Error moving bills:', e);
+      fetchBills();
+    }
+  };
+
   const handleStageForward = (bill) => {
     let defaultTarget = 'OS';
     if (assistantType === 'RC') defaultTarget = rowTargetAssistants[bill.id] || 'A1';
@@ -1974,13 +2020,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     else if (['OS', 'OS_VERIFIER', 'SD', 'DO'].includes(assistantType)) defaultTarget = 'JAO';
     else if (['JAO', 'JAO_APPROVER'].includes(assistantType)) defaultTarget = 'JAO';
 
-    setDestinationModal({
-      isOpen: true,
-      actionType: 'FORWARD',
-      billsToMove: [bill],
-      selectedTargetStage: defaultTarget,
-      reason: ''
-    });
+    executeDirectForward([bill], defaultTarget, `Forwarded to ${defaultTarget}`);
   };
 
   const handleStageReturn = (bill) => {
@@ -2008,7 +2048,8 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
 
   const handleBulkForwardToDistribute = () => {
     const selectedList = bills.filter(b => selectedBills.has(b.id));
-    if (selectedList.length === 0) {
+    const targets = selectedList.length > 0 ? selectedList : finalFilteredBills;
+    if (targets.length === 0) {
       alert("Please select at least one bill to forward.");
       return;
     }
@@ -2017,14 +2058,9 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     if (assistantType === 'RC') defaultTarget = bulkTargetAssistant || 'A1';
     else if (['A1', 'A2', 'A3', 'A4', 'ASST'].includes(assistantType)) defaultTarget = 'OS';
     else if (['OS', 'OS_VERIFIER', 'SD', 'DO'].includes(assistantType)) defaultTarget = 'JAO';
+    else if (['JAO', 'JAO_APPROVER'].includes(assistantType)) defaultTarget = 'JAO';
 
-    setDestinationModal({
-      isOpen: true,
-      actionType: 'FORWARD',
-      billsToMove: selectedList,
-      selectedTargetStage: defaultTarget,
-      reason: ''
-    });
+    executeDirectForward(targets, defaultTarget, `Bulk forwarded to ${defaultTarget}`);
   };
 
   const handleBulkReturn = () => {
@@ -3907,14 +3943,12 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', marginBottom: '1.25rem', maxHeight: '240px', overflowY: 'auto' }}>
               {[
-                { id: 'BILLING_ENTRY', label: 'Billing Entry (New Bill Entry / Drafts)', icon: '📝', desc: 'Initial bill entry & registration stage' },
+                { id: 'BILLING_ENTRY', label: 'Billing Entry (புதிய பில் பதிவு)', icon: '📝', desc: 'Initial bill entry & registration stage' },
                 { id: 'RC', label: 'Record Clerk (RC Section)', icon: '📄', desc: 'Record Clerk section & inward distribution' },
-                { id: 'A1', label: 'Bill Assistant-1 (S1 / B1)', icon: '👨‍💼', desc: 'Government & standard purchase bills' },
-                { id: 'A2', label: 'Bill Assistant-2 (S2 / B2)', icon: '👨‍💼', desc: 'Special & dietary purchase bills' },
-                { id: 'A3', label: 'Bill Assistant-3 (B3 - CMCHIS)', icon: '👨‍💼', desc: 'CMCHIS trust & insurance bills' },
-                { id: 'A4', label: 'Accountant (A4)', icon: '📊', desc: 'Accounting & payment preparation' },
-                { id: 'OS', label: 'Office Superintendent (Verifier)', icon: '🔍', desc: 'Verification & audit sanction stage' },
-                { id: 'JAO', label: 'JAO (Approver)', icon: '🏛️', desc: 'Final financial approval & payment execution' }
+                { id: 'A1', label: 'Bill Assistant-1 (Assistant-1 / S1)', icon: '👨‍💼', desc: 'Standard & government purchase bills' },
+                { id: 'A2', label: 'Bill Assistant-2 (Assistant-2 / S2)', icon: '👨‍💼', desc: 'Special & dietary purchase bills' },
+                { id: 'A3', label: 'Bill CMCHIS-1 (CMCHIS Section)', icon: '👨‍💼', desc: 'CMCHIS trust & insurance bills' },
+                { id: 'OS', label: 'Office Superintendent (Verifier)', icon: '🔍', desc: 'Verification & audit sanction stage' }
               ].map(dest => (
                 <label 
                   key={dest.id}
