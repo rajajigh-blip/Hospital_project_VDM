@@ -399,8 +399,24 @@ public class BillWorkflowController {
                 a1Repository.save(a1);
             }
 
-            // 4. If returning to RECORD_CLERK / Billing Entry:
-            if ("RECORD_CLERK".equalsIgnoreCase(previousStage)) {
+            // 4. If returning to BILLING_ENTRY or RECORD_CLERK:
+            if ("BILLING_ENTRY".equalsIgnoreCase(previousStage) || "ENTRY".equalsIgnoreCase(previousStage)) {
+                a1Repository.findAll().stream().filter(b -> finalRegNo.equals(b.getBillRegisterNo())).forEach(a1Repository::delete);
+                a2Repository.findAll().stream().filter(b -> finalRegNo.equals(b.getBillRegisterNo())).forEach(a2Repository::delete);
+                a3Repository.findAll().stream().filter(b -> finalRegNo.equals(b.getBillRegisterNo())).forEach(a3Repository::delete);
+                a4Repository.findAll().stream().filter(b -> finalRegNo.equals(b.getBillRegisterNo())).forEach(a4Repository::delete);
+                assistantBillRepository.findByBillRegisterNo(finalRegNo).forEach(assistantBillRepository::delete);
+                approvalBillRepository.findByBillRegisterNo(finalRegNo).ifPresent(approvalBillRepository::delete);
+
+                if (masterOpt.isPresent()) {
+                    NewBillDetail master = masterOpt.get();
+                    master.setCurrentStage("BILLING_ENTRY");
+                    master.setBillStatus("REGISTERING");
+                    master.setReturnReason(returnReason);
+                    master.setUpdatedAt(LocalDateTime.now());
+                    repository.save(master);
+                }
+            } else if ("RECORD_CLERK".equalsIgnoreCase(previousStage) || "RC".equalsIgnoreCase(previousStage)) {
                 a1Repository.findAll().stream().filter(b -> finalRegNo.equals(b.getBillRegisterNo())).forEach(a1Repository::delete);
                 a2Repository.findAll().stream().filter(b -> finalRegNo.equals(b.getBillRegisterNo())).forEach(a2Repository::delete);
                 a3Repository.findAll().stream().filter(b -> finalRegNo.equals(b.getBillRegisterNo())).forEach(a3Repository::delete);
