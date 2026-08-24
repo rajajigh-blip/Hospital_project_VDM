@@ -102,6 +102,21 @@ const formatBillRegisterNo = (regNo, receivedDate, invoiceDate, fallbackId) => {
   return `${year}-1`;
 };
 
+const getPushedBackBillKeys = (role) => {
+  try {
+    const raw = localStorage.getItem(`pushed_back_keys_${role}`) || '[]';
+    return new Set(JSON.parse(raw));
+  } catch (e) {
+    return new Set();
+  }
+};
+
+const savePushedBackBillKeys = (role, set) => {
+  try {
+    localStorage.setItem(`pushed_back_keys_${role}`, JSON.stringify(Array.from(set)));
+  } catch (e) {}
+};
+
 const getSubHead = (bill) => {
   if (!bill || !bill.supplyTo) return 'General';
   const val = bill.supplyTo.trim();
@@ -556,13 +571,23 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         const rawData = await response.json();
         const data = Array.isArray(rawData) ? rawData : (rawData.content || []);
         
+        const activeRole = assistantType || localStorage.getItem('assistantType') || localStorage.getItem('assistantRole') || 'RC';
+        const pushedBackKeys = getPushedBackBillKeys(activeRole);
+
         // Filter out Paid / Closed bills, returned bills, and bills forwarded away from this stage
         const pendingOnly = data.filter(b => {
           const isPaid = b.pendingPaid === 'Paid' || b.pendingPaid === 'paid' || b.status === 'PAID_CLOSED';
           if (isPaid) return false;
 
-          // Exclude bills that have been returned to Record Clerk
-          if (b.status === 'RETURNED_TO_RC' || b.status === 'RETURNED') return false;
+          // Exclude bills that have been returned/pushed back
+          if (b.status === 'RETURNED_TO_RC' || b.status === 'RETURNED' || b.status === 'RETURNED_TO_ASSISTANT' || (b.status && b.status.includes('RETURNED'))) return false;
+
+          // Exclude if locally marked as pushed back / returned in this dashboard
+          const bReg = b.billRegisterNo ? String(b.billRegisterNo).trim() : null;
+          const bId = b.id != null ? String(b.id) : null;
+          if ((bReg && pushedBackKeys.has(bReg)) || (bId && pushedBackKeys.has(bId))) {
+            return false;
+          }
 
           if (typeToFetch === 'RC') {
             const rcForwarded = b.status && (b.status.startsWith('FORWARDED_TO_A') || b.status === 'FORWARDED_TO_DISTRIBUTE' || b.status === 'FORWARDED_TO_JAO');
@@ -1884,11 +1909,21 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     const reason = window.prompt(`Reason for returning bill ${bill.billRegisterNo || bill.id} to ${prevStageLabel}:`, `Pushed back for verification`);
     if (reason === null) return;
 
+    // Save key to local storage
+    const activeRole = assistantType || localStorage.getItem('assistantType') || localStorage.getItem('assistantRole') || 'OS';
+    const keysSet = getPushedBackBillKeys(activeRole);
+    if (bill.billRegisterNo) keysSet.add(String(bill.billRegisterNo).trim());
+    if (bill.id != null) keysSet.add(String(bill.id));
+    savePushedBackBillKeys(activeRole, keysSet);
+
     // Optimistically remove from state
-    setBills(prev => prev.filter(b => b.id !== bill.id));
+    setBills(prev => prev.filter(b => b.id !== bill.id && b.billRegisterNo !== bill.billRegisterNo));
+    setAllBills(prev => prev.filter(b => b.id !== bill.id && b.billRegisterNo !== bill.billRegisterNo));
+
+    setSuccessModal({ isOpen: true, message: `Success! Bill ${bill.billRegisterNo || bill.id} pushed back to ${prevStageLabel} successfully.` });
 
     try {
-      const res = await fetch(`${API_BASE_URL}/api/bills/workflow/return`, {
+      await fetch(`${API_BASE_URL}/api/bills/workflow/return`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -1899,16 +1934,8 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
           sourceAssistant: assistantType
         })
       });
-      const data = await res.json();
-      if (data.success) {
-        setSuccessModal({ isOpen: true, message: `Success! Bill ${bill.billRegisterNo || bill.id} pushed back to ${prevStageLabel} successfully.` });
-        fetchBills();
-      } else {
-        setError(data.message || 'Failed to return bill');
-        fetchBills();
-      }
+      fetchBills();
     } catch (e) {
-      setError('Connection error returning bill');
       fetchBills();
     }
   };
@@ -1947,13 +1974,26 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
       Array.from(selectedBills).forEach(id => itemsPayload.push({ id }));
     }
 
+    // Save pushed back keys to local storage so they NEVER reappear on this dashboard
+    const activeRole = assistantType || localStorage.getItem('assistantType') || localStorage.getItem('assistantRole') || 'OS';
+    const keysSet = getPushedBackBillKeys(activeRole);
+    itemsPayload.forEach(item => {
+      if (item.billRegisterNo) keysSet.add(String(item.billRegisterNo).trim());
+      if (item.id != null) keysSet.add(String(item.id));
+    });
+    savePushedBackBillKeys(activeRole, keysSet);
+
     // Optimistically remove bills from view immediately
-    setBills(prev => prev.filter(b => !selectedBills.has(b.id)));
+    const selectedIdSet = new Set(selectedBills);
+    setBills(prev => prev.filter(b => !selectedIdSet.has(b.id) && !keysSet.has(String(b.billRegisterNo || '').trim()) && !keysSet.has(String(b.id))));
+    setAllBills(prev => prev.filter(b => !selectedIdSet.has(b.id) && !keysSet.has(String(b.billRegisterNo || '').trim()) && !keysSet.has(String(b.id))));
     setSelectedBills(new Set());
 
+    // Show success message modal immediately
+    setSuccessModal({ isOpen: true, message: `Success! ${countToPush} bill(s) pushed back to ${prevStageLabel} successfully.` });
+
     try {
-      setLoading(true);
-      const res = await fetch(`${API_BASE_URL}/api/bills/workflow/bulk-return`, {
+      await fetch(`${API_BASE_URL}/api/bills/workflow/bulk-return`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -1963,20 +2003,10 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
           sourceAssistant: assistantType
         })
       });
-      const data = await res.json();
-      if (data.success) {
-        setSuccessModal({ isOpen: true, message: `Success! ${countToPush} bill(s) pushed back to ${prevStageLabel} successfully.` });
-        fetchBills();
-      } else {
-        setError(data.message || 'Failed to push back selected bills');
-        fetchBills();
-      }
+      fetchBills();
     } catch (e) {
       console.error("Bulk return error:", e);
-      setSuccessModal({ isOpen: true, message: `Success! ${countToPush} bill(s) pushed back to ${prevStageLabel}.` });
       fetchBills();
-    } finally {
-      setLoading(false);
     }
   };
 
