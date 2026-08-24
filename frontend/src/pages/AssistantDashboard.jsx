@@ -1891,7 +1891,8 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
 
   const handleStageReturn = (bill) => {
     let defaultTarget = 'RC';
-    if (assistantType === 'ASST') defaultTarget = 'RC';
+    if (assistantType === 'RC') defaultTarget = 'BILLING_ENTRY';
+    else if (assistantType === 'ASST') defaultTarget = 'RC';
     else if (['A1', 'A2', 'A3', 'A4'].includes(assistantType)) defaultTarget = 'RC';
     else if (['OS', 'OS_VERIFIER', 'SD', 'DO'].includes(assistantType)) {
       const src = String(bill.assistantTypeSource || bill.sourceAssistant || 'A1').toUpperCase();
@@ -1940,7 +1941,8 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     }
 
     let defaultTarget = 'RC';
-    if (['A1', 'A2', 'A3', 'A4', 'ASST'].includes(assistantType)) defaultTarget = 'RC';
+    if (assistantType === 'RC') defaultTarget = 'BILLING_ENTRY';
+    else if (['A1', 'A2', 'A3', 'A4', 'ASST'].includes(assistantType)) defaultTarget = 'RC';
     else if (['OS', 'OS_VERIFIER', 'SD', 'DO'].includes(assistantType)) defaultTarget = 'A1';
     else if (['JAO', 'JAO_APPROVER', 'MO'].includes(assistantType)) defaultTarget = 'OS';
 
@@ -2772,30 +2774,28 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                 </button>
 
                 {/* Bulk Push Back / Return Button */}
-                {assistantType !== 'RC' && (
-                  <button
-                    onClick={handleBulkReturn}
-                    disabled={selectedBills.size === 0 || isForwardingBulk}
-                    style={{ 
-                      backgroundColor: selectedBills.size > 0 ? '#d97706' : '#f1f5f9', 
-                      color: selectedBills.size > 0 ? 'white' : '#94a3b8', 
-                      padding: '0.5rem 1rem', 
-                      borderRadius: '0.4rem', 
-                      border: 'none', 
-                      fontWeight: '700', 
-                      cursor: (selectedBills.size > 0 && !isForwardingBulk) ? 'pointer' : 'not-allowed', 
-                      display: 'flex', 
-                      alignItems: 'center', 
-                      gap: '0.4rem',
-                      fontSize: '0.88rem',
-                      boxShadow: selectedBills.size > 0 ? '0 2px 4px rgba(217, 119, 6, 0.2)' : 'none'
-                    }}
-                    title="Push back / return selected bills to previous stage"
-                  >
-                    <ArrowLeft size={16} />
-                    Push Back Selected ({selectedBills.size})
-                  </button>
-                )}
+                <button
+                  onClick={handleBulkReturn}
+                  disabled={selectedBills.size === 0 || isForwardingBulk}
+                  style={{ 
+                    backgroundColor: selectedBills.size > 0 ? '#d97706' : '#f1f5f9', 
+                    color: selectedBills.size > 0 ? 'white' : '#94a3b8', 
+                    padding: '0.5rem 1rem', 
+                    borderRadius: '0.4rem', 
+                    border: 'none', 
+                    fontWeight: '700', 
+                    cursor: (selectedBills.size > 0 && !isForwardingBulk) ? 'pointer' : 'not-allowed', 
+                    display: 'flex', 
+                    alignItems: 'center', 
+                    gap: '0.4rem', 
+                    fontSize: '0.88rem', 
+                    boxShadow: selectedBills.size > 0 ? '0 2px 4px rgba(217, 119, 6, 0.2)' : 'none' 
+                  }}
+                  title="Push back / return selected bills"
+                >
+                  <ArrowLeft size={16} />
+                  {assistantType === 'RC' ? `Push Back to Billing Portal (${selectedBills.size})` : `Push Back Selected (${selectedBills.size})`}
+                </button>
 
                 {/* Bulk Delete */}
                 <button
@@ -3266,14 +3266,12 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                                 <ArrowRight size={13} /> Forward to JAO
                               </button>
                             )}
-                            {assistantType !== 'RC' && (
-                              <button 
-                                onClick={() => handleStageReturn(bill)}
-                                style={{ padding: '0.4rem 0.75rem', fontSize: '0.8rem', backgroundColor: '#d97706', color: 'white', border: 'none', borderRadius: '0.25rem', display: 'flex', alignItems: 'center', gap: '0.25rem', cursor: 'pointer', whiteSpace: 'nowrap' }}
-                              >
-                                <ArrowLeft size={13} /> Return
-                              </button>
-                            )}
+                            <button 
+                              onClick={() => handleStageReturn(bill)}
+                              style={{ padding: '0.4rem 0.75rem', fontSize: '0.8rem', backgroundColor: '#d97706', color: 'white', border: 'none', borderRadius: '0.25rem', display: 'flex', alignItems: 'center', gap: '0.25rem', cursor: 'pointer', whiteSpace: 'nowrap' }}
+                            >
+                              <ArrowLeft size={13} /> {assistantType === 'RC' ? 'Push Back to Billing' : 'Return'}
+                            </button>
                             <button 
                               onClick={() => handleDeleteBill(bill)}
                               style={{ padding: '0.4rem 0.75rem', fontSize: '0.8rem', backgroundColor: '#dc2626', color: 'white', border: 'none', borderRadius: '0.25rem', display: 'flex', alignItems: 'center', gap: '0.25rem', cursor: 'pointer', whiteSpace: 'nowrap' }}
