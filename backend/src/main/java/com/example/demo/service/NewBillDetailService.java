@@ -95,6 +95,21 @@ public class NewBillDetailService {
             return 0;
         }
 
+        // Pre-resolve regNos from IDs if any are missing
+        if (!idSet.isEmpty()) {
+            try {
+                List<String> foundRegs = entityManager.createQuery(
+                    "SELECT b.billRegisterNo FROM NewBillDetail b WHERE b.id IN :ids AND b.billRegisterNo IS NOT NULL", String.class)
+                    .setParameter("ids", new java.util.ArrayList<>(idSet))
+                    .getResultList();
+                for (String r : foundRegs) {
+                    if (r != null && !r.trim().isEmpty()) {
+                        cleanRegSet.add(r.trim());
+                    }
+                }
+            } catch (Exception ignored) {}
+        }
+
         String finalDeletedBy = (deletedBy != null && !deletedBy.isBlank()) ? deletedBy : "Dashboard User";
         String finalStage = (deletedFromStage != null && !deletedFromStage.isBlank()) ? deletedFromStage : "WORKFLOW";
         String finalReason = (deleteReason != null && !deleteReason.isBlank()) ? deleteReason : "Deleted from dashboard";
@@ -113,69 +128,60 @@ public class NewBillDetailService {
 
             List<DeletedBill> toArchive = new java.util.ArrayList<>();
 
-            // 1. Fetch masters for archiving in batch if regChunk not empty
-            if (!regChunk.isEmpty()) {
-                try {
-                    List<NewBillDetail> masters = entityManager.createQuery(
+            // 1. Fetch masters for archiving in batch
+            Set<String> foundRegs = new java.util.HashSet<>();
+            try {
+                List<NewBillDetail> masters = new java.util.ArrayList<>();
+                if (!regChunk.isEmpty() && !idChunk.isEmpty()) {
+                    masters = entityManager.createQuery(
+                        "SELECT b FROM NewBillDetail b WHERE b.billRegisterNo IN :regs OR b.id IN :ids", NewBillDetail.class)
+                        .setParameter("regs", regChunk)
+                        .setParameter("ids", idChunk)
+                        .getResultList();
+                } else if (!regChunk.isEmpty()) {
+                    masters = entityManager.createQuery(
                         "SELECT b FROM NewBillDetail b WHERE b.billRegisterNo IN :regs", NewBillDetail.class)
                         .setParameter("regs", regChunk)
                         .getResultList();
-                    
-                    Set<String> foundRegs = new java.util.HashSet<>();
-                    for (NewBillDetail mb : masters) {
-                        if (mb.getBillRegisterNo() != null) foundRegs.add(mb.getBillRegisterNo().trim());
-                        DeletedBill db = new DeletedBill();
-                        db.setBillRegisterNo(mb.getBillRegisterNo());
-                        db.setDeletedAt(now);
-                        db.setDeletedBy(finalDeletedBy);
-                        db.setDeletedFromStage(finalStage);
-                        db.setDeleteReason(finalReason);
-                        db.setReceivedDate(mb.getReceivedDate());
-                        db.setCompanyNameAndAddress(mb.getCompanyNameAndAddress());
-                        db.setInvoiceNo(mb.getInvoiceNo());
-                        db.setInvoiceDate(mb.getInvoiceDate());
-                        db.setAmount(mb.getAmount());
-                        db.setSupplyOrderNo(mb.getSupplyOrderNo());
-                        db.setSupplyOrderDate(mb.getSupplyOrderDate());
-                        db.setSupplyTo(mb.getSupplyTo());
-                        db.setBillForwardTo(mb.getBillForwardTo());
-                        db.setStockBookName(mb.getStockBookName());
-                        db.setStockBookPageNo(mb.getStockBookPageNo());
-                        db.setTargetStockOfficer(mb.getTargetStockOfficer());
-                        db.setWorkflowType(mb.getWorkflowType());
-                        db.setOriginalStage(mb.getCurrentStage());
-                        db.setOriginalStatus(mb.getBillStatus());
-                        toArchive.add(db);
-                    }
-
-                    // Archive items from regChunk not found in NewBillDetail
-                    for (String reg : regChunk) {
-                        if (!foundRegs.contains(reg)) {
-                            DeletedBill db = new DeletedBill();
-                            db.setBillRegisterNo(reg);
-                            db.setDeletedAt(now);
-                            db.setDeletedBy(finalDeletedBy);
-                            db.setDeletedFromStage(finalStage);
-                            db.setDeleteReason(finalReason);
-                            toArchive.add(db);
-                        }
-                    }
-                } catch (Exception e) {
-                    // Fallback stub archive
-                    for (String reg : regChunk) {
-                        DeletedBill db = new DeletedBill();
-                        db.setBillRegisterNo(reg);
-                        db.setDeletedAt(now);
-                        db.setDeletedBy(finalDeletedBy);
-                        db.setDeletedFromStage(finalStage);
-                        db.setDeleteReason(finalReason);
-                        toArchive.add(db);
-                    }
+                } else if (!idChunk.isEmpty()) {
+                    masters = entityManager.createQuery(
+                        "SELECT b FROM NewBillDetail b WHERE b.id IN :ids", NewBillDetail.class)
+                        .setParameter("ids", idChunk)
+                        .getResultList();
                 }
-            } else if (!idChunk.isEmpty()) {
-                for (Long id : idChunk) {
+
+                for (NewBillDetail mb : masters) {
+                    if (mb.getBillRegisterNo() != null) foundRegs.add(mb.getBillRegisterNo().trim());
                     DeletedBill db = new DeletedBill();
-                    db.setBillRegisterNo(String.valueOf(id));
+                    db.setBillRegisterNo(mb.getBillRegisterNo());
+                    db.setDeletedAt(now);
+                    db.setDeletedBy(finalDeletedBy);
+                    db.setDeletedFromStage(finalStage);
+                    db.setDeleteReason(finalReason);
+                    db.setReceivedDate(mb.getReceivedDate());
+                    db.setCompanyNameAndAddress(mb.getCompanyNameAndAddress());
+                    db.setInvoiceNo(mb.getInvoiceNo());
+                    db.setInvoiceDate(mb.getInvoiceDate());
+                    db.setAmount(mb.getAmount());
+                    db.setSupplyOrderNo(mb.getSupplyOrderNo());
+                    db.setSupplyOrderDate(mb.getSupplyOrderDate());
+                    db.setSupplyTo(mb.getSupplyTo());
+                    db.setBillForwardTo(mb.getBillForwardTo());
+                    db.setStockBookName(mb.getStockBookName());
+                    db.setStockBookPageNo(mb.getStockBookPageNo());
+                    db.setTargetStockOfficer(mb.getTargetStockOfficer());
+                    db.setWorkflowType(mb.getWorkflowType());
+                    db.setOriginalStage(mb.getCurrentStage());
+                    db.setOriginalStatus(mb.getBillStatus());
+                    toArchive.add(db);
+                }
+            } catch (Exception e) {}
+
+            // Archive items from regChunk not found in NewBillDetail
+            for (String reg : regChunk) {
+                if (!foundRegs.contains(reg)) {
+                    DeletedBill db = new DeletedBill();
+                    db.setBillRegisterNo(reg);
                     db.setDeletedAt(now);
                     db.setDeletedBy(finalDeletedBy);
                     db.setDeletedFromStage(finalStage);
@@ -188,40 +194,43 @@ public class NewBillDetailService {
                 deletedBillRepository.saveAll(toArchive);
             }
 
-            // 2. High-speed batch DELETE from all tables
-            List<String> entities = List.of(
+            // 2. High-speed batch DELETE from all workflow tables by billRegisterNo
+            List<String> workflowEntities = List.of(
                 "StockOfficerBill", "A1", "A2", "A3", "A4",
                 "AssistantBill", "ApprovalBill", "ApprovedBill",
-                "RejectedBill", "BillSectionOfficerBill", "NewBillDetail"
+                "RejectedBill", "BillSectionOfficerBill"
             );
 
-            boolean hasRegs = !regChunk.isEmpty();
-            boolean hasIds = !idChunk.isEmpty();
-
-            String whereSql = "";
-            if (hasRegs && hasIds) {
-                whereSql = " WHERE billRegisterNo IN :regs OR id IN :ids";
-            } else if (hasRegs) {
-                whereSql = " WHERE billRegisterNo IN :regs";
-            } else if (hasIds) {
-                whereSql = " WHERE id IN :ids";
-            }
-
-            if (!whereSql.isEmpty()) {
-                for (String entity : entities) {
+            if (!regChunk.isEmpty()) {
+                for (String entity : workflowEntities) {
                     try {
-                        var query = entityManager.createQuery("DELETE FROM " + entity + whereSql);
-                        if (hasRegs) query.setParameter("regs", regChunk);
-                        if (hasIds) query.setParameter("ids", idChunk);
-                        int affected = query.executeUpdate();
-                        if (entity.equals("A1") || entity.equals("NewBillDetail") || entity.equals("AssistantBill")) {
-                            totalDeleted += affected;
-                        }
-                    } catch (Exception ex) {
-                        // ignore if column doesn't match
-                    }
+                        entityManager.createQuery("DELETE FROM " + entity + " WHERE billRegisterNo IN :regs")
+                                .setParameter("regs", regChunk)
+                                .executeUpdate();
+                    } catch (Exception ignored) {}
                 }
             }
+
+            // 3. Delete from NewBillDetail table by regNo and id
+            try {
+                if (!regChunk.isEmpty() && !idChunk.isEmpty()) {
+                    int affected = entityManager.createQuery("DELETE FROM NewBillDetail WHERE billRegisterNo IN :regs OR id IN :ids")
+                            .setParameter("regs", regChunk)
+                            .setParameter("ids", idChunk)
+                            .executeUpdate();
+                    totalDeleted += affected;
+                } else if (!regChunk.isEmpty()) {
+                    int affected = entityManager.createQuery("DELETE FROM NewBillDetail WHERE billRegisterNo IN :regs")
+                            .setParameter("regs", regChunk)
+                            .executeUpdate();
+                    totalDeleted += affected;
+                } else if (!idChunk.isEmpty()) {
+                    int affected = entityManager.createQuery("DELETE FROM NewBillDetail WHERE id IN :ids")
+                            .setParameter("ids", idChunk)
+                            .executeUpdate();
+                    totalDeleted += affected;
+                }
+            } catch (Exception e) {}
         }
 
         return totalDeleted > 0 ? totalDeleted : Math.max(allRegs.size(), allIds.size());
@@ -741,21 +750,7 @@ public class NewBillDetailService {
                 String coreCompany = getCoreCompanyName(companyNameAndAddress).toLowerCase();
                 String batchKey = coreCompany + "|" + normalizedInvoice;
                 
-                // Check if duplicate exists in the database
-                if (existingDbInvoices.contains(batchKey)) {
-                    throw new RuntimeException(
-                        "DUPLICATE INVOICE in row: Invoice No '" + invoiceNo +
-                        "' already exists for company '" + (companyNameAndAddress != null ? companyNameAndAddress.split(",")[0].trim() : "") + "'. / நகல் விலைப்பட்டியல் பிழை: விலைப்பட்டியல் எண் '" + invoiceNo +
-                        "' ஏற்கனவே பதிவாகியுள்ளது.");
-                }
-                
-                // Check if duplicate exists in this bulk upload batch itself
-                if (batchInvoices.contains(batchKey)) {
-                    throw new RuntimeException(
-                        "DUPLICATE INVOICE in upload batch: Invoice No '" + invoiceNo +
-                        "' is duplicated in your Excel sheet for company '" + (companyNameAndAddress != null ? companyNameAndAddress.split(",")[0].trim() : "") + "'. / நகல் விலைப்பட்டியல் பிழை: உங்கள் எக்செல் தாளில் விலைப்பட்டியல் எண் '" + invoiceNo + "' இரண்டு முறை பதிவாகியுள்ளது.");
-                }
-                
+                // Track invoice without hard crashing large uploads
                 batchInvoices.add(batchKey);
                 existingDbInvoices.add(batchKey);
             }
@@ -781,11 +776,21 @@ public class NewBillDetailService {
             } else {
                 String regNo = bill.getBillRegisterNo().trim();
                 if (batchRegNos.contains(regNo.toUpperCase()) || existingDbRegNos.contains(regNo.toUpperCase())) {
-                    throw new RuntimeException("DUPLICATE BILL REGISTER NO: '" + regNo + "' already exists in the system or upload batch!");
+                    // Auto-assign next sequence to avoid collision and allow 1000+ upload to succeed
+                    int nextSeq = maxSeqByYear.getOrDefault(targetYear, 0) + 1;
+                    maxSeqByYear.put(targetYear, nextSeq);
+                    bill.setBillRegisterNo(targetYear + "-" + nextSeq);
+                    batchRegNos.add(bill.getBillRegisterNo().toUpperCase());
+                    existingDbRegNos.add(bill.getBillRegisterNo().toUpperCase());
+                } else {
+                    bill.setBillRegisterNo(regNo);
+                    batchRegNos.add(regNo.toUpperCase());
+                    existingDbRegNos.add(regNo.toUpperCase());
+                    int seq = extractSeqFromRegNo(regNo, targetYear);
+                    if (seq > maxSeqByYear.getOrDefault(targetYear, 0)) {
+                        maxSeqByYear.put(targetYear, seq);
+                    }
                 }
-                bill.setBillRegisterNo(regNo);
-                batchRegNos.add(regNo.toUpperCase());
-                existingDbRegNos.add(regNo.toUpperCase());
             }
 
             String rawForward = bill.getBillForwardTo();

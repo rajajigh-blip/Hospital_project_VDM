@@ -3,8 +3,10 @@ import { useNavigate } from 'react-router-dom';
 import * as XLSX from 'xlsx';
 import jsPDF from 'jspdf';
 import 'jspdf-autotable';
-import { Package, LogOut, FileText, Download, Calendar, IndianRupee, ArrowLeft, AlertCircle, Check, Trash2 } from 'lucide-react';
+import { Package, LogOut, FileText, Download, Calendar, IndianRupee, ArrowLeft, AlertCircle, Check, Trash2, RotateCcw, History } from 'lucide-react';
 import { SuccessModal, ConfirmModal } from '../components/UIComponents';
+import { ReturnForCorrectionModal } from '../components/ReturnForCorrectionModal';
+import { BillAuditTrailModal } from '../components/BillAuditTrailModal';
 import './StockDashboard.css';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
@@ -240,6 +242,8 @@ const StockOfficerDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => 
 
   const [successModal, setSuccessModal] = useState({ isOpen: false, message: '' });
   const [confirmModal, setConfirmModal] = useState({ isOpen: false, message: '', onConfirm: null, title: '' });
+  const [returnModalOpen, setReturnModalOpen] = useState(false);
+  const [auditModal, setAuditModal] = useState({ isOpen: false, billRegisterNo: '', billDetails: null });
   
   const navigate = useNavigate();
   
@@ -444,10 +448,54 @@ const StockOfficerDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => 
     }
   };
 
+  const handleReturnForCorrectionSubmit = async ({ reasons, remarks, returnTo, attachment }) => {
+    if (selectedBills.size === 0) return;
+    const selectedList = bills.filter(b => selectedBills.has(b.id) || selectedBills.has(String(b.id)) || selectedBills.has(Number(b.id)));
+    const selectedRegNos = selectedList.map(b => b.billRegisterNo).filter(Boolean);
+    const selectedIds = selectedList.map(b => b.id).filter(Boolean);
+
+    const formData = new FormData();
+    selectedRegNos.forEach(r => formData.append('regNos', r));
+    selectedIds.forEach(id => formData.append('ids', id));
+    formData.append('reasons', reasons);
+    formData.append('remarks', remarks);
+    formData.append('returnTo', returnTo);
+    formData.append('fromRole', officerType || 'Stock Officer');
+    formData.append('fromUserName', officerName || officerType);
+    if (attachment) {
+      formData.append('attachment', attachment);
+    }
+
+    const token = localStorage.getItem('jwtToken') || localStorage.getItem('stockOfficerToken');
+    const headers = token ? { 'Authorization': `Bearer ${token}` } : {};
+
+    const res = await fetch(`${API_BASE_URL}/api/bills/workflow/return-for-correction`, {
+      method: 'POST',
+      headers,
+      body: formData
+    });
+
+    const data = await res.json();
+    if (res.ok && data.success) {
+      const returnedRegSet = new Set(selectedRegNos.map(r => r.toUpperCase()));
+      const returnedIdSet = new Set(selectedBills);
+      setBills(prev => prev.filter(b => !returnedIdSet.has(b.id) && !returnedIdSet.has(String(b.id)) && !returnedIdSet.has(Number(b.id)) && !returnedRegSet.has((b.billRegisterNo || '').toUpperCase())));
+      setSelectedBills(new Set());
+      setSuccessModal({
+        isOpen: true,
+        message: data.message || `${selectedBills.size} bill(s) returned for correction successfully!`
+      });
+      fetchAssignedBills();
+    } else {
+      throw new Error(data.message || 'Failed to return bills for correction');
+    }
+  };
+
   const handleBulkDelete = () => {
     if (selectedBills.size === 0) return;
-    const selectedList = bills.filter(b => selectedBills.has(b.id));
+    const selectedList = bills.filter(b => selectedBills.has(b.id) || selectedBills.has(String(b.id)) || selectedBills.has(Number(b.id)));
     const selectedRegNos = selectedList.map(b => b.billRegisterNo).filter(Boolean);
+    const selectedIds = selectedList.map(b => b.id).filter(Boolean);
 
     setConfirmModal({
       isOpen: true,
@@ -466,6 +514,7 @@ const StockOfficerDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => 
             },
             body: JSON.stringify({
               regNos: selectedRegNos,
+              ids: selectedIds,
               deletedBy: officerName || officerType,
               deletedFromStage: 'STOCK_OFFICER',
               deleteReason: `Deleted from ${officerType} Dashboard`
@@ -473,6 +522,9 @@ const StockOfficerDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => 
           });
           const data = await res.json();
           if (res.ok && data.success) {
+            const deletedRegSet = new Set(selectedRegNos.map(r => r.toUpperCase()));
+            const deletedIdSet = new Set(selectedBills);
+            setBills(prev => prev.filter(b => !deletedIdSet.has(b.id) && !deletedIdSet.has(String(b.id)) && !deletedIdSet.has(Number(b.id)) && !deletedRegSet.has((b.billRegisterNo || '').toUpperCase())));
             setSelectedBills(new Set());
             setSuccessModal({ isOpen: true, message: data.message || `${selectedBills.size} bill(s) deleted successfully!` });
             fetchAssignedBills();
@@ -933,11 +985,24 @@ const StockOfficerDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => 
               )}
 
               <button
-                onClick={() => handleBulkProcessAction('REJECT')}
+                onClick={() => setReturnModalOpen(true)}
                 disabled={isProcessingBulk || selectedBills.size === 0}
-                style={{ padding: '0.55rem 1rem', backgroundColor: '#f97316', color: 'white', border: 'none', borderRadius: '0.375rem', fontWeight: '700', fontSize: '0.88rem', cursor: (isProcessingBulk || selectedBills.size === 0) ? 'not-allowed' : 'pointer', opacity: (isProcessingBulk || selectedBills.size === 0) ? 0.7 : 1 }}
+                style={{
+                  padding: '0.55rem 1.1rem',
+                  backgroundColor: '#d97706',
+                  color: 'white',
+                  border: 'none',
+                  borderRadius: '0.375rem',
+                  fontWeight: '700',
+                  fontSize: '0.88rem',
+                  cursor: (isProcessingBulk || selectedBills.size === 0) ? 'not-allowed' : 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.35rem',
+                  opacity: (isProcessingBulk || selectedBills.size === 0) ? 0.7 : 1
+                }}
               >
-                Reject
+                <RotateCcw size={15} /> 🔄 Return for Correction
               </button>
 
               <button
@@ -1390,6 +1455,7 @@ const StockOfficerDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => 
                           <th style={{ padding: '1rem' }}>Supply Order Date</th>
                           <th style={{ padding: '1rem' }}>Sub Head</th>
                           <th style={{ padding: '1rem' }}>Detail Head</th>
+                          <th style={{ padding: '1rem', textAlign: 'center' }}>History / Audit</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -1440,6 +1506,29 @@ const StockOfficerDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => 
                               <td style={{ padding: '1rem' }}>{formatDateDDMMYYYY(bill.supplyOrderDate)}</td>
                               <td style={{ padding: '1rem' }}>{getSubHead(bill)}</td>
                               <td style={{ padding: '1rem' }}>{getDetailHead(bill)}</td>
+                              <td style={{ padding: '1rem', textAlign: 'center' }} onClick={(e) => e.stopPropagation()}>
+                                <button
+                                  type="button"
+                                  onClick={() => setAuditModal({ isOpen: true, billRegisterNo: bill.billRegisterNo, billDetails: bill })}
+                                  style={{
+                                    padding: '0.35rem 0.65rem',
+                                    backgroundColor: '#f1f5f9',
+                                    color: '#475569',
+                                    border: '1px solid #cbd5e1',
+                                    borderRadius: '0.375rem',
+                                    fontSize: '0.78rem',
+                                    fontWeight: '600',
+                                    cursor: 'pointer',
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: '0.3rem'
+                                  }}
+                                  title="View Correction History / Audit Trail"
+                                >
+                                  <History size={13} color="#4f46e5" />
+                                  Audit Trail
+                                </button>
+                              </td>
                             </tr>
                           );
                         })}
@@ -1516,6 +1605,24 @@ const StockOfficerDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => 
         message={confirmModal.message} 
         onConfirm={confirmModal.onConfirm} 
         onCancel={() => setConfirmModal({ ...confirmModal, isOpen: false })} 
+      />
+
+      {/* Return for Correction Modal */}
+      <ReturnForCorrectionModal
+        isOpen={returnModalOpen}
+        onClose={() => setReturnModalOpen(false)}
+        onSubmit={handleReturnForCorrectionSubmit}
+        selectedCount={selectedBills.size}
+        defaultReturnTo="BILL_ENTRY"
+        fromRole={`${officerName || officerType}`}
+      />
+
+      {/* Bill Audit Trail History Modal */}
+      <BillAuditTrailModal
+        isOpen={auditModal.isOpen}
+        onClose={() => setAuditModal({ isOpen: false, billRegisterNo: '', billDetails: null })}
+        billRegisterNo={auditModal.billRegisterNo}
+        billDetails={auditModal.billDetails}
       />
     </div>
   );

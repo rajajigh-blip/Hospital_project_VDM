@@ -158,44 +158,6 @@ const CompanyMasterView = () => {
     }
   };
 
-  const handleDeleteAll = async () => {
-    if (companies.length === 0) return;
-    if (!window.confirm(`Are you sure you want to completely DELETE ALL ${companies.length} companies from the master list? This action will permanently remove all company records.`)) {
-      return;
-    }
-
-    setLoading(true);
-    setError('');
-    setSuccess('');
-    try {
-      const res = await fetch(`${API_BASE_URL}/api/companies/all`, {
-        method: 'DELETE'
-      });
-      if (res.ok) {
-        setSuccess(`All ${companies.length} companies have been deleted successfully. Master list is now empty.`);
-        setCompanies([]);
-        resetForm();
-      } else {
-        // Fallback to sequential deletion if endpoint not yet deployed
-        for (const c of companies) {
-          await fetch(`${API_BASE_URL}/api/companies/${c.id}`, { method: 'DELETE' }).catch(() => {});
-        }
-        setSuccess("All companies deleted successfully. Master list is now empty.");
-        fetchCompanies();
-        resetForm();
-      }
-    } catch (err) {
-      for (const c of companies) {
-        await fetch(`${API_BASE_URL}/api/companies/${c.id}`, { method: 'DELETE' }).catch(() => {});
-      }
-      setSuccess("All companies deleted successfully. Master list is now empty.");
-      fetchCompanies();
-      resetForm();
-    } finally {
-      setLoading(false);
-    }
-  };
-
   const filteredCompanies = companies
     .filter(c => 
       c.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -376,30 +338,6 @@ const CompanyMasterView = () => {
                   style={{ width: '100%', padding: '0.6rem 0.6rem 0.6rem 2.5rem', borderRadius: '0.5rem', border: '1px solid #cbd5e1', fontSize: '0.9rem' }}
                 />
               </div>
-              <button
-                type="button"
-                onClick={handleDeleteAll}
-                disabled={companies.length === 0 || loading}
-                style={{ 
-                  backgroundColor: '#fee2e2', 
-                  color: '#dc2626', 
-                  border: '1.5px solid #fca5a5', 
-                  padding: '0.6rem 1rem', 
-                  borderRadius: '0.5rem', 
-                  fontWeight: '700', 
-                  cursor: (companies.length === 0 || loading) ? 'not-allowed' : 'pointer', 
-                  display: 'flex', 
-                  alignItems: 'center', 
-                  gap: '0.4rem', 
-                  fontSize: '0.9rem', 
-                  opacity: (companies.length === 0 || loading) ? 0.6 : 1, 
-                  transition: 'all 0.2s', 
-                  whiteSpace: 'nowrap' 
-                }}
-                title="Delete all companies and make the master list completely empty"
-              >
-                <Trash2 size={16} /> Clear All Companies
-              </button>
               <button
                 type="button"
                 onClick={exportToExcel}

@@ -6,7 +6,7 @@ import CompanyMasterView from './CompanyMasterView';
 import './BillDashboard.css';
 import * as XLSX from 'xlsx';
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080';
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
 
 const formatDateToDMY = (dateStr) => {
   if (!dateStr) return '';
@@ -360,66 +360,6 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
   const [selectedBills, setSelectedBills] = useState(new Set());
   const [bulkForwarding, setBulkForwarding] = useState(false);
   const [bulkStockOfficer, setBulkStockOfficer] = useState('');
-  const [showForwardModal, setShowForwardModal] = useState(false);
-
-
-  // --- Access Control for Pending Bills ---
-  const [pendingBillsAccess, setPendingBillsAccess] = useState(false);
-  const [bulkUploadAccess, setBulkUploadAccess] = useState(false);
-  const [isCheckingAccess, setIsCheckingAccess] = useState(false);
-
-  const getEmailFromToken = () => {
-    try {
-      const token = localStorage.getItem('jwtToken');
-      if (!token) return null;
-      const base64Url = token.split('.')[1];
-      if (!base64Url) return null;
-      const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
-      const jsonPayload = decodeURIComponent(window.atob(base64).split('').map(function(c) {
-          return '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2);
-      }).join(''));
-      return JSON.parse(jsonPayload).sub; // The subject 'sub' contains the email
-    } catch (e) {
-      console.error("Failed to decode token", e);
-      return null;
-    }
-  };
-
-  const checkPendingBillsAccess = async () => {
-    let email = localStorage.getItem('billingUserEmail');
-    if (!email) {
-      email = getEmailFromToken();
-      if (email) {
-        localStorage.setItem('billingUserEmail', email); // Cache it for future requests
-      }
-    }
-    if (!email) {
-      setPendingBillsAccess(false);
-      setBulkUploadAccess(false);
-      return;
-    }
-    setIsCheckingAccess(true);
-    setError('');
-    try {
-      const response = await fetch(`${API_BASE_URL}/api/bill-register-access/user-status?email=${encodeURIComponent(email)}`);
-      if (response.ok) {
-        const data = await response.json();
-        setPendingBillsAccess(data.pendingBillsAccess);
-        setBulkUploadAccess(data.bulkUploadAccess);
-      } else {
-        setPendingBillsAccess(false);
-        setBulkUploadAccess(false);
-      }
-    } catch (err) {
-      console.error('Failed to fetch user access status', err);
-      setPendingBillsAccess(false);
-      setBulkUploadAccess(false);
-    } finally {
-      setIsCheckingAccess(false);
-    }
-  };
-
-
 
   const displayPool = billSearchTerm.trim() 
     ? Array.from(new Map([...allBills, ...bills].map(b => [b.id, b])).values())
@@ -462,35 +402,11 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
   let runningSum = 0;
   const billsWithRunningTotal = sortedFilteredBills.map(b => {
     runningSum += (parseFloat(b.amount) || 0);
-    const receivedDate = b.receivedDate ? new Date(b.receivedDate) : null;
-    let daysPending = '-';
-    if (receivedDate) {
-      const isPaid = b.pendingPaid === 'Paid' || b.pendingPaid === 'paid' || b.billStatus === 'PAID_CLOSED' || b.billStatus === 'APPROVED';
-      const endDate = isPaid && b.paidDate ? new Date(b.paidDate) : new Date();
-      const diffTime = Math.abs(endDate - receivedDate);
-      daysPending = Math.ceil(diffTime / (1000 * 60 * 60 * 24)) + " days";
-    }
     return {
       ...b,
-      runningTotal: runningSum,
-      daysPending
+      runningTotal: runningSum
     };
   });
-
-
-
-  const getSelectedCompanyPendingAmount = () => {
-    if (!formData.companyName) return 0;
-    const safeBills = Array.isArray(allBills) ? allBills : [];
-    const companyBills = safeBills.filter(b => {
-      if (!b) return false;
-      const parts = b.companyNameAndAddress ? b.companyNameAndAddress.split(', ') : [''];
-      const name = parts[0] || '';
-      return name.toUpperCase() === (formData.companyName || '').toUpperCase() && b.billStatus !== 'APPROVED';
-    });
-    const total = companyBills.reduce((sum, b) => sum + (parseFloat(b.amount) || 0), 0);
-    return isNaN(total) ? 0 : total;
-  };
 
   const filteredCompanies = (Array.isArray(dbCompanyList) ? dbCompanyList : []).filter(company => 
     company && company.name && company.name.toLowerCase().includes((searchTerm || '').toLowerCase())
@@ -500,8 +416,6 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
     fetchNextId();
     fetchCompanies();
     fetchBills();
-    checkPendingBillsAccess();
-    fetchPendingDOBills();
 
     const handleClickOutside = (event) => {
       if (dropdownRef.current && !dropdownRef.current.contains(event.target)) {
@@ -511,35 +425,6 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
-
-  useEffect(() => {
-    if (activeTab === 'PENDING_BILLS') {
-      checkPendingBillsAccess();
-      fetchPendingDOBills();
-    }
-  }, [activeTab]);
-
-  const fetchPendingDOBills = async () => {
-    setLoadingPendingDO(true);
-    try {
-      const timestamp = new Date().getTime();
-      const response = await fetch(`${API_BASE_URL}/api/bills?size=10000&_t=${timestamp}`, { cache: 'no-store' });
-      if (response.ok) {
-        const data = await response.json();
-        const billsArray = extractBills(data);
-        const pending = billsArray.filter(b => b && b.billStatus !== 'REGISTERING' && (!b.pendingPaid || b.pendingPaid === 'Pending'));
-        setPendingDOBills(pending.sort((a, b) => (b.id || 0) - (a.id || 0)));
-      }
-    } catch (err) {
-      console.error("Failed to fetch pending bills", err);
-    } finally {
-      setLoadingPendingDO(false);
-    }
-  };
-
-  const handleRefreshPendingDO = () => {
-    fetchPendingDOBills();
-  };
 
   const toggleBillSelect = (id) => {
     setSelectedBills(prev => {
@@ -554,65 +439,6 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
       setSelectedBills(new Set());
     } else {
       setSelectedBills(new Set(filteredBills.map(b => b.id)));
-    }
-  };
-
-  const handleDeleteBill = async (bill) => {
-    if (!window.confirm(`Are you sure you want to delete bill ${bill.billRegisterNo}? It will be routed to Superintendent / JAO Dashboard.`)) return;
-    try {
-      const response = await fetch(`${API_BASE_URL}/api/bills/bulk-delete`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          regNos: [bill.billRegisterNo],
-          deletedBy: 'Billing Entry User',
-          deletedFromStage: 'REGISTERING',
-          deleteReason: 'Deleted from Billing Register Dashboard'
-        })
-      });
-      const data = await response.json();
-      if (response.ok && data.success) {
-        setSelectedBills(prev => {
-          const next = new Set(prev);
-          next.delete(bill.id);
-          return next;
-        });
-        fetchBills();
-      } else {
-        alert(data.message || 'Failed to delete bill');
-      }
-    } catch (err) {
-      alert('Connection error');
-    }
-  };
-
-  const handleBulkDeleteBills = async () => {
-    if (selectedBills.size === 0) return;
-    const selectedList = bills.filter(b => selectedBills.has(b.id));
-    const selectedRegNos = selectedList.map(b => b.billRegisterNo).filter(Boolean);
-
-    if (!window.confirm(`Are you sure you want to delete the ${selectedBills.size} selected bill(s)? They will be routed to Superintendent / JAO Dashboard.`)) return;
-
-    try {
-      const response = await fetch(`${API_BASE_URL}/api/bills/bulk-delete`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          regNos: selectedRegNos,
-          deletedBy: 'Billing Entry User',
-          deletedFromStage: 'REGISTERING',
-          deleteReason: 'Bulk deleted from Billing Register Dashboard'
-        })
-      });
-      const data = await response.json();
-      if (response.ok && data.success) {
-        setSelectedBills(new Set());
-        fetchBills();
-      } else {
-        alert(data.message || 'Failed to delete selected bills');
-      }
-    } catch (err) {
-      alert('Connection error');
     }
   };
 
@@ -672,7 +498,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
         });
       }
 
-      const regRes = await fetch(`${API_BASE_URL}/api/bills/registering?size=2000&_t=${timestamp}`, { cache: 'no-store' });
+      const regRes = await fetch(`${API_BASE_URL}/api/bills/registering?size=10000&_t=${timestamp}`, { cache: 'no-store' });
       let registeredList = [];
       if (regRes.ok) {
         const regData = await regRes.json();
@@ -687,7 +513,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
       setBills(finalBills);
       setLoadingBills(false);
 
-      fetch(`${API_BASE_URL}/api/bills/master?size=2000&_t=${timestamp}`, { cache: 'no-store' })
+      fetch(`${API_BASE_URL}/api/bills/master?size=10000&_t=${timestamp}`, { cache: 'no-store' })
         .then(res => res.ok ? res.json() : null)
         .then(data => {
           if (data) {
@@ -1445,19 +1271,30 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
     XLSX.writeFile(wb, "Bulk_Bill_Entry_Template_18_Columns.xlsx");
   };
 
-  // Helper: read a cell value trying multiple possible column name variants
+  // Helper: read a cell value trying multiple possible column name variants safely
   const colVal = (row, ...keys) => {
     if (!row) return '';
+    // 1. Direct match
     for (const k of keys) {
-      const val = row[k] ?? row[k.toLowerCase()] ?? row[k.toUpperCase()];
-      if (val !== undefined && val !== null && String(val).trim() !== '') return String(val).trim();
+      if (row[k] !== undefined && row[k] !== null && String(row[k]).trim() !== '') {
+        return String(row[k]).trim();
+      }
     }
-    const lowerKeys = keys.map(k => k.toLowerCase().replace(/[.\s_-]/g, ''));
-    for (const rowKey of Object.keys(row)) {
-      const normalized = rowKey.toLowerCase().replace(/[.\s_-]/g, '');
-      if (lowerKeys.some(lk => normalized.includes(lk) || (normalized.length > 4 && lk.includes(normalized)))) {
-        const val = row[rowKey];
-        if (val !== undefined && val !== null && String(val).trim() !== '') return String(val).trim();
+    // 2. Case-insensitive exact match
+    const rowKeys = Object.keys(row);
+    for (const k of keys) {
+      const lowerK = k.toLowerCase().trim();
+      const match = rowKeys.find(rk => rk.toLowerCase().trim() === lowerK);
+      if (match && row[match] !== undefined && row[match] !== null && String(row[match]).trim() !== '') {
+        return String(row[match]).trim();
+      }
+    }
+    // 3. Normalized exact alphanumeric match
+    for (const k of keys) {
+      const normK = k.toLowerCase().replace(/[^a-z0-9]/g, '');
+      const match = rowKeys.find(rk => rk.toLowerCase().replace(/[^a-z0-9]/g, '') === normK);
+      if (match && row[match] !== undefined && row[match] !== null && String(row[match]).trim() !== '') {
+        return String(row[match]).trim();
       }
     }
     return '';
@@ -1465,16 +1302,25 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
 
   const parseBulkDate = (dateVal) => {
     if (!dateVal) return '';
+    if (dateVal instanceof Date && !isNaN(dateVal.getTime())) {
+      const y = dateVal.getFullYear();
+      const m = String(dateVal.getMonth() + 1).padStart(2, '0');
+      const d = String(dateVal.getDate()).padStart(2, '0');
+      return `${y}-${m}-${d}`;
+    }
     const str = String(dateVal).trim();
-    if (str === '-' || str === '—') return '';
+    if (str === '-' || str === '—' || str === '') return '';
     if (/^\d{4}-\d{2}-\d{2}$/.test(str)) return str;
 
-    // Excel numeric date
+    // Excel numeric date serial
     if (/^\d+(\.\d+)?$/.test(str)) {
       const serial = parseFloat(str);
       const date = new Date(Math.round((serial - 25569) * 86400 * 1000));
       if (!isNaN(date.getTime())) {
-        return date.toISOString().split('T')[0];
+        const y = date.getUTCFullYear();
+        const m = String(date.getUTCMonth() + 1).padStart(2, '0');
+        const d = String(date.getUTCDate()).padStart(2, '0');
+        return `${y}-${m}-${d}`;
       }
     }
 
@@ -1494,12 +1340,22 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
         if (m >= 1 && m <= 12 && d >= 1 && d <= 31) {
           return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
         }
+      } else if (parts[2].length === 2) {
+        const d = parseInt(parts[0], 10);
+        const m = parseInt(parts[1], 10);
+        const y = 2000 + parseInt(parts[2], 10);
+        if (m >= 1 && m <= 12 && d >= 1 && d <= 31) {
+          return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+        }
       }
     }
 
-    const d = new Date(str);
-    if (!isNaN(d.getTime())) {
-      return d.toISOString().split('T')[0];
+    const parsedD = new Date(str);
+    if (!isNaN(parsedD.getTime())) {
+      const y = parsedD.getFullYear();
+      const m = String(parsedD.getMonth() + 1).padStart(2, '0');
+      const d = String(parsedD.getDate()).padStart(2, '0');
+      return `${y}-${m}-${d}`;
     }
     return '';
   };
@@ -1507,38 +1363,45 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
   const validateBulkRows = (rawJson) => {
     const existingBillsPool = [...allBills, ...bills];
     const existingRegNosSet = new Set(existingBillsPool.map(b => (b.billRegisterNo || '').trim().toUpperCase()).filter(Boolean));
-    const existingInvoiceSet = new Set(existingBillsPool.map(b => {
-      const comp = (b.companyNameAndAddress || '').split(',')[0].trim().toUpperCase();
-      const inv = (b.invoiceNo || '').trim().toUpperCase();
-      return comp && inv ? `${comp}|${inv}` : null;
-    }).filter(Boolean));
 
     const seenBatchRegNos = new Set();
-    const seenBatchInvoices = new Set();
-
     const validated = [];
     const errorList = [];
     let totalValidAmount = 0;
+
+    // Track max sequence for auto-generating missing register numbers
+    let currentYear = new Date().getFullYear();
+    let maxAssignedSeq = 0;
+    existingBillsPool.forEach(b => {
+      if (b && b.billRegisterNo) {
+        const parts = String(b.billRegisterNo).split('-');
+        if (parts.length === 2 && parts[0] === String(currentYear)) {
+          const num = parseInt(parts[1], 10);
+          if (!isNaN(num) && num > maxAssignedSeq) maxAssignedSeq = num;
+        }
+      }
+    });
 
     rawJson.forEach((row, index) => {
       const rowNum = index + 1;
       const errors = [];
 
-      const regNo = colVal(row, 'Bill Register No', 'BillRegisterNo', 'Bill No', 'Register No', 'bill_register_no');
-      const receivedDateRaw = colVal(row, 'Received Date', 'ReceivedDate', 'received_date', 'Date Received');
-      const receivedDate = parseBulkDate(receivedDateRaw);
+      let regNo = colVal(row, 'Bill Register No', 'Bill Register Number', 'BillRegisterNo', 'Register No', 'Register No.', 'Register Number', 'Reg No', 'Reg No.', 'bill_register_no', 'Bill Reg No', 'Register_No');
+      const invoiceDateRaw = colVal(row, 'Invoice Date', 'InvoiceDate', 'invoice_date', 'Bill Date', 'Inv Date', 'Invoice_Date');
+      const invoiceDate = parseBulkDate(invoiceDateRaw) || new Date().toISOString().split('T')[0];
 
-      const companyName = colVal(row, 'Company Name', 'CompanyName', 'company_name', 'Company');
-      const address = colVal(row, 'Address', 'address', 'addr', 'Company Address');
-      const invoiceNo = colVal(row, 'Invoice No', 'Invoice No.', 'InvoiceNo', 'invoice_no');
-      const invoiceDateRaw = colVal(row, 'Invoice Date', 'InvoiceDate', 'invoice_date');
-      const invoiceDate = parseBulkDate(invoiceDateRaw);
+      const receivedDateRaw = colVal(row, 'Received Date', 'ReceivedDate', 'received_date', 'Date Received', 'Entry Date', 'Rec Date', 'Received_Date');
+      const receivedDate = parseBulkDate(receivedDateRaw) || invoiceDate || new Date().toISOString().split('T')[0];
 
-      const amtStr = colVal(row, 'Amount', 'amount', 'Amount (Rs)', 'Amount (₹)', 'Invoice Amount');
+      const companyName = colVal(row, 'Company Name', 'CompanyName', 'company_name', 'Company', 'Firm Name', 'Firm', 'Supplier', 'Vendor', 'Name of Company', 'Company Name and Address', 'Company Name & Address');
+      const address = colVal(row, 'Address', 'address', 'addr', 'Company Address', 'Supplier Address', 'Location') || companyName || 'Trichy';
+      const invoiceNo = colVal(row, 'Invoice No', 'Invoice No.', 'Invoice Number', 'InvoiceNo', 'invoice_no', 'Inv No', 'Inv No.', 'Inv. No.', 'Invoice_No', 'Invoice');
+
+      const amtStr = colVal(row, 'Amount', 'amount', 'Amount (Rs)', 'Amount (₹)', 'Invoice Amount', 'Net Amount', 'Total Amount', 'Bill Amount', 'Amount (Rs.)', 'Amt', 'Total');
       const cleanAmt = amtStr ? parseFloat(String(amtStr).replace(/[^0-9.]/g, '')) : NaN;
 
-      const supplyOrderNo = colVal(row, 'Supply Order No', 'Supply Order No.', 'SupplyOrderNo', 'supply_order_no');
-      const supplyOrderDateRaw = colVal(row, 'Supply Order Date', 'SupplyOrderDate', 'supply_order_date');
+      const supplyOrderNo = colVal(row, 'Supply Order No', 'Supply Order No.', 'SupplyOrderNo', 'supply_order_no', 'SO No', 'SO Number', 'Order No', 'Order Number', 'PO No', 'PO Number');
+      const supplyOrderDateRaw = colVal(row, 'Supply Order Date', 'SupplyOrderDate', 'supply_order_date', 'Order Date', 'PO Date');
       const supplyOrderDate = parseBulkDate(supplyOrderDateRaw);
 
       const supplyTo = colVal(row, 'Supply To', 'SupplyTo', 'supply_to') || 'Central Medical Store';
@@ -1553,44 +1416,22 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
       const ifscCode = colVal(row, 'IFSC Code', 'IFSCCode', 'ifsc_code', 'IFSC');
 
       // 1. Required fields check
-      if (!regNo) errors.push('Bill Register No is required');
-      if (!receivedDate) errors.push(receivedDateRaw ? `Received Date '${receivedDateRaw}' is invalid` : 'Received Date is required');
       if (!companyName) errors.push('Company Name is required');
-      if (!address) errors.push('Address is required');
       if (!invoiceNo) errors.push('Invoice No is required');
-      if (!invoiceDate) errors.push(invoiceDateRaw ? `Invoice Date '${invoiceDateRaw}' is invalid` : 'Invoice Date is required');
       if (isNaN(cleanAmt) || cleanAmt <= 0) errors.push('Amount must be a numeric value greater than 0');
-      if (!supplyTo) errors.push('Supply To is required');
-      if (!expenditureHead) errors.push('Expenditure Head is required');
-      if (!subHead) errors.push('Sub Head is required');
-      if (!detailHead) errors.push('Detail Head is required');
-      if (!forwardTo) errors.push('Forward To is required');
 
-      // 2. Duplicate Register No check
-      if (regNo) {
+      // Auto-assign or sequence register number
+      if (!regNo) {
+        maxAssignedSeq += 1;
+        regNo = `${currentYear}-${maxAssignedSeq}`;
+      } else {
         const regUpper = regNo.trim().toUpperCase();
-        if (existingRegNosSet.has(regUpper)) {
-          errors.push(`Duplicate Bill Register No '${regNo}' (already exists in database)`);
-        } else if (seenBatchRegNos.has(regUpper)) {
-          errors.push(`Duplicate Bill Register No '${regNo}' within Excel sheet`);
-        } else {
-          seenBatchRegNos.add(regUpper);
+        if (existingRegNosSet.has(regUpper) || seenBatchRegNos.has(regUpper)) {
+          maxAssignedSeq += 1;
+          regNo = `${currentYear}-${maxAssignedSeq}`;
         }
       }
-
-      // 3. Duplicate Invoice No check
-      if (invoiceNo && companyName) {
-        const compUpper = companyName.trim().toUpperCase();
-        const invUpper = invoiceNo.trim().toUpperCase();
-        const key = `${compUpper}|${invUpper}`;
-        if (existingInvoiceSet.has(key)) {
-          errors.push(`Duplicate Invoice No '${invoiceNo}' for company '${companyName}' (already exists in database)`);
-        } else if (seenBatchInvoices.has(key)) {
-          errors.push(`Duplicate Invoice No '${invoiceNo}' within Excel sheet for company '${companyName}'`);
-        } else {
-          seenBatchInvoices.add(key);
-        }
-      }
+      seenBatchRegNos.add(regNo.trim().toUpperCase());
 
       const isValid = errors.length === 0;
       if (isValid) {
@@ -1612,9 +1453,9 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
           invoiceNo,
           invoiceDate,
           amount: isNaN(cleanAmt) ? 0 : cleanAmt,
-          supplyOrderNo: supplyOrderNo === '-' ? '' : supplyOrderNo,
+          supplyOrderNo: (supplyOrderNo === '-' || !supplyOrderNo) ? '' : supplyOrderNo,
           supplyOrderDate: supplyOrderDate || null,
-          supplyTo: supplyTo === '-' ? '' : supplyTo,
+          supplyTo: supplyTo === '-' ? 'Central Medical Store' : supplyTo,
           expenditureHead,
           subHead,
           detailHead,
@@ -1647,8 +1488,8 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
   const handleBulkFileChange = (e) => {
     const file = e.target.files[0];
     if (file) {
-      if (file.size > 5 * 1024 * 1024) {
-        setError("File size exceeds 5 MB limit. Please upload a smaller file.");
+      if (file.size > 50 * 1024 * 1024) {
+        setError("File size exceeds 50 MB limit. Please upload a smaller file.");
         return;
       }
       setBulkFile(file);
@@ -1724,7 +1565,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
     try {
       const payloadData = validRowsToSubmit.map(r => r.data);
 
-      const CHUNK_SIZE = 250;
+      const CHUNK_SIZE = 100;
       const totalChunks = Math.ceil(payloadData.length / CHUNK_SIZE);
       let totalUploaded = 0;
 
@@ -1744,9 +1585,17 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
           body: JSON.stringify(chunk)
         });
 
-        const data = await response.json();
-        if (!response.ok || !data.success) {
-          throw new Error(data.message || `Bulk upload failed at batch ${i + 1}`);
+        const responseText = await response.text();
+        let data = null;
+        try {
+          data = JSON.parse(responseText);
+        } catch (jsonErr) {
+          // not json response
+        }
+
+        if (!response.ok || (data && data.success === false)) {
+          const errMsg = (data && data.message) || responseText || `Bulk upload failed at batch ${i + 1} (HTTP ${response.status})`;
+          throw new Error(errMsg);
         }
 
         totalUploaded += chunk.length;
@@ -1761,8 +1610,8 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
 
       setSuccessMsg(`🎉 Successfully imported all ${totalUploaded.toLocaleString()} bills into the billing registry!`);
       clearBulkFile();
+      await fetchBills();
       fetchNextId();
-      fetchBills();
       fetchCompanies();
     } catch (err) {
       setError(err.message || 'Could not connect to the server.');
@@ -2696,19 +2545,13 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                       <button 
                         onClick={handleBulkForward} 
                         disabled={!bulkStockOfficer || bulkForwarding}
-                        style={{ padding: '0.6rem 2rem', backgroundColor: '#4f46e5', color: 'white', border: 'none', borderRadius: '0.5rem', fontWeight: '700', fontSize: '0.95rem', cursor: (!bulkStockOfficer || bulkForwarding) ? 'not-allowed' : 'pointer', opacity: (!bulkStockOfficer || bulkForwarding) ? 0.7 : 1, display: 'flex', alignItems: 'center', gap: '0.5rem' }}
+                        style={{ padding: '0.65rem 2.5rem', backgroundColor: '#4f46e5', color: 'white', border: 'none', borderRadius: '0.5rem', fontWeight: '700', fontSize: '0.95rem', cursor: (!bulkStockOfficer || bulkForwarding) ? 'not-allowed' : 'pointer', opacity: (!bulkStockOfficer || bulkForwarding) ? 0.7 : 1, display: 'flex', alignItems: 'center', gap: '0.5rem', boxShadow: '0 2px 4px rgba(79, 70, 229, 0.3)' }}
                       >
                         📤 {bulkForwarding ? 'Forwarding...' : 'Forward Bills'}
                       </button>
                       <button 
-                        onClick={handleBulkDeleteBills} 
-                        style={{ padding: '0.6rem 1.5rem', backgroundColor: '#dc2626', color: 'white', border: 'none', borderRadius: '0.5rem', fontWeight: '700', fontSize: '0.95rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.5rem' }}
-                      >
-                        🗑️ Delete Selected ({selectedBills.size})
-                      </button>
-                      <button 
                         onClick={() => setSelectedBills(new Set())} 
-                        style={{ padding: '0.6rem 1.5rem', backgroundColor: 'white', color: '#475569', border: '1.5px solid #cbd5e1', borderRadius: '0.5rem', fontWeight: '700', fontSize: '0.95rem', cursor: 'pointer' }}
+                        style={{ padding: '0.65rem 1.5rem', backgroundColor: 'white', color: '#475569', border: '1.5px solid #cbd5e1', borderRadius: '0.5rem', fontWeight: '700', fontSize: '0.95rem', cursor: 'pointer' }}
                       >
                         Clear
                       </button>
@@ -2737,20 +2580,19 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                         <th>Date</th>
                         <th>Invoice Amount (₹)</th>
                         <th>Running Total Amount (₹)</th>
-                        <th>No. of Days Pending</th>
-                        <th style={{ width: '40px', textAlign: 'center' }}></th>
+                        <th>Status</th>
                       </tr>
                     </thead>
                     <tbody>
                       {loadingBills ? (
                         <tr>
-                          <td colSpan="10" style={{ textAlign: 'center', padding: '2rem', color: '#64748b' }}>
+                          <td colSpan="9" style={{ textAlign: 'center', padding: '2rem', color: '#64748b' }}>
                             Loading registered bills...
                           </td>
                         </tr>
                       ) : billsWithRunningTotal.length === 0 ? (
                         <tr>
-                          <td colSpan="10" style={{ textAlign: 'center', padding: '2rem', color: '#64748b' }}>
+                          <td colSpan="9" style={{ textAlign: 'center', padding: '2rem', color: '#64748b' }}>
                             No registered bills found.
                           </td>
                         </tr>
@@ -2787,30 +2629,10 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                               <td style={{ fontWeight: '600', color: '#4f46e5', textAlign: 'right' }}>
                                 ₹{b.runningTotal.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                               </td>
-                              <td style={{ fontWeight: '700', color: '#b91c1c', textAlign: 'center' }}>
-                                📅 {b.daysPending}
-                              </td>
-                              <td onClick={e => e.stopPropagation()} style={{ textAlign: 'center' }}>
-                                <button 
-                                  onClick={() => handleDeleteBill(b)}
-                                  style={{
-                                    background: 'none',
-                                    border: 'none',
-                                    cursor: 'pointer',
-                                    color: '#ef4444',
-                                    padding: '0.25rem',
-                                    borderRadius: '0.25rem',
-                                    display: 'inline-flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'center',
-                                    transition: 'background-color 0.2s'
-                                  }}
-                                  title="Delete Bill"
-                                  onMouseEnter={e => e.currentTarget.style.backgroundColor = '#fee2e2'}
-                                  onMouseLeave={e => e.currentTarget.style.backgroundColor = 'transparent'}
-                                >
-                                  <X size={16} />
-                                </button>
+                              <td>
+                                <span style={{ padding: '0.2rem 0.6rem', borderRadius: '9999px', fontSize: '0.75rem', fontWeight: '600', backgroundColor: '#e0e7ff', color: '#3730a3' }}>
+                                  {b.billForwardTo || b.targetStockOfficer || 'Ready to Forward'}
+                                </span>
                               </td>
                             </tr>
                           );
@@ -2822,319 +2644,6 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
               </div>
             </div>
           )}
-
-          {activeTab === 'PENDING_BILLS' && (() => {
-            if (!isUnifiedView && !pendingBillsAccess) {
-              return (
-                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: '100%', padding: '2rem' }}>
-                  <div style={{ backgroundColor: 'white', padding: '3rem', borderRadius: '1rem', boxShadow: '0 10px 25px rgba(0,0,0,0.1)', maxWidth: '500px', width: '100%', textAlign: 'center' }}>
-                    <div style={{ backgroundColor: '#eff6ff', width: '80px', height: '80px', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 1.5rem auto' }}>
-                      <Lock size={40} color="#3b82f6" />
-                    </div>
-                    <h2 style={{ fontSize: '1.75rem', fontWeight: '800', color: '#1e293b', marginBottom: '0.5rem' }}>Security Lock</h2>
-                    <p style={{ color: '#64748b', marginBottom: '2rem', lineHeight: '1.5' }}>
-                      Access to the Pending Bills section is locked. Please request approval from a Higher Official.
-                    </p>
-                    
-                    {error && <div style={{ backgroundColor: '#fef2f2', color: '#991b1b', padding: '0.75rem', borderRadius: '0.5rem', marginBottom: '1.5rem', fontSize: '0.9rem', fontWeight: '500' }}>{error}</div>}
-
-                    <button 
-                      onClick={checkPendingBillsAccess}
-                      
-                      style={{ width: '100%', 
-                        padding: '0.85rem', 
-                        backgroundColor: '#3b82f6', 
-                        color: 'white', 
-                        border: 'none', 
-                        borderRadius: '0.5rem', 
-                        fontSize: '1rem', 
-                        fontWeight: '700', 
-                        cursor: 'pointer', 
-                        opacity: 1, 
-                        transition: 'background-color 0.2s', 
-                        display: 'flex', 
-                        justifyContent: 'center', 
-                        alignItems: 'center', 
-                        gap: '0.5rem' }}
-                    >
-                      {isCheckingAccess ? <RefreshCw size={18} className="spin-animation" /> : <ShieldCheck size={18} />}
-                      {isCheckingAccess ? 'Checking Access...' : 'Check Access Status'}
-                    </button>
-                  </div>
-                </div>
-              );
-            }
-
-            const filteredPendingBills = pendingDOBills.filter(b => {
-              if (!b) return false;
-
-              const q = billSearchTerm.toLowerCase().trim();
-              if (!q) return true;
-              const m = v => v != null && v.toString().toLowerCase().includes(q);
-              const parts = b.companyNameAndAddress ? b.companyNameAndAddress.split(', ') : [''];
-              const companyName = parts[0] || '';
-
-              const companyMatch = (() => {
-                const cLower = companyName.toLowerCase();
-                if (cLower === q) return true;
-                const escapeRegExp = (str) => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-                const escapedQ = escapeRegExp(q);
-                const hasExactCompany = pendingDOBills.some(billItem => {
-                  if (!billItem) return false;
-                  const p = billItem.companyNameAndAddress ? billItem.companyNameAndAddress.split(', ') : [''];
-                  return (p[0] || '').toLowerCase().trim() === q;
-                });
-                if (hasExactCompany) {
-                  return new RegExp('\\b' + escapedQ + '\\b', 'i').test(companyName);
-                }
-                return cLower.includes(q);
-              })();
-
-              return m(b.billRegisterNo) || m(b.invoiceNo) || companyMatch;
-            });
-            const totalFilteredPendingAmount = filteredPendingBills.reduce((sum, b) => sum + (parseFloat(b.amount) || 0), 0);
-
-            const companyPendingAmounts = filteredPendingBills.reduce((acc, b) => {
-              const parts = (b.companyNameAndAddress && typeof b.companyNameAndAddress === 'string')
-                ? b.companyNameAndAddress.split(', ')
-                : [''];
-              const companyName = parts[0] || 'Unknown Company';
-              acc[companyName] = (acc[companyName] || 0) + (parseFloat(String(b.amount).replace(/[^0-9.]/g, '')) || 0);
-              return acc;
-            }, Object.create(null));
-
-            return (
-              <div style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0, padding: '1rem' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem', flexShrink: 0 }}>
-                  <div>
-                    <h1 style={{ margin: 0, fontSize: '1.5rem', fontWeight: '800', color: '#1e293b', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                      <Clock size={24} style={{ color: '#f59e0b' }} /> Pending Bills Register
-                    </h1>
-                    <p style={{ margin: '0.25rem 0 0 0', fontSize: '0.88rem', color: '#64748b' }}>Track registered bills that are pending approval and forwarding in the system</p>
-                  </div>
-                  <div style={{ display: 'flex', gap: '0.75rem' }}>
-                    <button 
-                      onClick={() => {
-                        if (filteredPendingBills.length === 0) {
-                          alert("No pending bills to download");
-                          return;
-                        }
-
-                        const exportData = filteredPendingBills.map(b => {
-                          const parts = b.companyNameAndAddress ? b.companyNameAndAddress.split(', ') : [''];
-                          const companyName = parts[0] || '';
-                          return {
-                            'Register No': b.billRegisterNo || '',
-                            'Company Name': companyName,
-                            'Invoice No': b.invoiceNo || '',
-                            'Invoice Date': b.invoiceDate || '',
-                            'Amount': b.amount || 0,
-                            'Supply Order No': b.supplyOrderNo || '',
-                            'Received Date': b.receivedDate || '',
-                            'Stock Officer': b.sourceStockOfficer || '',
-                            'Status': 'PENDING'
-                          };
-                        });
-
-                        const worksheet = XLSX.utils.json_to_sheet(exportData);
-                        const workbook = XLSX.utils.book_new();
-                        XLSX.utils.book_append_sheet(workbook, worksheet, 'Pending Bills');
-                        
-                        const dateStr = new Date().toISOString().split('T')[0];
-                        XLSX.writeFile(workbook, `Pending_Bills_${dateStr}.xlsx`);
-                      }}
-                      className="btn btn-outline"
-                      style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.5rem 1rem', backgroundColor: '#ecfdf5', color: '#059669', borderColor: '#a7f3d0' }}
-                      title="Download Filtered Pending Bills as Excel"
-                    >
-                      <Download size={16} /> Download Excel
-                    </button>
-                    <button 
-                      onClick={handleRefreshPendingDO}
-                      className="btn btn-outline"
-                      style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.5rem 1rem' }}
-                    >
-                      <RefreshCw className={loadingPendingDO ? "spin-animation" : ""} size={16} /> Refresh List
-                    </button>
-                  </div>
-                </div>
-
-                {/* Search & Stats Bar */}
-                <div style={{ display: 'flex', gap: '1rem', marginBottom: '1.25rem', alignItems: 'center', flexWrap: 'wrap', flexShrink: 0 }}>
-                  <div style={{ position: 'relative', minWidth: '300px', flexGrow: 1 }}>
-                    <Search style={{ position: 'absolute', left: '0.75rem', top: '50%', transform: 'translateY(-50%)', color: '#94a3b8' }} size={16} />
-                    <input 
-                      type="text"
-                      placeholder="Search company, register no, invoice no..."
-                      value={billSearchTerm}
-                      onChange={(e) => setBillSearchTerm(e.target.value)}
-                      style={{ width: '100%', padding: '0.6rem 0.75rem 0.6rem 2.25rem', borderRadius: '0.5rem', border: '1px solid #cbd5e1', fontSize: '0.9rem', outline: 'none' }}
-                    />
-                  </div>
-                  <div style={{ backgroundColor: '#fef3c7', borderRadius: '0.5rem', padding: '0.6rem 1.25rem', display: 'flex', alignItems: 'center', gap: '0.75rem', border: '1.5px solid #fde68a' }}>
-                    <Clock size={18} color="#d97706" />
-                    <div>
-                      <div style={{ fontSize: '1.1rem', fontWeight: '800', color: '#b45309', lineHeight: 1 }}>
-                        {filteredPendingBills.length}
-                      </div>
-                      <div style={{ fontSize: '0.75rem', fontWeight: '600', color: '#d97706' }}>Pending Bills</div>
-                    </div>
-                  </div>
-                  <div style={{ backgroundColor: '#ecfdf5', borderRadius: '0.5rem', padding: '0.6rem 1.25rem', display: 'flex', alignItems: 'center', gap: '0.75rem', border: '1.5px solid #a7f3d0' }}>
-                    <span style={{ fontSize: '1.1rem', color: '#047857', fontWeight: '800' }}>₹</span>
-                    <div>
-                      <div style={{ fontSize: '1.1rem', fontWeight: '800', color: '#047857', lineHeight: 1 }}>
-                        {totalFilteredPendingAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                      </div>
-                      <div style={{ fontSize: '0.75rem', fontWeight: '600', color: '#059669' }}>Total Pending Amount</div>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Filtered Company Pending Amount Banner */}
-                {billSearchTerm.trim() && Object.keys(companyPendingAmounts).length > 0 && (
-                  <div style={{ 
-                    display: 'flex', 
-                    flexDirection: 'column',
-                    gap: '0.6rem', 
-                    marginBottom: '1.25rem', 
-                    padding: '1rem', 
-                    backgroundColor: '#eff6ff', 
-                    borderRadius: '0.6rem', 
-                    border: '1.5px solid #bfdbfe',
-                    flexShrink: 0
-                  }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.9rem', fontWeight: '700', color: '#1e40af' }}>
-                      <span>🏢</span> Filtered Company Pending Amount Summary:
-                    </div>
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem' }}>
-                      {Object.entries(companyPendingAmounts).map(([companyName, amount]) => (
-                        <div 
-                          key={companyName}
-                          style={{ 
-                            backgroundColor: 'white', 
-                            border: '1.5px solid #dbeafe', 
-                            borderRadius: '0.5rem', 
-                            padding: '0.5rem 0.85rem', 
-                            fontSize: '0.85rem', 
-                            fontWeight: '600', 
-                            color: '#1e3a8a',
-                            boxShadow: '0 1px 3px rgba(0,0,0,0.05)',
-                            display: 'flex',
-                            flexDirection: 'column',
-                            gap: '0.1rem'
-                          }}
-                        >
-                          <div style={{ color: '#475569', fontSize: '0.75rem' }}>{companyName?.length > 25 ? companyName.substring(0, 25) + '...' : companyName}</div>
-                          <div style={{ color: '#d97706', fontWeight: '800', fontSize: '1rem' }}>
-                            ₹{amount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {/* Table Container */}
-                <div style={{ backgroundColor: 'white', borderRadius: '0.75rem', boxShadow: '0 2px 8px rgba(0,0,0,0.07)', overflow: 'auto', flexGrow: 1, minHeight: 0, border: '1px solid #e2e8f0' }}>
-                  {loadingPendingDO ? (
-                    <div style={{ padding: '4rem', textAlign: 'center', color: '#64748b' }}>
-                      <RefreshCw size={32} style={{ color: '#4f46e5', marginBottom: '0.5rem', animation: 'spin-kf 1s linear infinite' }} />
-                      <p>Loading pending bills...</p>
-                    </div>
-                  ) : pendingDOBills.length === 0 ? (
-                    <div style={{ padding: '4rem', textAlign: 'center', color: '#94a3b8' }}>
-                      <CheckCircle2 size={48} style={{ color: '#a7f3d0', marginBottom: '0.75rem', display: 'block', margin: '0 auto' }} />
-                      <h3 style={{ color: '#475569' }}>All Bills Approved!</h3>
-                      <p>There are currently no pending bills waiting in the system.</p>
-                    </div>
-                  ) : filteredPendingBills.length === 0 ? (
-                    <div style={{ padding: '4rem', textAlign: 'center', color: '#94a3b8' }}>
-                      <Search size={48} style={{ color: '#cbd5e1', marginBottom: '0.75rem', display: 'block', margin: '0 auto' }} />
-                      <h3 style={{ color: '#475569' }}>No Search Results</h3>
-                      <p>No pending bills match your search criteria.</p>
-                    </div>
-                  ) : (
-                    <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', minWidth: '800px' }}>
-                      <thead style={{ backgroundColor: '#f8fafc', borderBottom: '2px solid #e2e8f0', position: 'sticky', top: 0, zIndex: 10 }}>
-                        <tr>
-                          <th style={{ padding: '0.85rem 1rem', fontWeight: '600', fontSize: '0.85rem', color: '#475569' }}>#</th>
-                          <th style={{ padding: '0.85rem 1rem', fontWeight: '600', fontSize: '0.85rem', color: '#475569' }}>Bill Register No</th>
-                          <th style={{ padding: '0.85rem 1rem', fontWeight: '600', fontSize: '0.85rem', color: '#475569' }}>Status</th>
-                          <th style={{ padding: '0.85rem 1rem', fontWeight: '600', fontSize: '0.85rem', color: '#475569' }}>Received Date</th>
-                          <th style={{ padding: '0.85rem 1rem', fontWeight: '600', fontSize: '0.85rem', color: '#475569' }}>Company Name</th>
-                          <th style={{ padding: '0.85rem 1rem', fontWeight: '600', fontSize: '0.85rem', color: '#475569' }}>Invoice Details</th>
-                          <th style={{ padding: '0.85rem 1rem', fontWeight: '600', fontSize: '0.85rem', color: '#475569' }}>Amount (₹)</th>
-                          <th style={{ padding: '0.85rem 1rem', fontWeight: '600', fontSize: '0.85rem', color: '#475569' }}>Stock Officer</th>
-                          <th style={{ padding: '0.85rem 1rem', fontWeight: '600', fontSize: '0.85rem', color: '#475569' }}>Downloads</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {filteredPendingBills.map((b, idx) => {
-                          const parts = b.companyNameAndAddress ? b.companyNameAndAddress.split(', ') : [''];
-                          const companyName = parts[0] || '—';
-                          const address = parts.slice(1).join(', ') || '';
-                          return (
-                            <tr key={b.id} style={{ borderBottom: '1px solid #e2e8f0', transition: 'background-color 0.15s' }} className="hover-row">
-                              <td style={{ padding: '0.85rem 1rem', fontSize: '0.88rem', color: '#64748b' }}>{idx + 1}</td>
-                              <td style={{ padding: '0.85rem 1rem', fontSize: '0.88rem', fontWeight: '700' }}>
-                                <span style={{ backgroundColor: '#f1f5f9', color: '#334155', padding: '0.2rem 0.5rem', borderRadius: '0.25rem', fontFamily: 'monospace' }}>
-                                  {b.billRegisterNo}
-                                </span>
-                              </td>
-                              <td style={{ padding: '0.85rem 1rem', fontSize: '0.88rem' }}>
-                                <span style={{ backgroundColor: '#fef3c7', color: '#d97706', padding: '0.25rem 0.6rem', borderRadius: '9999px', fontSize: '0.75rem', fontWeight: '700', whiteSpace: 'nowrap' }}>
-                                  ⏳ Pending Approval
-                                </span>
-                              </td>
-                              <td style={{ padding: '0.85rem 1rem', fontSize: '0.88rem', whiteSpace: 'nowrap' }}>{b.receivedDate || '—'}</td>
-                              <td style={{ padding: '0.85rem 1rem', fontSize: '0.88rem' }}>
-                                <div style={{ fontWeight: '600', color: '#1e293b' }}>{companyName?.length > 25 ? companyName.substring(0, 25) + '...' : companyName}</div>
-                                {address && <div style={{ fontSize: '0.75rem', color: '#64748b', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '200px' }} title={address}>{address}</div>}
-                              </td>
-                              <td style={{ padding: '0.85rem 1rem', fontSize: '0.88rem' }}>
-                                <div style={{ fontWeight: '500' }}>Inv: {b.invoiceNo || '—'}</div>
-                                <div style={{ fontSize: '0.75rem', color: '#64748b' }}>Date: {b.invoiceDate || '—'}</div>
-                              </td>
-                              <td style={{ padding: '0.85rem 1rem', fontSize: '0.88rem', fontWeight: '700', color: '#b45309' }}>
-                                ₹{(parseFloat(b.amount) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-                              </td>
-                              <td style={{ padding: '0.85rem 1rem', fontSize: '0.88rem', color: '#475569' }}>
-                                {b.billForwardTo || '—'}
-                              </td>
-                              <td style={{ padding: '0.85rem 1rem', fontSize: '0.88rem' }}>
-                                <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
-                                  {b.attachedInvoiceName ? (
-                                    <button 
-                                      onClick={() => window.open(`${API_BASE_URL}/api/bills/${b.id}/download`, '_blank')} 
-                                      style={{ padding: '0.25rem 0.5rem', backgroundColor: '#e0e7ff', color: '#4f46e5', border: 'none', borderRadius: '0.25rem', cursor: 'pointer', fontSize: '0.75rem', display: 'flex', alignItems: 'center', gap: '0.2rem', fontWeight: '600' }}
-                                      title="Download Invoice"
-                                    >
-                                      <Download size={12} /> Invoice
-                                    </button>
-                                  ) : null}
-                                  {b.attachedSupplyOrderName ? (
-                                    <button 
-                                      onClick={() => window.open(`${API_BASE_URL}/api/bills/${b.id}/download-supply-order`, '_blank')} 
-                                      style={{ padding: '0.25rem 0.5rem', backgroundColor: '#e0f2fe', color: '#0369a1', border: 'none', borderRadius: '0.25rem', cursor: 'pointer', fontSize: '0.75rem', display: 'flex', alignItems: 'center', gap: '0.2rem', fontWeight: '600' }}
-                                      title="Download Supply Order"
-                                    >
-                                      <Download size={12} /> Supply Order
-                                    </button>
-                                  ) : null}
-                                  {!b.attachedInvoiceName && !b.attachedSupplyOrderName && <span style={{ color: '#cbd5e1', fontSize: '0.75rem' }}>No attachments</span>}
-                                </div>
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  )}
-                </div>
-              </div>
-            );
-          })()}
 
           {activeTab === 'COMPANY_MASTER' && (
             <div style={{ flexGrow: 1, overflowY: 'auto' }}>

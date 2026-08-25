@@ -36,6 +36,9 @@ public class StockOfficerBillController {
     private RejectedBillRepository rejectedBillRepository;
 
     @Autowired
+    private com.example.demo.repository.BillCorrectionAuditTrailRepository auditTrailRepository;
+
+    @Autowired
     private NewBillDetailRepository newBillDetailRepository;
 
     @Autowired
@@ -598,6 +601,101 @@ public class StockOfficerBillController {
             e.printStackTrace();
             String errMsg = e.getMessage() != null ? e.getMessage() : "Internal server error during bulk action";
             return ResponseEntity.status(500).body(Map.of("success", false, "message", errMsg));
+        }
+    }
+
+    @PostMapping("/return-for-correction")
+    public ResponseEntity<?> returnBillsForCorrection(
+            @RequestParam(required = false) List<String> regNos,
+            @RequestParam(required = false) List<Long> ids,
+            @RequestParam(required = false) String reasons,
+            @RequestParam(required = false) String remarks,
+            @RequestParam(required = false, defaultValue = "BILL_ENTRY") String returnTo,
+            @RequestParam(required = false, defaultValue = "Stock Officer") String fromRole,
+            @RequestParam(required = false) String fromUserName,
+            @RequestParam(required = false) org.springframework.web.multipart.MultipartFile attachment) {
+        try {
+            List<String> resolvedRegNos = new java.util.ArrayList<>();
+            if (regNos != null) resolvedRegNos.addAll(regNos);
+
+            if (ids != null && !ids.isEmpty()) {
+                for (Long id : ids) {
+                    repository.findById(id).ifPresent(b -> {
+                        if (b.getBillRegisterNo() != null && !b.getBillRegisterNo().isBlank()) {
+                            resolvedRegNos.add(b.getBillRegisterNo().trim());
+                        }
+                    });
+                }
+            }
+
+            if (resolvedRegNos.isEmpty()) {
+                return ResponseEntity.badRequest().body(Map.of("success", false, "message", "No valid bills provided for return"));
+            }
+
+            String reasonText = (reasons != null && !reasons.isBlank()) ? reasons : "Correction required";
+            String fullReason = reasonText + (remarks != null && !remarks.isBlank() ? " | " + remarks : "");
+            LocalDateTime now = LocalDateTime.now();
+
+            byte[] attachBytes = null;
+            String attachName = null;
+            String attachType = null;
+            if (attachment != null && !attachment.isEmpty()) {
+                attachBytes = attachment.getBytes();
+                attachName = attachment.getOriginalFilename();
+                attachType = attachment.getContentType();
+            }
+
+            int count = 0;
+            for (String reg : resolvedRegNos) {
+                if (reg == null || reg.isBlank()) continue;
+                String regClean = reg.trim();
+
+                // 1. Log Audit Trail
+                com.example.demo.entity.BillCorrectionAuditTrail audit = new com.example.demo.entity.BillCorrectionAuditTrail();
+                audit.setBillRegisterNo(regClean);
+                audit.setCreatedAt(now);
+                audit.setFromRole(fromRole);
+                audit.setFromUserName(fromUserName != null ? fromUserName : fromRole);
+                audit.setToRole(returnTo);
+                audit.setAction("RETURNED_FOR_CORRECTION");
+                audit.setReasons(reasonText);
+                audit.setRemarks(remarks != null ? remarks : "");
+                audit.setAttachmentName(attachName);
+                audit.setAttachmentType(attachType);
+                audit.setAttachmentData(attachBytes);
+                auditTrailRepository.save(audit);
+
+                // 2. Update NewBillDetail master
+                Optional<NewBillDetail> masterOpt = newBillDetailRepository.findByBillRegisterNo(regClean);
+                if (masterOpt.isPresent()) {
+                    NewBillDetail nb = masterOpt.get();
+                    nb.setBillStatus("RETURNED_FOR_CORRECTION");
+                    nb.setCurrentStage(returnTo);
+                    nb.setReturnReason(fullReason);
+                    nb.setPendingPaid("Process");
+                    nb.setUpdatedAt(now);
+                    newBillDetailRepository.save(nb);
+                }
+
+                // 3. Update StockOfficerBill
+                Optional<StockOfficerBill> soOpt = repository.findByBillRegisterNo(regClean);
+                if (soOpt.isPresent()) {
+                    StockOfficerBill so = soOpt.get();
+                    so.setStatus("RETURNED_FOR_CORRECTION");
+                    repository.save(so);
+                }
+
+                count++;
+            }
+
+            return ResponseEntity.ok(Map.of(
+                    "success", true,
+                    "count", count,
+                    "message", "Successfully returned " + count + " bill(s) for correction to " + returnTo
+            ));
+        } catch (Exception e) {
+            e.printStackTrace();
+            return ResponseEntity.status(500).body(Map.of("success", false, "message", "Return failed: " + e.getMessage()));
         }
     }
 }

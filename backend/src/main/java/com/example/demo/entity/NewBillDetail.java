@@ -4,8 +4,11 @@ import jakarta.persistence.*;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+
 @Entity
 @Table(name = "new_bill_details")
+@JsonIgnoreProperties(ignoreUnknown = true)
 public class NewBillDetail {
 
     @Id

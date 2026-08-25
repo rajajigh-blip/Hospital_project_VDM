@@ -88,11 +88,44 @@ public class NewBillDetailController {
     }
 
     @PostMapping(value = "/bulk", consumes = MediaType.APPLICATION_JSON_VALUE)
-    public ResponseEntity<?> bulkUploadBills(@RequestBody java.util.List<NewBillDetail> bills) {
+    public ResponseEntity<?> bulkUploadBills(@RequestBody java.util.List<java.util.Map<String, Object>> rawBills) {
         try {
-            if (bills == null || bills.isEmpty()) {
+            if (rawBills == null || rawBills.isEmpty()) {
                 return ResponseEntity.badRequest().body(Map.of("message", "Empty payload", "success", false));
             }
+            java.util.List<NewBillDetail> bills = new java.util.ArrayList<>();
+            for (java.util.Map<String, Object> map : rawBills) {
+                if (map == null) continue;
+                NewBillDetail b = new NewBillDetail();
+                if (map.get("billRegisterNo") != null) b.setBillRegisterNo(map.get("billRegisterNo").toString().trim());
+                if (map.get("companyNameAndAddress") != null) b.setCompanyNameAndAddress(map.get("companyNameAndAddress").toString().trim());
+                if (map.get("invoiceNo") != null) b.setInvoiceNo(map.get("invoiceNo").toString().trim());
+                
+                b.setReceivedDate(parseSafeLocalDate(map.get("receivedDate")));
+                b.setInvoiceDate(parseSafeLocalDate(map.get("invoiceDate")));
+                b.setSupplyOrderDate(parseSafeLocalDate(map.get("supplyOrderDate")));
+                
+                if (map.get("amount") != null) {
+                    try {
+                        b.setAmount(Double.valueOf(map.get("amount").toString().replaceAll("[^0-9.]", "")));
+                    } catch (Exception e) {
+                        b.setAmount(0.0);
+                    }
+                } else {
+                    b.setAmount(0.0);
+                }
+                
+                if (map.get("supplyOrderNo") != null) b.setSupplyOrderNo(map.get("supplyOrderNo").toString().trim());
+                if (map.get("supplyTo") != null) b.setSupplyTo(map.get("supplyTo").toString().trim());
+                if (map.get("billForwardTo") != null) b.setBillForwardTo(map.get("billForwardTo").toString().trim());
+                if (map.get("targetStockOfficer") != null) b.setTargetStockOfficer(map.get("targetStockOfficer").toString().trim());
+                if (map.get("workflowType") != null) b.setWorkflowType(map.get("workflowType").toString().trim());
+                if (map.get("stockBookName") != null) b.setStockBookName(map.get("stockBookName").toString().trim());
+                if (map.get("stockBookPageNo") != null) b.setStockBookPageNo(map.get("stockBookPageNo").toString().trim());
+                
+                bills.add(b);
+            }
+
             service.saveBulkBills(bills);
             return ResponseEntity.status(HttpStatus.CREATED)
                     .body(Map.of("message", bills.size() + " bills imported successfully", "success", true));
@@ -101,6 +134,25 @@ public class NewBillDetailController {
             return ResponseEntity.status(HttpStatus.BAD_REQUEST)
                     .body(Map.of("message", "Bulk upload failed: " + e.getMessage(), "success", false));
         }
+    }
+
+    private LocalDate parseSafeLocalDate(Object val) {
+        if (val == null) return null;
+        String s = val.toString().trim();
+        if (s.isEmpty() || s.equals("-") || s.equals("null")) return null;
+        try {
+            if (s.matches("^\\d{4}-\\d{2}-\\d{2}$")) {
+                return LocalDate.parse(s);
+            }
+            if (s.matches("^\\d{2}[-/]\\d{2}[-/]\\d{4}$")) {
+                String[] p = s.split("[-/]");
+                return LocalDate.of(Integer.parseInt(p[2]), Integer.parseInt(p[1]), Integer.parseInt(p[0]));
+            }
+            if (s.length() >= 10) {
+                return LocalDate.parse(s.substring(0, 10));
+            }
+        } catch (Exception ignored) {}
+        return null;
     }
 
     @GetMapping("/check-invoice")
