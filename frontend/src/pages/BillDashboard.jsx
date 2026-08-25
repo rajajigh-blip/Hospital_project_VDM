@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Receipt, FileText, LogOut, UploadCloud, CheckCircle2, Package, ArrowLeft, BookOpen, X, Building2, Search, RefreshCw, ChevronLeft, ChevronRight, Clock, Download, Lock, ShieldCheck, Mail } from 'lucide-react';
+import { Receipt, FileText, LogOut, UploadCloud, CheckCircle2, Package, ArrowLeft, BookOpen, X, Building2, Search, RefreshCw, ChevronLeft, ChevronRight, Clock, Download, Lock, ShieldCheck, Mail, FileSpreadsheet } from 'lucide-react';
 import MasterBillsView from './MasterBillsView';
 import CompanyMasterView from './CompanyMasterView';
 import './BillDashboard.css';
@@ -101,6 +101,9 @@ const getNumericSeq = (regNo) => {
 };
 
 const formatBillRegisterNo = (regNo, receivedDate, invoiceDate, fallbackId) => {
+  if (regNo && typeof regNo === 'string' && regNo.trim()) {
+    return regNo.trim();
+  }
   const year = getBillYear(receivedDate, invoiceDate, regNo);
   if (!regNo) {
     return fallbackId != null ? `${year}-${fallbackId}` : '—';
@@ -303,6 +306,9 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
   const [entryMode, setEntryMode] = useState('single'); // 'single' or 'bulk'
   const [bulkFile, setBulkFile] = useState(null);
   const [bulkData, setBulkData] = useState([]);
+  const [validatedRows, setValidatedRows] = useState([]);
+  const [validationSummary, setValidationSummary] = useState(null);
+  const [isValidated, setIsValidated] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(null);
 
   const [isManualBillNo, setIsManualBillNo] = useState(false);
@@ -1152,230 +1158,582 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
   const downloadTemplate = () => {
     const sampleData = [
       {
-        'Received Date': '25-08-2026',
-        'Company Name': 'ABC Ltd',
-        'Address': '123 Test St, Trichy',
-        'Invoice No': 'INV-001',
-        'Invoice Date': '20-08-2026',
-        'Amount': '125000.00',
-        'Supply Order No': 'SO-001',
-        'Supply Order Date': '15-08-2026',
+        'Bill Register No': '2025-1',
+        'Received Date': '2025-01-09',
+        'Company Name': 'SRI RAJAIYAN AGENCIE',
+        'Address': 'SRI RAJAIYAN AGENCIES, Trichy - 02',
+        'Invoice No': 'SRA-25/10-8',
+        'Invoice Date': '2025-01-09',
+        'Amount': 3900,
+        'Supply Order No': '-',
+        'Supply Order Date': '-',
         'Supply To': 'Central Medical Store',
         'Expenditure Head': 'General',
         'Sub Head': 'General',
         'Detail Head': 'General',
-        'Forward To': 'Stock Officer-1',
-        'GST Number': '33AAAAA0000A1Z5',
-        'Phone Number': '9876543210',
-        'Bank Account Number': '123456789012',
-        'IFSC Code': 'SBIN0001234'
+        'Forward To': 'ROUTE–2:Stock Officer-1,ROUTE–2: Bill Section Officer',
+        'GST Number': '-',
+        'Phone Number': '-',
+        'Bank Account Number': '-',
+        'IFSC Code': '-'
       },
       {
-        'Received Date': '25-08-2026',
-        'Company Name': 'XYZ Ltd',
-        'Address': '456 Commercial Rd, Trichy',
-        'Invoice No': 'INV-002',
-        'Invoice Date': '21-08-2026',
-        'Amount': '85000.00',
-        'Supply Order No': 'SO-002',
-        'Supply Order Date': '16-08-2026',
-        'Supply To': 'Biomedical Waste Store',
+        'Bill Register No': '2025-2',
+        'Received Date': '2025-01-09',
+        'Company Name': 'SRI RAJAIYAN AGENCIE',
+        'Address': 'SRI RAJAIYAN AGENCIES, Trichy - 02',
+        'Invoice No': 'SRA-25/10-9',
+        'Invoice Date': '2025-01-09',
+        'Amount': 4950,
+        'Supply Order No': '-',
+        'Supply Order Date': '-',
+        'Supply To': 'Central Medical Store',
         'Expenditure Head': 'General',
-        'Sub Head': 'Biomedical Waste',
+        'Sub Head': 'General',
         'Detail Head': 'General',
-        'Forward To': 'Stock Officer-2',
-        'GST Number': '33BBBBB0000B1Z6',
-        'Phone Number': '9876543211',
-        'Bank Account Number': '987654321098',
-        'IFSC Code': 'IOBA0001234'
+        'Forward To': 'ROUTE–2:Stock Officer-1,ROUTE–2: Bill Section Officer',
+        'GST Number': '-',
+        'Phone Number': '-',
+        'Bank Account Number': '-',
+        'IFSC Code': '-'
       },
       {
-        'Received Date': '25-08-2026',
-        'Company Name': 'MEDCARE PHARMA',
-        'Address': '789 Health Ave, Chennai',
-        'Invoice No': 'INV-003',
-        'Invoice Date': '22-08-2026',
-        'Amount': '240500.00',
-        'Supply Order No': 'SO-003',
-        'Supply Order Date': '18-08-2026',
-        'Supply To': 'Pharmacy Store',
+        'Bill Register No': '2025-3',
+        'Received Date': '2025-01-09',
+        'Company Name': 'SRI RAJAIYAN AGENCIE',
+        'Address': 'SRI RAJAIYAN AGENCIES, Trichy - 02',
+        'Invoice No': 'SRA-25/10-10',
+        'Invoice Date': '2025-01-09',
+        'Amount': 1825,
+        'Supply Order No': '-',
+        'Supply Order Date': '-',
+        'Supply To': 'Central Medical Store',
         'Expenditure Head': 'General',
-        'Sub Head': 'Medicines & Surgical',
+        'Sub Head': 'General',
         'Detail Head': 'General',
-        'Forward To': 'Stock Officer-1',
-        'GST Number': '33CCCCC0000C1Z7',
-        'Phone Number': '9876543212',
-        'Bank Account Number': '567890123456',
-        'IFSC Code': 'HDFC0001234'
+        'Forward To': 'ROUTE–2:Stock Officer-1,ROUTE–2: Bill Section Officer',
+        'GST Number': '-',
+        'Phone Number': '-',
+        'Bank Account Number': '-',
+        'IFSC Code': '-'
+      },
+      {
+        'Bill Register No': '2025-4',
+        'Received Date': '2025-01-09',
+        'Company Name': 'SRI RAJAIYAN AGENCIE',
+        'Address': 'SRI RAJAIYAN AGENCIES, Trichy - 02',
+        'Invoice No': 'SRA-25/10-11',
+        'Invoice Date': '2025-01-09',
+        'Amount': 2744,
+        'Supply Order No': '-',
+        'Supply Order Date': '-',
+        'Supply To': 'Central Medical Store',
+        'Expenditure Head': 'General',
+        'Sub Head': 'General',
+        'Detail Head': 'General',
+        'Forward To': 'ROUTE–2:Stock Officer-1,ROUTE–2: Bill Section Officer',
+        'GST Number': '-',
+        'Phone Number': '-',
+        'Bank Account Number': '-',
+        'IFSC Code': '-'
+      },
+      {
+        'Bill Register No': '2025-5',
+        'Received Date': '2025-01-09',
+        'Company Name': 'SRI RAJAIYAN AGENCIE',
+        'Address': 'SRI RAJAIYAN AGENCIES, Trichy - 02',
+        'Invoice No': 'SRA-25/10-12',
+        'Invoice Date': '2025-01-09',
+        'Amount': 3000,
+        'Supply Order No': '-',
+        'Supply Order Date': '-',
+        'Supply To': 'Central Medical Store',
+        'Expenditure Head': 'General',
+        'Sub Head': 'General',
+        'Detail Head': 'General',
+        'Forward To': 'ROUTE–2:Stock Officer-1,ROUTE–2: Bill Section Officer',
+        'GST Number': '-',
+        'Phone Number': '-',
+        'Bank Account Number': '-',
+        'IFSC Code': '-'
+      },
+      {
+        'Bill Register No': '2025-6',
+        'Received Date': '2025-01-09',
+        'Company Name': 'SRI RAJAIYAN AGENCIE',
+        'Address': 'SRI RAJAIYAN AGENCIES, Trichy - 02',
+        'Invoice No': 'SRA-25/10-13',
+        'Invoice Date': '2025-01-09',
+        'Amount': 4960,
+        'Supply Order No': '-',
+        'Supply Order Date': '-',
+        'Supply To': 'Central Medical Store',
+        'Expenditure Head': 'General',
+        'Sub Head': 'General',
+        'Detail Head': 'General',
+        'Forward To': 'ROUTE–2:Stock Officer-1,ROUTE–2: Bill Section Officer',
+        'GST Number': '-',
+        'Phone Number': '-',
+        'Bank Account Number': '-',
+        'IFSC Code': '-'
+      },
+      {
+        'Bill Register No': '2025-7',
+        'Received Date': '2025-01-09',
+        'Company Name': 'SRI RAJAIYAN AGENCIE',
+        'Address': 'SRI RAJAIYAN AGENCIES, Trichy - 02',
+        'Invoice No': 'SRA-25/10-14',
+        'Invoice Date': '2025-01-09',
+        'Amount': 2700,
+        'Supply Order No': '-',
+        'Supply Order Date': '-',
+        'Supply To': 'Central Medical Store',
+        'Expenditure Head': 'General',
+        'Sub Head': 'General',
+        'Detail Head': 'General',
+        'Forward To': 'ROUTE–2:Stock Officer-1,ROUTE–2: Bill Section Officer',
+        'GST Number': '-',
+        'Phone Number': '-',
+        'Bank Account Number': '-',
+        'IFSC Code': '-'
+      },
+      {
+        'Bill Register No': '2025-8',
+        'Received Date': '2025-01-09',
+        'Company Name': 'SRI RAJAIYAN AGENCIE',
+        'Address': 'SRI RAJAIYAN AGENCIES, Trichy - 02',
+        'Invoice No': 'SRA-25/10-15',
+        'Invoice Date': '2025-01-09',
+        'Amount': 4900,
+        'Supply Order No': '-',
+        'Supply Order Date': '-',
+        'Supply To': 'Central Medical Store',
+        'Expenditure Head': 'General',
+        'Sub Head': 'General',
+        'Detail Head': 'General',
+        'Forward To': 'ROUTE–2:Stock Officer-1,ROUTE–2: Bill Section Officer',
+        'GST Number': '-',
+        'Phone Number': '-',
+        'Bank Account Number': '-',
+        'IFSC Code': '-'
+      },
+      {
+        'Bill Register No': '2025-9',
+        'Received Date': '2025-01-09',
+        'Company Name': 'SRI RAJAIYAN AGENCIE',
+        'Address': 'SRI RAJAIYAN AGENCIES, Trichy - 02',
+        'Invoice No': 'SRA-25/10-16',
+        'Invoice Date': '2025-01-09',
+        'Amount': 2475,
+        'Supply Order No': '-',
+        'Supply Order Date': '-',
+        'Supply To': 'Central Medical Store',
+        'Expenditure Head': 'General',
+        'Sub Head': 'General',
+        'Detail Head': 'General',
+        'Forward To': 'ROUTE–2:Stock Officer-1,ROUTE–2: Bill Section Officer',
+        'GST Number': '-',
+        'Phone Number': '-',
+        'Bank Account Number': '-',
+        'IFSC Code': '-'
+      },
+      {
+        'Bill Register No': '2025-10',
+        'Received Date': '2025-01-09',
+        'Company Name': 'SRI RAJAIYAN AGENCIE',
+        'Address': 'SRI RAJAIYAN AGENCIES, Trichy - 02',
+        'Invoice No': 'SRA-25/10-17',
+        'Invoice Date': '2025-01-09',
+        'Amount': 2550,
+        'Supply Order No': '-',
+        'Supply Order Date': '-',
+        'Supply To': 'Central Medical Store',
+        'Expenditure Head': 'General',
+        'Sub Head': 'General',
+        'Detail Head': 'General',
+        'Forward To': 'ROUTE–2:Stock Officer-1,ROUTE–2: Bill Section Officer',
+        'GST Number': '-',
+        'Phone Number': '-',
+        'Bank Account Number': '-',
+        'IFSC Code': '-'
+      },
+      {
+        'Bill Register No': '2025-11',
+        'Received Date': '2025-01-09',
+        'Company Name': 'SRI RAJAIYAN AGENCIE',
+        'Address': 'SRI RAJAIYAN AGENCIES, Trichy - 02',
+        'Invoice No': 'SRA-25/10-18',
+        'Invoice Date': '2025-01-09',
+        'Amount': 3600,
+        'Supply Order No': '-',
+        'Supply Order Date': '-',
+        'Supply To': 'Central Medical Store',
+        'Expenditure Head': 'General',
+        'Sub Head': 'General',
+        'Detail Head': 'General',
+        'Forward To': 'ROUTE–2:Stock Officer-1,ROUTE–2: Bill Section Officer',
+        'GST Number': '-',
+        'Phone Number': '-',
+        'Bank Account Number': '-',
+        'IFSC Code': '-'
+      },
+      {
+        'Bill Register No': '2025-12',
+        'Received Date': '2025-01-09',
+        'Company Name': 'SRI RAJAIYAN AGENCIE',
+        'Address': 'SRI RAJAIYAN AGENCIES, Trichy - 02',
+        'Invoice No': 'SRA-25/10-19',
+        'Invoice Date': '2025-01-09',
+        'Amount': 4800,
+        'Supply Order No': '-',
+        'Supply Order Date': '-',
+        'Supply To': 'Central Medical Store',
+        'Expenditure Head': 'General',
+        'Sub Head': 'General',
+        'Detail Head': 'General',
+        'Forward To': 'ROUTE–2:Stock Officer-1,ROUTE–2: Bill Section Officer',
+        'GST Number': '-',
+        'Phone Number': '-',
+        'Bank Account Number': '-',
+        'IFSC Code': '-'
+      },
+      {
+        'Bill Register No': '2025-13',
+        'Received Date': '2025-01-10',
+        'Company Name': 'SRI RAJAIYAN AGENCIE',
+        'Address': 'SRI RAJAIYAN AGENCIES, Trichy - 02',
+        'Invoice No': 'SRA-25/10-167',
+        'Invoice Date': '2025-01-10',
+        'Amount': 4180,
+        'Supply Order No': '-',
+        'Supply Order Date': '-',
+        'Supply To': 'Central Medical Store',
+        'Expenditure Head': 'General',
+        'Sub Head': 'General',
+        'Detail Head': 'General',
+        'Forward To': 'ROUTE–2:Stock Officer-1,ROUTE–2: Bill Section Officer',
+        'GST Number': '-',
+        'Phone Number': '-',
+        'Bank Account Number': '-',
+        'IFSC Code': '-'
+      },
+      {
+        'Bill Register No': '2025-14',
+        'Received Date': '2025-01-10',
+        'Company Name': 'SRI RAJAIYAN AGENCIE',
+        'Address': 'SRI RAJAIYAN AGENCIES, Trichy - 02',
+        'Invoice No': 'SRA-25/10-168',
+        'Invoice Date': '2025-01-10',
+        'Amount': 1250,
+        'Supply Order No': '-',
+        'Supply Order Date': '-',
+        'Supply To': 'Central Medical Store',
+        'Expenditure Head': 'General',
+        'Sub Head': 'General',
+        'Detail Head': 'General',
+        'Forward To': 'ROUTE–2:Stock Officer-1,ROUTE–2: Bill Section Officer',
+        'GST Number': '-',
+        'Phone Number': '-',
+        'Bank Account Number': '-',
+        'IFSC Code': '-'
       }
     ];
 
     const ws = XLSX.utils.json_to_sheet(sampleData);
     const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, "Bulk_Bill_Template");
-    XLSX.writeFile(wb, "Bulk_Bill_Entry_Template_1000.xlsx");
+    XLSX.utils.book_append_sheet(wb, ws, "Bulk_Bills_Template");
+    XLSX.writeFile(wb, "Bulk_Bill_Entry_Template_18_Columns.xlsx");
+  };
+
+  // Helper: read a cell value trying multiple possible column name variants
+  const colVal = (row, ...keys) => {
+    if (!row) return '';
+    for (const k of keys) {
+      const val = row[k] ?? row[k.toLowerCase()] ?? row[k.toUpperCase()];
+      if (val !== undefined && val !== null && String(val).trim() !== '') return String(val).trim();
+    }
+    const lowerKeys = keys.map(k => k.toLowerCase().replace(/[.\s_-]/g, ''));
+    for (const rowKey of Object.keys(row)) {
+      const normalized = rowKey.toLowerCase().replace(/[.\s_-]/g, '');
+      if (lowerKeys.some(lk => normalized.includes(lk) || (normalized.length > 4 && lk.includes(normalized)))) {
+        const val = row[rowKey];
+        if (val !== undefined && val !== null && String(val).trim() !== '') return String(val).trim();
+      }
+    }
+    return '';
+  };
+
+  const parseBulkDate = (dateVal) => {
+    if (!dateVal) return '';
+    const str = String(dateVal).trim();
+    if (str === '-' || str === '—') return '';
+    if (/^\d{4}-\d{2}-\d{2}$/.test(str)) return str;
+
+    // Excel numeric date
+    if (/^\d+(\.\d+)?$/.test(str)) {
+      const serial = parseFloat(str);
+      const date = new Date(Math.round((serial - 25569) * 86400 * 1000));
+      if (!isNaN(date.getTime())) {
+        return date.toISOString().split('T')[0];
+      }
+    }
+
+    const parts = str.split(/[-/.]/);
+    if (parts.length === 3) {
+      if (parts[2].length === 4) {
+        const d = parseInt(parts[0], 10);
+        const m = parseInt(parts[1], 10);
+        const y = parseInt(parts[2], 10);
+        if (m >= 1 && m <= 12 && d >= 1 && d <= 31) {
+          return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+        }
+      } else if (parts[0].length === 4) {
+        const y = parseInt(parts[0], 10);
+        const m = parseInt(parts[1], 10);
+        const d = parseInt(parts[2], 10);
+        if (m >= 1 && m <= 12 && d >= 1 && d <= 31) {
+          return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+        }
+      }
+    }
+
+    const d = new Date(str);
+    if (!isNaN(d.getTime())) {
+      return d.toISOString().split('T')[0];
+    }
+    return '';
+  };
+
+  const validateBulkRows = (rawJson) => {
+    const existingBillsPool = [...allBills, ...bills];
+    const existingRegNosSet = new Set(existingBillsPool.map(b => (b.billRegisterNo || '').trim().toUpperCase()).filter(Boolean));
+    const existingInvoiceSet = new Set(existingBillsPool.map(b => {
+      const comp = (b.companyNameAndAddress || '').split(',')[0].trim().toUpperCase();
+      const inv = (b.invoiceNo || '').trim().toUpperCase();
+      return comp && inv ? `${comp}|${inv}` : null;
+    }).filter(Boolean));
+
+    const seenBatchRegNos = new Set();
+    const seenBatchInvoices = new Set();
+
+    const validated = [];
+    const errorList = [];
+    let totalValidAmount = 0;
+
+    rawJson.forEach((row, index) => {
+      const rowNum = index + 1;
+      const errors = [];
+
+      const regNo = colVal(row, 'Bill Register No', 'BillRegisterNo', 'Bill No', 'Register No', 'bill_register_no');
+      const receivedDateRaw = colVal(row, 'Received Date', 'ReceivedDate', 'received_date', 'Date Received');
+      const receivedDate = parseBulkDate(receivedDateRaw);
+
+      const companyName = colVal(row, 'Company Name', 'CompanyName', 'company_name', 'Company');
+      const address = colVal(row, 'Address', 'address', 'addr', 'Company Address');
+      const invoiceNo = colVal(row, 'Invoice No', 'Invoice No.', 'InvoiceNo', 'invoice_no');
+      const invoiceDateRaw = colVal(row, 'Invoice Date', 'InvoiceDate', 'invoice_date');
+      const invoiceDate = parseBulkDate(invoiceDateRaw);
+
+      const amtStr = colVal(row, 'Amount', 'amount', 'Amount (Rs)', 'Amount (₹)', 'Invoice Amount');
+      const cleanAmt = amtStr ? parseFloat(String(amtStr).replace(/[^0-9.]/g, '')) : NaN;
+
+      const supplyOrderNo = colVal(row, 'Supply Order No', 'Supply Order No.', 'SupplyOrderNo', 'supply_order_no');
+      const supplyOrderDateRaw = colVal(row, 'Supply Order Date', 'SupplyOrderDate', 'supply_order_date');
+      const supplyOrderDate = parseBulkDate(supplyOrderDateRaw);
+
+      const supplyTo = colVal(row, 'Supply To', 'SupplyTo', 'supply_to') || 'Central Medical Store';
+      const expenditureHead = colVal(row, 'Expenditure Head', 'ExpenditureHead', 'expenditure_head') || 'General';
+      const subHead = colVal(row, 'Sub Head', 'SubHead', 'sub_head') || 'General';
+      const detailHead = colVal(row, 'Detail Head', 'DetailHead', 'detail_head') || 'General';
+      const forwardTo = colVal(row, 'Forward To', 'ForwardTo', 'forward_to', 'Target Stock Officer') || 'ROUTE–2:Stock Officer-1,ROUTE–2: Bill Section Officer';
+
+      const gstNumber = colVal(row, 'GST Number', 'GSTNumber', 'gst_number', 'GST');
+      const phoneNumber = colVal(row, 'Phone Number', 'PhoneNumber', 'phone_number', 'Phone');
+      const bankAccountNumber = colVal(row, 'Bank Account Number', 'BankAccountNumber', 'bank_account_number', 'AccountNo');
+      const ifscCode = colVal(row, 'IFSC Code', 'IFSCCode', 'ifsc_code', 'IFSC');
+
+      // 1. Required fields check
+      if (!regNo) errors.push('Bill Register No is required');
+      if (!receivedDate) errors.push(receivedDateRaw ? `Received Date '${receivedDateRaw}' is invalid` : 'Received Date is required');
+      if (!companyName) errors.push('Company Name is required');
+      if (!address) errors.push('Address is required');
+      if (!invoiceNo) errors.push('Invoice No is required');
+      if (!invoiceDate) errors.push(invoiceDateRaw ? `Invoice Date '${invoiceDateRaw}' is invalid` : 'Invoice Date is required');
+      if (isNaN(cleanAmt) || cleanAmt <= 0) errors.push('Amount must be a numeric value greater than 0');
+      if (!supplyTo) errors.push('Supply To is required');
+      if (!expenditureHead) errors.push('Expenditure Head is required');
+      if (!subHead) errors.push('Sub Head is required');
+      if (!detailHead) errors.push('Detail Head is required');
+      if (!forwardTo) errors.push('Forward To is required');
+
+      // 2. Duplicate Register No check
+      if (regNo) {
+        const regUpper = regNo.trim().toUpperCase();
+        if (existingRegNosSet.has(regUpper)) {
+          errors.push(`Duplicate Bill Register No '${regNo}' (already exists in database)`);
+        } else if (seenBatchRegNos.has(regUpper)) {
+          errors.push(`Duplicate Bill Register No '${regNo}' within Excel sheet`);
+        } else {
+          seenBatchRegNos.add(regUpper);
+        }
+      }
+
+      // 3. Duplicate Invoice No check
+      if (invoiceNo && companyName) {
+        const compUpper = companyName.trim().toUpperCase();
+        const invUpper = invoiceNo.trim().toUpperCase();
+        const key = `${compUpper}|${invUpper}`;
+        if (existingInvoiceSet.has(key)) {
+          errors.push(`Duplicate Invoice No '${invoiceNo}' for company '${companyName}' (already exists in database)`);
+        } else if (seenBatchInvoices.has(key)) {
+          errors.push(`Duplicate Invoice No '${invoiceNo}' within Excel sheet for company '${companyName}'`);
+        } else {
+          seenBatchInvoices.add(key);
+        }
+      }
+
+      const isValid = errors.length === 0;
+      if (isValid) {
+        totalValidAmount += cleanAmt;
+      } else {
+        errors.forEach(err => errorList.push({ rowNumber: rowNum, regNo: regNo || `Row ${rowNum}`, message: err }));
+      }
+
+      validated.push({
+        rowNumber: rowNum,
+        isValid,
+        errors,
+        data: {
+          billRegisterNo: regNo,
+          receivedDate,
+          companyName,
+          address,
+          companyNameAndAddress: [companyName, address].filter(Boolean).join(', '),
+          invoiceNo,
+          invoiceDate,
+          amount: isNaN(cleanAmt) ? 0 : cleanAmt,
+          supplyOrderNo: supplyOrderNo === '-' ? '' : supplyOrderNo,
+          supplyOrderDate: supplyOrderDate || null,
+          supplyTo: supplyTo === '-' ? '' : supplyTo,
+          expenditureHead,
+          subHead,
+          detailHead,
+          billForwardTo: forwardTo,
+          targetStockOfficer: forwardTo,
+          companyGst: gstNumber === '-' ? '' : gstNumber,
+          companyPhone: phoneNumber === '-' ? '' : phoneNumber,
+          companyBank: bankAccountNumber === '-' ? '' : bankAccountNumber,
+          companyIfsc: ifscCode === '-' ? '' : ifscCode
+        }
+      });
+    });
+
+    const validCount = validated.filter(r => r.isValid).length;
+    const errorCount = validated.length - validCount;
+
+    return {
+      validatedRows: validated,
+      validationSummary: {
+        totalRecords: validated.length,
+        validRecords: validCount,
+        errorRecords: errorCount,
+        totalAmount: totalValidAmount,
+        errorList
+      },
+      isValidated: true
+    };
   };
 
   const handleBulkFileChange = (e) => {
     const file = e.target.files[0];
     if (file) {
+      if (file.size > 5 * 1024 * 1024) {
+        setError("File size exceeds 5 MB limit. Please upload a smaller file.");
+        return;
+      }
       setBulkFile(file);
+      setError('');
+      setSuccessMsg('');
       const reader = new FileReader();
       reader.onload = (evt) => {
-        const bstr = evt.target.result;
-        const wb = XLSX.read(bstr, { type: 'binary', cellDates: true });
-        const wsname = wb.SheetNames[0];
-        const ws = wb.Sheets[wsname];
-        const data = XLSX.utils.sheet_to_json(ws, { raw: false, dateNF: 'yyyy-mm-dd' });
-        setBulkData(data);
+        try {
+          const bstr = evt.target.result;
+          const wb = XLSX.read(bstr, { type: 'binary', cellDates: true });
+          const wsname = wb.SheetNames[0];
+          const ws = wb.Sheets[wsname];
+          const data = XLSX.utils.sheet_to_json(ws, { raw: false, dateNF: 'yyyy-mm-dd' });
+          setBulkData(data);
+          
+          const result = validateBulkRows(data);
+          setValidatedRows(result.validatedRows);
+          setValidationSummary(result.validationSummary);
+          setIsValidated(true);
+        } catch (readErr) {
+          setError("Error reading Excel file. Please ensure it is a valid .xlsx or .xls file.");
+          console.error(readErr);
+        }
       };
       reader.readAsBinaryString(file);
     }
   };
 
+  const handleReValidate = () => {
+    if (bulkData.length > 0) {
+      const result = validateBulkRows(bulkData);
+      setValidatedRows(result.validatedRows);
+      setValidationSummary(result.validationSummary);
+      setIsValidated(true);
+    }
+  };
+
   const triggerBulkFileInput = () => {
-    bulkFileInputRef.current.click();
+    if (bulkFileInputRef.current) {
+      bulkFileInputRef.current.click();
+    }
   };
 
   const clearBulkFile = (e) => {
-    e.stopPropagation();
+    if (e && e.stopPropagation) e.stopPropagation();
     setBulkFile(null);
     setBulkData([]);
+    setValidatedRows([]);
+    setValidationSummary(null);
+    setIsValidated(false);
     setUploadProgress(null);
     setError('');
+    setSuccessMsg('');
     if (bulkFileInputRef.current) {
       bulkFileInputRef.current.value = '';
     }
   };
 
   const handleBulkSubmit = async (e) => {
-    e.preventDefault();
-    if (bulkData.length === 0) {
-      setError("No valid data found in the uploaded Excel file.");
+    if (e && e.preventDefault) e.preventDefault();
+    const validRowsToSubmit = validatedRows.filter(r => r.isValid);
+
+    if (validRowsToSubmit.length === 0) {
+      setError("No valid records found to import. Please review and fix errors in your file.");
       return;
     }
-
-    // Helper: read a cell value trying multiple possible column name variants
-    const col = (row, ...keys) => {
-      for (const k of keys) {
-        const val = row[k] ?? row[k.toLowerCase()] ?? row[k.toUpperCase()];
-        if (val !== undefined && val !== null && String(val).trim() !== '') return String(val).trim();
-      }
-      // Fuzzy match - case insensitive partial match
-      const lowerKeys = keys.map(k => k.toLowerCase().replace(/[.\s_-]/g, ''));
-      for (const rowKey of Object.keys(row)) {
-        const normalized = rowKey.toLowerCase().replace(/[.\s_-]/g, '');
-        if (lowerKeys.some(lk => normalized.includes(lk) || (normalized.length > 4 && lk.includes(normalized)))) {
-          const val = row[rowKey];
-          if (val !== undefined && val !== null && String(val).trim() !== '') return String(val).trim();
-        }
-      }
-      return '';
-    };
-
-    const formatDate = (dateStr) => {
-      if (!dateStr) return null;
-      dateStr = String(dateStr).trim();
-      if (/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return dateStr;
-      
-      // If it's a serial number (Excel date)
-      if (/^\d+$/.test(dateStr)) {
-        const serial = parseInt(dateStr, 10);
-        const date = new Date((serial - 25569) * 86400 * 1000);
-        if (!isNaN(date.getTime())) {
-          return date.toISOString().split('T')[0];
-        }
-      }
-      
-      let d = new Date(dateStr);
-      if (isNaN(d.getTime())) {
-        const parts = dateStr.split(/[-/.]/);
-        if (parts.length === 3) {
-           if (parts[2].length === 4) {
-             d = new Date(`${parts[2]}-${parts[1]}-${parts[0]}`); // DD-MM-YYYY
-           } else if (parts[0].length === 4) {
-             d = new Date(`${parts[0]}-${parts[1]}-${parts[2]}`); // YYYY-MM-DD
-           }
-        }
-      }
-      
-      if (!isNaN(d.getTime())) {
-        return d.toISOString().split('T')[0];
-      }
-      return null;
-    };
 
     setIsSubmitting(true);
     setError('');
     setSuccessMsg('');
-    setUploadProgress({ current: 0, total: bulkData.length, percent: 0, chunkIndex: 1, totalChunks: 1 });
+    setUploadProgress({ current: 0, total: validRowsToSubmit.length, percent: 0, chunkIndex: 1, totalChunks: 1 });
 
     try {
-      const formattedData = bulkData.map(row => {
-        const amtStr = col(row, 'Amount', 'amount', 'Amount (Rs)', 'Amount(Rs)', 'Amount (₹)', 'Amount(₹)');
-        const rawInvoiceNo = col(row, 'Invoice No', 'Invoice No.', 'InvoiceNo', 'invoice_no', 'Invoice Number') || '';
-        const rawInvoiceDate = formatDate(col(row, 'Invoice Date', 'InvoiceDate', 'invoice_date'));
-        let finalInvoiceNo = rawInvoiceNo;
-        if (rawInvoiceDate && rawInvoiceNo) {
-          const dateParts = rawInvoiceDate.split('-');
-          if (dateParts.length === 3) {
-            const year = dateParts[0]; // formatDate returns YYYY-MM-DD
-            const rawSuffix = rawInvoiceNo.toString().replace(/^\d{4}-/, '').replace(/\D/g, '');
-            finalInvoiceNo = `${year}-${rawSuffix}`;
-          }
-        } else if (rawInvoiceNo) {
-          finalInvoiceNo = rawInvoiceNo.toString().replace(/[^\d-]/g, '');
-        }
+      const payloadData = validRowsToSubmit.map(r => r.data);
 
-        return {
-          billRegisterNo: col(row, 'Bill Register No', 'BillRegisterNo', 'Bill No', 'bill_register_no') || '',
-          receivedDate: formatDate(col(row, 'Received Date', 'ReceivedDate', 'received_date', 'Bill Received Date')),
-          companyNameAndAddress: [
-            col(row, 'Company Name', 'CompanyName', 'company_name', 'Company'),
-            col(row, 'Address', 'address', 'addr', 'Company Address')
-          ].filter(Boolean).join(', '),
-          invoiceNo: finalInvoiceNo,
-          invoiceDate: rawInvoiceDate,
-          amount: amtStr ? parseFloat(amtStr.replace(/[^0-9.]/g, '')) : 0,
-          supplyOrderNo: col(row, 'Supply Order No', 'Supply Order No.', 'SupplyOrderNo', 'supply_order_no') || '',
-          supplyOrderDate: formatDate(col(row, 'Supply Order Date', 'SupplyOrderDate', 'supply_order_date')),
-          supplyTo: col(row, 'Supply To', 'SupplyTo', 'supply_to') || '',
-          billForwardTo: col(row, 'Forward To', 'ForwardTo', 'forward_to', 'Bill Forward To', 'Target Stock Officer') || '',
-          targetStockOfficer: col(row, 'Target Stock Officer', 'target_stock_officer', 'Forward To', 'ForwardTo') || '',
-          // Extract company master fields
-          companyName: col(row, 'Company Name', 'CompanyName', 'company_name', 'Company'),
-          companyAddress: col(row, 'Address', 'address', 'addr'),
-          companyGst: col(row, 'GST Number', 'GSTNumber', 'gst_number', 'GST'),
-          companyPhone: col(row, 'Phone Number', 'PhoneNumber', 'phone_number', 'Phone'),
-          companyBank: col(row, 'Bank Account Number', 'BankAccountNumber', 'bank_account_number', 'AccountNo'),
-          companyIfsc: col(row, 'IFSC Code', 'IFSCCode', 'ifsc_code', 'IFSC')
-        };
-      });
-
-      const validData = formattedData.filter(row => 
-        row.companyNameAndAddress || row.invoiceNo || row.amount > 0 || row.supplyOrderNo || row.receivedDate
-      );
-
-      if (validData.length === 0) {
-        const detectedColumns = bulkData.length > 0 ? Object.keys(bulkData[0]).join(', ') : 'None';
-        const expectedColumns = 'Company, Invoice No, Amount, Received Date';
-        setError(`Upload Failed: Missing required columns. We expected columns like [${expectedColumns}], but your file contains [${detectedColumns}]. Please make sure you selected the correct billing Excel file.`);
-        setIsSubmitting(false);
-        setUploadProgress(null);
-        return;
-      }
-
-      // Chunk large data into batches of 250 bills for optimal throughput
       const CHUNK_SIZE = 250;
-      const totalChunks = Math.ceil(validData.length / CHUNK_SIZE);
+      const totalChunks = Math.ceil(payloadData.length / CHUNK_SIZE);
       let totalUploaded = 0;
 
       for (let i = 0; i < totalChunks; i++) {
-        const chunk = validData.slice(i * CHUNK_SIZE, (i + 1) * CHUNK_SIZE);
+        const chunk = payloadData.slice(i * CHUNK_SIZE, (i + 1) * CHUNK_SIZE);
         setUploadProgress({
           current: totalUploaded,
-          total: validData.length,
-          percent: Math.round((totalUploaded / validData.length) * 100),
+          total: payloadData.length,
+          percent: Math.round((totalUploaded / payloadData.length) * 100),
           chunkIndex: i + 1,
           totalChunks: totalChunks
         });
@@ -1394,19 +1752,18 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
         totalUploaded += chunk.length;
         setUploadProgress({
           current: totalUploaded,
-          total: validData.length,
-          percent: Math.round((totalUploaded / validData.length) * 100),
+          total: payloadData.length,
+          percent: Math.round((totalUploaded / payloadData.length) * 100),
           chunkIndex: i + 1,
           totalChunks: totalChunks
         });
       }
 
       setSuccessMsg(`🎉 Successfully imported all ${totalUploaded.toLocaleString()} bills into the billing registry!`);
-      setBulkFile(null);
-      setBulkData([]);
-      setUploadProgress(null);
+      clearBulkFile();
       fetchNextId();
       fetchBills();
+      fetchCompanies();
     } catch (err) {
       setError(err.message || 'Could not connect to the server.');
       console.error(err);
@@ -1950,68 +2307,261 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                     }
 
                     return (
-                      <form className="bill-form-container" onSubmit={handleBulkSubmit}>
-                        <div className="bill-form-group full-width">
-                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
-                            <label style={{ margin: 0 }}>Upload Excel File (.xlsx, .xls) *</label>
-                            <button type="button" onClick={downloadTemplate} style={{ padding: '0.3rem 0.8rem', backgroundColor: '#eef2ff', color: '#4f46e5', border: '1px solid #c7d2fe', borderRadius: '0.25rem', fontSize: '0.85rem', fontWeight: '600', cursor: 'pointer', transition: 'all 0.2s' }}>
-                              ↓ Download Template
-                            </button>
+                      <div className="bulk-upload-container" style={{ display: 'flex', flexDirection: 'column', gap: '1rem', height: '100%', overflowY: 'auto', paddingRight: '0.25rem' }}>
+                        {/* Bulk Header Card */}
+                        <div style={{ backgroundColor: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '0.75rem', padding: '1rem 1.25rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
+                          <div>
+                            <h2 style={{ margin: 0, fontSize: '1.2rem', fontWeight: '800', color: '#1e293b', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                              <FileSpreadsheet size={22} color="#059669" /> Bulk Excel Upload
+                            </h2>
+                            <p style={{ margin: '0.2rem 0 0 0', fontSize: '0.82rem', color: '#64748b' }}>
+                              Upload multiple bills using Excel • Maximum file size: 5 MB | .xlsx, .xls only
+                            </p>
                           </div>
-                          <div className="bill-file-upload" onClick={triggerBulkFileInput}>
-                            <UploadCloud size={32} color="var(--primary)" style={{ marginBottom: '0.5rem' }} />
-                            <p style={{ margin: 0, color: 'var(--text-dark)', fontWeight: '500' }}>
-                              {bulkFile ? bulkFile.name : 'Click to select Excel file'}
+                          <button 
+                            type="button" 
+                            onClick={downloadTemplate} 
+                            className="btn btn-outline"
+                            style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', backgroundColor: '#ecfdf5', color: '#059669', borderColor: '#a7f3d0', fontWeight: '700', padding: '0.45rem 0.9rem', fontSize: '0.85rem' }}
+                            title="Download the official 18-column Excel template with sample data"
+                          >
+                            <Download size={15} /> Download Excel Template
+                          </button>
+                        </div>
+
+                        {/* Upload Box / Dropzone */}
+                        {!bulkFile ? (
+                          <div 
+                            onClick={triggerBulkFileInput}
+                            style={{ 
+                              border: '2px dashed #cbd5e1', 
+                              borderRadius: '0.75rem', 
+                              padding: '2rem 1.25rem', 
+                              textAlign: 'center', 
+                              backgroundColor: '#faf5ff', 
+                              cursor: 'pointer',
+                              transition: 'all 0.2s ease',
+                              display: 'flex',
+                              flexDirection: 'column',
+                              alignItems: 'center',
+                              justifyContent: 'center'
+                            }}
+                            onMouseEnter={e => { e.currentTarget.style.borderColor = '#9333ea'; e.currentTarget.style.backgroundColor = '#f3e8ff'; }}
+                            onMouseLeave={e => { e.currentTarget.style.borderColor = '#cbd5e1'; e.currentTarget.style.backgroundColor = '#faf5ff'; }}
+                          >
+                            <UploadCloud size={40} color="#9333ea" style={{ marginBottom: '0.5rem' }} />
+                            <h3 style={{ margin: '0 0 0.2rem 0', fontSize: '1.05rem', fontWeight: '700', color: '#581c87' }}>
+                              Choose Excel File
+                            </h3>
+                            <p style={{ margin: 0, fontSize: '0.82rem', color: '#6b21a8' }}>
+                              Drag & drop or browse to select your completed billing Excel sheet (.xlsx, .xls)
                             </p>
-                            {bulkFile && (
-                              <button type="button" onClick={clearBulkFile} style={{ marginTop: '0.5rem', padding: '0.2rem 0.5rem', backgroundColor: '#fee2e2', color: '#ef4444', border: 'none', borderRadius: '0.2rem', cursor: 'pointer', fontSize: '0.8rem', fontWeight: 'bold' }}>
-                                Remove File
-                              </button>
-                            )}
-                            <p style={{ margin: '0.25rem 0 0 0', fontSize: '0.85rem', color: 'var(--text-light)' }}>
-                              Ensure columns match: Received Date, Company Name, Address, Invoice No, etc.
-                            </p>
+                            <span style={{ marginTop: '0.6rem', fontSize: '0.75rem', backgroundColor: '#e9d5ff', color: '#6b21a8', padding: '0.2rem 0.5rem', borderRadius: '0.25rem', fontWeight: '600' }}>
+                              Exact 18-Column Template Supported
+                            </span>
                             <input 
                               type="file" 
                               ref={bulkFileInputRef}
                               onChange={handleBulkFileChange}
                               accept=".xlsx, .xls"
-                              required
                               style={{ display: 'none' }}
                             />
                           </div>
-                          {bulkData.length > 0 && (
-                            <div style={{ marginTop: '1rem', padding: '0.75rem', backgroundColor: '#e0e7ff', color: '#3730a3', borderRadius: '0.35rem', fontSize: '0.9rem', fontWeight: '600', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                              <span>
-                                <Package size={18} style={{ display: 'inline', verticalAlign: 'text-bottom', marginRight: '0.5rem' }} />
-                                Found <strong>{bulkData.length.toLocaleString()}</strong> records ready to be imported.
-                              </span>
-                              <span style={{ fontSize: '0.8rem', backgroundColor: '#c7d2fe', padding: '0.2rem 0.5rem', borderRadius: '0.25rem' }}>
-                                Auto-Sequential Bill Numbers
-                              </span>
+                        ) : (
+                          <div style={{ backgroundColor: 'white', border: '1.5px solid #e2e8f0', borderRadius: '0.75rem', padding: '0.85rem 1rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                              <div style={{ backgroundColor: '#ecfdf5', padding: '0.5rem', borderRadius: '0.5rem', color: '#059669' }}>
+                                <FileSpreadsheet size={22} />
+                              </div>
+                              <div>
+                                <div style={{ fontWeight: '700', color: '#1e293b', fontSize: '0.92rem' }}>{bulkFile.name}</div>
+                                <div style={{ fontSize: '0.78rem', color: '#64748b' }}>
+                                  {(bulkFile.size / 1024).toFixed(1)} KB • {bulkData.length} records found
+                                </div>
+                              </div>
                             </div>
-                          )}
+                            <div style={{ display: 'flex', gap: '0.5rem' }}>
+                              <button 
+                                type="button" 
+                                onClick={handleReValidate}
+                                className="btn btn-outline"
+                                style={{ padding: '0.35rem 0.65rem', fontSize: '0.82rem', display: 'flex', alignItems: 'center', gap: '0.3rem' }}
+                                title="Re-validate rows against current registry"
+                              >
+                                <RefreshCw size={13} /> Validate Excel
+                              </button>
+                              <button 
+                                type="button" 
+                                onClick={clearBulkFile}
+                                className="btn btn-outline"
+                                style={{ padding: '0.35rem 0.65rem', fontSize: '0.82rem', color: '#dc2626', borderColor: '#fca5a5', backgroundColor: '#fef2f2', display: 'flex', alignItems: 'center', gap: '0.3rem' }}
+                              >
+                                <X size={13} /> Clear File
+                              </button>
+                            </div>
+                          </div>
+                        )}
 
-                          {uploadProgress && (
-                            <div style={{ marginTop: '1rem', backgroundColor: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: '0.5rem', padding: '0.85rem' }}>
-                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem', fontSize: '0.88rem', fontWeight: '700', color: '#1e293b' }}>
-                                <span>Uploading Batch {uploadProgress.chunkIndex} of {uploadProgress.totalChunks}...</span>
-                                <span style={{ color: '#4f46e5' }}>{uploadProgress.current.toLocaleString()} / {uploadProgress.total.toLocaleString()} ({uploadProgress.percent}%)</span>
-                              </div>
-                              <div style={{ width: '100%', height: '10px', backgroundColor: '#e2e8f0', borderRadius: '5px', overflow: 'hidden' }}>
-                                <div style={{ width: `${uploadProgress.percent}%`, height: '100%', backgroundColor: '#4f46e5', transition: 'width 0.3s ease' }}></div>
+                        {/* Validation Summary Badges */}
+                        {validationSummary && (
+                          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: '0.5rem' }}>
+                            <div style={{ backgroundColor: '#f1f5f9', border: '1px solid #cbd5e1', borderRadius: '0.5rem', padding: '0.6rem', textAlign: 'center' }}>
+                              <div style={{ fontSize: '0.72rem', fontWeight: '600', color: '#64748b' }}>Total Found</div>
+                              <div style={{ fontSize: '1.2rem', fontWeight: '800', color: '#1e293b' }}>{validationSummary.totalRecords}</div>
+                            </div>
+                            <div style={{ backgroundColor: '#ecfdf5', border: '1px solid #a7f3d0', borderRadius: '0.5rem', padding: '0.6rem', textAlign: 'center' }}>
+                              <div style={{ fontSize: '0.72rem', fontWeight: '600', color: '#059669' }}>Valid Records</div>
+                              <div style={{ fontSize: '1.2rem', fontWeight: '800', color: '#047857' }}>✅ {validationSummary.validRecords}</div>
+                            </div>
+                            <div style={{ backgroundColor: validationSummary.errorRecords > 0 ? '#fef2f2' : '#f8fafc', border: validationSummary.errorRecords > 0 ? '1px solid #fca5a5' : '1px solid #e2e8f0', borderRadius: '0.5rem', padding: '0.6rem', textAlign: 'center' }}>
+                              <div style={{ fontSize: '0.72rem', fontWeight: '600', color: validationSummary.errorRecords > 0 ? '#b91c1c' : '#64748b' }}>Errors Found</div>
+                              <div style={{ fontSize: '1.2rem', fontWeight: '800', color: validationSummary.errorRecords > 0 ? '#dc2626' : '#64748b' }}>
+                                {validationSummary.errorRecords > 0 ? `❌ ${validationSummary.errorRecords}` : '0'}
                               </div>
                             </div>
-                          )}
-                        </div>
-                        <div className="bill-form-actions">
+                            <div style={{ backgroundColor: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: '0.5rem', padding: '0.6rem', textAlign: 'center' }}>
+                              <div style={{ fontSize: '0.72rem', fontWeight: '600', color: '#1d4ed8' }}>Total Amount</div>
+                              <div style={{ fontSize: '1.15rem', fontWeight: '800', color: '#1e40af' }}>
+                                ₹{validationSummary.totalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                              </div>
+                            </div>
+                          </div>
+                        )}
+
+                        {/* Row-by-Row Error List Banner */}
+                        {validationSummary && validationSummary.errorList.length > 0 && (
+                          <div style={{ backgroundColor: '#fff1f2', border: '1.5px solid #fecdd3', borderRadius: '0.5rem', padding: '0.85rem', color: '#9f1239' }}>
+                            <div style={{ fontWeight: '800', fontSize: '0.88rem', marginBottom: '0.4rem', display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                              ⚠️ Validation Errors to Resolve ({validationSummary.errorList.length}):
+                            </div>
+                            <div style={{ maxHeight: '110px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '0.3rem', fontSize: '0.78rem' }}>
+                              {validationSummary.errorList.map((err, idx) => (
+                                <div key={idx} style={{ backgroundColor: 'white', padding: '0.3rem 0.5rem', borderRadius: '0.25rem', border: '1px solid #ffe4e6' }}>
+                                  <strong>Row {err.rowNumber} ({err.regNo}):</strong> {err.message}
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+
+                        {/* Live Preview Table */}
+                        {validatedRows.length > 0 && (
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                              <span style={{ fontSize: '0.88rem', fontWeight: '700', color: '#1e293b' }}>
+                                📋 Preview Table ({validatedRows.length} rows)
+                              </span>
+                              <span style={{ fontSize: '0.75rem', color: '#64748b' }}>
+                                Scroll horizontally to view all 18 columns
+                              </span>
+                            </div>
+                            <div style={{ border: '1px solid #cbd5e1', borderRadius: '0.5rem', overflow: 'auto', maxHeight: '340px', backgroundColor: 'white' }}>
+                              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem', textAlign: 'left', minWidth: '1300px' }}>
+                                <thead style={{ backgroundColor: '#f1f5f9', position: 'sticky', top: 0, zIndex: 5, borderBottom: '2px solid #cbd5e1' }}>
+                                  <tr>
+                                    <th style={{ padding: '0.55rem 0.7rem', color: '#475569', fontWeight: '700' }}>#</th>
+                                    <th style={{ padding: '0.55rem 0.7rem', color: '#475569', fontWeight: '700' }}>Status</th>
+                                    <th style={{ padding: '0.55rem 0.7rem', color: '#475569', fontWeight: '700' }}>Bill Register No</th>
+                                    <th style={{ padding: '0.55rem 0.7rem', color: '#475569', fontWeight: '700' }}>Received Date</th>
+                                    <th style={{ padding: '0.55rem 0.7rem', color: '#475569', fontWeight: '700' }}>Company Name</th>
+                                    <th style={{ padding: '0.55rem 0.7rem', color: '#475569', fontWeight: '700' }}>Address</th>
+                                    <th style={{ padding: '0.55rem 0.7rem', color: '#475569', fontWeight: '700' }}>Invoice No</th>
+                                    <th style={{ padding: '0.55rem 0.7rem', color: '#475569', fontWeight: '700' }}>Invoice Date</th>
+                                    <th style={{ padding: '0.55rem 0.7rem', color: '#475569', fontWeight: '700', textAlign: 'right' }}>Amount (₹)</th>
+                                    <th style={{ padding: '0.55rem 0.7rem', color: '#475569', fontWeight: '700' }}>Supply Order No</th>
+                                    <th style={{ padding: '0.55rem 0.7rem', color: '#475569', fontWeight: '700' }}>Supply Order Date</th>
+                                    <th style={{ padding: '0.55rem 0.7rem', color: '#475569', fontWeight: '700' }}>Supply To</th>
+                                    <th style={{ padding: '0.55rem 0.7rem', color: '#475569', fontWeight: '700' }}>Expenditure Head</th>
+                                    <th style={{ padding: '0.55rem 0.7rem', color: '#475569', fontWeight: '700' }}>Sub Head</th>
+                                    <th style={{ padding: '0.55rem 0.7rem', color: '#475569', fontWeight: '700' }}>Detail Head</th>
+                                    <th style={{ padding: '0.55rem 0.7rem', color: '#475569', fontWeight: '700' }}>Forward To</th>
+                                    <th style={{ padding: '0.55rem 0.7rem', color: '#475569', fontWeight: '700' }}>Remarks / Errors</th>
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {validatedRows.map((r) => (
+                                    <tr 
+                                      key={r.rowNumber} 
+                                      style={{ 
+                                        borderBottom: '1px solid #e2e8f0', 
+                                        backgroundColor: r.isValid ? 'white' : '#fef2f2',
+                                        transition: 'background-color 0.15s' 
+                                      }}
+                                    >
+                                      <td style={{ padding: '0.45rem 0.7rem', fontWeight: '600', color: '#64748b' }}>{r.rowNumber}</td>
+                                      <td style={{ padding: '0.45rem 0.7rem' }}>
+                                        {r.isValid ? (
+                                          <span style={{ backgroundColor: '#dcfce7', color: '#15803d', padding: '0.15rem 0.45rem', borderRadius: '0.25rem', fontWeight: '700', fontSize: '0.72rem', whiteSpace: 'nowrap' }}>
+                                            ✓ Valid
+                                          </span>
+                                        ) : (
+                                          <span style={{ backgroundColor: '#fee2e2', color: '#b91c1c', padding: '0.15rem 0.45rem', borderRadius: '0.25rem', fontWeight: '700', fontSize: '0.72rem', whiteSpace: 'nowrap' }}>
+                                            ✕ Error
+                                          </span>
+                                        )}
+                                      </td>
+                                      <td style={{ padding: '0.45rem 0.7rem', fontWeight: '700', fontFamily: 'monospace' }}>
+                                        {r.data.billRegisterNo || '—'}
+                                      </td>
+                                      <td style={{ padding: '0.45rem 0.7rem', whiteSpace: 'nowrap' }}>{r.data.receivedDate || '—'}</td>
+                                      <td style={{ padding: '0.45rem 0.7rem', fontWeight: '600', color: '#1e293b' }}>{r.data.companyName || '—'}</td>
+                                      <td style={{ padding: '0.45rem 0.7rem', color: '#64748b', maxWidth: '140px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={r.data.address}>
+                                        {r.data.address || '—'}
+                                      </td>
+                                      <td style={{ padding: '0.45rem 0.7rem', fontWeight: '600' }}>{r.data.invoiceNo || '—'}</td>
+                                      <td style={{ padding: '0.45rem 0.7rem', whiteSpace: 'nowrap' }}>{r.data.invoiceDate || '—'}</td>
+                                      <td style={{ padding: '0.45rem 0.7rem', fontWeight: '700', color: '#047857', textAlign: 'right' }}>
+                                        ₹{Number(r.data.amount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                                      </td>
+                                      <td style={{ padding: '0.45rem 0.7rem' }}>{r.data.supplyOrderNo || '—'}</td>
+                                      <td style={{ padding: '0.45rem 0.7rem', whiteSpace: 'nowrap' }}>{r.data.supplyOrderDate || '—'}</td>
+                                      <td style={{ padding: '0.45rem 0.7rem' }}>{r.data.supplyTo || '—'}</td>
+                                      <td style={{ padding: '0.45rem 0.7rem' }}>{r.data.expenditureHead || '—'}</td>
+                                      <td style={{ padding: '0.45rem 0.7rem' }}>{r.data.subHead || '—'}</td>
+                                      <td style={{ padding: '0.45rem 0.7rem' }}>{r.data.detailHead || '—'}</td>
+                                      <td style={{ padding: '0.45rem 0.7rem', color: '#4338ca', fontWeight: '500' }}>{r.data.billForwardTo || '—'}</td>
+                                      <td style={{ padding: '0.45rem 0.7rem' }}>
+                                        {r.isValid ? (
+                                          <span style={{ color: '#059669', fontWeight: '600', fontSize: '0.75rem' }}>Ready to import</span>
+                                        ) : (
+                                          <span style={{ color: '#dc2626', fontWeight: '600', fontSize: '0.75rem' }}>{r.errors.join('; ')}</span>
+                                        )}
+                                      </td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
+                          </div>
+                        )}
+
+                        {/* Progress Bar */}
+                        {uploadProgress && (
+                          <div style={{ backgroundColor: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: '0.5rem', padding: '0.75rem' }}>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.4rem', fontSize: '0.85rem', fontWeight: '700', color: '#1e293b' }}>
+                              <span>Importing Batch {uploadProgress.chunkIndex} of {uploadProgress.totalChunks}...</span>
+                              <span style={{ color: '#4f46e5' }}>{uploadProgress.current.toLocaleString()} / {uploadProgress.total.toLocaleString()} ({uploadProgress.percent}%)</span>
+                            </div>
+                            <div style={{ width: '100%', height: '8px', backgroundColor: '#e2e8f0', borderRadius: '4px', overflow: 'hidden' }}>
+                              <div style={{ width: `${uploadProgress.percent}%`, height: '100%', backgroundColor: '#4f46e5', transition: 'width 0.3s ease' }}></div>
+                            </div>
+                          </div>
+                        )}
+
+                        {/* Action Buttons */}
+                        <div style={{ display: 'flex', gap: '0.75rem', marginTop: '0.25rem' }}>
                           <button 
-                            type="submit" 
-                            className="btn btn-primary btn-large" 
-                            disabled={isSubmitting || bulkData.length === 0}
+                            type="button" 
+                            onClick={handleBulkSubmit}
+                            disabled={isSubmitting || !validationSummary || validationSummary.validRecords === 0}
+                            className="btn btn-primary btn-large"
                             style={{ 
-                              opacity: (isSubmitting || bulkData.length === 0) ? 0.7 : 1, 
-                              cursor: (isSubmitting || bulkData.length === 0) ? 'not-allowed' : 'pointer',
+                              flex: 1,
+                              padding: '0.75rem 1.25rem',
+                              fontSize: '0.95rem',
+                              fontWeight: '700',
+                              opacity: (isSubmitting || !validationSummary || validationSummary.validRecords === 0) ? 0.6 : 1,
+                              cursor: (isSubmitting || !validationSummary || validationSummary.validRecords === 0) ? 'not-allowed' : 'pointer',
                               display: 'flex',
                               alignItems: 'center',
                               justifyContent: 'center',
@@ -2020,18 +2570,30 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                           >
                             {isSubmitting ? (
                               <>
-                                <RefreshCw size={18} className="spin-animation" />
-                                {uploadProgress ? `Importing (${uploadProgress.percent}%)...` : 'Uploading...'}
+                                <RefreshCw size={16} className="spin-animation" />
+                                {uploadProgress ? `Importing Bills (${uploadProgress.percent}%)...` : 'Processing Import...'}
                               </>
                             ) : (
                               <>
-                                <UploadCloud size={18} />
-                                {bulkData.length > 0 ? `Upload ${bulkData.length.toLocaleString()} Bills` : 'Select Excel File to Upload'}
+                                <UploadCloud size={16} />
+                                {validationSummary && validationSummary.validRecords > 0 
+                                  ? `Import ${validationSummary.validRecords} Bills` 
+                                  : 'Import Bills'}
                               </>
                             )}
                           </button>
+                          {bulkFile && (
+                            <button 
+                              type="button" 
+                              onClick={clearBulkFile}
+                              className="btn btn-outline btn-large"
+                              style={{ padding: '0.75rem 1.25rem' }}
+                            >
+                              Cancel
+                            </button>
+                          )}
                         </div>
-                      </form>
+                      </div>
                     );
                   })()
                 )}

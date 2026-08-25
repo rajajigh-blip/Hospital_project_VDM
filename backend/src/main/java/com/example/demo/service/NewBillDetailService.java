@@ -721,6 +721,14 @@ public class NewBillDetailService {
         List<StockOfficerBill> stockOfficerBillsToSave = new java.util.ArrayList<>();
         List<BillSectionOfficerBill> sectionBillsToSave = new java.util.ArrayList<>();
 
+        java.util.Set<String> existingDbRegNos = new java.util.HashSet<>();
+        for (NewBillDetail b : all) {
+            if (b.getBillRegisterNo() != null && !b.getBillRegisterNo().isBlank()) {
+                existingDbRegNos.add(b.getBillRegisterNo().trim().toUpperCase());
+            }
+        }
+        java.util.Set<String> batchRegNos = new java.util.HashSet<>();
+
         for (NewBillDetail bill : bills) {
             cleanCompanyAddress(bill);
             int targetYear = extractYearFromBill(bill);
@@ -749,7 +757,7 @@ public class NewBillDetailService {
                 }
                 
                 batchInvoices.add(batchKey);
-                existingDbInvoices.add(batchKey); // Also update in-memory so subsequent duplicate rows are caught
+                existingDbInvoices.add(batchKey);
             }
 
             // Auto-register new company in company master
@@ -772,22 +780,33 @@ public class NewBillDetailService {
                 bill.setBillRegisterNo(targetYear + "-" + nextSeq);
             } else {
                 String regNo = bill.getBillRegisterNo().trim();
-                if (!regNo.startsWith(targetYear + "-")) {
-                    String numPart = regNo.contains("-") ? regNo.substring(regNo.lastIndexOf("-") + 1) : regNo;
-                    int seq = 1;
-                    try {
-                        seq = Integer.parseInt(numPart.replaceAll("\\D", ""));
-                        if (seq > 1000000) seq -= 1000000;
-                    } catch (Exception e) {}
-                    bill.setBillRegisterNo(targetYear + "-" + seq);
+                if (batchRegNos.contains(regNo.toUpperCase()) || existingDbRegNos.contains(regNo.toUpperCase())) {
+                    throw new RuntimeException("DUPLICATE BILL REGISTER NO: '" + regNo + "' already exists in the system or upload batch!");
                 }
+                bill.setBillRegisterNo(regNo);
+                batchRegNos.add(regNo.toUpperCase());
+                existingDbRegNos.add(regNo.toUpperCase());
             }
 
+            String rawForward = bill.getBillForwardTo();
             String targetSO = bill.getTargetStockOfficer();
             if (targetSO == null || targetSO.trim().isEmpty()) {
-                targetSO = bill.getBillForwardTo();
+                targetSO = rawForward;
             }
-            if (targetSO == null || targetSO.trim().isEmpty()) {
+            if (targetSO != null && !targetSO.isBlank()) {
+                String upper = targetSO.toUpperCase();
+                if (upper.contains("STOCK OFFICER-5") || upper.contains("STOCK OFFICER 5") || upper.contains("SO-5") || upper.contains("SO5") || upper.contains("STOCK5") || upper.contains("STOCK-5")) {
+                    targetSO = "Stock Officer-5";
+                } else if (upper.contains("STOCK OFFICER-4") || upper.contains("STOCK OFFICER 4") || upper.contains("SO-4") || upper.contains("SO4") || upper.contains("STOCK4") || upper.contains("STOCK-4")) {
+                    targetSO = "Stock Officer-4";
+                } else if (upper.contains("STOCK OFFICER-3") || upper.contains("STOCK OFFICER 3") || upper.contains("SO-3") || upper.contains("SO3") || upper.contains("STOCK3") || upper.contains("STOCK-3")) {
+                    targetSO = "Stock Officer-3";
+                } else if (upper.contains("STOCK OFFICER-2") || upper.contains("STOCK OFFICER 2") || upper.contains("SO-2") || upper.contains("SO2") || upper.contains("STOCK2") || upper.contains("STOCK-2")) {
+                    targetSO = "Stock Officer-2";
+                } else {
+                    targetSO = "Stock Officer-1";
+                }
+            } else {
                 targetSO = "Stock Officer-1";
             }
             bill.setTargetStockOfficer(targetSO);
