@@ -92,6 +92,12 @@ public class CompanyController {
         return org.springframework.http.ResponseEntity.ok(companyRepository.save(company));
     }
 
+    @DeleteMapping("/all")
+    public org.springframework.http.ResponseEntity<?> deleteAllCompanies() {
+        companyRepository.deleteAll();
+        return org.springframework.http.ResponseEntity.ok(java.util.Map.of("message", "All companies deleted successfully"));
+    }
+
     @DeleteMapping("/{id}")
     public void deleteCompany(@PathVariable Long id) {
         companyRepository.deleteById(id);
