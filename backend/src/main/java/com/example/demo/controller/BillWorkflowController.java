@@ -6,6 +6,7 @@ import com.example.demo.entity.A3;
 import com.example.demo.entity.A4;
 import com.example.demo.entity.ApprovalBill;
 import com.example.demo.entity.AssistantBill;
+import com.example.demo.entity.AssistantBaseTable;
 import com.example.demo.entity.NewBillDetail;
 import com.example.demo.entity.StockOfficerBill;
 import com.example.demo.repository.A1Repository;
@@ -54,6 +55,9 @@ public class BillWorkflowController {
 
     @Autowired
     private A4Repository a4Repository;
+
+    @jakarta.persistence.PersistenceContext
+    private jakarta.persistence.EntityManager entityManager;
 
     // Get live pipeline stats for Route 1 verification cards
     @GetMapping("/pipeline-stats")
@@ -521,201 +525,280 @@ public class BillWorkflowController {
                 return ResponseEntity.badRequest().body(Map.of("success", false, "message", "No bill IDs provided"));
             }
 
-            int count = 0;
+            String targetNorm = targetStage.toUpperCase();
+            if ("S1".equals(targetNorm) || "B1".equals(targetNorm)) targetNorm = "A1";
+            else if ("S2".equals(targetNorm) || "B2".equals(targetNorm)) targetNorm = "A2";
+            else if ("B3".equals(targetNorm) || "CMCHIS".equals(targetNorm) || "CMCHIS-1".equals(targetNorm)) targetNorm = "A3";
+            else if ("ACCOUNTANT".equals(targetNorm)) targetNorm = "A4";
+            else if ("OS_VERIFIER".equals(targetNorm) || "SUPERINTENDENT".equals(targetNorm) || "VERIFIER".equals(targetNorm)) targetNorm = "OS";
+            else if ("JAO_APPROVER".equals(targetNorm) || "APPROVER".equals(targetNorm)) targetNorm = "JAO";
+            else if ("BILLING_ENTRY".equals(targetNorm) || "ENTRY".equals(targetNorm) || "NEW_BILLS".equals(targetNorm)) targetNorm = "BILLING_ENTRY";
+            else if ("RECORD_CLERK".equals(targetNorm) || "RC".equals(targetNorm)) targetNorm = "RC";
+
+            final String finalTarget = targetNorm;
+            String statusDisplayName = ("PUSHBACK".equalsIgnoreCase(action) ? "Pushed back to " : "Forwarded to ") + getStageDisplayName(targetNorm);
+
+            List<Long> idsList = new java.util.ArrayList<>();
+            List<String> regNosList = new java.util.ArrayList<>();
+
             for (Object idObj : rawIds) {
-                try {
-                    Long billId = null;
-                    String billRegNo = null;
-                    if (idObj instanceof Map) {
-                        @SuppressWarnings("unchecked")
-                        Map<String, Object> mapObj = (Map<String, Object>) idObj;
-                        if (mapObj.get("id") != null) billId = Long.valueOf(mapObj.get("id").toString());
-                        if (mapObj.get("billRegisterNo") != null) billRegNo = mapObj.get("billRegisterNo").toString();
+                if (idObj instanceof Map) {
+                    @SuppressWarnings("unchecked")
+                    Map<String, Object> mapObj = (Map<String, Object>) idObj;
+                    if (mapObj.get("id") != null && !mapObj.get("id").toString().isBlank()) {
+                        try { idsList.add(Long.valueOf(mapObj.get("id").toString().trim())); } catch (Exception ignored) {}
+                    }
+                    if (mapObj.get("billRegisterNo") != null && !mapObj.get("billRegisterNo").toString().isBlank()) {
+                        regNosList.add(mapObj.get("billRegisterNo").toString().trim());
+                    }
+                } else if (idObj != null) {
+                    String str = idObj.toString().trim();
+                    if (str.matches("^\\d+$")) {
+                        try { idsList.add(Long.valueOf(str)); } catch (Exception ignored) {}
                     } else {
-                        String str = idObj.toString();
-                        if (str.matches("^\\d+$")) billId = Long.valueOf(str);
-                        else billRegNo = str;
+                        regNosList.add(str);
                     }
-
-                    if (billRegNo == null && billId != null) {
-                        Optional<ApprovalBill> appOpt = approvalBillRepository.findById(billId);
-                        if (appOpt.isPresent()) billRegNo = appOpt.get().getBillRegisterNo();
-                        if (billRegNo == null) {
-                            Optional<AssistantBill> rcOpt = assistantBillRepository.findById(billId);
-                            if (rcOpt.isPresent()) billRegNo = rcOpt.get().getBillRegisterNo();
-                        }
-                        if (billRegNo == null) {
-                            Optional<A1> a1Opt = a1Repository.findById(billId);
-                            if (a1Opt.isPresent()) billRegNo = a1Opt.get().getBillRegisterNo();
-                        }
-                        if (billRegNo == null) {
-                            Optional<A2> a2Opt = a2Repository.findById(billId);
-                            if (a2Opt.isPresent()) billRegNo = a2Opt.get().getBillRegisterNo();
-                        }
-                        if (billRegNo == null) {
-                            Optional<A3> a3Opt = a3Repository.findById(billId);
-                            if (a3Opt.isPresent()) billRegNo = a3Opt.get().getBillRegisterNo();
-                        }
-                        if (billRegNo == null) {
-                            Optional<A4> a4Opt = a4Repository.findById(billId);
-                            if (a4Opt.isPresent()) billRegNo = a4Opt.get().getBillRegisterNo();
-                        }
-                        if (billRegNo == null) {
-                            Optional<NewBillDetail> nbOpt = repository.findById(billId);
-                            if (nbOpt.isPresent()) billRegNo = nbOpt.get().getBillRegisterNo();
-                        }
-                    }
-
-                    if (billRegNo == null) continue;
-                    final String finalRegNo = billRegNo;
-
-                    Optional<NewBillDetail> masterOpt = repository.findByBillRegisterNo(finalRegNo);
-                    NewBillDetail master = masterOpt.orElse(null);
-
-                    String targetNorm = targetStage.toUpperCase();
-                    if ("S1".equals(targetNorm) || "B1".equals(targetNorm)) targetNorm = "A1";
-                    else if ("S2".equals(targetNorm) || "B2".equals(targetNorm)) targetNorm = "A2";
-                    else if ("B3".equals(targetNorm) || "CMCHIS".equals(targetNorm) || "CMCHIS-1".equals(targetNorm)) targetNorm = "A3";
-                    else if ("ACCOUNTANT".equals(targetNorm)) targetNorm = "A4";
-                    else if ("OS_VERIFIER".equals(targetNorm) || "SUPERINTENDENT".equals(targetNorm) || "VERIFIER".equals(targetNorm)) targetNorm = "OS";
-                    else if ("JAO_APPROVER".equals(targetNorm) || "APPROVER".equals(targetNorm)) targetNorm = "JAO";
-                    else if ("BILLING_ENTRY".equals(targetNorm) || "ENTRY".equals(targetNorm) || "NEW_BILLS".equals(targetNorm)) targetNorm = "BILLING_ENTRY";
-                    else if ("RECORD_CLERK".equals(targetNorm) || "RC".equals(targetNorm)) targetNorm = "RC";
-
-                    // Update Master NewBillDetail
-                    if (master != null) {
-                        master.setCurrentStage(targetNorm);
-                        master.setBillStatus(("PUSHBACK".equalsIgnoreCase(action) ? "Pushed back to " : "Forwarded to ") + getStageDisplayName(targetNorm));
-                        master.setReturnReason(reason);
-                        master.setUpdatedAt(LocalDateTime.now());
-                        repository.save(master);
-                    }
-
-                    // Remove or update from existing tables depending on destination
-                    if ("BILLING_ENTRY".equals(targetNorm)) {
-                        a1Repository.findAll().stream().filter(b -> finalRegNo.equals(b.getBillRegisterNo())).forEach(a1Repository::delete);
-                        a2Repository.findAll().stream().filter(b -> finalRegNo.equals(b.getBillRegisterNo())).forEach(a2Repository::delete);
-                        a3Repository.findAll().stream().filter(b -> finalRegNo.equals(b.getBillRegisterNo())).forEach(a3Repository::delete);
-                        a4Repository.findAll().stream().filter(b -> finalRegNo.equals(b.getBillRegisterNo())).forEach(a4Repository::delete);
-                        assistantBillRepository.findByBillRegisterNo(finalRegNo).forEach(assistantBillRepository::delete);
-                        approvalBillRepository.findByBillRegisterNo(finalRegNo).ifPresent(approvalBillRepository::delete);
-
-                        if (master != null) {
-                            master.setCurrentStage("BILLING_ENTRY");
-                            master.setBillStatus("PENDING");
-                            repository.save(master);
-                        }
-                    } else if ("RC".equals(targetNorm)) {
-                        a1Repository.findAll().stream().filter(b -> finalRegNo.equals(b.getBillRegisterNo())).forEach(a1Repository::delete);
-                        a2Repository.findAll().stream().filter(b -> finalRegNo.equals(b.getBillRegisterNo())).forEach(a2Repository::delete);
-                        a3Repository.findAll().stream().filter(b -> finalRegNo.equals(b.getBillRegisterNo())).forEach(a3Repository::delete);
-                        a4Repository.findAll().stream().filter(b -> finalRegNo.equals(b.getBillRegisterNo())).forEach(a4Repository::delete);
-                        approvalBillRepository.findByBillRegisterNo(finalRegNo).ifPresent(approvalBillRepository::delete);
-
-                        List<AssistantBill> rcList = assistantBillRepository.findByBillRegisterNo(finalRegNo);
-                        if (rcList.isEmpty() && master != null) {
-                            AssistantBill rc = new AssistantBill();
-                            copyMasterToAssistantBase(master, rc);
-                            rc.setStatus("PENDING");
-                            rc.setTargetAssistant("RC");
-                            assistantBillRepository.save(rc);
-                        } else {
-                            for (AssistantBill rc : rcList) {
-                                rc.setStatus("PENDING");
-                                assistantBillRepository.save(rc);
-                            }
-                        }
-                    } else if ("A1".equals(targetNorm) || "A2".equals(targetNorm) || "A3".equals(targetNorm) || "A4".equals(targetNorm)) {
-                        approvalBillRepository.findByBillRegisterNo(finalRegNo).ifPresent(approvalBillRepository::delete);
-
-                        // Clear other assistant tables
-                        if (!"A1".equals(targetNorm)) a1Repository.findAll().stream().filter(b -> finalRegNo.equals(b.getBillRegisterNo())).forEach(a1Repository::delete);
-                        if (!"A2".equals(targetNorm)) a2Repository.findAll().stream().filter(b -> finalRegNo.equals(b.getBillRegisterNo())).forEach(a2Repository::delete);
-                        if (!"A3".equals(targetNorm)) a3Repository.findAll().stream().filter(b -> finalRegNo.equals(b.getBillRegisterNo())).forEach(a3Repository::delete);
-                        if (!"A4".equals(targetNorm)) a4Repository.findAll().stream().filter(b -> finalRegNo.equals(b.getBillRegisterNo())).forEach(a4Repository::delete);
-
-                        if ("A1".equals(targetNorm)) {
-                            List<A1> existing = a1Repository.findAll().stream().filter(b -> finalRegNo.equals(b.getBillRegisterNo())).toList();
-                            if (existing.isEmpty() && master != null) {
-                                A1 a1 = new A1();
-                                copyMasterToAssistantBase(master, a1);
-                                a1.setStatus("PENDING");
-                                a1Repository.save(a1);
-                            } else {
-                                existing.forEach(b -> { b.setStatus("PENDING"); a1Repository.save(b); });
-                            }
-                        } else if ("A2".equals(targetNorm)) {
-                            List<A2> existing = a2Repository.findAll().stream().filter(b -> finalRegNo.equals(b.getBillRegisterNo())).toList();
-                            if (existing.isEmpty() && master != null) {
-                                A2 a2 = new A2();
-                                copyMasterToAssistantBase(master, a2);
-                                a2.setStatus("PENDING");
-                                a2Repository.save(a2);
-                            } else {
-                                existing.forEach(b -> { b.setStatus("PENDING"); a2Repository.save(b); });
-                            }
-                        } else if ("A3".equals(targetNorm)) {
-                            List<A3> existing = a3Repository.findAll().stream().filter(b -> finalRegNo.equals(b.getBillRegisterNo())).toList();
-                            if (existing.isEmpty() && master != null) {
-                                A3 a3 = new A3();
-                                copyMasterToAssistantBase(master, a3);
-                                a3.setStatus("PENDING");
-                                a3Repository.save(a3);
-                            } else {
-                                existing.forEach(b -> { b.setStatus("PENDING"); a3Repository.save(b); });
-                            }
-                        } else if ("A4".equals(targetNorm)) {
-                            List<A4> existing = a4Repository.findAll().stream().filter(b -> finalRegNo.equals(b.getBillRegisterNo())).toList();
-                            if (existing.isEmpty() && master != null) {
-                                A4 a4 = new A4();
-                                copyMasterToAssistantBase(master, a4);
-                                a4.setStatus("PENDING");
-                                a4Repository.save(a4);
-                            } else {
-                                existing.forEach(b -> { b.setStatus("PENDING"); a4Repository.save(b); });
-                            }
-                        }
-                    } else if ("OS".equals(targetNorm)) {
-                        a1Repository.findAll().stream().filter(b -> finalRegNo.equals(b.getBillRegisterNo())).forEach(b -> { b.setStatus("FORWARDED_TO_DISTRIBUTE"); a1Repository.save(b); });
-                        a2Repository.findAll().stream().filter(b -> finalRegNo.equals(b.getBillRegisterNo())).forEach(b -> { b.setStatus("FORWARDED_TO_DISTRIBUTE"); a2Repository.save(b); });
-                        a3Repository.findAll().stream().filter(b -> finalRegNo.equals(b.getBillRegisterNo())).forEach(b -> { b.setStatus("FORWARDED_TO_DISTRIBUTE"); a3Repository.save(b); });
-                        a4Repository.findAll().stream().filter(b -> finalRegNo.equals(b.getBillRegisterNo())).forEach(b -> { b.setStatus("FORWARDED_TO_DISTRIBUTE"); a4Repository.save(b); });
-
-                        Optional<ApprovalBill> appOpt = approvalBillRepository.findByBillRegisterNo(finalRegNo);
-                        ApprovalBill app = appOpt.orElse(new ApprovalBill());
-                        if (master != null) copyMasterToAssistantBase(master, app);
-                        app.setStatus("FORWARDED_TO_DISTRIBUTE");
-                        app.setApprovalStatus("PENDING");
-                        app.setSourceAssistant(sourceAssistant != null ? sourceAssistant : "A1");
-                        app.setAssistantTypeSource(sourceAssistant != null ? sourceAssistant : "A1");
-                        approvalBillRepository.save(app);
-                    } else if ("JAO".equals(targetNorm)) {
-                        a1Repository.findAll().stream().filter(b -> finalRegNo.equals(b.getBillRegisterNo())).forEach(b -> { b.setStatus("FORWARDED_TO_JAO"); a1Repository.save(b); });
-                        a2Repository.findAll().stream().filter(b -> finalRegNo.equals(b.getBillRegisterNo())).forEach(b -> { b.setStatus("FORWARDED_TO_JAO"); a2Repository.save(b); });
-                        a3Repository.findAll().stream().filter(b -> finalRegNo.equals(b.getBillRegisterNo())).forEach(b -> { b.setStatus("FORWARDED_TO_JAO"); a3Repository.save(b); });
-                        a4Repository.findAll().stream().filter(b -> finalRegNo.equals(b.getBillRegisterNo())).forEach(b -> { b.setStatus("FORWARDED_TO_JAO"); a4Repository.save(b); });
-
-                        Optional<ApprovalBill> appOpt = approvalBillRepository.findByBillRegisterNo(finalRegNo);
-                        ApprovalBill app = appOpt.orElse(new ApprovalBill());
-                        if (master != null) copyMasterToAssistantBase(master, app);
-                        app.setStatus("FORWARDED_TO_JAO");
-                        app.setApprovalStatus("PENDING");
-                        app.setSourceAssistant(sourceAssistant != null ? sourceAssistant : "OS");
-                        app.setAssistantTypeSource(sourceAssistant != null ? sourceAssistant : "OS");
-                        approvalBillRepository.save(app);
-                    }
-
-                    count++;
-                } catch (Exception e) {
-                    e.printStackTrace();
                 }
             }
 
+            int chunkSize = 400;
+            int maxLen = Math.max(idsList.size(), regNosList.size());
+            int totalProcessed = 0;
+
+            for (int i = 0; i < maxLen; i += chunkSize) {
+                List<Long> idChunk = i < idsList.size() ? idsList.subList(i, Math.min(i + chunkSize, idsList.size())) : List.of();
+                List<String> regChunk = i < regNosList.size() ? regNosList.subList(i, Math.min(i + chunkSize, regNosList.size())) : List.of();
+
+                boolean hasIds = !idChunk.isEmpty();
+                boolean hasRegs = !regChunk.isEmpty();
+
+                String whereSql = "";
+                if (hasIds && hasRegs) whereSql = " WHERE id IN :ids OR billRegisterNo IN :regs";
+                else if (hasIds) whereSql = " WHERE id IN :ids";
+                else if (hasRegs) whereSql = " WHERE billRegisterNo IN :regs";
+
+                // 1. Update Master NewBillDetail
+                if (hasRegs) {
+                    try {
+                        var nbQ = entityManager.createQuery("UPDATE NewBillDetail SET currentStage = :stage, billStatus = :status, returnReason = :reason, updatedAt = :now WHERE billRegisterNo IN :regs");
+                        nbQ.setParameter("stage", finalTarget);
+                        nbQ.setParameter("status", statusDisplayName);
+                        nbQ.setParameter("reason", reason);
+                        nbQ.setParameter("now", LocalDateTime.now());
+                        nbQ.setParameter("regs", regChunk);
+                        nbQ.executeUpdate();
+                    } catch (Exception ignored) {}
+                }
+
+                // 2. Stage-specific batch operations
+                if ("BILLING_ENTRY".equals(finalTarget)) {
+                    for (String tbl : List.of("A1", "A2", "A3", "A4", "AssistantBill", "ApprovalBill")) {
+                        try {
+                            var q = entityManager.createQuery("DELETE FROM " + tbl + whereSql);
+                            if (hasIds) q.setParameter("ids", idChunk);
+                            if (hasRegs) q.setParameter("regs", regChunk);
+                            q.executeUpdate();
+                        } catch (Exception ignored) {}
+                    }
+                } else if ("RC".equals(finalTarget)) {
+                    for (String tbl : List.of("A1", "A2", "A3", "A4", "ApprovalBill")) {
+                        try {
+                            var q = entityManager.createQuery("DELETE FROM " + tbl + whereSql);
+                            if (hasIds) q.setParameter("ids", idChunk);
+                            if (hasRegs) q.setParameter("regs", regChunk);
+                            q.executeUpdate();
+                        } catch (Exception ignored) {}
+                    }
+                    if (hasRegs) {
+                        try {
+                            var rcQ = entityManager.createQuery("UPDATE AssistantBill SET status = 'PENDING', targetAssistant = 'RC' WHERE billRegisterNo IN :regs");
+                            rcQ.setParameter("regs", regChunk);
+                            int aff = rcQ.executeUpdate();
+                            if (aff == 0) {
+                                // Fetch master details to create AssistantBill records if needed
+                                List<NewBillDetail> masters = entityManager.createQuery("SELECT b FROM NewBillDetail b WHERE b.billRegisterNo IN :regs", NewBillDetail.class)
+                                    .setParameter("regs", regChunk).getResultList();
+                                for (NewBillDetail m : masters) {
+                                    AssistantBill rc = new AssistantBill();
+                                    copyMasterToAssistantBase(m, rc);
+                                    rc.setStatus("PENDING");
+                                    rc.setTargetAssistant("RC");
+                                    assistantBillRepository.save(rc);
+                                }
+                            }
+                        } catch (Exception ignored) {}
+                    }
+                } else if ("A1".equals(finalTarget) || "A2".equals(finalTarget) || "A3".equals(finalTarget) || "A4".equals(finalTarget)) {
+                    try {
+                        var delApp = entityManager.createQuery("DELETE FROM ApprovalBill" + whereSql);
+                        if (hasIds) delApp.setParameter("ids", idChunk);
+                        if (hasRegs) delApp.setParameter("regs", regChunk);
+                        delApp.executeUpdate();
+                    } catch (Exception ignored) {}
+
+                    for (String tbl : List.of("A1", "A2", "A3", "A4")) {
+                        if (!tbl.equalsIgnoreCase(finalTarget)) {
+                            try {
+                                var q = entityManager.createQuery("DELETE FROM " + tbl + whereSql);
+                                if (hasIds) q.setParameter("ids", idChunk);
+                                if (hasRegs) q.setParameter("regs", regChunk);
+                                q.executeUpdate();
+                            } catch (Exception ignored) {}
+                        }
+                    }
+                    try {
+                        var rcQ = entityManager.createQuery("UPDATE AssistantBill SET status = :status" + whereSql);
+                        rcQ.setParameter("status", "FORWARDED_TO_" + finalTarget);
+                        if (hasIds) rcQ.setParameter("ids", idChunk);
+                        if (hasRegs) rcQ.setParameter("regs", regChunk);
+                        rcQ.executeUpdate();
+                    } catch (Exception ignored) {}
+
+                    // Update target table to PENDING or insert from Master
+                    try {
+                        var tgtQ = entityManager.createQuery("UPDATE " + finalTarget + " SET status = 'PENDING'" + whereSql);
+                        if (hasIds) tgtQ.setParameter("ids", idChunk);
+                        if (hasRegs) tgtQ.setParameter("regs", regChunk);
+                        int aff = tgtQ.executeUpdate();
+                        if (aff == 0 && hasRegs) {
+                            List<NewBillDetail> masters = entityManager.createQuery("SELECT b FROM NewBillDetail b WHERE b.billRegisterNo IN :regs", NewBillDetail.class)
+                                .setParameter("regs", regChunk).getResultList();
+                            for (NewBillDetail m : masters) {
+                                if ("A1".equalsIgnoreCase(finalTarget)) { A1 a = new A1(); copyMasterToAssistantBase(m, a); a.setStatus("PENDING"); a1Repository.save(a); }
+                                else if ("A2".equalsIgnoreCase(finalTarget)) { A2 a = new A2(); copyMasterToAssistantBase(m, a); a.setStatus("PENDING"); a2Repository.save(a); }
+                                else if ("A3".equalsIgnoreCase(finalTarget)) { A3 a = new A3(); copyMasterToAssistantBase(m, a); a.setStatus("PENDING"); a3Repository.save(a); }
+                                else if ("A4".equalsIgnoreCase(finalTarget)) { A4 a = new A4(); copyMasterToAssistantBase(m, a); a.setStatus("PENDING"); a4Repository.save(a); }
+                            }
+                        }
+                    } catch (Exception ignored) {}
+                } else if ("OS".equals(finalTarget)) {
+                    for (String tbl : List.of("A1", "A2", "A3", "A4", "AssistantBill")) {
+                        try {
+                            var q = entityManager.createQuery("UPDATE " + tbl + " SET status = 'FORWARDED_TO_DISTRIBUTE'" + whereSql);
+                            if (hasIds) q.setParameter("ids", idChunk);
+                            if (hasRegs) q.setParameter("regs", regChunk);
+                            q.executeUpdate();
+                        } catch (Exception ignored) {}
+                    }
+                    if (hasRegs) {
+                        try {
+                            List<NewBillDetail> masters = entityManager.createQuery("SELECT b FROM NewBillDetail b WHERE b.billRegisterNo IN :regs", NewBillDetail.class)
+                                .setParameter("regs", regChunk).getResultList();
+                            for (NewBillDetail m : masters) {
+                                Optional<ApprovalBill> appOpt = approvalBillRepository.findByBillRegisterNo(m.getBillRegisterNo());
+                                ApprovalBill app = appOpt.orElse(new ApprovalBill());
+                                copyMasterToAssistantBase(m, app);
+                                app.setStatus("FORWARDED_TO_DISTRIBUTE");
+                                app.setApprovalStatus("PENDING");
+                                app.setSourceAssistant(sourceAssistant != null ? sourceAssistant : "A1");
+                                app.setAssistantTypeSource(sourceAssistant != null ? sourceAssistant : "A1");
+                                approvalBillRepository.save(app);
+                            }
+                        } catch (Exception ignored) {}
+                    }
+                } else if ("JAO".equals(finalTarget)) {
+                    for (String tbl : List.of("A1", "A2", "A3", "A4", "AssistantBill")) {
+                        try {
+                            var q = entityManager.createQuery("UPDATE " + tbl + " SET status = 'FORWARDED_TO_JAO'" + whereSql);
+                            if (hasIds) q.setParameter("ids", idChunk);
+                            if (hasRegs) q.setParameter("regs", regChunk);
+                            q.executeUpdate();
+                        } catch (Exception ignored) {}
+                    }
+                    if (hasRegs) {
+                        try {
+                            List<NewBillDetail> masters = entityManager.createQuery("SELECT b FROM NewBillDetail b WHERE b.billRegisterNo IN :regs", NewBillDetail.class)
+                                .setParameter("regs", regChunk).getResultList();
+                            for (NewBillDetail m : masters) {
+                                Optional<ApprovalBill> appOpt = approvalBillRepository.findByBillRegisterNo(m.getBillRegisterNo());
+                                ApprovalBill app = appOpt.orElse(new ApprovalBill());
+                                copyMasterToAssistantBase(m, app);
+                                app.setStatus("FORWARDED_TO_JAO");
+                                app.setApprovalStatus("PENDING");
+                                app.setSourceAssistant(sourceAssistant != null ? sourceAssistant : "OS");
+                                app.setAssistantTypeSource(sourceAssistant != null ? sourceAssistant : "OS");
+                                approvalBillRepository.save(app);
+                            }
+                        } catch (Exception ignored) {}
+                    }
+                }
+
+                totalProcessed += Math.max(idChunk.size(), regChunk.size());
+            }
+
             String msg = ("PUSHBACK".equalsIgnoreCase(action) ? "Pushback Successfully" : "Forwarded Successfully");
-            return ResponseEntity.ok(Map.of("success", true, "message", msg, "count", count, "targetStage", targetStage));
+            return ResponseEntity.ok(Map.of("success", true, "message", msg, "count", totalProcessed, "targetStage", targetStage));
         } catch (Exception e) {
+            e.printStackTrace();
             return ResponseEntity.status(500).body(Map.of("success", false, "message", e.getMessage()));
         }
+    }
+
+    private boolean matchBill(com.example.demo.entity.AssistantBaseTable b, Long billId, String regNo) {
+        if (b == null) return false;
+        if (billId != null && billId.equals(b.getId())) return true;
+        if (regNo != null && !regNo.isBlank() && b.getBillRegisterNo() != null && !b.getBillRegisterNo().isBlank()) {
+            return regNo.trim().equalsIgnoreCase(b.getBillRegisterNo().trim());
+        }
+        return false;
+    }
+
+    private AssistantBaseTable findBillInAssistantRepos(Long billId, String regNo) {
+        if (billId != null) {
+            Optional<ApprovalBill> app = approvalBillRepository.findById(billId);
+            if (app.isPresent()) return app.get();
+            Optional<A1> a1 = a1Repository.findById(billId);
+            if (a1.isPresent()) return a1.get();
+            Optional<A2> a2 = a2Repository.findById(billId);
+            if (a2.isPresent()) return a2.get();
+            Optional<A3> a3 = a3Repository.findById(billId);
+            if (a3.isPresent()) return a3.get();
+            Optional<A4> a4 = a4Repository.findById(billId);
+            if (a4.isPresent()) return a4.get();
+            Optional<AssistantBill> rc = assistantBillRepository.findById(billId);
+            if (rc.isPresent()) return rc.get();
+        }
+        if (regNo != null && !regNo.isBlank()) {
+            String clean = regNo.trim();
+            Optional<ApprovalBill> app = approvalBillRepository.findAll().stream().filter(b -> clean.equalsIgnoreCase(b.getBillRegisterNo() != null ? b.getBillRegisterNo().trim() : "")).findFirst();
+            if (app.isPresent()) return app.get();
+            Optional<A1> a1 = a1Repository.findAll().stream().filter(b -> clean.equalsIgnoreCase(b.getBillRegisterNo() != null ? b.getBillRegisterNo().trim() : "")).findFirst();
+            if (a1.isPresent()) return a1.get();
+            Optional<A2> a2 = a2Repository.findAll().stream().filter(b -> clean.equalsIgnoreCase(b.getBillRegisterNo() != null ? b.getBillRegisterNo().trim() : "")).findFirst();
+            if (a2.isPresent()) return a2.get();
+            Optional<A3> a3 = a3Repository.findAll().stream().filter(b -> clean.equalsIgnoreCase(b.getBillRegisterNo() != null ? b.getBillRegisterNo().trim() : "")).findFirst();
+            if (a3.isPresent()) return a3.get();
+            Optional<A4> a4 = a4Repository.findAll().stream().filter(b -> clean.equalsIgnoreCase(b.getBillRegisterNo() != null ? b.getBillRegisterNo().trim() : "")).findFirst();
+            if (a4.isPresent()) return a4.get();
+            Optional<AssistantBill> rc = assistantBillRepository.findAll().stream().filter(b -> clean.equalsIgnoreCase(b.getBillRegisterNo() != null ? b.getBillRegisterNo().trim() : "")).findFirst();
+            if (rc.isPresent()) return rc.get();
+        }
+        return null;
+    }
+
+    private void copyAssistantBaseFields(AssistantBaseTable source, AssistantBaseTable target) {
+        if (source.getReceivedDate() != null) target.setReceivedDate(source.getReceivedDate());
+        if (source.getCompanyNameAndAddress() != null) target.setCompanyNameAndAddress(source.getCompanyNameAndAddress());
+        if (source.getInvoiceNo() != null) target.setInvoiceNo(source.getInvoiceNo());
+        if (source.getInvoiceDate() != null) target.setInvoiceDate(source.getInvoiceDate());
+        if (source.getAmount() != null) target.setAmount(source.getAmount());
+        if (source.getSupplyOrderNo() != null) target.setSupplyOrderNo(source.getSupplyOrderNo());
+        if (source.getSupplyOrderDate() != null) target.setSupplyOrderDate(source.getSupplyOrderDate());
+        if (source.getSupplyTo() != null) target.setSupplyTo(source.getSupplyTo());
+        if (source.getStockBookName() != null) target.setStockBookName(source.getStockBookName());
+        if (source.getStockBookPageNo() != null) target.setStockBookPageNo(source.getStockBookPageNo());
+        if (source.getPendingPaid() != null) target.setPendingPaid(source.getPendingPaid());
+        if (source.getPaymentMode() != null) target.setPaymentMode(source.getPaymentMode());
+        if (source.getPaidInvoiceAmount() != null) target.setPaidInvoiceAmount(source.getPaidInvoiceAmount());
+        if (source.getBillNetAmount() != null) target.setBillNetAmount(source.getBillNetAmount());
+        if (source.getPaidDate() != null) target.setPaidDate(source.getPaidDate());
+        if (source.getPaymentChequeTokenNo() != null) target.setPaymentChequeTokenNo(source.getPaymentChequeTokenNo());
+        if (source.getAttachedInvoiceName() != null) target.setAttachedInvoiceName(source.getAttachedInvoiceName());
+        if (source.getAttachedInvoiceType() != null) target.setAttachedInvoiceType(source.getAttachedInvoiceType());
+        if (source.getAttachedInvoiceData() != null) target.setAttachedInvoiceData(source.getAttachedInvoiceData());
+        if (source.getAttachedSupplyOrderName() != null) target.setAttachedSupplyOrderName(source.getAttachedSupplyOrderName());
+        if (source.getAttachedSupplyOrderType() != null) target.setAttachedSupplyOrderType(source.getAttachedSupplyOrderType());
+        if (source.getAttachedSupplyOrderData() != null) target.setAttachedSupplyOrderData(source.getAttachedSupplyOrderData());
     }
 
     private void copyMasterToAssistantBase(NewBillDetail master, com.example.demo.entity.AssistantBaseTable target) {
@@ -745,13 +828,22 @@ public class BillWorkflowController {
     }
 
     private String getStageDisplayName(String stage) {
-        if ("RC".equalsIgnoreCase(stage)) return "Billing Entry / Record Clerk";
-        if ("A1".equalsIgnoreCase(stage)) return "Assistant-1 (S1 / B1)";
-        if ("A2".equalsIgnoreCase(stage)) return "Assistant-2 (S2 / B2)";
-        if ("A3".equalsIgnoreCase(stage)) return "Assistant-3 (B3 - CMCHIS)";
-        if ("A4".equalsIgnoreCase(stage)) return "Accountant (A4)";
-        if ("OS".equalsIgnoreCase(stage)) return "Office Superintendent (Verifier)";
-        if ("JAO".equalsIgnoreCase(stage)) return "JAO (Approver)";
+        if (stage == null) return "Unknown Stage";
+        String s = stage.toUpperCase().trim();
+        if ("BILLING_ENTRY".equals(s) || "ENTRY".equals(s) || "NEW_BILLS".equals(s)) return "Billing Entry";
+        if ("SO1".equals(s) || "SO-1".equals(s) || "STOCK_OFFICER_1".equals(s)) return "Stock Officer-1 (SO-1)";
+        if ("SO2".equals(s) || "SO-2".equals(s) || "STOCK_OFFICER_2".equals(s)) return "Stock Officer-2 (SO-2)";
+        if ("SO3".equals(s) || "SO-3".equals(s) || "STOCK_OFFICER_3".equals(s)) return "Stock Officer-3 (SO-3)";
+        if ("SO4".equals(s) || "SO-4".equals(s) || "STOCK_OFFICER_4".equals(s)) return "Stock Officer-4 (SO-4)";
+        if ("SO5".equals(s) || "SO-5".equals(s) || "STOCK_OFFICER_5".equals(s)) return "Stock Officer-5 (SO-5)";
+        if ("RC".equals(s) || "RECORD_CLERK".equals(s) || "RC_SECTION".equals(s)) return "Record Clerk (RC Section)";
+        if ("A1".equals(s) || "S1".equals(s) || "B1".equals(s)) return "Assistant-1 (A1)";
+        if ("A2".equals(s) || "S2".equals(s) || "B2".equals(s)) return "Assistant-2 (A2)";
+        if ("A3".equals(s) || "B3".equals(s) || "CMCHIS".equals(s) || "CMCHIS-1".equals(s)) return "CMCHIS (A3)";
+        if ("A4".equals(s) || "ACCOUNTANT".equals(s)) return "Accountant (A4)";
+        if ("OS".equals(s) || "OS_VERIFIER".equals(s) || "SUPERINTENDENT".equals(s) || "VERIFIER".equals(s)) return "Office Superintendent (OS)";
+        if ("JAO".equals(s) || "JAO_APPROVER".equals(s) || "APPROVER".equals(s)) return "JAO (Approver)";
+        if ("PAID_CLOSED".equals(s) || "PAID".equals(s)) return "Paid / Closed";
         return stage;
     }
 }

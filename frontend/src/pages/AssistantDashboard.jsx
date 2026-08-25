@@ -598,14 +598,15 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
             return false;
           }
 
+          const stUpper = (b.status || '').toUpperCase();
           if (typeToFetch === 'RC') {
-            const rcForwarded = b.status && (b.status.startsWith('FORWARDED_TO_A') || b.status === 'FORWARDED_TO_DISTRIBUTE' || b.status === 'FORWARDED_TO_JAO');
+            const rcForwarded = stUpper.startsWith('FORWARDED_TO_A') || stUpper.includes('DISTRIBUTE') || stUpper.includes('JAO') || stUpper.includes('FORWARD');
             return !rcForwarded;
-          } else if (['A1', 'A2', 'A3', 'A4', 'ASST'].includes(typeToFetch)) {
-            const asstForwarded = b.status === 'FORWARDED_TO_DISTRIBUTE' || b.status === 'FORWARDED_TO_JAO';
+          } else if (['A1', 'A2', 'A3', 'A4', 'ASST', 'S1', 'S2', 'CMCHIS-1'].includes(typeToFetch)) {
+            const asstForwarded = stUpper.includes('DISTRIBUTE') || stUpper.includes('JAO') || stUpper.includes('FORWARD') || stUpper.includes('VERIFIER');
             return !asstForwarded;
           } else if (['OS', 'OS_VERIFIER', 'SD', 'DO'].includes(typeToFetch)) {
-            const osForwarded = b.status === 'FORWARDED_TO_JAO';
+            const osForwarded = stUpper.includes('JAO') || stUpper.includes('APPROVE');
             return !osForwarded;
           } else if (['JAO', 'JAO_APPROVER'].includes(typeToFetch)) {
             return true;
@@ -1658,29 +1659,30 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     if (!validateMandatoryPaymentFields()) return false;
     try {
       setLoading(true);
-      await Promise.all(
-        Array.from(selectedBills).map(id => {
-          const bill = bills.find(b => b.id === id);
-          const defaultAmt = bill && bill.amount ? bill.amount.toString() : '';
-          const payload = {
-            ...editForm,
-            paidInvoiceAmount: editForm.paidInvoiceAmount !== '' ? editForm.paidInvoiceAmount : defaultAmt,
-            billNetAmount: editForm.billNetAmount !== '' ? editForm.billNetAmount : defaultAmt
-          };
-          return fetch(`${API_BASE_URL}/api/assistant-tables/${assistantType}/${id}`, {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(payload)
-          });
+      const selectedList = bills.filter(b => selectedBills.has(b.id));
+      const regNos = selectedList.map(b => b.billRegisterNo).filter(Boolean);
+      const res = await fetch(`${API_BASE_URL}/api/assistant-tables/${assistantType}/bulk-update-payment`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ids: Array.from(selectedBills),
+          regNos: regNos,
+          ...editForm,
+          paidInvoiceAmount: editForm.paidInvoiceAmount !== '' ? editForm.paidInvoiceAmount : undefined,
+          billNetAmount: editForm.billNetAmount !== '' ? editForm.billNetAmount : undefined
         })
-      );
+      });
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.message || 'Failed to update payment details');
+      }
       setIsSavedInModal(true);
-      setSaveSuccessMsg(`✅ Saved Successfully for ${selectedBills.size} bill(s)! Click "Forwarded" to send to Verifier.`);
+      setSaveSuccessMsg(`✅ Saved Successfully for ${selectedBills.size} bill(s)! Click "Forward to Superintendent" to send.`);
       setModalError('');
       fetchBills();
       return true;
     } catch (error) {
-      setModalError('Error updating payment details in bulk');
+      setModalError(error.message || 'Error updating payment details in bulk');
       return false;
     } finally {
       setLoading(false);
@@ -1693,41 +1695,62 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
 
     try {
       setLoading(true);
+      const activeRole = assistantType || localStorage.getItem('assistantType') || localStorage.getItem('assistantRole') || 'RC';
+      const keysSet = getPushedBackBillKeys(activeRole);
+
       if (isBulkEditing) {
-        await Promise.all(
-          Array.from(selectedBills).map(id => {
-            const bill = bills.find(b => b.id === id);
-            const defaultAmt = bill && bill.amount ? bill.amount.toString() : '';
-            const payload = {
-              ...editForm,
-              paidInvoiceAmount: editForm.paidInvoiceAmount !== '' ? editForm.paidInvoiceAmount : defaultAmt,
-              billNetAmount: editForm.billNetAmount !== '' ? editForm.billNetAmount : defaultAmt
-            };
-            return fetch(`${API_BASE_URL}/api/assistant-tables/${assistantType}/${id}`, {
-              method: 'PUT',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify(payload)
-            });
-          })
-        );
         const selectedList = bills.filter(b => selectedBills.has(b.id));
+        selectedList.forEach(item => {
+          if (item.billRegisterNo) keysSet.add(String(item.billRegisterNo).trim());
+          if (item.id != null) keysSet.add(String(item.id));
+        });
+        savePushedBackBillKeys(activeRole, keysSet);
+
+        // 1. Instantly remove from view
+        const moveIdSet = new Set(selectedList.map(b => b.id));
+        setBills(prev => prev.filter(b => !moveIdSet.has(b.id) && !keysSet.has(String(b.billRegisterNo || '').trim())));
+        setAllBills(prev => prev.filter(b => !moveIdSet.has(b.id) && !keysSet.has(String(b.billRegisterNo || '').trim())));
+
+        const regNos = selectedList.map(b => b.billRegisterNo).filter(Boolean);
+        const updateRes = await fetch(`${API_BASE_URL}/api/assistant-tables/${assistantType}/bulk-update-payment`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            ids: Array.from(selectedBills),
+            regNos: regNos,
+            ...editForm,
+            paidInvoiceAmount: editForm.paidInvoiceAmount !== '' ? editForm.paidInvoiceAmount : undefined,
+            billNetAmount: editForm.billNetAmount !== '' ? editForm.billNetAmount : undefined
+          })
+        });
+
+        if (!updateRes.ok) {
+          const errData = await updateRes.json().catch(() => ({}));
+          throw new Error(errData.message || 'Failed to save payment details');
+        }
+
         const itemsPayload = selectedList.map(b => ({
           id: b.id,
           billRegisterNo: b.billRegisterNo || '',
           sourceAssistant: assistantType
         }));
         
-        await fetch(`${API_BASE_URL}/api/bills/workflow/move-bills`, {
+        const moveRes = await fetch(`${API_BASE_URL}/api/bills/workflow/move-bills`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             ids: itemsPayload,
             targetStage: 'OS',
             action: 'FORWARD',
-            reason: 'Payment details entered and forwarded to Verifier',
+            reason: 'Payment details entered and forwarded to Superintendent',
             sourceAssistant: assistantType
           })
         });
+
+        if (!moveRes.ok) {
+          const errData = await moveRes.json().catch(() => ({}));
+          throw new Error(errData.message || 'Failed to forward bills to Superintendent');
+        }
 
         setIsBulkEditing(false);
         setEditingBill(null);
@@ -1735,38 +1758,57 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         setSaveSuccessMsg('');
         setModalError('');
         setSelectedBills(new Set());
-        setSuccessModal({ isOpen: true, message: 'Forwarded Successfully to Verifier!' });
+        setSuccessModal({ isOpen: true, message: 'Forwarded Successfully to Superintendent!' });
         fetchBills();
       } else if (editingBill) {
-        await fetch(`${API_BASE_URL}/api/assistant-tables/${assistantType}/${editingBill.id}`, {
+        if (editingBill.billRegisterNo) keysSet.add(String(editingBill.billRegisterNo).trim());
+        if (editingBill.id != null) keysSet.add(String(editingBill.id));
+        savePushedBackBillKeys(activeRole, keysSet);
+
+        // 1. Instantly remove from view
+        setBills(prev => prev.filter(b => b.id !== editingBill.id && !keysSet.has(String(b.billRegisterNo || '').trim())));
+        setAllBills(prev => prev.filter(b => b.id !== editingBill.id && !keysSet.has(String(b.billRegisterNo || '').trim())));
+
+        const putRes = await fetch(`${API_BASE_URL}/api/assistant-tables/${assistantType}/${editingBill.id}`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(editForm)
         });
 
-        await fetch(`${API_BASE_URL}/api/bills/workflow/move-bills`, {
+        if (!putRes.ok) {
+          const errData = await putRes.json().catch(() => ({}));
+          throw new Error(errData.message || 'Failed to save payment details');
+        }
+
+        const moveRes = await fetch(`${API_BASE_URL}/api/bills/workflow/move-bills`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             ids: [{ id: editingBill.id, billRegisterNo: editingBill.billRegisterNo || '', sourceAssistant: assistantType }],
             targetStage: 'OS',
             action: 'FORWARD',
-            reason: 'Payment details entered and forwarded to Verifier',
+            reason: 'Payment details entered and forwarded to Superintendent',
             sourceAssistant: assistantType
           })
         });
+
+        if (!moveRes.ok) {
+          const errData = await moveRes.json().catch(() => ({}));
+          throw new Error(errData.message || 'Failed to forward bill to Superintendent');
+        }
 
         setEditingBill(null);
         setIsBulkEditing(false);
         setIsSavedInModal(false);
         setSaveSuccessMsg('');
         setModalError('');
-        setSuccessModal({ isOpen: true, message: 'Forwarded Successfully to Verifier!' });
+        setSelectedBills(new Set());
+        setSuccessModal({ isOpen: true, message: 'Forwarded Successfully to Superintendent!' });
         fetchBills();
       }
     } catch (err) {
       console.error(err);
-      setModalError('Error forwarding bill to Verifier');
+      setModalError(err.message || 'Error forwarding bill to Superintendent');
     } finally {
       setLoading(false);
     }
@@ -2153,23 +2195,30 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     try {
       setLoading(true);
       const nowStr = new Date().toISOString().split('T')[0];
-      await Promise.all(
-        Array.from(selectedBills).map(id =>
-          fetch(`${API_BASE_URL}/api/assistant-tables/${assistantType}/${id}`, {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              pendingPaid: 'Paid',
-              paidDate: nowStr
-            })
-          })
-        )
-      );
+      const selectedList = bills.filter(b => selectedBills.has(b.id));
+      const regNos = selectedList.map(b => b.billRegisterNo).filter(Boolean);
+
+      const res = await fetch(`${API_BASE_URL}/api/assistant-tables/${assistantType}/bulk-update-payment`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ids: Array.from(selectedBills),
+          regNos: regNos,
+          pendingPaid: 'Paid',
+          paidDate: nowStr
+        })
+      });
+
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.message || 'Failed to update payment status');
+      }
+
       setSelectedBills(new Set());
       setSuccessModal({ isOpen: true, message: `${selectedBills.size} bill(s) Payment Status updated to "Paid" successfully!` });
       fetchBills();
     } catch (e) {
-      setError('Error updating payment status to Paid');
+      setError(e.message || 'Error updating payment status to Paid');
     } finally {
       setLoading(false);
     }
@@ -2223,12 +2272,15 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
             })
           });
           const data = await res.json();
+          if (!res.ok) {
+            throw new Error(data.message || 'Failed to delete bill');
+          }
           const deleteSuccessMsg = showDuplicatesOnly ? 'Duplicate Record Deleted Successfully' : 'Deleted Successfully';
           setSuccessModal({ isOpen: true, message: data.message ? `${deleteSuccessMsg}! (${data.message})` : `${deleteSuccessMsg}!` });
           fetchBills();
         } catch (err) {
-          console.warn('Delete network notice, archived locally:', err);
-          setSuccessModal({ isOpen: true, message: showDuplicatesOnly ? 'Duplicate Record Deleted Successfully!' : 'Deleted Successfully!' });
+          console.error('Delete error:', err);
+          setError(err.message || 'Error deleting bill');
         }
       }
     });
@@ -2294,12 +2346,15 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
             })
           });
           const data = await res.json();
+          if (!res.ok) {
+            throw new Error(data.message || 'Failed to delete bills');
+          }
           const bulkDeleteSuccessMsg = showDuplicatesOnly ? 'Duplicate Record Deleted Successfully' : 'Deleted Successfully';
           setSuccessModal({ isOpen: true, message: `${bulkDeleteSuccessMsg}! (${selectedIds.length} bill(s) moved to Deleted Archive)` });
           fetchBills();
         } catch (err) {
-          console.warn('Bulk delete network notice, archived locally:', err);
-          setSuccessModal({ isOpen: true, message: showDuplicatesOnly ? 'Duplicate Record Deleted Successfully!' : 'Deleted Successfully!' });
+          console.error('Bulk delete error:', err);
+          setError(err.message || 'Error deleting bills');
         }
       }
     });
@@ -2872,7 +2927,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                       const selectedList = bills.filter(b => selectedBills.has(b.id));
                       const targets = selectedList.length > 0 ? selectedList : finalFilteredBills;
                       if (targets.length === 0) {
-                        alert('Please select at least one bill to forward to Verifier.');
+                        alert('Please select at least one bill to forward to Superintendent.');
                         return;
                       }
                       if (targets.length === 1) {
@@ -2906,7 +2961,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                     assistantType === 'RC' ? `Bulk Forward (${selectedBills.size > 0 ? selectedBills.size : finalFilteredBills.length})` :
                     (assistantType === 'OS' || assistantType === 'OS_VERIFIER' || assistantType === 'SD' || assistantType === 'DO') ? `Bulk Forward to JAO (${selectedBills.size > 0 ? selectedBills.size : finalFilteredBills.length})` :
                     (assistantType === 'JAO' || assistantType === 'JAO_APPROVER') ? `Bulk Approve & Pay (${selectedBills.size > 0 ? selectedBills.size : finalFilteredBills.length})` :
-                    `Bulk Forward to Verifier (${selectedBills.size > 0 ? selectedBills.size : finalFilteredBills.length})`
+                    `Bulk Forward to Superintendent (${selectedBills.size > 0 ? selectedBills.size : finalFilteredBills.length})`
                   )}
                 </button>
 
@@ -3392,7 +3447,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                                 onClick={() => handleStageForward(bill)}
                                 style={{ padding: '0.4rem 0.75rem', fontSize: '0.8rem', backgroundColor: '#1d4ed8', color: 'white', border: 'none', borderRadius: '0.25rem', display: 'flex', alignItems: 'center', gap: '0.25rem', cursor: 'pointer', whiteSpace: 'nowrap' }}
                               >
-                                <ArrowRight size={13} /> Forward to Verifier
+                                <ArrowRight size={13} /> Forward to Superintendent
                               </button>
                             )}
                             {['OS', 'OS_VERIFIER', 'SD', 'DO'].includes(assistantType) && (
@@ -3646,7 +3701,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                           boxShadow: '0 2px 4px rgba(29, 78, 216, 0.25)'
                         }}
                       >
-                        <ArrowRight size={16} /> Forwarded
+                        <ArrowRight size={16} /> Forwarded to Superintendent
                       </button>
                     )}
 
@@ -3948,7 +4003,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                 { id: 'A1', label: 'Bill Assistant-1 (Assistant-1 / S1)', icon: '👨‍💼', desc: 'Standard & government purchase bills' },
                 { id: 'A2', label: 'Bill Assistant-2 (Assistant-2 / S2)', icon: '👨‍💼', desc: 'Special & dietary purchase bills' },
                 { id: 'A3', label: 'Bill CMCHIS-1 (CMCHIS Section)', icon: '👨‍💼', desc: 'CMCHIS trust & insurance bills' },
-                { id: 'OS', label: 'Office Superintendent (Verifier)', icon: '🔍', desc: 'Verification & audit sanction stage' }
+                { id: 'OS', label: 'Office Superintendent (OS)', icon: '📋', desc: 'Superintendent verification & audit sanction stage' }
               ].map(dest => (
                 <label 
                   key={dest.id}

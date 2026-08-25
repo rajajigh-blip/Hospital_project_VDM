@@ -52,6 +52,9 @@ public class AssistantTableController {
     @Autowired
     private NewBillDetailRepository newBillDetailRepository;
 
+    @jakarta.persistence.PersistenceContext
+    private jakarta.persistence.EntityManager entityManager;
+
     @GetMapping("/{assistantType}")
     public ResponseEntity<?> getTableData(
             @PathVariable String assistantType,
@@ -145,14 +148,12 @@ public class AssistantTableController {
 
                 java.util.Map<String, AssistantBaseTable> map = new java.util.LinkedHashMap<>();
                 for (AssistantBaseTable b : verifierList) {
-                    String key = (b.getBillRegisterNo() != null && !b.getBillRegisterNo().isBlank()) ? b.getBillRegisterNo() : String.valueOf(b.getId());
+                    String key = (b.getBillRegisterNo() != null && !b.getBillRegisterNo().isBlank()) ? b.getBillRegisterNo().trim().toUpperCase() : String.valueOf(b.getId());
                     if (!map.containsKey(key)) {
                         map.put(key, b);
                     } else {
                         AssistantBaseTable existing = map.get(key);
-                        boolean existingIsPaidOrJao = existing.getStatus() != null && (existing.getStatus().contains("JAO") || existing.getStatus().contains("PAID"));
-                        boolean newIsPaidOrJao = b.getStatus() != null && (b.getStatus().contains("JAO") || b.getStatus().contains("PAID"));
-                        if (!existingIsPaidOrJao && newIsPaidOrJao) {
+                        if (b instanceof ApprovalBill || !(existing instanceof ApprovalBill)) {
                             map.put(key, b);
                         }
                     }
@@ -285,6 +286,110 @@ public class AssistantTableController {
         } catch (Exception e) {
             e.printStackTrace();
             return ResponseEntity.status(500).body(Map.of("error", e.getMessage()));
+        }
+    }
+
+    @RequestMapping(value = "/{assistantType}/bulk-update-payment", method = {RequestMethod.PUT, RequestMethod.POST})
+    public ResponseEntity<?> bulkUpdatePaymentDetails(@PathVariable String assistantType,
+                                                      @RequestBody Map<String, Object> payload) {
+        try {
+            @SuppressWarnings("unchecked")
+            List<Object> rawIds = (List<Object>) payload.get("ids");
+            @SuppressWarnings("unchecked")
+            List<String> rawRegNos = (List<String>) payload.get("regNos");
+
+            String paymentMode = payload.get("paymentMode") != null ? payload.get("paymentMode").toString() : null;
+            String paidInvoiceAmount = payload.get("paidInvoiceAmount") != null ? payload.get("paidInvoiceAmount").toString() : null;
+            String billNetAmount = payload.get("billNetAmount") != null ? payload.get("billNetAmount").toString() : null;
+            String paidDate = payload.get("paidDate") != null ? payload.get("paidDate").toString() : null;
+            String paymentChequeTokenNo = payload.get("paymentChequeTokenNo") != null ? payload.get("paymentChequeTokenNo").toString() : null;
+            String pendingPaid = payload.get("pendingPaid") != null ? payload.get("pendingPaid").toString() : "Process";
+
+            List<Long> ids = new java.util.ArrayList<>();
+            if (rawIds != null) {
+                for (Object o : rawIds) {
+                    if (o != null && !o.toString().isBlank()) {
+                        try { ids.add(Long.valueOf(o.toString().trim())); } catch (Exception ignored) {}
+                    }
+                }
+            }
+
+            List<String> regNos = new java.util.ArrayList<>();
+            if (rawRegNos != null) {
+                for (String r : rawRegNos) {
+                    if (r != null && !r.isBlank()) regNos.add(r.trim());
+                }
+            }
+
+            if (ids.isEmpty() && regNos.isEmpty()) {
+                return ResponseEntity.badRequest().body(Map.of("success", false, "message", "No bills specified"));
+            }
+
+            String targetTable = "A1";
+            if ("A2".equalsIgnoreCase(assistantType)) targetTable = "A2";
+            else if ("A3".equalsIgnoreCase(assistantType)) targetTable = "A3";
+            else if ("A4".equalsIgnoreCase(assistantType)) targetTable = "A4";
+            else if ("RC".equalsIgnoreCase(assistantType) || "ASST".equalsIgnoreCase(assistantType)) targetTable = "AssistantBill";
+            else if ("JAO".equalsIgnoreCase(assistantType) || "JAO_APPROVER".equalsIgnoreCase(assistantType) || "OS".equalsIgnoreCase(assistantType) || "OS_VERIFIER".equalsIgnoreCase(assistantType)) targetTable = "ApprovalBill";
+
+            int chunkSize = 400;
+            int maxLen = Math.max(ids.size(), regNos.size());
+
+            for (int i = 0; i < maxLen; i += chunkSize) {
+                List<Long> idChunk = i < ids.size() ? ids.subList(i, Math.min(i + chunkSize, ids.size())) : List.of();
+                List<String> regChunk = i < regNos.size() ? regNos.subList(i, Math.min(i + chunkSize, regNos.size())) : List.of();
+
+                boolean hasIds = !idChunk.isEmpty();
+                boolean hasRegs = !regChunk.isEmpty();
+
+                List<String> setClauses = new java.util.ArrayList<>();
+                if (paymentMode != null) setClauses.add("paymentMode = :paymentMode");
+                if (paidInvoiceAmount != null) setClauses.add("paidInvoiceAmount = :paidInvoiceAmount");
+                if (billNetAmount != null) setClauses.add("billNetAmount = :billNetAmount");
+                if (paidDate != null) setClauses.add("paidDate = :paidDate");
+                if (paymentChequeTokenNo != null) setClauses.add("paymentChequeTokenNo = :paymentChequeTokenNo");
+                if (pendingPaid != null) setClauses.add("pendingPaid = :pendingPaid");
+
+                if (!setClauses.isEmpty()) {
+                    String whereSql = "";
+                    if (hasIds && hasRegs) whereSql = " WHERE id IN :ids OR billRegisterNo IN :regs";
+                    else if (hasIds) whereSql = " WHERE id IN :ids";
+                    else if (hasRegs) whereSql = " WHERE billRegisterNo IN :regs";
+
+                    String updateSql = "UPDATE " + targetTable + " SET " + String.join(", ", setClauses) + whereSql;
+                    var q = entityManager.createQuery(updateSql);
+                    if (paymentMode != null) q.setParameter("paymentMode", paymentMode);
+                    if (paidInvoiceAmount != null) q.setParameter("paidInvoiceAmount", paidInvoiceAmount);
+                    if (billNetAmount != null) q.setParameter("billNetAmount", billNetAmount);
+                    if (paidDate != null) q.setParameter("paidDate", paidDate);
+                    if (paymentChequeTokenNo != null) q.setParameter("paymentChequeTokenNo", paymentChequeTokenNo);
+                    if (pendingPaid != null) q.setParameter("pendingPaid", pendingPaid);
+                    if (hasIds) q.setParameter("ids", idChunk);
+                    if (hasRegs) q.setParameter("regs", regChunk);
+                    q.executeUpdate();
+
+                    // Sync to NewBillDetail
+                    if (hasRegs) {
+                        try {
+                            String nbUpdateSql = "UPDATE NewBillDetail SET " + String.join(", ", setClauses) + " WHERE billRegisterNo IN :regs";
+                            var nbQ = entityManager.createQuery(nbUpdateSql);
+                            if (paymentMode != null) nbQ.setParameter("paymentMode", paymentMode);
+                            if (paidInvoiceAmount != null) nbQ.setParameter("paidInvoiceAmount", paidInvoiceAmount);
+                            if (billNetAmount != null) nbQ.setParameter("billNetAmount", billNetAmount);
+                            if (paidDate != null) nbQ.setParameter("paidDate", paidDate);
+                            if (paymentChequeTokenNo != null) nbQ.setParameter("paymentChequeTokenNo", paymentChequeTokenNo);
+                            if (pendingPaid != null) nbQ.setParameter("pendingPaid", pendingPaid);
+                            nbQ.setParameter("regs", regChunk);
+                            nbQ.executeUpdate();
+                        } catch (Exception ignored) {}
+                    }
+                }
+            }
+
+            return ResponseEntity.ok(Map.of("success", true, "message", "Payment details updated successfully for selected bills"));
+        } catch (Exception e) {
+            e.printStackTrace();
+            return ResponseEntity.status(500).body(Map.of("success", false, "message", "Error updating payment details: " + e.getMessage()));
         }
     }
 

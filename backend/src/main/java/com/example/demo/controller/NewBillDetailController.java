@@ -257,6 +257,13 @@ public class NewBillDetailController {
 
     @Autowired
     private com.example.demo.repository.DeletedBillRepository deletedBillRepository;
+    @Autowired private com.example.demo.repository.A1Repository a1Repository;
+    @Autowired private com.example.demo.repository.A2Repository a2Repository;
+    @Autowired private com.example.demo.repository.A3Repository a3Repository;
+    @Autowired private com.example.demo.repository.A4Repository a4Repository;
+    @Autowired private com.example.demo.repository.AssistantBillRepository assistantBillRepository;
+    @Autowired private com.example.demo.repository.ApprovalBillRepository approvalBillRepository;
+    @Autowired private com.example.demo.repository.StockOfficerBillRepository stockOfficerBillRepository;
 
     @PostMapping("/bulk-delete")
     public ResponseEntity<?> bulkDeleteBills(@RequestBody Map<String, Object> payload) {
@@ -270,25 +277,19 @@ public class NewBillDetailController {
             }
         }
 
-        // Also check if numeric ids were sent
         Object idsObj = payload.get("ids");
+        List<Long> ids = new java.util.ArrayList<>();
         if (idsObj instanceof List<?>) {
             for (Object item : (List<?>) idsObj) {
-                if (item != null) {
+                if (item != null && !item.toString().isBlank()) {
                     try {
-                        Long id = Long.valueOf(item.toString());
-                        service.getAllBillDetails().stream().filter(b -> b.getId().equals(id)).findFirst()
-                                .ifPresent(b -> {
-                                    if (b.getBillRegisterNo() != null && !regNos.contains(b.getBillRegisterNo())) {
-                                        regNos.add(b.getBillRegisterNo());
-                                    }
-                                });
+                        ids.add(Long.valueOf(item.toString().trim()));
                     } catch (Exception ignored) {}
                 }
             }
         }
 
-        if (regNos.isEmpty()) {
+        if (regNos.isEmpty() && ids.isEmpty()) {
             return ResponseEntity.badRequest().body(Map.of("success", false, "message", "No valid bill register numbers or IDs provided"));
         }
 
@@ -297,7 +298,7 @@ public class NewBillDetailController {
         String deleteReason = payload.containsKey("deleteReason") && payload.get("deleteReason") != null ? payload.get("deleteReason").toString() : "Deleted from dashboard";
 
         try {
-            int deletedCount = service.bulkDeleteBills(regNos, deletedBy, deletedFromStage, deleteReason);
+            int deletedCount = service.bulkDeleteBills(regNos, ids, deletedBy, deletedFromStage, deleteReason);
             List<com.example.demo.entity.DeletedBill> allDeleted = deletedBillRepository.findAllByOrderByDeletedAtDesc();
             Double totalAmount = deletedBillRepository.sumTotalAmount();
             if (totalAmount == null) totalAmount = 0.0;

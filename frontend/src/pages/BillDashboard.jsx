@@ -303,6 +303,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
   const [entryMode, setEntryMode] = useState('single'); // 'single' or 'bulk'
   const [bulkFile, setBulkFile] = useState(null);
   const [bulkData, setBulkData] = useState([]);
+  const [uploadProgress, setUploadProgress] = useState(null);
 
   const [isManualBillNo, setIsManualBillNo] = useState(false);
   const [predictedNextId, setPredictedNextId] = useState('Loading...');
@@ -1149,19 +1150,70 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
   };
 
   const downloadTemplate = () => {
-    const ws = XLSX.utils.json_to_sheet([{
-      'Received Date': '2026-05-12',
-      'Company Name': 'Example Company',
-      'Address': '123 Test St, City',
-      'Invoice No': '2026-1001',
-      'Invoice Date': '2026-05-10',
-      'Amount': '1500.50',
-      'Supply Order No': 'SO-999',
-      'Supply Order Date': '2026-05-01'
-    }]);
+    const sampleData = [
+      {
+        'Received Date': '25-08-2026',
+        'Company Name': 'ABC Ltd',
+        'Address': '123 Test St, Trichy',
+        'Invoice No': 'INV-001',
+        'Invoice Date': '20-08-2026',
+        'Amount': '125000.00',
+        'Supply Order No': 'SO-001',
+        'Supply Order Date': '15-08-2026',
+        'Supply To': 'Central Medical Store',
+        'Expenditure Head': 'General',
+        'Sub Head': 'General',
+        'Detail Head': 'General',
+        'Forward To': 'Stock Officer-1',
+        'GST Number': '33AAAAA0000A1Z5',
+        'Phone Number': '9876543210',
+        'Bank Account Number': '123456789012',
+        'IFSC Code': 'SBIN0001234'
+      },
+      {
+        'Received Date': '25-08-2026',
+        'Company Name': 'XYZ Ltd',
+        'Address': '456 Commercial Rd, Trichy',
+        'Invoice No': 'INV-002',
+        'Invoice Date': '21-08-2026',
+        'Amount': '85000.00',
+        'Supply Order No': 'SO-002',
+        'Supply Order Date': '16-08-2026',
+        'Supply To': 'Biomedical Waste Store',
+        'Expenditure Head': 'General',
+        'Sub Head': 'Biomedical Waste',
+        'Detail Head': 'General',
+        'Forward To': 'Stock Officer-2',
+        'GST Number': '33BBBBB0000B1Z6',
+        'Phone Number': '9876543211',
+        'Bank Account Number': '987654321098',
+        'IFSC Code': 'IOBA0001234'
+      },
+      {
+        'Received Date': '25-08-2026',
+        'Company Name': 'MEDCARE PHARMA',
+        'Address': '789 Health Ave, Chennai',
+        'Invoice No': 'INV-003',
+        'Invoice Date': '22-08-2026',
+        'Amount': '240500.00',
+        'Supply Order No': 'SO-003',
+        'Supply Order Date': '18-08-2026',
+        'Supply To': 'Pharmacy Store',
+        'Expenditure Head': 'General',
+        'Sub Head': 'Medicines & Surgical',
+        'Detail Head': 'General',
+        'Forward To': 'Stock Officer-1',
+        'GST Number': '33CCCCC0000C1Z7',
+        'Phone Number': '9876543212',
+        'Bank Account Number': '567890123456',
+        'IFSC Code': 'HDFC0001234'
+      }
+    ];
+
+    const ws = XLSX.utils.json_to_sheet(sampleData);
     const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, "Template");
-    XLSX.writeFile(wb, "Bill_Entry_Template.xlsx");
+    XLSX.utils.book_append_sheet(wb, ws, "Bulk_Bill_Template");
+    XLSX.writeFile(wb, "Bulk_Bill_Entry_Template_1000.xlsx");
   };
 
   const handleBulkFileChange = (e) => {
@@ -1189,6 +1241,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
     e.stopPropagation();
     setBulkFile(null);
     setBulkData([]);
+    setUploadProgress(null);
     setError('');
     if (bulkFileInputRef.current) {
       bulkFileInputRef.current.value = '';
@@ -1228,7 +1281,6 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
       // If it's a serial number (Excel date)
       if (/^\d+$/.test(dateStr)) {
         const serial = parseInt(dateStr, 10);
-        // Excel base date is 1899-12-30 (accounting for 1900 leap year bug)
         const date = new Date((serial - 25569) * 86400 * 1000);
         if (!isNaN(date.getTime())) {
           return date.toISOString().split('T')[0];
@@ -1253,16 +1305,15 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
       return null;
     };
 
-
-
     setIsSubmitting(true);
     setError('');
     setSuccessMsg('');
+    setUploadProgress({ current: 0, total: bulkData.length, percent: 0, chunkIndex: 1, totalChunks: 1 });
 
     try {
       const formattedData = bulkData.map(row => {
-        const amtStr = col(row, 'Amount', 'amount', 'Amount (Rs)', 'Amount(Rs)');
-        const rawInvoiceNo = col(row, 'Invoice No', 'Invoice No.', 'InvoiceNo', 'invoice_no') || '';
+        const amtStr = col(row, 'Amount', 'amount', 'Amount (Rs)', 'Amount(Rs)', 'Amount (₹)', 'Amount(₹)');
+        const rawInvoiceNo = col(row, 'Invoice No', 'Invoice No.', 'InvoiceNo', 'invoice_no', 'Invoice Number') || '';
         const rawInvoiceDate = formatDate(col(row, 'Invoice Date', 'InvoiceDate', 'invoice_date'));
         let finalInvoiceNo = rawInvoiceNo;
         if (rawInvoiceDate && rawInvoiceNo) {
@@ -1277,10 +1328,11 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
         }
 
         return {
-          receivedDate: formatDate(col(row, 'Received Date', 'ReceivedDate', 'received_date')),
+          billRegisterNo: col(row, 'Bill Register No', 'BillRegisterNo', 'Bill No', 'bill_register_no') || '',
+          receivedDate: formatDate(col(row, 'Received Date', 'ReceivedDate', 'received_date', 'Bill Received Date')),
           companyNameAndAddress: [
             col(row, 'Company Name', 'CompanyName', 'company_name', 'Company'),
-            col(row, 'Address', 'address', 'addr')
+            col(row, 'Address', 'address', 'addr', 'Company Address')
           ].filter(Boolean).join(', '),
           invoiceNo: finalInvoiceNo,
           invoiceDate: rawInvoiceDate,
@@ -1288,8 +1340,9 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
           supplyOrderNo: col(row, 'Supply Order No', 'Supply Order No.', 'SupplyOrderNo', 'supply_order_no') || '',
           supplyOrderDate: formatDate(col(row, 'Supply Order Date', 'SupplyOrderDate', 'supply_order_date')),
           supplyTo: col(row, 'Supply To', 'SupplyTo', 'supply_to') || '',
-          billForwardTo: col(row, 'Forward To', 'ForwardTo', 'forward_to', 'Bill Forward To') || '',
-          // Extract company master fields for auto-saving
+          billForwardTo: col(row, 'Forward To', 'ForwardTo', 'forward_to', 'Bill Forward To', 'Target Stock Officer') || '',
+          targetStockOfficer: col(row, 'Target Stock Officer', 'target_stock_officer', 'Forward To', 'ForwardTo') || '',
+          // Extract company master fields
           companyName: col(row, 'Company Name', 'CompanyName', 'company_name', 'Company'),
           companyAddress: col(row, 'Address', 'address', 'addr'),
           companyGst: col(row, 'GST Number', 'GSTNumber', 'gst_number', 'GST'),
@@ -1308,45 +1361,56 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
         const expectedColumns = 'Company, Invoice No, Amount, Received Date';
         setError(`Upload Failed: Missing required columns. We expected columns like [${expectedColumns}], but your file contains [${detectedColumns}]. Please make sure you selected the correct billing Excel file.`);
         setIsSubmitting(false);
+        setUploadProgress(null);
         return;
       }
 
-      const response = await fetch(`${API_BASE_URL}/api/bills/bulk`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(validData)
-      });
-      const data = await response.json();
-      if (data.success) {
-        // Update company master for each bill in bulk
-        for (const row of validData) {
-          if (row.companyName) {
-            try {
-              await fetch(`${API_BASE_URL}/api/companies`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                  name: row.companyName,
-                  address: row.companyAddress,
-                  gstNumber: row.companyGst,
-                  phoneNumber: row.companyPhone,
-                  bankAccountNumber: row.companyBank,
-                  ifscCode: row.companyIfsc
-                })
-              });
-            } catch (e) {}
-          }
+      // Chunk large data into batches of 250 bills for optimal throughput
+      const CHUNK_SIZE = 250;
+      const totalChunks = Math.ceil(validData.length / CHUNK_SIZE);
+      let totalUploaded = 0;
+
+      for (let i = 0; i < totalChunks; i++) {
+        const chunk = validData.slice(i * CHUNK_SIZE, (i + 1) * CHUNK_SIZE);
+        setUploadProgress({
+          current: totalUploaded,
+          total: validData.length,
+          percent: Math.round((totalUploaded / validData.length) * 100),
+          chunkIndex: i + 1,
+          totalChunks: totalChunks
+        });
+
+        const response = await fetch(`${API_BASE_URL}/api/bills/bulk`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(chunk)
+        });
+
+        const data = await response.json();
+        if (!response.ok || !data.success) {
+          throw new Error(data.message || `Bulk upload failed at batch ${i + 1}`);
         }
-        setSuccessMsg(data.message || 'Bulk upload successful!');
-        setBulkFile(null);
-        setBulkData([]);
-        fetchBills(); // Refresh the registered bills list
-      } else {
-        setError(data.message || 'Bulk upload failed.');
+
+        totalUploaded += chunk.length;
+        setUploadProgress({
+          current: totalUploaded,
+          total: validData.length,
+          percent: Math.round((totalUploaded / validData.length) * 100),
+          chunkIndex: i + 1,
+          totalChunks: totalChunks
+        });
       }
+
+      setSuccessMsg(`🎉 Successfully imported all ${totalUploaded.toLocaleString()} bills into the billing registry!`);
+      setBulkFile(null);
+      setBulkData([]);
+      setUploadProgress(null);
+      fetchNextId();
+      fetchBills();
     } catch (err) {
-      setError('Could not connect to the server.');
+      setError(err.message || 'Could not connect to the server.');
       console.error(err);
+      setUploadProgress(null);
     } finally {
       setIsSubmitting(false);
     }
@@ -1917,15 +1981,54 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                             />
                           </div>
                           {bulkData.length > 0 && (
-                            <div style={{ marginTop: '1rem', padding: '0.75rem', backgroundColor: '#e0e7ff', color: '#3730a3', borderRadius: '0.35rem', fontSize: '0.9rem', fontWeight: '500' }}>
-                              <Package size={16} style={{ display: 'inline', verticalAlign: 'text-bottom', marginRight: '0.5rem' }} />
-                              Found {bulkData.length} records ready to be imported. Bill Register Numbers will be auto-generated.
+                            <div style={{ marginTop: '1rem', padding: '0.75rem', backgroundColor: '#e0e7ff', color: '#3730a3', borderRadius: '0.35rem', fontSize: '0.9rem', fontWeight: '600', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                              <span>
+                                <Package size={18} style={{ display: 'inline', verticalAlign: 'text-bottom', marginRight: '0.5rem' }} />
+                                Found <strong>{bulkData.length.toLocaleString()}</strong> records ready to be imported.
+                              </span>
+                              <span style={{ fontSize: '0.8rem', backgroundColor: '#c7d2fe', padding: '0.2rem 0.5rem', borderRadius: '0.25rem' }}>
+                                Auto-Sequential Bill Numbers
+                              </span>
+                            </div>
+                          )}
+
+                          {uploadProgress && (
+                            <div style={{ marginTop: '1rem', backgroundColor: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: '0.5rem', padding: '0.85rem' }}>
+                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem', fontSize: '0.88rem', fontWeight: '700', color: '#1e293b' }}>
+                                <span>Uploading Batch {uploadProgress.chunkIndex} of {uploadProgress.totalChunks}...</span>
+                                <span style={{ color: '#4f46e5' }}>{uploadProgress.current.toLocaleString()} / {uploadProgress.total.toLocaleString()} ({uploadProgress.percent}%)</span>
+                              </div>
+                              <div style={{ width: '100%', height: '10px', backgroundColor: '#e2e8f0', borderRadius: '5px', overflow: 'hidden' }}>
+                                <div style={{ width: `${uploadProgress.percent}%`, height: '100%', backgroundColor: '#4f46e5', transition: 'width 0.3s ease' }}></div>
+                              </div>
                             </div>
                           )}
                         </div>
                         <div className="bill-form-actions">
-                          <button type="submit" className="btn btn-primary btn-large" >
-                            {isSubmitting ? 'Uploading...' : `Upload ${bulkData.length} Bills`}
+                          <button 
+                            type="submit" 
+                            className="btn btn-primary btn-large" 
+                            disabled={isSubmitting || bulkData.length === 0}
+                            style={{ 
+                              opacity: (isSubmitting || bulkData.length === 0) ? 0.7 : 1, 
+                              cursor: (isSubmitting || bulkData.length === 0) ? 'not-allowed' : 'pointer',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              gap: '0.5rem'
+                            }}
+                          >
+                            {isSubmitting ? (
+                              <>
+                                <RefreshCw size={18} className="spin-animation" />
+                                {uploadProgress ? `Importing (${uploadProgress.percent}%)...` : 'Uploading...'}
+                              </>
+                            ) : (
+                              <>
+                                <UploadCloud size={18} />
+                                {bulkData.length > 0 ? `Upload ${bulkData.length.toLocaleString()} Bills` : 'Select Excel File to Upload'}
+                              </>
+                            )}
                           </button>
                         </div>
                       </form>
