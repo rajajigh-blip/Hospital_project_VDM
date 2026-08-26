@@ -535,6 +535,29 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
           const regSet = new Set(selectedList.map(b => b.billRegisterNo).filter(Boolean));
           const updated = stored.filter(s => !idSet.has(s.id) && !regSet.has(s.billRegisterNo));
           localStorage.setItem('local_billing_entry_pushed_bills', JSON.stringify(updated));
+
+          // Also add to hospital_deleted_bills for real-time reflection in JAO Dashboard
+          const existingDel = JSON.parse(localStorage.getItem('hospital_deleted_bills') || '[]');
+          const newDelEntries = selectedList.map(b => ({
+            id: b.id || ('del_' + Date.now() + '_' + Math.random()),
+            billRegisterNo: b.billRegisterNo,
+            companyName: b.companyName || (b.companyNameAndAddress ? b.companyNameAndAddress.split(',')[0] : '-'),
+            companyNameAndAddress: b.companyNameAndAddress,
+            invoiceNo: b.invoiceNo,
+            invoiceDate: b.invoiceDate,
+            amount: b.amount,
+            supplyOrderNo: b.supplyOrderNo,
+            supplyOrderDate: b.supplyOrderDate,
+            deletedAt: new Date().toISOString(),
+            deletedBy: 'Billing Entry User',
+            deletedFromStage: 'BILLING_ENTRY',
+            deleteReason: 'Routed from Billing Entry'
+          }));
+          localStorage.setItem('hospital_deleted_bills', JSON.stringify([...newDelEntries, ...existingDel]));
+
+          const channel = new BroadcastChannel('hospital_bills_sync');
+          channel.postMessage({ type: 'BILLS_DELETED', payload: newDelEntries });
+          channel.close();
         } catch (e) {}
         setSelectedBills(new Set());
         fetchBills();
@@ -592,6 +615,29 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
           const stored = JSON.parse(localStorage.getItem('local_billing_entry_pushed_bills') || '[]');
           const updated = stored.filter(s => s.id !== bill.id && s.billRegisterNo !== bill.billRegisterNo);
           localStorage.setItem('local_billing_entry_pushed_bills', JSON.stringify(updated));
+
+          // Also add to hospital_deleted_bills for real-time reflection in JAO Dashboard
+          const existingDel = JSON.parse(localStorage.getItem('hospital_deleted_bills') || '[]');
+          const newDelEntry = {
+            id: bill.id || ('del_' + Date.now()),
+            billRegisterNo: bill.billRegisterNo,
+            companyName: bill.companyName || (bill.companyNameAndAddress ? bill.companyNameAndAddress.split(',')[0] : '-'),
+            companyNameAndAddress: bill.companyNameAndAddress,
+            invoiceNo: bill.invoiceNo,
+            invoiceDate: bill.invoiceDate,
+            amount: bill.amount,
+            supplyOrderNo: bill.supplyOrderNo,
+            supplyOrderDate: bill.supplyOrderDate,
+            deletedAt: new Date().toISOString(),
+            deletedBy: 'Billing Entry User',
+            deletedFromStage: 'BILLING_ENTRY',
+            deleteReason: 'Routed from Billing Entry'
+          };
+          localStorage.setItem('hospital_deleted_bills', JSON.stringify([newDelEntry, ...existingDel]));
+
+          const channel = new BroadcastChannel('hospital_bills_sync');
+          channel.postMessage({ type: 'BILLS_DELETED', payload: [newDelEntry] });
+          channel.close();
         } catch (e) {}
         setSelectedBills(prev => {
           const next = new Set(prev);

@@ -198,10 +198,27 @@ const getDetailHead = (bill) => {
 };
 
 const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
+  const getLocalDeletedBills = () => {
+    try {
+      const stored = localStorage.getItem('hospital_deleted_bills');
+      return stored ? JSON.parse(stored) : [];
+    } catch (e) {
+      return [];
+    }
+  };
+
+  const saveLocalDeletedBills = (billsList) => {
+    try {
+      localStorage.setItem('hospital_deleted_bills', JSON.stringify(billsList));
+    } catch (e) {}
+  };
+
   const [bills, setBills] = useState([]);
   const [paidBills, setPaidBills] = useState([]);
   const [forwardedBills, setForwardedBills] = useState([]);
   const [allBills, setAllBills] = useState([]);
+  const [deletedBills, setDeletedBills] = useState(() => getLocalDeletedBills());
+  const [viewingDeletedBill, setViewingDeletedBill] = useState(null);
   const [activeTab, setActiveTab] = useState('tasks');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -232,6 +249,75 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
   // Support both old localStorage keys (assistantType/assistantName) and new unified login keys (assistantRole/assistantName)
   const assistantName = isUnifiedView ? unifiedType : (localStorage.getItem('assistantName') || localStorage.getItem('assistantType') || localStorage.getItem('assistantRole'));
   const assistantType = isUnifiedView ? unifiedType : (localStorage.getItem('assistantType') || localStorage.getItem('assistantRole') || 'RC');
+
+  const fetchDeletedBills = async () => {
+    const local = getLocalDeletedBills();
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/deleted-bills`);
+      if (response.ok) {
+        const data = await response.json();
+        let serverBills = Array.isArray(data) ? data : (data?.deletedBills || []);
+        const map = new Map();
+        const getBillKey = (b, idx) => {
+          if (b.billRegisterNo && String(b.billRegisterNo).trim()) return 'reg_' + String(b.billRegisterNo).trim();
+          if (b.id != null && !String(b.id).startsWith('del_')) return 'id_' + String(b.id);
+          if (b.invoiceNo && String(b.invoiceNo).trim()) return 'inv_' + String(b.invoiceNo).trim();
+          return 'item_' + idx;
+        };
+
+        serverBills.forEach((b, i) => {
+          const k = getBillKey(b, i);
+          map.set(k, b);
+        });
+        local.forEach((b, i) => {
+          const k = getBillKey(b, 'local_' + i);
+          if (!map.has(k)) map.set(k, b);
+        });
+        const merged = Array.from(map.values()).sort((a, b) => new Date(b.deletedAt || 0) - new Date(a.deletedAt || 0));
+        setDeletedBills(merged);
+        saveLocalDeletedBills(merged);
+      } else {
+        if (local.length > 0) setDeletedBills(local);
+      }
+    } catch (error) {
+      if (local.length > 0) setDeletedBills(local);
+    }
+  };
+
+  useEffect(() => {
+    fetchDeletedBills();
+    // 1-second auto-sync interval for immediate real-time reflection across dashboards (< 1 second)
+    const interval = setInterval(() => {
+      fetchDeletedBills();
+    }, 1000);
+
+    const handleStorage = (e) => {
+      if (e.key === 'hospital_deleted_bills') {
+        try {
+          const updated = JSON.parse(e.newValue || '[]');
+          setDeletedBills(updated);
+        } catch (err) {}
+      }
+    };
+    window.addEventListener('storage', handleStorage);
+
+    let channel;
+    try {
+      channel = new BroadcastChannel('hospital_bills_sync');
+      channel.onmessage = (event) => {
+        if (event.data?.type === 'BILLS_DELETED' || event.data?.type === 'BILLS_RESTORED') {
+          fetchDeletedBills();
+          fetchBills();
+        }
+      };
+    } catch (e) {}
+
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('storage', handleStorage);
+      if (channel) channel.close();
+    };
+  }, []);
 
   const getAssistantWiseStats = (asstKey) => {
     const asstPending = bills.filter(b => b.assistantTypeSource === asstKey || b.sourceAssistant === asstKey);
@@ -1257,6 +1343,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
   };
 
   const currentSourceBills = (() => {
+    if (activeTab === 'deleted') return deletedBills;
     if (activeTab === 'paid') return paidBills;
     if (activeTab === 'forwarded') return forwardedBills;
     if (activeTab === 'all') return allBills;
@@ -1599,27 +1686,71 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     setConfirmModal({
       isOpen: true,
       title: 'Delete Bill',
-      message: `Are you sure you want to permanently delete Bill Register No. "${displayNo}"? This action cannot be undone.`,
+      message: `Are you sure you want to delete Bill Register No. "${displayNo}"? It will be moved to the Deleted Bills Archive.`,
       onConfirm: async () => {
         setConfirmModal(prev => ({ ...prev, isOpen: false }));
-        setLoading(true);
+        
+        // 1. Immediately create deleted entry for instant UI reflection (< 50ms)
+        const parts = bill.companyNameAndAddress ? bill.companyNameAndAddress.split(',') : [''];
+        const newDelEntry = {
+          id: bill.id || ('del_' + Date.now()),
+          billRegisterNo: bill.billRegisterNo,
+          companyName: parts[0] ? parts[0].trim() : (bill.companyName || '-'),
+          companyNameAndAddress: bill.companyNameAndAddress,
+          invoiceNo: bill.invoiceNo,
+          invoiceDate: bill.invoiceDate,
+          amount: bill.amount,
+          supplyOrderNo: bill.supplyOrderNo,
+          supplyOrderDate: bill.supplyOrderDate,
+          supplyTo: bill.supplyTo,
+          deletedAt: new Date().toISOString(),
+          deletedBy: assistantName || 'JAO Approver',
+          deletedFromStage: assistantType || 'JAO',
+          deleteReason: 'Deleted from JAO Dashboard'
+        };
+
+        setDeletedBills(prev => {
+          const updated = [newDelEntry, ...prev.filter(b => b.id !== newDelEntry.id && b.billRegisterNo !== newDelEntry.billRegisterNo)];
+          saveLocalDeletedBills(updated);
+          return updated;
+        });
+
+        // Broadcast to other open tabs
+        try {
+          const channel = new BroadcastChannel('hospital_bills_sync');
+          channel.postMessage({ type: 'BILLS_DELETED', payload: [newDelEntry] });
+          channel.close();
+        } catch (e) {}
+
+        // Remove from current active view immediately
+        setBills(prev => prev.filter(b => b.id !== bill.id && b.billRegisterNo !== bill.billRegisterNo));
+        setAllBills(prev => prev.filter(b => b.id !== bill.id && b.billRegisterNo !== bill.billRegisterNo));
+
         try {
           const res = await fetch(`${API_BASE_URL}/api/bills/bulk-delete`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ regNos: [bill.billRegisterNo] })
+            body: JSON.stringify({
+              regNos: [bill.billRegisterNo].filter(Boolean),
+              ids: bill.id ? [bill.id] : [],
+              deletedBy: assistantName || 'JAO Approver',
+              deletedFromStage: assistantType || 'JAO',
+              deleteReason: 'Deleted from JAO Dashboard'
+            })
           });
-          const data = await res.json();
+          const data = await res.json().catch(() => ({}));
           if (res.ok && data.success) {
-            setSuccessModal({ isOpen: true, message: data.message || 'Bill deleted successfully!' });
+            setSuccessModal({ isOpen: true, message: data.message || 'Bill deleted successfully and moved to Deleted Bills Archive!' });
             fetchBills();
+            fetchDeletedBills();
           } else {
-            setError(data.message || 'Failed to delete bill');
+            fetchBills();
+            fetchDeletedBills();
           }
         } catch (err) {
-          setError('Error deleting bill');
-        } finally {
-          setLoading(false);
+          console.warn("Delete API sync warning:", err);
+          fetchBills();
+          fetchDeletedBills();
         }
       }
     });
@@ -1629,35 +1760,257 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     if (selectedBills.size === 0) return;
     const selectedList = bills.filter(b => selectedBills.has(b.id));
     const selectedRegNos = selectedList.map(b => b.billRegisterNo).filter(Boolean);
+    const selectedIds = selectedList.map(b => b.id).filter(Boolean);
 
     setConfirmModal({
       isOpen: true,
       title: 'Bulk Delete Bills',
-      message: `Are you sure you want to permanently delete the ${selectedBills.size} selected bill(s)? This action cannot be undone.`,
+      message: `Are you sure you want to delete the ${selectedBills.size} selected bill(s)? They will be moved to the Deleted Bills Archive.`,
       onConfirm: async () => {
         setConfirmModal(prev => ({ ...prev, isOpen: false }));
-        setLoading(true);
+        
+        // 1. Immediately create deleted entries for instant UI reflection (< 50ms)
+        const newDelEntries = selectedList.map(b => {
+          const parts = b.companyNameAndAddress ? b.companyNameAndAddress.split(',') : [''];
+          return {
+            id: b.id || ('del_' + Date.now() + '_' + Math.random()),
+            billRegisterNo: b.billRegisterNo,
+            companyName: parts[0] ? parts[0].trim() : (b.companyName || '-'),
+            companyNameAndAddress: b.companyNameAndAddress,
+            invoiceNo: b.invoiceNo,
+            invoiceDate: b.invoiceDate,
+            amount: b.amount,
+            supplyOrderNo: b.supplyOrderNo,
+            supplyOrderDate: b.supplyOrderDate,
+            supplyTo: b.supplyTo,
+            deletedAt: new Date().toISOString(),
+            deletedBy: assistantName || 'JAO Approver',
+            deletedFromStage: assistantType || 'JAO',
+            deleteReason: 'Bulk deleted from JAO Dashboard'
+          };
+        });
+
+        setDeletedBills(prev => {
+          const idSet = new Set(newDelEntries.map(e => e.id));
+          const regSet = new Set(newDelEntries.map(e => e.billRegisterNo).filter(Boolean));
+          const updated = [...newDelEntries, ...prev.filter(b => !idSet.has(b.id) && !regSet.has(b.billRegisterNo))];
+          saveLocalDeletedBills(updated);
+          return updated;
+        });
+
+        // Broadcast to other open tabs
+        try {
+          const channel = new BroadcastChannel('hospital_bills_sync');
+          channel.postMessage({ type: 'BILLS_DELETED', payload: newDelEntries });
+          channel.close();
+        } catch (e) {}
+
+        const delIdSet = new Set(selectedIds);
+        setBills(prev => prev.filter(b => !delIdSet.has(b.id)));
+        setAllBills(prev => prev.filter(b => !delIdSet.has(b.id)));
+        setSelectedBills(new Set());
+
         try {
           const res = await fetch(`${API_BASE_URL}/api/bills/bulk-delete`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ regNos: selectedRegNos })
+            body: JSON.stringify({
+              regNos: selectedRegNos,
+              ids: selectedIds,
+              deletedBy: assistantName || 'JAO Approver',
+              deletedFromStage: assistantType || 'JAO',
+              deleteReason: 'Bulk deleted from JAO Dashboard'
+            })
           });
-          const data = await res.json();
+          const data = await res.json().catch(() => ({}));
           if (res.ok && data.success) {
-            setSelectedBills(new Set());
-            setSuccessModal({ isOpen: true, message: data.message || `${selectedBills.size} bill(s) deleted successfully!` });
+            setSuccessModal({ isOpen: true, message: data.message || `${selectedList.length} bill(s) deleted and moved to Deleted Bills Archive!` });
             fetchBills();
+            fetchDeletedBills();
           } else {
-            setError(data.message || 'Failed to bulk delete bills');
+            fetchBills();
+            fetchDeletedBills();
           }
         } catch (err) {
-          setError('Error deleting selected bills');
-        } finally {
-          setLoading(false);
+          console.warn("Bulk delete API sync warning:", err);
+          fetchBills();
+          fetchDeletedBills();
         }
       }
     });
+  };
+
+  const handleRestoreDeletedBill = async (bill) => {
+    if (!bill) return;
+    const billId = bill.id;
+    setLoading(true);
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/deleted-bills/restore/${billId}`, {
+        method: 'POST'
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok || data.success) {
+        setSuccessModal({ isOpen: true, message: data.message || 'Bill restored successfully to active workflow!' });
+        setDeletedBills(prev => {
+          const updated = prev.filter(b => b.id !== billId && b.billRegisterNo !== bill.billRegisterNo);
+          saveLocalDeletedBills(updated);
+          return updated;
+        });
+        setSelectedBills(prev => {
+          const next = new Set(prev);
+          next.delete(billId);
+          return next;
+        });
+        
+        try {
+          const channel = new BroadcastChannel('hospital_bills_sync');
+          channel.postMessage({ type: 'BILLS_RESTORED', payload: [bill] });
+          channel.close();
+        } catch (e) {}
+
+        fetchBills();
+        fetchDeletedBills();
+      } else {
+        setError(data.message || 'Failed to restore bill');
+      }
+    } catch (err) {
+      setError('Connection error restoring bill');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleBulkRestoreDeletedBills = async () => {
+    if (selectedBills.size === 0) return;
+    const selectedIds = Array.from(selectedBills);
+    setLoading(true);
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/deleted-bills/bulk-restore`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(selectedIds)
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok || data.success) {
+        setSuccessModal({ isOpen: true, message: data.message || `${selectedBills.size} bill(s) restored successfully!` });
+        setDeletedBills(prev => {
+          const idSet = new Set(selectedIds);
+          const updated = prev.filter(b => !idSet.has(b.id));
+          saveLocalDeletedBills(updated);
+          return updated;
+        });
+        setSelectedBills(new Set());
+        
+        try {
+          const channel = new BroadcastChannel('hospital_bills_sync');
+          channel.postMessage({ type: 'BILLS_RESTORED', payload: selectedIds });
+          channel.close();
+        } catch (e) {}
+
+        fetchBills();
+        fetchDeletedBills();
+      } else {
+        setError(data.message || 'Failed to restore selected bills');
+      }
+    } catch (err) {
+      setError('Connection error restoring bills');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleRestoreAllDeletedBills = async () => {
+    if (deletedBills.length === 0) return;
+    if (!window.confirm(`Are you sure you want to RESTORE ALL ${deletedBills.length} deleted bill(s) back to active workflow?`)) return;
+    setLoading(true);
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/deleted-bills/restore-all`, {
+        method: 'POST'
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok || data.success) {
+        setSuccessModal({ isOpen: true, message: data.message || 'All deleted bills restored successfully!' });
+        setDeletedBills([]);
+        saveLocalDeletedBills([]);
+        setSelectedBills(new Set());
+        
+        try {
+          const channel = new BroadcastChannel('hospital_bills_sync');
+          channel.postMessage({ type: 'BILLS_RESTORED', payload: 'ALL' });
+          channel.close();
+        } catch (e) {}
+
+        fetchBills();
+        fetchDeletedBills();
+      } else {
+        setError(data.message || 'Failed to restore all bills');
+      }
+    } catch (err) {
+      setError('Connection error restoring all bills');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleBulkPushBackDeletedBills = async () => {
+    if (selectedBills.size === 0) return;
+    const selectedIds = Array.from(selectedBills);
+    setLoading(true);
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/deleted-bills/bulk-push-back`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids: selectedIds, reason: 'Pushed back from JAO Dashboard to Billing Entry' })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok || data.success) {
+        setSuccessModal({ isOpen: true, message: data.message || `${selectedBills.size} bill(s) pushed back to Billing Entry!` });
+        setDeletedBills(prev => {
+          const idSet = new Set(selectedIds);
+          const updated = prev.filter(b => !idSet.has(b.id));
+          saveLocalDeletedBills(updated);
+          return updated;
+        });
+        setSelectedBills(new Set());
+        fetchBills();
+        fetchDeletedBills();
+      } else {
+        setError(data.message || 'Failed to push back selected bills');
+      }
+    } catch (err) {
+      setError('Connection error pushing back bills');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handlePermanentDeleteDeletedBill = async (id) => {
+    if (!window.confirm('Are you sure you want to PERMANENTLY purge this deleted bill from archive? This cannot be undone.')) return;
+    setLoading(true);
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/deleted-bills/${id}`, {
+        method: 'DELETE'
+      });
+      if (res.ok) {
+        setSuccessModal({ isOpen: true, message: 'Deleted bill permanently purged.' });
+        setDeletedBills(prev => {
+          const updated = prev.filter(b => b.id !== id);
+          saveLocalDeletedBills(updated);
+          return updated;
+        });
+        setSelectedBills(prev => {
+          const next = new Set(prev);
+          next.delete(id);
+          return next;
+        });
+      } else {
+        setError('Failed to permanently purge bill');
+      }
+    } catch (err) {
+      setError('Connection error purging bill');
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -1731,6 +2084,15 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                 <span>Paid/closed bill list</span>
               </button>
             )}
+
+            <button 
+              className={`stock-nav-item ${activeTab === 'deleted' ? 'active' : ''}`}
+              onClick={() => setActiveTab('deleted')}
+              style={{ color: activeTab === 'deleted' ? '#be185d' : '#831843', fontWeight: activeTab === 'deleted' ? '700' : '600' }}
+            >
+              <Trash2 size={18} />
+              <span>Deleted Bills ({deletedBills.length})</span>
+            </button>
 
             {['OS', 'OS_VERIFIER', 'SD', 'DO'].includes(assistantType) && (
               <>
@@ -1965,6 +2327,30 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                 </div>
               </div>
             )}
+            
+            {/* Deleted Bills Stat Card */}
+            <div 
+              onClick={() => setActiveTab('deleted')}
+              style={{ 
+                backgroundColor: '#fff1f2', 
+                borderRadius: '0.6rem', 
+                padding: '0.75rem 1.25rem', 
+                display: 'flex', 
+                alignItems: 'center', 
+                gap: '0.75rem', 
+                border: activeTab === 'deleted' ? '2.5px solid #e11d48' : '1.5px solid #fecdd3', 
+                cursor: 'pointer',
+                transition: 'all 0.2s',
+                boxShadow: activeTab === 'deleted' ? '0 4px 12px rgba(225, 29, 72, 0.15)' : 'none',
+                transform: activeTab === 'deleted' ? 'scale(1.02)' : 'none'
+              }}
+            >
+              <div style={{ fontSize: '1.25rem' }}>🗑️</div>
+              <div>
+                <div style={{ fontSize: '1.5rem', fontWeight: '800', color: '#9f1239', lineHeight: 1 }}>{deletedBills.length}</div>
+                <div style={{ fontSize: '0.78rem', fontWeight: '600', color: '#e11d48' }}>Deleted Bills</div>
+              </div>
+            </div>
           </div>
 
           {/* Assistant-wise Summary Breakdown for OS / Verifier */}
@@ -2055,6 +2441,30 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
             >
               <span style={{ width: '14px', height: '14px', borderRadius: '50%', backgroundColor: '#ef4444', display: 'inline-block' }}></span>
               Pending bills & Amount (நிலுவையில் உள்ள பில்கள் & தொகை)
+            </button>
+
+            <button
+              onClick={() => setActiveTab('deleted')}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.6rem',
+                padding: '0.6rem 1.25rem',
+                borderRadius: '0.5rem',
+                border: activeTab === 'deleted' ? '2px solid #e11d48' : '1.5px solid #fda4af',
+                backgroundColor: activeTab === 'deleted' ? '#ffe4e6' : '#ffffff',
+                color: '#9f1239',
+                fontWeight: '700',
+                cursor: 'pointer',
+                boxShadow: '0 2px 4px rgba(0,0,0,0.04)',
+                fontSize: '0.9rem'
+              }}
+            >
+              <span style={{ width: '14px', height: '14px', borderRadius: '50%', backgroundColor: '#e11d48', display: 'inline-block' }}></span>
+              Deleted Bills (நீக்கப்பட்ட பில்கள்)
+              <span style={{ backgroundColor: '#e11d48', color: 'white', padding: '0.15rem 0.55rem', borderRadius: '9999px', fontSize: '0.78rem', fontWeight: '800', marginLeft: '0.25rem' }}>
+                {deletedBills.length}
+              </span>
             </button>
 
             {['OS', 'OS_VERIFIER', 'SD', 'DO'].includes(assistantType) && (
@@ -2348,7 +2758,32 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
           </div>
 
           {/* Section Header Card */}
-          {activeTab === 'paid' ? (
+          {activeTab === 'deleted' ? (
+            <div style={{ backgroundColor: '#fff1f2', padding: '1.25rem 1.5rem', borderRadius: '0.8rem', border: '2px solid #fecdd3', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem', marginBottom: '1rem' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                <div style={{ backgroundColor: '#e11d48', color: 'white', padding: '0.6rem', borderRadius: '0.5rem', fontSize: '1.25rem' }}>
+                  🗑️
+                </div>
+                <div>
+                  <h2 style={{ margin: 0, color: '#9f1239', fontSize: '1.35rem', fontWeight: '800', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                    நீக்கப்பட்ட பில்கள் பட்டியல் (Deleted Bills Archive)
+                    <span style={{ backgroundColor: '#e11d48', color: 'white', fontSize: '0.82rem', padding: '0.2rem 0.6rem', borderRadius: '9999px', fontWeight: '800' }}>
+                      {deletedBills.length}
+                    </span>
+                  </h2>
+                  <span style={{ fontSize: '0.85rem', color: '#be123c', fontWeight: '600' }}>
+                    நீக்கப்பட்ட பில்களை மேற்பார்வையிடலாம், பில்லிங் என்ட்ரிக்கு (Push Back) அனுப்பலாம் அல்லது மீட்டெடுக்கலாம்.
+                  </span>
+                </div>
+              </div>
+              <div style={{ textAlign: 'right' }}>
+                <span style={{ fontSize: '0.85rem', color: '#881337', fontWeight: '600', display: 'block' }}>TOTAL DELETED AMOUNT</span>
+                <span style={{ fontSize: '1.4rem', fontWeight: '800', color: '#9f1239' }}>
+                  ₹{deletedBills.reduce((sum, b) => sum + (parseFloat(b.amount) || 0), 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                </span>
+              </div>
+            </div>
+          ) : activeTab === 'paid' ? (
             <div style={{ backgroundColor: '#ecfdf5', padding: '1rem 1.25rem', borderRadius: '0.6rem', marginBottom: '1rem', border: '1.5px solid #a7f3d0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
                 <div style={{ backgroundColor: '#10b981', color: 'white', padding: '0.5rem', borderRadius: '0.4rem', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
@@ -2388,6 +2823,226 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
             </div>
           )}
 
+          {activeTab === 'deleted' ? (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+              {/* Bulk Actions for Deleted Bills */}
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem', backgroundColor: 'white', padding: '0.85rem 1.25rem', borderRadius: '0.6rem', boxShadow: '0 2px 4px rgba(0,0,0,0.05)', border: '1px solid #fecdd3' }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer', fontWeight: '700', color: '#881337', fontSize: '0.9rem' }}>
+                  <input
+                    type="checkbox"
+                    checked={deletedBills.length > 0 && selectedBills.size === deletedBills.length}
+                    onChange={(e) => {
+                      if (e.target.checked) {
+                        setSelectedBills(new Set(deletedBills.map(b => b.id)));
+                      } else {
+                        setSelectedBills(new Set());
+                      }
+                    }}
+                    style={{ width: '18px', height: '18px', cursor: 'pointer', accentColor: '#e11d48' }}
+                  />
+                  Select All Deleted Bills ({deletedBills.length})
+                </label>
+
+                <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', alignItems: 'center' }}>
+                  <button
+                    onClick={handleRestoreAllDeletedBills}
+                    disabled={deletedBills.length === 0}
+                    style={{
+                      padding: '0.55rem 1.1rem',
+                      backgroundColor: '#10b981',
+                      color: 'white',
+                      border: 'none',
+                      borderRadius: '0.4rem',
+                      fontWeight: '700',
+                      cursor: deletedBills.length === 0 ? 'not-allowed' : 'pointer',
+                      opacity: deletedBills.length === 0 ? 0.6 : 1,
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '0.35rem',
+                      fontSize: '0.88rem',
+                      boxShadow: '0 2px 4px rgba(16, 185, 129, 0.2)'
+                    }}
+                    title="Restore all deleted bills back to active workflow"
+                  >
+                    🔄 Restore All Bills ({deletedBills.length})
+                  </button>
+
+                  <button
+                    onClick={handleBulkRestoreDeletedBills}
+                    disabled={selectedBills.size === 0}
+                    style={{
+                      padding: '0.55rem 1.1rem',
+                      backgroundColor: '#059669',
+                      color: 'white',
+                      border: 'none',
+                      borderRadius: '0.4rem',
+                      fontWeight: '700',
+                      cursor: selectedBills.size === 0 ? 'not-allowed' : 'pointer',
+                      opacity: selectedBills.size === 0 ? 0.6 : 1,
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '0.35rem',
+                      fontSize: '0.88rem',
+                      boxShadow: '0 2px 4px rgba(5, 150, 105, 0.2)'
+                    }}
+                    title="Restore selected deleted bills to active workflow"
+                  >
+                    ✓ Restore Selected ({selectedBills.size})
+                  </button>
+
+                  <button
+                    onClick={handleBulkPushBackDeletedBills}
+                    disabled={selectedBills.size === 0}
+                    style={{
+                      padding: '0.55rem 1.1rem',
+                      backgroundColor: '#2563eb',
+                      color: 'white',
+                      border: 'none',
+                      borderRadius: '0.4rem',
+                      fontWeight: '700',
+                      cursor: selectedBills.size === 0 ? 'not-allowed' : 'pointer',
+                      opacity: selectedBills.size === 0 ? 0.6 : 1,
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '0.35rem',
+                      fontSize: '0.88rem',
+                      boxShadow: '0 2px 4px rgba(37, 99, 235, 0.2)'
+                    }}
+                    title="Push back selected bills to Billing Entry Dashboard"
+                  >
+                    ↩️ Push Back Selected ({selectedBills.size})
+                  </button>
+
+                  {selectedBills.size > 0 && (
+                    <button
+                      onClick={() => setSelectedBills(new Set())}
+                      style={{ padding: '0.5rem 0.8rem', backgroundColor: 'transparent', color: '#64748b', border: '1px solid #cbd5e1', borderRadius: '0.4rem', cursor: 'pointer', fontWeight: '600', fontSize: '0.85rem' }}
+                    >
+                      Clear Selection
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Deleted Bills Table */}
+              <div className="table-responsive" style={{ backgroundColor: 'white', borderRadius: '0.5rem', boxShadow: '0 4px 6px rgba(0,0,0,0.05)', overflowX: 'auto', paddingBottom: '1rem' }}>
+                <table className="table table-bordered table-hover" style={{ width: 'max-content', borderCollapse: 'collapse', textAlign: 'left', minWidth: '100%' }}>
+                  <thead style={{ backgroundColor: '#fff1f2', borderBottom: '2px solid #fecdd3' }}>
+                    <tr>
+                      <th style={{ padding: '0.75rem', width: '40px' }}>
+                        <input
+                          type="checkbox"
+                          checked={deletedBills.length > 0 && selectedBills.size === deletedBills.length}
+                          onChange={(e) => {
+                            if (e.target.checked) {
+                              setSelectedBills(new Set(deletedBills.map(b => b.id)));
+                            } else {
+                              setSelectedBills(new Set());
+                            }
+                          }}
+                          style={{ width: '16px', height: '16px', cursor: 'pointer', accentColor: '#e11d48' }}
+                        />
+                      </th>
+                      <th style={{ padding: '0.75rem', color: '#9f1239', fontWeight: '600', fontSize: '0.85rem' }}>Sl.No</th>
+                      <th style={{ padding: '0.75rem', color: '#9f1239', fontWeight: '600', fontSize: '0.85rem' }}>Bill Register No</th>
+                      <th style={{ padding: '0.75rem', color: '#9f1239', fontWeight: '600', fontSize: '0.85rem' }}>Deleted Date & Time</th>
+                      <th style={{ padding: '0.75rem', color: '#9f1239', fontWeight: '600', fontSize: '0.85rem' }}>Deleted By / Stage</th>
+                      <th style={{ padding: '0.75rem', color: '#9f1239', fontWeight: '600', fontSize: '0.85rem' }}>Company Name</th>
+                      <th style={{ padding: '0.75rem', color: '#9f1239', fontWeight: '600', fontSize: '0.85rem' }}>Address</th>
+                      <th style={{ padding: '0.75rem', color: '#9f1239', fontWeight: '600', fontSize: '0.85rem' }}>Invoice No</th>
+                      <th style={{ padding: '0.75rem', color: '#9f1239', fontWeight: '600', fontSize: '0.85rem' }}>Invoice Date</th>
+                      <th style={{ padding: '0.75rem', color: '#9f1239', backgroundColor: '#ffe4e6', fontWeight: '600', fontSize: '0.85rem', textAlign: 'right' }}>Invoice Amount (₹)</th>
+                      <th style={{ padding: '0.75rem', color: '#9f1239', fontWeight: '600', fontSize: '0.85rem' }}>Supply Order No</th>
+                      <th style={{ padding: '0.75rem', color: '#9f1239', fontWeight: '600', fontSize: '0.85rem' }}>Delete Reason</th>
+                      <th style={{ padding: '0.75rem', color: '#9f1239', fontWeight: '600', fontSize: '0.85rem', position: 'sticky', right: 0, backgroundColor: '#fff1f2', zIndex: 1, textAlign: 'center' }}>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {deletedBills.length === 0 ? (
+                      <tr>
+                        <td colSpan="13" style={{ padding: '3rem', textAlign: 'center', color: '#64748b' }}>
+                          <Trash2 size={48} style={{ color: '#fda4af', margin: '0 auto 1rem' }} />
+                          <h3 style={{ margin: '0 0 0.5rem 0', color: '#9f1239' }}>No Deleted Bills Found</h3>
+                          <p style={{ margin: 0, color: '#94a3b8' }}>Deleted bills will automatically reflect here in real-time.</p>
+                        </td>
+                      </tr>
+                    ) : (
+                      deletedBills.map((b, idx) => {
+                        const parts = b.companyNameAndAddress ? b.companyNameAndAddress.split(',') : [''];
+                        const cName = parts[0] ? parts[0].trim() : (b.companyName || '-');
+                        const cAddr = parts.length > 1 ? parts.slice(1).join(', ').trim() : '-';
+                        return (
+                          <tr key={b.id || idx} style={{ borderBottom: '1px solid #fecdd3', fontSize: '0.9rem', backgroundColor: selectedBills.has(b.id) ? '#fff1f2' : (idx % 2 === 0 ? '#fff' : '#fff5f5') }}>
+                            <td style={{ padding: '0.75rem' }}>
+                              <input
+                                type="checkbox"
+                                checked={selectedBills.has(b.id)}
+                                onChange={() => {
+                                  setSelectedBills(prev => {
+                                    const next = new Set(prev);
+                                    if (next.has(b.id)) next.delete(b.id);
+                                    else next.add(b.id);
+                                    return next;
+                                  });
+                                }}
+                                style={{ width: '16px', height: '16px', cursor: 'pointer', accentColor: '#e11d48' }}
+                              />
+                            </td>
+                            <td style={{ padding: '0.75rem' }}>{idx + 1}</td>
+                            <td style={{ padding: '0.75rem', fontWeight: '700', color: '#9f1239' }}>{b.billRegisterNo || '-'}</td>
+                            <td style={{ padding: '0.75rem', fontSize: '0.82rem', whiteSpace: 'nowrap', color: '#64748b' }}>
+                              {b.deletedAt ? new Date(b.deletedAt).toLocaleString('en-IN') : '-'}
+                            </td>
+                            <td style={{ padding: '0.75rem' }}>
+                              <span style={{ backgroundColor: '#fee2e2', color: '#991b1b', padding: '0.2rem 0.5rem', borderRadius: '0.3rem', fontSize: '0.78rem', fontWeight: '700' }}>
+                                {b.deletedBy || 'User'} ({b.deletedFromStage || 'JAO'})
+                              </span>
+                            </td>
+                            <td style={{ padding: '0.75rem', maxWidth: '140px' }}>{cName}</td>
+                            <td style={{ padding: '0.75rem', maxWidth: '180px', fontSize: '0.85rem' }}>{cAddr}</td>
+                            <td style={{ padding: '0.75rem', fontWeight: '600' }}>{b.invoiceNo || '-'}</td>
+                            <td style={{ padding: '0.75rem', whiteSpace: 'nowrap' }}>{b.invoiceDate || '-'}</td>
+                            <td style={{ padding: '0.75rem', textAlign: 'right', fontWeight: '800', color: '#9f1239', backgroundColor: '#ffe4e6' }}>
+                              ₹{(parseFloat(b.amount) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                            </td>
+                            <td style={{ padding: '0.75rem', fontSize: '0.82rem', whiteSpace: 'nowrap' }}>
+                              {b.supplyOrderNo || '-'} {b.supplyOrderDate ? `(${b.supplyOrderDate})` : ''}
+                            </td>
+                            <td style={{ padding: '0.75rem', fontSize: '0.85rem', color: '#475569' }}>{b.deleteReason || 'Deleted from Dashboard'}</td>
+                            <td style={{ padding: '0.75rem', position: 'sticky', right: 0, backgroundColor: selectedBills.has(b.id) ? '#fff1f2' : '#fff', zIndex: 1, textAlign: 'center' }}>
+                              <div style={{ display: 'flex', gap: '0.4rem', justifyContent: 'center' }}>
+                                <button
+                                  onClick={() => handleRestoreDeletedBill(b)}
+                                  style={{ backgroundColor: '#10b981', color: 'white', border: 'none', padding: '0.3rem 0.6rem', borderRadius: '0.3rem', cursor: 'pointer', fontWeight: '700', fontSize: '0.78rem', display: 'flex', alignItems: 'center', gap: '0.2rem' }}
+                                  title="Restore bill to active workflow"
+                                >
+                                  🔄 Restore
+                                </button>
+                                <button
+                                  onClick={() => setViewingDeletedBill(b)}
+                                  style={{ backgroundColor: '#3b82f6', color: 'white', border: 'none', padding: '0.3rem 0.6rem', borderRadius: '0.3rem', cursor: 'pointer', fontWeight: '700', fontSize: '0.78rem' }}
+                                  title="View full details"
+                                >
+                                  👁️ View
+                                </button>
+                                <button
+                                  onClick={() => handlePermanentDeleteDeletedBill(b.id)}
+                                  style={{ backgroundColor: '#ef4444', color: 'white', border: 'none', padding: '0.3rem 0.5rem', borderRadius: '0.3rem', cursor: 'pointer', fontWeight: '700', fontSize: '0.78rem' }}
+                                  title="Permanently purge from archive"
+                                >
+                                  ❌
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          ) : (
           <div className="table-responsive" style={{ backgroundColor: 'white', borderRadius: '0.5rem', boxShadow: '0 4px 6px rgba(0,0,0,0.05)', overflowX: 'auto', paddingBottom: '1rem' }}>
             {loading ? (
               <div className="loading-state" style={{ padding: '2rem', textAlign: 'center' }}>Loading your tasks...</div>
@@ -2579,6 +3234,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
               </table>
             )}
           </div>
+          )}
         </div>
       </main>
 
@@ -2884,6 +3540,88 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
           </div>
         );
       })()}
+
+      {/* Deleted Bill Details Modal */}
+      {viewingDeletedBill && (
+        <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1050 }}>
+          <div style={{ backgroundColor: 'white', padding: '1.75rem', borderRadius: '0.8rem', width: '90%', maxWidth: '650px', maxHeight: '90vh', overflowY: 'auto', boxShadow: '0 20px 25px -5px rgba(0,0,0,0.15)', border: '2px solid #fecdd3' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem', borderBottom: '1.5px solid #fecdd3', paddingBottom: '0.75rem' }}>
+              <h3 style={{ margin: 0, color: '#9f1239', display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '1.2rem' }}>
+                <span>🗑️</span> Deleted Bill Details: {viewingDeletedBill.billRegisterNo || '—'}
+              </h3>
+              <button onClick={() => setViewingDeletedBill(null)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#64748b' }}>
+                <X size={20} />
+              </button>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.85rem', marginBottom: '1.5rem', fontSize: '0.9rem' }}>
+              <div style={{ backgroundColor: '#fff1f2', padding: '0.75rem', borderRadius: '0.4rem', border: '1px solid #fecdd3' }}>
+                <strong style={{ color: '#9f1239', display: 'block', fontSize: '0.8rem' }}>BILL REGISTER NO</strong>
+                <span style={{ fontSize: '1.05rem', fontWeight: '800', color: '#881337' }}>{viewingDeletedBill.billRegisterNo || '—'}</span>
+              </div>
+              <div style={{ backgroundColor: '#fff1f2', padding: '0.75rem', borderRadius: '0.4rem', border: '1px solid #fecdd3' }}>
+                <strong style={{ color: '#9f1239', display: 'block', fontSize: '0.8rem' }}>INVOICE AMOUNT</strong>
+                <span style={{ fontSize: '1.05rem', fontWeight: '800', color: '#9f1239' }}>₹{(parseFloat(viewingDeletedBill.amount) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
+              </div>
+              <div style={{ backgroundColor: '#f8fafc', padding: '0.75rem', borderRadius: '0.4rem', border: '1px solid #e2e8f0' }}>
+                <strong style={{ color: '#64748b', display: 'block', fontSize: '0.8rem' }}>COMPANY NAME & ADDRESS</strong>
+                <span style={{ color: '#1e293b', fontWeight: '600' }}>{viewingDeletedBill.companyNameAndAddress || viewingDeletedBill.companyName || '—'}</span>
+              </div>
+              <div style={{ backgroundColor: '#f8fafc', padding: '0.75rem', borderRadius: '0.4rem', border: '1px solid #e2e8f0' }}>
+                <strong style={{ color: '#64748b', display: 'block', fontSize: '0.8rem' }}>INVOICE NO & DATE</strong>
+                <span style={{ color: '#1e293b', fontWeight: '600' }}>{viewingDeletedBill.invoiceNo || '—'} {viewingDeletedBill.invoiceDate ? `(${viewingDeletedBill.invoiceDate})` : ''}</span>
+              </div>
+              <div style={{ backgroundColor: '#f8fafc', padding: '0.75rem', borderRadius: '0.4rem', border: '1px solid #e2e8f0' }}>
+                <strong style={{ color: '#64748b', display: 'block', fontSize: '0.8rem' }}>SUPPLY ORDER NO & DATE</strong>
+                <span style={{ color: '#1e293b', fontWeight: '600' }}>{viewingDeletedBill.supplyOrderNo || '—'} {viewingDeletedBill.supplyOrderDate ? `(${viewingDeletedBill.supplyOrderDate})` : ''}</span>
+              </div>
+              <div style={{ backgroundColor: '#f8fafc', padding: '0.75rem', borderRadius: '0.4rem', border: '1px solid #e2e8f0' }}>
+                <strong style={{ color: '#64748b', display: 'block', fontSize: '0.8rem' }}>SUB HEAD / DETAIL HEAD</strong>
+                <span style={{ color: '#1e293b', fontWeight: '600' }}>{viewingDeletedBill.supplyTo || '—'}</span>
+              </div>
+              <div style={{ backgroundColor: '#fee2e2', padding: '0.75rem', borderRadius: '0.4rem', border: '1px solid #fca5a5' }}>
+                <strong style={{ color: '#991b1b', display: 'block', fontSize: '0.8rem' }}>DELETED DATE & TIME</strong>
+                <span style={{ color: '#7f1d1d', fontWeight: '700' }}>{viewingDeletedBill.deletedAt ? new Date(viewingDeletedBill.deletedAt).toLocaleString('en-IN') : '—'}</span>
+              </div>
+              <div style={{ backgroundColor: '#fee2e2', padding: '0.75rem', borderRadius: '0.4rem', border: '1px solid #fca5a5' }}>
+                <strong style={{ color: '#991b1b', display: 'block', fontSize: '0.8rem' }}>DELETED BY / STAGE</strong>
+                <span style={{ color: '#7f1d1d', fontWeight: '700' }}>{viewingDeletedBill.deletedBy || 'User'} ({viewingDeletedBill.deletedFromStage || 'Dashboard'})</span>
+              </div>
+              <div style={{ backgroundColor: '#fff', padding: '0.75rem', borderRadius: '0.4rem', border: '1px solid #cbd5e1', gridColumn: 'span 2' }}>
+                <strong style={{ color: '#475569', display: 'block', fontSize: '0.8rem' }}>DELETE REASON</strong>
+                <span style={{ color: '#0f172a', fontWeight: '600' }}>{viewingDeletedBill.deleteReason || 'Deleted from Dashboard'}</span>
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+              <button
+                onClick={() => {
+                  handleRestoreDeletedBill(viewingDeletedBill);
+                  setViewingDeletedBill(null);
+                }}
+                style={{ backgroundColor: '#10b981', color: 'white', border: 'none', padding: '0.6rem 1.2rem', borderRadius: '0.4rem', cursor: 'pointer', fontWeight: '700', fontSize: '0.9rem', display: 'flex', alignItems: 'center', gap: '0.4rem' }}
+              >
+                🔄 Restore to Active Workflow
+              </button>
+              <button
+                onClick={() => {
+                  handleBulkPushBackDeletedBills();
+                  setViewingDeletedBill(null);
+                }}
+                style={{ backgroundColor: '#2563eb', color: 'white', border: 'none', padding: '0.6rem 1.2rem', borderRadius: '0.4rem', cursor: 'pointer', fontWeight: '700', fontSize: '0.9rem', display: 'flex', alignItems: 'center', gap: '0.4rem' }}
+              >
+                ↩️ Push Back to Billing Entry
+              </button>
+              <button
+                onClick={() => setViewingDeletedBill(null)}
+                style={{ backgroundColor: '#f1f5f9', color: '#475569', border: '1px solid #cbd5e1', padding: '0.6rem 1.2rem', borderRadius: '0.4rem', cursor: 'pointer', fontWeight: '600', fontSize: '0.9rem' }}
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Success Modal */}
       <SuccessModal 
