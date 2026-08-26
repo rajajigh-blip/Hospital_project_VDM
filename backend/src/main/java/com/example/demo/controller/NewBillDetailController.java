@@ -317,6 +317,50 @@ public class NewBillDetailController {
     @Autowired private com.example.demo.repository.ApprovalBillRepository approvalBillRepository;
     @Autowired private com.example.demo.repository.StockOfficerBillRepository stockOfficerBillRepository;
 
+    @PostMapping("/route-to-os")
+    public ResponseEntity<?> routeBillsToOS(@RequestBody Map<String, Object> payload) {
+        Object regNosObj = payload.get("regNos");
+        List<String> regNos = new java.util.ArrayList<>();
+        if (regNosObj instanceof List<?>) {
+            for (Object item : (List<?>) regNosObj) {
+                if (item != null && !item.toString().isBlank()) {
+                    regNos.add(item.toString().trim());
+                }
+            }
+        }
+
+        Object idsObj = payload.get("ids");
+        List<Long> ids = new java.util.ArrayList<>();
+        if (idsObj instanceof List<?>) {
+            for (Object item : (List<?>) idsObj) {
+                if (item != null && !item.toString().isBlank()) {
+                    try {
+                        ids.add(Long.valueOf(item.toString().trim()));
+                    } catch (Exception ignored) {}
+                }
+            }
+        }
+
+        if (regNos.isEmpty() && ids.isEmpty()) {
+            return ResponseEntity.badRequest().body(Map.of("success", false, "message", "No valid bill register numbers or IDs provided"));
+        }
+
+        String routedBy = payload.containsKey("routedBy") && payload.get("routedBy") != null ? payload.get("routedBy").toString() : "Billing Entry";
+        String reason = payload.containsKey("reason") && payload.get("reason") != null ? payload.get("reason").toString() : "Routed to Superintendent / JAO Dashboard";
+
+        try {
+            int count = service.routeBillsToOS(regNos, ids, routedBy, reason);
+            return ResponseEntity.ok(Map.of(
+                    "success", true,
+                    "count", count,
+                    "message", "Successfully routed " + count + " bill(s) to Superintendent / JAO Dashboard."
+            ));
+        } catch (Exception e) {
+            e.printStackTrace();
+            return ResponseEntity.status(500).body(Map.of("success", false, "message", "Failed to route bills: " + e.getMessage()));
+        }
+    }
+
     @PostMapping("/bulk-delete")
     public ResponseEntity<?> bulkDeleteBills(@RequestBody Map<String, Object> payload) {
         Object regNosObj = payload.get("regNos");
@@ -351,16 +395,10 @@ public class NewBillDetailController {
 
         try {
             int deletedCount = service.bulkDeleteBills(regNos, ids, deletedBy, deletedFromStage, deleteReason);
-            List<com.example.demo.entity.DeletedBill> allDeleted = deletedBillRepository.findAllByOrderByDeletedAtDesc();
-            Double totalAmount = deletedBillRepository.sumTotalAmount();
-            if (totalAmount == null) totalAmount = 0.0;
-
             return ResponseEntity.ok(Map.of(
                     "success", true,
                     "message", "Successfully deleted " + deletedCount + " bill(s) and routed to Superintendent / JAO Dashboard.",
-                    "deletedCount", allDeleted.size(),
-                    "deletedAmount", totalAmount,
-                    "deletedBills", allDeleted
+                    "deletedCount", deletedCount
             ));
         } catch (Exception e) {
             e.printStackTrace();

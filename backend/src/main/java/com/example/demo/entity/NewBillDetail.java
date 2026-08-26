@@ -111,6 +111,12 @@ public class NewBillDetail {
     @Column(name = "updated_at")
     private LocalDateTime updatedAt;
 
+    @Column(name = "route1_status")
+    private String route1Status = "PENDING";
+
+    public String getRoute1Status() { return route1Status; }
+    public void setRoute1Status(String route1Status) { this.route1Status = route1Status; }
+
     public String getWorkflowType() { return workflowType; }
     public void setWorkflowType(String workflowType) { this.workflowType = workflowType; }
 

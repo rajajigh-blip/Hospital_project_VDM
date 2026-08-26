@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Receipt, FileText, LogOut, UploadCloud, CheckCircle2, Package, ArrowLeft, BookOpen, X, Building2, Search, RefreshCw, ChevronLeft, ChevronRight, Clock, Download, Lock, ShieldCheck, Mail, FileSpreadsheet } from 'lucide-react';
+import { Receipt, FileText, LogOut, UploadCloud, CheckCircle2, Package, ArrowLeft, BookOpen, X, Building2, Search, RefreshCw, ChevronLeft, ChevronRight, Clock, Download, Lock, ShieldCheck, Mail, FileSpreadsheet, Trash2 } from 'lucide-react';
 import MasterBillsView from './MasterBillsView';
 import CompanyMasterView from './CompanyMasterView';
 import './BillDashboard.css';
@@ -359,6 +359,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
   const [loadingBills, setLoadingBills] = useState(false);
   const [selectedBills, setSelectedBills] = useState(new Set());
   const [bulkForwarding, setBulkForwarding] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
   const [bulkStockOfficer, setBulkStockOfficer] = useState('');
 
   const displayPool = billSearchTerm.trim() 
@@ -478,6 +479,98 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
       alert('Connection error while forwarding');
     } finally {
       setBulkForwarding(false);
+    }
+  };
+
+  const handleDeleteSelected = async () => {
+    if (selectedBills.size === 0) return;
+    const count = selectedBills.size;
+    const confirmed = window.confirm(`Are you sure you want to delete the ${count} selected bill(s)? They will be routed to Superintendent / JAO Dashboard.`);
+    if (!confirmed) return;
+
+    setIsDeleting(true);
+    const selectedList = bills.filter(b => selectedBills.has(b.id));
+    const selectedIds = Array.from(selectedBills);
+    const selectedRegNos = selectedList.map(b => b.billRegisterNo).filter(Boolean);
+
+    try {
+      const token = localStorage.getItem('token') || localStorage.getItem('jwtToken') || sessionStorage.getItem('token');
+      const headers = { 'Content-Type': 'application/json' };
+      if (token) headers['Authorization'] = `Bearer ${token}`;
+
+      const res = await fetch(`${API_BASE_URL}/api/bills/route-to-os`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          ids: selectedIds,
+          regNos: selectedRegNos,
+          routedBy: 'Billing Dashboard Admin',
+          reason: 'Routed from Billing Dashboard to Superintendent / JAO'
+        })
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        alert(data.message || `${count} bill(s) successfully routed to Superintendent / JAO Dashboard.`);
+        try {
+          const stored = JSON.parse(localStorage.getItem('local_billing_entry_pushed_bills') || '[]');
+          const idSet = new Set(selectedIds);
+          const updated = stored.filter(s => !idSet.has(s.id));
+          localStorage.setItem('local_billing_entry_pushed_bills', JSON.stringify(updated));
+        } catch (e) {}
+        setSelectedBills(new Set());
+        fetchBills();
+      } else {
+        alert(data.message || 'Failed to route selected bills to Superintendent / JAO');
+      }
+    } catch (err) {
+      console.error("Route to OS error:", err);
+      alert('Connection error. Please check the network and server status.');
+    } finally {
+      setIsDeleting(false);
+    }
+  };
+
+  const handleDeleteSingleBill = async (e, bill) => {
+    e.stopPropagation();
+    const displayNo = formatBillRegisterNo(bill.billRegisterNo, bill.receivedDate, bill.invoiceDate, bill.id);
+    const confirmed = window.confirm(`Are you sure you want to delete bill "${displayNo}"? It will be routed to Superintendent / JAO Dashboard.`);
+    if (!confirmed) return;
+
+    try {
+      const token = localStorage.getItem('token') || localStorage.getItem('jwtToken') || sessionStorage.getItem('token');
+      const headers = { 'Content-Type': 'application/json' };
+      if (token) headers['Authorization'] = `Bearer ${token}`;
+
+      const res = await fetch(`${API_BASE_URL}/api/bills/route-to-os`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          ids: bill.id ? [bill.id] : [],
+          regNos: bill.billRegisterNo ? [bill.billRegisterNo] : [],
+          routedBy: 'Billing Dashboard Admin',
+          reason: 'Routed from Billing Dashboard to Superintendent / JAO'
+        })
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        alert(data.message || `Bill ${displayNo} successfully routed to Superintendent / JAO Dashboard.`);
+        try {
+          const stored = JSON.parse(localStorage.getItem('local_billing_entry_pushed_bills') || '[]');
+          const updated = stored.filter(s => s.id !== bill.id && s.billRegisterNo !== bill.billRegisterNo);
+          localStorage.setItem('local_billing_entry_pushed_bills', JSON.stringify(updated));
+        } catch (e) {}
+        setSelectedBills(prev => {
+          const next = new Set(prev);
+          next.delete(bill.id);
+          return next;
+        });
+        fetchBills();
+      } else {
+        alert(data.message || 'Failed to route bill to Superintendent / JAO');
+      }
+    } catch (err) {
+      console.error("Route single bill error:", err);
+      alert('Connection error. Please check the network and server status.');
     }
   };
 
@@ -2544,10 +2637,17 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                     <div style={{ display: 'flex', justifyContent: 'center', gap: '1rem' }}>
                       <button 
                         onClick={handleBulkForward} 
-                        disabled={!bulkStockOfficer || bulkForwarding}
-                        style={{ padding: '0.65rem 2.5rem', backgroundColor: '#4f46e5', color: 'white', border: 'none', borderRadius: '0.5rem', fontWeight: '700', fontSize: '0.95rem', cursor: (!bulkStockOfficer || bulkForwarding) ? 'not-allowed' : 'pointer', opacity: (!bulkStockOfficer || bulkForwarding) ? 0.7 : 1, display: 'flex', alignItems: 'center', gap: '0.5rem', boxShadow: '0 2px 4px rgba(79, 70, 229, 0.3)' }}
+                        disabled={!bulkStockOfficer || bulkForwarding || isDeleting}
+                        style={{ padding: '0.65rem 2.5rem', backgroundColor: '#4f46e5', color: 'white', border: 'none', borderRadius: '0.5rem', fontWeight: '700', fontSize: '0.95rem', cursor: (!bulkStockOfficer || bulkForwarding || isDeleting) ? 'not-allowed' : 'pointer', opacity: (!bulkStockOfficer || bulkForwarding || isDeleting) ? 0.7 : 1, display: 'flex', alignItems: 'center', gap: '0.5rem', boxShadow: '0 2px 4px rgba(79, 70, 229, 0.3)' }}
                       >
                         📤 {bulkForwarding ? 'Forwarding...' : 'Forward Bills'}
+                      </button>
+                      <button 
+                        onClick={handleDeleteSelected} 
+                        disabled={isDeleting || bulkForwarding}
+                        style={{ padding: '0.65rem 1.75rem', backgroundColor: '#dc2626', color: 'white', border: 'none', borderRadius: '0.5rem', fontWeight: '700', fontSize: '0.95rem', cursor: (isDeleting || bulkForwarding) ? 'not-allowed' : 'pointer', opacity: (isDeleting || bulkForwarding) ? 0.7 : 1, display: 'flex', alignItems: 'center', gap: '0.4rem', boxShadow: '0 2px 4px rgba(220, 38, 38, 0.25)' }}
+                      >
+                        <Trash2 size={16} /> {isDeleting ? 'Routing...' : `Delete Selected (${selectedBills.size})`}
                       </button>
                       <button 
                         onClick={() => setSelectedBills(new Set())} 
@@ -2581,18 +2681,19 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                         <th>Invoice Amount (₹)</th>
                         <th>Running Total Amount (₹)</th>
                         <th>Status</th>
+                        <th style={{ width: '40px', padding: '0.5rem', textAlign: 'center' }}></th>
                       </tr>
                     </thead>
                     <tbody>
                       {loadingBills ? (
                         <tr>
-                          <td colSpan="9" style={{ textAlign: 'center', padding: '2rem', color: '#64748b' }}>
+                          <td colSpan="10" style={{ textAlign: 'center', padding: '2rem', color: '#64748b' }}>
                             Loading registered bills...
                           </td>
                         </tr>
                       ) : billsWithRunningTotal.length === 0 ? (
                         <tr>
-                          <td colSpan="9" style={{ textAlign: 'center', padding: '2rem', color: '#64748b' }}>
+                          <td colSpan="10" style={{ textAlign: 'center', padding: '2rem', color: '#64748b' }}>
                             No registered bills found.
                           </td>
                         </tr>
@@ -2633,6 +2734,15 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                                 <span style={{ padding: '0.2rem 0.6rem', borderRadius: '9999px', fontSize: '0.75rem', fontWeight: '600', backgroundColor: '#e0e7ff', color: '#3730a3' }}>
                                   {b.billForwardTo || b.targetStockOfficer || 'Ready to Forward'}
                                 </span>
+                              </td>
+                              <td onClick={e => e.stopPropagation()} style={{ padding: '0.5rem', textAlign: 'center' }}>
+                                <button 
+                                  onClick={(e) => handleDeleteSingleBill(e, b)}
+                                  title="Delete / Route to Superintendent & JAO"
+                                  style={{ background: 'none', border: 'none', color: '#ef4444', cursor: 'pointer', padding: '0.2rem', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
+                                >
+                                  <X size={16} />
+                                </button>
                               </td>
                             </tr>
                           );

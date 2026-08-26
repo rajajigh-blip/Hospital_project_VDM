@@ -25,7 +25,7 @@ public interface NewBillDetailRepository extends JpaRepository<NewBillDetail, Lo
 
     List<NewBillDetail> findByBillStatusOrderByIdDesc(String billStatus);
 
-    @Query("SELECT b FROM NewBillDetail b WHERE b.billStatus = 'REGISTERING' OR b.billStatus IS NULL OR b.currentStage = 'BILLING_ENTRY' OR b.currentStage = 'REGISTERING' OR b.billStatus = 'PENDING' OR b.billStatus LIKE '%Billing Entry%' ORDER BY b.id DESC")
+    @Query("SELECT b FROM NewBillDetail b WHERE (b.route1Status IS NULL OR b.route1Status = 'PENDING') AND (b.billStatus = 'REGISTERING' OR b.billStatus IS NULL OR b.currentStage = 'BILLING_ENTRY' OR b.currentStage = 'REGISTERING' OR b.billStatus = 'PENDING' OR b.billStatus LIKE '%Billing Entry%') AND (b.billStatus NOT IN ('ROUTED_TO_OS', 'FORWARDED_TO_STOCK', 'FORWARDED_TO_RECORD_CLERK', 'FORWARDED_TO_DISTRIBUTE', 'FORWARDED_TO_JAO', 'PAID_CLOSED', 'CANCELLED')) ORDER BY b.id DESC")
     org.springframework.data.domain.Page<NewBillDetail> findRegisteringBills(org.springframework.data.domain.Pageable pageable);
 
     @Query("SELECT COUNT(b) > 0 FROM NewBillDetail b WHERE LOWER(b.invoiceNo) = LOWER(:invoiceNo) AND (LOWER(b.companyNameAndAddress) = LOWER(:companyName) OR LOWER(b.companyNameAndAddress) LIKE LOWER(CONCAT(:companyName, ',%')))")
