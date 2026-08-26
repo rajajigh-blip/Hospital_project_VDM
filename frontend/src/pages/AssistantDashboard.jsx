@@ -2198,6 +2198,31 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                 ) : null
               )}
 
+              {/* Bulk Payment Button for Bill Section-2 (A1), Bill Section-3 (A2), CMCHIS (A3) */}
+              {['A1', 'A2', 'A3', 'ASST'].includes(assistantType) && (
+                <button
+                  onClick={openBulkEditModal}
+                  disabled={selectedBills.size === 0}
+                  style={{ 
+                    backgroundColor: selectedBills.size > 0 ? '#059669' : '#cbd5e1', 
+                    color: 'white', 
+                    padding: '0.5rem 1.1rem', 
+                    borderRadius: '0.35rem', 
+                    border: 'none', 
+                    fontWeight: '700', 
+                    cursor: selectedBills.size > 0 ? 'pointer' : 'not-allowed', 
+                    display: 'flex', 
+                    alignItems: 'center', 
+                    gap: '0.4rem',
+                    fontSize: '0.9rem',
+                    boxShadow: selectedBills.size > 0 ? '0 2px 4px rgba(5, 150, 105, 0.25)' : 'none'
+                  }}
+                >
+                  <CreditCard size={16} />
+                  Bulk Payment ({selectedBills.size})
+                </button>
+              )}
+
               {/* Bulk Delete Button */}
               <button
                 onClick={handleBulkDelete}
@@ -2542,28 +2567,30 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
             
             <form onSubmit={isBulkEditing ? handleBulkEditSubmit : handleEditSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
               <div>
-                <label style={{ display: 'block', marginBottom: '0.5rem', fontSize: '0.875rem', fontWeight: '500', color: '#475569' }}>Payment Status (Auto)</label>
+                <label style={{ display: 'block', marginBottom: '0.5rem', fontSize: '0.875rem', fontWeight: '600', color: '#475569' }}>
+                  Payment Status (Auto)
+                </label>
                 <input 
-                  type="text"
-                  value={editForm.pendingPaid} 
+                  type="text" 
+                  value="Pending" 
                   readOnly
-                  style={{ width: '100%', padding: '0.5rem', borderRadius: '0.25rem', border: '1px solid #cbd5e1', backgroundColor: '#f1f5f9', color: '#475569', cursor: 'not-allowed' }}
+                  style={{ width: '100%', padding: '0.5rem', borderRadius: '0.25rem', border: '1px solid #cbd5e1', backgroundColor: '#f1f5f9', color: '#475569', cursor: 'not-allowed', fontWeight: '600' }}
                 />
-                <p style={{ fontSize: '0.7rem', color: '#64748b', marginTop: '0.25rem' }}>* Status updates automatically based on workflow.</p>
+                <p style={{ fontSize: '0.72rem', color: '#64748b', marginTop: '0.25rem' }}>* Status updates automatically based on workflow.</p>
               </div>
               
               <div>
-                <label style={{ display: 'block', marginBottom: '0.5rem', fontSize: '0.875rem', fontWeight: '500', color: '#475569' }}>
+                <label style={{ display: 'block', marginBottom: '0.5rem', fontSize: '0.875rem', fontWeight: '700', color: '#1e293b' }}>
                   Payment Mode <span style={{ color: '#dc2626', fontWeight: 'bold' }}>*</span>
                 </label>
                 <select 
                   value={editForm.paymentMode} 
                   onChange={(e) => setEditForm({...editForm, paymentMode: e.target.value})}
-                  style={{ width: '100%', padding: '0.5rem', borderRadius: '0.25rem', border: '1px solid #cbd5e1', backgroundColor: 'white' }}
+                  style={{ width: '100%', padding: '0.55rem', borderRadius: '0.35rem', border: '1.5px solid #cbd5e1', backgroundColor: 'white', fontWeight: '600' }}
                 >
                   <option value="">Select Mode...</option>
-                  <option value="NEFT">NEFT</option>
                   <option value="IFHRM">IFHRM</option>
+                  <option value="NEFT">NEFT</option>
                   <option value="CMCHIS">CMCHIS</option>
                   <option value="SNA-CEMONCE">SNA-CEMONCE</option>
                   <option value="SNATAEI">SNATAEI</option>
@@ -2580,48 +2607,57 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
 
               <div style={{ display: 'flex', gap: '1rem' }}>
                 <div style={{ flex: 1 }}>
-                  <label style={{ display: 'block', marginBottom: '0.5rem', fontSize: '0.875rem', fontWeight: '500', color: '#475569' }}>Paid Invoice Amount</label>
+                  <label style={{ display: 'block', marginBottom: '0.5rem', fontSize: '0.875rem', fontWeight: '700', color: '#1e293b' }}>
+                    Bill Net Amount <span style={{ color: '#dc2626', fontWeight: 'bold' }}>*</span>
+                  </label>
                   <input 
                     type="number" 
                     step="0.01"
                     value={editForm.paidInvoiceAmount} 
                     onChange={(e) => setEditForm({...editForm, paidInvoiceAmount: e.target.value})}
-                    style={{ width: '100%', padding: '0.5rem', borderRadius: '0.25rem', border: '1px solid #cbd5e1' }}
+                    style={{ width: '100%', padding: '0.4rem 0.6rem', borderRadius: '0.35rem', border: '1.5px solid #cbd5e1', fontSize: '1.4rem', fontWeight: '800', color: '#0f172a', boxSizing: 'border-box' }}
                   />
                 </div>
                 <div style={{ flex: 1 }}>
-                  <label style={{ display: 'block', marginBottom: '0.5rem', fontSize: '0.875rem', fontWeight: '500', color: '#475569' }}>Bill Gross Amount</label>
+                  <label style={{ display: 'block', marginBottom: '0.5rem', fontSize: '0.875rem', fontWeight: '700', color: '#1e293b' }}>
+                    Bill Gross Amount <span style={{ color: '#dc2626', fontWeight: 'bold' }}>*</span>
+                  </label>
                   <input 
                     type="number" 
                     step="0.01"
+                    placeholder="Manual entry"
                     value={editForm.billNetAmount} 
                     onChange={(e) => setEditForm({...editForm, billNetAmount: e.target.value})}
-                    style={{ width: '100%', padding: '0.5rem', borderRadius: '0.25rem', border: '1px solid #cbd5e1' }}
+                    style={{ width: '100%', padding: '0.4rem 0.6rem', borderRadius: '0.35rem', border: '1.5px solid #cbd5e1', fontSize: '1.1rem', fontWeight: '700', color: '#0f172a', boxSizing: 'border-box' }}
                   />
                 </div>
               </div>
 
               <div>
-                <label style={{ display: 'block', marginBottom: '0.5rem', fontSize: '0.875rem', fontWeight: '500', color: '#475569' }}>
-                  Paid Date <span style={{ color: '#dc2626', fontWeight: 'bold' }}>*</span>
+                <label style={{ display: 'block', marginBottom: '0.5rem', fontSize: '0.875rem', fontWeight: '700', color: '#1e293b' }}>
+                  Operating Date (Auto) <span style={{ color: '#dc2626', fontWeight: 'bold' }}>*</span>
                 </label>
                 <input 
                   type="date" 
-                  value={editForm.paidDate} 
-                  onChange={(e) => setEditForm({...editForm, paidDate: e.target.value})}
-                  style={{ width: '100%', padding: '0.5rem', borderRadius: '0.25rem', border: '1px solid #cbd5e1' }}
+                  value={editForm.paidDate || new Date().toISOString().split('T')[0]} 
+                  readOnly
+                  style={{ width: '100%', padding: '0.5rem', borderRadius: '0.35rem', border: '1.5px solid #cbd5e1', backgroundColor: '#f1f5f9', color: '#334155', cursor: 'not-allowed', fontWeight: '600' }}
                 />
+                <p style={{ fontSize: '0.74rem', color: '#64748b', marginTop: '0.3rem' }}>
+                  * Operating Date is set automatically based on Level / Dashboard. No manual edit allowed.
+                </p>
               </div>
 
               <div>
-                <label style={{ display: 'block', marginBottom: '0.5rem', fontSize: '0.875rem', fontWeight: '500', color: '#475569' }}>
-                  Payment Cheque / Token No <span style={{ color: '#dc2626', fontWeight: 'bold' }}>*</span>
+                <label style={{ display: 'block', marginBottom: '0.5rem', fontSize: '0.875rem', fontWeight: '600', color: '#475569' }}>
+                  Payment Cheque / Token No
                 </label>
                 <input 
                   type="text" 
+                  placeholder="Enter Cheque / Token No..."
                   value={editForm.paymentChequeTokenNo} 
                   onChange={(e) => setEditForm({...editForm, paymentChequeTokenNo: e.target.value})}
-                  style={{ width: '100%', padding: '0.5rem', borderRadius: '0.25rem', border: '1px solid #cbd5e1' }}
+                  style={{ width: '100%', padding: '0.5rem', borderRadius: '0.35rem', border: '1.5px solid #cbd5e1', boxSizing: 'border-box' }}
                 />
               </div>
               
@@ -2685,10 +2721,11 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                 >
                   <ArrowRight size={18} />
                   {isBulkEditing 
-                    ? `Bulk Forward for Verifier -> Approval (${selectedBills.size})`
-                    : 'Bulk Forward for Verifier -> Approval'}
+                    ? `Bulk Forward for Verifier → Approval (${selectedBills.size})`
+                    : 'Bulk Forward for Verifier → Approval'}
                 </button>
-              </div></form>
+              </div>
+            </form>
           </div>
         </div>
       )}
