@@ -3040,26 +3040,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
             </button>
           </div>
 
-          {/* Standalone Dedicated Live Ticker Section (JAO Dashboard ONLY) */}
-          {(assistantType === 'JAO' || assistantType === 'JAO_APPROVER') && (
-            <div style={{ width: '100%', marginBottom: '1.25rem' }}>
-              <LiveTickerCards
-                stats={{
-                  newBills: safeBills.length,
-                  pendingApproval: safeBills.length,
-                  sentToJao: safeForwardedBills.length,
-                  paidCount: safePaidBills.length,
-                  alreadyPaidCount: safeAlreadyPaidBills.length,
-                  deletedCount: safeDeletedBills.length
-                }}
-                assistantType={assistantType}
-                onCardClick={(tab, stageId) => {
-                  if (stageId) setSelectedStageSubject(stageId.toUpperCase());
-                  else if (tab) setActiveTab(tab);
-                }}
-              />
-            </div>
-          )}
+
 
           {/* Section Header Card */}
           {activeTab === 'deleted' ? (
