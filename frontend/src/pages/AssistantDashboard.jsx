@@ -2590,11 +2590,18 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                 ? 'Dashboard: Record Clerk Section'
                 : (assistantType === 'JAO' || assistantType === 'JAO_APPROVER')
                 ? 'JAO Dashboard'
-                : `Assigned Bills (${assistantType === 'OS' || assistantType === 'OS_VERIFIER' || assistantType === 'SD' || assistantType === 'DO' ? 'Verifier Register' : `${assistantType} Register`})`}
+                : (assistantType === 'OS' || assistantType === 'OS_VERIFIER' || assistantType === 'SD' || assistantType === 'DO')
+                ? 'Superintendent Dashboard'
+                : `Assigned Bills (${assistantType} Register)`}
             </h1>
             {(assistantType === 'JAO' || assistantType === 'JAO_APPROVER') && (
               <p style={{ color: '#64748b', fontSize: '0.9rem', marginTop: '0.25rem' }}>
                 அனைத்து பில்கள் மற்றும் அவற்றின் நிலை பற்றி மேலாண்மை செய்யவும்
+              </p>
+            )}
+            {(assistantType === 'OS' || assistantType === 'OS_VERIFIER' || assistantType === 'SD' || assistantType === 'DO') && (
+              <p style={{ color: '#64748b', fontSize: '0.9rem', marginTop: '0.25rem' }}>
+                கண்காணிப்பாளர் (Superintendent / Distribute Officer) பிரிவு மேலாண்மை
               </p>
             )}
           </div>
