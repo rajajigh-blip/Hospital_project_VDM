@@ -215,6 +215,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
 
   const [bills, setBills] = useState([]);
   const [paidBills, setPaidBills] = useState([]);
+  const [alreadyPaidBills, setAlreadyPaidBills] = useState([]);
   const [forwardedBills, setForwardedBills] = useState([]);
   const [allBills, setAllBills] = useState([]);
   const [deletedBills, setDeletedBills] = useState(() => getLocalDeletedBills());
@@ -226,6 +227,15 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
   const [isForwardingBulk, setIsForwardingBulk] = useState(false);
   const [filters, setFilters] = useState([{ column: 'All Columns', value: '' }]);
   
+  // Pushback modal state with target dashboard selection
+  const [pushbackModal, setPushbackModal] = useState({
+    isOpen: false,
+    bill: null,
+    billsList: [],
+    targetStage: 'BILLING_ENTRY',
+    reason: 'Pushed back from Deleted Bills'
+  });
+
   // Edit modal state
   const [editingBill, setEditingBill] = useState(null);
   const [isBulkEditing, setIsBulkEditing] = useState(false);
@@ -249,6 +259,29 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
   // Support both old localStorage keys (assistantType/assistantName) and new unified login keys (assistantRole/assistantName)
   const assistantName = isUnifiedView ? unifiedType : (localStorage.getItem('assistantName') || localStorage.getItem('assistantType') || localStorage.getItem('assistantRole'));
   const assistantType = isUnifiedView ? unifiedType : (localStorage.getItem('assistantType') || localStorage.getItem('assistantRole') || 'RC');
+
+  const isAlreadyPaid = (b) => {
+    if (!b) return false;
+    return (
+      b.isAlreadyPaid === true ||
+      b.isAlreadyPaid === 'true' ||
+      b.isAlreadyPaid === 1 ||
+      b.status === 'ALREADY_PAID' ||
+      b.pendingPaid === 'Already Paid' ||
+      b.pendingPaid === 'already paid' ||
+      b.paymentMode === 'ALREADY_PAID'
+    );
+  };
+
+  const isPaid = (b) => {
+    if (!b || isAlreadyPaid(b)) return false;
+    return (
+      b.status === 'PAID_CLOSED' ||
+      b.pendingPaid === 'Paid' ||
+      b.pendingPaid === 'paid' ||
+      (b.paidDate && String(b.paidDate).trim() !== '' && b.pendingPaid !== 'Pending')
+    );
+  };
 
   const fetchDeletedBills = async () => {
     const local = getLocalDeletedBills();
@@ -315,7 +348,9 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     return () => {
       clearInterval(interval);
       window.removeEventListener('storage', handleStorage);
-      if (channel) channel.close();
+      if (channel) {
+        try { channel.close(); } catch (e) {}
+      }
     };
   }, []);
 
@@ -354,10 +389,29 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         const rawData = await response.json();
         const data = Array.isArray(rawData) ? rawData : (rawData.content || []);
         
-        // Filter out Paid / Closed bills and bills forwarded away from this stage
-        const pendingOnly = data.filter(b => {
-          const isPaid = b.pendingPaid === 'Paid' || b.pendingPaid === 'paid' || b.status === 'PAID_CLOSED';
-          if (isPaid) return false;
+        // Strict mutual exclusivity:
+        // 1. Exclude any bills that are currently marked as deleted
+        const localDel = getLocalDeletedBills();
+        const deletedIdSet = new Set(localDel.map(d => String(d.id)).filter(Boolean));
+        const deletedRegSet = new Set(localDel.map(d => d.billRegisterNo ? String(d.billRegisterNo).trim() : '').filter(Boolean));
+        const isBillDeleted = (b) => {
+          if (!b) return false;
+          if (b.id && deletedIdSet.has(String(b.id))) return true;
+          if (b.billRegisterNo && deletedRegSet.has(String(b.billRegisterNo).trim())) return true;
+          return false;
+        };
+
+        const activeData = data.filter(b => !isBillDeleted(b));
+
+        // 2. Already Paid list (separate non-duplicate table)
+        const alreadyPaidOnly = activeData.filter(b => isAlreadyPaid(b));
+
+        // 3. Paid list (completed via JAO workflow)
+        const paidOnly = activeData.filter(b => isPaid(b));
+
+        // 4. Pending list (live currently pending bills awaiting action)
+        const pendingOnly = activeData.filter(b => {
+          if (isAlreadyPaid(b) || isPaid(b)) return false;
 
           if (typeToFetch === 'RC') {
             const rcForwarded = b.status && (b.status.startsWith('FORWARDED_TO_A') || b.status === 'FORWARDED_TO_DISTRIBUTE' || b.status === 'FORWARDED_TO_JAO');
@@ -374,23 +428,18 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
           return true;
         });
 
-        const paidOnly = data.filter(b => 
-          b.status === 'PAID_CLOSED' || 
-          b.pendingPaid === 'Paid' || 
-          b.pendingPaid === 'paid'
-        );
-
-        const forwardedOnly = data.filter(b => 
+        // 5. Forwarded to JAO (for OS view)
+        const forwardedOnly = activeData.filter(b => 
           b.status === 'FORWARDED_TO_JAO' && 
-          b.status !== 'PAID_CLOSED' && 
-          b.pendingPaid !== 'Paid' && 
-          b.pendingPaid !== 'paid'
+          !isPaid(b) && 
+          !isAlreadyPaid(b)
         );
 
         setBills(pendingOnly.sort((a, b) => (b.id || 0) - (a.id || 0)));
         setPaidBills(paidOnly.sort((a, b) => (b.id || 0) - (a.id || 0)));
+        setAlreadyPaidBills(alreadyPaidOnly.sort((a, b) => (b.id || 0) - (a.id || 0)));
         setForwardedBills(forwardedOnly.sort((a, b) => (b.id || 0) - (a.id || 0)));
-        setAllBills(data.sort((a, b) => (b.id || 0) - (a.id || 0)));
+        setAllBills(activeData.sort((a, b) => (b.id || 0) - (a.id || 0)));
       } else {
         setError('Failed to load assigned tasks.');
       }
@@ -1345,6 +1394,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
   const currentSourceBills = (() => {
     if (activeTab === 'deleted') return deletedBills;
     if (activeTab === 'paid') return paidBills;
+    if (activeTab === 'alreadyPaid') return alreadyPaidBills;
     if (activeTab === 'forwarded') return forwardedBills;
     if (activeTab === 'all') return allBills;
     return bills;
@@ -1952,36 +2002,95 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     }
   };
 
-  const handleBulkPushBackDeletedBills = async () => {
-    if (selectedBills.size === 0) return;
-    const selectedIds = Array.from(selectedBills);
+  const openPushbackModal = (billOrList) => {
+    if (Array.isArray(billOrList)) {
+      setPushbackModal({
+        isOpen: true,
+        bill: null,
+        billsList: billOrList,
+        targetStage: 'BILLING_ENTRY',
+        reason: 'Bulk pushed back from Deleted Bills'
+      });
+    } else {
+      setPushbackModal({
+        isOpen: true,
+        bill: billOrList,
+        billsList: [billOrList],
+        targetStage: 'BILLING_ENTRY',
+        reason: `Pushed back bill ${billOrList.billRegisterNo || ''} from Deleted Bills`
+      });
+    }
+  };
+
+  const handleConfirmPushback = async () => {
+    const { billsList, targetStage, reason } = pushbackModal;
+    if (!billsList || billsList.length === 0) return;
+
+    const ids = billsList.map(b => b.id).filter(Boolean);
+    const regNos = billsList.map(b => b.billRegisterNo).filter(Boolean);
+
     setLoading(true);
     try {
+      const token = localStorage.getItem('token') || localStorage.getItem('jwtToken') || sessionStorage.getItem('token');
+      const headers = { 'Content-Type': 'application/json' };
+      if (token) headers['Authorization'] = `Bearer ${token}`;
+
       const res = await fetch(`${API_BASE_URL}/api/deleted-bills/bulk-push-back`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ids: selectedIds, reason: 'Pushed back from JAO Dashboard to Billing Entry' })
+        headers,
+        body: JSON.stringify({
+          ids: ids,
+          targetStage: targetStage,
+          reason: reason || `Pushed back to ${targetStage}`
+        })
       });
+
       const data = await res.json().catch(() => ({}));
-      if (res.ok || data.success) {
-        setSuccessModal({ isOpen: true, message: data.message || `${selectedBills.size} bill(s) pushed back to Billing Entry!` });
-        setDeletedBills(prev => {
-          const idSet = new Set(selectedIds);
-          const updated = prev.filter(b => !idSet.has(b.id));
-          saveLocalDeletedBills(updated);
-          return updated;
+
+      // Optimistically remove from local deleted list
+      const idSet = new Set(ids.map(String));
+      const regSet = new Set(regNos.map(r => String(r).trim()));
+      setDeletedBills(prev => {
+        const updated = prev.filter(b => !idSet.has(String(b.id)) && !(b.billRegisterNo && regSet.has(String(b.billRegisterNo).trim())));
+        saveLocalDeletedBills(updated);
+        return updated;
+      });
+
+      setSelectedBills(new Set());
+      setPushbackModal({ isOpen: false, bill: null, billsList: [], targetStage: 'BILLING_ENTRY', reason: '' });
+
+      // Broadcast sync across all open browser tabs
+      try {
+        const channel = new BroadcastChannel('hospital_bills_sync');
+        channel.postMessage({
+          type: 'BILLS_RESTORED',
+          targetStage: targetStage,
+          payload: billsList
         });
-        setSelectedBills(new Set());
-        fetchBills();
-        fetchDeletedBills();
-      } else {
-        setError(data.message || 'Failed to push back selected bills');
-      }
+        channel.close();
+      } catch (e) {}
+
+      setSuccessModal({
+        isOpen: true,
+        message: data.message || `${billsList.length} bill(s) successfully pushed back to ${targetStage} Dashboard!`
+      });
+
+      fetchBills();
+      fetchDeletedBills();
     } catch (err) {
+      console.error('Pushback error:', err);
       setError('Connection error pushing back bills');
+      fetchBills();
+      fetchDeletedBills();
     } finally {
       setLoading(false);
     }
+  };
+
+  const handleBulkPushBackDeletedBills = async () => {
+    if (selectedBills.size === 0) return;
+    const selectedList = deletedBills.filter(b => selectedBills.has(b.id));
+    openPushbackModal(selectedList.length > 0 ? selectedList : Array.from(selectedBills).map(id => ({ id })));
   };
 
   const handlePermanentDeleteDeletedBill = async (id) => {
@@ -2084,6 +2193,15 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                 <span>Paid/closed bill list</span>
               </button>
             )}
+
+            <button 
+              className={`stock-nav-item ${activeTab === 'alreadyPaid' ? 'active' : ''}`}
+              onClick={() => setActiveTab('alreadyPaid')}
+              style={{ color: activeTab === 'alreadyPaid' ? '#0e7490' : '#155e75', fontWeight: activeTab === 'alreadyPaid' ? '700' : '600' }}
+            >
+              <FileCheck size={18} />
+              <span>Already Paid list ({alreadyPaidBills.length})</span>
+            </button>
 
             <button 
               className={`stock-nav-item ${activeTab === 'deleted' ? 'active' : ''}`}
@@ -2199,22 +2317,22 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
           </div>
 
           {/* Stats bar */}
-          <div style={{ display: 'flex', gap: '1rem', marginBottom: '1.25rem', flexWrap: 'wrap' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '1rem', marginBottom: '1.25rem' }}>
             {/* Pending Bills */}
             <div 
               onClick={() => setActiveTab('pending')}
               style={{ 
-                backgroundColor: '#fefce8', 
+                backgroundColor: activeTab === 'pending' || activeTab === 'tasks' ? '#fefce8' : '#fffbeb', 
                 borderRadius: '0.6rem', 
                 padding: '0.75rem 1.25rem', 
                 display: 'flex', 
                 alignItems: 'center', 
                 gap: '0.75rem', 
-                border: activeTab === 'pending' ? '2.5px solid #ca8a04' : '1.5px solid #fef08a', 
+                border: activeTab === 'pending' || activeTab === 'tasks' ? '2.5px solid #ca8a04' : '1.5px solid #fef08a', 
                 cursor: 'pointer',
                 transition: 'all 0.2s',
-                boxShadow: activeTab === 'pending' ? '0 4px 12px rgba(202, 138, 4, 0.15)' : 'none',
-                transform: activeTab === 'pending' ? 'scale(1.02)' : 'none'
+                boxShadow: activeTab === 'pending' || activeTab === 'tasks' ? '0 4px 12px rgba(202, 138, 4, 0.15)' : 'none',
+                transform: activeTab === 'pending' || activeTab === 'tasks' ? 'scale(1.02)' : 'none'
               }}
             >
               <div style={{ fontSize: '1.25rem' }}>⏳</div>
@@ -2234,11 +2352,11 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                 display: 'flex', 
                 alignItems: 'center', 
                 gap: '0.75rem', 
-                border: activeTab === 'pending' ? '2.5px solid #e11d48' : '1.5px solid #fecdd3', 
+                border: activeTab === 'pending' || activeTab === 'tasks' ? '2.5px solid #e11d48' : '1.5px solid #fecdd3', 
                 cursor: 'pointer',
                 transition: 'all 0.2s',
-                boxShadow: activeTab === 'pending' ? '0 4px 12px rgba(225, 29, 72, 0.15)' : 'none',
-                transform: activeTab === 'pending' ? 'scale(1.02)' : 'none'
+                boxShadow: activeTab === 'pending' || activeTab === 'tasks' ? '0 4px 12px rgba(225, 29, 72, 0.15)' : 'none',
+                transform: activeTab === 'pending' || activeTab === 'tasks' ? 'scale(1.02)' : 'none'
               }}
             >
               <div style={{ fontSize: '1.25rem' }}>💰</div>
@@ -2306,7 +2424,22 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
 
             {/* Paid / Completed Bills (Hidden for Record Clerk) */}
             {assistantType !== 'RC' && (
-              <div style={{ backgroundColor: '#ecfdf5', borderRadius: '0.6rem', padding: '0.75rem 1.25rem', display: 'flex', alignItems: 'center', gap: '0.75rem', border: '1.5px solid #a7f3d0' }}>
+              <div 
+                onClick={() => setActiveTab('paid')}
+                style={{ 
+                  backgroundColor: activeTab === 'paid' ? '#ecfdf5' : '#f0fdf4', 
+                  borderRadius: '0.6rem', 
+                  padding: '0.75rem 1.25rem', 
+                  display: 'flex', 
+                  alignItems: 'center', 
+                  gap: '0.75rem', 
+                  border: activeTab === 'paid' ? '2.5px solid #10b981' : '1.5px solid #a7f3d0',
+                  cursor: 'pointer',
+                  transition: 'all 0.2s ease',
+                  boxShadow: activeTab === 'paid' ? '0 4px 12px rgba(16, 185, 129, 0.15)' : 'none',
+                  transform: activeTab === 'paid' ? 'scale(1.02)' : 'none'
+                }}
+              >
                 <div style={{ fontSize: '1.25rem' }}>✅</div>
                 <div>
                   <div style={{ fontSize: '1.5rem', fontWeight: '800', color: '#065f46', lineHeight: 1 }}>{paidBills.length}</div>
@@ -2317,7 +2450,22 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
 
             {/* Paid / Completed Amount (Hidden for Record Clerk) */}
             {assistantType !== 'RC' && (
-              <div style={{ backgroundColor: '#eff6ff', borderRadius: '0.6rem', padding: '0.75rem 1.25rem', display: 'flex', alignItems: 'center', gap: '0.75rem', border: '1.5px solid #bfdbfe' }}>
+              <div 
+                onClick={() => setActiveTab('paid')}
+                style={{ 
+                  backgroundColor: '#eff6ff', 
+                  borderRadius: '0.6rem', 
+                  padding: '0.75rem 1.25rem', 
+                  display: 'flex', 
+                  alignItems: 'center', 
+                  gap: '0.75rem', 
+                  border: activeTab === 'paid' ? '2.5px solid #3b82f6' : '1.5px solid #bfdbfe',
+                  cursor: 'pointer',
+                  transition: 'all 0.2s ease',
+                  boxShadow: activeTab === 'paid' ? '0 4px 12px rgba(59, 130, 246, 0.15)' : 'none',
+                  transform: activeTab === 'paid' ? 'scale(1.02)' : 'none'
+                }}
+              >
                 <div style={{ fontSize: '1.25rem' }}>💵</div>
                 <div>
                   <div style={{ fontSize: '1.5rem', fontWeight: '800', color: '#1e3a8a', lineHeight: 1 }}>
@@ -2327,12 +2475,36 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                 </div>
               </div>
             )}
+
+            {/* Already Paid Bills Card */}
+            <div 
+              onClick={() => setActiveTab('alreadyPaid')}
+              style={{ 
+                backgroundColor: activeTab === 'alreadyPaid' ? '#cffafe' : '#ecfeff', 
+                borderRadius: '0.6rem', 
+                padding: '0.75rem 1.25rem', 
+                display: 'flex', 
+                alignItems: 'center', 
+                gap: '0.75rem', 
+                border: activeTab === 'alreadyPaid' ? '2.5px solid #0891b2' : '1.5px solid #a5f3fc', 
+                cursor: 'pointer',
+                transition: 'all 0.2s',
+                boxShadow: activeTab === 'alreadyPaid' ? '0 4px 12px rgba(8, 145, 178, 0.15)' : 'none',
+                transform: activeTab === 'alreadyPaid' ? 'scale(1.02)' : 'none'
+              }}
+            >
+              <div style={{ fontSize: '1.25rem' }}>📑</div>
+              <div>
+                <div style={{ fontSize: '1.5rem', fontWeight: '800', color: '#155e75', lineHeight: 1 }}>{alreadyPaidBills.length}</div>
+                <div style={{ fontSize: '0.78rem', fontWeight: '600', color: '#0891b2' }}>Already Paid Bills</div>
+              </div>
+            </div>
             
             {/* Deleted Bills Stat Card */}
             <div 
               onClick={() => setActiveTab('deleted')}
               style={{ 
-                backgroundColor: '#fff1f2', 
+                backgroundColor: activeTab === 'deleted' ? '#ffe4e6' : '#fff1f2', 
                 borderRadius: '0.6rem', 
                 padding: '0.75rem 1.25rem', 
                 display: 'flex', 
@@ -2420,6 +2592,33 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
             >
               <span style={{ width: '14px', height: '14px', borderRadius: '50%', backgroundColor: '#10b981', display: 'inline-block' }}></span>
               Paid Bills Amount (செலுத்தப்பட்ட பில்கள் & தொகை)
+              <span style={{ backgroundColor: '#10b981', color: 'white', padding: '0.15rem 0.55rem', borderRadius: '9999px', fontSize: '0.78rem', fontWeight: '800' }}>
+                {paidBills.length}
+              </span>
+            </button>
+
+            <button
+              onClick={() => setActiveTab('alreadyPaid')}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.6rem',
+                padding: '0.6rem 1.25rem',
+                borderRadius: '0.5rem',
+                border: activeTab === 'alreadyPaid' ? '2px solid #0891b2' : '1.5px solid #a5f3fc',
+                backgroundColor: activeTab === 'alreadyPaid' ? '#ecfeff' : '#ffffff',
+                color: '#155e75',
+                fontWeight: '700',
+                cursor: 'pointer',
+                boxShadow: '0 2px 4px rgba(0,0,0,0.04)',
+                fontSize: '0.9rem'
+              }}
+            >
+              <span style={{ width: '14px', height: '14px', borderRadius: '50%', backgroundColor: '#0891b2', display: 'inline-block' }}></span>
+              Already Paid (ஏற்கனவே செலுத்தப்பட்டவை)
+              <span style={{ backgroundColor: '#0891b2', color: 'white', padding: '0.15rem 0.55rem', borderRadius: '9999px', fontSize: '0.78rem', fontWeight: '800' }}>
+                {alreadyPaidBills.length}
+              </span>
             </button>
 
             <button
@@ -2441,6 +2640,9 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
             >
               <span style={{ width: '14px', height: '14px', borderRadius: '50%', backgroundColor: '#ef4444', display: 'inline-block' }}></span>
               Pending bills & Amount (நிலுவையில் உள்ள பில்கள் & தொகை)
+              <span style={{ backgroundColor: '#ef4444', color: 'white', padding: '0.15rem 0.55rem', borderRadius: '9999px', fontSize: '0.78rem', fontWeight: '800' }}>
+                {bills.length}
+              </span>
             </button>
 
             <button
@@ -2772,7 +2974,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                     </span>
                   </h2>
                   <span style={{ fontSize: '0.85rem', color: '#be123c', fontWeight: '600' }}>
-                    நீக்கப்பட்ட பில்களை மேற்பார்வையிடலாம், பில்லிங் என்ட்ரிக்கு (Push Back) அனுப்பலாம் அல்லது மீட்டெடுக்கலாம்.
+                    நீக்கப்பட்ட பில்களை மேற்பார்வையிடலாம், தேவையான Dashboard/Level-க்கு (Push Back) அனுப்பலாம் அல்லது மீட்டெடுக்கலாம்.
                   </span>
                 </div>
               </div>
@@ -2802,6 +3004,31 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                 </div>
               </div>
             </div>
+          ) : activeTab === 'alreadyPaid' ? (
+            <div style={{ backgroundColor: '#ecfeff', padding: '1rem 1.25rem', borderRadius: '0.6rem', marginBottom: '1rem', border: '1.5px solid #a5f3fc', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                <div style={{ backgroundColor: '#0891b2', color: 'white', padding: '0.5rem', borderRadius: '0.4rem', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                  <FileCheck size={20} />
+                </div>
+                <div>
+                  <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: '800', color: '#155e75', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                    ஏற்கனவே செலுத்தப்பட்ட பில்கள் பட்டியல் (Already Paid Bills)
+                    <span style={{ backgroundColor: '#0891b2', color: 'white', fontSize: '0.8rem', padding: '0.15rem 0.55rem', borderRadius: '9999px', fontWeight: '700' }}>
+                      {alreadyPaidBills.length}
+                    </span>
+                  </h3>
+                  <p style={{ margin: '0.15rem 0 0 0', fontSize: '0.82rem', color: '#0e7490', fontWeight: '600' }}>
+                    கணினியில் ஏற்கனவே பணம் செலுத்தப்பட்டதாக வரப்பெற்ற பில்கள் (Duplicate ஆகாது).
+                  </p>
+                </div>
+              </div>
+              <div style={{ textAlign: 'right' }}>
+                <span style={{ fontSize: '0.82rem', color: '#155e75', fontWeight: '600', display: 'block' }}>TOTAL ALREADY PAID AMOUNT</span>
+                <span style={{ fontSize: '1.25rem', fontWeight: '800', color: '#0891b2' }}>
+                  ₹{alreadyPaidBills.reduce((sum, b) => sum + (parseFloat(b.amount) || 0), 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                </span>
+              </div>
+            </div>
           ) : (
             <div style={{ backgroundColor: '#fdf2f8', padding: '1rem 1.25rem', borderRadius: '0.6rem', marginBottom: '1rem', border: '1.5px solid #fbcfe8', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
@@ -2816,7 +3043,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                     </span>
                   </h3>
                   <p style={{ margin: '0.15rem 0 0 0', fontSize: '0.82rem', color: '#9d174d', fontWeight: '600' }}>
-                    அங்கீகாரம் / பணம் செலுத்தப்பட வேண்டிய பில்கள்.
+                    அங்கீகாரம் / பணம் செலுத்தப்பட வேண்டிய பில்கள் (Pending Live Queue).
                   </p>
                 </div>
               </div>
@@ -2908,9 +3135,9 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                       fontSize: '0.88rem',
                       boxShadow: '0 2px 4px rgba(37, 99, 235, 0.2)'
                     }}
-                    title="Push back selected bills to Billing Entry Dashboard"
+                    title="Push back selected bills to a selected Dashboard"
                   >
-                    ↩️ Push Back Selected ({selectedBills.size})
+                    ↩️ Pushback Selected ({selectedBills.size})
                   </button>
 
                   {selectedBills.size > 0 && (
@@ -3019,8 +3246,15 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                                   🔄 Restore
                                 </button>
                                 <button
+                                  onClick={() => openPushbackModal(b)}
+                                  style={{ backgroundColor: '#2563eb', color: 'white', border: 'none', padding: '0.3rem 0.6rem', borderRadius: '0.3rem', cursor: 'pointer', fontWeight: '700', fontSize: '0.78rem', display: 'flex', alignItems: 'center', gap: '0.2rem' }}
+                                  title="Push back bill to a selected Dashboard"
+                                >
+                                  ↩️ Pushback
+                                </button>
+                                <button
                                   onClick={() => setViewingDeletedBill(b)}
-                                  style={{ backgroundColor: '#3b82f6', color: 'white', border: 'none', padding: '0.3rem 0.6rem', borderRadius: '0.3rem', cursor: 'pointer', fontWeight: '700', fontSize: '0.78rem' }}
+                                  style={{ backgroundColor: '#0284c7', color: 'white', border: 'none', padding: '0.3rem 0.6rem', borderRadius: '0.3rem', cursor: 'pointer', fontWeight: '700', fontSize: '0.78rem' }}
                                   title="View full details"
                                 >
                                   👁️ View
@@ -3046,12 +3280,14 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
           <div className="table-responsive" style={{ backgroundColor: 'white', borderRadius: '0.5rem', boxShadow: '0 4px 6px rgba(0,0,0,0.05)', overflowX: 'auto', paddingBottom: '1rem' }}>
             {loading ? (
               <div className="loading-state" style={{ padding: '2rem', textAlign: 'center' }}>Loading your tasks...</div>
-            ) : (activeTab === 'paid' ? paidBills : bills).length === 0 ? (
+            ) : (activeTab === 'paid' ? paidBills : activeTab === 'alreadyPaid' ? alreadyPaidBills : bills).length === 0 ? (
               <div className="empty-state" style={{ padding: '3rem', textAlign: 'center' }}>
-                <ClipboardCheck size={48} className="empty-icon" style={{ color: activeTab === 'paid' ? '#10b981' : '#be185d', margin: '0 auto 1rem' }} />
+                <ClipboardCheck size={48} className="empty-icon" style={{ color: activeTab === 'paid' ? '#10b981' : activeTab === 'alreadyPaid' ? '#0891b2' : '#be185d', margin: '0 auto 1rem' }} />
                 <h3>
                   {activeTab === 'paid'
                     ? 'No Paid / Closed Bills Found'
+                    : activeTab === 'alreadyPaid'
+                    ? 'No Already Paid Bills Found'
                     : (assistantType === 'OS' || assistantType === 'OS_VERIFIER' || assistantType === 'SD' || assistantType === 'DO'
                       ? 'No Bills Available / No Bills Assigned for Verification'
                       : 'No Tasks Assigned')}
@@ -3059,6 +3295,8 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                 <p>
                   {activeTab === 'paid'
                     ? 'There are no completed or paid bills to display.'
+                    : activeTab === 'alreadyPaid'
+                    ? 'There are no already paid bills in the system.'
                     : (assistantType === 'OS' || assistantType === 'OS_VERIFIER' || assistantType === 'SD' || assistantType === 'DO'
                       ? 'You have no bills for verification at this time.'
                   : 'You have no pending bills to process at this time.')}
@@ -3605,18 +3843,135 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
               </button>
               <button
                 onClick={() => {
-                  handleBulkPushBackDeletedBills();
+                  const bill = viewingDeletedBill;
                   setViewingDeletedBill(null);
+                  openPushbackModal(bill);
                 }}
                 style={{ backgroundColor: '#2563eb', color: 'white', border: 'none', padding: '0.6rem 1.2rem', borderRadius: '0.4rem', cursor: 'pointer', fontWeight: '700', fontSize: '0.9rem', display: 'flex', alignItems: 'center', gap: '0.4rem' }}
               >
-                ↩️ Push Back to Billing Entry
+                ↩️ Push Back to Selected Dashboard
               </button>
               <button
                 onClick={() => setViewingDeletedBill(null)}
                 style={{ backgroundColor: '#f1f5f9', color: '#475569', border: '1px solid #cbd5e1', padding: '0.6rem 1.2rem', borderRadius: '0.4rem', cursor: 'pointer', fontWeight: '600', fontSize: '0.9rem' }}
               >
                 Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Pushback Target Selection Modal */}
+      {pushbackModal.isOpen && (
+        <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1100 }}>
+          <div style={{ backgroundColor: 'white', padding: '1.75rem', borderRadius: '0.8rem', width: '90%', maxWidth: '560px', boxShadow: '0 20px 25px -5px rgba(0,0,0,0.15)', border: '2px solid #93c5fd' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem', borderBottom: '1.5px solid #e2e8f0', paddingBottom: '0.75rem' }}>
+              <h3 style={{ margin: 0, color: '#1e3a8a', display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '1.2rem', fontWeight: '800' }}>
+                <span>↩️</span> Pushback Deleted Bill(s)
+              </h3>
+              <button 
+                onClick={() => setPushbackModal({ isOpen: false, bill: null, billsList: [], targetStage: 'BILLING_ENTRY', reason: '' })} 
+                style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#64748b' }}
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            <div style={{ backgroundColor: '#eff6ff', padding: '0.85rem 1rem', borderRadius: '0.5rem', marginBottom: '1.25rem', border: '1px solid #bfdbfe' }}>
+              <div style={{ fontSize: '0.85rem', color: '#1e40af', fontWeight: '700', marginBottom: '0.25rem' }}>
+                Selected Bills for Pushback: ({pushbackModal.billsList.length})
+              </div>
+              <div style={{ fontSize: '0.82rem', color: '#334155', maxHeight: '75px', overflowY: 'auto' }}>
+                {pushbackModal.billsList.map((b, i) => (
+                  <span key={b.id || i} style={{ display: 'inline-block', backgroundColor: 'white', border: '1px solid #cbd5e1', padding: '0.15rem 0.45rem', borderRadius: '0.25rem', margin: '0.15rem', fontWeight: '600' }}>
+                    {b.billRegisterNo || `Bill #${b.id}`} {b.amount ? `(₹${b.amount})` : ''}
+                  </span>
+                ))}
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', marginBottom: '1.5rem' }}>
+              <div>
+                <label style={{ display: 'block', fontWeight: '700', color: '#1e293b', marginBottom: '0.4rem', fontSize: '0.9rem' }}>
+                  🎯 Select Target Dashboard / Level <span style={{ color: '#dc2626' }}>*</span>
+                </label>
+                <select
+                  value={pushbackModal.targetStage}
+                  onChange={(e) => setPushbackModal({ ...pushbackModal, targetStage: e.target.value })}
+                  style={{
+                    width: '100%',
+                    padding: '0.65rem 0.85rem',
+                    borderRadius: '0.4rem',
+                    border: '2px solid #2563eb',
+                    backgroundColor: '#ffffff',
+                    color: '#1e3a8a',
+                    fontWeight: '700',
+                    fontSize: '0.95rem',
+                    cursor: 'pointer'
+                  }}
+                >
+                  <option value="BILLING_ENTRY">🏢 Billing Entry Portal (பில்லிங் என்ட்ரி முகப்பு)</option>
+                  <option value="RECORD_CLERK">📋 Record Clerk - RC (பதிவு எழுத்தர்)</option>
+                  <option value="A1">👤 Assistant-1 - B1 (உதவியாளர்-1)</option>
+                  <option value="A2">👤 Assistant-2 - B2 (உதவியாளர்-2)</option>
+                  <option value="A3">👤 Assistant-3 - B3 CMCHIS (உதவியாளர்-3)</option>
+                  <option value="OS">👨‍💼 Office Superintendent / DO (கண்காணிப்பாளர் / OS)</option>
+                  <option value="JAO">🎯 JAO Pending Queue (JAO நிலுவை பட்டியல்)</option>
+                </select>
+                <p style={{ margin: '0.3rem 0 0 0', fontSize: '0.78rem', color: '#64748b' }}>
+                  * The bill will be removed from Deleted Bills and will appear immediately in the selected dashboard.
+                </p>
+              </div>
+
+              <div>
+                <label style={{ display: 'block', fontWeight: '700', color: '#1e293b', marginBottom: '0.4rem', fontSize: '0.9rem' }}>
+                  📝 Pushback Reason / Note
+                </label>
+                <textarea
+                  rows={2}
+                  value={pushbackModal.reason}
+                  onChange={(e) => setPushbackModal({ ...pushbackModal, reason: e.target.value })}
+                  placeholder="Enter reason for pushback..."
+                  style={{
+                    width: '100%',
+                    padding: '0.5rem 0.75rem',
+                    borderRadius: '0.4rem',
+                    border: '1px solid #cbd5e1',
+                    fontSize: '0.9rem',
+                    fontFamily: 'inherit',
+                    resize: 'vertical'
+                  }}
+                />
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'flex-end' }}>
+              <button
+                type="button"
+                onClick={() => setPushbackModal({ isOpen: false, bill: null, billsList: [], targetStage: 'BILLING_ENTRY', reason: '' })}
+                style={{ padding: '0.6rem 1.2rem', backgroundColor: '#f1f5f9', color: '#475569', border: '1px solid #cbd5e1', borderRadius: '0.4rem', fontWeight: '600', cursor: 'pointer' }}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmPushback}
+                style={{
+                  padding: '0.6rem 1.4rem',
+                  backgroundColor: '#2563eb',
+                  color: 'white',
+                  border: 'none',
+                  borderRadius: '0.4rem',
+                  fontWeight: '700',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.4rem',
+                  boxShadow: '0 2px 6px rgba(37, 99, 235, 0.3)'
+                }}
+              >
+                ↩️ Confirm Pushback
               </button>
             </div>
           </div>

@@ -392,7 +392,13 @@ public class NewBillDetailService {
     }
 
     @Transactional
+    @Transactional
     public NewBillDetail pushBackToBillingEntry(Long deletedBillId, String reason) {
+        return pushBackToTargetStage(deletedBillId, "BILLING_ENTRY", reason);
+    }
+
+    @Transactional
+    public NewBillDetail pushBackToTargetStage(Long deletedBillId, String targetStage, String reason) {
         DeletedBill db = deletedBillRepository.findById(deletedBillId)
                 .orElseThrow(() -> new RuntimeException("Deleted bill not found with id: " + deletedBillId));
 
@@ -437,10 +443,105 @@ public class NewBillDetailService {
         bill.setStockBookPageNo(db.getStockBookPageNo());
         bill.setTargetStockOfficer(db.getTargetStockOfficer() != null ? db.getTargetStockOfficer() : "Stock Officer-1");
         bill.setWorkflowType(db.getWorkflowType() != null ? db.getWorkflowType() : "WAY_1");
-        bill.setCurrentStage("REGISTERING");
-        bill.setBillStatus("REGISTERING");
-        bill.setPendingPaid("Process");
-        bill.setReturnReason(reason != null && !reason.isBlank() ? reason : "Pushed back from Deleted Bills to Billing Entry");
+
+        String stage = targetStage != null ? targetStage.toUpperCase().trim() : "BILLING_ENTRY";
+        if ("BILLING_ENTRY".equals(stage) || "REGISTERING".equals(stage)) {
+            bill.setCurrentStage("REGISTERING");
+            bill.setBillStatus("REGISTERING");
+            bill.setPendingPaid("Process");
+        } else if ("RECORD_CLERK".equals(stage) || "RC".equals(stage)) {
+            bill.setCurrentStage("RECORD_CLERK");
+            bill.setBillStatus("FORWARDED_TO_RC");
+            bill.setPendingPaid("Pending");
+            AssistantBill ab = new AssistantBill();
+            ab.setBillRegisterNo(bill.getBillRegisterNo());
+            ab.setReceivedDate(bill.getReceivedDate());
+            ab.setCompanyNameAndAddress(bill.getCompanyNameAndAddress());
+            ab.setInvoiceNo(bill.getInvoiceNo());
+            ab.setInvoiceDate(bill.getInvoiceDate());
+            ab.setAmount(bill.getAmount());
+            ab.setPendingPaid("Pending");
+            ab.setStatus("FORWARDED_TO_RC");
+            ab.setTargetAssistant("RC");
+            assistantBillRepository.save(ab);
+        } else if ("A1".equals(stage)) {
+            bill.setCurrentStage("A1");
+            bill.setBillStatus("FORWARDED_TO_A1");
+            bill.setPendingPaid("Pending");
+            A1 a1 = new A1();
+            a1.setBillRegisterNo(bill.getBillRegisterNo());
+            a1.setReceivedDate(bill.getReceivedDate());
+            a1.setCompanyNameAndAddress(bill.getCompanyNameAndAddress());
+            a1.setInvoiceNo(bill.getInvoiceNo());
+            a1.setInvoiceDate(bill.getInvoiceDate());
+            a1.setAmount(bill.getAmount());
+            a1.setPendingPaid("Pending");
+            a1.setStatus("FORWARDED_TO_A1");
+            a1Repository.save(a1);
+        } else if ("A2".equals(stage)) {
+            bill.setCurrentStage("A2");
+            bill.setBillStatus("FORWARDED_TO_A2");
+            bill.setPendingPaid("Pending");
+            A2 a2 = new A2();
+            a2.setBillRegisterNo(bill.getBillRegisterNo());
+            a2.setReceivedDate(bill.getReceivedDate());
+            a2.setCompanyNameAndAddress(bill.getCompanyNameAndAddress());
+            a2.setInvoiceNo(bill.getInvoiceNo());
+            a2.setInvoiceDate(bill.getInvoiceDate());
+            a2.setAmount(bill.getAmount());
+            a2.setPendingPaid("Pending");
+            a2.setStatus("FORWARDED_TO_A2");
+            a2Repository.save(a2);
+        } else if ("A3".equals(stage)) {
+            bill.setCurrentStage("A3");
+            bill.setBillStatus("FORWARDED_TO_A3");
+            bill.setPendingPaid("Pending");
+            A3 a3 = new A3();
+            a3.setBillRegisterNo(bill.getBillRegisterNo());
+            a3.setReceivedDate(bill.getReceivedDate());
+            a3.setCompanyNameAndAddress(bill.getCompanyNameAndAddress());
+            a3.setInvoiceNo(bill.getInvoiceNo());
+            a3.setInvoiceDate(bill.getInvoiceDate());
+            a3.setAmount(bill.getAmount());
+            a3.setPendingPaid("Pending");
+            a3.setStatus("FORWARDED_TO_A3");
+            a3Repository.save(a3);
+        } else if ("OS".equals(stage) || "SUPERINTENDENT".equals(stage) || "DO".equals(stage)) {
+            bill.setCurrentStage("OS");
+            bill.setBillStatus("FORWARDED_TO_DISTRIBUTE");
+            bill.setPendingPaid("Pending");
+            AssistantBill ab = new AssistantBill();
+            ab.setBillRegisterNo(bill.getBillRegisterNo());
+            ab.setReceivedDate(bill.getReceivedDate());
+            ab.setCompanyNameAndAddress(bill.getCompanyNameAndAddress());
+            ab.setInvoiceNo(bill.getInvoiceNo());
+            ab.setInvoiceDate(bill.getInvoiceDate());
+            ab.setAmount(bill.getAmount());
+            ab.setPendingPaid("Pending");
+            ab.setStatus("FORWARDED_TO_DISTRIBUTE");
+            ab.setTargetAssistant("OS");
+            assistantBillRepository.save(ab);
+        } else if ("JAO".equals(stage) || "JAO_APPROVER".equals(stage)) {
+            bill.setCurrentStage("JAO");
+            bill.setBillStatus("FORWARDED_TO_JAO");
+            bill.setPendingPaid("Pending");
+            ApprovalBill app = new ApprovalBill();
+            app.setBillRegisterNo(bill.getBillRegisterNo());
+            app.setReceivedDate(bill.getReceivedDate());
+            app.setCompanyNameAndAddress(bill.getCompanyNameAndAddress());
+            app.setInvoiceNo(bill.getInvoiceNo());
+            app.setInvoiceDate(bill.getInvoiceDate());
+            app.setAmount(bill.getAmount());
+            app.setPendingPaid("Pending");
+            app.setStatus("FORWARDED_TO_JAO");
+            approvalBillRepository.save(app);
+        } else {
+            bill.setCurrentStage("REGISTERING");
+            bill.setBillStatus("REGISTERING");
+            bill.setPendingPaid("Process");
+        }
+
+        bill.setReturnReason(reason != null && !reason.isBlank() ? reason : ("Pushed back to " + stage));
         if (bill.getCreatedAt() == null) {
             bill.setCreatedAt(LocalDateTime.now());
         }

@@ -113,11 +113,12 @@ public class DeletedBillController {
     @PostMapping("/push-back/{id}")
     public ResponseEntity<?> pushBackToBillingEntry(@PathVariable Long id, @RequestBody(required = false) Map<String, String> body) {
         String reason = body != null ? body.get("reason") : null;
+        String targetStage = body != null && body.containsKey("targetStage") ? body.get("targetStage") : "BILLING_ENTRY";
         try {
-            NewBillDetail restored = newBillDetailService.pushBackToBillingEntry(id, reason);
+            NewBillDetail restored = newBillDetailService.pushBackToTargetStage(id, targetStage, reason);
             return ResponseEntity.ok(Map.of(
                     "success", true,
-                    "message", "Bill " + restored.getBillRegisterNo() + " pushed back successfully to Billing Entry Dashboard!",
+                    "message", "Bill " + restored.getBillRegisterNo() + " pushed back successfully to " + targetStage + " Dashboard!",
                     "bill", restored
             ));
         } catch (Exception e) {
@@ -137,20 +138,21 @@ public class DeletedBillController {
                 } catch (Exception ignored) {}
             }
         }
-        String reason = payload.containsKey("reason") && payload.get("reason") != null ? payload.get("reason").toString() : "Bulk pushed back to Billing Entry";
+        String targetStage = payload.containsKey("targetStage") && payload.get("targetStage") != null ? payload.get("targetStage").toString() : "BILLING_ENTRY";
+        String reason = payload.containsKey("reason") && payload.get("reason") != null ? payload.get("reason").toString() : ("Bulk pushed back to " + targetStage);
         if (ids.isEmpty()) {
             return ResponseEntity.badRequest().body(Map.of("success", false, "message", "No bill IDs provided for push back"));
         }
         int count = 0;
         for (Long id : ids) {
             try {
-                newBillDetailService.pushBackToBillingEntry(id, reason);
+                newBillDetailService.pushBackToTargetStage(id, targetStage, reason);
                 count++;
             } catch (Exception e) {
                 e.printStackTrace();
             }
         }
-        return ResponseEntity.ok(Map.of("success", true, "message", "Successfully pushed back " + count + " bill(s) to Billing Entry Dashboard."));
+        return ResponseEntity.ok(Map.of("success", true, "message", "Successfully pushed back " + count + " bill(s) to " + targetStage + " Dashboard."));
     }
 
     @DeleteMapping("/{id}")
