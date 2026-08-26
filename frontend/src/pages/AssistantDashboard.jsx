@@ -13,6 +13,8 @@ import './StockDashboard.css';
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
 
 const FILTER_COLUMNS = [
+  'Stage / Subject',
+  'Pending Status',
   'Bill Reg No',
   'Received Date',
   'Company Name',
@@ -228,6 +230,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
   const [selectedBills, setSelectedBills] = useState(new Set());
   const [isForwardingBulk, setIsForwardingBulk] = useState(false);
   const [filters, setFilters] = useState([{ column: 'All Columns', value: '' }]);
+  const [selectedStageSubject, setSelectedStageSubject] = useState('ALL');
   const [currentPage, setCurrentPage] = useState(1);
   const [rowsPerPage, setRowsPerPage] = useState(10);
   
@@ -453,6 +456,37 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
       }
     } catch (err) {
       setError('Connection error loading bills.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleDirectClearPaidBills = async () => {
+    if (!window.confirm(`⚠️ Are you sure you want to permanently clear all ${safePaidBills.length} Paid/Completed test bills? This action will completely purge the test archive.`)) {
+      return;
+    }
+    setLoading(true);
+    try {
+      await fetch(`${API_BASE_URL}/api/admin/clear-test-data`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          pin: 'admin123',
+          systemMode: 'TEST',
+          performedBy: assistantName || 'Higher Official'
+        })
+      });
+      localStorage.removeItem('hospital_deleted_bills');
+      localStorage.removeItem('ghvdm_deleted_bills');
+      setPaidBills([]);
+      setBills([]);
+      setAlreadyPaidBills([]);
+      setForwardedBills([]);
+      setAllBills([]);
+      setSuccessModal({ isOpen: true, message: 'All Paid/Completed bills cleared successfully!' });
+      fetchBills();
+    } catch (err) {
+      console.error(err);
     } finally {
       setLoading(false);
     }
@@ -1423,7 +1457,54 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
   }, [activeTab, safeDeletedBills, safePaidBills, safeAlreadyPaidBills, safeBills, safeForwardedBills, safeAllBills]);
 
   const filteredBills = useMemo(() => {
-    const arr = Array.isArray(currentSourceBills) ? currentSourceBills : [];
+    let arr = Array.isArray(currentSourceBills) ? currentSourceBills : [];
+
+    // Filter by Pending Bills & Live Report Subject
+    if (selectedStageSubject && selectedStageSubject !== 'ALL') {
+      arr = arr.filter(b => {
+        if (!b) return false;
+        const st = (b.status || '').toUpperCase();
+        const src = (b.sourceAssistant || b.assistantTypeSource || '').toUpperCase();
+        const tgt = (b.targetAssistant || '').toUpperCase();
+        const to = (b.supplyTo || '').toUpperCase();
+        const officer = (b.targetOfficer || '').toUpperCase();
+        const name = (b.companyNameAndAddress || '').toUpperCase();
+        const paid = (b.pendingPaid || '').toUpperCase();
+
+        switch (selectedStageSubject) {
+          case 'BILLING_ENTRY':
+            return st === 'PENDING' || st === 'SAVED' || st.includes('ENTRY');
+          case 'SO_1':
+            return officer.includes('SO-1') || officer === '1' || to.includes('SO-1') || st.includes('SO-1') || st.includes('SO_1');
+          case 'SO_2':
+            return officer.includes('SO-2') || officer === '2' || to.includes('SO-2') || st.includes('SO-2') || st.includes('SO_2');
+          case 'SO_3':
+            return officer.includes('SO-3') || officer === '3' || to.includes('SO-3') || st.includes('SO-3') || st.includes('SO_3');
+          case 'SO_4':
+            return officer.includes('SO-4') || officer === '4' || to.includes('SO-4') || st.includes('SO-4') || st.includes('SO_4');
+          case 'SO_5':
+            return officer.includes('SO-5') || officer === '5' || to.includes('SO-5') || st.includes('SO-5') || st.includes('SO_5');
+          case 'RC':
+            return src === 'RC' || tgt === 'RC' || st.includes('RC');
+          case 'A1':
+            return src === 'A1' || tgt === 'A1' || st.includes('A1');
+          case 'A2':
+            return src === 'A2' || tgt === 'A2' || st.includes('A2');
+          case 'CMCHIS':
+            return src === 'A3' || tgt === 'A3' || st.includes('A3') || name.includes('CMCHIS') || to.includes('CMCHIS');
+          case 'OS':
+            return st === 'FORWARDED_TO_DISTRIBUTE' || st.includes('OS') || st.includes('DISTRIBUTE');
+          case 'JAO':
+            return st.includes('JAO') || st === 'FORWARDED_TO_JAO';
+          case 'PAID':
+            return paid === 'PAID' || st === 'PAID_CLOSED';
+          case 'DELETED':
+            return st === 'DELETED';
+          default:
+            return true;
+        }
+      });
+    }
     return arr.filter(bill => {
       if (!bill) return false;
       return filters.every(filter => {
@@ -1454,6 +1535,8 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
 
         const valueToCheck = (() => {
           switch (searchColumn) {
+            case 'Stage / Subject': return (bill.sourceAssistant || bill.assistantTypeSource || bill.targetOfficer || bill.status || '');
+            case 'Pending Status': return bill.pendingPaid || bill.status || 'Pending';
             case 'Bill Reg No': return bill.billRegisterNo;
             case 'Received Date': return bill.receivedDate;
             case 'Company Name': return bill.companyNameAndAddress ? bill.companyNameAndAddress.split(', ')[0] : null;
@@ -1474,7 +1557,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         return checkMatch(valueToCheck);
       });
     });
-  }, [currentSourceBills, filters]);
+  }, [currentSourceBills, filters, selectedStageSubject]);
 
   const billsWithStats = useMemo(() => {
     let sum = 0;
@@ -2670,7 +2753,9 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                     deletedCount: safeDeletedBills.length
                   }}
                   assistantType={assistantType}
-                  onCardClick={(tab) => {
+                  onCardClick={(tab, stageId) => {
+                  if (stageId) setSelectedStageSubject(stageId.toUpperCase());
+                  else if (tab) setActiveTab(tab);
                     if (tab) setActiveTab(tab);
                   }}
                 />
