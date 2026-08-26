@@ -6,6 +6,8 @@ import autoTable from 'jspdf-autotable';
 import { Users, LogOut, FileText, Download, Calendar, ArrowRight, ClipboardCheck, Edit, X, Check, ArrowLeft, AlertCircle, Trash2, CheckCircle, BarChart2, List, FileCheck } from 'lucide-react';
 import { SuccessModal, ConfirmModal } from '../components/UIComponents';
 import { RobotoRegular } from '../assets/Roboto-Regular';
+import LiveTickerCards from '../components/dashboard/LiveTickerCards';
+import ClearTestDataModal from '../components/ClearTestDataModal';
 import './StockDashboard.css';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080';
@@ -253,6 +255,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
   const [successModal, setSuccessModal] = useState({ isOpen: false, message: '' });
   const [confirmModal, setConfirmModal] = useState({ isOpen: false, message: '', onConfirm: null, title: '' });
   const [showPendingReportModal, setShowPendingReportModal] = useState(false);
+  const [showClearTestDataModal, setShowClearTestDataModal] = useState(false);
   const [rowTargetAssistants, setRowTargetAssistants] = useState({});
   const [bulkTargetAssistant, setBulkTargetAssistant] = useState('A1');
   const [modalError, setModalError] = useState('');
@@ -2573,972 +2576,246 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
               Task Overview
             </div>
           </div>
-          <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
-            {!['OS', 'OS_VERIFIER', 'SD', 'DO', 'JAO', 'JAO_APPROVER'].includes(assistantType) && (
-              <button
-                onClick={() => window.location.href = '/bill-dashboard'}
-                style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.5rem 1rem', borderRadius: '0.4rem', border: '1.5px solid #2563eb', backgroundColor: '#eff6ff', color: '#1d4ed8', cursor: 'pointer', fontWeight: '700', fontSize: '0.9rem' }}
-                title="Go to Bill Registration / Entry"
-              >
-                ➕ Add New Bill Entry
-              </button>
-            )}
-            <button
-              onClick={() => setShowPendingReportModal(true)}
-              style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.5rem 1rem', borderRadius: '0.4rem', border: '1.5px solid #ca8a04', backgroundColor: '#fefce8', color: '#854d0e', cursor: 'pointer', fontWeight: '600', fontSize: '0.9rem' }}
-            >
-              <FileText size={16} /> Pending REPORT
-            </button>
-            {assistantType !== 'RC' && (
-              <button
-                onClick={handleExportExcel}
-                style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.5rem 1rem', borderRadius: '0.4rem', border: '1.5px solid #10b981', backgroundColor: '#ecfdf5', color: '#059669', cursor: 'pointer', fontWeight: '600', fontSize: '0.9rem' }}
-              >
-                <Download size={16} /> Export Excel
-              </button>
-            )}
-            <button
-              onClick={handleLogout}
-              style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.5rem 1rem', borderRadius: '0.4rem', border: '1.5px solid #ef4444', backgroundColor: '#fef2f2', color: '#dc2626', cursor: 'pointer', fontWeight: '600', fontSize: '0.9rem' }}
-              title="Logout"
-            >
-              <LogOut size={16} /> Logout
-            </button>
-          </div>
         </header>
 
         <div className="stock-content-area">
-          <div className="stock-page-header">
-            <h1>
-              {assistantType === 'RC'
-                ? 'Dashboard: Record Clerk Section'
-                : (assistantType === 'JAO' || assistantType === 'JAO_APPROVER')
-                ? 'JAO Dashboard'
-                : (assistantType === 'OS' || assistantType === 'OS_VERIFIER' || assistantType === 'SD' || assistantType === 'DO')
-                ? 'Superintendent Dashboard'
-                : `Assigned Bills (${assistantType} Register)`}
-            </h1>
-            {(assistantType === 'JAO' || assistantType === 'JAO_APPROVER') && (
-              <p style={{ color: '#64748b', fontSize: '0.9rem', marginTop: '0.25rem' }}>
-                அனைத்து பில்கள் மற்றும் அவற்றின் நிலை பற்றி மேலாண்மை செய்யவும்
-              </p>
-            )}
-            {(assistantType === 'OS' || assistantType === 'OS_VERIFIER' || assistantType === 'SD' || assistantType === 'DO') && (
-              <p style={{ color: '#64748b', fontSize: '0.9rem', marginTop: '0.25rem' }}>
-                கண்காணிப்பாளர் (Superintendent / Distribute Officer) பிரிவு மேலாண்மை
-              </p>
-            )}
-          </div>
-
-          {/* Stats Bar - All Cards Same Type Layout (Matching JAO Dashboard Map View) */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(215px, 1fr))', gap: '1rem', marginBottom: '1.25rem' }}>
-            {/* 1. Pending Bills Card (Card 8) */}
-            <div 
-              onClick={() => setActiveTab('pending')}
-              onMouseEnter={(e) => { e.currentTarget.style.transform = 'translateY(-2px)'; e.currentTarget.style.boxShadow = '0 8px 20px rgba(202, 138, 4, 0.22)'; }}
-              onMouseLeave={(e) => { e.currentTarget.style.transform = 'translateY(0)'; e.currentTarget.style.boxShadow = (activeTab === 'pending' || activeTab === 'tasks' || activeTab === 'pendingAmount') ? '0 6px 16px rgba(202, 138, 4, 0.18)' : '0 2px 6px rgba(0,0,0,0.04)'; }}
-              style={{ 
-                backgroundColor: (activeTab === 'pending' || activeTab === 'tasks' || activeTab === 'pendingAmount') ? '#fefce8' : '#ffffff', 
-                borderRadius: '0.75rem', 
-                padding: '1rem 1.15rem', 
-                display: 'flex', 
-                flexDirection: 'column', 
-                justifyContent: 'space-between', 
-                border: (activeTab === 'pending' || activeTab === 'tasks' || activeTab === 'pendingAmount') ? '2.5px solid #ca8a04' : '1.5px solid #fef08a', 
-                boxShadow: (activeTab === 'pending' || activeTab === 'tasks' || activeTab === 'pendingAmount') ? '0 6px 16px rgba(202, 138, 4, 0.18)' : '0 2px 6px rgba(0,0,0,0.04)',
-                transition: 'all 0.2s',
-                minHeight: '150px',
-                cursor: 'pointer'
-              }}
-              title="Click to view Pending Bills"
-            >
+          {/* Top Unified Dashboard Row (Matching Exact Layout from Image) */}
+          <div style={{ display: 'grid', gridTemplateColumns: 'minmax(280px, 320px) 1fr minmax(320px, 420px)', gap: '1.25rem', alignItems: 'stretch', marginBottom: '1.5rem' }}>
+            {/* Left Box: Dashboard Title + Advanced Filters */}
+            <div style={{ backgroundColor: '#ffffff', borderRadius: '0.85rem', padding: '1.25rem', border: '1.5px solid #e2e8f0', boxShadow: '0 2px 8px rgba(0,0,0,0.04)', display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
               <div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', marginBottom: '0.4rem' }}>
-                  <span style={{ fontSize: '1.35rem' }}>⏳</span>
-                  <span style={{ fontSize: '0.82rem', fontWeight: '800', color: '#854d0e', letterSpacing: '0.5px' }}>PENDING BILLS</span>
-                </div>
-                <div style={{ fontSize: '1.85rem', fontWeight: '900', color: '#854d0e', lineHeight: 1.1 }}>{safeBills.length}</div>
-                <div style={{ fontSize: '0.78rem', fontWeight: '600', color: '#a16207', marginTop: '0.2rem' }}>Bills Pending Payment</div>
+                <span style={{ fontSize: '0.78rem', fontWeight: '800', color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Task Overview</span>
+                <h1 style={{ margin: '0.2rem 0 0.75rem 0', fontSize: '1.45rem', fontWeight: '900', color: '#0f172a' }}>
+                  {assistantType === 'RC'
+                    ? 'Record Clerk Section'
+                    : (assistantType === 'JAO' || assistantType === 'JAO_APPROVER')
+                    ? 'JAO Dashboard'
+                    : (assistantType === 'OS' || assistantType === 'OS_VERIFIER' || assistantType === 'SD' || assistantType === 'DO')
+                    ? 'Superintendent Dashboard'
+                    : `Assigned Bills (${assistantType})`}
+                </h1>
               </div>
-              <button
-                type="button"
-                onClick={(e) => { e.stopPropagation(); setActiveTab('pending'); }}
-                style={{
-                  marginTop: '0.75rem',
-                  backgroundColor: '#ca8a04',
-                  color: 'white',
-                  border: 'none',
-                  borderRadius: '0.35rem',
-                  padding: '0.45rem 0.75rem',
-                  fontSize: '0.8rem',
-                  fontWeight: '700',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: '0.3rem',
-                  width: '100%',
-                  boxShadow: '0 2px 4px rgba(202, 138, 4, 0.25)',
-                  transition: 'all 0.15s'
-                }}
-              >
-                View Pending Bills ➔
-              </button>
-            </div>
 
-            {/* 2. Pending Amount Card (Card 7) */}
-            <div 
-              onClick={() => setActiveTab('pendingAmount')}
-              onMouseEnter={(e) => { e.currentTarget.style.transform = 'translateY(-2px)'; e.currentTarget.style.boxShadow = '0 8px 20px rgba(225, 29, 72, 0.22)'; }}
-              onMouseLeave={(e) => { e.currentTarget.style.transform = 'translateY(0)'; e.currentTarget.style.boxShadow = (activeTab === 'pendingAmount') ? '0 6px 16px rgba(225, 29, 72, 0.18)' : '0 2px 6px rgba(0,0,0,0.04)'; }}
-              style={{ 
-                backgroundColor: (activeTab === 'pendingAmount') ? '#fff1f2' : '#ffffff', 
-                borderRadius: '0.75rem', 
-                padding: '1rem 1.15rem', 
-                display: 'flex', 
-                flexDirection: 'column', 
-                justifyContent: 'space-between', 
-                border: (activeTab === 'pendingAmount') ? '2.5px solid #e11d48' : '1.5px solid #fecdd3', 
-                boxShadow: (activeTab === 'pendingAmount') ? '0 6px 16px rgba(225, 29, 72, 0.18)' : '0 2px 6px rgba(0,0,0,0.04)',
-                transition: 'all 0.2s',
-                minHeight: '150px',
-                cursor: 'pointer'
-              }}
-              title="Click to view Pending Amount Breakdown"
-            >
-              <div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', marginBottom: '0.4rem' }}>
-                  <span style={{ fontSize: '1.35rem' }}>💰</span>
-                  <span style={{ fontSize: '0.82rem', fontWeight: '800', color: '#9f1239', letterSpacing: '0.5px' }}>PENDING AMOUNT</span>
+              {/* Advanced Filters Inside Left Card */}
+              <div style={{ borderTop: '1px solid #f1f5f9', paddingTop: '0.85rem' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', marginBottom: '0.6rem', color: '#be185d', fontWeight: '800', fontSize: '0.92rem' }}>
+                  <span>🔍</span> Advanced Filters
                 </div>
-                <div style={{ fontSize: '1.45rem', fontWeight: '900', color: '#9f1239', lineHeight: 1.2 }}>
-                  ₹{pendingTotalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                </div>
-                <div style={{ fontSize: '0.78rem', fontWeight: '600', color: '#be123c', marginTop: '0.2rem' }}>Total Pending Amount</div>
-              </div>
-              <button
-                type="button"
-                onClick={(e) => { e.stopPropagation(); setActiveTab('pendingAmount'); }}
-                style={{
-                  marginTop: '0.75rem',
-                  backgroundColor: '#e11d48',
-                  color: 'white',
-                  border: 'none',
-                  borderRadius: '0.35rem',
-                  padding: '0.45rem 0.75rem',
-                  fontSize: '0.8rem',
-                  fontWeight: '700',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: '0.3rem',
-                  width: '100%',
-                  boxShadow: '0 2px 4px rgba(225, 29, 72, 0.25)',
-                  transition: 'all 0.15s'
-                }}
-              >
-                View Pending Amount ➔
-              </button>
-            </div>
-
-            {/* 3. Paid / Completed Bills Card (Card 6) */}
-            {assistantType !== 'RC' && (
-              <div 
-                onClick={() => setActiveTab('paid')}
-                onMouseEnter={(e) => { e.currentTarget.style.transform = 'translateY(-2px)'; e.currentTarget.style.boxShadow = '0 8px 20px rgba(16, 185, 129, 0.22)'; }}
-                onMouseLeave={(e) => { e.currentTarget.style.transform = 'translateY(0)'; e.currentTarget.style.boxShadow = (activeTab === 'paid') ? '0 6px 16px rgba(16, 185, 129, 0.18)' : '0 2px 6px rgba(0,0,0,0.04)'; }}
-                style={{ 
-                  backgroundColor: activeTab === 'paid' ? '#ecfdf5' : '#ffffff', 
-                  borderRadius: '0.75rem', 
-                  padding: '1rem 1.15rem', 
-                  display: 'flex', 
-                  flexDirection: 'column', 
-                  justifyContent: 'space-between', 
-                  border: activeTab === 'paid' ? '2.5px solid #10b981' : '1.5px solid #a7f3d0', 
-                  boxShadow: activeTab === 'paid' ? '0 6px 16px rgba(16, 185, 129, 0.18)' : '0 2px 6px rgba(0,0,0,0.04)',
-                  transition: 'all 0.2s',
-                  minHeight: '150px',
-                  cursor: 'pointer'
-                }}
-                title="Click to view Paid / Completed Bills"
-              >
-                <div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', marginBottom: '0.4rem' }}>
-                    <span style={{ fontSize: '1.35rem' }}>✅</span>
-                    <span style={{ fontSize: '0.82rem', fontWeight: '800', color: '#065f46', letterSpacing: '0.5px' }}>PAID BILLS</span>
+                {filters.map((filter, index) => (
+                  <div key={index} style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem', marginBottom: '0.6rem' }}>
+                    <input
+                      type="text"
+                      placeholder={`Search by ${filter.column}...`}
+                      value={filter.value}
+                      onChange={(e) => updateFilter(index, 'value', e.target.value)}
+                      list={filter.column === 'Company Name' ? 'assistant-company-suggestions' : undefined}
+                      style={{ width: '100%', padding: '0.5rem 0.75rem', borderRadius: '0.4rem', border: '1.5px solid #cbd5e1', fontSize: '0.85rem', boxSizing: 'border-box' }}
+                    />
+                    {filter.column === 'Company Name' && (
+                      <datalist id="assistant-company-suggestions">
+                        {uniqueCompanies.map(c => <option key={c} value={c} />)}
+                      </datalist>
+                    )}
+                    <div style={{ display: 'flex', gap: '0.4rem' }}>
+                      <select
+                        value={filter.column}
+                        onChange={(e) => updateFilter(index, 'column', e.target.value)}
+                        style={{ flex: 1, padding: '0.45rem 0.6rem', borderRadius: '0.4rem', border: '1.5px solid #cbd5e1', fontSize: '0.82rem', backgroundColor: '#f8fafc', fontWeight: '600' }}
+                      >
+                        <option value="All Columns">All Columns</option>
+                        {FILTER_COLUMNS.map(col => (
+                          <option key={col} value={col}>{col}</option>
+                        ))}
+                      </select>
+                      {filters.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => removeFilter(index)}
+                          style={{ padding: '0.4rem 0.65rem', borderRadius: '0.4rem', border: 'none', backgroundColor: '#fee2e2', color: '#ef4444', cursor: 'pointer', fontWeight: 'bold', fontSize: '0.8rem' }}
+                        >
+                          ✕
+                        </button>
+                      )}
+                    </div>
                   </div>
-                  <div style={{ fontSize: '1.85rem', fontWeight: '900', color: '#065f46', lineHeight: 1.1 }}>{safePaidBills.length}</div>
-                  <div style={{ fontSize: '0.78rem', fontWeight: '600', color: '#059669', marginTop: '0.2rem' }}>Bills Paid / Approved</div>
-                </div>
+                ))}
                 <button
                   type="button"
-                  onClick={(e) => { e.stopPropagation(); setActiveTab('paid'); }}
-                  style={{
-                    marginTop: '0.75rem',
-                    backgroundColor: '#10b981',
-                    color: 'white',
-                    border: 'none',
-                    borderRadius: '0.35rem',
-                    padding: '0.45rem 0.75rem',
-                    fontSize: '0.8rem',
-                    fontWeight: '700',
-                    cursor: 'pointer',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: '0.3rem',
-                    width: '100%',
-                    boxShadow: '0 2px 4px rgba(16, 185, 129, 0.25)',
-                    transition: 'all 0.15s'
-                  }}
+                  onClick={addFilter}
+                  style={{ width: '100%', padding: '0.45rem', borderRadius: '0.4rem', border: '1.5px dashed #be185d', backgroundColor: 'transparent', color: '#be185d', cursor: 'pointer', fontWeight: '700', fontSize: '0.82rem' }}
                 >
-                  View Paid / Completed Bills ➔
+                  + Add Filter
                 </button>
               </div>
-            )}
+            </div>
 
-            {/* 4. Paid / Completed Amount Card (Card 5) */}
-            {assistantType !== 'RC' && (
-              <div 
-                onClick={() => setActiveTab('paidAmount')}
-                onMouseEnter={(e) => { e.currentTarget.style.transform = 'translateY(-2px)'; e.currentTarget.style.boxShadow = '0 8px 20px rgba(37, 99, 235, 0.22)'; }}
-                onMouseLeave={(e) => { e.currentTarget.style.transform = 'translateY(0)'; e.currentTarget.style.boxShadow = (activeTab === 'paidAmount') ? '0 6px 16px rgba(37, 99, 235, 0.18)' : '0 2px 6px rgba(0,0,0,0.04)'; }}
-                style={{ 
-                  backgroundColor: activeTab === 'paidAmount' ? '#eff6ff' : '#ffffff', 
-                  borderRadius: '0.75rem', 
-                  padding: '1rem 1.15rem', 
-                  display: 'flex', 
-                  flexDirection: 'column', 
-                  justifyContent: 'space-between', 
-                  border: activeTab === 'paidAmount' ? '2.5px solid #2563eb' : '1.5px solid #bfdbfe', 
-                  boxShadow: activeTab === 'paidAmount' ? '0 6px 16px rgba(37, 99, 235, 0.18)' : '0 2px 6px rgba(0,0,0,0.04)',
-                  transition: 'all 0.2s',
-                  minHeight: '150px',
-                  cursor: 'pointer'
+            {/* Center Box: Animated Looping Live Ticker Cards Carousel */}
+            <div style={{ display: 'flex', alignItems: 'center', minWidth: '0' }}>
+              <LiveTickerCards
+                stats={{
+                  newBills: safeBills.length,
+                  pendingApproval: safeBills.length,
+                  sentToJao: safeForwardedBills.length,
+                  paidCount: safePaidBills.length,
+                  alreadyPaidCount: safeAlreadyPaidBills.length,
+                  deletedCount: safeDeletedBills.length
                 }}
-                title="Click to view Paid Amount Breakdown"
-              >
-                <div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', marginBottom: '0.4rem' }}>
-                    <span style={{ fontSize: '1.35rem' }}>💵</span>
-                    <span style={{ fontSize: '0.82rem', fontWeight: '800', color: '#1e3a8a', letterSpacing: '0.5px' }}>PAID AMOUNT</span>
-                  </div>
-                  <div style={{ fontSize: '1.45rem', fontWeight: '900', color: '#1e3a8a', lineHeight: 1.2 }}>
-                    ₹{paidTotalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                  </div>
-                  <div style={{ fontSize: '0.78rem', fontWeight: '600', color: '#2563eb', marginTop: '0.2rem' }}>Total Paid / Completed Amount</div>
-                </div>
-                <button
-                  type="button"
-                  onClick={(e) => { e.stopPropagation(); setActiveTab('paidAmount'); }}
-                  style={{
-                    marginTop: '0.75rem',
-                    backgroundColor: '#2563eb',
-                    color: 'white',
-                    border: 'none',
-                    borderRadius: '0.35rem',
-                    padding: '0.45rem 0.75rem',
-                    fontSize: '0.8rem',
-                    fontWeight: '700',
-                    cursor: 'pointer',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: '0.3rem',
-                    width: '100%',
-                    boxShadow: '0 2px 4px rgba(37, 99, 235, 0.25)',
-                    transition: 'all 0.15s'
-                  }}
-                >
-                  View Paid / Completed Amount ➔
-                </button>
-              </div>
-            )}
-
-            {/* 5. Already Paid Card */}
-            <div 
-              onClick={() => setActiveTab('alreadyPaid')}
-              onMouseEnter={(e) => { e.currentTarget.style.transform = 'translateY(-2px)'; e.currentTarget.style.boxShadow = '0 8px 20px rgba(8, 145, 178, 0.22)'; }}
-              onMouseLeave={(e) => { e.currentTarget.style.transform = 'translateY(0)'; e.currentTarget.style.boxShadow = (activeTab === 'alreadyPaid') ? '0 6px 16px rgba(8, 145, 178, 0.18)' : '0 2px 6px rgba(0,0,0,0.04)'; }}
-              style={{ 
-                backgroundColor: activeTab === 'alreadyPaid' ? '#ecfeff' : '#ffffff', 
-                borderRadius: '0.75rem', 
-                padding: '1rem 1.15rem', 
-                display: 'flex', 
-                flexDirection: 'column', 
-                justifyContent: 'space-between', 
-                border: activeTab === 'alreadyPaid' ? '2.5px solid #0891b2' : '1.5px solid #a5f3fc', 
-                boxShadow: activeTab === 'alreadyPaid' ? '0 6px 16px rgba(8, 145, 178, 0.18)' : '0 2px 6px rgba(0,0,0,0.04)',
-                transition: 'all 0.2s',
-                minHeight: '150px',
-                cursor: 'pointer'
-              }}
-              title="Click to view Already Paid Bills"
-            >
-              <div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', marginBottom: '0.4rem' }}>
-                  <span style={{ fontSize: '1.35rem' }}>📑</span>
-                  <span style={{ fontSize: '0.82rem', fontWeight: '800', color: '#155e75', letterSpacing: '0.5px' }}>ALREADY PAID</span>
-                </div>
-                <div style={{ fontSize: '1.85rem', fontWeight: '900', color: '#155e75', lineHeight: 1.1 }}>{safeAlreadyPaidBills.length}</div>
-                <div style={{ fontSize: '0.78rem', fontWeight: '600', color: '#0891b2', marginTop: '0.2rem' }}>Already Paid Bills (System)</div>
-              </div>
-              <button
-                type="button"
-                onClick={(e) => { e.stopPropagation(); setActiveTab('alreadyPaid'); }}
-                style={{
-                  marginTop: '0.75rem',
-                  backgroundColor: '#0891b2',
-                  color: 'white',
-                  border: 'none',
-                  borderRadius: '0.35rem',
-                  padding: '0.45rem 0.75rem',
-                  fontSize: '0.8rem',
-                  fontWeight: '700',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: '0.3rem',
-                  width: '100%',
-                  boxShadow: '0 2px 4px rgba(8, 145, 178, 0.25)',
-                  transition: 'all 0.15s'
+                assistantType={assistantType}
+                onCardClick={(tab) => {
+                  if (tab) setActiveTab(tab);
                 }}
-              >
-                View Already Paid ➔
-              </button>
+              />
             </div>
 
-            {/* 6. Deleted Bills Card (Card 4) */}
-            <div 
-              onClick={() => setActiveTab('deleted')}
-              onMouseEnter={(e) => { e.currentTarget.style.transform = 'translateY(-2px)'; e.currentTarget.style.boxShadow = '0 8px 20px rgba(225, 29, 72, 0.22)'; }}
-              onMouseLeave={(e) => { e.currentTarget.style.transform = 'translateY(0)'; e.currentTarget.style.boxShadow = (activeTab === 'deleted') ? '0 6px 16px rgba(225, 29, 72, 0.18)' : '0 2px 6px rgba(0,0,0,0.04)'; }}
-              style={{ 
-                backgroundColor: activeTab === 'deleted' ? '#fff1f2' : '#ffffff', 
-                borderRadius: '0.75rem', 
-                padding: '1rem 1.15rem', 
-                display: 'flex', 
-                flexDirection: 'column', 
-                justifyContent: 'space-between', 
-                border: activeTab === 'deleted' ? '2.5px solid #e11d48' : '1.5px solid #fecdd3', 
-                boxShadow: activeTab === 'deleted' ? '0 6px 16px rgba(225, 29, 72, 0.18)' : '0 2px 6px rgba(0,0,0,0.04)',
-                transition: 'all 0.2s',
-                minHeight: '150px',
-                cursor: 'pointer'
-              }}
-              title="Click to view Deleted Bills Archive"
-            >
-              <div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', marginBottom: '0.4rem' }}>
-                  <span style={{ fontSize: '1.35rem' }}>🗑️</span>
-                  <span style={{ fontSize: '0.82rem', fontWeight: '800', color: '#9f1239', letterSpacing: '0.5px' }}>DELETED BILLS</span>
-                </div>
-                <div style={{ fontSize: '1.85rem', fontWeight: '900', color: '#9f1239', lineHeight: 1.1 }}>{safeDeletedBills.length}</div>
-                <div style={{ fontSize: '0.78rem', fontWeight: '600', color: '#e11d48', marginTop: '0.2rem' }}>Bills Deleted (From Any Level)</div>
-              </div>
-              <button
-                type="button"
-                onClick={(e) => { e.stopPropagation(); setActiveTab('deleted'); }}
-                style={{
-                  marginTop: '0.75rem',
-                  backgroundColor: '#e11d48',
-                  color: 'white',
-                  border: 'none',
-                  borderRadius: '0.35rem',
-                  padding: '0.45rem 0.75rem',
-                  fontSize: '0.8rem',
-                  fontWeight: '700',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: '0.3rem',
-                  width: '100%',
-                  boxShadow: '0 2px 4px rgba(225, 29, 72, 0.25)',
-                  transition: 'all 0.15s'
-                }}
-              >
-                View Deleted Bills ➔
-              </button>
-            </div>
-
-            {/* 7. Pushback Card */}
-            <div 
-              onClick={() => setActiveTab('deleted')}
-              onMouseEnter={(e) => { e.currentTarget.style.transform = 'translateY(-2px)'; e.currentTarget.style.boxShadow = '0 8px 20px rgba(126, 34, 206, 0.22)'; }}
-              onMouseLeave={(e) => { e.currentTarget.style.transform = 'translateY(0)'; e.currentTarget.style.boxShadow = '0 2px 6px rgba(0,0,0,0.04)'; }}
-              style={{ 
-                backgroundColor: '#faf5ff', 
-                borderRadius: '0.75rem', 
-                padding: '1rem 1.15rem', 
-                display: 'flex', 
-                flexDirection: 'column', 
-                justifyContent: 'space-between', 
-                border: '1.5px solid #e9d5ff', 
-                boxShadow: '0 2px 6px rgba(0,0,0,0.04)',
-                transition: 'all 0.2s',
-                minHeight: '150px',
-                cursor: 'pointer'
-              }}
-              title="Click to view Pushback candidates"
-            >
-              <div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', marginBottom: '0.4rem' }}>
-                  <span style={{ fontSize: '1.35rem' }}>↩️</span>
-                  <span style={{ fontSize: '0.82rem', fontWeight: '800', color: '#6b21a8', letterSpacing: '0.5px' }}>PUSHBACK</span>
-                </div>
-                <div style={{ fontSize: '1.85rem', fontWeight: '900', color: '#6b21a8', lineHeight: 1.1 }}>{safeDeletedBills.length}</div>
-                <div style={{ fontSize: '0.78rem', fontWeight: '600', color: '#9333ea', marginTop: '0.2rem' }}>Bills Can Be Pushback</div>
-              </div>
-              <button
-                type="button"
-                onClick={(e) => { e.stopPropagation(); setActiveTab('deleted'); }}
-                style={{
-                  marginTop: '0.75rem',
-                  backgroundColor: '#7e22ce',
-                  color: 'white',
-                  border: 'none',
-                  borderRadius: '0.35rem',
-                  padding: '0.45rem 0.75rem',
-                  fontSize: '0.8rem',
-                  fontWeight: '700',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: '0.3rem',
-                  width: '100%',
-                  boxShadow: '0 2px 4px rgba(126, 34, 206, 0.25)',
-                  transition: 'all 0.15s'
-                }}
-              >
-                View Pushback ➔
-              </button>
-            </div>
-          </div>
-
-          {/* Quick Summary Pill Indicators (Directly below cards) */}
-          <div style={{ display: 'flex', gap: '0.75rem', marginBottom: '1.25rem', flexWrap: 'wrap', alignItems: 'center' }}>
-            <button
-              type="button"
-              onClick={() => setActiveTab('paid')}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '0.5rem',
-                padding: '0.45rem 0.95rem',
-                borderRadius: '0.45rem',
-                border: (activeTab === 'paid' || activeTab === 'paidAmount') ? '2px solid #10b981' : '1.5px solid #a7f3d0',
-                backgroundColor: (activeTab === 'paid' || activeTab === 'paidAmount') ? '#ecfdf5' : '#ffffff',
-                color: '#065f46',
-                fontWeight: '800',
-                cursor: 'pointer',
-                fontSize: '0.86rem',
-                boxShadow: '0 1px 3px rgba(0,0,0,0.04)',
-                transition: 'all 0.15s'
-              }}
-            >
-              <span style={{ width: '10px', height: '10px', borderRadius: '50%', backgroundColor: '#10b981', display: 'inline-block' }}></span>
-              Paid Bills Amount (₹{paidTotalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}) ({safePaidBills.length})
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveTab('pending')}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '0.5rem',
-                padding: '0.45rem 0.95rem',
-                borderRadius: '0.45rem',
-                border: (activeTab === 'pending' || activeTab === 'tasks' || activeTab === 'pendingAmount') ? '2px solid #ef4444' : '1.5px solid #fca5a5',
-                backgroundColor: (activeTab === 'pending' || activeTab === 'tasks' || activeTab === 'pendingAmount') ? '#fef2f2' : '#ffffff',
-                color: '#991b1b',
-                fontWeight: '800',
-                cursor: 'pointer',
-                fontSize: '0.86rem',
-                boxShadow: '0 1px 3px rgba(0,0,0,0.04)',
-                transition: 'all 0.15s'
-              }}
-            >
-              <span style={{ width: '10px', height: '10px', borderRadius: '50%', backgroundColor: '#ef4444', display: 'inline-block' }}></span>
-              Pending Bills Amount (₹{pendingTotalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}) ({safeBills.length})
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveTab('deleted')}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '0.5rem',
-                padding: '0.45rem 0.95rem',
-                borderRadius: '0.45rem',
-                border: activeTab === 'deleted' ? '2px solid #e11d48' : '1.5px solid #fda4af',
-                backgroundColor: activeTab === 'deleted' ? '#ffe4e6' : '#ffffff',
-                color: '#9f1239',
-                fontWeight: '800',
-                cursor: 'pointer',
-                fontSize: '0.86rem',
-                boxShadow: '0 1px 3px rgba(0,0,0,0.04)',
-                transition: 'all 0.15s'
-              }}
-            >
-              <span style={{ width: '10px', height: '10px', borderRadius: '50%', backgroundColor: '#e11d48', display: 'inline-block' }}></span>
-              Deleted Bills Amount (₹{deletedTotalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}) ({safeDeletedBills.length})
-            </button>
-          </div>
-
-          {/* Workflow & Rules Info Banner for JAO Level */}
-          {(assistantType === 'JAO' || assistantType === 'JAO_APPROVER') && (
-            <div style={{ backgroundColor: '#ffffff', border: '1.5px solid #e2e8f0', borderRadius: '0.8rem', padding: '1rem 1.25rem', marginBottom: '1.25rem', boxShadow: '0 1px 4px rgba(0,0,0,0.05)' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '0.75rem', borderBottom: '1px solid #f1f5f9', paddingBottom: '0.5rem' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontWeight: '800', color: '#1e3a8a', fontSize: '0.95rem' }}>
-                  <span>📊</span> JAO LEVEL – STATUS MOVEMENT FLOW & RULES
-                </div>
-                <div style={{ display: 'flex', gap: '1rem', fontSize: '0.78rem', fontWeight: '700' }}>
-                  <span style={{ color: '#059669', display: 'flex', alignItems: 'center', gap: '0.25rem' }}>➔ Normal Flow</span>
-                  <span style={{ color: '#dc2626', display: 'flex', alignItems: 'center', gap: '0.25rem' }}>➔ Delete Flow</span>
-                  <span style={{ color: '#7c3aed', display: 'flex', alignItems: 'center', gap: '0.25rem' }}>➔ Pushback Flow</span>
-                </div>
+            {/* Right Box: Action Buttons + Bulk Action Controls */}
+            <div style={{ backgroundColor: '#ffffff', borderRadius: '0.85rem', padding: '1.25rem', border: '1.5px solid #e2e8f0', boxShadow: '0 2px 8px rgba(0,0,0,0.04)', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: '0.75rem' }}>
+              {/* Select All Checkbox */}
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: '1px solid #f1f5f9', paddingBottom: '0.6rem' }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontWeight: '800', color: '#1e293b', cursor: 'pointer', fontSize: '0.88rem' }}>
+                  <input
+                    type="checkbox"
+                    checked={filteredBills.length > 0 && selectedBills.size === filteredBills.length}
+                    onChange={handleSelectAll}
+                    style={{ width: '17px', height: '17px', cursor: 'pointer', accentColor: '#be185d' }}
+                  />
+                  Select All Bills ({filteredBills.length})
+                </label>
+                {selectedBills.size > 0 && (
+                  <span style={{ backgroundColor: '#be185d', color: 'white', padding: '0.15rem 0.55rem', borderRadius: '9999px', fontSize: '0.75rem', fontWeight: '800' }}>
+                    {selectedBills.size} Selected
+                  </span>
+                )}
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '0.75rem', textAlign: 'center' }}>
-                <div style={{ backgroundColor: '#f8fafc', padding: '0.6rem', borderRadius: '0.5rem', border: '1px solid #e2e8f0' }}>
-                  <div style={{ fontSize: '0.75rem', fontWeight: '700', color: '#475569' }}>1. SUPERINTENDENT</div>
-                  <div style={{ fontSize: '0.88rem', fontWeight: '800', color: '#1e293b' }}>Bills Forwarded</div>
-                  <div style={{ fontSize: '0.72rem', color: '#64748b' }}>Sent to JAO</div>
-                </div>
+              {/* Action Buttons Grid */}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem' }}>
+                  {assistantType !== 'RC' && (
+                    <button
+                      type="button"
+                      onClick={handleBulkReturn}
+                      disabled={selectedBills.size === 0}
+                      style={{
+                        backgroundColor: selectedBills.size > 0 ? '#d97706' : '#f1f5f9',
+                        color: selectedBills.size > 0 ? '#ffffff' : '#94a3b8',
+                        padding: '0.55rem 0.6rem',
+                        borderRadius: '0.4rem',
+                        border: 'none',
+                        fontWeight: '700',
+                        cursor: selectedBills.size > 0 ? 'pointer' : 'not-allowed',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: '0.35rem',
+                        fontSize: '0.82rem'
+                      }}
+                    >
+                      <ArrowLeft size={14} /> Return ({selectedBills.size})
+                    </button>
+                  )}
 
-                <div style={{ backgroundColor: '#fefce8', padding: '0.6rem', borderRadius: '0.5rem', border: '1.5px solid #fef08a' }}>
-                  <div style={{ fontSize: '0.75rem', fontWeight: '700', color: '#854d0e' }}>2. PENDING BILLS</div>
-                  <div style={{ fontSize: '0.88rem', fontWeight: '800', color: '#854d0e' }}>Live Queue ({safeBills.length})</div>
-                  <div style={{ fontSize: '0.72rem', color: '#a16207' }}>Pending Payment</div>
-                </div>
-
-                <div style={{ backgroundColor: '#ecfdf5', padding: '0.6rem', borderRadius: '0.5rem', border: '1.5px solid #a7f3d0' }}>
-                  <div style={{ fontSize: '0.75rem', fontWeight: '700', color: '#065f46' }}>3. PAID BILLS</div>
-                  <div style={{ fontSize: '0.88rem', fontWeight: '800', color: '#065f46' }}>Completed ({safePaidBills.length})</div>
-                  <div style={{ fontSize: '0.72rem', color: '#059669' }}>After Payment</div>
-                </div>
-
-                <div style={{ backgroundColor: '#fff1f2', padding: '0.6rem', borderRadius: '0.5rem', border: '1.5px solid #fecdd3' }}>
-                  <div style={{ fontSize: '0.75rem', fontWeight: '700', color: '#9f1239' }}>4. DELETED BILLS</div>
-                  <div style={{ fontSize: '0.88rem', fontWeight: '800', color: '#9f1239' }}>Archive ({safeDeletedBills.length})</div>
-                  <div style={{ fontSize: '0.72rem', color: '#e11d48' }}>From Any Level</div>
-                </div>
-
-                <div style={{ backgroundColor: '#faf5ff', padding: '0.6rem', borderRadius: '0.5rem', border: '1.5px solid #e9d5ff' }}>
-                  <div style={{ fontSize: '0.75rem', fontWeight: '700', color: '#6b21a8' }}>5. PUSHBACK TARGET</div>
-                  <div style={{ fontSize: '0.88rem', fontWeight: '800', color: '#6b21a8' }}>Selected Dashboard</div>
-                  <div style={{ fontSize: '0.72rem', color: '#9333ea' }}>Restored & Routed</div>
-                </div>
-              </div>
-            </div>
-          )}
-
-
-          {/* Quick Filter / Tab Navigation Buttons (Buttons 1, 2, 3 in User Image) */}
-          <div style={{ display: 'flex', gap: '0.75rem', marginBottom: '1.25rem', flexWrap: 'wrap', alignItems: 'center' }}>
-            {/* Button 1: Paid Bills & Amount */}
-            <button
-              type="button"
-              onClick={() => setActiveTab('paid')}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '0.6rem',
-                padding: '0.65rem 1.25rem',
-                borderRadius: '0.5rem',
-                border: (activeTab === 'paid' || activeTab === 'paidAmount') ? '2.5px solid #10b981' : '1.5px solid #a7f3d0',
-                backgroundColor: (activeTab === 'paid' || activeTab === 'paidAmount') ? '#ecfdf5' : '#ffffff',
-                color: '#065f46',
-                fontWeight: '800',
-                cursor: 'pointer',
-                boxShadow: (activeTab === 'paid' || activeTab === 'paidAmount') ? '0 4px 12px rgba(16, 185, 129, 0.18)' : '0 2px 4px rgba(0,0,0,0.04)',
-                fontSize: '0.92rem',
-                transition: 'all 0.15s'
-              }}
-            >
-              <span style={{ width: '12px', height: '12px', borderRadius: '50%', backgroundColor: '#10b981', display: 'inline-block' }}></span>
-              Paid Bills & Amount (செலுத்தப்பட்ட பில்கள் & தொகை)
-              <span style={{ backgroundColor: '#10b981', color: 'white', padding: '0.15rem 0.55rem', borderRadius: '9999px', fontSize: '0.78rem', fontWeight: '800' }}>
-                {safePaidBills.length}
-              </span>
-            </button>
-
-            {/* Button 2: Pending bills & Amount */}
-            <button
-              type="button"
-              onClick={() => setActiveTab('pending')}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '0.6rem',
-                padding: '0.65rem 1.25rem',
-                borderRadius: '0.5rem',
-                border: (activeTab === 'pending' || activeTab === 'tasks' || activeTab === 'pendingAmount') ? '2.5px solid #ef4444' : '1.5px solid #fca5a5',
-                backgroundColor: (activeTab === 'pending' || activeTab === 'tasks' || activeTab === 'pendingAmount') ? '#fef2f2' : '#ffffff',
-                color: '#991b1b',
-                fontWeight: '800',
-                cursor: 'pointer',
-                boxShadow: (activeTab === 'pending' || activeTab === 'tasks' || activeTab === 'pendingAmount') ? '0 4px 12px rgba(239, 68, 68, 0.18)' : '0 2px 4px rgba(0,0,0,0.04)',
-                fontSize: '0.92rem',
-                transition: 'all 0.15s'
-              }}
-            >
-              <span style={{ width: '12px', height: '12px', borderRadius: '50%', backgroundColor: '#ef4444', display: 'inline-block' }}></span>
-              Pending bills & Amount (நிலுவையில் உள்ள பில்கள் & தொகை)
-              <span style={{ backgroundColor: '#ef4444', color: 'white', padding: '0.15rem 0.55rem', borderRadius: '9999px', fontSize: '0.78rem', fontWeight: '800' }}>
-                {safeBills.length}
-              </span>
-            </button>
-
-            {/* Button 3: Deleted Bills & Amount (Picture 2 Added Title!) */}
-            <button
-              type="button"
-              onClick={() => setActiveTab('deleted')}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '0.6rem',
-                padding: '0.65rem 1.25rem',
-                borderRadius: '0.5rem',
-                border: activeTab === 'deleted' ? '2.5px solid #e11d48' : '1.5px solid #fda4af',
-                backgroundColor: activeTab === 'deleted' ? '#ffe4e6' : '#ffffff',
-                color: '#9f1239',
-                fontWeight: '800',
-                cursor: 'pointer',
-                boxShadow: activeTab === 'deleted' ? '0 4px 12px rgba(225, 29, 72, 0.18)' : '0 2px 4px rgba(0,0,0,0.04)',
-                fontSize: '0.92rem',
-                transition: 'all 0.15s'
-              }}
-            >
-              <span style={{ width: '12px', height: '12px', borderRadius: '50%', backgroundColor: '#e11d48', display: 'inline-block' }}></span>
-              Deleted Bills & Amount (நீக்கப்பட்ட பில்கள் & தொகை)
-              <span style={{ backgroundColor: '#e11d48', color: 'white', padding: '0.15rem 0.55rem', borderRadius: '9999px', fontSize: '0.78rem', fontWeight: '800', marginLeft: '0.25rem' }}>
-                {safeDeletedBills.length}
-              </span>
-            </button>
-
-            {/* Already Paid Tab */}
-            <button
-              type="button"
-              onClick={() => setActiveTab('alreadyPaid')}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '0.6rem',
-                padding: '0.65rem 1.25rem',
-                borderRadius: '0.5rem',
-                border: activeTab === 'alreadyPaid' ? '2.5px solid #0891b2' : '1.5px solid #a5f3fc',
-                backgroundColor: activeTab === 'alreadyPaid' ? '#ecfeff' : '#ffffff',
-                color: '#155e75',
-                fontWeight: '800',
-                cursor: 'pointer',
-                boxShadow: activeTab === 'alreadyPaid' ? '0 4px 12px rgba(8, 145, 178, 0.18)' : '0 2px 4px rgba(0,0,0,0.04)',
-                fontSize: '0.92rem',
-                transition: 'all 0.15s'
-              }}
-            >
-              <span style={{ width: '12px', height: '12px', borderRadius: '50%', backgroundColor: '#0891b2', display: 'inline-block' }}></span>
-              Already Paid (ஏற்கனவே செலுத்தப்பட்டவை)
-              <span style={{ backgroundColor: '#0891b2', color: 'white', padding: '0.15rem 0.55rem', borderRadius: '9999px', fontSize: '0.78rem', fontWeight: '800' }}>
-                {safeAlreadyPaidBills.length}
-              </span>
-            </button>
-
-            {['OS', 'OS_VERIFIER', 'SD', 'DO'].includes(assistantType) && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('forwarded')}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '0.6rem',
-                    padding: '0.65rem 1.25rem',
-                    borderRadius: '0.5rem',
-                    border: activeTab === 'forwarded' ? '2.5px solid #3b82f6' : '1.5px solid #93c5fd',
-                    backgroundColor: activeTab === 'forwarded' ? '#eff6ff' : '#ffffff',
-                    color: '#1e3a8a',
-                    fontWeight: '800',
-                    cursor: 'pointer',
-                    boxShadow: '0 2px 4px rgba(0,0,0,0.04)',
-                    fontSize: '0.92rem'
-                  }}
-                >
-                  <span style={{ width: '12px', height: '12px', borderRadius: '50%', backgroundColor: '#3b82f6', display: 'inline-block' }}></span>
-                  Forwarded to JAO (JAO-விற்கு அனுப்பப்பட்டவை)
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('all')}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '0.6rem',
-                    padding: '0.65rem 1.25rem',
-                    borderRadius: '0.5rem',
-                    border: activeTab === 'all' ? '2.5px solid #6b7280' : '1.5px solid #d1d5db',
-                    backgroundColor: activeTab === 'all' ? '#f3f4f6' : '#ffffff',
-                    color: '#374151',
-                    fontWeight: '800',
-                    cursor: 'pointer',
-                    boxShadow: '0 2px 4px rgba(0,0,0,0.04)',
-                    fontSize: '0.92rem'
-                  }}
-                >
-                  <span style={{ width: '12px', height: '12px', borderRadius: '50%', backgroundColor: '#6b7280', display: 'inline-block' }}></span>
-                  All Bills (அனைத்தும்)
-                </button>
-              </>
-            )}
-          </div>
-
-          {error && <div className="error-alert">{error}</div>}
-
-          {/* Always Visible Bulk Selection & Forwarding Bar */}
-          <div style={{ 
-            backgroundColor: selectedBills.size > 0 ? '#fdf2f8' : '#f8fafc', 
-            padding: '0.85rem 1.25rem', 
-            borderRadius: '0.6rem', 
-            marginBottom: '1rem', 
-            display: 'flex', 
-            alignItems: 'center', 
-            justifyContent: 'space-between', 
-            border: selectedBills.size > 0 ? '1.5px solid #fbcfe8' : '1px solid #e2e8f0',
-            flexWrap: 'wrap',
-            gap: '0.75rem'
-          }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-              <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontWeight: '700', color: '#1e293b', cursor: 'pointer', fontSize: '0.9rem' }}>
-                <input 
-                  type="checkbox"
-                  checked={filteredBills.length > 0 && selectedBills.size === filteredBills.length}
-                  onChange={handleSelectAll}
-                  style={{ width: '18px', height: '18px', cursor: 'pointer', accentColor: '#be185d' }}
-                />
-                Select All Bills ({filteredBills.length})
-              </label>
-              {selectedBills.size > 0 && (
-                <span style={{ backgroundColor: '#be185d', color: 'white', padding: '0.2rem 0.6rem', borderRadius: '9999px', fontSize: '0.8rem', fontWeight: '700' }}>
-                  {selectedBills.size} Selected
-                </span>
-              )}
-            </div>
-
-            <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', alignItems: 'center' }}>
-              {assistantType === 'RC' && (
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                  <span style={{ fontSize: '0.85rem', fontWeight: '700', color: '#475569' }}>Target Assistant:</span>
-                  <select
-                    value={bulkTargetAssistant}
-                    onChange={(e) => setBulkTargetAssistant(e.target.value)}
-                    style={{ 
-                      padding: '0.45rem 0.75rem', 
-                      fontSize: '0.88rem', 
-                      borderRadius: '0.35rem', 
-                      border: '2px solid #be185d', 
-                      backgroundColor: '#ffffff', 
-                      color: '#be185d', 
-                      fontWeight: '800', 
-                      cursor: 'pointer'
+                  <button
+                    type="button"
+                    onClick={() => handleBulkForwardToDistribute(false)}
+                    disabled={selectedBills.size === 0}
+                    style={{
+                      backgroundColor: selectedBills.size > 0 ? '#1d4ed8' : '#f1f5f9',
+                      color: selectedBills.size > 0 ? '#ffffff' : '#94a3b8',
+                      padding: '0.55rem 0.6rem',
+                      borderRadius: '0.4rem',
+                      border: 'none',
+                      fontWeight: '700',
+                      cursor: selectedBills.size > 0 ? 'pointer' : 'not-allowed',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '0.35rem',
+                      fontSize: '0.82rem'
                     }}
                   >
-                    <option value="A1">Assistant-1 (A1)</option>
-                    <option value="A2">Assistant-2 (A2)</option>
-                    <option value="A3">Assistant-3 (A3)</option>
-                  </select>
+                    <ArrowRight size={14} />
+                    {(assistantType === 'JAO' || assistantType === 'JAO_APPROVER')
+                      ? `Approve & Pay (${selectedBills.size})`
+                      : (assistantType === 'OS' || assistantType === 'OS_VERIFIER' || assistantType === 'SD' || assistantType === 'DO')
+                      ? `Forward to JAO (${selectedBills.size})`
+                      : `Forward (${selectedBills.size})`}
+                  </button>
                 </div>
-              )}
 
-              {/* Return / Back Push Button */}
-              {assistantType !== 'RC' && (
-                <button
-                  onClick={handleBulkReturn}
-                  disabled={selectedBills.size === 0}
-                  style={{ 
-                    backgroundColor: selectedBills.size > 0 ? '#d97706' : '#cbd5e1', 
-                    color: 'white', 
-                    padding: '0.5rem 1.1rem', 
-                    borderRadius: '0.35rem', 
-                    border: 'none', 
-                    fontWeight: '700', 
-                    cursor: selectedBills.size > 0 ? 'pointer' : 'not-allowed', 
-                    display: 'flex', 
-                    alignItems: 'center', 
-                    gap: '0.4rem',
-                    fontSize: '0.9rem'
-                  }}
-                >
-                  <ArrowLeft size={16} />
-                  Return / Back push ({selectedBills.size})
-                </button>
-              )}
-
-              {/* Render Bulk Approve & Pay on Pending tab, and Bulk Paid on Paid tab */}
-              {activeTab === 'paid' ? (
-                <button
-                  onClick={handleBulkPaid}
-                  disabled={selectedBills.size === 0}
-                  style={{ 
-                    backgroundColor: selectedBills.size > 0 ? '#7c3aed' : '#cbd5e1', 
-                    color: 'white', 
-                    padding: '0.5rem 1.1rem', 
-                    borderRadius: '0.35rem', 
-                    border: 'none', 
-                    fontWeight: '700', 
-                    cursor: selectedBills.size > 0 ? 'pointer' : 'not-allowed', 
-                    display: 'flex', 
-                    alignItems: 'center', 
-                    gap: '0.4rem',
-                    fontSize: '0.9rem'
-                  }}
-                >
-                  <CheckCircle size={16} />
-                  Bulk Paid ({selectedBills.size})
-                </button>
-              ) : (
-                <button
-                  onClick={() => handleBulkForwardToDistribute(false)}
-                  disabled={selectedBills.size === 0}
-                  style={{ 
-                    backgroundColor: selectedBills.size > 0 ? '#1d4ed8' : '#cbd5e1', 
-                    color: 'white', 
-                    padding: '0.5rem 1.1rem', 
-                    borderRadius: '0.35rem', 
-                    border: 'none', 
-                    fontWeight: '700', 
-                    cursor: selectedBills.size > 0 ? 'pointer' : 'not-allowed', 
-                    display: 'flex', 
-                    alignItems: 'center', 
-                    gap: '0.4rem',
-                    fontSize: '0.9rem'
-                  }}
-                >
-                  <ArrowRight size={16} />
-                  {isForwardingBulk ? 'Processing...' : (
-                    assistantType === 'RC' ? `Bulk Forward (${selectedBills.size})` :
-                    (assistantType === 'OS' || assistantType === 'OS_VERIFIER' || assistantType === 'SD' || assistantType === 'DO') ? `Bulk Forward to JAO (${selectedBills.size})` :
-                    (assistantType === 'JAO' || assistantType === 'JAO_APPROVER') ? `Bulk Approve & Pay (${selectedBills.size})` :
-                    `Bulk Forward for Verifier -> Approval (${selectedBills.size})`
-                  )}
-                </button>
-              )}
-
-              {/* Bulk Update Button (for Assistant level only - locked for Superintendent & JAO) */}
-              {!['RC', 'OS', 'OS_VERIFIER', 'SD', 'DO', 'JAO', 'JAO_APPROVER'].includes(assistantType) && (
-                <button
-                  onClick={openBulkEditModal}
-                  disabled={selectedBills.size === 0}
-                  style={{ 
-                    backgroundColor: selectedBills.size > 0 ? '#059669' : '#cbd5e1', 
-                    color: 'white', 
-                    padding: '0.5rem 1rem', 
-                    borderRadius: '0.35rem', 
-                    border: 'none', 
-                    fontWeight: '600', 
-                    cursor: selectedBills.size > 0 ? 'pointer' : 'not-allowed', 
-                    display: 'flex', 
-                    alignItems: 'center', 
-                    gap: '0.4rem',
-                    fontSize: '0.88rem'
-                  }}
-                >
-                  <Edit size={16} />
-                  Bulk Update ({selectedBills.size})
-                </button>
-              )}
-
-              {/* Bulk Delete Button */}
-              <button
-                onClick={handleBulkDelete}
-                disabled={selectedBills.size === 0}
-                style={{ 
-                  backgroundColor: selectedBills.size > 0 ? '#dc2626' : '#cbd5e1', 
-                  color: 'white', 
-                  padding: '0.5rem 1rem', 
-                  borderRadius: '0.35rem', 
-                  border: 'none', 
-                  fontWeight: '600', 
-                  cursor: selectedBills.size > 0 ? 'pointer' : 'not-allowed', 
-                  display: 'flex', 
-                  alignItems: 'center', 
-                  gap: '0.4rem',
-                  fontSize: '0.88rem'
-                }}
-              >
-                <Trash2 size={16} />
-                Bulk Delete ({selectedBills.size})
-              </button>
-
-              {/* Clear Selection Button */}
-              {selectedBills.size > 0 && (
-                <button
-                  onClick={() => setSelectedBills(new Set())}
-                  style={{ backgroundColor: 'transparent', color: '#831843', border: '1px solid #fbcfe8', padding: '0.45rem 0.75rem', borderRadius: '0.35rem', cursor: 'pointer', fontWeight: '600', fontSize: '0.85rem' }}
-                >
-                  Clear Selection
-                </button>
-              )}
-            </div>
-          </div>
-
-          <div style={{ backgroundColor: 'white', padding: '0.75rem 1rem', borderRadius: '0.5rem', marginBottom: '1rem', boxShadow: '0 2px 4px rgba(0,0,0,0.05)', maxWidth: '700px' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
-              <h3 style={{ fontSize: '1.1rem', color: '#1e293b', margin: 0, display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#be185d" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"></polygon></svg>
-                Advanced Filters
-              </h3>
-            </div>
-
-            {filters.map((filter, index) => (
-              <div key={index} style={{ display: 'flex', gap: '1rem', marginBottom: '0.75rem', alignItems: 'center', flexWrap: 'wrap' }}>
-                <input
-                  type="text"
-                  placeholder={`Search by ${filter.column}...`}
-                  value={filter.value}
-                  onChange={(e) => updateFilter(index, 'value', e.target.value)}
-                  list={filter.column === 'Company Name' ? 'assistant-company-suggestions' : undefined}
-                  style={{ flexGrow: 1, padding: '0.5rem 0.75rem', borderRadius: '0.4rem', border: '1px solid #e2e8f0', fontSize: '0.88rem', minWidth: '150px' }}
-                />
-                {filter.column === 'Company Name' && (
-                  <datalist id="assistant-company-suggestions">
-                    {uniqueCompanies.map(c => <option key={c} value={c} />)}
-                  </datalist>
-                )}
-                <select
-                  value={filter.column}
-                  onChange={(e) => updateFilter(index, 'column', e.target.value)}
-                  style={{ padding: '0.5rem 0.75rem', borderRadius: '0.4rem', border: '1px solid #e2e8f0', fontSize: '0.88rem', backgroundColor: 'white', minWidth: '150px' }}
-                >
-                  <option value="All Columns">All Columns</option>
-                  {FILTER_COLUMNS.map(col => (
-                    <option key={col} value={col}>{col}</option>
-                  ))}
-                </select>
-                {filters.length > 1 && (
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem' }}>
                   <button
-                    onClick={() => removeFilter(index)}
-                    style={{ padding: '0.75rem', borderRadius: '0.5rem', border: 'none', backgroundColor: '#fee2e2', color: '#ef4444', cursor: 'pointer', fontWeight: 'bold' }}
-                    title="Remove Filter"
+                    type="button"
+                    onClick={handleBulkDelete}
+                    disabled={selectedBills.size === 0}
+                    style={{
+                      backgroundColor: selectedBills.size > 0 ? '#dc2626' : '#f1f5f9',
+                      color: selectedBills.size > 0 ? '#ffffff' : '#94a3b8',
+                      padding: '0.55rem 0.6rem',
+                      borderRadius: '0.4rem',
+                      border: 'none',
+                      fontWeight: '700',
+                      cursor: selectedBills.size > 0 ? 'pointer' : 'not-allowed',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '0.35rem',
+                      fontSize: '0.82rem'
+                    }}
                   >
-                    X
+                    <Trash2 size={14} /> Bulk Delete ({selectedBills.size})
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setShowClearTestDataModal(true)}
+                    style={{
+                      backgroundColor: '#fef2f2',
+                      color: '#dc2626',
+                      padding: '0.55rem 0.6rem',
+                      borderRadius: '0.4rem',
+                      border: '1.5px solid #fca5a5',
+                      fontWeight: '800',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '0.35rem',
+                      fontSize: '0.82rem'
+                    }}
+                    title="Clear All Test Data (Higher Official Authorization)"
+                  >
+                    🧹 CLEAR ALL TEST DATA
+                  </button>
+                </div>
+              </div>
+
+              {/* Utility actions */}
+              <div style={{ display: 'flex', gap: '0.4rem', borderTop: '1px solid #f1f5f9', paddingTop: '0.6rem' }}>
+                <button
+                  type="button"
+                  onClick={() => setShowPendingReportModal(true)}
+                  style={{ flex: 1, padding: '0.45rem', borderRadius: '0.35rem', border: '1px solid #ca8a04', backgroundColor: '#fefce8', color: '#854d0e', fontWeight: '700', fontSize: '0.78rem', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.3rem' }}
+                >
+                  <FileText size={13} /> Pending REPORT
+                </button>
+                {assistantType !== 'RC' && (
+                  <button
+                    type="button"
+                    onClick={handleExportExcel}
+                    style={{ flex: 1, padding: '0.45rem', borderRadius: '0.35rem', border: '1px solid #10b981', backgroundColor: '#ecfdf5', color: '#059669', fontWeight: '700', fontSize: '0.78rem', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.3rem' }}
+                  >
+                    <Download size={13} /> Export Excel
                   </button>
                 )}
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  style={{ padding: '0.45rem 0.65rem', borderRadius: '0.35rem', border: '1px solid #ef4444', backgroundColor: '#fef2f2', color: '#dc2626', fontWeight: '700', fontSize: '0.78rem', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                  title="Logout"
+                >
+                  <LogOut size={13} />
+                </button>
               </div>
-            ))}
-            <div>
-              <button
-                onClick={addFilter}
-                style={{ padding: '0.5rem 1rem', borderRadius: '0.5rem', border: '1px dashed #be185d', backgroundColor: 'transparent', color: '#be185d', cursor: 'pointer', fontWeight: '500', fontSize: '0.9rem' }}
-              >
-                + Add Filter
-              </button>
             </div>
           </div>
 
@@ -4671,6 +3948,18 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         message={confirmModal.message} 
         onConfirm={confirmModal.onConfirm} 
         onCancel={() => setConfirmModal({ ...confirmModal, isOpen: false })} 
+      />
+
+      {/* Clear All Test Data Modal (Higher Official) */}
+      <ClearTestDataModal 
+        isOpen={showClearTestDataModal}
+        onClose={() => setShowClearTestDataModal(false)}
+        onSuccess={() => {
+          setSuccessModal({ isOpen: true, message: 'All test data purged successfully!' });
+          fetchBills();
+        }}
+        assistantType={assistantType}
+        assistantName={assistantName}
       />
     </div>
   );
