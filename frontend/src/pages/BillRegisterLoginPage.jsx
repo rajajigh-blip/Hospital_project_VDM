@@ -30,25 +30,39 @@ const BillRegisterLoginPage = () => {
     setSuccessMsg('');
     
     try {
-      const response = await fetch(`${API_BASE_URL}/api/bill-register-access/login`, {
+      let res = await fetch(`${API_BASE_URL}/api/bill-register-access/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, password })
+        body: JSON.stringify({ email: email.trim(), password: password.trim() })
       });
       
-      const data = await response.json();
+      let data = await res.json().catch(() => ({}));
       
-      if (data.success) {
+      if (!res.ok || !data.success) {
+        const unifiedRes = await fetch(`${API_BASE_URL}/api/auth/unified-login`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username: email.trim(), password: password.trim() })
+        });
+        const unifiedData = await unifiedRes.json().catch(() => ({}));
+        if (unifiedRes.ok && unifiedData.success) {
+          res = unifiedRes;
+          data = unifiedData;
+        }
+      }
+      
+      if (data.success && data.token) {
         localStorage.setItem('jwtToken', data.token);
         localStorage.setItem('billingUserEmail', email);
+        localStorage.setItem('billToken', data.token);
         setSuccessMsg('Login successful! Redirecting...');
-        setTimeout(() => navigate('/bill-dashboard', { replace: true }), 1000); // Placeholder route
+        setTimeout(() => navigate('/bill-dashboard', { replace: true }), 800);
       } else {
-        setError(data.message || 'Invalid credentials');
+        setError(data.message || 'Invalid email or password');
       }
     } catch (err) {
-      setError('Could not connect to the server. Is the backend running?');
       console.error(err);
+      setError('Could not connect to the server. Please check your network connection.');
     }
   };
 
