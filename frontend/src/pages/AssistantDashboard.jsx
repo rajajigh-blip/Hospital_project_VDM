@@ -2804,10 +2804,24 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
               <button
                 type="button"
                 onClick={handleLogout}
-                style={{ padding: '0.45rem 0.75rem', borderRadius: '0.4rem', border: '1px solid #ef4444', backgroundColor: '#fef2f2', color: '#dc2626', fontWeight: '700', fontSize: '0.82rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.3rem' }}
+                style={{
+                  padding: '0.45rem 1rem',
+                  borderRadius: '0.55rem',
+                  border: '1.5px solid #fca5a5',
+                  backgroundColor: '#ffffff',
+                  color: '#ef4444',
+                  fontWeight: '800',
+                  fontSize: '0.9rem',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.4rem',
+                  boxShadow: '0 1px 4px rgba(239, 68, 68, 0.1)',
+                  transition: 'all 0.2s ease'
+                }}
                 title="Logout"
               >
-                <LogOut size={14} />
+                <LogOut size={16} color="#ef4444" /> Logout
               </button>
             </div>
           </div>
