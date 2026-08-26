@@ -10,6 +10,16 @@ import './StockDashboard.css';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080';
 
+const getAutoOperatingDate = (fallbackBill = null) => {
+  const now = new Date();
+  let year = now.getFullYear();
+  if (year > 2025) year = 2025;
+  const month = String(now.getMonth() + 1).padStart(2, '0');
+  const day = String(now.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+};
+
+
 const FILTER_COLUMNS = [
   'Bill Reg No',
   'Received Date',
@@ -355,7 +365,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
       paymentMode: bill.paymentMode || '',
       paidInvoiceAmount: (bill.paidInvoiceAmount !== null && bill.paidInvoiceAmount !== undefined && bill.paidInvoiceAmount !== '') ? bill.paidInvoiceAmount : defaultAmt,
       billNetAmount: (bill.billNetAmount !== null && bill.billNetAmount !== undefined && bill.billNetAmount !== '') ? bill.billNetAmount : defaultAmt,
-      paidDate: bill.paidDate || '',
+      paidDate: bill.paidDate || getAutoOperatingDate(bill),
       paymentChequeTokenNo: bill.paymentChequeTokenNo || ''
     });
   };
@@ -2608,14 +2618,14 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
               <div style={{ display: 'flex', gap: '1rem' }}>
                 <div style={{ flex: 1 }}>
                   <label style={{ display: 'block', marginBottom: '0.5rem', fontSize: '0.875rem', fontWeight: '700', color: '#1e293b' }}>
-                    Bill Net Amount <span style={{ color: '#dc2626', fontWeight: 'bold' }}>*</span>
+                    Bill Net Amount (Auto Lock) <span style={{ color: '#dc2626', fontWeight: 'bold' }}>*</span>
                   </label>
                   <input 
                     type="number" 
                     step="0.01"
                     value={editForm.paidInvoiceAmount} 
-                    onChange={(e) => setEditForm({...editForm, paidInvoiceAmount: e.target.value})}
-                    style={{ width: '100%', padding: '0.4rem 0.6rem', borderRadius: '0.35rem', border: '1.5px solid #cbd5e1', fontSize: '1.4rem', fontWeight: '800', color: '#0f172a', boxSizing: 'border-box' }}
+                    readOnly
+                    style={{ width: '100%', padding: '0.4rem 0.6rem', borderRadius: '0.35rem', border: '1.5px solid #cbd5e1', fontSize: '1.4rem', fontWeight: '800', color: '#334155', backgroundColor: '#f1f5f9', cursor: 'not-allowed', boxSizing: 'border-box' }}
                   />
                 </div>
                 <div style={{ flex: 1 }}>
@@ -2639,7 +2649,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                 </label>
                 <input 
                   type="date" 
-                  value={editForm.paidDate || new Date().toISOString().split('T')[0]} 
+                  value={editForm.paidDate || getAutoOperatingDate()} 
                   readOnly
                   style={{ width: '100%', padding: '0.5rem', borderRadius: '0.35rem', border: '1.5px solid #cbd5e1', backgroundColor: '#f1f5f9', color: '#334155', cursor: 'not-allowed', fontWeight: '600' }}
                 />
