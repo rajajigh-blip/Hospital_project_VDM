@@ -231,6 +231,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
   const [isForwardingBulk, setIsForwardingBulk] = useState(false);
   const [filters, setFilters] = useState([{ column: 'All Columns', value: '' }]);
   const [selectedStageSubject, setSelectedStageSubject] = useState('ALL');
+  const [reportType, setReportType] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
   const [rowsPerPage, setRowsPerPage] = useState(10);
   
@@ -1459,8 +1460,9 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
   const filteredBills = useMemo(() => {
     let arr = Array.isArray(currentSourceBills) ? currentSourceBills : [];
 
-    // Filter by Pending Bills & Live Report Subject
-    if (selectedStageSubject && selectedStageSubject !== 'ALL') {
+    // Filter by Report Type (from Plan Map)
+    const activeReportType = reportType || selectedStageSubject;
+    if (activeReportType && activeReportType !== '' && activeReportType !== 'ALL' && activeReportType !== 'Select Report Type...') {
       arr = arr.filter(b => {
         if (!b) return false;
         const st = (b.status || '').toUpperCase();
@@ -1471,40 +1473,55 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         const name = (b.companyNameAndAddress || '').toUpperCase();
         const paid = (b.pendingPaid || '').toUpperCase();
 
-        switch (selectedStageSubject) {
+        switch (activeReportType) {
+          case 'Live Report':
+            return true;
+          case 'Pending Bills':
+            return paid !== 'PAID' && st !== 'PAID_CLOSED';
+          case 'Billing Entry':
           case 'BILLING_ENTRY':
             return st === 'PENDING' || st === 'SAVED' || st.includes('ENTRY');
+          case 'SO-1':
           case 'SO_1':
             return officer.includes('SO-1') || officer === '1' || to.includes('SO-1') || st.includes('SO-1') || st.includes('SO_1');
+          case 'SO-2':
           case 'SO_2':
             return officer.includes('SO-2') || officer === '2' || to.includes('SO-2') || st.includes('SO-2') || st.includes('SO_2');
+          case 'SO-3':
           case 'SO_3':
             return officer.includes('SO-3') || officer === '3' || to.includes('SO-3') || st.includes('SO-3') || st.includes('SO_3');
+          case 'SO-4':
           case 'SO_4':
             return officer.includes('SO-4') || officer === '4' || to.includes('SO-4') || st.includes('SO-4') || st.includes('SO_4');
+          case 'SO-5':
           case 'SO_5':
             return officer.includes('SO-5') || officer === '5' || to.includes('SO-5') || st.includes('SO-5') || st.includes('SO_5');
           case 'RC':
             return src === 'RC' || tgt === 'RC' || st.includes('RC');
+          case 'Assistant 1':
           case 'A1':
             return src === 'A1' || tgt === 'A1' || st.includes('A1');
+          case 'Assistant 2':
           case 'A2':
             return src === 'A2' || tgt === 'A2' || st.includes('A2');
           case 'CMCHIS':
             return src === 'A3' || tgt === 'A3' || st.includes('A3') || name.includes('CMCHIS') || to.includes('CMCHIS');
+          case 'Superintendent':
           case 'OS':
             return st === 'FORWARDED_TO_DISTRIBUTE' || st.includes('OS') || st.includes('DISTRIBUTE');
           case 'JAO':
             return st.includes('JAO') || st === 'FORWARDED_TO_JAO';
+          case 'Paid / Completed Bills':
           case 'PAID':
             return paid === 'PAID' || st === 'PAID_CLOSED';
+          case 'Deleted Bills Archive':
           case 'DELETED':
             return st === 'DELETED';
           default:
             return true;
         }
       });
-    }
+    }
     return arr.filter(bill => {
       if (!bill) return false;
       return filters.every(filter => {
@@ -1557,7 +1574,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         return checkMatch(valueToCheck);
       });
     });
-  }, [currentSourceBills, filters, selectedStageSubject]);
+  }, [currentSourceBills, filters, selectedStageSubject, reportType]);
 
   const billsWithStats = useMemo(() => {
     let sum = 0;
