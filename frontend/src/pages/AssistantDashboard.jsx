@@ -2812,8 +2812,132 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
             </div>
           </div>
 
-          {/* 1. SUMMARY CARDS (Dynamic based on Report Type selection) */}
-          {reportType && reportType !== '' && reportType !== 'Select Report Type...' ? (
+          {/* Clean Top Filter Bar (Exact Match to User Image media_1787761360473.png) */}
+          <div style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '1rem',
+            padding: '0.75rem 1rem',
+            backgroundColor: '#ffffff',
+            border: '1.5px solid #fce7f3',
+            borderRadius: '0.65rem',
+            marginBottom: '1rem',
+            flexWrap: 'wrap',
+            boxShadow: '0 2px 6px rgba(0,0,0,0.03)'
+          }}>
+            {/* 1. Report Type Dropdown with Pink Border */}
+            <div style={{
+              display: 'flex',
+              alignItems: 'center',
+              borderRadius: '0.45rem',
+              border: '2px solid #ec4899',
+              padding: '0.15rem 0.4rem',
+              backgroundColor: '#ffffff'
+            }}>
+              <select
+                value={reportType}
+                onChange={(e) => {
+                  setReportType(e.target.value);
+                  setSelectedStageSubject(e.target.value);
+                }}
+                style={{
+                  padding: '0.45rem 0.5rem',
+                  border: 'none',
+                  outline: 'none',
+                  fontSize: '0.88rem',
+                  fontWeight: '800',
+                  color: '#be185d',
+                  backgroundColor: 'transparent',
+                  cursor: 'pointer'
+                }}
+              >
+                <option value="">Select Report Type...</option>
+                <option value="Billing Entry">Billing Entry</option>
+                <option value="SO-1">SO-1</option>
+                <option value="SO-2">SO-2</option>
+                <option value="SO-3">SO-3</option>
+                <option value="SO-4">SO-4</option>
+                <option value="SO-5">SO-5</option>
+                <option value="RC">RC</option>
+                <option value="Assistant 1">Assistant 1</option>
+                <option value="Assistant 2">Assistant 2</option>
+                <option value="CMCHIS">CMCHIS</option>
+                <option value="Superintendent">Superintendent</option>
+                <option value="JAO">JAO</option>
+              </select>
+              <span style={{ color: '#ec4899', fontSize: '1rem', marginRight: '0.2rem' }}>🔍</span>
+            </div>
+
+            {/* 2. Global Search Input */}
+            <div style={{ flex: '1 1 240px', minWidth: '200px' }}>
+              <input
+                type="text"
+                placeholder="Search across bills..."
+                value={filters[0]?.value || ''}
+                onChange={(e) => updateFilter(0, 'value', e.target.value)}
+                style={{
+                  width: '100%',
+                  padding: '0.55rem 0.85rem',
+                  borderRadius: '0.45rem',
+                  border: '1.5px solid #cbd5e1',
+                  fontSize: '0.88rem',
+                  boxSizing: 'border-box'
+                }}
+              />
+            </div>
+
+            {/* 3. Summary Pills (Pending bills & Pending Amount) */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
+              <div 
+                onClick={() => setActiveTab('pending')}
+                style={{
+                  padding: '0.5rem 1rem',
+                  borderRadius: '0.45rem',
+                  border: '1.5px solid #cbd5e1',
+                  backgroundColor: '#ffffff',
+                  color: '#1e293b',
+                  fontWeight: '800',
+                  fontSize: '0.9rem',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.4rem',
+                  boxShadow: '0 1px 3px rgba(0,0,0,0.05)'
+                }}
+              >
+                <span>Pending bills</span>
+                <span style={{ backgroundColor: '#f1f5f9', padding: '0.15rem 0.55rem', borderRadius: '9999px', fontSize: '0.8rem', color: '#0f172a', fontWeight: '900' }}>
+                  {reportType ? reportTypeStats.count : safeBills.length}
+                </span>
+              </div>
+
+              <div 
+                onClick={() => setActiveTab('pendingAmount')}
+                style={{
+                  padding: '0.5rem 1.1rem',
+                  borderRadius: '0.45rem',
+                  border: '2px solid #ec4899',
+                  backgroundColor: '#fdf2f8',
+                  color: '#9d174d',
+                  fontWeight: '800',
+                  fontSize: '0.9rem',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.4rem',
+                  boxShadow: '0 1px 4px rgba(236, 72, 153, 0.15)'
+                }}
+              >
+                <span>Pending Amount</span>
+                <span style={{ fontWeight: '900', color: '#be185d' }}>
+                  ₹{(reportType ? reportTypeStats.totalAmount : pendingTotalAmount).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {/* Instant SUMMARY Cards (Exact Match to Diagram media_1787763224429.png) */}
+          {reportType && reportType !== '' && reportType !== 'Select Report Type...' && (
             <div style={{
               marginBottom: '1.25rem',
               padding: '1.25rem 1.5rem',
@@ -2824,7 +2948,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
             }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1rem', borderBottom: '1px solid #fce7f3', paddingBottom: '0.6rem' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                  <span style={{ fontSize: '0.82rem', fontWeight: '900', color: '#be185d', textTransform: 'uppercase', letterSpacing: '0.6px' }}>
+                  <span style={{ fontSize: '0.88rem', fontWeight: '900', color: '#be185d', textTransform: 'uppercase', letterSpacing: '0.6px' }}>
                     SUMMARY — {reportType}
                   </span>
                   <span style={{ backgroundColor: '#fdf2f8', color: '#be185d', border: '1px solid #f472b6', padding: '0.15rem 0.55rem', borderRadius: '9999px', fontSize: '0.75rem', fontWeight: '800' }}>
@@ -2912,248 +3036,13 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                       Total Invoice Amount (₹)
                     </span>
                     <span style={{ display: 'block', fontSize: '1.85rem', fontWeight: '900', color: '#16a34a', lineHeight: '1.1' }}>
-                      {reportTypeStats.totalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                      ₹{reportTypeStats.totalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                     </span>
                   </div>
                 </div>
               </div>
             </div>
-          ) : (
-            <div style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
-              gap: '1rem',
-              marginBottom: '1.25rem',
-              padding: '1.25rem',
-              background: '#ffffff',
-              border: '2px solid #fbcfe8',
-              borderRadius: '0.85rem',
-              boxShadow: '0 2px 8px rgba(244, 114, 182, 0.1)'
-            }}>
-              {/* 1. Pending Bills */}
-              <div style={{ backgroundColor: '#fffdf5', border: '1.5px solid #fef08a', borderRadius: '0.65rem', padding: '0.9rem', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', cursor: 'pointer' }} onClick={() => setActiveTab('pending')}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '0.75rem' }}>
-                  <div style={{ backgroundColor: '#fef9c3', color: '#ca8a04', padding: '0.6rem', borderRadius: '0.5rem', fontSize: '1.4rem' }}>
-                    ⏳
-                  </div>
-                  <div>
-                    <div style={{ fontSize: '1.65rem', fontWeight: '900', color: '#0f172a', lineHeight: '1.1' }}>
-                      {safeBills.length}
-                    </div>
-                    <div style={{ fontSize: '0.82rem', fontWeight: '800', color: '#854d0e' }}>
-                      Pending Bills
-                    </div>
-                  </div>
-                </div>
-                <div style={{ color: '#b45309', fontSize: '0.78rem', fontWeight: '800', borderTop: '1px solid #fef08a', paddingTop: '0.5rem', display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
-                  <span>View Pending Bills</span> ➔
-                </div>
-              </div>
-
-              {/* 2. Pending Amount */}
-              <div style={{ backgroundColor: '#fff5f5', border: '1.5px solid #fed7aa', borderRadius: '0.65rem', padding: '0.9rem', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', cursor: 'pointer' }} onClick={() => setActiveTab('pendingAmount')}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '0.75rem' }}>
-                  <div style={{ backgroundColor: '#ffedd5', color: '#ea580c', padding: '0.6rem', borderRadius: '0.5rem', fontSize: '1.4rem' }}>
-                    💰
-                  </div>
-                  <div>
-                    <div style={{ fontSize: '1.4rem', fontWeight: '900', color: '#c2410c', lineHeight: '1.1' }}>
-                      ₹{pendingTotalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                    </div>
-                    <div style={{ fontSize: '0.82rem', fontWeight: '800', color: '#9a3412' }}>
-                      Pending Amount
-                    </div>
-                  </div>
-                </div>
-                <div style={{ color: '#c2410c', fontSize: '0.78rem', fontWeight: '800', borderTop: '1px solid #fed7aa', paddingTop: '0.5rem', display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
-                  <span>View Pending Amount</span> ➔
-                </div>
-              </div>
-
-              {/* 3. Paid / Completed Bills */}
-              <div style={{ backgroundColor: '#f6fef9', border: '1.5px solid #bbf7d0', borderRadius: '0.65rem', padding: '0.9rem', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', cursor: 'pointer' }} onClick={() => setActiveTab('paid')}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '0.75rem' }}>
-                  <div style={{ backgroundColor: '#dcfce7', color: '#16a34a', padding: '0.6rem', borderRadius: '0.5rem', fontSize: '1.4rem' }}>
-                    ✅
-                  </div>
-                  <div>
-                    <div style={{ fontSize: '1.65rem', fontWeight: '900', color: '#0f172a', lineHeight: '1.1' }}>
-                      {safePaidBills.length}
-                    </div>
-                    <div style={{ fontSize: '0.82rem', fontWeight: '800', color: '#166534' }}>
-                      Paid / Completed Bills
-                    </div>
-                  </div>
-                </div>
-                <div style={{ color: '#15803d', fontSize: '0.78rem', fontWeight: '800', borderTop: '1px solid #bbf7d0', paddingTop: '0.5rem', display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
-                  <span>View Paid / Completed Bills</span> ➔
-                </div>
-              </div>
-
-              {/* 4. Paid / Completed Amount */}
-              <div style={{ backgroundColor: '#f0fdfa', border: '1.5px solid #a5f3fc', borderRadius: '0.65rem', padding: '0.9rem', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', cursor: 'pointer' }} onClick={() => setActiveTab('paidAmount')}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '0.75rem' }}>
-                  <div style={{ backgroundColor: '#cffafe', color: '#0891b2', padding: '0.6rem', borderRadius: '0.5rem', fontSize: '1.4rem' }}>
-                    💵
-                  </div>
-                  <div>
-                    <div style={{ fontSize: '1.4rem', fontWeight: '900', color: '#0369a1', lineHeight: '1.1' }}>
-                      ₹{paidTotalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                    </div>
-                    <div style={{ fontSize: '0.82rem', fontWeight: '800', color: '#0e7490' }}>
-                      Paid / Completed Amount
-                    </div>
-                  </div>
-                </div>
-                <div style={{ color: '#0284c7', fontSize: '0.78rem', fontWeight: '800', borderTop: '1px solid #a5f3fc', paddingTop: '0.5rem', display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
-                  <span>View Paid / Completed Amount</span> ➔
-                </div>
-              </div>
-
-              {/* 5. Deleted Bills */}
-              <div style={{ backgroundColor: '#fff1f2', border: '1.5px solid #fecdd3', borderRadius: '0.65rem', padding: '0.9rem', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', cursor: 'pointer' }} onClick={() => setActiveTab('deleted')}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '0.75rem' }}>
-                  <div style={{ backgroundColor: '#ffe4e6', color: '#e11d48', padding: '0.6rem', borderRadius: '0.5rem', fontSize: '1.4rem' }}>
-                    🗑️
-                  </div>
-                  <div>
-                    <div style={{ fontSize: '1.65rem', fontWeight: '900', color: '#be123c', lineHeight: '1.1' }}>
-                      {safeDeletedBills.length}
-                    </div>
-                    <div style={{ fontSize: '0.82rem', fontWeight: '800', color: '#9f1239' }}>
-                      Deleted Bills
-                    </div>
-                  </div>
-                </div>
-                <div style={{ color: '#e11d48', fontSize: '0.78rem', fontWeight: '800', borderTop: '1px solid #fecdd3', paddingTop: '0.5rem', display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
-                  <span>View Deleted Bills</span> ➔
-                </div>
-              </div>
-            </div>
           )}
-
-          {/* 2. FILTER SECTION (Same for All) */}
-          <div style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '0.75rem',
-            padding: '1rem 1.25rem',
-            backgroundColor: '#ffffff',
-            border: '2px solid #fbcfe8',
-            borderRadius: '0.85rem',
-            marginBottom: '1.25rem',
-            flexWrap: 'wrap',
-            boxShadow: '0 2px 8px rgba(244, 114, 182, 0.1)'
-          }}>
-            {/* Enable Filter Checkbox */}
-            <label style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', fontWeight: '800', color: '#1e293b', cursor: 'pointer', fontSize: '0.85rem', whiteSpace: 'nowrap' }}>
-              <input
-                type="checkbox"
-                defaultChecked={true}
-                style={{ width: '16px', height: '16px', accentColor: '#ec4899', cursor: 'pointer' }}
-              />
-              Enable Filter
-            </label>
-
-            {/* Search Input */}
-            <div style={{ flex: '1 1 200px', minWidth: '180px' }}>
-              <input
-                type="text"
-                placeholder="🔍 Search by All Columns..."
-                value={filters[0]?.value || ''}
-                onChange={(e) => updateFilter(0, 'value', e.target.value)}
-                style={{ width: '100%', padding: '0.5rem 0.75rem', borderRadius: '0.4rem', border: '1.5px solid #cbd5e1', fontSize: '0.85rem', boxSizing: 'border-box' }}
-              />
-            </div>
-
-            {/* All Columns Dropdown */}
-            <div style={{ flex: '0 1 180px', minWidth: '150px' }}>
-              <select
-                value={filters[0]?.column || 'All Columns'}
-                onChange={(e) => updateFilter(0, 'column', e.target.value)}
-                style={{ width: '100%', padding: '0.5rem 0.65rem', borderRadius: '0.4rem', border: '1.5px solid #cbd5e1', fontSize: '0.84rem', fontWeight: '700', backgroundColor: '#f8fafc', color: '#334155' }}
-              >
-                <option value="All Columns">All Columns</option>
-                {FILTER_COLUMNS.map(col => (
-                  <option key={col} value={col}>{col}</option>
-                ))}
-              </select>
-            </div>
-
-            {/* Report Type Select (Highlighted Pink Border as in Plan Map) */}
-            <div style={{ flex: '0 1 220px', minWidth: '190px' }}>
-              <select
-                value={reportType}
-                onChange={(e) => {
-                  setReportType(e.target.value);
-                  setSelectedStageSubject(e.target.value);
-                }}
-                style={{
-                  width: '100%',
-                  padding: '0.5rem 0.65rem',
-                  borderRadius: '0.45rem',
-                  border: '2px solid #ec4899',
-                  fontSize: '0.84rem',
-                  fontWeight: '800',
-                  backgroundColor: '#ffffff',
-                  color: '#9d174d',
-                  cursor: 'pointer',
-                  boxShadow: '0 1px 4px rgba(236, 72, 153, 0.15)'
-                }}
-              >
-                <option value="">Select Report Type...</option>
-                <option value="Billing Entry">Billing Entry</option>
-                <option value="SO-1">SO-1</option>
-                <option value="SO-2">SO-2</option>
-                <option value="SO-3">SO-3</option>
-                <option value="SO-4">SO-4</option>
-                <option value="SO-5">SO-5</option>
-                <option value="RC">RC</option>
-                <option value="Assistant 1">Assistant 1</option>
-                <option value="Assistant 2">Assistant 2</option>
-                <option value="CMCHIS">CMCHIS</option>
-                <option value="Superintendent">Superintendent</option>
-                <option value="JAO">JAO</option>
-              </select>
-            </div>
-
-            {/* Select Date Range Placeholder */}
-            <div style={{ flex: '0 1 170px', minWidth: '140px' }}>
-              <input
-                type="date"
-                onChange={(e) => {
-                  if (filters.length > 1) {
-                    updateFilter(1, 'value', e.target.value);
-                  } else {
-                    setFilters([...filters, { column: 'Received Date', value: e.target.value }]);
-                  }
-                }}
-                style={{ width: '100%', padding: '0.45rem 0.6rem', borderRadius: '0.4rem', border: '1.5px solid #cbd5e1', fontSize: '0.82rem', boxSizing: 'border-box' }}
-                title="Select Date"
-              />
-            </div>
-
-            {/* + Add Filter Button */}
-            <button
-              type="button"
-              onClick={addFilter}
-              style={{
-                padding: '0.48rem 0.9rem',
-                borderRadius: '0.4rem',
-                border: '1.5px dashed #be185d',
-                backgroundColor: 'transparent',
-                color: '#be185d',
-                cursor: 'pointer',
-                fontWeight: '800',
-                fontSize: '0.84rem',
-                whiteSpace: 'nowrap'
-              }}
-            >
-              + Add Filter
-            </button>
-          </div>
-
-
 
           {/* Section Header Card */}
           {activeTab === 'deleted' ? (
