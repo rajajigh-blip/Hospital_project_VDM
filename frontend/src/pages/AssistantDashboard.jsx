@@ -226,6 +226,8 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
   const [selectedBills, setSelectedBills] = useState(new Set());
   const [isForwardingBulk, setIsForwardingBulk] = useState(false);
   const [filters, setFilters] = useState([{ column: 'All Columns', value: '' }]);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [rowsPerPage, setRowsPerPage] = useState(10);
   
   // Pushback modal state with target dashboard selection
   const [pushbackModal, setPushbackModal] = useState({
@@ -1471,6 +1473,222 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     });
   }, [filteredBills]);
 
+  // Reset pagination on tab or filter change
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [activeTab, filters]);
+
+  const paginatedBills = useMemo(() => {
+    const start = (currentPage - 1) * rowsPerPage;
+    return billsWithStats.slice(start, start + rowsPerPage);
+  }, [billsWithStats, currentPage, rowsPerPage]);
+
+  const paginatedDeletedBills = useMemo(() => {
+    const start = (currentPage - 1) * rowsPerPage;
+    return deletedBills.slice(start, start + rowsPerPage);
+  }, [deletedBills, currentPage, rowsPerPage]);
+
+  const renderPagination = (totalCount) => {
+    if (totalCount === 0) return null;
+    const totalPages = Math.max(1, Math.ceil(totalCount / rowsPerPage));
+    const startEntry = (currentPage - 1) * rowsPerPage + 1;
+    const endEntry = Math.min(currentPage * rowsPerPage, totalCount);
+
+    const getPageNumbers = () => {
+      const pages = [];
+      if (totalPages <= 7) {
+        for (let i = 1; i <= totalPages; i++) pages.push(i);
+      } else {
+        pages.push(1);
+        if (currentPage > 3) pages.push('...');
+        
+        const start = Math.max(2, currentPage - 1);
+        const end = Math.min(totalPages - 1, currentPage + 1);
+        for (let i = start; i <= end; i++) {
+          if (!pages.includes(i)) pages.push(i);
+        }
+        
+        if (currentPage < totalPages - 2) pages.push('...');
+        if (!pages.includes(totalPages)) pages.push(totalPages);
+      }
+      return pages;
+    };
+
+    return (
+      <div style={{
+        display: 'flex',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        padding: '0.85rem 1.25rem',
+        backgroundColor: '#ffffff',
+        borderTop: '1px solid #e2e8f0',
+        borderRadius: '0 0 0.5rem 0.5rem',
+        flexWrap: 'wrap',
+        gap: '0.75rem',
+        marginTop: '0.5rem',
+        boxShadow: '0 1px 3px rgba(0,0,0,0.05)'
+      }}>
+        {/* Showing Entries Count */}
+        <div style={{ color: '#475569', fontSize: '0.88rem', fontWeight: '600' }}>
+          Showing <span style={{ fontWeight: '800', color: '#1e293b' }}>{startEntry}</span> to <span style={{ fontWeight: '800', color: '#1e293b' }}>{endEntry}</span> of <span style={{ fontWeight: '800', color: '#1e293b' }}>{totalCount}</span> entries
+        </div>
+
+        {/* Controls: Rows per page & Page Navigation */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+          {/* Rows per page selector */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+            <span style={{ fontSize: '0.82rem', color: '#64748b', fontWeight: '600' }}>Show:</span>
+            <select
+              value={rowsPerPage}
+              onChange={(e) => {
+                setRowsPerPage(Number(e.target.value));
+                setCurrentPage(1);
+              }}
+              style={{
+                padding: '0.35rem 0.6rem',
+                borderRadius: '0.35rem',
+                border: '1.5px solid #cbd5e1',
+                fontSize: '0.85rem',
+                fontWeight: '700',
+                color: '#1e293b',
+                backgroundColor: 'white',
+                cursor: 'pointer',
+                outline: 'none'
+              }}
+            >
+              <option value={10}>10</option>
+              <option value={25}>25</option>
+              <option value={50}>50</option>
+              <option value={100}>100</option>
+              <option value={500}>500</option>
+            </select>
+          </div>
+
+          {/* Navigation Buttons */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
+            {/* First Page */}
+            <button
+              type="button"
+              onClick={() => setCurrentPage(1)}
+              disabled={currentPage === 1}
+              style={{
+                padding: '0.4rem 0.65rem',
+                borderRadius: '0.35rem',
+                border: '1px solid #cbd5e1',
+                backgroundColor: currentPage === 1 ? '#f1f5f9' : '#ffffff',
+                color: currentPage === 1 ? '#94a3b8' : '#334155',
+                cursor: currentPage === 1 ? 'not-allowed' : 'pointer',
+                fontWeight: '700',
+                fontSize: '0.82rem',
+                transition: 'all 0.15s'
+              }}
+              title="First Page"
+            >
+              ⏮
+            </button>
+
+            {/* Previous Page */}
+            <button
+              type="button"
+              onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
+              disabled={currentPage === 1}
+              style={{
+                padding: '0.4rem 0.75rem',
+                borderRadius: '0.35rem',
+                border: '1px solid #cbd5e1',
+                backgroundColor: currentPage === 1 ? '#f1f5f9' : '#ffffff',
+                color: currentPage === 1 ? '#94a3b8' : '#334155',
+                cursor: currentPage === 1 ? 'not-allowed' : 'pointer',
+                fontWeight: '700',
+                fontSize: '0.82rem',
+                transition: 'all 0.15s'
+              }}
+              title="Previous Page"
+            >
+              ◀ Prev
+            </button>
+
+            {/* Numeric Page Buttons */}
+            {getPageNumbers().map((pg, i) => {
+              if (pg === '...') {
+                return (
+                  <span key={`dots-${i}`} style={{ padding: '0.4rem 0.4rem', color: '#94a3b8', fontWeight: '800', fontSize: '0.85rem' }}>
+                    ...
+                  </span>
+                );
+              }
+              const isActive = pg === currentPage;
+              return (
+                <button
+                  type="button"
+                  key={pg}
+                  onClick={() => setCurrentPage(pg)}
+                  style={{
+                    minWidth: '34px',
+                    padding: '0.4rem 0.6rem',
+                    borderRadius: '0.35rem',
+                    border: isActive ? '1.5px solid #be185d' : '1px solid #cbd5e1',
+                    backgroundColor: isActive ? '#be185d' : '#ffffff',
+                    color: isActive ? '#ffffff' : '#334155',
+                    cursor: 'pointer',
+                    fontWeight: '800',
+                    fontSize: '0.82rem',
+                    boxShadow: isActive ? '0 2px 6px rgba(190, 24, 93, 0.25)' : 'none',
+                    transition: 'all 0.15s'
+                  }}
+                >
+                  {pg}
+                </button>
+              );
+            })}
+
+            {/* Next Page */}
+            <button
+              type="button"
+              onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
+              disabled={currentPage === totalPages}
+              style={{
+                padding: '0.4rem 0.75rem',
+                borderRadius: '0.35rem',
+                border: '1px solid #cbd5e1',
+                backgroundColor: currentPage === totalPages ? '#f1f5f9' : '#ffffff',
+                color: currentPage === totalPages ? '#94a3b8' : '#334155',
+                cursor: currentPage === totalPages ? 'not-allowed' : 'pointer',
+                fontWeight: '700',
+                fontSize: '0.82rem',
+                transition: 'all 0.15s'
+              }}
+              title="Next Page"
+            >
+              Next ▶
+            </button>
+
+            {/* Last Page */}
+            <button
+              type="button"
+              onClick={() => setCurrentPage(totalPages)}
+              disabled={currentPage === totalPages}
+              style={{
+                padding: '0.4rem 0.65rem',
+                borderRadius: '0.35rem',
+                border: '1px solid #cbd5e1',
+                backgroundColor: currentPage === totalPages ? '#f1f5f9' : '#ffffff',
+                color: currentPage === totalPages ? '#94a3b8' : '#334155',
+                cursor: currentPage === totalPages ? 'not-allowed' : 'pointer',
+                fontWeight: '700',
+                fontSize: '0.82rem',
+                transition: 'all 0.15s'
+              }}
+              title="Last Page"
+            >
+              ⏭
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
   const handleSelectAll = (e) => {
     if (e.target.checked) {
       setSelectedBills(new Set(filteredBills.map(b => b.id)));
@@ -2355,20 +2573,25 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
 
           {/* Stats Bar - All Cards Same Type Layout (Matching JAO Dashboard Map View) */}
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(215px, 1fr))', gap: '1rem', marginBottom: '1.25rem' }}>
-            {/* 1. Pending Bills Card */}
+            {/* 1. Pending Bills Card (Card 8) */}
             <div 
+              onClick={() => setActiveTab('pending')}
+              onMouseEnter={(e) => { e.currentTarget.style.transform = 'translateY(-2px)'; e.currentTarget.style.boxShadow = '0 8px 20px rgba(202, 138, 4, 0.22)'; }}
+              onMouseLeave={(e) => { e.currentTarget.style.transform = 'translateY(0)'; e.currentTarget.style.boxShadow = (activeTab === 'pending' || activeTab === 'tasks' || activeTab === 'pendingAmount') ? '0 6px 16px rgba(202, 138, 4, 0.18)' : '0 2px 6px rgba(0,0,0,0.04)'; }}
               style={{ 
-                backgroundColor: activeTab === 'pending' || activeTab === 'tasks' ? '#fefce8' : '#ffffff', 
+                backgroundColor: (activeTab === 'pending' || activeTab === 'tasks' || activeTab === 'pendingAmount') ? '#fefce8' : '#ffffff', 
                 borderRadius: '0.75rem', 
                 padding: '1rem 1.15rem', 
                 display: 'flex', 
                 flexDirection: 'column', 
                 justifyContent: 'space-between', 
-                border: activeTab === 'pending' || activeTab === 'tasks' ? '2.5px solid #ca8a04' : '1.5px solid #fef08a', 
-                boxShadow: activeTab === 'pending' || activeTab === 'tasks' ? '0 6px 16px rgba(202, 138, 4, 0.18)' : '0 2px 6px rgba(0,0,0,0.04)',
+                border: (activeTab === 'pending' || activeTab === 'tasks' || activeTab === 'pendingAmount') ? '2.5px solid #ca8a04' : '1.5px solid #fef08a', 
+                boxShadow: (activeTab === 'pending' || activeTab === 'tasks' || activeTab === 'pendingAmount') ? '0 6px 16px rgba(202, 138, 4, 0.18)' : '0 2px 6px rgba(0,0,0,0.04)',
                 transition: 'all 0.2s',
-                minHeight: '150px'
+                minHeight: '150px',
+                cursor: 'pointer'
               }}
+              title="Click to view Pending Bills"
             >
               <div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', marginBottom: '0.4rem' }}>
@@ -2379,7 +2602,8 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                 <div style={{ fontSize: '0.78rem', fontWeight: '600', color: '#a16207', marginTop: '0.2rem' }}>Bills Pending Payment</div>
               </div>
               <button
-                onClick={() => setActiveTab('pending')}
+                type="button"
+                onClick={(e) => { e.stopPropagation(); setActiveTab('pending'); }}
                 style={{
                   marginTop: '0.75rem',
                   backgroundColor: '#ca8a04',
@@ -2395,27 +2619,33 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                   justifyContent: 'center',
                   gap: '0.3rem',
                   width: '100%',
-                  boxShadow: '0 2px 4px rgba(202, 138, 4, 0.25)'
+                  boxShadow: '0 2px 4px rgba(202, 138, 4, 0.25)',
+                  transition: 'all 0.15s'
                 }}
               >
                 View Pending Bills ➔
               </button>
             </div>
 
-            {/* 2. Pending Amount Card */}
+            {/* 2. Pending Amount Card (Card 7) */}
             <div 
+              onClick={() => setActiveTab('pendingAmount')}
+              onMouseEnter={(e) => { e.currentTarget.style.transform = 'translateY(-2px)'; e.currentTarget.style.boxShadow = '0 8px 20px rgba(225, 29, 72, 0.22)'; }}
+              onMouseLeave={(e) => { e.currentTarget.style.transform = 'translateY(0)'; e.currentTarget.style.boxShadow = (activeTab === 'pendingAmount') ? '0 6px 16px rgba(225, 29, 72, 0.18)' : '0 2px 6px rgba(0,0,0,0.04)'; }}
               style={{ 
-                backgroundColor: activeTab === 'pending' || activeTab === 'tasks' ? '#fff1f2' : '#ffffff', 
+                backgroundColor: (activeTab === 'pendingAmount') ? '#fff1f2' : '#ffffff', 
                 borderRadius: '0.75rem', 
                 padding: '1rem 1.15rem', 
                 display: 'flex', 
                 flexDirection: 'column', 
                 justifyContent: 'space-between', 
-                border: activeTab === 'pending' || activeTab === 'tasks' ? '2.5px solid #e11d48' : '1.5px solid #fecdd3', 
-                boxShadow: activeTab === 'pending' || activeTab === 'tasks' ? '0 6px 16px rgba(225, 29, 72, 0.18)' : '0 2px 6px rgba(0,0,0,0.04)',
+                border: (activeTab === 'pendingAmount') ? '2.5px solid #e11d48' : '1.5px solid #fecdd3', 
+                boxShadow: (activeTab === 'pendingAmount') ? '0 6px 16px rgba(225, 29, 72, 0.18)' : '0 2px 6px rgba(0,0,0,0.04)',
                 transition: 'all 0.2s',
-                minHeight: '150px'
+                minHeight: '150px',
+                cursor: 'pointer'
               }}
+              title="Click to view Pending Amount Breakdown"
             >
               <div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', marginBottom: '0.4rem' }}>
@@ -2428,7 +2658,8 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                 <div style={{ fontSize: '0.78rem', fontWeight: '600', color: '#be123c', marginTop: '0.2rem' }}>Total Pending Amount</div>
               </div>
               <button
-                onClick={() => setActiveTab('pendingAmount')}
+                type="button"
+                onClick={(e) => { e.stopPropagation(); setActiveTab('pendingAmount'); }}
                 style={{
                   marginTop: '0.75rem',
                   backgroundColor: '#e11d48',
@@ -2444,16 +2675,20 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                   justifyContent: 'center',
                   gap: '0.3rem',
                   width: '100%',
-                  boxShadow: '0 2px 4px rgba(225, 29, 72, 0.25)'
+                  boxShadow: '0 2px 4px rgba(225, 29, 72, 0.25)',
+                  transition: 'all 0.15s'
                 }}
               >
                 View Pending Amount ➔
               </button>
             </div>
 
-            {/* 3. Paid / Completed Bills Card */}
+            {/* 3. Paid / Completed Bills Card (Card 6) */}
             {assistantType !== 'RC' && (
               <div 
+                onClick={() => setActiveTab('paid')}
+                onMouseEnter={(e) => { e.currentTarget.style.transform = 'translateY(-2px)'; e.currentTarget.style.boxShadow = '0 8px 20px rgba(16, 185, 129, 0.22)'; }}
+                onMouseLeave={(e) => { e.currentTarget.style.transform = 'translateY(0)'; e.currentTarget.style.boxShadow = (activeTab === 'paid') ? '0 6px 16px rgba(16, 185, 129, 0.18)' : '0 2px 6px rgba(0,0,0,0.04)'; }}
                 style={{ 
                   backgroundColor: activeTab === 'paid' ? '#ecfdf5' : '#ffffff', 
                   borderRadius: '0.75rem', 
@@ -2464,8 +2699,10 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                   border: activeTab === 'paid' ? '2.5px solid #10b981' : '1.5px solid #a7f3d0', 
                   boxShadow: activeTab === 'paid' ? '0 6px 16px rgba(16, 185, 129, 0.18)' : '0 2px 6px rgba(0,0,0,0.04)',
                   transition: 'all 0.2s',
-                  minHeight: '150px'
+                  minHeight: '150px',
+                  cursor: 'pointer'
                 }}
+                title="Click to view Paid / Completed Bills"
               >
                 <div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', marginBottom: '0.4rem' }}>
@@ -2476,7 +2713,8 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                   <div style={{ fontSize: '0.78rem', fontWeight: '600', color: '#059669', marginTop: '0.2rem' }}>Bills Paid / Approved</div>
                 </div>
                 <button
-                  onClick={() => setActiveTab('paid')}
+                  type="button"
+                  onClick={(e) => { e.stopPropagation(); setActiveTab('paid'); }}
                   style={{
                     marginTop: '0.75rem',
                     backgroundColor: '#10b981',
@@ -2492,7 +2730,8 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                     justifyContent: 'center',
                     gap: '0.3rem',
                     width: '100%',
-                    boxShadow: '0 2px 4px rgba(16, 185, 129, 0.25)'
+                    boxShadow: '0 2px 4px rgba(16, 185, 129, 0.25)',
+                    transition: 'all 0.15s'
                   }}
                 >
                   View Paid / Completed Bills ➔
@@ -2500,9 +2739,12 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
               </div>
             )}
 
-            {/* 4. Paid / Completed Amount Card */}
+            {/* 4. Paid / Completed Amount Card (Card 5) */}
             {assistantType !== 'RC' && (
               <div 
+                onClick={() => setActiveTab('paidAmount')}
+                onMouseEnter={(e) => { e.currentTarget.style.transform = 'translateY(-2px)'; e.currentTarget.style.boxShadow = '0 8px 20px rgba(37, 99, 235, 0.22)'; }}
+                onMouseLeave={(e) => { e.currentTarget.style.transform = 'translateY(0)'; e.currentTarget.style.boxShadow = (activeTab === 'paidAmount') ? '0 6px 16px rgba(37, 99, 235, 0.18)' : '0 2px 6px rgba(0,0,0,0.04)'; }}
                 style={{ 
                   backgroundColor: activeTab === 'paidAmount' ? '#eff6ff' : '#ffffff', 
                   borderRadius: '0.75rem', 
@@ -2513,8 +2755,10 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                   border: activeTab === 'paidAmount' ? '2.5px solid #2563eb' : '1.5px solid #bfdbfe', 
                   boxShadow: activeTab === 'paidAmount' ? '0 6px 16px rgba(37, 99, 235, 0.18)' : '0 2px 6px rgba(0,0,0,0.04)',
                   transition: 'all 0.2s',
-                  minHeight: '150px'
+                  minHeight: '150px',
+                  cursor: 'pointer'
                 }}
+                title="Click to view Paid Amount Breakdown"
               >
                 <div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', marginBottom: '0.4rem' }}>
@@ -2527,7 +2771,8 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                   <div style={{ fontSize: '0.78rem', fontWeight: '600', color: '#2563eb', marginTop: '0.2rem' }}>Total Paid / Completed Amount</div>
                 </div>
                 <button
-                  onClick={() => setActiveTab('paidAmount')}
+                  type="button"
+                  onClick={(e) => { e.stopPropagation(); setActiveTab('paidAmount'); }}
                   style={{
                     marginTop: '0.75rem',
                     backgroundColor: '#2563eb',
@@ -2543,7 +2788,8 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                     justifyContent: 'center',
                     gap: '0.3rem',
                     width: '100%',
-                    boxShadow: '0 2px 4px rgba(37, 99, 235, 0.25)'
+                    boxShadow: '0 2px 4px rgba(37, 99, 235, 0.25)',
+                    transition: 'all 0.15s'
                   }}
                 >
                   View Paid / Completed Amount ➔
@@ -2553,6 +2799,9 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
 
             {/* 5. Already Paid Card */}
             <div 
+              onClick={() => setActiveTab('alreadyPaid')}
+              onMouseEnter={(e) => { e.currentTarget.style.transform = 'translateY(-2px)'; e.currentTarget.style.boxShadow = '0 8px 20px rgba(8, 145, 178, 0.22)'; }}
+              onMouseLeave={(e) => { e.currentTarget.style.transform = 'translateY(0)'; e.currentTarget.style.boxShadow = (activeTab === 'alreadyPaid') ? '0 6px 16px rgba(8, 145, 178, 0.18)' : '0 2px 6px rgba(0,0,0,0.04)'; }}
               style={{ 
                 backgroundColor: activeTab === 'alreadyPaid' ? '#ecfeff' : '#ffffff', 
                 borderRadius: '0.75rem', 
@@ -2563,8 +2812,10 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                 border: activeTab === 'alreadyPaid' ? '2.5px solid #0891b2' : '1.5px solid #a5f3fc', 
                 boxShadow: activeTab === 'alreadyPaid' ? '0 6px 16px rgba(8, 145, 178, 0.18)' : '0 2px 6px rgba(0,0,0,0.04)',
                 transition: 'all 0.2s',
-                minHeight: '150px'
+                minHeight: '150px',
+                cursor: 'pointer'
               }}
+              title="Click to view Already Paid Bills"
             >
               <div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', marginBottom: '0.4rem' }}>
@@ -2575,7 +2826,8 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                 <div style={{ fontSize: '0.78rem', fontWeight: '600', color: '#0891b2', marginTop: '0.2rem' }}>Already Paid Bills (System)</div>
               </div>
               <button
-                onClick={() => setActiveTab('alreadyPaid')}
+                type="button"
+                onClick={(e) => { e.stopPropagation(); setActiveTab('alreadyPaid'); }}
                 style={{
                   marginTop: '0.75rem',
                   backgroundColor: '#0891b2',
@@ -2591,15 +2843,19 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                   justifyContent: 'center',
                   gap: '0.3rem',
                   width: '100%',
-                  boxShadow: '0 2px 4px rgba(8, 145, 178, 0.25)'
+                  boxShadow: '0 2px 4px rgba(8, 145, 178, 0.25)',
+                  transition: 'all 0.15s'
                 }}
               >
                 View Already Paid ➔
               </button>
             </div>
 
-            {/* 6. Deleted Bills Card */}
+            {/* 6. Deleted Bills Card (Card 4) */}
             <div 
+              onClick={() => setActiveTab('deleted')}
+              onMouseEnter={(e) => { e.currentTarget.style.transform = 'translateY(-2px)'; e.currentTarget.style.boxShadow = '0 8px 20px rgba(225, 29, 72, 0.22)'; }}
+              onMouseLeave={(e) => { e.currentTarget.style.transform = 'translateY(0)'; e.currentTarget.style.boxShadow = (activeTab === 'deleted') ? '0 6px 16px rgba(225, 29, 72, 0.18)' : '0 2px 6px rgba(0,0,0,0.04)'; }}
               style={{ 
                 backgroundColor: activeTab === 'deleted' ? '#fff1f2' : '#ffffff', 
                 borderRadius: '0.75rem', 
@@ -2610,8 +2866,10 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                 border: activeTab === 'deleted' ? '2.5px solid #e11d48' : '1.5px solid #fecdd3', 
                 boxShadow: activeTab === 'deleted' ? '0 6px 16px rgba(225, 29, 72, 0.18)' : '0 2px 6px rgba(0,0,0,0.04)',
                 transition: 'all 0.2s',
-                minHeight: '150px'
+                minHeight: '150px',
+                cursor: 'pointer'
               }}
+              title="Click to view Deleted Bills Archive"
             >
               <div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', marginBottom: '0.4rem' }}>
@@ -2622,7 +2880,8 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                 <div style={{ fontSize: '0.78rem', fontWeight: '600', color: '#e11d48', marginTop: '0.2rem' }}>Bills Deleted (From Any Level)</div>
               </div>
               <button
-                onClick={() => setActiveTab('deleted')}
+                type="button"
+                onClick={(e) => { e.stopPropagation(); setActiveTab('deleted'); }}
                 style={{
                   marginTop: '0.75rem',
                   backgroundColor: '#e11d48',
@@ -2638,7 +2897,8 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                   justifyContent: 'center',
                   gap: '0.3rem',
                   width: '100%',
-                  boxShadow: '0 2px 4px rgba(225, 29, 72, 0.25)'
+                  boxShadow: '0 2px 4px rgba(225, 29, 72, 0.25)',
+                  transition: 'all 0.15s'
                 }}
               >
                 View Deleted Bills ➔
@@ -2647,6 +2907,9 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
 
             {/* 7. Pushback Card */}
             <div 
+              onClick={() => setActiveTab('deleted')}
+              onMouseEnter={(e) => { e.currentTarget.style.transform = 'translateY(-2px)'; e.currentTarget.style.boxShadow = '0 8px 20px rgba(126, 34, 206, 0.22)'; }}
+              onMouseLeave={(e) => { e.currentTarget.style.transform = 'translateY(0)'; e.currentTarget.style.boxShadow = '0 2px 6px rgba(0,0,0,0.04)'; }}
               style={{ 
                 backgroundColor: '#faf5ff', 
                 borderRadius: '0.75rem', 
@@ -2657,8 +2920,10 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                 border: '1.5px solid #e9d5ff', 
                 boxShadow: '0 2px 6px rgba(0,0,0,0.04)',
                 transition: 'all 0.2s',
-                minHeight: '150px'
+                minHeight: '150px',
+                cursor: 'pointer'
               }}
+              title="Click to view Pushback candidates"
             >
               <div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', marginBottom: '0.4rem' }}>
@@ -2669,9 +2934,8 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                 <div style={{ fontSize: '0.78rem', fontWeight: '600', color: '#9333ea', marginTop: '0.2rem' }}>Bills Can Be Pushback</div>
               </div>
               <button
-                onClick={() => {
-                  setActiveTab('deleted');
-                }}
+                type="button"
+                onClick={(e) => { e.stopPropagation(); setActiveTab('deleted'); }}
                 style={{
                   marginTop: '0.75rem',
                   backgroundColor: '#7e22ce',
@@ -2687,12 +2951,85 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                   justifyContent: 'center',
                   gap: '0.3rem',
                   width: '100%',
-                  boxShadow: '0 2px 4px rgba(126, 34, 206, 0.25)'
+                  boxShadow: '0 2px 4px rgba(126, 34, 206, 0.25)',
+                  transition: 'all 0.15s'
                 }}
               >
                 View Pushback ➔
               </button>
             </div>
+          </div>
+
+          {/* Quick Summary Pill Indicators (Directly below cards) */}
+          <div style={{ display: 'flex', gap: '0.75rem', marginBottom: '1.25rem', flexWrap: 'wrap', alignItems: 'center' }}>
+            <button
+              type="button"
+              onClick={() => setActiveTab('paid')}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.5rem',
+                padding: '0.45rem 0.95rem',
+                borderRadius: '0.45rem',
+                border: (activeTab === 'paid' || activeTab === 'paidAmount') ? '2px solid #10b981' : '1.5px solid #a7f3d0',
+                backgroundColor: (activeTab === 'paid' || activeTab === 'paidAmount') ? '#ecfdf5' : '#ffffff',
+                color: '#065f46',
+                fontWeight: '800',
+                cursor: 'pointer',
+                fontSize: '0.86rem',
+                boxShadow: '0 1px 3px rgba(0,0,0,0.04)',
+                transition: 'all 0.15s'
+              }}
+            >
+              <span style={{ width: '10px', height: '10px', borderRadius: '50%', backgroundColor: '#10b981', display: 'inline-block' }}></span>
+              Paid Bills Amount (₹{paidBills.reduce((sum, b) => sum + (parseFloat(b.amount) || 0), 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}) ({paidBills.length})
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('pending')}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.5rem',
+                padding: '0.45rem 0.95rem',
+                borderRadius: '0.45rem',
+                border: (activeTab === 'pending' || activeTab === 'tasks' || activeTab === 'pendingAmount') ? '2px solid #ef4444' : '1.5px solid #fca5a5',
+                backgroundColor: (activeTab === 'pending' || activeTab === 'tasks' || activeTab === 'pendingAmount') ? '#fef2f2' : '#ffffff',
+                color: '#991b1b',
+                fontWeight: '800',
+                cursor: 'pointer',
+                fontSize: '0.86rem',
+                boxShadow: '0 1px 3px rgba(0,0,0,0.04)',
+                transition: 'all 0.15s'
+              }}
+            >
+              <span style={{ width: '10px', height: '10px', borderRadius: '50%', backgroundColor: '#ef4444', display: 'inline-block' }}></span>
+              Pending Bills Amount (₹{bills.reduce((sum, b) => sum + (parseFloat(b.amount) || 0), 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}) ({bills.length})
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('deleted')}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.5rem',
+                padding: '0.45rem 0.95rem',
+                borderRadius: '0.45rem',
+                border: activeTab === 'deleted' ? '2px solid #e11d48' : '1.5px solid #fda4af',
+                backgroundColor: activeTab === 'deleted' ? '#ffe4e6' : '#ffffff',
+                color: '#9f1239',
+                fontWeight: '800',
+                cursor: 'pointer',
+                fontSize: '0.86rem',
+                boxShadow: '0 1px 3px rgba(0,0,0,0.04)',
+                transition: 'all 0.15s'
+              }}
+            >
+              <span style={{ width: '10px', height: '10px', borderRadius: '50%', backgroundColor: '#e11d48', display: 'inline-block' }}></span>
+              Deleted Bills Amount (₹{deletedBills.reduce((sum, b) => sum + (parseFloat(b.amount) || 0), 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}) ({deletedBills.length})
+            </button>
           </div>
 
           {/* Workflow & Rules Info Banner for JAO Level */}
@@ -2789,145 +3126,159 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
             </div>
           )}
 
-          {/* Quick Filter Toggle Buttons for JAO / All Portals */}
-          <div style={{ display: 'flex', gap: '1rem', marginBottom: '1.25rem', flexWrap: 'wrap', alignItems: 'center' }}>
+          {/* Quick Filter / Tab Navigation Buttons (Buttons 1, 2, 3 in User Image) */}
+          <div style={{ display: 'flex', gap: '0.75rem', marginBottom: '1.25rem', flexWrap: 'wrap', alignItems: 'center' }}>
+            {/* Button 1: Paid Bills & Amount */}
             <button
+              type="button"
               onClick={() => setActiveTab('paid')}
               style={{
                 display: 'flex',
                 alignItems: 'center',
                 gap: '0.6rem',
-                padding: '0.6rem 1.25rem',
+                padding: '0.65rem 1.25rem',
                 borderRadius: '0.5rem',
-                border: activeTab === 'paid' ? '2px solid #10b981' : '1.5px solid #a7f3d0',
-                backgroundColor: activeTab === 'paid' ? '#ecfdf5' : '#ffffff',
+                border: (activeTab === 'paid' || activeTab === 'paidAmount') ? '2.5px solid #10b981' : '1.5px solid #a7f3d0',
+                backgroundColor: (activeTab === 'paid' || activeTab === 'paidAmount') ? '#ecfdf5' : '#ffffff',
                 color: '#065f46',
-                fontWeight: '700',
+                fontWeight: '800',
                 cursor: 'pointer',
-                boxShadow: '0 2px 4px rgba(0,0,0,0.04)',
-                fontSize: '0.9rem'
+                boxShadow: (activeTab === 'paid' || activeTab === 'paidAmount') ? '0 4px 12px rgba(16, 185, 129, 0.18)' : '0 2px 4px rgba(0,0,0,0.04)',
+                fontSize: '0.92rem',
+                transition: 'all 0.15s'
               }}
             >
-              <span style={{ width: '14px', height: '14px', borderRadius: '50%', backgroundColor: '#10b981', display: 'inline-block' }}></span>
-              Paid Bills Amount (செலுத்தப்பட்ட பில்கள் & தொகை)
+              <span style={{ width: '12px', height: '12px', borderRadius: '50%', backgroundColor: '#10b981', display: 'inline-block' }}></span>
+              Paid Bills & Amount (செலுத்தப்பட்ட பில்கள் & தொகை)
               <span style={{ backgroundColor: '#10b981', color: 'white', padding: '0.15rem 0.55rem', borderRadius: '9999px', fontSize: '0.78rem', fontWeight: '800' }}>
                 {paidBills.length}
               </span>
             </button>
 
+            {/* Button 2: Pending bills & Amount */}
             <button
-              onClick={() => setActiveTab('alreadyPaid')}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '0.6rem',
-                padding: '0.6rem 1.25rem',
-                borderRadius: '0.5rem',
-                border: activeTab === 'alreadyPaid' ? '2px solid #0891b2' : '1.5px solid #a5f3fc',
-                backgroundColor: activeTab === 'alreadyPaid' ? '#ecfeff' : '#ffffff',
-                color: '#155e75',
-                fontWeight: '700',
-                cursor: 'pointer',
-                boxShadow: '0 2px 4px rgba(0,0,0,0.04)',
-                fontSize: '0.9rem'
-              }}
-            >
-              <span style={{ width: '14px', height: '14px', borderRadius: '50%', backgroundColor: '#0891b2', display: 'inline-block' }}></span>
-              Already Paid (ஏற்கனவே செலுத்தப்பட்டவை)
-              <span style={{ backgroundColor: '#0891b2', color: 'white', padding: '0.15rem 0.55rem', borderRadius: '9999px', fontSize: '0.78rem', fontWeight: '800' }}>
-                {alreadyPaidBills.length}
-              </span>
-            </button>
-
-            <button
+              type="button"
               onClick={() => setActiveTab('pending')}
               style={{
                 display: 'flex',
                 alignItems: 'center',
                 gap: '0.6rem',
-                padding: '0.6rem 1.25rem',
+                padding: '0.65rem 1.25rem',
                 borderRadius: '0.5rem',
-                border: activeTab === 'pending' || activeTab === 'tasks' ? '2px solid #ef4444' : '1.5px solid #fca5a5',
-                backgroundColor: activeTab === 'pending' || activeTab === 'tasks' ? '#fef2f2' : '#ffffff',
+                border: (activeTab === 'pending' || activeTab === 'tasks' || activeTab === 'pendingAmount') ? '2.5px solid #ef4444' : '1.5px solid #fca5a5',
+                backgroundColor: (activeTab === 'pending' || activeTab === 'tasks' || activeTab === 'pendingAmount') ? '#fef2f2' : '#ffffff',
                 color: '#991b1b',
-                fontWeight: '700',
+                fontWeight: '800',
                 cursor: 'pointer',
-                boxShadow: '0 2px 4px rgba(0,0,0,0.04)',
-                fontSize: '0.9rem'
+                boxShadow: (activeTab === 'pending' || activeTab === 'tasks' || activeTab === 'pendingAmount') ? '0 4px 12px rgba(239, 68, 68, 0.18)' : '0 2px 4px rgba(0,0,0,0.04)',
+                fontSize: '0.92rem',
+                transition: 'all 0.15s'
               }}
             >
-              <span style={{ width: '14px', height: '14px', borderRadius: '50%', backgroundColor: '#ef4444', display: 'inline-block' }}></span>
+              <span style={{ width: '12px', height: '12px', borderRadius: '50%', backgroundColor: '#ef4444', display: 'inline-block' }}></span>
               Pending bills & Amount (நிலுவையில் உள்ள பில்கள் & தொகை)
               <span style={{ backgroundColor: '#ef4444', color: 'white', padding: '0.15rem 0.55rem', borderRadius: '9999px', fontSize: '0.78rem', fontWeight: '800' }}>
                 {bills.length}
               </span>
             </button>
 
+            {/* Button 3: Deleted Bills & Amount (Picture 2 Added Title!) */}
             <button
+              type="button"
               onClick={() => setActiveTab('deleted')}
               style={{
                 display: 'flex',
                 alignItems: 'center',
                 gap: '0.6rem',
-                padding: '0.6rem 1.25rem',
+                padding: '0.65rem 1.25rem',
                 borderRadius: '0.5rem',
-                border: activeTab === 'deleted' ? '2px solid #e11d48' : '1.5px solid #fda4af',
+                border: activeTab === 'deleted' ? '2.5px solid #e11d48' : '1.5px solid #fda4af',
                 backgroundColor: activeTab === 'deleted' ? '#ffe4e6' : '#ffffff',
                 color: '#9f1239',
-                fontWeight: '700',
+                fontWeight: '800',
                 cursor: 'pointer',
-                boxShadow: '0 2px 4px rgba(0,0,0,0.04)',
-                fontSize: '0.9rem'
+                boxShadow: activeTab === 'deleted' ? '0 4px 12px rgba(225, 29, 72, 0.18)' : '0 2px 4px rgba(0,0,0,0.04)',
+                fontSize: '0.92rem',
+                transition: 'all 0.15s'
               }}
             >
-              <span style={{ width: '14px', height: '14px', borderRadius: '50%', backgroundColor: '#e11d48', display: 'inline-block' }}></span>
-              Deleted Bills (நீக்கப்பட்ட பில்கள்)
+              <span style={{ width: '12px', height: '12px', borderRadius: '50%', backgroundColor: '#e11d48', display: 'inline-block' }}></span>
+              Deleted Bills & Amount (நீக்கப்பட்ட பில்கள் & தொகை)
               <span style={{ backgroundColor: '#e11d48', color: 'white', padding: '0.15rem 0.55rem', borderRadius: '9999px', fontSize: '0.78rem', fontWeight: '800', marginLeft: '0.25rem' }}>
                 {deletedBills.length}
+              </span>
+            </button>
+
+            {/* Already Paid Tab */}
+            <button
+              type="button"
+              onClick={() => setActiveTab('alreadyPaid')}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.6rem',
+                padding: '0.65rem 1.25rem',
+                borderRadius: '0.5rem',
+                border: activeTab === 'alreadyPaid' ? '2.5px solid #0891b2' : '1.5px solid #a5f3fc',
+                backgroundColor: activeTab === 'alreadyPaid' ? '#ecfeff' : '#ffffff',
+                color: '#155e75',
+                fontWeight: '800',
+                cursor: 'pointer',
+                boxShadow: activeTab === 'alreadyPaid' ? '0 4px 12px rgba(8, 145, 178, 0.18)' : '0 2px 4px rgba(0,0,0,0.04)',
+                fontSize: '0.92rem',
+                transition: 'all 0.15s'
+              }}
+            >
+              <span style={{ width: '12px', height: '12px', borderRadius: '50%', backgroundColor: '#0891b2', display: 'inline-block' }}></span>
+              Already Paid (ஏற்கனவே செலுத்தப்பட்டவை)
+              <span style={{ backgroundColor: '#0891b2', color: 'white', padding: '0.15rem 0.55rem', borderRadius: '9999px', fontSize: '0.78rem', fontWeight: '800' }}>
+                {alreadyPaidBills.length}
               </span>
             </button>
 
             {['OS', 'OS_VERIFIER', 'SD', 'DO'].includes(assistantType) && (
               <>
                 <button
+                  type="button"
                   onClick={() => setActiveTab('forwarded')}
                   style={{
                     display: 'flex',
                     alignItems: 'center',
                     gap: '0.6rem',
-                    padding: '0.6rem 1.25rem',
+                    padding: '0.65rem 1.25rem',
                     borderRadius: '0.5rem',
-                    border: activeTab === 'forwarded' ? '2px solid #3b82f6' : '1.5px solid #93c5fd',
+                    border: activeTab === 'forwarded' ? '2.5px solid #3b82f6' : '1.5px solid #93c5fd',
                     backgroundColor: activeTab === 'forwarded' ? '#eff6ff' : '#ffffff',
                     color: '#1e3a8a',
-                    fontWeight: '700',
+                    fontWeight: '800',
                     cursor: 'pointer',
                     boxShadow: '0 2px 4px rgba(0,0,0,0.04)',
-                    fontSize: '0.9rem'
+                    fontSize: '0.92rem'
                   }}
                 >
-                  <span style={{ width: '14px', height: '14px', borderRadius: '50%', backgroundColor: '#3b82f6', display: 'inline-block' }}></span>
+                  <span style={{ width: '12px', height: '12px', borderRadius: '50%', backgroundColor: '#3b82f6', display: 'inline-block' }}></span>
                   Forwarded to JAO (JAO-விற்கு அனுப்பப்பட்டவை)
                 </button>
 
                 <button
+                  type="button"
                   onClick={() => setActiveTab('all')}
                   style={{
                     display: 'flex',
                     alignItems: 'center',
                     gap: '0.6rem',
-                    padding: '0.6rem 1.25rem',
+                    padding: '0.65rem 1.25rem',
                     borderRadius: '0.5rem',
-                    border: activeTab === 'all' ? '2px solid #6b7280' : '1.5px solid #d1d5db',
+                    border: activeTab === 'all' ? '2.5px solid #6b7280' : '1.5px solid #d1d5db',
                     backgroundColor: activeTab === 'all' ? '#f3f4f6' : '#ffffff',
                     color: '#374151',
-                    fontWeight: '700',
+                    fontWeight: '800',
                     cursor: 'pointer',
                     boxShadow: '0 2px 4px rgba(0,0,0,0.04)',
-                    fontSize: '0.9rem'
+                    fontSize: '0.92rem'
                   }}
                 >
-                  <span style={{ width: '14px', height: '14px', borderRadius: '50%', backgroundColor: '#6b7280', display: 'inline-block' }}></span>
+                  <span style={{ width: '12px', height: '12px', borderRadius: '50%', backgroundColor: '#6b7280', display: 'inline-block' }}></span>
                   All Bills (அனைத்தும்)
                 </button>
               </>
@@ -3497,7 +3848,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                         </td>
                       </tr>
                     ) : (
-                      deletedBills.map((b, idx) => {
+                      paginatedDeletedBills.map((b, idx) => {
                         const parts = b.companyNameAndAddress ? b.companyNameAndAddress.split(',') : [''];
                         const cName = parts[0] ? parts[0].trim() : (b.companyName || '-');
                         const cAddr = parts.length > 1 ? parts.slice(1).join(', ').trim() : '-';
@@ -3518,7 +3869,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                                 style={{ width: '16px', height: '16px', cursor: 'pointer', accentColor: '#e11d48' }}
                               />
                             </td>
-                            <td style={{ padding: '0.75rem' }}>{idx + 1}</td>
+                            <td style={{ padding: '0.75rem' }}>{(currentPage - 1) * rowsPerPage + idx + 1}</td>
                             <td style={{ padding: '0.75rem', fontWeight: '700', color: '#9f1239' }}>{b.billRegisterNo || '-'}</td>
                             <td style={{ padding: '0.75rem', fontSize: '0.82rem', whiteSpace: 'nowrap', color: '#64748b' }}>
                               {b.deletedAt ? new Date(b.deletedAt).toLocaleString('en-IN') : '-'}
@@ -3578,6 +3929,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                   </tbody>
                 </table>
               </div>
+              {renderPagination(deletedBills.length)}
             </div>
           ) : (
           <div className="table-responsive" style={{ backgroundColor: 'white', borderRadius: '0.5rem', boxShadow: '0 4px 6px rgba(0,0,0,0.05)', overflowX: 'auto', paddingBottom: '1rem' }}>
@@ -3606,6 +3958,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                 </p>
               </div>
             ) : (
+              <>
               <table className="table table-bordered table-hover" style={{ width: 'max-content', borderCollapse: 'collapse', textAlign: 'left', minWidth: '100%' }}>
                 <thead style={{
                   backgroundColor: activeTab === 'paid' ? '#ecfdf5' : activeTab === 'paidAmount' ? '#eff6ff' : activeTab === 'alreadyPaid' ? '#ecfeff' : activeTab === 'pendingAmount' ? '#fff1f2' : '#fefce8',
@@ -3653,7 +4006,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                   </tr>
                 </thead>
                 <tbody>
-                  {billsWithStats.map((bill, index) => {
+                  {paginatedBills.map((bill, index) => {
                     const parts = bill.companyNameAndAddress ? bill.companyNameAndAddress.split(', ') : [''];
                     const cName = parts[0] || '-';
                     const cAddr = parts.length > 1 ? parts.slice(1).join(', ') : '-';
@@ -3671,7 +4024,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                           style={{ width: '16px', height: '16px', cursor: 'pointer', accentColor: activeTab === 'paid' ? '#10b981' : activeTab === 'paidAmount' ? '#2563eb' : activeTab === 'alreadyPaid' ? '#0891b2' : activeTab === 'pendingAmount' ? '#e11d48' : '#ca8a04' }}
                         />
                       </td>
-                      <td style={{ padding: '0.75rem' }}>{index + 1}</td>
+                      <td style={{ padding: '0.75rem' }}>{(currentPage - 1) * rowsPerPage + index + 1}</td>
                       <td style={{ padding: '0.75rem', fontWeight: '600' }}>{formatBillRegisterNo(bill.billRegisterNo, bill.receivedDate, bill.invoiceDate, bill.id)}</td>
                       <td style={{ padding: '0.75rem' }}>
                         {bill.status === 'REJECTED' ? (
@@ -3780,6 +4133,8 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                   })}
                 </tbody>
               </table>
+              {renderPagination(billsWithStats.length)}
+              </>
             )}
           </div>
           )}
