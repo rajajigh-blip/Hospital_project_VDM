@@ -2731,6 +2731,43 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                 </button>
               )}
 
+              {/* Add New Bill Entry Button (Visible only for Entry/Assistant roles - hidden on Superintendent & JAO) */}
+              {!['OS', 'OS_VERIFIER', 'SD', 'DO', 'JAO', 'JAO_APPROVER'].includes(assistantType) && (
+                <button
+                  type="button"
+                  onClick={() => window.location.href = '/bill-dashboard'}
+                  style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', padding: '0.45rem 0.85rem', borderRadius: '0.4rem', border: '1.5px solid #2563eb', backgroundColor: '#eff6ff', color: '#1d4ed8', cursor: 'pointer', fontWeight: '700', fontSize: '0.82rem' }}
+                  title="Go to Bill Registration / Entry"
+                >
+                  ➕ Add New Bill Entry
+                </button>
+              )}
+
+              {/* Bulk Update Button (Assistant level only - hidden on RC, Superintendent & JAO) */}
+              {!['RC', 'OS', 'OS_VERIFIER', 'SD', 'DO', 'JAO', 'JAO_APPROVER'].includes(assistantType) && (
+                <button
+                  type="button"
+                  onClick={openBulkEditModal}
+                  disabled={selectedBills.size === 0}
+                  style={{
+                    backgroundColor: selectedBills.size > 0 ? '#0284c7' : '#f1f5f9',
+                    color: selectedBills.size > 0 ? '#ffffff' : '#94a3b8',
+                    padding: '0.45rem 0.85rem',
+                    borderRadius: '0.4rem',
+                    border: 'none',
+                    fontWeight: '700',
+                    cursor: selectedBills.size > 0 ? 'pointer' : 'not-allowed',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.35rem',
+                    fontSize: '0.82rem'
+                  }}
+                  title="Bulk update details for selected bills"
+                >
+                  <Edit size={14} /> Bulk Update ({selectedBills.size})
+                </button>
+              )}
+
               <button
                 type="button"
                 onClick={() => setShowClearTestDataModal(true)}
