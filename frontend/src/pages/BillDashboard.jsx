@@ -491,30 +491,49 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
     setIsDeleting(true);
     const selectedList = bills.filter(b => selectedBills.has(b.id));
     const selectedIds = Array.from(selectedBills);
-    const selectedRegNos = selectedList.map(b => b.billRegisterNo).filter(Boolean);
+    const selectedPayload = selectedList.map(b => ({
+      id: b.id,
+      billRegisterNo: b.billRegisterNo
+    }));
 
     try {
       const token = localStorage.getItem('token') || localStorage.getItem('jwtToken') || sessionStorage.getItem('token');
       const headers = { 'Content-Type': 'application/json' };
       if (token) headers['Authorization'] = `Bearer ${token}`;
 
-      const res = await fetch(`${API_BASE_URL}/api/bills/route-to-os`, {
+      let res = await fetch(`${API_BASE_URL}/api/bills/workflow/move-bills`, {
         method: 'POST',
         headers,
         body: JSON.stringify({
-          ids: selectedIds,
-          regNos: selectedRegNos,
-          routedBy: 'Billing Dashboard Admin',
-          reason: 'Routed from Billing Dashboard to Superintendent / JAO'
+          ids: selectedPayload.length > 0 ? selectedPayload : selectedIds,
+          targetStage: 'OS',
+          action: 'FORWARD',
+          reason: 'Routed to Superintendent / JAO Dashboard',
+          sourceAssistant: 'BILLING_ENTRY'
         })
       });
+
+      if (!res.ok) {
+        res = await fetch(`${API_BASE_URL}/api/bills/route-to-os`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            ids: selectedIds,
+            regNos: selectedList.map(b => b.billRegisterNo).filter(Boolean),
+            routedBy: 'Billing Dashboard Admin',
+            reason: 'Routed from Billing Dashboard to Superintendent / JAO'
+          })
+        });
+      }
+
       const data = await res.json();
       if (res.ok && data.success) {
         alert(data.message || `${count} bill(s) successfully routed to Superintendent / JAO Dashboard.`);
         try {
           const stored = JSON.parse(localStorage.getItem('local_billing_entry_pushed_bills') || '[]');
           const idSet = new Set(selectedIds);
-          const updated = stored.filter(s => !idSet.has(s.id));
+          const regSet = new Set(selectedList.map(b => b.billRegisterNo).filter(Boolean));
+          const updated = stored.filter(s => !idSet.has(s.id) && !regSet.has(s.billRegisterNo));
           localStorage.setItem('local_billing_entry_pushed_bills', JSON.stringify(updated));
         } catch (e) {}
         setSelectedBills(new Set());
@@ -541,16 +560,31 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
       const headers = { 'Content-Type': 'application/json' };
       if (token) headers['Authorization'] = `Bearer ${token}`;
 
-      const res = await fetch(`${API_BASE_URL}/api/bills/route-to-os`, {
+      let res = await fetch(`${API_BASE_URL}/api/bills/workflow/move-bills`, {
         method: 'POST',
         headers,
         body: JSON.stringify({
-          ids: bill.id ? [bill.id] : [],
-          regNos: bill.billRegisterNo ? [bill.billRegisterNo] : [],
-          routedBy: 'Billing Dashboard Admin',
-          reason: 'Routed from Billing Dashboard to Superintendent / JAO'
+          ids: [{ id: bill.id, billRegisterNo: bill.billRegisterNo }],
+          targetStage: 'OS',
+          action: 'FORWARD',
+          reason: 'Routed to Superintendent / JAO Dashboard',
+          sourceAssistant: 'BILLING_ENTRY'
         })
       });
+
+      if (!res.ok) {
+        res = await fetch(`${API_BASE_URL}/api/bills/route-to-os`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            ids: bill.id ? [bill.id] : [],
+            regNos: bill.billRegisterNo ? [bill.billRegisterNo] : [],
+            routedBy: 'Billing Dashboard Admin',
+            reason: 'Routed from Billing Dashboard to Superintendent / JAO'
+          })
+        });
+      }
+
       const data = await res.json();
       if (res.ok && data.success) {
         alert(data.message || `Bill ${displayNo} successfully routed to Superintendent / JAO Dashboard.`);
