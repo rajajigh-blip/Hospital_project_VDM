@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import * as XLSX from 'xlsx';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
-import { Users, LogOut, FileText, Download, Calendar, ArrowRight, ClipboardCheck, Edit, X, Check, ArrowLeft, AlertCircle, Trash2, CheckCircle, BarChart2, List } from 'lucide-react';
+import { Users, LogOut, FileText, Download, Calendar, ArrowRight, ClipboardCheck, Edit, X, Check, ArrowLeft, AlertCircle, Trash2, CheckCircle, BarChart2, List, FileCheck } from 'lucide-react';
 import { SuccessModal, ConfirmModal } from '../components/UIComponents';
 import { RobotoRegular } from '../assets/Roboto-Regular';
 import './StockDashboard.css';
@@ -2476,7 +2476,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
               style={{ color: activeTab === 'alreadyPaid' ? '#0e7490' : '#155e75', fontWeight: activeTab === 'alreadyPaid' ? '700' : '600' }}
             >
               <FileCheck size={18} />
-              <span>Already Paid list ({alreadyPaidBills.length})</span>
+              <span>Already Paid list ({safeAlreadyPaidBills.length})</span>
             </button>
 
             <button 
@@ -2485,7 +2485,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
               style={{ color: activeTab === 'deleted' ? '#be185d' : '#831843', fontWeight: activeTab === 'deleted' ? '700' : '600' }}
             >
               <Trash2 size={18} />
-              <span>Deleted Bills ({deletedBills.length})</span>
+              <span>Deleted Bills ({safeDeletedBills.length})</span>
             </button>
 
             {['OS', 'OS_VERIFIER', 'SD', 'DO'].includes(assistantType) && (
@@ -3529,7 +3529,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                   <h2 style={{ margin: 0, color: '#9f1239', fontSize: '1.35rem', fontWeight: '800', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                     நீக்கப்பட்ட பில்கள் பட்டியல் (Deleted Bills Archive)
                     <span style={{ backgroundColor: '#e11d48', color: 'white', fontSize: '0.82rem', padding: '0.2rem 0.6rem', borderRadius: '9999px', fontWeight: '800' }}>
-                      {deletedBills.length}
+                      {safeDeletedBills.length}
                     </span>
                   </h2>
                   <span style={{ fontSize: '0.85rem', color: '#be123c', fontWeight: '600' }}>
@@ -3540,7 +3540,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
               <div style={{ textAlign: 'right' }}>
                 <span style={{ fontSize: '0.85rem', color: '#881337', fontWeight: '600', display: 'block' }}>TOTAL DELETED AMOUNT</span>
                 <span style={{ fontSize: '1.4rem', fontWeight: '800', color: '#9f1239' }}>
-                  ₹{deletedBills.reduce((sum, b) => sum + (parseFloat(b.amount) || 0), 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  ₹{deletedTotalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </span>
               </div>
             </div>
@@ -3554,7 +3554,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                   <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: '800', color: '#065f46', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                     செலுத்தப்பட்ட / முடிக்கப்பட்ட பில்கள் பட்டியல் (Paid / Completed Bills)
                     <span style={{ backgroundColor: '#10b981', color: 'white', fontSize: '0.8rem', padding: '0.15rem 0.55rem', borderRadius: '9999px', fontWeight: '700' }}>
-                      {paidBills.length}
+                      {safePaidBills.length}
                     </span>
                   </h3>
                   <p style={{ margin: '0.15rem 0 0 0', fontSize: '0.82rem', color: '#047857', fontWeight: '600' }}>
