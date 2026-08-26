@@ -392,7 +392,6 @@ public class NewBillDetailService {
     }
 
     @Transactional
-    @Transactional
     public NewBillDetail pushBackToBillingEntry(Long deletedBillId, String reason) {
         return pushBackToTargetStage(deletedBillId, "BILLING_ENTRY", reason);
     }
