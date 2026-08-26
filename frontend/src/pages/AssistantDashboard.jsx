@@ -1394,7 +1394,9 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
   const currentSourceBills = (() => {
     if (activeTab === 'deleted') return deletedBills;
     if (activeTab === 'paid') return paidBills;
+    if (activeTab === 'paidAmount') return [...paidBills].sort((a, b) => (parseFloat(b.amount) || 0) - (parseFloat(a.amount) || 0));
     if (activeTab === 'alreadyPaid') return alreadyPaidBills;
+    if (activeTab === 'pendingAmount') return [...bills].sort((a, b) => (parseFloat(b.amount) || 0) - (parseFloat(a.amount) || 0));
     if (activeTab === 'forwarded') return forwardedBills;
     if (activeTab === 'all') return allBills;
     return bills;
@@ -2303,7 +2305,14 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
               Task Overview
             </div>
           </div>
-          <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+          <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
+            <button
+              onClick={() => window.location.href = '/bill-dashboard'}
+              style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.5rem 1rem', borderRadius: '0.4rem', border: '1.5px solid #2563eb', backgroundColor: '#eff6ff', color: '#1d4ed8', cursor: 'pointer', fontWeight: '700', fontSize: '0.9rem' }}
+              title="Go to Bill Registration / Entry"
+            >
+              ➕ Add New Bill Entry
+            </button>
             <button
               onClick={() => setShowPendingReportModal(true)}
               style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.5rem 1rem', borderRadius: '0.4rem', border: '1.5px solid #ca8a04', backgroundColor: '#fefce8', color: '#854d0e', cursor: 'pointer', fontWeight: '600', fontSize: '0.9rem' }}
@@ -2419,7 +2428,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                 <div style={{ fontSize: '0.78rem', fontWeight: '600', color: '#be123c', marginTop: '0.2rem' }}>Total Pending Amount</div>
               </div>
               <button
-                onClick={() => setActiveTab('pending')}
+                onClick={() => setActiveTab('pendingAmount')}
                 style={{
                   marginTop: '0.75rem',
                   backgroundColor: '#e11d48',
@@ -2495,14 +2504,14 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
             {assistantType !== 'RC' && (
               <div 
                 style={{ 
-                  backgroundColor: activeTab === 'paid' ? '#eff6ff' : '#ffffff', 
+                  backgroundColor: activeTab === 'paidAmount' ? '#eff6ff' : '#ffffff', 
                   borderRadius: '0.75rem', 
                   padding: '1rem 1.15rem', 
                   display: 'flex', 
                   flexDirection: 'column', 
                   justifyContent: 'space-between', 
-                  border: activeTab === 'paid' ? '2.5px solid #2563eb' : '1.5px solid #bfdbfe', 
-                  boxShadow: activeTab === 'paid' ? '0 6px 16px rgba(37, 99, 235, 0.18)' : '0 2px 6px rgba(0,0,0,0.04)',
+                  border: activeTab === 'paidAmount' ? '2.5px solid #2563eb' : '1.5px solid #bfdbfe', 
+                  boxShadow: activeTab === 'paidAmount' ? '0 6px 16px rgba(37, 99, 235, 0.18)' : '0 2px 6px rgba(0,0,0,0.04)',
                   transition: 'all 0.2s',
                   minHeight: '150px'
                 }}
@@ -2518,7 +2527,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                   <div style={{ fontSize: '0.78rem', fontWeight: '600', color: '#2563eb', marginTop: '0.2rem' }}>Total Paid / Completed Amount</div>
                 </div>
                 <button
-                  onClick={() => setActiveTab('paid')}
+                  onClick={() => setActiveTab('paidAmount')}
                   style={{
                     marginTop: '0.75rem',
                     backgroundColor: '#2563eb',
@@ -3183,7 +3192,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                     </span>
                   </h2>
                   <span style={{ fontSize: '0.85rem', color: '#be123c', fontWeight: '600' }}>
-                    நீக்கப்பட்ட பில்களை மேற்பார்வையிடலாம், தேவையான Dashboard/Level-க்கு (Push Back) அனுப்பலாம் அல்லது மீட்டெடுக்கலாம்.
+                    நீக்கப்பட்ட பில்களை மேற்பார்வையிடலாம், தேவையான Dashboard/Level-க்கு (Push Back) அனுப்பலாம் அல்லது நிரந்தரமாக நீக்கலாம்.
                   </span>
                 </div>
               </div>
@@ -3202,7 +3211,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                 </div>
                 <div>
                   <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: '800', color: '#065f46', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                    செலுத்தப்பட்ட/ முடிக்கப்பட்ட பில்கள் பட்டியல்
+                    செலுத்தப்பட்ட / முடிக்கப்பட்ட பில்கள் பட்டியல் (Paid / Completed Bills)
                     <span style={{ backgroundColor: '#10b981', color: 'white', fontSize: '0.8rem', padding: '0.15rem 0.55rem', borderRadius: '9999px', fontWeight: '700' }}>
                       {paidBills.length}
                     </span>
@@ -3211,6 +3220,37 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                     அங்கீகரிக்கப்பட்ட, செலுத்தப்பட்ட அல்லது முடிக்கப்பட்ட பில்கள்.
                   </p>
                 </div>
+              </div>
+              <div style={{ textAlign: 'right' }}>
+                <span style={{ fontSize: '0.82rem', color: '#065f46', fontWeight: '600', display: 'block' }}>TOTAL PAID AMOUNT</span>
+                <span style={{ fontSize: '1.25rem', fontWeight: '800', color: '#047857' }}>
+                  ₹{paidBills.reduce((sum, b) => sum + (parseFloat(b.amount) || 0), 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                </span>
+              </div>
+            </div>
+          ) : activeTab === 'paidAmount' ? (
+            <div style={{ backgroundColor: '#eff6ff', padding: '1rem 1.25rem', borderRadius: '0.6rem', marginBottom: '1rem', border: '1.5px solid #bfdbfe', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                <div style={{ backgroundColor: '#2563eb', color: 'white', padding: '0.5rem', borderRadius: '0.4rem', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                  <CheckCircle size={20} />
+                </div>
+                <div>
+                  <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: '800', color: '#1e3a8a', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                    செலுத்தப்பட்ட தொகை விவரப் பட்டியல் (Paid Amount Breakdown Table)
+                    <span style={{ backgroundColor: '#2563eb', color: 'white', fontSize: '0.8rem', padding: '0.15rem 0.55rem', borderRadius: '9999px', fontWeight: '700' }}>
+                      {paidBills.length}
+                    </span>
+                  </h3>
+                  <p style={{ margin: '0.15rem 0 0 0', fontSize: '0.82rem', color: '#1d4ed8', fontWeight: '600' }}>
+                    செலுத்தப்பட்ட தொகையின் அடிப்படையில் வரிசைப்படுத்தப்பட்ட பட்டியல் (Sorted by Amount).
+                  </p>
+                </div>
+              </div>
+              <div style={{ textAlign: 'right' }}>
+                <span style={{ fontSize: '0.82rem', color: '#1e3a8a', fontWeight: '600', display: 'block' }}>TOTAL PAID AMOUNT</span>
+                <span style={{ fontSize: '1.25rem', fontWeight: '800', color: '#1d4ed8' }}>
+                  ₹{paidBills.reduce((sum, b) => sum + (parseFloat(b.amount) || 0), 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                </span>
               </div>
             </div>
           ) : activeTab === 'alreadyPaid' ? (
@@ -3238,23 +3278,54 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                 </span>
               </div>
             </div>
-          ) : (
-            <div style={{ backgroundColor: '#fdf2f8', padding: '1rem 1.25rem', borderRadius: '0.6rem', marginBottom: '1rem', border: '1.5px solid #fbcfe8', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap' }}>
+          ) : activeTab === 'pendingAmount' ? (
+            <div style={{ backgroundColor: '#fff1f2', padding: '1rem 1.25rem', borderRadius: '0.6rem', marginBottom: '1rem', border: '1.5px solid #fecdd3', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-                <div style={{ backgroundColor: '#be185d', color: 'white', padding: '0.5rem', borderRadius: '0.4rem', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                <div style={{ backgroundColor: '#e11d48', color: 'white', padding: '0.5rem', borderRadius: '0.4rem', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                   <FileText size={20} />
                 </div>
                 <div>
-                  <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: '800', color: '#831843', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                    நிலுவையில் உள்ள பில்கள் பட்டியல்
-                    <span style={{ backgroundColor: '#be185d', color: 'white', fontSize: '0.8rem', padding: '0.15rem 0.55rem', borderRadius: '9999px', fontWeight: '700' }}>
+                  <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: '800', color: '#9f1239', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                    நிலுவை தொகை விவரப் பட்டியல் (Pending Amount Breakdown Table)
+                    <span style={{ backgroundColor: '#e11d48', color: 'white', fontSize: '0.8rem', padding: '0.15rem 0.55rem', borderRadius: '9999px', fontWeight: '700' }}>
                       {bills.length}
                     </span>
                   </h3>
-                  <p style={{ margin: '0.15rem 0 0 0', fontSize: '0.82rem', color: '#9d174d', fontWeight: '600' }}>
-                    அங்கீகாரம் / பணம் செலுத்தப்பட வேண்டிய பில்கள் (Pending Live Queue).
+                  <p style={{ margin: '0.15rem 0 0 0', fontSize: '0.82rem', color: '#be123c', fontWeight: '600' }}>
+                    நிலுவை தொகையின் அடிப்படையில் வரிசைப்படுத்தப்பட்ட பட்டியல் (Sorted by Amount).
                   </p>
                 </div>
+              </div>
+              <div style={{ textAlign: 'right' }}>
+                <span style={{ fontSize: '0.82rem', color: '#881337', fontWeight: '600', display: 'block' }}>TOTAL PENDING AMOUNT</span>
+                <span style={{ fontSize: '1.25rem', fontWeight: '800', color: '#9f1239' }}>
+                  ₹{bills.reduce((sum, b) => sum + (parseFloat(b.amount) || 0), 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                </span>
+              </div>
+            </div>
+          ) : (
+            <div style={{ backgroundColor: '#fefce8', padding: '1rem 1.25rem', borderRadius: '0.6rem', marginBottom: '1rem', border: '1.5px solid #fef08a', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                <div style={{ backgroundColor: '#ca8a04', color: 'white', padding: '0.5rem', borderRadius: '0.4rem', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                  <FileText size={20} />
+                </div>
+                <div>
+                  <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: '800', color: '#854d0e', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                    நிலுவையில் உள்ள பில்கள் பட்டியல் (Pending Bills Live Queue)
+                    <span style={{ backgroundColor: '#ca8a04', color: 'white', fontSize: '0.8rem', padding: '0.15rem 0.55rem', borderRadius: '9999px', fontWeight: '700' }}>
+                      {bills.length}
+                    </span>
+                  </h3>
+                  <p style={{ margin: '0.15rem 0 0 0', fontSize: '0.82rem', color: '#a16207', fontWeight: '600' }}>
+                    அங்கீகாரம் / பணம் செலுத்தப்பட வேண்டிய பில்கள் (Pending Live Table).
+                  </p>
+                </div>
+              </div>
+              <div style={{ textAlign: 'right' }}>
+                <span style={{ fontSize: '0.82rem', color: '#854d0e', fontWeight: '600', display: 'block' }}>TOTAL PENDING AMOUNT</span>
+                <span style={{ fontSize: '1.25rem', fontWeight: '800', color: '#854d0e' }}>
+                  ₹{bills.reduce((sum, b) => sum + (parseFloat(b.amount) || 0), 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                </span>
               </div>
             </div>
           )}
@@ -3536,33 +3607,36 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
               </div>
             ) : (
               <table className="table table-bordered table-hover" style={{ width: 'max-content', borderCollapse: 'collapse', textAlign: 'left', minWidth: '100%' }}>
-                <thead style={{ backgroundColor: '#fdf2f8', borderBottom: '2px solid #fbcfe8' }}>
+                <thead style={{
+                  backgroundColor: activeTab === 'paid' ? '#ecfdf5' : activeTab === 'paidAmount' ? '#eff6ff' : activeTab === 'alreadyPaid' ? '#ecfeff' : activeTab === 'pendingAmount' ? '#fff1f2' : '#fefce8',
+                  borderBottom: `2px solid ${activeTab === 'paid' ? '#a7f3d0' : activeTab === 'paidAmount' ? '#bfdbfe' : activeTab === 'alreadyPaid' ? '#a5f3fc' : activeTab === 'pendingAmount' ? '#fecdd3' : '#fef08a'}`
+                }}>
                   <tr>
                     <th style={{ padding: '0.75rem', width: '40px' }}>
                       <input 
                         type="checkbox" 
                         checked={filteredBills.length > 0 && selectedBills.size === filteredBills.length}
                         onChange={handleSelectAll}
-                        style={{ width: '16px', height: '16px', cursor: 'pointer', accentColor: '#be185d' }}
+                        style={{ width: '16px', height: '16px', cursor: 'pointer', accentColor: activeTab === 'paid' ? '#10b981' : activeTab === 'paidAmount' ? '#2563eb' : activeTab === 'alreadyPaid' ? '#0891b2' : activeTab === 'pendingAmount' ? '#e11d48' : '#ca8a04' }}
                       />
                     </th>
-                    <th style={{ padding: '0.75rem', color: '#831843', fontWeight: '600', fontSize: '0.85rem' }}>Sl.No</th>
-                    <th style={{ padding: '0.75rem', color: '#831843', fontWeight: '600', fontSize: '0.85rem' }}>Bill Register No</th>
-                    <th style={{ padding: '0.75rem', color: '#831843', fontWeight: '600', fontSize: '0.85rem' }}>Status</th>
-                    <th style={{ padding: '0.75rem', color: '#831843', fontWeight: '600', fontSize: '0.85rem' }}>Received Date</th>
-                    <th style={{ padding: '0.75rem', color: '#831843', fontWeight: '600', fontSize: '0.85rem' }}>Company Name</th>
-                    <th style={{ padding: '0.75rem', color: '#831843', fontWeight: '600', fontSize: '0.85rem' }}>Address</th>
-                    <th style={{ padding: '0.75rem', color: '#831843', fontWeight: '600', fontSize: '0.85rem' }}>Invoice No</th>
-                    <th style={{ padding: '0.75rem', color: '#831843', fontWeight: '600', fontSize: '0.85rem' }}>Invoice Date</th>
-                    <th style={{ padding: '0.75rem', color: '#1e3a8a', backgroundColor: '#eff6ff', fontWeight: '600', fontSize: '0.85rem' }}>Invoice Amount (₹)</th>
-                    <th style={{ padding: '0.75rem', color: '#1e3a8a', backgroundColor: '#eff6ff', fontWeight: '600', fontSize: '0.85rem' }}>Running Total (₹)</th>
-                    <th style={{ padding: '0.75rem', color: '#9f1239', backgroundColor: '#fff1f2', fontWeight: '600', fontSize: '0.85rem' }}>No. of Days Pending</th>
-                    <th style={{ padding: '0.75rem', color: '#831843', fontWeight: '600', fontSize: '0.85rem' }}>Supply Order No</th>
-                    <th style={{ padding: '0.75rem', color: '#831843', fontWeight: '600', fontSize: '0.85rem' }}>Supply Order Date</th>
-                    <th style={{ padding: '0.75rem', color: '#831843', fontWeight: '600', fontSize: '0.85rem' }}>Sub Head</th>
-                    <th style={{ padding: '0.75rem', color: '#831843', fontWeight: '600', fontSize: '0.85rem' }}>Detail Head</th>
-                    <th style={{ padding: '0.75rem', color: '#831843', fontWeight: '600', fontSize: '0.85rem' }}>Stock Book Name</th>
-                    <th style={{ padding: '0.75rem', color: '#831843', fontWeight: '600', fontSize: '0.85rem' }}>Stock Book Page No</th>
+                    <th style={{ padding: '0.75rem', color: activeTab === 'paid' ? '#065f46' : activeTab === 'paidAmount' ? '#1e3a8a' : activeTab === 'alreadyPaid' ? '#155e75' : activeTab === 'pendingAmount' ? '#9f1239' : '#854d0e', fontWeight: '700', fontSize: '0.85rem' }}>Sl.No</th>
+                    <th style={{ padding: '0.75rem', color: activeTab === 'paid' ? '#065f46' : activeTab === 'paidAmount' ? '#1e3a8a' : activeTab === 'alreadyPaid' ? '#155e75' : activeTab === 'pendingAmount' ? '#9f1239' : '#854d0e', fontWeight: '700', fontSize: '0.85rem' }}>Bill Register No</th>
+                    <th style={{ padding: '0.75rem', color: activeTab === 'paid' ? '#065f46' : activeTab === 'paidAmount' ? '#1e3a8a' : activeTab === 'alreadyPaid' ? '#155e75' : activeTab === 'pendingAmount' ? '#9f1239' : '#854d0e', fontWeight: '700', fontSize: '0.85rem' }}>Status</th>
+                    <th style={{ padding: '0.75rem', color: activeTab === 'paid' ? '#065f46' : activeTab === 'paidAmount' ? '#1e3a8a' : activeTab === 'alreadyPaid' ? '#155e75' : activeTab === 'pendingAmount' ? '#9f1239' : '#854d0e', fontWeight: '700', fontSize: '0.85rem' }}>Received Date</th>
+                    <th style={{ padding: '0.75rem', color: activeTab === 'paid' ? '#065f46' : activeTab === 'paidAmount' ? '#1e3a8a' : activeTab === 'alreadyPaid' ? '#155e75' : activeTab === 'pendingAmount' ? '#9f1239' : '#854d0e', fontWeight: '700', fontSize: '0.85rem' }}>Company Name</th>
+                    <th style={{ padding: '0.75rem', color: activeTab === 'paid' ? '#065f46' : activeTab === 'paidAmount' ? '#1e3a8a' : activeTab === 'alreadyPaid' ? '#155e75' : activeTab === 'pendingAmount' ? '#9f1239' : '#854d0e', fontWeight: '700', fontSize: '0.85rem' }}>Address</th>
+                    <th style={{ padding: '0.75rem', color: activeTab === 'paid' ? '#065f46' : activeTab === 'paidAmount' ? '#1e3a8a' : activeTab === 'alreadyPaid' ? '#155e75' : activeTab === 'pendingAmount' ? '#9f1239' : '#854d0e', fontWeight: '700', fontSize: '0.85rem' }}>Invoice No</th>
+                    <th style={{ padding: '0.75rem', color: activeTab === 'paid' ? '#065f46' : activeTab === 'paidAmount' ? '#1e3a8a' : activeTab === 'alreadyPaid' ? '#155e75' : activeTab === 'pendingAmount' ? '#9f1239' : '#854d0e', fontWeight: '700', fontSize: '0.85rem' }}>Invoice Date</th>
+                    <th style={{ padding: '0.75rem', color: '#1e3a8a', backgroundColor: '#eff6ff', fontWeight: '700', fontSize: '0.85rem' }}>Invoice Amount (₹)</th>
+                    <th style={{ padding: '0.75rem', color: '#1e3a8a', backgroundColor: '#eff6ff', fontWeight: '700', fontSize: '0.85rem' }}>Running Total (₹)</th>
+                    <th style={{ padding: '0.75rem', color: '#9f1239', backgroundColor: '#fff1f2', fontWeight: '700', fontSize: '0.85rem' }}>No. of Days Pending</th>
+                    <th style={{ padding: '0.75rem', color: activeTab === 'paid' ? '#065f46' : activeTab === 'paidAmount' ? '#1e3a8a' : activeTab === 'alreadyPaid' ? '#155e75' : activeTab === 'pendingAmount' ? '#9f1239' : '#854d0e', fontWeight: '700', fontSize: '0.85rem' }}>Supply Order No</th>
+                    <th style={{ padding: '0.75rem', color: activeTab === 'paid' ? '#065f46' : activeTab === 'paidAmount' ? '#1e3a8a' : activeTab === 'alreadyPaid' ? '#155e75' : activeTab === 'pendingAmount' ? '#9f1239' : '#854d0e', fontWeight: '700', fontSize: '0.85rem' }}>Supply Order Date</th>
+                    <th style={{ padding: '0.75rem', color: activeTab === 'paid' ? '#065f46' : activeTab === 'paidAmount' ? '#1e3a8a' : activeTab === 'alreadyPaid' ? '#155e75' : activeTab === 'pendingAmount' ? '#9f1239' : '#854d0e', fontWeight: '700', fontSize: '0.85rem' }}>Sub Head</th>
+                    <th style={{ padding: '0.75rem', color: activeTab === 'paid' ? '#065f46' : activeTab === 'paidAmount' ? '#1e3a8a' : activeTab === 'alreadyPaid' ? '#155e75' : activeTab === 'pendingAmount' ? '#9f1239' : '#854d0e', fontWeight: '700', fontSize: '0.85rem' }}>Detail Head</th>
+                    <th style={{ padding: '0.75rem', color: activeTab === 'paid' ? '#065f46' : activeTab === 'paidAmount' ? '#1e3a8a' : activeTab === 'alreadyPaid' ? '#155e75' : activeTab === 'pendingAmount' ? '#9f1239' : '#854d0e', fontWeight: '700', fontSize: '0.85rem' }}>Stock Book Name</th>
+                    <th style={{ padding: '0.75rem', color: activeTab === 'paid' ? '#065f46' : activeTab === 'paidAmount' ? '#1e3a8a' : activeTab === 'alreadyPaid' ? '#155e75' : activeTab === 'pendingAmount' ? '#9f1239' : '#854d0e', fontWeight: '700', fontSize: '0.85rem' }}>Stock Book Page No</th>
                     {assistantType !== 'RC' && (
                       <>
                         <th style={{ padding: '0.75rem', color: '#047857', fontWeight: '600', fontSize: '0.85rem', borderLeft: '2px solid #34d399' }}>Payment Status (Auto)</th>
@@ -3584,13 +3658,17 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                     const cName = parts[0] || '-';
                     const cAddr = parts.length > 1 ? parts.slice(1).join(', ') : '-';
                     return (
-                    <tr key={bill.id} style={{ borderBottom: '1px solid #fbcfe8', fontSize: '0.9rem', backgroundColor: selectedBills.has(bill.id) ? '#fdf2f8' : 'transparent' }}>
+                    <tr key={bill.id} style={{
+                      borderBottom: `1px solid ${activeTab === 'paid' ? '#a7f3d0' : activeTab === 'paidAmount' ? '#bfdbfe' : activeTab === 'alreadyPaid' ? '#a5f3fc' : activeTab === 'pendingAmount' ? '#fecdd3' : '#fef08a'}`,
+                      fontSize: '0.9rem',
+                      backgroundColor: selectedBills.has(bill.id) ? (activeTab === 'paid' ? '#ecfdf5' : activeTab === 'paidAmount' ? '#eff6ff' : activeTab === 'alreadyPaid' ? '#ecfeff' : activeTab === 'pendingAmount' ? '#fff1f2' : '#fefce8') : 'transparent'
+                    }}>
                       <td style={{ padding: '0.75rem' }}>
                         <input 
                           type="checkbox" 
                           checked={selectedBills.has(bill.id)}
                           onChange={() => handleSelectBill(bill.id)}
-                          style={{ width: '16px', height: '16px', cursor: 'pointer', accentColor: '#be185d' }}
+                          style={{ width: '16px', height: '16px', cursor: 'pointer', accentColor: activeTab === 'paid' ? '#10b981' : activeTab === 'paidAmount' ? '#2563eb' : activeTab === 'alreadyPaid' ? '#0891b2' : activeTab === 'pendingAmount' ? '#e11d48' : '#ca8a04' }}
                         />
                       </td>
                       <td style={{ padding: '0.75rem' }}>{index + 1}</td>
