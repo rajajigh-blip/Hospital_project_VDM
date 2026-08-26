@@ -2552,13 +2552,15 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
             </div>
           </div>
           <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
-            <button
-              onClick={() => window.location.href = '/bill-dashboard'}
-              style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.5rem 1rem', borderRadius: '0.4rem', border: '1.5px solid #2563eb', backgroundColor: '#eff6ff', color: '#1d4ed8', cursor: 'pointer', fontWeight: '700', fontSize: '0.9rem' }}
-              title="Go to Bill Registration / Entry"
-            >
-              ➕ Add New Bill Entry
-            </button>
+            {!['OS', 'OS_VERIFIER', 'SD', 'DO', 'JAO', 'JAO_APPROVER'].includes(assistantType) && (
+              <button
+                onClick={() => window.location.href = '/bill-dashboard'}
+                style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.5rem 1rem', borderRadius: '0.4rem', border: '1.5px solid #2563eb', backgroundColor: '#eff6ff', color: '#1d4ed8', cursor: 'pointer', fontWeight: '700', fontSize: '0.9rem' }}
+                title="Go to Bill Registration / Entry"
+              >
+                ➕ Add New Bill Entry
+              </button>
+            )}
             <button
               onClick={() => setShowPendingReportModal(true)}
               style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.5rem 1rem', borderRadius: '0.4rem', border: '1.5px solid #ca8a04', backgroundColor: '#fefce8', color: '#854d0e', cursor: 'pointer', fontWeight: '600', fontSize: '0.9rem' }}
@@ -3406,8 +3408,8 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                 </button>
               )}
 
-              {/* Bulk Update Button (for non-RC and non-JAO roles) */}
-              {assistantType !== 'RC' && assistantType !== 'JAO' && assistantType !== 'JAO_APPROVER' && (
+              {/* Bulk Update Button (for Assistant level only - locked for Superintendent & JAO) */}
+              {!['RC', 'OS', 'OS_VERIFIER', 'SD', 'DO', 'JAO', 'JAO_APPROVER'].includes(assistantType) && (
                 <button
                   onClick={openBulkEditModal}
                   disabled={selectedBills.size === 0}
