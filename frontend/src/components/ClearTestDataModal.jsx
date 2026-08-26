@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { ShieldAlert, Trash2, X, Lock, CheckCircle2, AlertTriangle } from 'lucide-react';
 import './ClearTestDataModal.css';
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080';
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
 
 export const ClearTestDataModal = ({ isOpen, onClose, onSuccess, assistantType, assistantName }) => {
   const [step, setStep] = useState(1); // 1: Password/PIN, 2: Confirmation text

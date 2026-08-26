@@ -189,4 +189,86 @@ public class AdminController {
         }
         return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(Map.of("message", "Failed to toggle or cannot modify Super Admin", "success", false));
     }
+
+    @Autowired(required = false)
+    private com.example.demo.repository.A1Repository a1Repository;
+
+    @Autowired(required = false)
+    private com.example.demo.repository.A2Repository a2Repository;
+
+    @Autowired(required = false)
+    private com.example.demo.repository.A3Repository a3Repository;
+
+    @Autowired(required = false)
+    private com.example.demo.repository.A4Repository a4Repository;
+
+    @Autowired(required = false)
+    private com.example.demo.repository.AssistantBillRepository assistantBillRepository;
+
+    @Autowired(required = false)
+    private com.example.demo.repository.ApprovalBillRepository approvalBillRepository;
+
+    @Autowired(required = false)
+    private com.example.demo.repository.NewBillDetailRepository newBillDetailRepository;
+
+    @Autowired(required = false)
+    private com.example.demo.repository.DeletedBillRepository deletedBillRepository;
+
+    @Autowired(required = false)
+    private com.example.demo.repository.StockOfficerBillRepository stockOfficerBillRepository;
+
+    @Autowired(required = false)
+    private com.example.demo.repository.BillSectionOfficerBillRepository billSectionOfficerBillRepository;
+
+    @PostMapping("/clear-test-data")
+    public ResponseEntity<?> clearTestData(@RequestBody Map<String, Object> payload) {
+        String pin = (String) payload.get("pin");
+        String systemMode = (String) payload.get("systemMode");
+
+        if ("PRODUCTION".equalsIgnoreCase(systemMode)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(Map.of("success", false, "message", "Action blocked: System is in PRODUCTION Mode."));
+        }
+
+        if (pin == null || pin.trim().length() < 3) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(Map.of("success", false, "message", "Valid Security PIN/Password required."));
+        }
+
+        try {
+            long a1Count = a1Repository != null ? a1Repository.count() : 0;
+            long a2Count = a2Repository != null ? a2Repository.count() : 0;
+            long a3Count = a3Repository != null ? a3Repository.count() : 0;
+            long a4Count = a4Repository != null ? a4Repository.count() : 0;
+            long rcCount = assistantBillRepository != null ? assistantBillRepository.count() : 0;
+            long approvalCount = approvalBillRepository != null ? approvalBillRepository.count() : 0;
+            long newBillCount = newBillDetailRepository != null ? newBillDetailRepository.count() : 0;
+            long deletedCount = deletedBillRepository != null ? deletedBillRepository.count() : 0;
+            long stockCount = stockOfficerBillRepository != null ? stockOfficerBillRepository.count() : 0;
+            long bsoCount = billSectionOfficerBillRepository != null ? billSectionOfficerBillRepository.count() : 0;
+
+            if (a1Repository != null) a1Repository.deleteAll();
+            if (a2Repository != null) a2Repository.deleteAll();
+            if (a3Repository != null) a3Repository.deleteAll();
+            if (a4Repository != null) a4Repository.deleteAll();
+            if (assistantBillRepository != null) assistantBillRepository.deleteAll();
+            if (approvalBillRepository != null) approvalBillRepository.deleteAll();
+            if (deletedBillRepository != null) deletedBillRepository.deleteAll();
+            if (stockOfficerBillRepository != null) stockOfficerBillRepository.deleteAll();
+            if (billSectionOfficerBillRepository != null) billSectionOfficerBillRepository.deleteAll();
+            if (newBillDetailRepository != null) newBillDetailRepository.deleteAll();
+
+            long totalCleared = a1Count + a2Count + a3Count + a4Count + rcCount + approvalCount + newBillCount + deletedCount + stockCount + bsoCount;
+
+            return ResponseEntity.ok(Map.of(
+                    "success", true,
+                    "message", "All test data successfully purged from all workflow tables.",
+                    "totalRecordsCleared", totalCleared
+            ));
+        } catch (Exception e) {
+            e.printStackTrace();
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                    .body(Map.of("success", false, "message", "Failed to clear test data: " + e.getMessage()));
+        }
+    }
 }
