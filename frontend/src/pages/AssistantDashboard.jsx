@@ -338,20 +338,31 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     window.open(`${API_BASE_URL}/api/assistant-tables/${assistantType}/download-supply-order/${id}`, '_blank');
   };
 
-    const validateMandatoryPaymentFields = () => {
+      const validateMandatoryPaymentFields = () => {
     if (!editForm.paymentMode || editForm.paymentMode.trim() === '') {
       setModalError('Payment Mode is mandatory. Please select a Payment Mode.');
       return false;
     }
-    // Auto-populate operating date seamlessly without ever throwing an error
+    
+    // Strict Net Amount Validation: Must be a valid numeric value (> 0)
+    const rawNet = editForm.paidInvoiceAmount;
+    const parsedNet = parseFloat(rawNet);
+    if (rawNet === '' || rawNet === null || rawNet === undefined || isNaN(parsedNet) || parsedNet <= 0) {
+      setModalError('Calculated Net Amount Total is invalid. Please select valid bills with numeric amounts.');
+      return false;
+    }
+
+    // Auto-populate operating date seamlessly without throwing error
     if (!editForm.paidDate || editForm.paidDate.trim() === '') {
       editForm.paidDate = getAutoOperatingDate();
     }
+
     if (!editForm.paymentChequeTokenNo || editForm.paymentChequeTokenNo.trim() === '') {
       setModalError('Payment Cheque / Token No is mandatory. Please enter Payment Cheque / Token No.');
       return false;
     }
-    // Gross Amount is 100% independent - user input is accepted as-is without any comparison or rejection
+
+    // Gross Amount is 100% independent - ANY numeric value is accepted, never compared with Net Amount to reject!
     setModalError('');
     return true;
   };
@@ -1159,18 +1170,23 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     XLSX.writeFile(workbook, `Assistant_${assistantType}_Pending_Report.xlsx`);
   };
 
-  const openBulkEditModal = () => {
+    const openBulkEditModal = () => {
     setIsBulkEditing(true);
     setModalError('');
     const selectedList = bills.filter(b => selectedBills.has(b.id));
-    const totalSum = selectedList.reduce((sum, b) => sum + (parseFloat(b.amount) || 0), 0);
-    const formattedSum = totalSum > 0 ? totalSum.toFixed(2) : '';
+    let totalSum = 0;
+    selectedList.forEach(b => {
+      const raw = (b.paidInvoiceAmount !== null && b.paidInvoiceAmount !== undefined && b.paidInvoiceAmount !== '') ? b.paidInvoiceAmount : b.amount;
+      const parsed = parseFloat(raw);
+      if (!isNaN(parsed)) totalSum += parsed;
+    });
+    const formattedSum = totalSum > 0 ? totalSum.toFixed(2) : '0.00';
     setEditForm({
       pendingPaid: 'Pending',
       paymentMode: '',
       paidInvoiceAmount: formattedSum,
       billNetAmount: formattedSum,
-      paidDate: '',
+      paidDate: getAutoOperatingDate(),
       paymentChequeTokenNo: ''
     });
   };
@@ -2229,7 +2245,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                   }}
                 >
                   <CreditCard size={16} />
-                  Bulk Payment ({selectedBills.size})
+                  Bulk Payment ({selectedBills.size}) {selectedBillsSummary.netSum > 0 ? `• ₹${selectedBillsSummary.formattedNetSum}` : ''}
                 </button>
               )}
 
