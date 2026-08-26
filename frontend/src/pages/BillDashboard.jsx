@@ -2287,49 +2287,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                   </div>
                 </form>
                 ) : (
-                  (() => {
-                    if (!isUnifiedView && !bulkUploadAccess) {
-                      return (
-                        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '3rem 1rem' }}>
-                          <div style={{ backgroundColor: 'white', padding: '3rem', borderRadius: '1rem', boxShadow: '0 10px 25px rgba(0,0,0,0.1)', maxWidth: '500px', width: '100%', textAlign: 'center' }}>
-                            <div style={{ backgroundColor: '#eff6ff', width: '80px', height: '80px', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 1.5rem auto' }}>
-                              <Lock size={40} color="#3b82f6" />
-                            </div>
-                            <h2 style={{ fontSize: '1.75rem', fontWeight: '800', color: '#1e293b', marginBottom: '0.5rem' }}>Security Lock</h2>
-                            <p style={{ color: '#64748b', marginBottom: '2rem', lineHeight: '1.5' }}>
-                              Access to the Bulk Excel Upload section is locked. Please request approval from a Higher Official.
-                            </p>
-                            
-                            {error && <div style={{ backgroundColor: '#fef2f2', color: '#991b1b', padding: '0.75rem', borderRadius: '0.5rem', marginBottom: '1.5rem', fontSize: '0.9rem', fontWeight: '500' }}>{error}</div>}
-
-                            <button 
-                              onClick={checkPendingBillsAccess}
-                              style={{ width: '100%', 
-                                padding: '0.85rem', 
-                                backgroundColor: '#3b82f6', 
-                                color: 'white', 
-                                border: 'none', 
-                                borderRadius: '0.5rem', 
-                                fontSize: '1rem', 
-                                fontWeight: '700', 
-                                cursor: 'pointer', 
-                                opacity: 1, 
-                                transition: 'background-color 0.2s', 
-                                display: 'flex', 
-                                justifyContent: 'center', 
-                                alignItems: 'center', 
-                                gap: '0.5rem' }}
-                            >
-                              {isCheckingAccess ? <RefreshCw size={18} className="spin-animation" /> : <ShieldCheck size={18} />}
-                              {isCheckingAccess ? 'Checking Access...' : 'Check Access Status'}
-                            </button>
-                          </div>
-                        </div>
-                      );
-                    }
-
-                    return (
-                      <div className="bulk-upload-container" style={{ display: 'flex', flexDirection: 'column', gap: '1rem', height: '100%', overflowY: 'auto', paddingRight: '0.25rem' }}>
+                  <div className="bulk-upload-container" style={{ display: 'flex', flexDirection: 'column', gap: '1rem', height: '100%', overflowY: 'auto', paddingRight: '0.25rem' }}>
                         {/* Bulk Header Card */}
                         <div style={{ backgroundColor: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '0.75rem', padding: '1rem 1.25rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
                           <div>
@@ -2616,8 +2574,6 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                           )}
                         </div>
                       </div>
-                    );
-                  })()
                 )}
               </div>
 
