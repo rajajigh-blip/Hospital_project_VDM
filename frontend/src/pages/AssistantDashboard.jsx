@@ -217,6 +217,30 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
   const [selectedBills, setSelectedBills] = useState(new Set());
   const [isForwardingBulk, setIsForwardingBulk] = useState(false);
   const [filters, setFilters] = useState([{ column: 'All Columns', value: '' }]);
+
+  // Dynamic Real-time Calculation for Selected Bills Net Amount
+  const selectedBillsSummary = useMemo(() => {
+    const list = bills.filter(b => selectedBills.has(b.id));
+    let netSum = 0;
+    let isValid = true;
+    for (const b of list) {
+      const raw = (b.paidInvoiceAmount !== null && b.paidInvoiceAmount !== undefined && b.paidInvoiceAmount !== '') 
+        ? b.paidInvoiceAmount 
+        : b.amount;
+      const parsed = parseFloat(raw);
+      if (isNaN(parsed) || parsed < 0) {
+        isValid = false;
+      } else {
+        netSum += parsed;
+      }
+    }
+    return {
+      count: list.length,
+      netSum: isValid && !isNaN(netSum) ? parseFloat(netSum.toFixed(2)) : 0,
+      formattedNetSum: isValid && !isNaN(netSum) && netSum > 0 ? netSum.toFixed(2) : '0.00',
+      isValidNetSum: isValid && list.length > 0 && !isNaN(netSum) && netSum > 0
+    };
+  }, [bills, selectedBills]);
   
   // Edit modal state
   const [editingBill, setEditingBill] = useState(null);
@@ -236,7 +260,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
   const [rowTargetAssistants, setRowTargetAssistants] = useState({});
   const [bulkTargetAssistant, setBulkTargetAssistant] = useState('A1');
   const [modalError, setModalError] = useState('');
-  
+
   const navigate = useNavigate();
   // Support both old localStorage keys (assistantType/assistantName) and new unified login keys (assistantRole/assistantName)
   const assistantName = isUnifiedView ? unifiedType : (localStorage.getItem('assistantName') || localStorage.getItem('assistantType') || localStorage.getItem('assistantRole'));
