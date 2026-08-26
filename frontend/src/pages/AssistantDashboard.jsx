@@ -1827,7 +1827,15 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                 ? 'Dashboard: Record Clerk Section'
                 : (assistantType === 'JAO' || assistantType === 'JAO_APPROVER')
                 ? 'JAO Dashboard'
-                : `Assigned Bills (${assistantType === 'OS' || assistantType === 'OS_VERIFIER' || assistantType === 'SD' || assistantType === 'DO' ? 'Verifier Register' : `${assistantType} Register`})`}
+                : (assistantType === 'OS' || assistantType === 'OS_VERIFIER' || assistantType === 'SD' || assistantType === 'DO')
+                ? 'Superintendent Dashboard'
+                : assistantType === 'A1'
+                ? 'Bill Section-2'
+                : assistantType === 'A2'
+                ? 'Bill Section-3'
+                : assistantType === 'A3'
+                ? 'CMCHIS'
+                : `Bill Section-${assistantType}`}
             </h1>
             {(assistantType === 'JAO' || assistantType === 'JAO_APPROVER') && (
               <p style={{ color: '#64748b', fontSize: '0.9rem', marginTop: '0.25rem' }}>
@@ -2185,7 +2193,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                 </button>
               )}
 
-              {/* Render Bulk Approve & Pay on Pending tab, and Bulk Paid on Paid tab */}
+                            {/* Render Bulk Approve & Pay on Pending tab, and Bulk Paid on Paid tab */}
               {activeTab === 'paid' ? (
                 <button
                   onClick={handleBulkPaid}
@@ -2208,31 +2216,32 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                   Bulk Paid ({selectedBills.size})
                 </button>
               ) : (
-                <button
-                  onClick={() => handleBulkForwardToDistribute(false)}
-                  disabled={selectedBills.size === 0}
-                  style={{ 
-                    backgroundColor: selectedBills.size > 0 ? '#1d4ed8' : '#cbd5e1', 
-                    color: 'white', 
-                    padding: '0.5rem 1.1rem', 
-                    borderRadius: '0.35rem', 
-                    border: 'none', 
-                    fontWeight: '700', 
-                    cursor: selectedBills.size > 0 ? 'pointer' : 'not-allowed', 
-                    display: 'flex', 
-                    alignItems: 'center', 
-                    gap: '0.4rem',
-                    fontSize: '0.9rem'
-                  }}
-                >
-                  <ArrowRight size={16} />
-                  {isForwardingBulk ? 'Processing...' : (
-                    assistantType === 'RC' ? `Bulk Forward (${selectedBills.size})` :
-                    (assistantType === 'OS' || assistantType === 'OS_VERIFIER' || assistantType === 'SD' || assistantType === 'DO') ? `Bulk Forward to JAO (${selectedBills.size})` :
-                    (assistantType === 'JAO' || assistantType === 'JAO_APPROVER') ? `Bulk Approve & Pay (${selectedBills.size})` :
-                    `Bulk Forward for Verifier -> Approval (${selectedBills.size})`
-                  )}
-                </button>
+                (assistantType === 'RC' || assistantType === 'OS' || assistantType === 'OS_VERIFIER' || assistantType === 'SD' || assistantType === 'DO' || assistantType === 'JAO' || assistantType === 'JAO_APPROVER') ? (
+                  <button
+                    onClick={() => handleBulkForwardToDistribute(false)}
+                    disabled={selectedBills.size === 0}
+                    style={{ 
+                      backgroundColor: selectedBills.size > 0 ? '#1d4ed8' : '#cbd5e1', 
+                      color: 'white', 
+                      padding: '0.5rem 1.1rem', 
+                      borderRadius: '0.35rem', 
+                      border: 'none', 
+                      fontWeight: '700', 
+                      cursor: selectedBills.size > 0 ? 'pointer' : 'not-allowed', 
+                      display: 'flex', 
+                      alignItems: 'center', 
+                      gap: '0.4rem',
+                      fontSize: '0.9rem'
+                    }}
+                  >
+                    <ArrowRight size={16} />
+                    {isForwardingBulk ? 'Processing...' : (
+                      assistantType === 'RC' ? `Bulk Forward (${selectedBills.size})` :
+                      (assistantType === 'OS' || assistantType === 'OS_VERIFIER' || assistantType === 'SD' || assistantType === 'DO') ? `Bulk Forward to JAO (${selectedBills.size})` :
+                      `Bulk Approve & Pay (${selectedBills.size})`
+                    )}
+                  </button>
+                ) : null
               )}
 
               {/* Bulk Update Button (for non-RC and non-JAO roles) */}
