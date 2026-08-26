@@ -2686,85 +2686,33 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                 />
               </div>
               
-              <div style={{ marginTop: '1.5rem', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-                <div style={{ border: '1px solid #f97316', padding: '0.75rem', borderRadius: '0.5rem', display: 'flex', gap: '0.5rem', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', backgroundColor: '#fff7ed' }}>
+              <div style={{ marginTop: '1.5rem', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+                {/* 1. Step 1: Update Bills + Cancel */}
+                <div style={{ border: '1.5px solid #f97316', padding: '0.75rem', borderRadius: '0.5rem', display: 'flex', gap: '0.75rem', alignItems: 'center', backgroundColor: '#fff7ed' }}>
                   <button 
                     type="submit" 
-                    style={{ flex: 1, padding: '0.55rem 0.75rem', border: 'none', borderRadius: '0.25rem', background: '#059669', color: 'white', cursor: 'pointer', fontWeight: '700', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.25rem', fontSize: '0.88rem' }}
+                    style={{ flex: 1, padding: '0.65rem 1rem', border: 'none', borderRadius: '0.35rem', background: '#059669', color: 'white', cursor: 'pointer', fontWeight: '800', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.4rem', fontSize: '0.95rem' }}
                   >
-                    <Check size={16} /> {isBulkEditing ? `Update ${selectedBills.size} Bills` : 'Save Changes'}
+                    <Check size={18} /> {isBulkEditing ? `Update ${selectedBills.size} Bills` : 'Update Bill Details'}
                   </button>
 
                   <button 
                     type="button" 
                     onClick={() => { setEditingBill(null); setIsBulkEditing(false); setModalError(''); }} 
-                    style={{ padding: '0.55rem 0.85rem', border: '1px solid #cbd5e1', borderRadius: '0.25rem', background: 'white', cursor: 'pointer', fontWeight: '600', fontSize: '0.88rem', color: '#334155' }}
+                    style={{ padding: '0.65rem 1.25rem', border: '1.5px solid #cbd5e1', borderRadius: '0.35rem', background: 'white', cursor: 'pointer', fontWeight: '700', fontSize: '0.9rem', color: '#334155' }}
                   >
                     Cancel
                   </button>
-
-                  <button 
-                    type="button" 
-                    onClick={() => {
-                      if (isBulkEditing) {
-                        const reason = window.prompt(`Reason for returning ${selectedBills.size} selected bill(s) to Record Clerk:`);
-                        if (reason !== null) {
-                          Promise.all(
-                            Array.from(selectedBills).map(id => 
-                              fetch(`${API_BASE_URL}/api/bills/workflow/return`, {
-                                method: 'POST',
-                                headers: { 'Content-Type': 'application/json' },
-                                body: JSON.stringify({ id, previousStage: 'RECORD_CLERK', returnReason: reason })
-                              })
-                            )
-                          ).then(() => {
-                            setEditingBill(null);
-                            setIsBulkEditing(false);
-                            setModalError('');
-                            setSelectedBills(new Set());
-                            fetchBills();
-                            setSuccessModal({ isOpen: true, message: `${selectedBills.size} bill(s) returned to Record Clerk successfully!` });
-                          });
-                        }
-                      } else if (editingBill) {
-                        handleStageReturn(editingBill);
-                        setEditingBill(null);
-                        setModalError('');
-                      }
-                    }} 
-                    style={{ padding: '0.55rem 0.85rem', border: 'none', borderRadius: '0.25rem', background: '#d97706', color: 'white', cursor: 'pointer', fontWeight: '700', display: 'flex', alignItems: 'center', gap: '0.25rem', fontSize: '0.88rem' }}
-                  >
-                    <ArrowLeft size={15} /> Return
-                  </button>
-
-                  <button 
-                    type="button" 
-                    onClick={() => {
-                      if (isBulkEditing) {
-                        handleBulkDelete();
-                        setIsBulkEditing(false);
-                        setModalError('');
-                      } else if (editingBill) {
-                        handleDeleteBill(editingBill);
-                        setEditingBill(null);
-                        setModalError('');
-                      }
-                    }} 
-                    style={{ padding: '0.55rem 0.85rem', border: 'none', borderRadius: '0.25rem', background: '#dc2626', color: 'white', cursor: 'pointer', fontWeight: '700', display: 'flex', alignItems: 'center', gap: '0.25rem', fontSize: '0.88rem' }}
-                  >
-                    <Trash2 size={15} /> Delete
-                  </button>
                 </div>
 
+                {/* 2. Step 2: Bulk Forward for Verifier -> Approval */}
                 <button
                   type="button"
                   onClick={async () => {
                     if (!validateMandatoryPaymentFields()) return;
-
                     if (isBulkEditing) {
                       const updated = await handleBulkEditSubmit();
                       if (updated) {
-                        await handleBulkForwardToDistribute();
                         setIsBulkEditing(false);
                         setEditingBill(null);
                         setModalError('');
@@ -2773,7 +2721,6 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                       const currentBill = editingBill;
                       const updated = await handleEditSubmit();
                       if (updated) {
-                        await handleStageForward(currentBill);
                         setEditingBill(null);
                         setIsBulkEditing(false);
                         setModalError('');
@@ -2787,24 +2734,22 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                     color: 'white',
                     border: 'none',
                     borderRadius: '0.4rem',
-                    fontWeight: '700',
+                    fontWeight: '800',
                     fontSize: '0.95rem',
                     cursor: 'pointer',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
                     gap: '0.5rem',
-                    boxShadow: '0 2px 6px rgba(2, 132, 199, 0.3)'
+                    boxShadow: '0 2px 6px rgba(2, 132, 199, 0.25)'
                   }}
                 >
                   <ArrowRight size={18} />
                   {isBulkEditing 
-                    ? `Bulk Forward for Verifier->Approval (${selectedBills.size})` 
-                    : `Forward for Verifier->Approval`
-                  }
+                    ? `Bulk Forward for Verifier -> Approval (${selectedBills.size})`
+                    : 'Bulk Forward for Verifier -> Approval'}
                 </button>
-              </div>
-            </form>
+              </div></form>
           </div>
         </div>
       )}
