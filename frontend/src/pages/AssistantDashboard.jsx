@@ -1353,7 +1353,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
   const handleStageForward = async (bill, skipConfirm = false) => {
     if (assistantType === 'RC') {
       const targetAssistant = rowTargetAssistants[bill.id] || 'A1';
-      const targetName = targetAssistant === 'A1' ? 'Assistant-1' : targetAssistant === 'A2' ? 'Assistant-2' : 'CMCHIS';
+      const targetName = targetAssistant === 'A1' ? 'Bill Section-2' : targetAssistant === 'A2' ? 'Bill Section-3' : 'CMCHIS';
 
       if (!skipConfirm && !window.confirm(`Forward bill ${bill.billRegisterNo || bill.id} to ${targetName}?`)) return;
 
@@ -1503,7 +1503,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     if (selectedBills.size === 0) return;
 
     if (assistantType === 'RC') {
-      const targetName = bulkTargetAssistant === 'A1' ? 'Assistant-1' : bulkTargetAssistant === 'A2' ? 'Assistant-2' : 'CMCHIS';
+      const targetName = bulkTargetAssistant === 'A1' ? 'Bill Section-2' : bulkTargetAssistant === 'A2' ? 'Bill Section-3' : 'CMCHIS';
 
       if (!skipConfirm && !window.confirm(`Forward ${selectedBills.size} selected bill(s) to ${targetName}?`)) return;
 
@@ -1975,7 +1975,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
               </h3>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '1rem' }}>
                 {['A1', 'A2', 'A3'].map(asst => {
-                  const label = asst === 'A1' ? 'Assistant-1 (B1)' : asst === 'A2' ? 'Assistant-2 (B2)' : 'CMCHIS (B3)';
+                  const label = asst === 'A1' ? 'Bill Section-2 (B2)' : asst === 'A2' ? 'Bill Section-3 (B3)' : 'CMCHIS (B3)';
                   const stats = getAssistantWiseStats(asst);
                   return (
                     <div key={asst} style={{ border: '1.5px solid #fbcfe8', borderRadius: '0.6rem', padding: '1rem', backgroundColor: '#fff5f7' }}>
@@ -2154,8 +2154,8 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                       cursor: 'pointer'
                     }}
                   >
-                    <option value="A1">Assistant-1 (A1)</option>
-                    <option value="A2">Assistant-2 (A2)</option>
+                    <option value="A1">Bill Section-2 (A1)</option>
+                    <option value="A2">Bill Section-3 (A2)</option>
                     <option value="A3">CMCHIS (A3)</option>
                   </select>
                 </div>
@@ -2543,8 +2543,8 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                                 onChange={(e) => setRowTargetAssistants(prev => ({ ...prev, [bill.id]: e.target.value }))}
                                 style={{ padding: '0.35rem 0.5rem', fontSize: '0.82rem', borderRadius: '0.25rem', border: '1.5px solid #4f46e5', backgroundColor: '#f5f3ff', color: '#3730a3', fontWeight: '700', cursor: 'pointer' }}
                               >
-                                <option value="A1">Assistant-1</option>
-                                <option value="A2">Assistant-2</option>
+                                <option value="A1">Bill Section-2</option>
+                                <option value="A2">Bill Section-3</option>
                                 <option value="A3">CMCHIS</option>
                               </select>
                             )}

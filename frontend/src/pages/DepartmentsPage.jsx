@@ -166,8 +166,8 @@ const DepartmentsPage = () => {
                   <UserCheck2 size={22} />
                 </div>
                 <div className="dept-item-info">
-                  <h3 className="dept-item-title">Bill Assistant-1 (S1) Login</h3>
-                  <p className="dept-item-subtitle">Bill Assistant-1 (S1)</p>
+                  <h3 className="dept-item-title">Bill Section-2 Login</h3>
+                  <p className="dept-item-subtitle">Bill Section-2</p>
                 </div>
                 <div className="dept-item-arrow"><ChevronRight size={16} /></div>
               </div>
@@ -177,8 +177,8 @@ const DepartmentsPage = () => {
                   <UserCheck2 size={22} />
                 </div>
                 <div className="dept-item-info">
-                  <h3 className="dept-item-title">Bill Assistant-2 (S2) Login</h3>
-                  <p className="dept-item-subtitle">Bill Assistant-2 (S2)</p>
+                  <h3 className="dept-item-title">Bill Section-3 Login</h3>
+                  <p className="dept-item-subtitle">Bill Section-3</p>
                 </div>
                 <div className="dept-item-arrow"><ChevronRight size={16} /></div>
               </div>
