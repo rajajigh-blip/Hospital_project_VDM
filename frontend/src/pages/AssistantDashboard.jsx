@@ -2580,7 +2580,15 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
 
         <div className="stock-content-area">
           {/* Top Unified Dashboard Row (Matching Exact Layout from Image) */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'minmax(280px, 320px) 1fr minmax(320px, 420px)', gap: '1.25rem', alignItems: 'stretch', marginBottom: '1.5rem' }}>
+          <div style={{ 
+            display: 'grid', 
+            gridTemplateColumns: (assistantType === 'JAO' || assistantType === 'JAO_APPROVER')
+              ? 'minmax(280px, 320px) 1fr minmax(320px, 420px)'
+              : 'minmax(280px, 360px) 1fr', 
+            gap: '1.25rem', 
+            alignItems: 'stretch', 
+            marginBottom: '1.5rem' 
+          }}>
             {/* Left Box: Dashboard Title + Advanced Filters */}
             <div style={{ backgroundColor: '#ffffff', borderRadius: '0.85rem', padding: '1.25rem', border: '1.5px solid #e2e8f0', boxShadow: '0 2px 8px rgba(0,0,0,0.04)', display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
               <div>
@@ -2649,23 +2657,25 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
               </div>
             </div>
 
-            {/* Center Box: Animated Looping Live Ticker Cards Carousel */}
-            <div style={{ display: 'flex', alignItems: 'center', minWidth: '0' }}>
-              <LiveTickerCards
-                stats={{
-                  newBills: safeBills.length,
-                  pendingApproval: safeBills.length,
-                  sentToJao: safeForwardedBills.length,
-                  paidCount: safePaidBills.length,
-                  alreadyPaidCount: safeAlreadyPaidBills.length,
-                  deletedCount: safeDeletedBills.length
-                }}
-                assistantType={assistantType}
-                onCardClick={(tab) => {
-                  if (tab) setActiveTab(tab);
-                }}
-              />
-            </div>
+            {/* Center Box: Animated Looping Live Ticker Cards Carousel (JAO Dashboard ONLY) */}
+            {(assistantType === 'JAO' || assistantType === 'JAO_APPROVER') && (
+              <div style={{ display: 'flex', alignItems: 'center', minWidth: '0' }}>
+                <LiveTickerCards
+                  stats={{
+                    newBills: safeBills.length,
+                    pendingApproval: safeBills.length,
+                    sentToJao: safeForwardedBills.length,
+                    paidCount: safePaidBills.length,
+                    alreadyPaidCount: safeAlreadyPaidBills.length,
+                    deletedCount: safeDeletedBills.length
+                  }}
+                  assistantType={assistantType}
+                  onCardClick={(tab) => {
+                    if (tab) setActiveTab(tab);
+                  }}
+                />
+              </div>
+            )}
 
             {/* Right Box: Action Buttons + Bulk Action Controls */}
             <div style={{ backgroundColor: '#ffffff', borderRadius: '0.85rem', padding: '1.25rem', border: '1.5px solid #e2e8f0', boxShadow: '0 2px 8px rgba(0,0,0,0.04)', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: '0.75rem' }}>
