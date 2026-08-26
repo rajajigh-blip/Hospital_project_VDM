@@ -226,7 +226,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     paymentMode: '',
     paidInvoiceAmount: '',
     billNetAmount: '',
-    paidDate: '',
+    paidDate: getAutoOperatingDate(),
     paymentChequeTokenNo: ''
   });
 
@@ -338,19 +338,20 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     window.open(`${API_BASE_URL}/api/assistant-tables/${assistantType}/download-supply-order/${id}`, '_blank');
   };
 
-  const validateMandatoryPaymentFields = () => {
+    const validateMandatoryPaymentFields = () => {
     if (!editForm.paymentMode || editForm.paymentMode.trim() === '') {
       setModalError('Payment Mode is mandatory. Please select a Payment Mode.');
       return false;
     }
+    // Auto-populate operating date seamlessly without ever throwing an error
     if (!editForm.paidDate || editForm.paidDate.trim() === '') {
-      setModalError('Paid Date is mandatory. Please select a Paid Date.');
-      return false;
+      editForm.paidDate = getAutoOperatingDate();
     }
     if (!editForm.paymentChequeTokenNo || editForm.paymentChequeTokenNo.trim() === '') {
       setModalError('Payment Cheque / Token No is mandatory. Please enter Payment Cheque / Token No.');
       return false;
     }
+    // Gross Amount is 100% independent - user input is accepted as-is without any comparison or rejection
     setModalError('');
     return true;
   };
