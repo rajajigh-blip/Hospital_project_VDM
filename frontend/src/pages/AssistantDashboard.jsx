@@ -3115,51 +3115,6 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
             </div>
           )}
 
-          {/* Assistant-wise Summary Breakdown for OS / Verifier */}
-          {['OS', 'OS_VERIFIER', 'SD', 'DO'].includes(assistantType) && (
-            <div style={{ backgroundColor: '#ffffff', padding: '1.25rem', borderRadius: '0.8rem', border: '1px solid #e2e8f0', marginBottom: '1.25rem', boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}>
-              <h3 style={{ margin: '0 0 1rem 0', fontSize: '1.1rem', fontWeight: '800', color: '#be185d', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                👤 Assistant-wise Summary Breakdown
-              </h3>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '1rem' }}>
-                {['A1', 'A2', 'A3'].map(asst => {
-                  const label = asst === 'A1' ? 'Assistant-1 (B1)' : asst === 'A2' ? 'Assistant-2 (B2)' : 'Assistant-3 (B3 - CMCHIS)';
-                  const stats = getAssistantWiseStats(asst);
-                  return (
-                    <div key={asst} style={{ border: '1.5px solid #fbcfe8', borderRadius: '0.6rem', padding: '1rem', backgroundColor: '#fff5f7' }}>
-                      <h4 style={{ margin: '0 0 0.75rem 0', color: '#be185d', fontWeight: '800', fontSize: '0.95rem', borderBottom: '1.5px solid #fbcfe8', paddingBottom: '0.4rem' }}>
-                        {label}
-                      </h4>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.5rem', fontSize: '0.88rem' }}>
-                        <span style={{ color: '#831843', fontWeight: '700' }}>Pending Bills:</span>
-                        <span style={{ color: '#0f172a', fontWeight: '800' }}>{stats.pendingCount} Bills</span>
-                      </div>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.5rem', fontSize: '0.88rem' }}>
-                        <span style={{ color: '#831843', fontWeight: '700' }}>Pending Amount:</span>
-                        <span style={{ color: '#9f1239', fontWeight: '800' }}>₹{stats.pendingSum.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
-                      </div>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.5rem', fontSize: '0.88rem', borderTop: '1px dashed #fbcfe8', paddingTop: '0.5rem' }}>
-                        <span style={{ color: '#831843', fontWeight: '700' }}>Forwarded to JAO:</span>
-                        <span style={{ color: '#1e3a8a', fontWeight: '800' }}>{stats.forwardedCount} Bills</span>
-                      </div>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.5rem', fontSize: '0.88rem' }}>
-                        <span style={{ color: '#831843', fontWeight: '700' }}>Forwarded Amount:</span>
-                        <span style={{ color: '#2563eb', fontWeight: '800' }}>₹{stats.forwardedSum.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
-                      </div>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.5rem', fontSize: '0.88rem', borderTop: '1px dashed #fbcfe8', paddingTop: '0.5rem' }}>
-                        <span style={{ color: '#831843', fontWeight: '700' }}>Paid / Completed:</span>
-                        <span style={{ color: '#059669', fontWeight: '800' }}>{stats.paidCount} Bills</span>
-                      </div>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.88rem' }}>
-                        <span style={{ color: '#831843', fontWeight: '700' }}>Paid / Completed Amount:</span>
-                        <span style={{ color: '#065f46', fontWeight: '800' }}>₹{stats.paidSum.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
 
           {/* Quick Filter / Tab Navigation Buttons (Buttons 1, 2, 3 in User Image) */}
           <div style={{ display: 'flex', gap: '0.75rem', marginBottom: '1.25rem', flexWrap: 'wrap', alignItems: 'center' }}>
