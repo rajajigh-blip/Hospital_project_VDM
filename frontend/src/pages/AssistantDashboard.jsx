@@ -12,8 +12,7 @@ const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080
 
 const getAutoOperatingDate = (fallbackBill = null) => {
   const now = new Date();
-  let year = now.getFullYear();
-  if (year > 2025) year = 2025;
+  const year = now.getFullYear();
   const month = String(now.getMonth() + 1).padStart(2, '0');
   const day = String(now.getDate()).padStart(2, '0');
   return `${year}-${month}-${day}`;
