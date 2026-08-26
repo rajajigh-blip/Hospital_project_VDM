@@ -24,7 +24,7 @@ const RECIPIENT_OPTIONS = [
   { id: 'RECORD_CLERK', label: 'Record Clerk (RC Section)', labelTa: 'பதிவேடு எழுத்தர்' },
   { id: 'ASSISTANT_1', label: 'Assistant 1 (A1)', labelTa: 'உதவியாளர் 1' },
   { id: 'ASSISTANT_2', label: 'Assistant 2 (A2)', labelTa: 'உதவியாளர் 2' },
-  { id: 'ASSISTANT_3', label: 'Assistant 3 (A3 / CMCHIS)', labelTa: 'உதவியாளர் 3' },
+  { id: 'ASSISTANT_3', label: 'CMCHIS (A3)', labelTa: 'CMCHIS' },
   { id: 'ASSISTANT_4', label: 'Assistant 4 (Accountant)', labelTa: 'கணக்காளர் (A4)' }
 ];
 
