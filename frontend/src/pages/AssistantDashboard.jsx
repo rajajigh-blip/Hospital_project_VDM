@@ -3,18 +3,14 @@ import { useNavigate } from 'react-router-dom';
 import * as XLSX from 'xlsx';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
-import { Users, LogOut, FileText, Download, Calendar, ArrowRight, ClipboardCheck, Edit, X, Check, ArrowLeft, AlertCircle, Trash2, CheckCircle, BarChart2, List, FileCheck } from 'lucide-react';
+import { Users, LogOut, FileText, Download, Calendar, ArrowRight, ClipboardCheck, Edit, X, Check, ArrowLeft, AlertCircle, Trash2, CheckCircle, BarChart2, List } from 'lucide-react';
 import { SuccessModal, ConfirmModal } from '../components/UIComponents';
 import { RobotoRegular } from '../assets/Roboto-Regular';
-import LiveTickerCards from '../components/dashboard/LiveTickerCards';
-import ClearTestDataModal from '../components/ClearTestDataModal';
 import './StockDashboard.css';
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080';
 
 const FILTER_COLUMNS = [
-  'Stage / Subject',
-  'Pending Status',
   'Bill Reg No',
   'Received Date',
   'Company Name',
@@ -202,48 +198,17 @@ const getDetailHead = (bill) => {
 };
 
 const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
-  const getLocalDeletedBills = () => {
-    try {
-      const stored = localStorage.getItem('hospital_deleted_bills');
-      return stored ? JSON.parse(stored) : [];
-    } catch (e) {
-      return [];
-    }
-  };
-
-  const saveLocalDeletedBills = (billsList) => {
-    try {
-      localStorage.setItem('hospital_deleted_bills', JSON.stringify(billsList));
-    } catch (e) {}
-  };
-
   const [bills, setBills] = useState([]);
   const [paidBills, setPaidBills] = useState([]);
-  const [alreadyPaidBills, setAlreadyPaidBills] = useState([]);
   const [forwardedBills, setForwardedBills] = useState([]);
   const [allBills, setAllBills] = useState([]);
-  const [deletedBills, setDeletedBills] = useState(() => getLocalDeletedBills());
-  const [viewingDeletedBill, setViewingDeletedBill] = useState(null);
   const [activeTab, setActiveTab] = useState('tasks');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [selectedBills, setSelectedBills] = useState(new Set());
   const [isForwardingBulk, setIsForwardingBulk] = useState(false);
   const [filters, setFilters] = useState([{ column: 'All Columns', value: '' }]);
-  const [selectedStageSubject, setSelectedStageSubject] = useState('ALL');
-  const [reportType, setReportType] = useState('');
-  const [currentPage, setCurrentPage] = useState(1);
-  const [rowsPerPage, setRowsPerPage] = useState(10);
   
-  // Pushback modal state with target dashboard selection
-  const [pushbackModal, setPushbackModal] = useState({
-    isOpen: false,
-    bill: null,
-    billsList: [],
-    targetStage: 'BILLING_ENTRY',
-    reason: 'Pushed back from Deleted Bills'
-  });
-
   // Edit modal state
   const [editingBill, setEditingBill] = useState(null);
   const [isBulkEditing, setIsBulkEditing] = useState(false);
@@ -259,7 +224,6 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
   const [successModal, setSuccessModal] = useState({ isOpen: false, message: '' });
   const [confirmModal, setConfirmModal] = useState({ isOpen: false, message: '', onConfirm: null, title: '' });
   const [showPendingReportModal, setShowPendingReportModal] = useState(false);
-  const [showClearTestDataModal, setShowClearTestDataModal] = useState(false);
   const [rowTargetAssistants, setRowTargetAssistants] = useState({});
   const [bulkTargetAssistant, setBulkTargetAssistant] = useState('A1');
   const [modalError, setModalError] = useState('');
@@ -268,100 +232,6 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
   // Support both old localStorage keys (assistantType/assistantName) and new unified login keys (assistantRole/assistantName)
   const assistantName = isUnifiedView ? unifiedType : (localStorage.getItem('assistantName') || localStorage.getItem('assistantType') || localStorage.getItem('assistantRole'));
   const assistantType = isUnifiedView ? unifiedType : (localStorage.getItem('assistantType') || localStorage.getItem('assistantRole') || 'RC');
-
-  const isAlreadyPaid = (b) => {
-    if (!b) return false;
-    return (
-      b.isAlreadyPaid === true ||
-      b.isAlreadyPaid === 'true' ||
-      b.isAlreadyPaid === 1 ||
-      b.status === 'ALREADY_PAID' ||
-      b.pendingPaid === 'Already Paid' ||
-      b.pendingPaid === 'already paid' ||
-      b.paymentMode === 'ALREADY_PAID'
-    );
-  };
-
-  const isPaid = (b) => {
-    if (!b || isAlreadyPaid(b)) return false;
-    return (
-      b.status === 'PAID_CLOSED' ||
-      b.pendingPaid === 'Paid' ||
-      b.pendingPaid === 'paid' ||
-      (b.paidDate && String(b.paidDate).trim() !== '' && b.pendingPaid !== 'Pending')
-    );
-  };
-
-  const fetchDeletedBills = async () => {
-    const local = getLocalDeletedBills();
-    try {
-      const response = await fetch(`${API_BASE_URL}/api/deleted-bills`);
-      if (response.ok) {
-        const data = await response.json();
-        let serverBills = Array.isArray(data) ? data : (data?.deletedBills || []);
-        const map = new Map();
-        const getBillKey = (b, idx) => {
-          if (b.billRegisterNo && String(b.billRegisterNo).trim()) return 'reg_' + String(b.billRegisterNo).trim();
-          if (b.id != null && !String(b.id).startsWith('del_')) return 'id_' + String(b.id);
-          if (b.invoiceNo && String(b.invoiceNo).trim()) return 'inv_' + String(b.invoiceNo).trim();
-          return 'item_' + idx;
-        };
-
-        serverBills.forEach((b, i) => {
-          const k = getBillKey(b, i);
-          map.set(k, b);
-        });
-        local.forEach((b, i) => {
-          const k = getBillKey(b, 'local_' + i);
-          if (!map.has(k)) map.set(k, b);
-        });
-        const merged = Array.from(map.values()).sort((a, b) => new Date(b.deletedAt || 0) - new Date(a.deletedAt || 0));
-        setDeletedBills(merged);
-        saveLocalDeletedBills(merged);
-      } else {
-        if (local.length > 0) setDeletedBills(local);
-      }
-    } catch (error) {
-      if (local.length > 0) setDeletedBills(local);
-    }
-  };
-
-  useEffect(() => {
-    fetchDeletedBills();
-    // 1-second auto-sync interval for immediate real-time reflection across dashboards (< 1 second)
-    const interval = setInterval(() => {
-      fetchDeletedBills();
-    }, 1000);
-
-    const handleStorage = (e) => {
-      if (e.key === 'hospital_deleted_bills') {
-        try {
-          const updated = JSON.parse(e.newValue || '[]');
-          setDeletedBills(updated);
-        } catch (err) {}
-      }
-    };
-    window.addEventListener('storage', handleStorage);
-
-    let channel;
-    try {
-      channel = new BroadcastChannel('hospital_bills_sync');
-      channel.onmessage = (event) => {
-        if (event.data?.type === 'BILLS_DELETED' || event.data?.type === 'BILLS_RESTORED') {
-          fetchDeletedBills();
-          fetchBills();
-        }
-      };
-    } catch (e) {}
-
-    return () => {
-      clearInterval(interval);
-      window.removeEventListener('storage', handleStorage);
-      if (channel) {
-        try { channel.close(); } catch (e) {}
-      }
-    };
-  }, []);
 
   const getAssistantWiseStats = (asstKey) => {
     const asstPending = bills.filter(b => b.assistantTypeSource === asstKey || b.sourceAssistant === asstKey);
@@ -398,40 +268,19 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         const rawData = await response.json();
         const data = Array.isArray(rawData) ? rawData : (rawData.content || []);
         
-        // Strict mutual exclusivity:
-        // 1. Exclude any bills that are currently marked as deleted
-        const localDel = getLocalDeletedBills();
-        const deletedIdSet = new Set(localDel.map(d => String(d.id)).filter(Boolean));
-        const deletedRegSet = new Set(localDel.map(d => d.billRegisterNo ? String(d.billRegisterNo).trim() : '').filter(Boolean));
-        const isBillDeleted = (b) => {
-          if (!b) return false;
-          if (b.id && deletedIdSet.has(String(b.id))) return true;
-          if (b.billRegisterNo && deletedRegSet.has(String(b.billRegisterNo).trim())) return true;
-          return false;
-        };
-
-        const activeData = data.filter(b => !isBillDeleted(b));
-
-        // 2. Already Paid list (separate non-duplicate table)
-        const alreadyPaidOnly = activeData.filter(b => isAlreadyPaid(b));
-
-        // 3. Paid list (completed via JAO workflow)
-        const paidOnly = activeData.filter(b => isPaid(b));
-
-        // 4. Pending list (live currently pending bills awaiting action)
-        const pendingOnly = activeData.filter(b => {
-          if (isAlreadyPaid(b) || isPaid(b)) return false;
-
-          const st = String(b.status || '').toUpperCase();
+        // Filter out Paid / Closed bills and bills forwarded away from this stage
+        const pendingOnly = data.filter(b => {
+          const isPaid = b.pendingPaid === 'Paid' || b.pendingPaid === 'paid' || b.status === 'PAID_CLOSED';
+          if (isPaid) return false;
 
           if (typeToFetch === 'RC') {
-            const rcForwarded = st.startsWith('FORWARDED_TO_A') || st.includes('DISTRIBUTE') || st.includes('JAO');
+            const rcForwarded = b.status && (b.status.startsWith('FORWARDED_TO_A') || b.status === 'FORWARDED_TO_DISTRIBUTE' || b.status === 'FORWARDED_TO_JAO');
             return !rcForwarded;
           } else if (['A1', 'A2', 'A3', 'A4', 'ASST'].includes(typeToFetch)) {
-            const asstForwarded = st.includes('DISTRIBUTE') || st.includes('JAO') || st === 'FORWARDED_TO_DISTRIBUTE';
+            const asstForwarded = b.status === 'FORWARDED_TO_DISTRIBUTE' || b.status === 'FORWARDED_TO_JAO';
             return !asstForwarded;
           } else if (['OS', 'OS_VERIFIER', 'SD', 'DO'].includes(typeToFetch)) {
-            const osForwarded = st.includes('JAO') || st === 'FORWARDED_TO_JAO' || st === 'FORWARDED_TO_JAO_APPROVER';
+            const osForwarded = b.status === 'FORWARDED_TO_JAO';
             return !osForwarded;
           } else if (['JAO', 'JAO_APPROVER'].includes(typeToFetch)) {
             return true;
@@ -439,55 +288,28 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
           return true;
         });
 
-        // 5. Forwarded to JAO (for OS view)
-        const forwardedOnly = activeData.filter(b => {
-          const st = String(b.status || '').toUpperCase();
-          return (st.includes('JAO') || st === 'FORWARDED_TO_JAO' || st === 'FORWARDED_TO_JAO_APPROVER') && 
-            !isPaid(b) && 
-            !isAlreadyPaid(b);
-        });
+        const paidOnly = data.filter(b => 
+          b.status === 'PAID_CLOSED' || 
+          b.pendingPaid === 'Paid' || 
+          b.pendingPaid === 'paid'
+        );
+
+        const forwardedOnly = data.filter(b => 
+          b.status === 'FORWARDED_TO_JAO' && 
+          b.status !== 'PAID_CLOSED' && 
+          b.pendingPaid !== 'Paid' && 
+          b.pendingPaid !== 'paid'
+        );
 
         setBills(pendingOnly.sort((a, b) => (b.id || 0) - (a.id || 0)));
         setPaidBills(paidOnly.sort((a, b) => (b.id || 0) - (a.id || 0)));
-        setAlreadyPaidBills(alreadyPaidOnly.sort((a, b) => (b.id || 0) - (a.id || 0)));
         setForwardedBills(forwardedOnly.sort((a, b) => (b.id || 0) - (a.id || 0)));
-        setAllBills(activeData.sort((a, b) => (b.id || 0) - (a.id || 0)));
+        setAllBills(data.sort((a, b) => (b.id || 0) - (a.id || 0)));
       } else {
         setError('Failed to load assigned tasks.');
       }
     } catch (err) {
       setError('Connection error loading bills.');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleDirectClearPaidBills = async () => {
-    if (!window.confirm(`⚠️ Are you sure you want to permanently clear all ${safePaidBills.length} Paid/Completed test bills? This action will completely purge the test archive.`)) {
-      return;
-    }
-    setLoading(true);
-    try {
-      await fetch(`${API_BASE_URL}/api/admin/clear-test-data`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          pin: 'admin123',
-          systemMode: 'TEST',
-          performedBy: assistantName || 'Higher Official'
-        })
-      });
-      localStorage.removeItem('hospital_deleted_bills');
-      localStorage.removeItem('ghvdm_deleted_bills');
-      setPaidBills([]);
-      setBills([]);
-      setAlreadyPaidBills([]);
-      setForwardedBills([]);
-      setAllBills([]);
-      setSuccessModal({ isOpen: true, message: 'All Paid/Completed bills cleared successfully!' });
-      fetchBills();
-    } catch (err) {
-      console.error(err);
     } finally {
       setLoading(false);
     }
@@ -1434,163 +1256,69 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     setFilters(newFilters);
   };
 
-  const safeBills = useMemo(() => Array.isArray(bills) ? bills : [], [bills]);
-  const safePaidBills = useMemo(() => Array.isArray(paidBills) ? paidBills : [], [paidBills]);
-  const safeAlreadyPaidBills = useMemo(() => Array.isArray(alreadyPaidBills) ? alreadyPaidBills : [], [alreadyPaidBills]);
-  const safeDeletedBills = useMemo(() => Array.isArray(deletedBills) ? deletedBills : [], [deletedBills]);
-  const safeForwardedBills = useMemo(() => Array.isArray(forwardedBills) ? forwardedBills : [], [forwardedBills]);
-  const safeAllBills = useMemo(() => Array.isArray(allBills) ? allBills : [], [allBills]);
+  const currentSourceBills = (() => {
+    if (activeTab === 'paid') return paidBills;
+    if (activeTab === 'forwarded') return forwardedBills;
+    if (activeTab === 'all') return allBills;
+    return bills;
+  })();
+  const filteredBills = currentSourceBills.filter(bill => {
+    return filters.every(filter => {
+      const searchColumn = filter.column;
+      const query = filter.value ? filter.value.toLowerCase().trim() : '';
+      if (!query) return true;
 
-  const pendingTotalAmount = useMemo(() => safeBills.reduce((sum, b) => sum + (parseFloat(b?.amount) || 0), 0), [safeBills]);
-  const paidTotalAmount = useMemo(() => safePaidBills.reduce((sum, b) => sum + (parseFloat(b?.amount) || 0), 0), [safePaidBills]);
-  const alreadyPaidTotalAmount = useMemo(() => safeAlreadyPaidBills.reduce((sum, b) => sum + (parseFloat(b?.amount) || 0), 0), [safeAlreadyPaidBills]);
-  const deletedTotalAmount = useMemo(() => safeDeletedBills.reduce((sum, b) => sum + (parseFloat(b?.amount) || 0), 0), [safeDeletedBills]);
+      const checkMatch = (val) => {
+        if (val == null) return false;
+        return val.toString().toLowerCase().includes(query);
+      };
 
-  const currentSourceBills = useMemo(() => {
-    if (activeTab === 'deleted') return safeDeletedBills;
-    if (activeTab === 'paid') return safePaidBills;
-    if (activeTab === 'paidAmount') return [...safePaidBills].sort((a, b) => (parseFloat(b?.amount) || 0) - (parseFloat(a?.amount) || 0));
-    if (activeTab === 'alreadyPaid') return safeAlreadyPaidBills;
-    if (activeTab === 'pendingAmount') return [...safeBills].sort((a, b) => (parseFloat(b?.amount) || 0) - (parseFloat(a?.amount) || 0));
-    if (activeTab === 'forwarded') return safeForwardedBills;
-    if (activeTab === 'all') return safeAllBills;
-    return safeBills;
-  }, [activeTab, safeDeletedBills, safePaidBills, safeAlreadyPaidBills, safeBills, safeForwardedBills, safeAllBills]);
+      if (searchColumn === 'All Columns') {
+        return (
+          checkMatch(bill.billRegisterNo) ||
+          checkMatch(bill.receivedDate) ||
+          checkMatch(bill.companyNameAndAddress) ||
+          checkMatch(bill.invoiceNo) ||
+          checkMatch(bill.invoiceDate) ||
+          checkMatch(bill.supplyOrderNo) ||
+          checkMatch(getSubHead(bill)) ||
+          checkMatch(getDetailHead(bill)) ||
+          checkMatch(bill.pendingPaid) ||
+          checkMatch(bill.paidDate) ||
+          checkMatch(bill.paymentChequeTokenNo)
+        );
+      }
 
-  const filteredBills = useMemo(() => {
-    let arr = Array.isArray(currentSourceBills) ? currentSourceBills : [];
-
-    // Filter by Report Type (from Plan Map)
-    const activeReportType = reportType || selectedStageSubject;
-    if (activeReportType && activeReportType !== '' && activeReportType !== 'ALL' && activeReportType !== 'Select Report Type...') {
-      arr = arr.filter(b => {
-        if (!b) return false;
-        const st = (b.status || '').toUpperCase();
-        const src = (b.sourceAssistant || b.assistantTypeSource || '').toUpperCase();
-        const tgt = (b.targetAssistant || '').toUpperCase();
-        const to = (b.supplyTo || '').toUpperCase();
-        const officer = (b.targetOfficer || '').toUpperCase();
-        const name = (b.companyNameAndAddress || '').toUpperCase();
-        const paid = (b.pendingPaid || '').toUpperCase();
-
-        switch (activeReportType) {
-          case 'Live Report':
-            return true;
-          case 'Pending Bills':
-            return paid !== 'PAID' && st !== 'PAID_CLOSED';
-          case 'Billing Entry':
-          case 'BILLING_ENTRY':
-            return st === 'PENDING' || st === 'SAVED' || st.includes('ENTRY');
-          case 'SO-1':
-          case 'SO_1':
-            return officer.includes('SO-1') || officer === '1' || to.includes('SO-1') || st.includes('SO-1') || st.includes('SO_1');
-          case 'SO-2':
-          case 'SO_2':
-            return officer.includes('SO-2') || officer === '2' || to.includes('SO-2') || st.includes('SO-2') || st.includes('SO_2');
-          case 'SO-3':
-          case 'SO_3':
-            return officer.includes('SO-3') || officer === '3' || to.includes('SO-3') || st.includes('SO-3') || st.includes('SO_3');
-          case 'SO-4':
-          case 'SO_4':
-            return officer.includes('SO-4') || officer === '4' || to.includes('SO-4') || st.includes('SO-4') || st.includes('SO_4');
-          case 'SO-5':
-          case 'SO_5':
-            return officer.includes('SO-5') || officer === '5' || to.includes('SO-5') || st.includes('SO-5') || st.includes('SO_5');
-          case 'RC':
-            return src === 'RC' || tgt === 'RC' || st.includes('RC');
-          case 'Assistant 1':
-          case 'A1':
-            return src === 'A1' || tgt === 'A1' || st.includes('A1');
-          case 'Assistant 2':
-          case 'A2':
-            return src === 'A2' || tgt === 'A2' || st.includes('A2');
-          case 'CMCHIS':
-            return src === 'A3' || tgt === 'A3' || st.includes('A3') || name.includes('CMCHIS') || to.includes('CMCHIS');
-          case 'Superintendent':
-          case 'OS':
-            return st === 'FORWARDED_TO_DISTRIBUTE' || st.includes('OS') || st.includes('DISTRIBUTE');
-          case 'JAO':
-            return st.includes('JAO') || st === 'FORWARDED_TO_JAO';
-          case 'Paid / Completed Bills':
-          case 'PAID':
-            return paid === 'PAID' || st === 'PAID_CLOSED';
-          case 'Deleted Bills Archive':
-          case 'DELETED':
-            return st === 'DELETED';
-          default:
-            return true;
+      const valueToCheck = (() => {
+        switch (searchColumn) {
+          case 'Bill Reg No': return bill.billRegisterNo;
+          case 'Received Date': return bill.receivedDate;
+          case 'Company Name': return bill.companyNameAndAddress ? bill.companyNameAndAddress.split(', ')[0] : null;
+          case 'Address': return bill.companyNameAndAddress ? bill.companyNameAndAddress.split(', ').slice(1).join(', ') : null;
+          case 'Invoice No': return bill.invoiceNo;
+          case 'Invoice Date': return bill.invoiceDate;
+          case 'Amount': return bill.amount;
+          case 'Supply Order No': return bill.supplyOrderNo;
+          case 'Sub Head': return getSubHead(bill);
+          case 'Detail Head': return getDetailHead(bill);
+          case 'Payment Status': return bill.pendingPaid || 'Pending';
+          case 'Paid Date': return bill.paidDate;
+          case 'Cheque/Token No': return bill.paymentChequeTokenNo;
+          default: return null;
         }
-      });
-    }
-    return arr.filter(bill => {
-      if (!bill) return false;
-      return filters.every(filter => {
-        const searchColumn = filter.column;
-        const query = filter.value ? String(filter.value).toLowerCase().trim() : '';
-        if (!query) return true;
+      })();
 
-        const checkMatch = (val) => {
-          if (val == null) return false;
-          return String(val).toLowerCase().includes(query);
-        };
-
-        if (searchColumn === 'All Columns') {
-          return (
-            checkMatch(bill.billRegisterNo) ||
-            checkMatch(bill.receivedDate) ||
-            checkMatch(bill.companyNameAndAddress) ||
-            checkMatch(bill.invoiceNo) ||
-            checkMatch(bill.invoiceDate) ||
-            checkMatch(bill.supplyOrderNo) ||
-            checkMatch(getSubHead(bill)) ||
-            checkMatch(getDetailHead(bill)) ||
-            checkMatch(bill.pendingPaid) ||
-            checkMatch(bill.paidDate) ||
-            checkMatch(bill.paymentChequeTokenNo)
-          );
-        }
-
-        const valueToCheck = (() => {
-          switch (searchColumn) {
-            case 'Stage / Subject': return (bill.sourceAssistant || bill.assistantTypeSource || bill.targetOfficer || bill.status || '');
-            case 'Pending Status': return bill.pendingPaid || bill.status || 'Pending';
-            case 'Bill Reg No': return bill.billRegisterNo;
-            case 'Received Date': return bill.receivedDate;
-            case 'Company Name': return bill.companyNameAndAddress ? bill.companyNameAndAddress.split(', ')[0] : null;
-            case 'Address': return bill.companyNameAndAddress ? bill.companyNameAndAddress.split(', ').slice(1).join(', ') : null;
-            case 'Invoice No': return bill.invoiceNo;
-            case 'Invoice Date': return bill.invoiceDate;
-            case 'Amount': return bill.amount;
-            case 'Supply Order No': return bill.supplyOrderNo;
-            case 'Sub Head': return getSubHead(bill);
-            case 'Detail Head': return getDetailHead(bill);
-            case 'Payment Status': return bill.pendingPaid || 'Pending';
-            case 'Paid Date': return bill.paidDate;
-            case 'Cheque/Token No': return bill.paymentChequeTokenNo;
-            default: return null;
-          }
-        })();
-
-        return checkMatch(valueToCheck);
-      });
+      return checkMatch(valueToCheck);
     });
-  }, [currentSourceBills, filters, selectedStageSubject, reportType]);
-
-  const reportTypeStats = useMemo(() => {
-    const count = Array.isArray(filteredBills) ? filteredBills.length : 0;
-    const totalAmount = (Array.isArray(filteredBills) ? filteredBills : []).reduce((acc, b) => acc + (parseFloat(b?.amount) || 0), 0);
-    return { count, totalAmount };
-  }, [filteredBills]);
+  });
 
   const billsWithStats = useMemo(() => {
     let sum = 0;
-    const arr = Array.isArray(filteredBills) ? filteredBills : [];
-    return arr.map(b => {
-      if (!b) return {};
+    return filteredBills.map(b => {
       sum += (parseFloat(b.amount) || 0);
       const receivedDate = b.receivedDate ? new Date(b.receivedDate) : null;
       let daysPending = '-';
-      if (receivedDate && !isNaN(receivedDate.getTime())) {
+      if (receivedDate) {
         const isPaid = b.pendingPaid === 'Paid' || b.pendingPaid === 'paid' || b.status === 'PAID_CLOSED';
         const endDate = isPaid && b.paidDate ? new Date(b.paidDate) : new Date();
         const diffTime = Math.abs(endDate - receivedDate);
@@ -1603,231 +1331,6 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
       };
     });
   }, [filteredBills]);
-
-  // Reset pagination on tab or filter change
-  useEffect(() => {
-    setCurrentPage(1);
-  }, [activeTab, filters]);
-
-  const paginatedBills = useMemo(() => {
-    const list = Array.isArray(billsWithStats) ? billsWithStats : [];
-    const limit = rowsPerPage || 10;
-    const page = currentPage || 1;
-    const start = (page - 1) * limit;
-    return list.slice(start, start + limit);
-  }, [billsWithStats, currentPage, rowsPerPage]);
-
-  const paginatedDeletedBills = useMemo(() => {
-    const list = Array.isArray(safeDeletedBills) ? safeDeletedBills : [];
-    const limit = rowsPerPage || 10;
-    const page = currentPage || 1;
-    const start = (page - 1) * limit;
-    return list.slice(start, start + limit);
-  }, [safeDeletedBills, currentPage, rowsPerPage]);
-
-  const renderPagination = (totalCount = 0) => {
-    const count = typeof totalCount === 'number' && !isNaN(totalCount) ? totalCount : 0;
-    if (count === 0) return null;
-    const limit = rowsPerPage || 10;
-    const totalPages = Math.max(1, Math.ceil(count / limit));
-    const page = Math.min(Math.max(1, currentPage || 1), totalPages);
-    const startEntry = (page - 1) * limit + 1;
-    const endEntry = Math.min(page * limit, count);
-
-    const getPageNumbers = () => {
-      const pages = [];
-      if (totalPages <= 7) {
-        for (let i = 1; i <= totalPages; i++) pages.push(i);
-      } else {
-        pages.push(1);
-        if (page > 3) pages.push('...');
-        
-        const start = Math.max(2, page - 1);
-        const end = Math.min(totalPages - 1, page + 1);
-        for (let i = start; i <= end; i++) {
-          if (!pages.includes(i)) pages.push(i);
-        }
-        
-        if (page < totalPages - 2) pages.push('...');
-        if (!pages.includes(totalPages)) pages.push(totalPages);
-      }
-      return pages;
-    };
-
-    return (
-      <div style={{
-        display: 'flex',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        padding: '0.85rem 1.25rem',
-        backgroundColor: '#ffffff',
-        borderTop: '1px solid #e2e8f0',
-        borderRadius: '0 0 0.5rem 0.5rem',
-        flexWrap: 'wrap',
-        gap: '0.75rem',
-        marginTop: '0.5rem',
-        boxShadow: '0 1px 3px rgba(0,0,0,0.05)'
-      }}>
-        {/* Showing Entries Count */}
-        <div style={{ color: '#475569', fontSize: '0.88rem', fontWeight: '600' }}>
-          Showing <span style={{ fontWeight: '800', color: '#1e293b' }}>{startEntry}</span> to <span style={{ fontWeight: '800', color: '#1e293b' }}>{endEntry}</span> of <span style={{ fontWeight: '800', color: '#1e293b' }}>{count}</span> entries
-        </div>
-
-        {/* Controls: Rows per page & Page Navigation */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
-          {/* Rows per page selector */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-            <span style={{ fontSize: '0.82rem', color: '#64748b', fontWeight: '600' }}>Show:</span>
-            <select
-              value={rowsPerPage}
-              onChange={(e) => {
-                setRowsPerPage(Number(e.target.value));
-                setCurrentPage(1);
-              }}
-              style={{
-                padding: '0.35rem 0.6rem',
-                borderRadius: '0.35rem',
-                border: '1.5px solid #cbd5e1',
-                fontSize: '0.85rem',
-                fontWeight: '700',
-                color: '#1e293b',
-                backgroundColor: 'white',
-                cursor: 'pointer',
-                outline: 'none'
-              }}
-            >
-              <option value={10}>10</option>
-              <option value={25}>25</option>
-              <option value={50}>50</option>
-              <option value={100}>100</option>
-              <option value={500}>500</option>
-            </select>
-          </div>
-
-          {/* Navigation Buttons */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
-            {/* First Page */}
-            <button
-              type="button"
-              onClick={() => setCurrentPage(1)}
-              disabled={page === 1}
-              style={{
-                padding: '0.4rem 0.65rem',
-                borderRadius: '0.35rem',
-                border: '1px solid #cbd5e1',
-                backgroundColor: page === 1 ? '#f1f5f9' : '#ffffff',
-                color: page === 1 ? '#94a3b8' : '#334155',
-                cursor: page === 1 ? 'not-allowed' : 'pointer',
-                fontWeight: '700',
-                fontSize: '0.82rem',
-                transition: 'all 0.15s'
-              }}
-              title="First Page"
-            >
-              ⏮
-            </button>
-
-            {/* Previous Page */}
-            <button
-              type="button"
-              onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
-              disabled={page === 1}
-              style={{
-                padding: '0.4rem 0.75rem',
-                borderRadius: '0.35rem',
-                border: '1px solid #cbd5e1',
-                backgroundColor: page === 1 ? '#f1f5f9' : '#ffffff',
-                color: page === 1 ? '#94a3b8' : '#334155',
-                cursor: page === 1 ? 'not-allowed' : 'pointer',
-                fontWeight: '700',
-                fontSize: '0.82rem',
-                transition: 'all 0.15s'
-              }}
-              title="Previous Page"
-            >
-              ◀ Prev
-            </button>
-
-            {/* Numeric Page Buttons */}
-            {getPageNumbers().map((pg, i) => {
-              if (pg === '...') {
-                return (
-                  <span key={`dots-${i}`} style={{ padding: '0.4rem 0.4rem', color: '#94a3b8', fontWeight: '800', fontSize: '0.85rem' }}>
-                    ...
-                  </span>
-                );
-              }
-              const isActive = pg === page;
-              return (
-                <button
-                  type="button"
-                  key={pg}
-                  onClick={() => setCurrentPage(pg)}
-                  style={{
-                    minWidth: '34px',
-                    padding: '0.4rem 0.6rem',
-                    borderRadius: '0.35rem',
-                    border: isActive ? '1.5px solid #be185d' : '1px solid #cbd5e1',
-                    backgroundColor: isActive ? '#be185d' : '#ffffff',
-                    color: isActive ? '#ffffff' : '#334155',
-                    cursor: 'pointer',
-                    fontWeight: '800',
-                    fontSize: '0.82rem',
-                    boxShadow: isActive ? '0 2px 6px rgba(190, 24, 93, 0.25)' : 'none',
-                    transition: 'all 0.15s'
-                  }}
-                >
-                  {pg}
-                </button>
-              );
-            })}
-
-            {/* Next Page */}
-            <button
-              type="button"
-              onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
-              disabled={page === totalPages}
-              style={{
-                padding: '0.4rem 0.75rem',
-                borderRadius: '0.35rem',
-                border: '1px solid #cbd5e1',
-                backgroundColor: page === totalPages ? '#f1f5f9' : '#ffffff',
-                color: page === totalPages ? '#94a3b8' : '#334155',
-                cursor: page === totalPages ? 'not-allowed' : 'pointer',
-                fontWeight: '700',
-                fontSize: '0.82rem',
-                transition: 'all 0.15s'
-              }}
-              title="Next Page"
-            >
-              Next ▶
-            </button>
-
-            {/* Last Page */}
-            <button
-              type="button"
-              onClick={() => setCurrentPage(totalPages)}
-              disabled={page === totalPages}
-              style={{
-                padding: '0.4rem 0.65rem',
-                borderRadius: '0.35rem',
-                border: '1px solid #cbd5e1',
-                backgroundColor: page === totalPages ? '#f1f5f9' : '#ffffff',
-                color: page === totalPages ? '#94a3b8' : '#334155',
-                cursor: page === totalPages ? 'not-allowed' : 'pointer',
-                fontWeight: '700',
-                fontSize: '0.82rem',
-                transition: 'all 0.15s'
-              }}
-              title="Last Page"
-            >
-              ⏭
-            </button>
-          </div>
-        </div>
-      </div>
-    );
-  };
 
   const handleSelectAll = (e) => {
     if (e.target.checked) {
@@ -1884,33 +1387,19 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     if (!skipConfirm && !window.confirm(confirmMsg)) return;
 
     try {
-      if (isDistributeOfficer) {
-        await fetch(`${API_BASE_URL}/api/assistant-tables/${assistantType}/${bill.id}/forward-to-distribute`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' }
-        });
-        await fetch(`${API_BASE_URL}/api/bills/workflow/forward`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ id: bill.id, targetStage: 'JAO' })
-        });
-        setSuccessModal({ isOpen: true, message: `Bill ${bill.billRegisterNo || bill.id} forwarded to JAO successfully!` });
+      const res = await fetch(`${API_BASE_URL}/api/assistant-tables/${assistantType}/${bill.id}/forward-to-distribute`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' }
+      });
+      const data = await res.json();
+      if (res.ok && (data.success || data.message)) {
+        setSuccessModal({ isOpen: true, message: data.message || (isJaoRole ? 'Bill approved and moved to Paid/Closed list successfully!' : `Bill successfully forwarded to ${targetStageName}!`) });
         await fetchBills();
-      } else {
-        const res = await fetch(`${API_BASE_URL}/api/assistant-tables/${assistantType}/${bill.id}/forward-to-distribute`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' }
-        });
-        const data = await res.json();
-        if (res.ok && (data.success || data.message)) {
-          setSuccessModal({ isOpen: true, message: data.message || (isJaoRole ? 'Bill approved and moved to Paid/Closed list successfully!' : `Bill successfully forwarded to ${targetStageName}!`) });
-          await fetchBills();
-          if (isJaoRole) {
-            setActiveTab('paid');
-          }
-        } else {
-          setError(data.message || 'Failed to process bill');
+        if (isJaoRole) {
+          setActiveTab('paid');
         }
+      } else {
+        setError(data.message || 'Failed to process bill');
       }
     } catch (e) {
       setError('Connection error processing bill');
@@ -2055,24 +1544,19 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     setIsForwardingBulk(true);
     try {
       if (isDistributeOfficer) {
-        const count = selectedBills.size;
         await Promise.all(
-          Array.from(selectedBills).map(async (id) => {
-            await fetch(`${API_BASE_URL}/api/assistant-tables/${assistantType}/${id}/forward-to-distribute`, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' }
-            });
-            await fetch(`${API_BASE_URL}/api/bills/workflow/forward`, {
+          Array.from(selectedBills).map(id => 
+            fetch(`${API_BASE_URL}/api/bills/workflow/forward`, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ id, targetStage: 'JAO' })
-            });
-          })
+              body: JSON.stringify({ id, targetStage: 'JAO_APPROVER' })
+            })
+          )
         );
         setIsBulkEditing(false);
         setSelectedBills(new Set());
-        setSuccessModal({ isOpen: true, message: `${count} bill(s) forwarded to JAO successfully!` });
-        await fetchBills();
+        setSuccessModal({ isOpen: true, message: `${selectedBills.size} bill(s) forwarded to JAO successfully!` });
+        fetchBills();
       } else if (isJaoRole) {
         await Promise.all(
           Array.from(selectedBills).map(id => 
@@ -2115,71 +1599,27 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     setConfirmModal({
       isOpen: true,
       title: 'Delete Bill',
-      message: `Are you sure you want to delete Bill Register No. "${displayNo}"? It will be moved to the Deleted Bills Archive.`,
+      message: `Are you sure you want to permanently delete Bill Register No. "${displayNo}"? This action cannot be undone.`,
       onConfirm: async () => {
         setConfirmModal(prev => ({ ...prev, isOpen: false }));
-        
-        // 1. Immediately create deleted entry for instant UI reflection (< 50ms)
-        const parts = bill.companyNameAndAddress ? bill.companyNameAndAddress.split(',') : [''];
-        const newDelEntry = {
-          id: bill.id || ('del_' + Date.now()),
-          billRegisterNo: bill.billRegisterNo,
-          companyName: parts[0] ? parts[0].trim() : (bill.companyName || '-'),
-          companyNameAndAddress: bill.companyNameAndAddress,
-          invoiceNo: bill.invoiceNo,
-          invoiceDate: bill.invoiceDate,
-          amount: bill.amount,
-          supplyOrderNo: bill.supplyOrderNo,
-          supplyOrderDate: bill.supplyOrderDate,
-          supplyTo: bill.supplyTo,
-          deletedAt: new Date().toISOString(),
-          deletedBy: assistantName || 'JAO Approver',
-          deletedFromStage: assistantType || 'JAO',
-          deleteReason: 'Deleted from JAO Dashboard'
-        };
-
-        setDeletedBills(prev => {
-          const updated = [newDelEntry, ...prev.filter(b => b.id !== newDelEntry.id && b.billRegisterNo !== newDelEntry.billRegisterNo)];
-          saveLocalDeletedBills(updated);
-          return updated;
-        });
-
-        // Broadcast to other open tabs
-        try {
-          const channel = new BroadcastChannel('hospital_bills_sync');
-          channel.postMessage({ type: 'BILLS_DELETED', payload: [newDelEntry] });
-          channel.close();
-        } catch (e) {}
-
-        // Remove from current active view immediately
-        setBills(prev => prev.filter(b => b.id !== bill.id && b.billRegisterNo !== bill.billRegisterNo));
-        setAllBills(prev => prev.filter(b => b.id !== bill.id && b.billRegisterNo !== bill.billRegisterNo));
-
+        setLoading(true);
         try {
           const res = await fetch(`${API_BASE_URL}/api/bills/bulk-delete`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              regNos: [bill.billRegisterNo].filter(Boolean),
-              ids: bill.id ? [bill.id] : [],
-              deletedBy: assistantName || 'JAO Approver',
-              deletedFromStage: assistantType || 'JAO',
-              deleteReason: 'Deleted from JAO Dashboard'
-            })
+            body: JSON.stringify({ regNos: [bill.billRegisterNo] })
           });
-          const data = await res.json().catch(() => ({}));
+          const data = await res.json();
           if (res.ok && data.success) {
-            setSuccessModal({ isOpen: true, message: data.message || 'Bill deleted successfully and moved to Deleted Bills Archive!' });
+            setSuccessModal({ isOpen: true, message: data.message || 'Bill deleted successfully!' });
             fetchBills();
-            fetchDeletedBills();
           } else {
-            fetchBills();
-            fetchDeletedBills();
+            setError(data.message || 'Failed to delete bill');
           }
         } catch (err) {
-          console.warn("Delete API sync warning:", err);
-          fetchBills();
-          fetchDeletedBills();
+          setError('Error deleting bill');
+        } finally {
+          setLoading(false);
         }
       }
     });
@@ -2189,344 +1629,35 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     if (selectedBills.size === 0) return;
     const selectedList = bills.filter(b => selectedBills.has(b.id));
     const selectedRegNos = selectedList.map(b => b.billRegisterNo).filter(Boolean);
-    const selectedIds = selectedList.map(b => b.id).filter(Boolean);
 
     setConfirmModal({
       isOpen: true,
       title: 'Bulk Delete Bills',
-      message: `Are you sure you want to delete the ${selectedBills.size} selected bill(s)? They will be moved to the Deleted Bills Archive.`,
+      message: `Are you sure you want to permanently delete the ${selectedBills.size} selected bill(s)? This action cannot be undone.`,
       onConfirm: async () => {
         setConfirmModal(prev => ({ ...prev, isOpen: false }));
-        
-        // 1. Immediately create deleted entries for instant UI reflection (< 50ms)
-        const newDelEntries = selectedList.map(b => {
-          const parts = b.companyNameAndAddress ? b.companyNameAndAddress.split(',') : [''];
-          return {
-            id: b.id || ('del_' + Date.now() + '_' + Math.random()),
-            billRegisterNo: b.billRegisterNo,
-            companyName: parts[0] ? parts[0].trim() : (b.companyName || '-'),
-            companyNameAndAddress: b.companyNameAndAddress,
-            invoiceNo: b.invoiceNo,
-            invoiceDate: b.invoiceDate,
-            amount: b.amount,
-            supplyOrderNo: b.supplyOrderNo,
-            supplyOrderDate: b.supplyOrderDate,
-            supplyTo: b.supplyTo,
-            deletedAt: new Date().toISOString(),
-            deletedBy: assistantName || 'JAO Approver',
-            deletedFromStage: assistantType || 'JAO',
-            deleteReason: 'Bulk deleted from JAO Dashboard'
-          };
-        });
-
-        setDeletedBills(prev => {
-          const idSet = new Set(newDelEntries.map(e => e.id));
-          const regSet = new Set(newDelEntries.map(e => e.billRegisterNo).filter(Boolean));
-          const updated = [...newDelEntries, ...prev.filter(b => !idSet.has(b.id) && !regSet.has(b.billRegisterNo))];
-          saveLocalDeletedBills(updated);
-          return updated;
-        });
-
-        // Broadcast to other open tabs
-        try {
-          const channel = new BroadcastChannel('hospital_bills_sync');
-          channel.postMessage({ type: 'BILLS_DELETED', payload: newDelEntries });
-          channel.close();
-        } catch (e) {}
-
-        const delIdSet = new Set(selectedIds);
-        setBills(prev => prev.filter(b => !delIdSet.has(b.id)));
-        setAllBills(prev => prev.filter(b => !delIdSet.has(b.id)));
-        setSelectedBills(new Set());
-
+        setLoading(true);
         try {
           const res = await fetch(`${API_BASE_URL}/api/bills/bulk-delete`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              regNos: selectedRegNos,
-              ids: selectedIds,
-              deletedBy: assistantName || 'JAO Approver',
-              deletedFromStage: assistantType || 'JAO',
-              deleteReason: 'Bulk deleted from JAO Dashboard'
-            })
+            body: JSON.stringify({ regNos: selectedRegNos })
           });
-          const data = await res.json().catch(() => ({}));
+          const data = await res.json();
           if (res.ok && data.success) {
-            setSuccessModal({ isOpen: true, message: data.message || `${selectedList.length} bill(s) deleted and moved to Deleted Bills Archive!` });
+            setSelectedBills(new Set());
+            setSuccessModal({ isOpen: true, message: data.message || `${selectedBills.size} bill(s) deleted successfully!` });
             fetchBills();
-            fetchDeletedBills();
           } else {
-            fetchBills();
-            fetchDeletedBills();
+            setError(data.message || 'Failed to bulk delete bills');
           }
         } catch (err) {
-          console.warn("Bulk delete API sync warning:", err);
-          fetchBills();
-          fetchDeletedBills();
+          setError('Error deleting selected bills');
+        } finally {
+          setLoading(false);
         }
       }
     });
-  };
-
-  const handleRestoreDeletedBill = async (bill) => {
-    if (!bill) return;
-    const billId = bill.id;
-    setLoading(true);
-    try {
-      const res = await fetch(`${API_BASE_URL}/api/deleted-bills/restore/${billId}`, {
-        method: 'POST'
-      });
-      const data = await res.json().catch(() => ({}));
-      if (res.ok || data.success) {
-        setSuccessModal({ isOpen: true, message: data.message || 'Bill restored successfully to active workflow!' });
-        setDeletedBills(prev => {
-          const updated = prev.filter(b => b.id !== billId && b.billRegisterNo !== bill.billRegisterNo);
-          saveLocalDeletedBills(updated);
-          return updated;
-        });
-        setSelectedBills(prev => {
-          const next = new Set(prev);
-          next.delete(billId);
-          return next;
-        });
-        
-        try {
-          const channel = new BroadcastChannel('hospital_bills_sync');
-          channel.postMessage({ type: 'BILLS_RESTORED', payload: [bill] });
-          channel.close();
-        } catch (e) {}
-
-        fetchBills();
-        fetchDeletedBills();
-      } else {
-        setError(data.message || 'Failed to restore bill');
-      }
-    } catch (err) {
-      setError('Connection error restoring bill');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleBulkRestoreDeletedBills = async () => {
-    if (selectedBills.size === 0) return;
-    const selectedIds = Array.from(selectedBills);
-    setLoading(true);
-    try {
-      const res = await fetch(`${API_BASE_URL}/api/deleted-bills/bulk-restore`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(selectedIds)
-      });
-      const data = await res.json().catch(() => ({}));
-      if (res.ok || data.success) {
-        setSuccessModal({ isOpen: true, message: data.message || `${selectedBills.size} bill(s) restored successfully!` });
-        setDeletedBills(prev => {
-          const idSet = new Set(selectedIds);
-          const updated = prev.filter(b => !idSet.has(b.id));
-          saveLocalDeletedBills(updated);
-          return updated;
-        });
-        setSelectedBills(new Set());
-        
-        try {
-          const channel = new BroadcastChannel('hospital_bills_sync');
-          channel.postMessage({ type: 'BILLS_RESTORED', payload: selectedIds });
-          channel.close();
-        } catch (e) {}
-
-        fetchBills();
-        fetchDeletedBills();
-      } else {
-        setError(data.message || 'Failed to restore selected bills');
-      }
-    } catch (err) {
-      setError('Connection error restoring bills');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleRestoreAllDeletedBills = async () => {
-    if (deletedBills.length === 0) return;
-    if (!window.confirm(`Are you sure you want to RESTORE ALL ${deletedBills.length} deleted bill(s) back to active workflow?`)) return;
-    setLoading(true);
-    try {
-      const res = await fetch(`${API_BASE_URL}/api/deleted-bills/restore-all`, {
-        method: 'POST'
-      });
-      const data = await res.json().catch(() => ({}));
-      if (res.ok || data.success) {
-        setSuccessModal({ isOpen: true, message: data.message || 'All deleted bills restored successfully!' });
-        setDeletedBills([]);
-        saveLocalDeletedBills([]);
-        setSelectedBills(new Set());
-        
-        try {
-          const channel = new BroadcastChannel('hospital_bills_sync');
-          channel.postMessage({ type: 'BILLS_RESTORED', payload: 'ALL' });
-          channel.close();
-        } catch (e) {}
-
-        fetchBills();
-        fetchDeletedBills();
-      } else {
-        setError(data.message || 'Failed to restore all bills');
-      }
-    } catch (err) {
-      setError('Connection error restoring all bills');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const openPushbackModal = (billOrList) => {
-    if (Array.isArray(billOrList)) {
-      setPushbackModal({
-        isOpen: true,
-        bill: null,
-        billsList: billOrList,
-        targetStage: 'BILLING_ENTRY',
-        reason: 'Bulk pushed back from Deleted Bills'
-      });
-    } else {
-      setPushbackModal({
-        isOpen: true,
-        bill: billOrList,
-        billsList: [billOrList],
-        targetStage: 'BILLING_ENTRY',
-        reason: `Pushed back bill ${billOrList.billRegisterNo || ''} from Deleted Bills`
-      });
-    }
-  };
-
-  const handleConfirmPushback = async () => {
-    const { billsList, targetStage, reason } = pushbackModal;
-    if (!billsList || billsList.length === 0) return;
-
-    const ids = billsList.map(b => b.id).filter(Boolean);
-    const regNos = billsList.map(b => b.billRegisterNo).filter(Boolean);
-
-    setLoading(true);
-    try {
-      const token = localStorage.getItem('token') || localStorage.getItem('jwtToken') || sessionStorage.getItem('token');
-      const headers = { 'Content-Type': 'application/json' };
-      if (token) headers['Authorization'] = `Bearer ${token}`;
-
-      const res = await fetch(`${API_BASE_URL}/api/deleted-bills/bulk-push-back`, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({
-          ids: ids,
-          targetStage: targetStage,
-          reason: reason || `Pushed back to ${targetStage}`
-        })
-      });
-
-      const data = await res.json().catch(() => ({}));
-
-      // Optimistically remove from local deleted list
-      const idSet = new Set(ids.map(String));
-      const regSet = new Set(regNos.map(r => String(r).trim()));
-      setDeletedBills(prev => {
-        const updated = prev.filter(b => !idSet.has(String(b.id)) && !(b.billRegisterNo && regSet.has(String(b.billRegisterNo).trim())));
-        saveLocalDeletedBills(updated);
-        return updated;
-      });
-
-      setSelectedBills(new Set());
-      setPushbackModal({ isOpen: false, bill: null, billsList: [], targetStage: 'BILLING_ENTRY', reason: '' });
-
-      // Broadcast sync across all open browser tabs
-      try {
-        const channel = new BroadcastChannel('hospital_bills_sync');
-        channel.postMessage({
-          type: 'BILLS_RESTORED',
-          targetStage: targetStage,
-          payload: billsList
-        });
-        channel.close();
-      } catch (e) {}
-
-      setSuccessModal({
-        isOpen: true,
-        message: data.message || `${billsList.length} bill(s) successfully pushed back to ${targetStage} Dashboard!`
-      });
-
-      fetchBills();
-      fetchDeletedBills();
-    } catch (err) {
-      console.error('Pushback error:', err);
-      setError('Connection error pushing back bills');
-      fetchBills();
-      fetchDeletedBills();
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleBulkPushBackDeletedBills = async () => {
-    if (selectedBills.size === 0) return;
-    const selectedList = deletedBills.filter(b => selectedBills.has(b.id));
-    openPushbackModal(selectedList.length > 0 ? selectedList : Array.from(selectedBills).map(id => ({ id })));
-  };
-
-  const handleBulkPermanentDeleteDeletedBills = async () => {
-    if (selectedBills.size === 0) return;
-    if (!window.confirm(`Are you sure you want to PERMANENTLY delete ${selectedBills.size} bill(s)? After confirmation, the record(s) will be permanently removed.`)) return;
-    const selectedIds = Array.from(selectedBills);
-    setLoading(true);
-    try {
-      await Promise.all(
-        selectedIds.map(id =>
-          fetch(`${API_BASE_URL}/api/deleted-bills/${id}`, { method: 'DELETE' }).catch(() => {})
-        )
-      );
-      setDeletedBills(prev => {
-        const idSet = new Set(selectedIds);
-        const updated = prev.filter(b => !idSet.has(b.id));
-        saveLocalDeletedBills(updated);
-        return updated;
-      });
-      setSelectedBills(new Set());
-      setSuccessModal({ isOpen: true, message: `${selectedIds.length} bill(s) permanently removed from archive.` });
-      fetchDeletedBills();
-    } catch (err) {
-      console.error(err);
-      setError('Connection error deleting bills');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handlePermanentDeleteDeletedBill = async (id) => {
-    if (!window.confirm('Are you sure you want to PERMANENTLY delete this bill? After confirmation, the record will be permanently removed.')) return;
-    setLoading(true);
-    try {
-      const res = await fetch(`${API_BASE_URL}/api/deleted-bills/${id}`, {
-        method: 'DELETE'
-      });
-      if (res.ok) {
-        setSuccessModal({ isOpen: true, message: 'Deleted bill permanently removed.' });
-        setDeletedBills(prev => {
-          const updated = prev.filter(b => b.id !== id);
-          saveLocalDeletedBills(updated);
-          return updated;
-        });
-        setSelectedBills(prev => {
-          const next = new Set(prev);
-          next.delete(id);
-          return next;
-        });
-      } else {
-        setError('Failed to permanently delete bill');
-      }
-    } catch (err) {
-      setError('Connection error deleting bill');
-    } finally {
-      setLoading(false);
-    }
   };
 
   return (
@@ -2601,24 +1732,6 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
               </button>
             )}
 
-            <button 
-              className={`stock-nav-item ${activeTab === 'alreadyPaid' ? 'active' : ''}`}
-              onClick={() => setActiveTab('alreadyPaid')}
-              style={{ color: activeTab === 'alreadyPaid' ? '#0e7490' : '#155e75', fontWeight: activeTab === 'alreadyPaid' ? '700' : '600' }}
-            >
-              <FileCheck size={18} />
-              <span>Already Paid list ({safeAlreadyPaidBills.length})</span>
-            </button>
-
-            <button 
-              className={`stock-nav-item ${activeTab === 'deleted' ? 'active' : ''}`}
-              onClick={() => setActiveTab('deleted')}
-              style={{ color: activeTab === 'deleted' ? '#be185d' : '#831843', fontWeight: activeTab === 'deleted' ? '700' : '600' }}
-            >
-              <Trash2 size={18} />
-              <span>Deleted Bills ({safeDeletedBills.length})</span>
-            </button>
-
             {['OS', 'OS_VERIFIER', 'SD', 'DO'].includes(assistantType) && (
               <>
                 <button 
@@ -2682,580 +1795,560 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
               Task Overview
             </div>
           </div>
+          <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+            <button
+              onClick={() => setShowPendingReportModal(true)}
+              style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.5rem 1rem', borderRadius: '0.4rem', border: '1.5px solid #ca8a04', backgroundColor: '#fefce8', color: '#854d0e', cursor: 'pointer', fontWeight: '600', fontSize: '0.9rem' }}
+            >
+              <FileText size={16} /> Pending REPORT
+            </button>
+            {assistantType !== 'RC' && (
+              <button
+                onClick={handleExportExcel}
+                style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.5rem 1rem', borderRadius: '0.4rem', border: '1.5px solid #10b981', backgroundColor: '#ecfdf5', color: '#059669', cursor: 'pointer', fontWeight: '600', fontSize: '0.9rem' }}
+              >
+                <Download size={16} /> Export Excel
+              </button>
+            )}
+            <button
+              onClick={handleLogout}
+              style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.5rem 1rem', borderRadius: '0.4rem', border: '1.5px solid #ef4444', backgroundColor: '#fef2f2', color: '#dc2626', cursor: 'pointer', fontWeight: '600', fontSize: '0.9rem' }}
+              title="Logout"
+            >
+              <LogOut size={16} /> Logout
+            </button>
+          </div>
         </header>
 
         <div className="stock-content-area">
-          {/* Top Dashboard Header & Title */}
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', flexWrap: 'wrap', gap: '0.75rem' }}>
-            <div>
-              <span style={{ fontSize: '0.78rem', fontWeight: '800', color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.5px' }}>DASHBOARD – COMMON LAYOUT (ALL DASHBOARDS & ALL TABS)</span>
-              <h1 style={{ margin: '0.15rem 0 0 0', fontSize: '1.45rem', fontWeight: '900', color: '#0f172a' }}>
-                {assistantType === 'RC'
-                  ? 'Record Clerk Section'
-                  : (assistantType === 'JAO' || assistantType === 'JAO_APPROVER')
-                  ? 'JAO Dashboard'
-                  : (assistantType === 'OS' || assistantType === 'OS_VERIFIER' || assistantType === 'SD' || assistantType === 'DO')
-                  ? 'Superintendent Dashboard'
-                  : `Assigned Bills (${assistantType})`}
-              </h1>
-            </div>
-
-            {/* Quick Action Buttons */}
-            <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center' }}>
-              {selectedBills.size > 0 && assistantType !== 'RC' && (
-                <button
-                  type="button"
-                  onClick={handleBulkReturn}
-                  style={{ backgroundColor: '#d97706', color: 'white', padding: '0.45rem 0.85rem', borderRadius: '0.4rem', border: 'none', fontWeight: '700', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.3rem', fontSize: '0.82rem' }}
-                >
-                  <ArrowLeft size={14} /> Return ({selectedBills.size})
-                </button>
-              )}
-
-              {selectedBills.size > 0 && (
-                <button
-                  type="button"
-                  onClick={() => handleBulkForwardToDistribute(false)}
-                  style={{ backgroundColor: '#1d4ed8', color: 'white', padding: '0.45rem 0.85rem', borderRadius: '0.4rem', border: 'none', fontWeight: '700', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.3rem', fontSize: '0.82rem' }}
-                >
-                  <ArrowRight size={14} />
-                  {(assistantType === 'JAO' || assistantType === 'JAO_APPROVER')
-                    ? `Approve & Pay (${selectedBills.size})`
-                    : (assistantType === 'OS' || assistantType === 'OS_VERIFIER' || assistantType === 'SD' || assistantType === 'DO')
-                    ? `Forward to JAO (${selectedBills.size})`
-                    : `Forward (${selectedBills.size})`}
-                </button>
-              )}
-
-              {selectedBills.size > 0 && (
-                <button
-                  type="button"
-                  onClick={handleBulkDelete}
-                  style={{ backgroundColor: '#dc2626', color: 'white', padding: '0.45rem 0.85rem', borderRadius: '0.4rem', border: 'none', fontWeight: '700', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.3rem', fontSize: '0.82rem' }}
-                >
-                  <Trash2 size={14} /> Bulk Delete ({selectedBills.size})
-                </button>
-              )}
-
-              {/* Add New Bill Entry Button (Visible only for Entry/Assistant roles - hidden on Superintendent & JAO) */}
-              {!['OS', 'OS_VERIFIER', 'SD', 'DO', 'JAO', 'JAO_APPROVER'].includes(assistantType) && (
-                <button
-                  type="button"
-                  onClick={() => window.location.href = '/bill-dashboard'}
-                  style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', padding: '0.45rem 0.85rem', borderRadius: '0.4rem', border: '1.5px solid #2563eb', backgroundColor: '#eff6ff', color: '#1d4ed8', cursor: 'pointer', fontWeight: '700', fontSize: '0.82rem' }}
-                  title="Go to Bill Registration / Entry"
-                >
-                  ➕ Add New Bill Entry
-                </button>
-              )}
-
-              {/* Bulk Update Button (Assistant level only - hidden on RC, Superintendent & JAO) */}
-              {!['RC', 'OS', 'OS_VERIFIER', 'SD', 'DO', 'JAO', 'JAO_APPROVER'].includes(assistantType) && (
-                <button
-                  type="button"
-                  onClick={openBulkEditModal}
-                  disabled={selectedBills.size === 0}
-                  style={{
-                    backgroundColor: selectedBills.size > 0 ? '#0284c7' : '#f1f5f9',
-                    color: selectedBills.size > 0 ? '#ffffff' : '#94a3b8',
-                    padding: '0.45rem 0.85rem',
-                    borderRadius: '0.4rem',
-                    border: 'none',
-                    fontWeight: '700',
-                    cursor: selectedBills.size > 0 ? 'pointer' : 'not-allowed',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '0.35rem',
-                    fontSize: '0.82rem'
-                  }}
-                  title="Bulk update details for selected bills"
-                >
-                  <Edit size={14} /> Bulk Update ({selectedBills.size})
-                </button>
-              )}
-
-              <button
-                type="button"
-                onClick={() => setShowClearTestDataModal(true)}
-                style={{ backgroundColor: '#fef2f2', color: '#dc2626', padding: '0.45rem 0.85rem', borderRadius: '0.4rem', border: '1.5px solid #fca5a5', fontWeight: '800', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.3rem', fontSize: '0.82rem' }}
-                title="Clear All Test Data"
-              >
-                🧹 CLEAR ALL TEST DATA
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setShowPendingReportModal(true)}
-                style={{ padding: '0.45rem 0.75rem', borderRadius: '0.4rem', border: '1px solid #ca8a04', backgroundColor: '#fefce8', color: '#854d0e', fontWeight: '700', fontSize: '0.82rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.3rem' }}
-              >
-                <FileText size={14} /> Pending REPORT
-              </button>
-
-              {assistantType !== 'RC' && (
-                <button
-                  type="button"
-                  onClick={handleExportExcel}
-                  style={{ padding: '0.45rem 0.75rem', borderRadius: '0.4rem', border: '1px solid #10b981', backgroundColor: '#ecfdf5', color: '#059669', fontWeight: '700', fontSize: '0.82rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.3rem' }}
-                >
-                  <Download size={14} /> Export Excel
-                </button>
-              )}
-
-              <button
-                type="button"
-                onClick={handleLogout}
-                style={{
-                  padding: '0.45rem 1rem',
-                  borderRadius: '0.55rem',
-                  border: '1.5px solid #fca5a5',
-                  backgroundColor: '#ffffff',
-                  color: '#ef4444',
-                  fontWeight: '800',
-                  fontSize: '0.9rem',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '0.4rem',
-                  boxShadow: '0 1px 4px rgba(239, 68, 68, 0.1)',
-                  transition: 'all 0.2s ease'
-                }}
-                title="Logout"
-              >
-                <LogOut size={16} color="#ef4444" /> Logout
-              </button>
-            </div>
+          <div className="stock-page-header">
+            <h1>
+              {assistantType === 'RC'
+                ? 'Dashboard: Record Clerk Section'
+                : (assistantType === 'JAO' || assistantType === 'JAO_APPROVER')
+                ? 'JAO Dashboard'
+                : `Assigned Bills (${assistantType === 'OS' || assistantType === 'OS_VERIFIER' || assistantType === 'SD' || assistantType === 'DO' ? 'Verifier Register' : `${assistantType} Register`})`}
+            </h1>
+            {(assistantType === 'JAO' || assistantType === 'JAO_APPROVER') && (
+              <p style={{ color: '#64748b', fontSize: '0.9rem', marginTop: '0.25rem' }}>
+                அனைத்து பில்கள் மற்றும் அவற்றின் நிலை பற்றி மேலாண்மை செய்யவும்
+              </p>
+            )}
           </div>
 
-          {/* 6 Exact Summary Cards (Matching Screenshot media_1787766641555.png) */}
-          <div style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))',
-            gap: '0.85rem',
-            marginBottom: '1rem',
-            alignItems: 'stretch'
-          }}>
-            {/* 1. Pending Bills */}
+          {/* Stats bar */}
+          <div style={{ display: 'flex', gap: '1rem', marginBottom: '1.25rem', flexWrap: 'wrap' }}>
+            {/* Pending Bills */}
             <div 
               onClick={() => setActiveTab('pending')}
-              style={{
-                backgroundColor: '#fffdf0',
-                border: '2px solid #ca8a04',
-                borderRadius: '0.65rem',
-                padding: '0.75rem 0.9rem',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '0.75rem',
+              style={{ 
+                backgroundColor: '#fefce8', 
+                borderRadius: '0.6rem', 
+                padding: '0.75rem 1.25rem', 
+                display: 'flex', 
+                alignItems: 'center', 
+                gap: '0.75rem', 
+                border: activeTab === 'pending' ? '2.5px solid #ca8a04' : '1.5px solid #fef08a', 
                 cursor: 'pointer',
-                boxShadow: '0 2px 5px rgba(202, 138, 4, 0.08)',
-                transition: 'all 0.2s ease'
+                transition: 'all 0.2s',
+                boxShadow: activeTab === 'pending' ? '0 4px 12px rgba(202, 138, 4, 0.15)' : 'none',
+                transform: activeTab === 'pending' ? 'scale(1.02)' : 'none'
               }}
             >
-              <div style={{ fontSize: '1.65rem', lineHeight: 1 }}>⏳</div>
+              <div style={{ fontSize: '1.25rem' }}>⏳</div>
               <div>
-                <div style={{ fontSize: '1.5rem', fontWeight: '900', color: '#854d0e', lineHeight: 1.1 }}>
-                  {reportType ? reportTypeStats.count : safeBills.length}
-                </div>
-                <div style={{ fontSize: '0.78rem', fontWeight: '800', color: '#a16207', marginTop: '0.15rem' }}>
-                  Pending Bills
-                </div>
+                <div style={{ fontSize: '1.5rem', fontWeight: '800', color: '#854d0e', lineHeight: 1 }}>{bills.length}</div>
+                <div style={{ fontSize: '0.78rem', fontWeight: '600', color: '#ca8a04' }}>Pending Bills</div>
               </div>
             </div>
 
-            {/* 2. Pending Amount */}
+            {/* Pending Amount */}
             <div 
-              onClick={() => setActiveTab('pendingAmount')}
-              style={{
-                backgroundColor: '#ffffff',
-                border: '2px solid #e11d48',
-                borderRadius: '0.65rem',
-                padding: '0.75rem 0.9rem',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '0.75rem',
+              onClick={() => setActiveTab('pending')}
+              style={{ 
+                backgroundColor: '#fff1f2', 
+                borderRadius: '0.6rem', 
+                padding: '0.75rem 1.25rem', 
+                display: 'flex', 
+                alignItems: 'center', 
+                gap: '0.75rem', 
+                border: activeTab === 'pending' ? '2.5px solid #e11d48' : '1.5px solid #fecdd3', 
                 cursor: 'pointer',
-                boxShadow: '0 2px 6px rgba(225, 29, 72, 0.1)',
-                transition: 'all 0.2s ease'
+                transition: 'all 0.2s',
+                boxShadow: activeTab === 'pending' ? '0 4px 12px rgba(225, 29, 72, 0.15)' : 'none',
+                transform: activeTab === 'pending' ? 'scale(1.02)' : 'none'
               }}
             >
-              <div style={{ fontSize: '1.65rem', lineHeight: 1 }}>💰</div>
+              <div style={{ fontSize: '1.25rem' }}>💰</div>
               <div>
-                <div style={{ fontSize: '1.35rem', fontWeight: '900', color: '#9f1239', lineHeight: 1.1 }}>
-                  ₹{(reportType ? reportTypeStats.totalAmount : pendingTotalAmount).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                <div style={{ fontSize: '1.5rem', fontWeight: '800', color: '#9f1239', lineHeight: 1 }}>
+                  ₹{bills.reduce((sum, b) => sum + (parseFloat(b.amount) || 0), 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </div>
-                <div style={{ fontSize: '0.78rem', fontWeight: '800', color: '#be123c', marginTop: '0.15rem' }}>
-                  Pending Amount
-                </div>
+                <div style={{ fontSize: '0.78rem', fontWeight: '600', color: '#e11d48' }}>Pending Amount</div>
               </div>
             </div>
 
-            {/* 3. Paid / Completed Bills */}
-            <div 
-              onClick={() => setActiveTab('paid')}
-              style={{
-                backgroundColor: '#f0fdf4',
-                border: '1.5px solid #86efac',
-                borderRadius: '0.65rem',
-                padding: '0.75rem 0.9rem',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '0.75rem',
-                cursor: 'pointer',
-                boxShadow: '0 1px 4px rgba(0,0,0,0.04)',
-                transition: 'all 0.2s ease'
-              }}
-            >
-              <div style={{ fontSize: '1.65rem', lineHeight: 1 }}>✅</div>
-              <div>
-                <div style={{ fontSize: '1.5rem', fontWeight: '900', color: '#166534', lineHeight: 1.1 }}>
-                  {safePaidBills.length}
-                </div>
-                <div style={{ fontSize: '0.78rem', fontWeight: '800', color: '#15803d', marginTop: '0.15rem' }}>
-                  Paid / Completed Bills
+            {/* Forwarded Bills (OS only) */}
+            {['OS', 'OS_VERIFIER', 'SD', 'DO'].includes(assistantType) && (
+              <div 
+                onClick={() => setActiveTab('forwarded')}
+                style={{ 
+                  backgroundColor: '#eff6ff', 
+                  borderRadius: '0.6rem', 
+                  padding: '0.75rem 1.25rem', 
+                  display: 'flex', 
+                  alignItems: 'center', 
+                  gap: '0.75rem', 
+                  border: activeTab === 'forwarded' ? '2.5px solid #2563eb' : '1.5px solid #bfdbfe', 
+                  cursor: 'pointer',
+                  transition: 'all 0.2s',
+                  boxShadow: activeTab === 'forwarded' ? '0 4px 12px rgba(37, 99, 235, 0.15)' : 'none',
+                  transform: activeTab === 'forwarded' ? 'scale(1.02)' : 'none'
+                }}
+              >
+                <div style={{ fontSize: '1.25rem' }}>➔</div>
+                <div>
+                  <div style={{ fontSize: '1.5rem', fontWeight: '800', color: '#1e3a8a', lineHeight: 1 }}>{forwardedBills.length}</div>
+                  <div style={{ fontSize: '0.78rem', fontWeight: '600', color: '#2563eb' }}>Forwarded to JAO</div>
                 </div>
               </div>
-            </div>
+            )}
 
-            {/* 4. Paid / Completed Amount */}
-            <div 
-              onClick={() => setActiveTab('paidAmount')}
-              style={{
-                backgroundColor: '#f0f9ff',
-                border: '1.5px solid #bae6fd',
-                borderRadius: '0.65rem',
-                padding: '0.75rem 0.9rem',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '0.75rem',
-                cursor: 'pointer',
-                boxShadow: '0 1px 4px rgba(0,0,0,0.04)',
-                transition: 'all 0.2s ease'
-              }}
-            >
-              <div style={{ fontSize: '1.65rem', lineHeight: 1 }}>💵</div>
-              <div>
-                <div style={{ fontSize: '1.35rem', fontWeight: '900', color: '#0369a1', lineHeight: 1.1 }}>
-                  ₹{paidTotalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                </div>
-                <div style={{ fontSize: '0.78rem', fontWeight: '800', color: '#0284c7', marginTop: '0.15rem' }}>
-                  Paid / Completed Amount
+            {/* Forwarded Amount (OS only) */}
+            {['OS', 'OS_VERIFIER', 'SD', 'DO'].includes(assistantType) && (
+              <div 
+                onClick={() => setActiveTab('forwarded')}
+                style={{ 
+                  backgroundColor: '#f5f3ff', 
+                  borderRadius: '0.6rem', 
+                  padding: '0.75rem 1.25rem', 
+                  display: 'flex', 
+                  alignItems: 'center', 
+                  gap: '0.75rem', 
+                  border: activeTab === 'forwarded' ? '2.5px solid #7c3aed' : '1.5px solid #ddd6fe', 
+                  cursor: 'pointer',
+                  transition: 'all 0.2s',
+                  boxShadow: activeTab === 'forwarded' ? '0 4px 12px rgba(124, 58, 237, 0.15)' : 'none',
+                  transform: activeTab === 'forwarded' ? 'scale(1.02)' : 'none'
+                }}
+              >
+                <div style={{ fontSize: '1.25rem' }}>💵</div>
+                <div>
+                  <div style={{ fontSize: '1.5rem', fontWeight: '800', color: '#5b21b6', lineHeight: 1 }}>
+                    ₹{forwardedBills.reduce((sum, b) => sum + (parseFloat(b.amount) || 0), 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  </div>
+                  <div style={{ fontSize: '0.78rem', fontWeight: '600', color: '#7c3aed' }}>Forwarded Amount</div>
                 </div>
               </div>
-            </div>
+            )}
 
-            {/* 5. Deleted bills */}
-            <div 
-              onClick={() => setActiveTab('deleted')}
-              style={{
-                backgroundColor: '#fff1f2',
-                border: '1.5px solid #fecdd3',
-                borderRadius: '0.65rem',
-                padding: '0.75rem 0.9rem',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '0.75rem',
-                cursor: 'pointer',
-                boxShadow: '0 1px 4px rgba(0,0,0,0.04)',
-                transition: 'all 0.2s ease'
-              }}
-            >
-              <div style={{ fontSize: '1.65rem', lineHeight: 1 }}>🗑️</div>
-              <div>
-                <div style={{ fontSize: '1.5rem', fontWeight: '900', color: '#be123c', lineHeight: 1.1 }}>
-                  {safeDeletedBills.length}
-                </div>
-                <div style={{ fontSize: '0.78rem', fontWeight: '800', color: '#e11d48', marginTop: '0.15rem' }}>
-                  Deleted bills
+            {/* Paid / Completed Bills (Hidden for Record Clerk) */}
+            {assistantType !== 'RC' && (
+              <div style={{ backgroundColor: '#ecfdf5', borderRadius: '0.6rem', padding: '0.75rem 1.25rem', display: 'flex', alignItems: 'center', gap: '0.75rem', border: '1.5px solid #a7f3d0' }}>
+                <div style={{ fontSize: '1.25rem' }}>✅</div>
+                <div>
+                  <div style={{ fontSize: '1.5rem', fontWeight: '800', color: '#065f46', lineHeight: 1 }}>{paidBills.length}</div>
+                  <div style={{ fontSize: '0.78rem', fontWeight: '600', color: '#059669' }}>Paid / Completed Bills</div>
                 </div>
               </div>
-            </div>
+            )}
 
-            {/* 6. Deleted bills amount */}
-            <div 
-              onClick={() => setActiveTab('deleted')}
-              style={{
-                backgroundColor: '#fff5f5',
-                border: '1.5px solid #fed7aa',
-                borderRadius: '0.65rem',
-                padding: '0.75rem 0.9rem',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '0.75rem',
-                cursor: 'pointer',
-                boxShadow: '0 1px 4px rgba(0,0,0,0.04)',
-                transition: 'all 0.2s ease'
-              }}
-            >
-              <div style={{ fontSize: '1.65rem', lineHeight: 1 }}>💰</div>
-              <div>
-                <div style={{ fontSize: '1.35rem', fontWeight: '900', color: '#c2410c', lineHeight: 1.1 }}>
-                  ₹{deletedTotalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                </div>
-                <div style={{ fontSize: '0.78rem', fontWeight: '800', color: '#ea580c', marginTop: '0.15rem' }}>
-                  Deleted bills amount
+            {/* Paid / Completed Amount (Hidden for Record Clerk) */}
+            {assistantType !== 'RC' && (
+              <div style={{ backgroundColor: '#eff6ff', borderRadius: '0.6rem', padding: '0.75rem 1.25rem', display: 'flex', alignItems: 'center', gap: '0.75rem', border: '1.5px solid #bfdbfe' }}>
+                <div style={{ fontSize: '1.25rem' }}>💵</div>
+                <div>
+                  <div style={{ fontSize: '1.5rem', fontWeight: '800', color: '#1e3a8a', lineHeight: 1 }}>
+                    ₹{paidBills.reduce((sum, b) => sum + (parseFloat(b.amount) || 0), 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  </div>
+                  <div style={{ fontSize: '0.78rem', fontWeight: '600', color: '#2563eb' }}>Paid / Completed Amount</div>
                 </div>
               </div>
-            </div>
+            )}
           </div>
 
-          {/* Clean Top Filter Bar (Exact Match to User Image media_1787761360473.png) */}
-          <div style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '1rem',
-            padding: '0.75rem 1rem',
-            backgroundColor: '#ffffff',
-            border: '1.5px solid #fce7f3',
-            borderRadius: '0.65rem',
-            marginBottom: '1rem',
-            flexWrap: 'wrap',
-            boxShadow: '0 2px 6px rgba(0,0,0,0.03)'
-          }}>
-            {/* 1. Report Type Dropdown with Pink Border */}
-            <div style={{
-              display: 'flex',
-              alignItems: 'center',
-              borderRadius: '0.45rem',
-              border: '2px solid #ec4899',
-              padding: '0.15rem 0.4rem',
-              backgroundColor: '#ffffff'
-            }}>
-              <select
-                value={reportType}
-                onChange={(e) => {
-                  setReportType(e.target.value);
-                  setSelectedStageSubject(e.target.value);
-                }}
-                style={{
-                  padding: '0.45rem 0.5rem',
-                  border: 'none',
-                  outline: 'none',
-                  fontSize: '0.88rem',
-                  fontWeight: '800',
-                  color: '#be185d',
-                  backgroundColor: 'transparent',
-                  cursor: 'pointer'
-                }}
-              >
-                <option value="">Select Report Type...</option>
-                <option value="Billing Entry">Billing Entry</option>
-                <option value="SO-1">SO-1</option>
-                <option value="SO-2">SO-2</option>
-                <option value="SO-3">SO-3</option>
-                <option value="SO-4">SO-4</option>
-                <option value="SO-5">SO-5</option>
-                <option value="RC">RC</option>
-                <option value="Assistant 1">Assistant 1</option>
-                <option value="Assistant 2">Assistant 2</option>
-                <option value="CMCHIS">CMCHIS</option>
-                <option value="Superintendent">Superintendent</option>
-                <option value="JAO">JAO</option>
-              </select>
-              <span style={{ color: '#ec4899', fontSize: '1rem', marginRight: '0.2rem' }}>🔍</span>
-            </div>
-
-            {/* 2. Global Search Input */}
-            <div style={{ flex: '1 1 240px', minWidth: '200px' }}>
-              <input
-                type="text"
-                placeholder="Search across bills..."
-                value={filters[0]?.value || ''}
-                onChange={(e) => updateFilter(0, 'value', e.target.value)}
-                style={{
-                  width: '100%',
-                  padding: '0.55rem 0.85rem',
-                  borderRadius: '0.45rem',
-                  border: '1.5px solid #cbd5e1',
-                  fontSize: '0.88rem',
-                  boxSizing: 'border-box'
-                }}
-              />
-            </div>
-
-            {/* 3. Summary Pills (Pending bills & Pending Amount) */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
-              <div 
-                onClick={() => setActiveTab('pending')}
-                style={{
-                  padding: '0.5rem 1rem',
-                  borderRadius: '0.45rem',
-                  border: '1.5px solid #cbd5e1',
-                  backgroundColor: '#ffffff',
-                  color: '#1e293b',
-                  fontWeight: '800',
-                  fontSize: '0.9rem',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '0.4rem',
-                  boxShadow: '0 1px 3px rgba(0,0,0,0.05)'
-                }}
-              >
-                <span>Pending bills</span>
-                <span style={{ backgroundColor: '#f1f5f9', padding: '0.15rem 0.55rem', borderRadius: '9999px', fontSize: '0.8rem', color: '#0f172a', fontWeight: '900' }}>
-                  {reportType ? reportTypeStats.count : safeBills.length}
-                </span>
-              </div>
-
-              <div 
-                onClick={() => setActiveTab('pendingAmount')}
-                style={{
-                  padding: '0.5rem 1.1rem',
-                  borderRadius: '0.45rem',
-                  border: '2px solid #ec4899',
-                  backgroundColor: '#fdf2f8',
-                  color: '#9d174d',
-                  fontWeight: '800',
-                  fontSize: '0.9rem',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '0.4rem',
-                  boxShadow: '0 1px 4px rgba(236, 72, 153, 0.15)'
-                }}
-              >
-                <span>Pending Amount</span>
-                <span style={{ fontWeight: '900', color: '#be185d' }}>
-                  ₹{(reportType ? reportTypeStats.totalAmount : pendingTotalAmount).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                </span>
-              </div>
-            </div>
-          </div>
-
-          {/* Instant SUMMARY Cards (Exact Match to Diagram media_1787763224429.png) */}
-          {reportType && reportType !== '' && reportType !== 'Select Report Type...' && (
-            <div style={{
-              marginBottom: '1.25rem',
-              padding: '1.25rem 1.5rem',
-              background: '#ffffff',
-              border: '2px solid #ec4899',
-              borderRadius: '0.85rem',
-              boxShadow: '0 4px 12px rgba(236, 72, 153, 0.12)'
-            }}>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1rem', borderBottom: '1px solid #fce7f3', paddingBottom: '0.6rem' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                  <span style={{ fontSize: '0.88rem', fontWeight: '900', color: '#be185d', textTransform: 'uppercase', letterSpacing: '0.6px' }}>
-                    SUMMARY — {reportType}
-                  </span>
-                  <span style={{ backgroundColor: '#fdf2f8', color: '#be185d', border: '1px solid #f472b6', padding: '0.15rem 0.55rem', borderRadius: '9999px', fontSize: '0.75rem', fontWeight: '800' }}>
-                    ⚡ Summary updates instantly
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setReportType('');
-                    setSelectedStageSubject('ALL');
-                  }}
-                  style={{ background: 'none', border: 'none', color: '#9d174d', fontSize: '0.8rem', fontWeight: '700', cursor: 'pointer', textDecoration: 'underline' }}
-                >
-                  Reset Filter ✕
-                </button>
-              </div>
-
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1.25rem' }}>
-                {/* Total Bills Card (Blue) */}
-                <div style={{
-                  backgroundColor: '#f0f9ff',
-                  border: '2px solid #bae6fd',
-                  borderRadius: '0.75rem',
-                  padding: '1.25rem',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '1.25rem',
-                  boxShadow: '0 2px 6px rgba(14, 165, 233, 0.08)'
-                }}>
-                  <div style={{
-                    backgroundColor: '#e0f2fe',
-                    color: '#0284c7',
-                    width: '60px',
-                    height: '60px',
-                    borderRadius: '50%',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    fontSize: '1.85rem',
-                    border: '1.5px solid #7dd3fc',
-                    flexShrink: 0
-                  }}>
-                    📄
-                  </div>
-                  <div>
-                    <span style={{ display: 'block', fontSize: '0.88rem', fontWeight: '800', color: '#0369a1', marginBottom: '0.2rem' }}>
-                      Total Bills
-                    </span>
-                    <span style={{ display: 'block', fontSize: '2.1rem', fontWeight: '900', color: '#0284c7', lineHeight: '1.1' }}>
-                      {reportTypeStats.count}
-                    </span>
-                  </div>
-                </div>
-
-                {/* Total Invoice Amount Card (Green) */}
-                <div style={{
-                  backgroundColor: '#f0fdf4',
-                  border: '2px solid #bbf7d0',
-                  borderRadius: '0.75rem',
-                  padding: '1.25rem',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '1.25rem',
-                  boxShadow: '0 2px 6px rgba(34, 197, 94, 0.08)'
-                }}>
-                  <div style={{
-                    backgroundColor: '#dcfce7',
-                    color: '#16a34a',
-                    width: '60px',
-                    height: '60px',
-                    borderRadius: '50%',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    fontSize: '1.85rem',
-                    fontWeight: '900',
-                    border: '1.5px solid #86efac',
-                    flexShrink: 0
-                  }}>
-                    ₹
-                  </div>
-                  <div>
-                    <span style={{ display: 'block', fontSize: '0.88rem', fontWeight: '800', color: '#15803d', marginBottom: '0.2rem' }}>
-                      Total Invoice Amount (₹)
-                    </span>
-                    <span style={{ display: 'block', fontSize: '1.85rem', fontWeight: '900', color: '#16a34a', lineHeight: '1.1' }}>
-                      ₹{reportTypeStats.totalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                    </span>
-                  </div>
-                </div>
+          {/* Assistant-wise Summary Breakdown for OS / Verifier */}
+          {['OS', 'OS_VERIFIER', 'SD', 'DO'].includes(assistantType) && (
+            <div style={{ backgroundColor: '#ffffff', padding: '1.25rem', borderRadius: '0.8rem', border: '1px solid #e2e8f0', marginBottom: '1.25rem', boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}>
+              <h3 style={{ margin: '0 0 1rem 0', fontSize: '1.1rem', fontWeight: '800', color: '#be185d', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                👤 Assistant-wise Summary Breakdown
+              </h3>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '1rem' }}>
+                {['A1', 'A2', 'A3'].map(asst => {
+                  const label = asst === 'A1' ? 'Assistant-1 (B1)' : asst === 'A2' ? 'Assistant-2 (B2)' : 'Assistant-3 (B3 - CMCHIS)';
+                  const stats = getAssistantWiseStats(asst);
+                  return (
+                    <div key={asst} style={{ border: '1.5px solid #fbcfe8', borderRadius: '0.6rem', padding: '1rem', backgroundColor: '#fff5f7' }}>
+                      <h4 style={{ margin: '0 0 0.75rem 0', color: '#be185d', fontWeight: '800', fontSize: '0.95rem', borderBottom: '1.5px solid #fbcfe8', paddingBottom: '0.4rem' }}>
+                        {label}
+                      </h4>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.5rem', fontSize: '0.88rem' }}>
+                        <span style={{ color: '#831843', fontWeight: '700' }}>Pending Bills:</span>
+                        <span style={{ color: '#0f172a', fontWeight: '800' }}>{stats.pendingCount} Bills</span>
+                      </div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.5rem', fontSize: '0.88rem' }}>
+                        <span style={{ color: '#831843', fontWeight: '700' }}>Pending Amount:</span>
+                        <span style={{ color: '#9f1239', fontWeight: '800' }}>₹{stats.pendingSum.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
+                      </div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.5rem', fontSize: '0.88rem', borderTop: '1px dashed #fbcfe8', paddingTop: '0.5rem' }}>
+                        <span style={{ color: '#831843', fontWeight: '700' }}>Forwarded to JAO:</span>
+                        <span style={{ color: '#1e3a8a', fontWeight: '800' }}>{stats.forwardedCount} Bills</span>
+                      </div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.5rem', fontSize: '0.88rem' }}>
+                        <span style={{ color: '#831843', fontWeight: '700' }}>Forwarded Amount:</span>
+                        <span style={{ color: '#2563eb', fontWeight: '800' }}>₹{stats.forwardedSum.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
+                      </div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.5rem', fontSize: '0.88rem', borderTop: '1px dashed #fbcfe8', paddingTop: '0.5rem' }}>
+                        <span style={{ color: '#831843', fontWeight: '700' }}>Paid / Completed:</span>
+                        <span style={{ color: '#059669', fontWeight: '800' }}>{stats.paidCount} Bills</span>
+                      </div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.88rem' }}>
+                        <span style={{ color: '#831843', fontWeight: '700' }}>Paid / Completed Amount:</span>
+                        <span style={{ color: '#065f46', fontWeight: '800' }}>₹{stats.paidSum.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             </div>
           )}
 
-          {/* Section Header Card */}
-          {activeTab === 'deleted' ? (
-            <div style={{ backgroundColor: '#fff1f2', padding: '1.25rem 1.5rem', borderRadius: '0.8rem', border: '2px solid #fecdd3', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem', marginBottom: '1rem' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-                <div style={{ backgroundColor: '#e11d48', color: 'white', padding: '0.6rem', borderRadius: '0.5rem', fontSize: '1.25rem' }}>
-                  🗑️
-                </div>
-                <div>
-                  <h2 style={{ margin: 0, color: '#9f1239', fontSize: '1.35rem', fontWeight: '800', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                    நீக்கப்பட்ட பில்கள் பட்டியல் (Deleted Bills Archive)
-                    <span style={{ backgroundColor: '#e11d48', color: 'white', fontSize: '0.82rem', padding: '0.2rem 0.6rem', borderRadius: '9999px', fontWeight: '800' }}>
-                      {safeDeletedBills.length}
-                    </span>
-                  </h2>
-                  <span style={{ fontSize: '0.85rem', color: '#be123c', fontWeight: '600' }}>
-                    நீக்கப்பட்ட பில்களை மேற்பார்வையிடலாம், தேவையான Dashboard/Level-க்கு (Push Back) அனுப்பலாம் அல்லது நிரந்தரமாக நீக்கலாம்.
-                  </span>
-                </div>
-              </div>
-              <div style={{ textAlign: 'right' }}>
-                <span style={{ fontSize: '0.85rem', color: '#881337', fontWeight: '600', display: 'block' }}>TOTAL DELETED AMOUNT</span>
-                <span style={{ fontSize: '1.4rem', fontWeight: '800', color: '#9f1239' }}>
-                  ₹{deletedTotalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+          {/* Quick Filter Toggle Buttons for JAO / All Portals */}
+          <div style={{ display: 'flex', gap: '1rem', marginBottom: '1.25rem', flexWrap: 'wrap', alignItems: 'center' }}>
+            <button
+              onClick={() => setActiveTab('paid')}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.6rem',
+                padding: '0.6rem 1.25rem',
+                borderRadius: '0.5rem',
+                border: activeTab === 'paid' ? '2px solid #10b981' : '1.5px solid #a7f3d0',
+                backgroundColor: activeTab === 'paid' ? '#ecfdf5' : '#ffffff',
+                color: '#065f46',
+                fontWeight: '700',
+                cursor: 'pointer',
+                boxShadow: '0 2px 4px rgba(0,0,0,0.04)',
+                fontSize: '0.9rem'
+              }}
+            >
+              <span style={{ width: '14px', height: '14px', borderRadius: '50%', backgroundColor: '#10b981', display: 'inline-block' }}></span>
+              Paid Bills Amount (செலுத்தப்பட்ட பில்கள் & தொகை)
+            </button>
+
+            <button
+              onClick={() => setActiveTab('pending')}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.6rem',
+                padding: '0.6rem 1.25rem',
+                borderRadius: '0.5rem',
+                border: activeTab === 'pending' || activeTab === 'tasks' ? '2px solid #ef4444' : '1.5px solid #fca5a5',
+                backgroundColor: activeTab === 'pending' || activeTab === 'tasks' ? '#fef2f2' : '#ffffff',
+                color: '#991b1b',
+                fontWeight: '700',
+                cursor: 'pointer',
+                boxShadow: '0 2px 4px rgba(0,0,0,0.04)',
+                fontSize: '0.9rem'
+              }}
+            >
+              <span style={{ width: '14px', height: '14px', borderRadius: '50%', backgroundColor: '#ef4444', display: 'inline-block' }}></span>
+              Pending bills & Amount (நிலுவையில் உள்ள பில்கள் & தொகை)
+            </button>
+
+            {['OS', 'OS_VERIFIER', 'SD', 'DO'].includes(assistantType) && (
+              <>
+                <button
+                  onClick={() => setActiveTab('forwarded')}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.6rem',
+                    padding: '0.6rem 1.25rem',
+                    borderRadius: '0.5rem',
+                    border: activeTab === 'forwarded' ? '2px solid #3b82f6' : '1.5px solid #93c5fd',
+                    backgroundColor: activeTab === 'forwarded' ? '#eff6ff' : '#ffffff',
+                    color: '#1e3a8a',
+                    fontWeight: '700',
+                    cursor: 'pointer',
+                    boxShadow: '0 2px 4px rgba(0,0,0,0.04)',
+                    fontSize: '0.9rem'
+                  }}
+                >
+                  <span style={{ width: '14px', height: '14px', borderRadius: '50%', backgroundColor: '#3b82f6', display: 'inline-block' }}></span>
+                  Forwarded to JAO (JAO-விற்கு அனுப்பப்பட்டவை)
+                </button>
+
+                <button
+                  onClick={() => setActiveTab('all')}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.6rem',
+                    padding: '0.6rem 1.25rem',
+                    borderRadius: '0.5rem',
+                    border: activeTab === 'all' ? '2px solid #6b7280' : '1.5px solid #d1d5db',
+                    backgroundColor: activeTab === 'all' ? '#f3f4f6' : '#ffffff',
+                    color: '#374151',
+                    fontWeight: '700',
+                    cursor: 'pointer',
+                    boxShadow: '0 2px 4px rgba(0,0,0,0.04)',
+                    fontSize: '0.9rem'
+                  }}
+                >
+                  <span style={{ width: '14px', height: '14px', borderRadius: '50%', backgroundColor: '#6b7280', display: 'inline-block' }}></span>
+                  All Bills (அனைத்தும்)
+                </button>
+              </>
+            )}
+          </div>
+
+          {error && <div className="error-alert">{error}</div>}
+
+          {/* Always Visible Bulk Selection & Forwarding Bar */}
+          <div style={{ 
+            backgroundColor: selectedBills.size > 0 ? '#fdf2f8' : '#f8fafc', 
+            padding: '0.85rem 1.25rem', 
+            borderRadius: '0.6rem', 
+            marginBottom: '1rem', 
+            display: 'flex', 
+            alignItems: 'center', 
+            justifyContent: 'space-between', 
+            border: selectedBills.size > 0 ? '1.5px solid #fbcfe8' : '1px solid #e2e8f0',
+            flexWrap: 'wrap',
+            gap: '0.75rem'
+          }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+              <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontWeight: '700', color: '#1e293b', cursor: 'pointer', fontSize: '0.9rem' }}>
+                <input 
+                  type="checkbox"
+                  checked={filteredBills.length > 0 && selectedBills.size === filteredBills.length}
+                  onChange={handleSelectAll}
+                  style={{ width: '18px', height: '18px', cursor: 'pointer', accentColor: '#be185d' }}
+                />
+                Select All Bills ({filteredBills.length})
+              </label>
+              {selectedBills.size > 0 && (
+                <span style={{ backgroundColor: '#be185d', color: 'white', padding: '0.2rem 0.6rem', borderRadius: '9999px', fontSize: '0.8rem', fontWeight: '700' }}>
+                  {selectedBills.size} Selected
                 </span>
-              </div>
+              )}
             </div>
-          ) : activeTab === 'paid' ? (
+
+            <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', alignItems: 'center' }}>
+              {assistantType === 'RC' && (
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                  <span style={{ fontSize: '0.85rem', fontWeight: '700', color: '#475569' }}>Target Assistant:</span>
+                  <select
+                    value={bulkTargetAssistant}
+                    onChange={(e) => setBulkTargetAssistant(e.target.value)}
+                    style={{ 
+                      padding: '0.45rem 0.75rem', 
+                      fontSize: '0.88rem', 
+                      borderRadius: '0.35rem', 
+                      border: '2px solid #be185d', 
+                      backgroundColor: '#ffffff', 
+                      color: '#be185d', 
+                      fontWeight: '800', 
+                      cursor: 'pointer'
+                    }}
+                  >
+                    <option value="A1">Assistant-1 (A1)</option>
+                    <option value="A2">Assistant-2 (A2)</option>
+                    <option value="A3">Assistant-3 (A3)</option>
+                  </select>
+                </div>
+              )}
+
+              {/* Return / Back Push Button */}
+              {assistantType !== 'RC' && (
+                <button
+                  onClick={handleBulkReturn}
+                  disabled={selectedBills.size === 0}
+                  style={{ 
+                    backgroundColor: selectedBills.size > 0 ? '#d97706' : '#cbd5e1', 
+                    color: 'white', 
+                    padding: '0.5rem 1.1rem', 
+                    borderRadius: '0.35rem', 
+                    border: 'none', 
+                    fontWeight: '700', 
+                    cursor: selectedBills.size > 0 ? 'pointer' : 'not-allowed', 
+                    display: 'flex', 
+                    alignItems: 'center', 
+                    gap: '0.4rem',
+                    fontSize: '0.9rem'
+                  }}
+                >
+                  <ArrowLeft size={16} />
+                  Return / Back push ({selectedBills.size})
+                </button>
+              )}
+
+              {/* Render Bulk Approve & Pay on Pending tab, and Bulk Paid on Paid tab */}
+              {activeTab === 'paid' ? (
+                <button
+                  onClick={handleBulkPaid}
+                  disabled={selectedBills.size === 0}
+                  style={{ 
+                    backgroundColor: selectedBills.size > 0 ? '#7c3aed' : '#cbd5e1', 
+                    color: 'white', 
+                    padding: '0.5rem 1.1rem', 
+                    borderRadius: '0.35rem', 
+                    border: 'none', 
+                    fontWeight: '700', 
+                    cursor: selectedBills.size > 0 ? 'pointer' : 'not-allowed', 
+                    display: 'flex', 
+                    alignItems: 'center', 
+                    gap: '0.4rem',
+                    fontSize: '0.9rem'
+                  }}
+                >
+                  <CheckCircle size={16} />
+                  Bulk Paid ({selectedBills.size})
+                </button>
+              ) : (
+                <button
+                  onClick={() => handleBulkForwardToDistribute(false)}
+                  disabled={selectedBills.size === 0}
+                  style={{ 
+                    backgroundColor: selectedBills.size > 0 ? '#1d4ed8' : '#cbd5e1', 
+                    color: 'white', 
+                    padding: '0.5rem 1.1rem', 
+                    borderRadius: '0.35rem', 
+                    border: 'none', 
+                    fontWeight: '700', 
+                    cursor: selectedBills.size > 0 ? 'pointer' : 'not-allowed', 
+                    display: 'flex', 
+                    alignItems: 'center', 
+                    gap: '0.4rem',
+                    fontSize: '0.9rem'
+                  }}
+                >
+                  <ArrowRight size={16} />
+                  {isForwardingBulk ? 'Processing...' : (
+                    assistantType === 'RC' ? `Bulk Forward (${selectedBills.size})` :
+                    (assistantType === 'OS' || assistantType === 'OS_VERIFIER' || assistantType === 'SD' || assistantType === 'DO') ? `Bulk Forward to JAO (${selectedBills.size})` :
+                    (assistantType === 'JAO' || assistantType === 'JAO_APPROVER') ? `Bulk Approve & Pay (${selectedBills.size})` :
+                    `Bulk Forward for Verifier -> Approval (${selectedBills.size})`
+                  )}
+                </button>
+              )}
+
+              {/* Bulk Update Button (for non-RC and non-JAO roles) */}
+              {assistantType !== 'RC' && assistantType !== 'JAO' && assistantType !== 'JAO_APPROVER' && (
+                <button
+                  onClick={openBulkEditModal}
+                  disabled={selectedBills.size === 0}
+                  style={{ 
+                    backgroundColor: selectedBills.size > 0 ? '#059669' : '#cbd5e1', 
+                    color: 'white', 
+                    padding: '0.5rem 1rem', 
+                    borderRadius: '0.35rem', 
+                    border: 'none', 
+                    fontWeight: '600', 
+                    cursor: selectedBills.size > 0 ? 'pointer' : 'not-allowed', 
+                    display: 'flex', 
+                    alignItems: 'center', 
+                    gap: '0.4rem',
+                    fontSize: '0.88rem'
+                  }}
+                >
+                  <Edit size={16} />
+                  Bulk Update ({selectedBills.size})
+                </button>
+              )}
+
+              {/* Bulk Delete Button */}
+              <button
+                onClick={handleBulkDelete}
+                disabled={selectedBills.size === 0}
+                style={{ 
+                  backgroundColor: selectedBills.size > 0 ? '#dc2626' : '#cbd5e1', 
+                  color: 'white', 
+                  padding: '0.5rem 1rem', 
+                  borderRadius: '0.35rem', 
+                  border: 'none', 
+                  fontWeight: '600', 
+                  cursor: selectedBills.size > 0 ? 'pointer' : 'not-allowed', 
+                  display: 'flex', 
+                  alignItems: 'center', 
+                  gap: '0.4rem',
+                  fontSize: '0.88rem'
+                }}
+              >
+                <Trash2 size={16} />
+                Bulk Delete ({selectedBills.size})
+              </button>
+
+              {/* Clear Selection Button */}
+              {selectedBills.size > 0 && (
+                <button
+                  onClick={() => setSelectedBills(new Set())}
+                  style={{ backgroundColor: 'transparent', color: '#831843', border: '1px solid #fbcfe8', padding: '0.45rem 0.75rem', borderRadius: '0.35rem', cursor: 'pointer', fontWeight: '600', fontSize: '0.85rem' }}
+                >
+                  Clear Selection
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div style={{ backgroundColor: 'white', padding: '0.75rem 1rem', borderRadius: '0.5rem', marginBottom: '1rem', boxShadow: '0 2px 4px rgba(0,0,0,0.05)', maxWidth: '700px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
+              <h3 style={{ fontSize: '1.1rem', color: '#1e293b', margin: 0, display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#be185d" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"></polygon></svg>
+                Advanced Filters
+              </h3>
+            </div>
+
+            {filters.map((filter, index) => (
+              <div key={index} style={{ display: 'flex', gap: '1rem', marginBottom: '0.75rem', alignItems: 'center', flexWrap: 'wrap' }}>
+                <input
+                  type="text"
+                  placeholder={`Search by ${filter.column}...`}
+                  value={filter.value}
+                  onChange={(e) => updateFilter(index, 'value', e.target.value)}
+                  list={filter.column === 'Company Name' ? 'assistant-company-suggestions' : undefined}
+                  style={{ flexGrow: 1, padding: '0.5rem 0.75rem', borderRadius: '0.4rem', border: '1px solid #e2e8f0', fontSize: '0.88rem', minWidth: '150px' }}
+                />
+                {filter.column === 'Company Name' && (
+                  <datalist id="assistant-company-suggestions">
+                    {uniqueCompanies.map(c => <option key={c} value={c} />)}
+                  </datalist>
+                )}
+                <select
+                  value={filter.column}
+                  onChange={(e) => updateFilter(index, 'column', e.target.value)}
+                  style={{ padding: '0.5rem 0.75rem', borderRadius: '0.4rem', border: '1px solid #e2e8f0', fontSize: '0.88rem', backgroundColor: 'white', minWidth: '150px' }}
+                >
+                  <option value="All Columns">All Columns</option>
+                  {FILTER_COLUMNS.map(col => (
+                    <option key={col} value={col}>{col}</option>
+                  ))}
+                </select>
+                {filters.length > 1 && (
+                  <button
+                    onClick={() => removeFilter(index)}
+                    style={{ padding: '0.75rem', borderRadius: '0.5rem', border: 'none', backgroundColor: '#fee2e2', color: '#ef4444', cursor: 'pointer', fontWeight: 'bold' }}
+                    title="Remove Filter"
+                  >
+                    X
+                  </button>
+                )}
+              </div>
+            ))}
+            <div>
+              <button
+                onClick={addFilter}
+                style={{ padding: '0.5rem 1rem', borderRadius: '0.5rem', border: '1px dashed #be185d', backgroundColor: 'transparent', color: '#be185d', cursor: 'pointer', fontWeight: '500', fontSize: '0.9rem' }}
+              >
+                + Add Filter
+              </button>
+            </div>
+          </div>
+
+          {/* Section Header Card */}
+          {activeTab === 'paid' ? (
             <div style={{ backgroundColor: '#ecfdf5', padding: '1rem 1.25rem', borderRadius: '0.6rem', marginBottom: '1rem', border: '1.5px solid #a7f3d0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
                 <div style={{ backgroundColor: '#10b981', color: 'white', padding: '0.5rem', borderRadius: '0.4rem', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
@@ -3263,9 +2356,9 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                 </div>
                 <div>
                   <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: '800', color: '#065f46', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                    செலுத்தப்பட்ட / முடிக்கப்பட்ட பில்கள் பட்டியல் (Paid / Completed Bills)
+                    செலுத்தப்பட்ட/ முடிக்கப்பட்ட பில்கள் பட்டியல்
                     <span style={{ backgroundColor: '#10b981', color: 'white', fontSize: '0.8rem', padding: '0.15rem 0.55rem', borderRadius: '9999px', fontWeight: '700' }}>
-                      {safePaidBills.length}
+                      {paidBills.length}
                     </span>
                   </h3>
                   <p style={{ margin: '0.15rem 0 0 0', fontSize: '0.82rem', color: '#047857', fontWeight: '600' }}>
@@ -3273,377 +2366,37 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                   </p>
                 </div>
               </div>
-              <div style={{ textAlign: 'right' }}>
-                <span style={{ fontSize: '0.82rem', color: '#065f46', fontWeight: '600', display: 'block' }}>TOTAL PAID AMOUNT</span>
-                <span style={{ fontSize: '1.25rem', fontWeight: '800', color: '#047857' }}>
-                  ₹{paidTotalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                </span>
-              </div>
-            </div>
-          ) : activeTab === 'paidAmount' ? (
-            <div style={{ backgroundColor: '#eff6ff', padding: '1rem 1.25rem', borderRadius: '0.6rem', marginBottom: '1rem', border: '1.5px solid #bfdbfe', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-                <div style={{ backgroundColor: '#2563eb', color: 'white', padding: '0.5rem', borderRadius: '0.4rem', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                  <CheckCircle size={20} />
-                </div>
-                <div>
-                  <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: '800', color: '#1e3a8a', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                    செலுத்தப்பட்ட தொகை விவரப் பட்டியல் (Paid Amount Breakdown Table)
-                    <span style={{ backgroundColor: '#2563eb', color: 'white', fontSize: '0.8rem', padding: '0.15rem 0.55rem', borderRadius: '9999px', fontWeight: '700' }}>
-                      {safePaidBills.length}
-                    </span>
-                  </h3>
-                  <p style={{ margin: '0.15rem 0 0 0', fontSize: '0.82rem', color: '#1d4ed8', fontWeight: '600' }}>
-                    செலுத்தப்பட்ட தொகையின் அடிப்படையில் வரிசைப்படுத்தப்பட்ட பட்டியல் (Sorted by Amount).
-                  </p>
-                </div>
-              </div>
-              <div style={{ textAlign: 'right' }}>
-                <span style={{ fontSize: '0.82rem', color: '#1e3a8a', fontWeight: '600', display: 'block' }}>TOTAL PAID AMOUNT</span>
-                <span style={{ fontSize: '1.25rem', fontWeight: '800', color: '#1d4ed8' }}>
-                  ₹{paidTotalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                </span>
-              </div>
-            </div>
-          ) : activeTab === 'alreadyPaid' ? (
-            <div style={{ backgroundColor: '#ecfeff', padding: '1rem 1.25rem', borderRadius: '0.6rem', marginBottom: '1rem', border: '1.5px solid #a5f3fc', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-                <div style={{ backgroundColor: '#0891b2', color: 'white', padding: '0.5rem', borderRadius: '0.4rem', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                  <FileCheck size={20} />
-                </div>
-                <div>
-                  <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: '800', color: '#155e75', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                    ஏற்கனவே செலுத்தப்பட்ட பில்கள் பட்டியல் (Already Paid Bills)
-                    <span style={{ backgroundColor: '#0891b2', color: 'white', fontSize: '0.8rem', padding: '0.15rem 0.55rem', borderRadius: '9999px', fontWeight: '700' }}>
-                      {safeAlreadyPaidBills.length}
-                    </span>
-                  </h3>
-                  <p style={{ margin: '0.15rem 0 0 0', fontSize: '0.82rem', color: '#0e7490', fontWeight: '600' }}>
-                    கணினியில் ஏற்கனவே பணம் செலுத்தப்பட்டதாக வரப்பெற்ற பில்கள் (Duplicate ஆகாது).
-                  </p>
-                </div>
-              </div>
-              <div style={{ textAlign: 'right' }}>
-                <span style={{ fontSize: '0.82rem', color: '#155e75', fontWeight: '600', display: 'block' }}>TOTAL ALREADY PAID AMOUNT</span>
-                <span style={{ fontSize: '1.25rem', fontWeight: '800', color: '#0891b2' }}>
-                  ₹{alreadyPaidTotalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                </span>
-              </div>
-            </div>
-          ) : activeTab === 'pendingAmount' ? (
-            <div style={{ backgroundColor: '#fff1f2', padding: '1rem 1.25rem', borderRadius: '0.6rem', marginBottom: '1rem', border: '1.5px solid #fecdd3', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-                <div style={{ backgroundColor: '#e11d48', color: 'white', padding: '0.5rem', borderRadius: '0.4rem', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                  <FileText size={20} />
-                </div>
-                <div>
-                  <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: '800', color: '#9f1239', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                    நிலுவை தொகை விவரப் பட்டியல் (Pending Amount Breakdown Table)
-                    <span style={{ backgroundColor: '#e11d48', color: 'white', fontSize: '0.8rem', padding: '0.15rem 0.55rem', borderRadius: '9999px', fontWeight: '700' }}>
-                      {safeBills.length}
-                    </span>
-                  </h3>
-                  <p style={{ margin: '0.15rem 0 0 0', fontSize: '0.82rem', color: '#be123c', fontWeight: '600' }}>
-                    நிலுவை தொகையின் அடிப்படையில் வரிசைப்படுத்தப்பட்ட பட்டியல் (Sorted by Amount).
-                  </p>
-                </div>
-              </div>
-              <div style={{ textAlign: 'right' }}>
-                <span style={{ fontSize: '0.82rem', color: '#881337', fontWeight: '600', display: 'block' }}>TOTAL PENDING AMOUNT</span>
-                <span style={{ fontSize: '1.25rem', fontWeight: '800', color: '#9f1239' }}>
-                  ₹{pendingTotalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                </span>
-              </div>
             </div>
           ) : (
-            <div style={{ backgroundColor: '#fefce8', padding: '1rem 1.25rem', borderRadius: '0.6rem', marginBottom: '1rem', border: '1.5px solid #fef08a', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap' }}>
+            <div style={{ backgroundColor: '#fdf2f8', padding: '1rem 1.25rem', borderRadius: '0.6rem', marginBottom: '1rem', border: '1.5px solid #fbcfe8', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-                <div style={{ backgroundColor: '#ca8a04', color: 'white', padding: '0.5rem', borderRadius: '0.4rem', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                <div style={{ backgroundColor: '#be185d', color: 'white', padding: '0.5rem', borderRadius: '0.4rem', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                   <FileText size={20} />
                 </div>
                 <div>
-                  <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: '800', color: '#854d0e', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                    நிலுவையில் உள்ள பில்கள் பட்டியல் (Pending Bills Live Queue)
-                    <span style={{ backgroundColor: '#ca8a04', color: 'white', fontSize: '0.8rem', padding: '0.15rem 0.55rem', borderRadius: '9999px', fontWeight: '700' }}>
-                      {safeBills.length}
+                  <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: '800', color: '#831843', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                    நிலுவையில் உள்ள பில்கள் பட்டியல்
+                    <span style={{ backgroundColor: '#be185d', color: 'white', fontSize: '0.8rem', padding: '0.15rem 0.55rem', borderRadius: '9999px', fontWeight: '700' }}>
+                      {bills.length}
                     </span>
                   </h3>
-                  <p style={{ margin: '0.15rem 0 0 0', fontSize: '0.82rem', color: '#a16207', fontWeight: '600' }}>
-                    அங்கீகாரம் / பணம் செலுத்தப்பட வேண்டிய பில்கள் (Pending Live Table).
+                  <p style={{ margin: '0.15rem 0 0 0', fontSize: '0.82rem', color: '#9d174d', fontWeight: '600' }}>
+                    அங்கீகாரம் / பணம் செலுத்தப்பட வேண்டிய பில்கள்.
                   </p>
                 </div>
-              </div>
-              <div style={{ textAlign: 'right' }}>
-                <span style={{ fontSize: '0.82rem', color: '#854d0e', fontWeight: '600', display: 'block' }}>TOTAL PENDING AMOUNT</span>
-                <span style={{ fontSize: '1.25rem', fontWeight: '800', color: '#854d0e' }}>
-                  ₹{pendingTotalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                </span>
               </div>
             </div>
           )}
 
-          {activeTab === 'deleted' ? (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-              {/* Bulk Actions for Deleted Bills */}
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem', backgroundColor: 'white', padding: '0.85rem 1.25rem', borderRadius: '0.6rem', boxShadow: '0 2px 4px rgba(0,0,0,0.05)', border: '1px solid #fecdd3' }}>
-                <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer', fontWeight: '700', color: '#881337', fontSize: '0.9rem' }}>
-                  <input
-                    type="checkbox"
-                    checked={safeDeletedBills.length > 0 && selectedBills.size === safeDeletedBills.length}
-                    onChange={(e) => {
-                      if (e.target.checked) {
-                        setSelectedBills(new Set(safeDeletedBills.map(b => b.id)));
-                      } else {
-                        setSelectedBills(new Set());
-                      }
-                    }}
-                    style={{ width: '18px', height: '18px', cursor: 'pointer', accentColor: '#e11d48' }}
-                  />
-                  Select All Deleted Bills ({safeDeletedBills.length})
-                </label>
-
-                <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', alignItems: 'center' }}>
-                  <button
-                    onClick={handleRestoreAllDeletedBills}
-                    disabled={safeDeletedBills.length === 0}
-                    style={{
-                      padding: '0.55rem 1.1rem',
-                      backgroundColor: '#10b981',
-                      color: 'white',
-                      border: 'none',
-                      borderRadius: '0.4rem',
-                      fontWeight: '700',
-                      cursor: safeDeletedBills.length === 0 ? 'not-allowed' : 'pointer',
-                      opacity: safeDeletedBills.length === 0 ? 0.6 : 1,
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '0.35rem',
-                      fontSize: '0.88rem',
-                      boxShadow: '0 2px 4px rgba(16, 185, 129, 0.2)'
-                    }}
-                    title="Restore all deleted bills back to active workflow"
-                  >
-                    🔄 Restore All Bills ({safeDeletedBills.length})
-                  </button>
-
-                  <button
-                    onClick={handleBulkRestoreDeletedBills}
-                    disabled={selectedBills.size === 0}
-                    style={{
-                      padding: '0.55rem 1.1rem',
-                      backgroundColor: '#059669',
-                      color: 'white',
-                      border: 'none',
-                      borderRadius: '0.4rem',
-                      fontWeight: '700',
-                      cursor: selectedBills.size === 0 ? 'not-allowed' : 'pointer',
-                      opacity: selectedBills.size === 0 ? 0.6 : 1,
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '0.35rem',
-                      fontSize: '0.88rem',
-                      boxShadow: '0 2px 4px rgba(5, 150, 105, 0.2)'
-                    }}
-                    title="Restore selected deleted bills to active workflow"
-                  >
-                    ✓ Restore Selected ({selectedBills.size})
-                  </button>
-
-                  <button
-                    onClick={handleBulkPushBackDeletedBills}
-                    disabled={selectedBills.size === 0}
-                    style={{
-                      padding: '0.55rem 1.1rem',
-                      backgroundColor: '#2563eb',
-                      color: 'white',
-                      border: 'none',
-                      borderRadius: '0.4rem',
-                      fontWeight: '700',
-                      cursor: selectedBills.size === 0 ? 'not-allowed' : 'pointer',
-                      opacity: selectedBills.size === 0 ? 0.6 : 1,
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '0.35rem',
-                      fontSize: '0.88rem',
-                      boxShadow: '0 2px 4px rgba(37, 99, 235, 0.2)'
-                    }}
-                    title="Push back selected bills to a selected Dashboard"
-                  >
-                    ↩️ Pushback Selected ({selectedBills.size})
-                  </button>
-
-                  <button
-                    onClick={handleBulkPermanentDeleteDeletedBills}
-                    disabled={selectedBills.size === 0}
-                    style={{
-                      padding: '0.55rem 1.1rem',
-                      backgroundColor: '#dc2626',
-                      color: 'white',
-                      border: 'none',
-                      borderRadius: '0.4rem',
-                      fontWeight: '700',
-                      cursor: selectedBills.size === 0 ? 'not-allowed' : 'pointer',
-                      opacity: selectedBills.size === 0 ? 0.6 : 1,
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '0.35rem',
-                      fontSize: '0.88rem',
-                      boxShadow: '0 2px 4px rgba(220, 38, 38, 0.2)'
-                    }}
-                    title="Permanently remove selected deleted bills from archive"
-                  >
-                    <Trash2 size={16} /> Final Delete ({selectedBills.size})
-                  </button>
-
-                  {selectedBills.size > 0 && (
-                    <button
-                      onClick={() => setSelectedBills(new Set())}
-                      style={{ padding: '0.5rem 0.8rem', backgroundColor: 'transparent', color: '#64748b', border: '1px solid #cbd5e1', borderRadius: '0.4rem', cursor: 'pointer', fontWeight: '600', fontSize: '0.85rem' }}
-                    >
-                      Clear Selection
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              {/* Deleted Bills Table */}
-              <div className="table-responsive" style={{ backgroundColor: 'white', borderRadius: '0.5rem', boxShadow: '0 4px 6px rgba(0,0,0,0.05)', overflowX: 'auto', paddingBottom: '1rem' }}>
-                <table className="table table-bordered table-hover" style={{ width: 'max-content', borderCollapse: 'collapse', textAlign: 'left', minWidth: '100%' }}>
-                  <thead style={{ backgroundColor: '#fff1f2', borderBottom: '2px solid #fecdd3' }}>
-                    <tr>
-                      <th style={{ padding: '0.75rem', width: '40px' }}>
-                        <input
-                          type="checkbox"
-                          checked={deletedBills.length > 0 && selectedBills.size === deletedBills.length}
-                          onChange={(e) => {
-                            if (e.target.checked) {
-                              setSelectedBills(new Set(deletedBills.map(b => b.id)));
-                            } else {
-                              setSelectedBills(new Set());
-                            }
-                          }}
-                          style={{ width: '16px', height: '16px', cursor: 'pointer', accentColor: '#e11d48' }}
-                        />
-                      </th>
-                      <th style={{ padding: '0.75rem', color: '#9f1239', fontWeight: '600', fontSize: '0.85rem' }}>Sl.No</th>
-                      <th style={{ padding: '0.75rem', color: '#9f1239', fontWeight: '600', fontSize: '0.85rem' }}>Bill Register No</th>
-                      <th style={{ padding: '0.75rem', color: '#9f1239', fontWeight: '600', fontSize: '0.85rem' }}>Deleted Date & Time</th>
-                      <th style={{ padding: '0.75rem', color: '#9f1239', fontWeight: '600', fontSize: '0.85rem' }}>Deleted By / Stage</th>
-                      <th style={{ padding: '0.75rem', color: '#9f1239', fontWeight: '600', fontSize: '0.85rem' }}>Company Name</th>
-                      <th style={{ padding: '0.75rem', color: '#9f1239', fontWeight: '600', fontSize: '0.85rem' }}>Address</th>
-                      <th style={{ padding: '0.75rem', color: '#9f1239', fontWeight: '600', fontSize: '0.85rem' }}>Invoice No</th>
-                      <th style={{ padding: '0.75rem', color: '#9f1239', fontWeight: '600', fontSize: '0.85rem' }}>Invoice Date</th>
-                      <th style={{ padding: '0.75rem', color: '#9f1239', backgroundColor: '#ffe4e6', fontWeight: '600', fontSize: '0.85rem', textAlign: 'right' }}>Invoice Amount (₹)</th>
-                      <th style={{ padding: '0.75rem', color: '#9f1239', fontWeight: '600', fontSize: '0.85rem' }}>Supply Order No</th>
-                      <th style={{ padding: '0.75rem', color: '#9f1239', fontWeight: '600', fontSize: '0.85rem' }}>Delete Reason</th>
-                      <th style={{ padding: '0.75rem', color: '#9f1239', fontWeight: '600', fontSize: '0.85rem', position: 'sticky', right: 0, backgroundColor: '#fff1f2', zIndex: 1, textAlign: 'center' }}>Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {deletedBills.length === 0 ? (
-                      <tr>
-                        <td colSpan="13" style={{ padding: '3rem', textAlign: 'center', color: '#64748b' }}>
-                          <Trash2 size={48} style={{ color: '#fda4af', margin: '0 auto 1rem' }} />
-                          <h3 style={{ margin: '0 0 0.5rem 0', color: '#9f1239' }}>No Deleted Bills Found</h3>
-                          <p style={{ margin: 0, color: '#94a3b8' }}>Deleted bills will automatically reflect here in real-time.</p>
-                        </td>
-                      </tr>
-                    ) : (
-                      paginatedDeletedBills.map((b, idx) => {
-                        const parts = b.companyNameAndAddress ? b.companyNameAndAddress.split(',') : [''];
-                        const cName = parts[0] ? parts[0].trim() : (b.companyName || '-');
-                        const cAddr = parts.length > 1 ? parts.slice(1).join(', ').trim() : '-';
-                        return (
-                          <tr key={b.id || idx} style={{ borderBottom: '1px solid #fecdd3', fontSize: '0.9rem', backgroundColor: selectedBills.has(b.id) ? '#fff1f2' : (idx % 2 === 0 ? '#fff' : '#fff5f5') }}>
-                            <td style={{ padding: '0.75rem' }}>
-                              <input
-                                type="checkbox"
-                                checked={selectedBills.has(b.id)}
-                                onChange={() => {
-                                  setSelectedBills(prev => {
-                                    const next = new Set(prev);
-                                    if (next.has(b.id)) next.delete(b.id);
-                                    else next.add(b.id);
-                                    return next;
-                                  });
-                                }}
-                                style={{ width: '16px', height: '16px', cursor: 'pointer', accentColor: '#e11d48' }}
-                              />
-                            </td>
-                            <td style={{ padding: '0.75rem' }}>{(currentPage - 1) * rowsPerPage + idx + 1}</td>
-                            <td style={{ padding: '0.75rem', fontWeight: '700', color: '#9f1239' }}>{b.billRegisterNo || '-'}</td>
-                            <td style={{ padding: '0.75rem', fontSize: '0.82rem', whiteSpace: 'nowrap', color: '#64748b' }}>
-                              {b.deletedAt ? new Date(b.deletedAt).toLocaleString('en-IN') : '-'}
-                            </td>
-                            <td style={{ padding: '0.75rem' }}>
-                              <span style={{ backgroundColor: '#fee2e2', color: '#991b1b', padding: '0.2rem 0.5rem', borderRadius: '0.3rem', fontSize: '0.78rem', fontWeight: '700' }}>
-                                {b.deletedBy || 'User'} ({b.deletedFromStage || 'JAO'})
-                              </span>
-                            </td>
-                            <td style={{ padding: '0.75rem', maxWidth: '140px' }}>{cName}</td>
-                            <td style={{ padding: '0.75rem', maxWidth: '180px', fontSize: '0.85rem' }}>{cAddr}</td>
-                            <td style={{ padding: '0.75rem', fontWeight: '600' }}>{b.invoiceNo || '-'}</td>
-                            <td style={{ padding: '0.75rem', whiteSpace: 'nowrap' }}>{b.invoiceDate || '-'}</td>
-                            <td style={{ padding: '0.75rem', textAlign: 'right', fontWeight: '800', color: '#9f1239', backgroundColor: '#ffe4e6' }}>
-                              ₹{(parseFloat(b.amount) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                            </td>
-                            <td style={{ padding: '0.75rem', fontSize: '0.82rem', whiteSpace: 'nowrap' }}>
-                              {b.supplyOrderNo || '-'} {b.supplyOrderDate ? `(${b.supplyOrderDate})` : ''}
-                            </td>
-                            <td style={{ padding: '0.75rem', fontSize: '0.85rem', color: '#475569' }}>{b.deleteReason || 'Deleted from Dashboard'}</td>
-                            <td style={{ padding: '0.75rem', position: 'sticky', right: 0, backgroundColor: selectedBills.has(b.id) ? '#fff1f2' : '#fff', zIndex: 1, textAlign: 'center' }}>
-                              <div style={{ display: 'flex', gap: '0.4rem', justifyContent: 'center' }}>
-                                <button
-                                  onClick={() => handleRestoreDeletedBill(b)}
-                                  style={{ backgroundColor: '#10b981', color: 'white', border: 'none', padding: '0.3rem 0.6rem', borderRadius: '0.3rem', cursor: 'pointer', fontWeight: '700', fontSize: '0.78rem', display: 'flex', alignItems: 'center', gap: '0.2rem' }}
-                                  title="Restore bill to active workflow"
-                                >
-                                  🔄 Restore
-                                </button>
-                                <button
-                                  onClick={() => openPushbackModal(b)}
-                                  style={{ backgroundColor: '#2563eb', color: 'white', border: 'none', padding: '0.3rem 0.6rem', borderRadius: '0.3rem', cursor: 'pointer', fontWeight: '700', fontSize: '0.78rem', display: 'flex', alignItems: 'center', gap: '0.2rem' }}
-                                  title="Push back bill to a selected Dashboard"
-                                >
-                                  ↩️ Pushback
-                                </button>
-                                <button
-                                  onClick={() => setViewingDeletedBill(b)}
-                                  style={{ backgroundColor: '#0284c7', color: 'white', border: 'none', padding: '0.3rem 0.6rem', borderRadius: '0.3rem', cursor: 'pointer', fontWeight: '700', fontSize: '0.78rem' }}
-                                  title="View full details"
-                                >
-                                  👁️ View
-                                </button>
-                                <button
-                                  onClick={() => handlePermanentDeleteDeletedBill(b.id)}
-                                  style={{ backgroundColor: '#ef4444', color: 'white', border: 'none', padding: '0.3rem 0.5rem', borderRadius: '0.3rem', cursor: 'pointer', fontWeight: '700', fontSize: '0.78rem' }}
-                                  title="Permanently purge from archive"
-                                >
-                                  ❌
-                                </button>
-                              </div>
-                            </td>
-                          </tr>
-                        );
-                      })
-                    )}
-                  </tbody>
-                </table>
-              </div>
-              {renderPagination(deletedBills.length)}
-            </div>
-          ) : (
           <div className="table-responsive" style={{ backgroundColor: 'white', borderRadius: '0.5rem', boxShadow: '0 4px 6px rgba(0,0,0,0.05)', overflowX: 'auto', paddingBottom: '1rem' }}>
             {loading ? (
               <div className="loading-state" style={{ padding: '2rem', textAlign: 'center' }}>Loading your tasks...</div>
-            ) : (activeTab === 'paid' ? paidBills : activeTab === 'alreadyPaid' ? alreadyPaidBills : bills).length === 0 ? (
+            ) : (activeTab === 'paid' ? paidBills : bills).length === 0 ? (
               <div className="empty-state" style={{ padding: '3rem', textAlign: 'center' }}>
-                <ClipboardCheck size={48} className="empty-icon" style={{ color: activeTab === 'paid' ? '#10b981' : activeTab === 'alreadyPaid' ? '#0891b2' : '#be185d', margin: '0 auto 1rem' }} />
+                <ClipboardCheck size={48} className="empty-icon" style={{ color: activeTab === 'paid' ? '#10b981' : '#be185d', margin: '0 auto 1rem' }} />
                 <h3>
                   {activeTab === 'paid'
                     ? 'No Paid / Closed Bills Found'
-                    : activeTab === 'alreadyPaid'
-                    ? 'No Already Paid Bills Found'
                     : (assistantType === 'OS' || assistantType === 'OS_VERIFIER' || assistantType === 'SD' || assistantType === 'DO'
                       ? 'No Bills Available / No Bills Assigned for Verification'
                       : 'No Tasks Assigned')}
@@ -3651,46 +2404,40 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                 <p>
                   {activeTab === 'paid'
                     ? 'There are no completed or paid bills to display.'
-                    : activeTab === 'alreadyPaid'
-                    ? 'There are no already paid bills in the system.'
                     : (assistantType === 'OS' || assistantType === 'OS_VERIFIER' || assistantType === 'SD' || assistantType === 'DO'
                       ? 'You have no bills for verification at this time.'
                   : 'You have no pending bills to process at this time.')}
                 </p>
               </div>
             ) : (
-              <>
               <table className="table table-bordered table-hover" style={{ width: 'max-content', borderCollapse: 'collapse', textAlign: 'left', minWidth: '100%' }}>
-                <thead style={{
-                  backgroundColor: activeTab === 'paid' ? '#ecfdf5' : activeTab === 'paidAmount' ? '#eff6ff' : activeTab === 'alreadyPaid' ? '#ecfeff' : activeTab === 'pendingAmount' ? '#fff1f2' : '#fefce8',
-                  borderBottom: `2px solid ${activeTab === 'paid' ? '#a7f3d0' : activeTab === 'paidAmount' ? '#bfdbfe' : activeTab === 'alreadyPaid' ? '#a5f3fc' : activeTab === 'pendingAmount' ? '#fecdd3' : '#fef08a'}`
-                }}>
+                <thead style={{ backgroundColor: '#fdf2f8', borderBottom: '2px solid #fbcfe8' }}>
                   <tr>
                     <th style={{ padding: '0.75rem', width: '40px' }}>
                       <input 
                         type="checkbox" 
                         checked={filteredBills.length > 0 && selectedBills.size === filteredBills.length}
                         onChange={handleSelectAll}
-                        style={{ width: '16px', height: '16px', cursor: 'pointer', accentColor: activeTab === 'paid' ? '#10b981' : activeTab === 'paidAmount' ? '#2563eb' : activeTab === 'alreadyPaid' ? '#0891b2' : activeTab === 'pendingAmount' ? '#e11d48' : '#ca8a04' }}
+                        style={{ width: '16px', height: '16px', cursor: 'pointer', accentColor: '#be185d' }}
                       />
                     </th>
-                    <th style={{ padding: '0.75rem', color: activeTab === 'paid' ? '#065f46' : activeTab === 'paidAmount' ? '#1e3a8a' : activeTab === 'alreadyPaid' ? '#155e75' : activeTab === 'pendingAmount' ? '#9f1239' : '#854d0e', fontWeight: '700', fontSize: '0.85rem' }}>Sl.No</th>
-                    <th style={{ padding: '0.75rem', color: activeTab === 'paid' ? '#065f46' : activeTab === 'paidAmount' ? '#1e3a8a' : activeTab === 'alreadyPaid' ? '#155e75' : activeTab === 'pendingAmount' ? '#9f1239' : '#854d0e', fontWeight: '700', fontSize: '0.85rem' }}>Bill Register No</th>
-                    <th style={{ padding: '0.75rem', color: activeTab === 'paid' ? '#065f46' : activeTab === 'paidAmount' ? '#1e3a8a' : activeTab === 'alreadyPaid' ? '#155e75' : activeTab === 'pendingAmount' ? '#9f1239' : '#854d0e', fontWeight: '700', fontSize: '0.85rem' }}>Status</th>
-                    <th style={{ padding: '0.75rem', color: activeTab === 'paid' ? '#065f46' : activeTab === 'paidAmount' ? '#1e3a8a' : activeTab === 'alreadyPaid' ? '#155e75' : activeTab === 'pendingAmount' ? '#9f1239' : '#854d0e', fontWeight: '700', fontSize: '0.85rem' }}>Received Date</th>
-                    <th style={{ padding: '0.75rem', color: activeTab === 'paid' ? '#065f46' : activeTab === 'paidAmount' ? '#1e3a8a' : activeTab === 'alreadyPaid' ? '#155e75' : activeTab === 'pendingAmount' ? '#9f1239' : '#854d0e', fontWeight: '700', fontSize: '0.85rem' }}>Company Name</th>
-                    <th style={{ padding: '0.75rem', color: activeTab === 'paid' ? '#065f46' : activeTab === 'paidAmount' ? '#1e3a8a' : activeTab === 'alreadyPaid' ? '#155e75' : activeTab === 'pendingAmount' ? '#9f1239' : '#854d0e', fontWeight: '700', fontSize: '0.85rem' }}>Address</th>
-                    <th style={{ padding: '0.75rem', color: activeTab === 'paid' ? '#065f46' : activeTab === 'paidAmount' ? '#1e3a8a' : activeTab === 'alreadyPaid' ? '#155e75' : activeTab === 'pendingAmount' ? '#9f1239' : '#854d0e', fontWeight: '700', fontSize: '0.85rem' }}>Invoice No</th>
-                    <th style={{ padding: '0.75rem', color: activeTab === 'paid' ? '#065f46' : activeTab === 'paidAmount' ? '#1e3a8a' : activeTab === 'alreadyPaid' ? '#155e75' : activeTab === 'pendingAmount' ? '#9f1239' : '#854d0e', fontWeight: '700', fontSize: '0.85rem' }}>Invoice Date</th>
-                    <th style={{ padding: '0.75rem', color: '#1e3a8a', backgroundColor: '#eff6ff', fontWeight: '700', fontSize: '0.85rem' }}>Invoice Amount (₹)</th>
-                    <th style={{ padding: '0.75rem', color: '#1e3a8a', backgroundColor: '#eff6ff', fontWeight: '700', fontSize: '0.85rem' }}>Running Total (₹)</th>
-                    <th style={{ padding: '0.75rem', color: '#9f1239', backgroundColor: '#fff1f2', fontWeight: '700', fontSize: '0.85rem' }}>No. of Days Pending</th>
-                    <th style={{ padding: '0.75rem', color: activeTab === 'paid' ? '#065f46' : activeTab === 'paidAmount' ? '#1e3a8a' : activeTab === 'alreadyPaid' ? '#155e75' : activeTab === 'pendingAmount' ? '#9f1239' : '#854d0e', fontWeight: '700', fontSize: '0.85rem' }}>Supply Order No</th>
-                    <th style={{ padding: '0.75rem', color: activeTab === 'paid' ? '#065f46' : activeTab === 'paidAmount' ? '#1e3a8a' : activeTab === 'alreadyPaid' ? '#155e75' : activeTab === 'pendingAmount' ? '#9f1239' : '#854d0e', fontWeight: '700', fontSize: '0.85rem' }}>Supply Order Date</th>
-                    <th style={{ padding: '0.75rem', color: activeTab === 'paid' ? '#065f46' : activeTab === 'paidAmount' ? '#1e3a8a' : activeTab === 'alreadyPaid' ? '#155e75' : activeTab === 'pendingAmount' ? '#9f1239' : '#854d0e', fontWeight: '700', fontSize: '0.85rem' }}>Sub Head</th>
-                    <th style={{ padding: '0.75rem', color: activeTab === 'paid' ? '#065f46' : activeTab === 'paidAmount' ? '#1e3a8a' : activeTab === 'alreadyPaid' ? '#155e75' : activeTab === 'pendingAmount' ? '#9f1239' : '#854d0e', fontWeight: '700', fontSize: '0.85rem' }}>Detail Head</th>
-                    <th style={{ padding: '0.75rem', color: activeTab === 'paid' ? '#065f46' : activeTab === 'paidAmount' ? '#1e3a8a' : activeTab === 'alreadyPaid' ? '#155e75' : activeTab === 'pendingAmount' ? '#9f1239' : '#854d0e', fontWeight: '700', fontSize: '0.85rem' }}>Stock Book Name</th>
-                    <th style={{ padding: '0.75rem', color: activeTab === 'paid' ? '#065f46' : activeTab === 'paidAmount' ? '#1e3a8a' : activeTab === 'alreadyPaid' ? '#155e75' : activeTab === 'pendingAmount' ? '#9f1239' : '#854d0e', fontWeight: '700', fontSize: '0.85rem' }}>Stock Book Page No</th>
+                    <th style={{ padding: '0.75rem', color: '#831843', fontWeight: '600', fontSize: '0.85rem' }}>Sl.No</th>
+                    <th style={{ padding: '0.75rem', color: '#831843', fontWeight: '600', fontSize: '0.85rem' }}>Bill Register No</th>
+                    <th style={{ padding: '0.75rem', color: '#831843', fontWeight: '600', fontSize: '0.85rem' }}>Status</th>
+                    <th style={{ padding: '0.75rem', color: '#831843', fontWeight: '600', fontSize: '0.85rem' }}>Received Date</th>
+                    <th style={{ padding: '0.75rem', color: '#831843', fontWeight: '600', fontSize: '0.85rem' }}>Company Name</th>
+                    <th style={{ padding: '0.75rem', color: '#831843', fontWeight: '600', fontSize: '0.85rem' }}>Address</th>
+                    <th style={{ padding: '0.75rem', color: '#831843', fontWeight: '600', fontSize: '0.85rem' }}>Invoice No</th>
+                    <th style={{ padding: '0.75rem', color: '#831843', fontWeight: '600', fontSize: '0.85rem' }}>Invoice Date</th>
+                    <th style={{ padding: '0.75rem', color: '#1e3a8a', backgroundColor: '#eff6ff', fontWeight: '600', fontSize: '0.85rem' }}>Invoice Amount (₹)</th>
+                    <th style={{ padding: '0.75rem', color: '#1e3a8a', backgroundColor: '#eff6ff', fontWeight: '600', fontSize: '0.85rem' }}>Running Total (₹)</th>
+                    <th style={{ padding: '0.75rem', color: '#9f1239', backgroundColor: '#fff1f2', fontWeight: '600', fontSize: '0.85rem' }}>No. of Days Pending</th>
+                    <th style={{ padding: '0.75rem', color: '#831843', fontWeight: '600', fontSize: '0.85rem' }}>Supply Order No</th>
+                    <th style={{ padding: '0.75rem', color: '#831843', fontWeight: '600', fontSize: '0.85rem' }}>Supply Order Date</th>
+                    <th style={{ padding: '0.75rem', color: '#831843', fontWeight: '600', fontSize: '0.85rem' }}>Sub Head</th>
+                    <th style={{ padding: '0.75rem', color: '#831843', fontWeight: '600', fontSize: '0.85rem' }}>Detail Head</th>
+                    <th style={{ padding: '0.75rem', color: '#831843', fontWeight: '600', fontSize: '0.85rem' }}>Stock Book Name</th>
+                    <th style={{ padding: '0.75rem', color: '#831843', fontWeight: '600', fontSize: '0.85rem' }}>Stock Book Page No</th>
                     {assistantType !== 'RC' && (
                       <>
                         <th style={{ padding: '0.75rem', color: '#047857', fontWeight: '600', fontSize: '0.85rem', borderLeft: '2px solid #34d399' }}>Payment Status (Auto)</th>
@@ -3707,25 +2454,21 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                   </tr>
                 </thead>
                 <tbody>
-                  {paginatedBills.map((bill, index) => {
+                  {billsWithStats.map((bill, index) => {
                     const parts = bill.companyNameAndAddress ? bill.companyNameAndAddress.split(', ') : [''];
                     const cName = parts[0] || '-';
                     const cAddr = parts.length > 1 ? parts.slice(1).join(', ') : '-';
                     return (
-                    <tr key={bill.id} style={{
-                      borderBottom: `1px solid ${activeTab === 'paid' ? '#a7f3d0' : activeTab === 'paidAmount' ? '#bfdbfe' : activeTab === 'alreadyPaid' ? '#a5f3fc' : activeTab === 'pendingAmount' ? '#fecdd3' : '#fef08a'}`,
-                      fontSize: '0.9rem',
-                      backgroundColor: selectedBills.has(bill.id) ? (activeTab === 'paid' ? '#ecfdf5' : activeTab === 'paidAmount' ? '#eff6ff' : activeTab === 'alreadyPaid' ? '#ecfeff' : activeTab === 'pendingAmount' ? '#fff1f2' : '#fefce8') : 'transparent'
-                    }}>
+                    <tr key={bill.id} style={{ borderBottom: '1px solid #fbcfe8', fontSize: '0.9rem', backgroundColor: selectedBills.has(bill.id) ? '#fdf2f8' : 'transparent' }}>
                       <td style={{ padding: '0.75rem' }}>
                         <input 
                           type="checkbox" 
                           checked={selectedBills.has(bill.id)}
                           onChange={() => handleSelectBill(bill.id)}
-                          style={{ width: '16px', height: '16px', cursor: 'pointer', accentColor: activeTab === 'paid' ? '#10b981' : activeTab === 'paidAmount' ? '#2563eb' : activeTab === 'alreadyPaid' ? '#0891b2' : activeTab === 'pendingAmount' ? '#e11d48' : '#ca8a04' }}
+                          style={{ width: '16px', height: '16px', cursor: 'pointer', accentColor: '#be185d' }}
                         />
                       </td>
-                      <td style={{ padding: '0.75rem' }}>{(currentPage - 1) * rowsPerPage + index + 1}</td>
+                      <td style={{ padding: '0.75rem' }}>{index + 1}</td>
                       <td style={{ padding: '0.75rem', fontWeight: '600' }}>{formatBillRegisterNo(bill.billRegisterNo, bill.receivedDate, bill.invoiceDate, bill.id)}</td>
                       <td style={{ padding: '0.75rem' }}>
                         {bill.status === 'REJECTED' ? (
@@ -3834,11 +2577,8 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                   })}
                 </tbody>
               </table>
-              {renderPagination(billsWithStats.length)}
-              </>
             )}
           </div>
-          )}
         </div>
       </main>
 
@@ -4145,205 +2885,6 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         );
       })()}
 
-      {/* Deleted Bill Details Modal */}
-      {viewingDeletedBill && (
-        <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1050 }}>
-          <div style={{ backgroundColor: 'white', padding: '1.75rem', borderRadius: '0.8rem', width: '90%', maxWidth: '650px', maxHeight: '90vh', overflowY: 'auto', boxShadow: '0 20px 25px -5px rgba(0,0,0,0.15)', border: '2px solid #fecdd3' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem', borderBottom: '1.5px solid #fecdd3', paddingBottom: '0.75rem' }}>
-              <h3 style={{ margin: 0, color: '#9f1239', display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '1.2rem' }}>
-                <span>🗑️</span> Deleted Bill Details: {viewingDeletedBill.billRegisterNo || '—'}
-              </h3>
-              <button onClick={() => setViewingDeletedBill(null)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#64748b' }}>
-                <X size={20} />
-              </button>
-            </div>
-
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.85rem', marginBottom: '1.5rem', fontSize: '0.9rem' }}>
-              <div style={{ backgroundColor: '#fff1f2', padding: '0.75rem', borderRadius: '0.4rem', border: '1px solid #fecdd3' }}>
-                <strong style={{ color: '#9f1239', display: 'block', fontSize: '0.8rem' }}>BILL REGISTER NO</strong>
-                <span style={{ fontSize: '1.05rem', fontWeight: '800', color: '#881337' }}>{viewingDeletedBill.billRegisterNo || '—'}</span>
-              </div>
-              <div style={{ backgroundColor: '#fff1f2', padding: '0.75rem', borderRadius: '0.4rem', border: '1px solid #fecdd3' }}>
-                <strong style={{ color: '#9f1239', display: 'block', fontSize: '0.8rem' }}>INVOICE AMOUNT</strong>
-                <span style={{ fontSize: '1.05rem', fontWeight: '800', color: '#9f1239' }}>₹{(parseFloat(viewingDeletedBill.amount) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
-              </div>
-              <div style={{ backgroundColor: '#f8fafc', padding: '0.75rem', borderRadius: '0.4rem', border: '1px solid #e2e8f0' }}>
-                <strong style={{ color: '#64748b', display: 'block', fontSize: '0.8rem' }}>COMPANY NAME & ADDRESS</strong>
-                <span style={{ color: '#1e293b', fontWeight: '600' }}>{viewingDeletedBill.companyNameAndAddress || viewingDeletedBill.companyName || '—'}</span>
-              </div>
-              <div style={{ backgroundColor: '#f8fafc', padding: '0.75rem', borderRadius: '0.4rem', border: '1px solid #e2e8f0' }}>
-                <strong style={{ color: '#64748b', display: 'block', fontSize: '0.8rem' }}>INVOICE NO & DATE</strong>
-                <span style={{ color: '#1e293b', fontWeight: '600' }}>{viewingDeletedBill.invoiceNo || '—'} {viewingDeletedBill.invoiceDate ? `(${viewingDeletedBill.invoiceDate})` : ''}</span>
-              </div>
-              <div style={{ backgroundColor: '#f8fafc', padding: '0.75rem', borderRadius: '0.4rem', border: '1px solid #e2e8f0' }}>
-                <strong style={{ color: '#64748b', display: 'block', fontSize: '0.8rem' }}>SUPPLY ORDER NO & DATE</strong>
-                <span style={{ color: '#1e293b', fontWeight: '600' }}>{viewingDeletedBill.supplyOrderNo || '—'} {viewingDeletedBill.supplyOrderDate ? `(${viewingDeletedBill.supplyOrderDate})` : ''}</span>
-              </div>
-              <div style={{ backgroundColor: '#f8fafc', padding: '0.75rem', borderRadius: '0.4rem', border: '1px solid #e2e8f0' }}>
-                <strong style={{ color: '#64748b', display: 'block', fontSize: '0.8rem' }}>SUB HEAD / DETAIL HEAD</strong>
-                <span style={{ color: '#1e293b', fontWeight: '600' }}>{viewingDeletedBill.supplyTo || '—'}</span>
-              </div>
-              <div style={{ backgroundColor: '#fee2e2', padding: '0.75rem', borderRadius: '0.4rem', border: '1px solid #fca5a5' }}>
-                <strong style={{ color: '#991b1b', display: 'block', fontSize: '0.8rem' }}>DELETED DATE & TIME</strong>
-                <span style={{ color: '#7f1d1d', fontWeight: '700' }}>{viewingDeletedBill.deletedAt ? new Date(viewingDeletedBill.deletedAt).toLocaleString('en-IN') : '—'}</span>
-              </div>
-              <div style={{ backgroundColor: '#fee2e2', padding: '0.75rem', borderRadius: '0.4rem', border: '1px solid #fca5a5' }}>
-                <strong style={{ color: '#991b1b', display: 'block', fontSize: '0.8rem' }}>DELETED BY / STAGE</strong>
-                <span style={{ color: '#7f1d1d', fontWeight: '700' }}>{viewingDeletedBill.deletedBy || 'User'} ({viewingDeletedBill.deletedFromStage || 'Dashboard'})</span>
-              </div>
-              <div style={{ backgroundColor: '#fff', padding: '0.75rem', borderRadius: '0.4rem', border: '1px solid #cbd5e1', gridColumn: 'span 2' }}>
-                <strong style={{ color: '#475569', display: 'block', fontSize: '0.8rem' }}>DELETE REASON</strong>
-                <span style={{ color: '#0f172a', fontWeight: '600' }}>{viewingDeletedBill.deleteReason || 'Deleted from Dashboard'}</span>
-              </div>
-            </div>
-
-            <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'flex-end', flexWrap: 'wrap' }}>
-              <button
-                onClick={() => {
-                  handleRestoreDeletedBill(viewingDeletedBill);
-                  setViewingDeletedBill(null);
-                }}
-                style={{ backgroundColor: '#10b981', color: 'white', border: 'none', padding: '0.6rem 1.2rem', borderRadius: '0.4rem', cursor: 'pointer', fontWeight: '700', fontSize: '0.9rem', display: 'flex', alignItems: 'center', gap: '0.4rem' }}
-              >
-                🔄 Restore to Active Workflow
-              </button>
-              <button
-                onClick={() => {
-                  const bill = viewingDeletedBill;
-                  setViewingDeletedBill(null);
-                  openPushbackModal(bill);
-                }}
-                style={{ backgroundColor: '#2563eb', color: 'white', border: 'none', padding: '0.6rem 1.2rem', borderRadius: '0.4rem', cursor: 'pointer', fontWeight: '700', fontSize: '0.9rem', display: 'flex', alignItems: 'center', gap: '0.4rem' }}
-              >
-                ↩️ Push Back to Selected Dashboard
-              </button>
-              <button
-                onClick={() => setViewingDeletedBill(null)}
-                style={{ backgroundColor: '#f1f5f9', color: '#475569', border: '1px solid #cbd5e1', padding: '0.6rem 1.2rem', borderRadius: '0.4rem', cursor: 'pointer', fontWeight: '600', fontSize: '0.9rem' }}
-              >
-                Close
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Pushback Target Selection Modal */}
-      {pushbackModal.isOpen && (
-        <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1100 }}>
-          <div style={{ backgroundColor: 'white', padding: '1.75rem', borderRadius: '0.8rem', width: '90%', maxWidth: '560px', boxShadow: '0 20px 25px -5px rgba(0,0,0,0.15)', border: '2px solid #93c5fd' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem', borderBottom: '1.5px solid #e2e8f0', paddingBottom: '0.75rem' }}>
-              <h3 style={{ margin: 0, color: '#1e3a8a', display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '1.2rem', fontWeight: '800' }}>
-                <span>↩️</span> Pushback Deleted Bill(s)
-              </h3>
-              <button 
-                onClick={() => setPushbackModal({ isOpen: false, bill: null, billsList: [], targetStage: 'BILLING_ENTRY', reason: '' })} 
-                style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#64748b' }}
-              >
-                <X size={20} />
-              </button>
-            </div>
-
-            <div style={{ backgroundColor: '#eff6ff', padding: '0.85rem 1rem', borderRadius: '0.5rem', marginBottom: '1.25rem', border: '1px solid #bfdbfe' }}>
-              <div style={{ fontSize: '0.85rem', color: '#1e40af', fontWeight: '700', marginBottom: '0.25rem' }}>
-                Selected Bills for Pushback: ({pushbackModal.billsList.length})
-              </div>
-              <div style={{ fontSize: '0.82rem', color: '#334155', maxHeight: '75px', overflowY: 'auto' }}>
-                {pushbackModal.billsList.map((b, i) => (
-                  <span key={b.id || i} style={{ display: 'inline-block', backgroundColor: 'white', border: '1px solid #cbd5e1', padding: '0.15rem 0.45rem', borderRadius: '0.25rem', margin: '0.15rem', fontWeight: '600' }}>
-                    {b.billRegisterNo || `Bill #${b.id}`} {b.amount ? `(₹${b.amount})` : ''}
-                  </span>
-                ))}
-              </div>
-            </div>
-
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', marginBottom: '1.5rem' }}>
-              <div>
-                <label style={{ display: 'block', fontWeight: '700', color: '#1e293b', marginBottom: '0.4rem', fontSize: '0.9rem' }}>
-                  🎯 Select Target Dashboard / Level <span style={{ color: '#dc2626' }}>*</span>
-                </label>
-                <select
-                  value={pushbackModal.targetStage}
-                  onChange={(e) => setPushbackModal({ ...pushbackModal, targetStage: e.target.value })}
-                  style={{
-                    width: '100%',
-                    padding: '0.65rem 0.85rem',
-                    borderRadius: '0.4rem',
-                    border: '2px solid #2563eb',
-                    backgroundColor: '#ffffff',
-                    color: '#1e3a8a',
-                    fontWeight: '700',
-                    fontSize: '0.95rem',
-                    cursor: 'pointer'
-                  }}
-                >
-                  <option value="BILLING_ENTRY">🏢 Billing Entry Portal (பில்லிங் என்ட்ரி முகப்பு)</option>
-                  <option value="RECORD_CLERK">📋 Record Clerk - RC (பதிவு எழுத்தர்)</option>
-                  <option value="A1">👤 Assistant-1 - B1 (உதவியாளர்-1)</option>
-                  <option value="A2">👤 Assistant-2 - B2 (உதவியாளர்-2)</option>
-                  <option value="A3">👤 Assistant-3 - B3 CMCHIS (உதவியாளர்-3)</option>
-                  <option value="OS">👨‍💼 Office Superintendent / DO (கண்காணிப்பாளர் / OS)</option>
-                  <option value="JAO">🎯 JAO Pending Queue (JAO நிலுவை பட்டியல்)</option>
-                </select>
-                <p style={{ margin: '0.3rem 0 0 0', fontSize: '0.78rem', color: '#64748b' }}>
-                  * The bill will be removed from Deleted Bills and will appear immediately in the selected dashboard.
-                </p>
-              </div>
-
-              <div>
-                <label style={{ display: 'block', fontWeight: '700', color: '#1e293b', marginBottom: '0.4rem', fontSize: '0.9rem' }}>
-                  📝 Pushback Reason / Note
-                </label>
-                <textarea
-                  rows={2}
-                  value={pushbackModal.reason}
-                  onChange={(e) => setPushbackModal({ ...pushbackModal, reason: e.target.value })}
-                  placeholder="Enter reason for pushback..."
-                  style={{
-                    width: '100%',
-                    padding: '0.5rem 0.75rem',
-                    borderRadius: '0.4rem',
-                    border: '1px solid #cbd5e1',
-                    fontSize: '0.9rem',
-                    fontFamily: 'inherit',
-                    resize: 'vertical'
-                  }}
-                />
-              </div>
-            </div>
-
-            <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'flex-end' }}>
-              <button
-                type="button"
-                onClick={() => setPushbackModal({ isOpen: false, bill: null, billsList: [], targetStage: 'BILLING_ENTRY', reason: '' })}
-                style={{ padding: '0.6rem 1.2rem', backgroundColor: '#f1f5f9', color: '#475569', border: '1px solid #cbd5e1', borderRadius: '0.4rem', fontWeight: '600', cursor: 'pointer' }}
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleConfirmPushback}
-                style={{
-                  padding: '0.6rem 1.4rem',
-                  backgroundColor: '#2563eb',
-                  color: 'white',
-                  border: 'none',
-                  borderRadius: '0.4rem',
-                  fontWeight: '700',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '0.4rem',
-                  boxShadow: '0 2px 6px rgba(37, 99, 235, 0.3)'
-                }}
-              >
-                ↩️ Confirm Pushback
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
       {/* Success Modal */}
       <SuccessModal 
         isOpen={successModal.isOpen} 
@@ -4358,18 +2899,6 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         message={confirmModal.message} 
         onConfirm={confirmModal.onConfirm} 
         onCancel={() => setConfirmModal({ ...confirmModal, isOpen: false })} 
-      />
-
-      {/* Clear All Test Data Modal (Higher Official) */}
-      <ClearTestDataModal 
-        isOpen={showClearTestDataModal}
-        onClose={() => setShowClearTestDataModal(false)}
-        onSuccess={() => {
-          setSuccessModal({ isOpen: true, message: 'All test data purged successfully!' });
-          fetchBills();
-        }}
-        assistantType={assistantType}
-        assistantName={assistantName}
       />
     </div>
   );
