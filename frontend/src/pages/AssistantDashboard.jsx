@@ -415,14 +415,16 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         const pendingOnly = activeData.filter(b => {
           if (isAlreadyPaid(b) || isPaid(b)) return false;
 
+          const st = String(b.status || '').toUpperCase();
+
           if (typeToFetch === 'RC') {
-            const rcForwarded = b.status && (b.status.startsWith('FORWARDED_TO_A') || b.status === 'FORWARDED_TO_DISTRIBUTE' || b.status === 'FORWARDED_TO_JAO');
+            const rcForwarded = st.startsWith('FORWARDED_TO_A') || st.includes('DISTRIBUTE') || st.includes('JAO');
             return !rcForwarded;
           } else if (['A1', 'A2', 'A3', 'A4', 'ASST'].includes(typeToFetch)) {
-            const asstForwarded = b.status === 'FORWARDED_TO_DISTRIBUTE' || b.status === 'FORWARDED_TO_JAO';
+            const asstForwarded = st.includes('DISTRIBUTE') || st.includes('JAO') || st === 'FORWARDED_TO_DISTRIBUTE';
             return !asstForwarded;
           } else if (['OS', 'OS_VERIFIER', 'SD', 'DO'].includes(typeToFetch)) {
-            const osForwarded = b.status === 'FORWARDED_TO_JAO';
+            const osForwarded = st.includes('JAO') || st === 'FORWARDED_TO_JAO' || st === 'FORWARDED_TO_JAO_APPROVER';
             return !osForwarded;
           } else if (['JAO', 'JAO_APPROVER'].includes(typeToFetch)) {
             return true;
@@ -431,11 +433,12 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         });
 
         // 5. Forwarded to JAO (for OS view)
-        const forwardedOnly = activeData.filter(b => 
-          b.status === 'FORWARDED_TO_JAO' && 
-          !isPaid(b) && 
-          !isAlreadyPaid(b)
-        );
+        const forwardedOnly = activeData.filter(b => {
+          const st = String(b.status || '').toUpperCase();
+          return (st.includes('JAO') || st === 'FORWARDED_TO_JAO' || st === 'FORWARDED_TO_JAO_APPROVER') && 
+            !isPaid(b) && 
+            !isAlreadyPaid(b);
+        });
 
         setBills(pendingOnly.sort((a, b) => (b.id || 0) - (a.id || 0)));
         setPaidBills(paidOnly.sort((a, b) => (b.id || 0) - (a.id || 0)));
@@ -1772,19 +1775,33 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     if (!skipConfirm && !window.confirm(confirmMsg)) return;
 
     try {
-      const res = await fetch(`${API_BASE_URL}/api/assistant-tables/${assistantType}/${bill.id}/forward-to-distribute`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' }
-      });
-      const data = await res.json();
-      if (res.ok && (data.success || data.message)) {
-        setSuccessModal({ isOpen: true, message: data.message || (isJaoRole ? 'Bill approved and moved to Paid/Closed list successfully!' : `Bill successfully forwarded to ${targetStageName}!`) });
+      if (isDistributeOfficer) {
+        await fetch(`${API_BASE_URL}/api/assistant-tables/${assistantType}/${bill.id}/forward-to-distribute`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' }
+        });
+        await fetch(`${API_BASE_URL}/api/bills/workflow/forward`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id: bill.id, targetStage: 'JAO' })
+        });
+        setSuccessModal({ isOpen: true, message: `Bill ${bill.billRegisterNo || bill.id} forwarded to JAO successfully!` });
         await fetchBills();
-        if (isJaoRole) {
-          setActiveTab('paid');
-        }
       } else {
-        setError(data.message || 'Failed to process bill');
+        const res = await fetch(`${API_BASE_URL}/api/assistant-tables/${assistantType}/${bill.id}/forward-to-distribute`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' }
+        });
+        const data = await res.json();
+        if (res.ok && (data.success || data.message)) {
+          setSuccessModal({ isOpen: true, message: data.message || (isJaoRole ? 'Bill approved and moved to Paid/Closed list successfully!' : `Bill successfully forwarded to ${targetStageName}!`) });
+          await fetchBills();
+          if (isJaoRole) {
+            setActiveTab('paid');
+          }
+        } else {
+          setError(data.message || 'Failed to process bill');
+        }
       }
     } catch (e) {
       setError('Connection error processing bill');
@@ -1929,19 +1946,24 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     setIsForwardingBulk(true);
     try {
       if (isDistributeOfficer) {
+        const count = selectedBills.size;
         await Promise.all(
-          Array.from(selectedBills).map(id => 
-            fetch(`${API_BASE_URL}/api/bills/workflow/forward`, {
+          Array.from(selectedBills).map(async (id) => {
+            await fetch(`${API_BASE_URL}/api/assistant-tables/${assistantType}/${id}/forward-to-distribute`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' }
+            });
+            await fetch(`${API_BASE_URL}/api/bills/workflow/forward`, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ id, targetStage: 'JAO_APPROVER' })
-            })
-          )
+              body: JSON.stringify({ id, targetStage: 'JAO' })
+            });
+          })
         );
         setIsBulkEditing(false);
         setSelectedBills(new Set());
-        setSuccessModal({ isOpen: true, message: `${selectedBills.size} bill(s) forwarded to JAO successfully!` });
-        fetchBills();
+        setSuccessModal({ isOpen: true, message: `${count} bill(s) forwarded to JAO successfully!` });
+        await fetchBills();
       } else if (isJaoRole) {
         await Promise.all(
           Array.from(selectedBills).map(id => 

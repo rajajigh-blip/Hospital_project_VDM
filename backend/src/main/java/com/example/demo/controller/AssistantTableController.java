@@ -86,6 +86,30 @@ public class AssistantTableController {
                         b.setAssistantTypeSource(b.getTargetAssistant() != null ? b.getTargetAssistant() : "RC");
                         jaoList.add(b);
                     });
+                a1Repository.findAll().stream()
+                    .filter(b -> (b.getStatus() != null && b.getStatus().contains("JAO")) || "PAID_CLOSED".equalsIgnoreCase(b.getStatus()) || "Paid".equalsIgnoreCase(b.getPendingPaid()))
+                    .forEach(b -> {
+                        b.setAssistantTypeSource("A1");
+                        jaoList.add(b);
+                    });
+                a2Repository.findAll().stream()
+                    .filter(b -> (b.getStatus() != null && b.getStatus().contains("JAO")) || "PAID_CLOSED".equalsIgnoreCase(b.getStatus()) || "Paid".equalsIgnoreCase(b.getPendingPaid()))
+                    .forEach(b -> {
+                        b.setAssistantTypeSource("A2");
+                        jaoList.add(b);
+                    });
+                a3Repository.findAll().stream()
+                    .filter(b -> (b.getStatus() != null && b.getStatus().contains("JAO")) || "PAID_CLOSED".equalsIgnoreCase(b.getStatus()) || "Paid".equalsIgnoreCase(b.getPendingPaid()))
+                    .forEach(b -> {
+                        b.setAssistantTypeSource("A3");
+                        jaoList.add(b);
+                    });
+                a4Repository.findAll().stream()
+                    .filter(b -> (b.getStatus() != null && b.getStatus().contains("JAO")) || "PAID_CLOSED".equalsIgnoreCase(b.getStatus()) || "Paid".equalsIgnoreCase(b.getPendingPaid()))
+                    .forEach(b -> {
+                        b.setAssistantTypeSource("A4");
+                        jaoList.add(b);
+                    });
 
                 java.util.Map<String, AssistantBaseTable> map = new java.util.LinkedHashMap<>();
                 for (AssistantBaseTable b : jaoList) {
