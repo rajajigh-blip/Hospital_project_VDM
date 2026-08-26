@@ -1576,6 +1576,12 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     });
   }, [currentSourceBills, filters, selectedStageSubject, reportType]);
 
+  const reportTypeStats = useMemo(() => {
+    const count = Array.isArray(filteredBills) ? filteredBills.length : 0;
+    const totalAmount = (Array.isArray(filteredBills) ? filteredBills : []).reduce((acc, b) => acc + (parseFloat(b?.amount) || 0), 0);
+    return { count, totalAmount };
+  }, [filteredBills]);
+
   const billsWithStats = useMemo(() => {
     let sum = 0;
     const arr = Array.isArray(filteredBills) ? filteredBills : [];
@@ -2806,118 +2812,225 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
             </div>
           </div>
 
-          {/* 1. SUMMARY CARDS (Same for All) */}
-          <div style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
-            gap: '1rem',
-            marginBottom: '1.25rem',
-            padding: '1.25rem',
-            background: '#ffffff',
-            border: '2px solid #fbcfe8',
-            borderRadius: '0.85rem',
-            boxShadow: '0 2px 8px rgba(244, 114, 182, 0.1)'
-          }}>
-            {/* 1. Pending Bills */}
-            <div style={{ backgroundColor: '#fffdf5', border: '1.5px solid #fef08a', borderRadius: '0.65rem', padding: '0.9rem', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', cursor: 'pointer' }} onClick={() => setActiveTab('pending')}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '0.75rem' }}>
-                <div style={{ backgroundColor: '#fef9c3', color: '#ca8a04', padding: '0.6rem', borderRadius: '0.5rem', fontSize: '1.4rem' }}>
-                  ⏳
+          {/* 1. SUMMARY CARDS (Dynamic based on Report Type selection) */}
+          {reportType && reportType !== '' && reportType !== 'Select Report Type...' ? (
+            <div style={{
+              marginBottom: '1.25rem',
+              padding: '1.25rem 1.5rem',
+              background: '#ffffff',
+              border: '2px solid #ec4899',
+              borderRadius: '0.85rem',
+              boxShadow: '0 4px 12px rgba(236, 72, 153, 0.12)'
+            }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1rem', borderBottom: '1px solid #fce7f3', paddingBottom: '0.6rem' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                  <span style={{ fontSize: '0.82rem', fontWeight: '900', color: '#be185d', textTransform: 'uppercase', letterSpacing: '0.6px' }}>
+                    SUMMARY — {reportType}
+                  </span>
+                  <span style={{ backgroundColor: '#fdf2f8', color: '#be185d', border: '1px solid #f472b6', padding: '0.15rem 0.55rem', borderRadius: '9999px', fontSize: '0.75rem', fontWeight: '800' }}>
+                    ⚡ Summary updates instantly
+                  </span>
                 </div>
-                <div>
-                  <div style={{ fontSize: '1.65rem', fontWeight: '900', color: '#0f172a', lineHeight: '1.1' }}>
-                    {safeBills.length}
-                  </div>
-                  <div style={{ fontSize: '0.82rem', fontWeight: '800', color: '#854d0e' }}>
-                    Pending Bills
-                  </div>
-                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setReportType('');
+                    setSelectedStageSubject('ALL');
+                  }}
+                  style={{ background: 'none', border: 'none', color: '#9d174d', fontSize: '0.8rem', fontWeight: '700', cursor: 'pointer', textDecoration: 'underline' }}
+                >
+                  Reset Filter ✕
+                </button>
               </div>
-              <div style={{ color: '#b45309', fontSize: '0.78rem', fontWeight: '800', borderTop: '1px solid #fef08a', paddingTop: '0.5rem', display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
-                <span>View Pending Bills</span> ➔
-              </div>
-            </div>
 
-            {/* 2. Pending Amount */}
-            <div style={{ backgroundColor: '#fff5f5', border: '1.5px solid #fed7aa', borderRadius: '0.65rem', padding: '0.9rem', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', cursor: 'pointer' }} onClick={() => setActiveTab('pendingAmount')}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '0.75rem' }}>
-                <div style={{ backgroundColor: '#ffedd5', color: '#ea580c', padding: '0.6rem', borderRadius: '0.5rem', fontSize: '1.4rem' }}>
-                  💰
-                </div>
-                <div>
-                  <div style={{ fontSize: '1.4rem', fontWeight: '900', color: '#c2410c', lineHeight: '1.1' }}>
-                    ₹{pendingTotalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1.25rem' }}>
+                {/* Total Bills Card (Blue) */}
+                <div style={{
+                  backgroundColor: '#f0f9ff',
+                  border: '2px solid #bae6fd',
+                  borderRadius: '0.75rem',
+                  padding: '1.25rem',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '1.25rem',
+                  boxShadow: '0 2px 6px rgba(14, 165, 233, 0.08)'
+                }}>
+                  <div style={{
+                    backgroundColor: '#e0f2fe',
+                    color: '#0284c7',
+                    width: '60px',
+                    height: '60px',
+                    borderRadius: '50%',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    fontSize: '1.85rem',
+                    border: '1.5px solid #7dd3fc',
+                    flexShrink: 0
+                  }}>
+                    📄
                   </div>
-                  <div style={{ fontSize: '0.82rem', fontWeight: '800', color: '#9a3412' }}>
-                    Pending Amount
+                  <div>
+                    <span style={{ display: 'block', fontSize: '0.88rem', fontWeight: '800', color: '#0369a1', marginBottom: '0.2rem' }}>
+                      Total Bills
+                    </span>
+                    <span style={{ display: 'block', fontSize: '2.1rem', fontWeight: '900', color: '#0284c7', lineHeight: '1.1' }}>
+                      {reportTypeStats.count}
+                    </span>
                   </div>
                 </div>
-              </div>
-              <div style={{ color: '#c2410c', fontSize: '0.78rem', fontWeight: '800', borderTop: '1px solid #fed7aa', paddingTop: '0.5rem', display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
-                <span>View Pending Amount</span> ➔
-              </div>
-            </div>
 
-            {/* 3. Paid / Completed Bills */}
-            <div style={{ backgroundColor: '#f6fef9', border: '1.5px solid #bbf7d0', borderRadius: '0.65rem', padding: '0.9rem', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', cursor: 'pointer' }} onClick={() => setActiveTab('paid')}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '0.75rem' }}>
-                <div style={{ backgroundColor: '#dcfce7', color: '#16a34a', padding: '0.6rem', borderRadius: '0.5rem', fontSize: '1.4rem' }}>
-                  ✅
-                </div>
-                <div>
-                  <div style={{ fontSize: '1.65rem', fontWeight: '900', color: '#0f172a', lineHeight: '1.1' }}>
-                    {safePaidBills.length}
+                {/* Total Invoice Amount Card (Green) */}
+                <div style={{
+                  backgroundColor: '#f0fdf4',
+                  border: '2px solid #bbf7d0',
+                  borderRadius: '0.75rem',
+                  padding: '1.25rem',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '1.25rem',
+                  boxShadow: '0 2px 6px rgba(34, 197, 94, 0.08)'
+                }}>
+                  <div style={{
+                    backgroundColor: '#dcfce7',
+                    color: '#16a34a',
+                    width: '60px',
+                    height: '60px',
+                    borderRadius: '50%',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    fontSize: '1.85rem',
+                    fontWeight: '900',
+                    border: '1.5px solid #86efac',
+                    flexShrink: 0
+                  }}>
+                    ₹
                   </div>
-                  <div style={{ fontSize: '0.82rem', fontWeight: '800', color: '#166534' }}>
-                    Paid / Completed Bills
+                  <div>
+                    <span style={{ display: 'block', fontSize: '0.88rem', fontWeight: '800', color: '#15803d', marginBottom: '0.2rem' }}>
+                      Total Invoice Amount (₹)
+                    </span>
+                    <span style={{ display: 'block', fontSize: '1.85rem', fontWeight: '900', color: '#16a34a', lineHeight: '1.1' }}>
+                      {reportTypeStats.totalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </span>
                   </div>
                 </div>
-              </div>
-              <div style={{ color: '#15803d', fontSize: '0.78rem', fontWeight: '800', borderTop: '1px solid #bbf7d0', paddingTop: '0.5rem', display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
-                <span>View Paid / Completed Bills</span> ➔
               </div>
             </div>
+          ) : (
+            <div style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
+              gap: '1rem',
+              marginBottom: '1.25rem',
+              padding: '1.25rem',
+              background: '#ffffff',
+              border: '2px solid #fbcfe8',
+              borderRadius: '0.85rem',
+              boxShadow: '0 2px 8px rgba(244, 114, 182, 0.1)'
+            }}>
+              {/* 1. Pending Bills */}
+              <div style={{ backgroundColor: '#fffdf5', border: '1.5px solid #fef08a', borderRadius: '0.65rem', padding: '0.9rem', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', cursor: 'pointer' }} onClick={() => setActiveTab('pending')}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '0.75rem' }}>
+                  <div style={{ backgroundColor: '#fef9c3', color: '#ca8a04', padding: '0.6rem', borderRadius: '0.5rem', fontSize: '1.4rem' }}>
+                    ⏳
+                  </div>
+                  <div>
+                    <div style={{ fontSize: '1.65rem', fontWeight: '900', color: '#0f172a', lineHeight: '1.1' }}>
+                      {safeBills.length}
+                    </div>
+                    <div style={{ fontSize: '0.82rem', fontWeight: '800', color: '#854d0e' }}>
+                      Pending Bills
+                    </div>
+                  </div>
+                </div>
+                <div style={{ color: '#b45309', fontSize: '0.78rem', fontWeight: '800', borderTop: '1px solid #fef08a', paddingTop: '0.5rem', display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
+                  <span>View Pending Bills</span> ➔
+                </div>
+              </div>
 
-            {/* 4. Paid / Completed Amount */}
-            <div style={{ backgroundColor: '#f0fdfa', border: '1.5px solid #a5f3fc', borderRadius: '0.65rem', padding: '0.9rem', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', cursor: 'pointer' }} onClick={() => setActiveTab('paidAmount')}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '0.75rem' }}>
-                <div style={{ backgroundColor: '#cffafe', color: '#0891b2', padding: '0.6rem', borderRadius: '0.5rem', fontSize: '1.4rem' }}>
-                  💵
+              {/* 2. Pending Amount */}
+              <div style={{ backgroundColor: '#fff5f5', border: '1.5px solid #fed7aa', borderRadius: '0.65rem', padding: '0.9rem', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', cursor: 'pointer' }} onClick={() => setActiveTab('pendingAmount')}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '0.75rem' }}>
+                  <div style={{ backgroundColor: '#ffedd5', color: '#ea580c', padding: '0.6rem', borderRadius: '0.5rem', fontSize: '1.4rem' }}>
+                    💰
+                  </div>
+                  <div>
+                    <div style={{ fontSize: '1.4rem', fontWeight: '900', color: '#c2410c', lineHeight: '1.1' }}>
+                      ₹{pendingTotalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </div>
+                    <div style={{ fontSize: '0.82rem', fontWeight: '800', color: '#9a3412' }}>
+                      Pending Amount
+                    </div>
+                  </div>
                 </div>
-                <div>
-                  <div style={{ fontSize: '1.4rem', fontWeight: '900', color: '#0369a1', lineHeight: '1.1' }}>
-                    ₹{paidTotalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                  </div>
-                  <div style={{ fontSize: '0.82rem', fontWeight: '800', color: '#0e7490' }}>
-                    Paid / Completed Amount
-                  </div>
+                <div style={{ color: '#c2410c', fontSize: '0.78rem', fontWeight: '800', borderTop: '1px solid #fed7aa', paddingTop: '0.5rem', display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
+                  <span>View Pending Amount</span> ➔
                 </div>
               </div>
-              <div style={{ color: '#0284c7', fontSize: '0.78rem', fontWeight: '800', borderTop: '1px solid #a5f3fc', paddingTop: '0.5rem', display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
-                <span>View Paid / Completed Amount</span> ➔
-              </div>
-            </div>
 
-            {/* 5. Deleted Bills */}
-            <div style={{ backgroundColor: '#fff1f2', border: '1.5px solid #fecdd3', borderRadius: '0.65rem', padding: '0.9rem', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', cursor: 'pointer' }} onClick={() => setActiveTab('deleted')}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '0.75rem' }}>
-                <div style={{ backgroundColor: '#ffe4e6', color: '#e11d48', padding: '0.6rem', borderRadius: '0.5rem', fontSize: '1.4rem' }}>
-                  🗑️
+              {/* 3. Paid / Completed Bills */}
+              <div style={{ backgroundColor: '#f6fef9', border: '1.5px solid #bbf7d0', borderRadius: '0.65rem', padding: '0.9rem', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', cursor: 'pointer' }} onClick={() => setActiveTab('paid')}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '0.75rem' }}>
+                  <div style={{ backgroundColor: '#dcfce7', color: '#16a34a', padding: '0.6rem', borderRadius: '0.5rem', fontSize: '1.4rem' }}>
+                    ✅
+                  </div>
+                  <div>
+                    <div style={{ fontSize: '1.65rem', fontWeight: '900', color: '#0f172a', lineHeight: '1.1' }}>
+                      {safePaidBills.length}
+                    </div>
+                    <div style={{ fontSize: '0.82rem', fontWeight: '800', color: '#166534' }}>
+                      Paid / Completed Bills
+                    </div>
+                  </div>
                 </div>
-                <div>
-                  <div style={{ fontSize: '1.65rem', fontWeight: '900', color: '#be123c', lineHeight: '1.1' }}>
-                    {safeDeletedBills.length}
-                  </div>
-                  <div style={{ fontSize: '0.82rem', fontWeight: '800', color: '#9f1239' }}>
-                    Deleted Bills
-                  </div>
+                <div style={{ color: '#15803d', fontSize: '0.78rem', fontWeight: '800', borderTop: '1px solid #bbf7d0', paddingTop: '0.5rem', display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
+                  <span>View Paid / Completed Bills</span> ➔
                 </div>
               </div>
-              <div style={{ color: '#e11d48', fontSize: '0.78rem', fontWeight: '800', borderTop: '1px solid #fecdd3', paddingTop: '0.5rem', display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
-                <span>View Deleted Bills</span> ➔
+
+              {/* 4. Paid / Completed Amount */}
+              <div style={{ backgroundColor: '#f0fdfa', border: '1.5px solid #a5f3fc', borderRadius: '0.65rem', padding: '0.9rem', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', cursor: 'pointer' }} onClick={() => setActiveTab('paidAmount')}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '0.75rem' }}>
+                  <div style={{ backgroundColor: '#cffafe', color: '#0891b2', padding: '0.6rem', borderRadius: '0.5rem', fontSize: '1.4rem' }}>
+                    💵
+                  </div>
+                  <div>
+                    <div style={{ fontSize: '1.4rem', fontWeight: '900', color: '#0369a1', lineHeight: '1.1' }}>
+                      ₹{paidTotalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </div>
+                    <div style={{ fontSize: '0.82rem', fontWeight: '800', color: '#0e7490' }}>
+                      Paid / Completed Amount
+                    </div>
+                  </div>
+                </div>
+                <div style={{ color: '#0284c7', fontSize: '0.78rem', fontWeight: '800', borderTop: '1px solid #a5f3fc', paddingTop: '0.5rem', display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
+                  <span>View Paid / Completed Amount</span> ➔
+                </div>
+              </div>
+
+              {/* 5. Deleted Bills */}
+              <div style={{ backgroundColor: '#fff1f2', border: '1.5px solid #fecdd3', borderRadius: '0.65rem', padding: '0.9rem', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', cursor: 'pointer' }} onClick={() => setActiveTab('deleted')}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '0.75rem' }}>
+                  <div style={{ backgroundColor: '#ffe4e6', color: '#e11d48', padding: '0.6rem', borderRadius: '0.5rem', fontSize: '1.4rem' }}>
+                    🗑️
+                  </div>
+                  <div>
+                    <div style={{ fontSize: '1.65rem', fontWeight: '900', color: '#be123c', lineHeight: '1.1' }}>
+                      {safeDeletedBills.length}
+                    </div>
+                    <div style={{ fontSize: '0.82rem', fontWeight: '800', color: '#9f1239' }}>
+                      Deleted Bills
+                    </div>
+                  </div>
+                </div>
+                <div style={{ color: '#e11d48', fontSize: '0.78rem', fontWeight: '800', borderTop: '1px solid #fecdd3', paddingTop: '0.5rem', display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
+                  <span>View Deleted Bills</span> ➔
+                </div>
               </div>
             </div>
-          </div>
+          )}
 
           {/* 2. FILTER SECTION (Same for All) */}
           <div style={{
@@ -2989,7 +3102,6 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                 }}
               >
                 <option value="">Select Report Type...</option>
-                <option value="Pending Bills">Pending Bills</option>
                 <option value="Billing Entry">Billing Entry</option>
                 <option value="SO-1">SO-1</option>
                 <option value="SO-2">SO-2</option>
@@ -3001,6 +3113,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                 <option value="Assistant 2">Assistant 2</option>
                 <option value="CMCHIS">CMCHIS</option>
                 <option value="Superintendent">Superintendent</option>
+                <option value="JAO">JAO</option>
               </select>
             </div>
 
