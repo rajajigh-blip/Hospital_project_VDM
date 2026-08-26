@@ -186,3 +186,25 @@
   font-style: italic;
   padding: 0.5rem 0;
 }
+
+/* Ensure all buttons, clickable cards, pagination items, and pills show Hand Cursor (☝️) */
+button, 
+input[type="button"], 
+input[type="submit"], 
+input[type="reset"],
+input[type="checkbox"],
+input[type="radio"],
+select,
+.btn,
+.stock-nav-item,
+[role="button"],
+[onclick] {
+  cursor: pointer !important;
+}
+
+button:disabled,
+input:disabled,
+select:disabled {
+  cursor: not-allowed !important;
+}
+

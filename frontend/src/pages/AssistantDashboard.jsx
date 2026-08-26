@@ -1393,73 +1393,92 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     setFilters(newFilters);
   };
 
-  const currentSourceBills = (() => {
-    if (activeTab === 'deleted') return deletedBills;
-    if (activeTab === 'paid') return paidBills;
-    if (activeTab === 'paidAmount') return [...paidBills].sort((a, b) => (parseFloat(b.amount) || 0) - (parseFloat(a.amount) || 0));
-    if (activeTab === 'alreadyPaid') return alreadyPaidBills;
-    if (activeTab === 'pendingAmount') return [...bills].sort((a, b) => (parseFloat(b.amount) || 0) - (parseFloat(a.amount) || 0));
-    if (activeTab === 'forwarded') return forwardedBills;
-    if (activeTab === 'all') return allBills;
-    return bills;
-  })();
-  const filteredBills = currentSourceBills.filter(bill => {
-    return filters.every(filter => {
-      const searchColumn = filter.column;
-      const query = filter.value ? filter.value.toLowerCase().trim() : '';
-      if (!query) return true;
+  const safeBills = useMemo(() => Array.isArray(bills) ? bills : [], [bills]);
+  const safePaidBills = useMemo(() => Array.isArray(paidBills) ? paidBills : [], [paidBills]);
+  const safeAlreadyPaidBills = useMemo(() => Array.isArray(alreadyPaidBills) ? alreadyPaidBills : [], [alreadyPaidBills]);
+  const safeDeletedBills = useMemo(() => Array.isArray(deletedBills) ? deletedBills : [], [deletedBills]);
+  const safeForwardedBills = useMemo(() => Array.isArray(forwardedBills) ? forwardedBills : [], [forwardedBills]);
+  const safeAllBills = useMemo(() => Array.isArray(allBills) ? allBills : [], [allBills]);
 
-      const checkMatch = (val) => {
-        if (val == null) return false;
-        return val.toString().toLowerCase().includes(query);
-      };
+  const pendingTotalAmount = useMemo(() => safeBills.reduce((sum, b) => sum + (parseFloat(b?.amount) || 0), 0), [safeBills]);
+  const paidTotalAmount = useMemo(() => safePaidBills.reduce((sum, b) => sum + (parseFloat(b?.amount) || 0), 0), [safePaidBills]);
+  const alreadyPaidTotalAmount = useMemo(() => safeAlreadyPaidBills.reduce((sum, b) => sum + (parseFloat(b?.amount) || 0), 0), [safeAlreadyPaidBills]);
+  const deletedTotalAmount = useMemo(() => safeDeletedBills.reduce((sum, b) => sum + (parseFloat(b?.amount) || 0), 0), [safeDeletedBills]);
 
-      if (searchColumn === 'All Columns') {
-        return (
-          checkMatch(bill.billRegisterNo) ||
-          checkMatch(bill.receivedDate) ||
-          checkMatch(bill.companyNameAndAddress) ||
-          checkMatch(bill.invoiceNo) ||
-          checkMatch(bill.invoiceDate) ||
-          checkMatch(bill.supplyOrderNo) ||
-          checkMatch(getSubHead(bill)) ||
-          checkMatch(getDetailHead(bill)) ||
-          checkMatch(bill.pendingPaid) ||
-          checkMatch(bill.paidDate) ||
-          checkMatch(bill.paymentChequeTokenNo)
-        );
-      }
+  const currentSourceBills = useMemo(() => {
+    if (activeTab === 'deleted') return safeDeletedBills;
+    if (activeTab === 'paid') return safePaidBills;
+    if (activeTab === 'paidAmount') return [...safePaidBills].sort((a, b) => (parseFloat(b?.amount) || 0) - (parseFloat(a?.amount) || 0));
+    if (activeTab === 'alreadyPaid') return safeAlreadyPaidBills;
+    if (activeTab === 'pendingAmount') return [...safeBills].sort((a, b) => (parseFloat(b?.amount) || 0) - (parseFloat(a?.amount) || 0));
+    if (activeTab === 'forwarded') return safeForwardedBills;
+    if (activeTab === 'all') return safeAllBills;
+    return safeBills;
+  }, [activeTab, safeDeletedBills, safePaidBills, safeAlreadyPaidBills, safeBills, safeForwardedBills, safeAllBills]);
 
-      const valueToCheck = (() => {
-        switch (searchColumn) {
-          case 'Bill Reg No': return bill.billRegisterNo;
-          case 'Received Date': return bill.receivedDate;
-          case 'Company Name': return bill.companyNameAndAddress ? bill.companyNameAndAddress.split(', ')[0] : null;
-          case 'Address': return bill.companyNameAndAddress ? bill.companyNameAndAddress.split(', ').slice(1).join(', ') : null;
-          case 'Invoice No': return bill.invoiceNo;
-          case 'Invoice Date': return bill.invoiceDate;
-          case 'Amount': return bill.amount;
-          case 'Supply Order No': return bill.supplyOrderNo;
-          case 'Sub Head': return getSubHead(bill);
-          case 'Detail Head': return getDetailHead(bill);
-          case 'Payment Status': return bill.pendingPaid || 'Pending';
-          case 'Paid Date': return bill.paidDate;
-          case 'Cheque/Token No': return bill.paymentChequeTokenNo;
-          default: return null;
+  const filteredBills = useMemo(() => {
+    const arr = Array.isArray(currentSourceBills) ? currentSourceBills : [];
+    return arr.filter(bill => {
+      if (!bill) return false;
+      return filters.every(filter => {
+        const searchColumn = filter.column;
+        const query = filter.value ? String(filter.value).toLowerCase().trim() : '';
+        if (!query) return true;
+
+        const checkMatch = (val) => {
+          if (val == null) return false;
+          return String(val).toLowerCase().includes(query);
+        };
+
+        if (searchColumn === 'All Columns') {
+          return (
+            checkMatch(bill.billRegisterNo) ||
+            checkMatch(bill.receivedDate) ||
+            checkMatch(bill.companyNameAndAddress) ||
+            checkMatch(bill.invoiceNo) ||
+            checkMatch(bill.invoiceDate) ||
+            checkMatch(bill.supplyOrderNo) ||
+            checkMatch(getSubHead(bill)) ||
+            checkMatch(getDetailHead(bill)) ||
+            checkMatch(bill.pendingPaid) ||
+            checkMatch(bill.paidDate) ||
+            checkMatch(bill.paymentChequeTokenNo)
+          );
         }
-      })();
 
-      return checkMatch(valueToCheck);
+        const valueToCheck = (() => {
+          switch (searchColumn) {
+            case 'Bill Reg No': return bill.billRegisterNo;
+            case 'Received Date': return bill.receivedDate;
+            case 'Company Name': return bill.companyNameAndAddress ? bill.companyNameAndAddress.split(', ')[0] : null;
+            case 'Address': return bill.companyNameAndAddress ? bill.companyNameAndAddress.split(', ').slice(1).join(', ') : null;
+            case 'Invoice No': return bill.invoiceNo;
+            case 'Invoice Date': return bill.invoiceDate;
+            case 'Amount': return bill.amount;
+            case 'Supply Order No': return bill.supplyOrderNo;
+            case 'Sub Head': return getSubHead(bill);
+            case 'Detail Head': return getDetailHead(bill);
+            case 'Payment Status': return bill.pendingPaid || 'Pending';
+            case 'Paid Date': return bill.paidDate;
+            case 'Cheque/Token No': return bill.paymentChequeTokenNo;
+            default: return null;
+          }
+        })();
+
+        return checkMatch(valueToCheck);
+      });
     });
-  });
+  }, [currentSourceBills, filters]);
 
   const billsWithStats = useMemo(() => {
     let sum = 0;
-    return filteredBills.map(b => {
+    const arr = Array.isArray(filteredBills) ? filteredBills : [];
+    return arr.map(b => {
+      if (!b) return {};
       sum += (parseFloat(b.amount) || 0);
       const receivedDate = b.receivedDate ? new Date(b.receivedDate) : null;
       let daysPending = '-';
-      if (receivedDate) {
+      if (receivedDate && !isNaN(receivedDate.getTime())) {
         const isPaid = b.pendingPaid === 'Paid' || b.pendingPaid === 'paid' || b.status === 'PAID_CLOSED';
         const endDate = isPaid && b.paidDate ? new Date(b.paidDate) : new Date();
         const diffTime = Math.abs(endDate - receivedDate);
@@ -1479,20 +1498,29 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
   }, [activeTab, filters]);
 
   const paginatedBills = useMemo(() => {
-    const start = (currentPage - 1) * rowsPerPage;
-    return billsWithStats.slice(start, start + rowsPerPage);
+    const list = Array.isArray(billsWithStats) ? billsWithStats : [];
+    const limit = rowsPerPage || 10;
+    const page = currentPage || 1;
+    const start = (page - 1) * limit;
+    return list.slice(start, start + limit);
   }, [billsWithStats, currentPage, rowsPerPage]);
 
   const paginatedDeletedBills = useMemo(() => {
-    const start = (currentPage - 1) * rowsPerPage;
-    return deletedBills.slice(start, start + rowsPerPage);
-  }, [deletedBills, currentPage, rowsPerPage]);
+    const list = Array.isArray(safeDeletedBills) ? safeDeletedBills : [];
+    const limit = rowsPerPage || 10;
+    const page = currentPage || 1;
+    const start = (page - 1) * limit;
+    return list.slice(start, start + limit);
+  }, [safeDeletedBills, currentPage, rowsPerPage]);
 
-  const renderPagination = (totalCount) => {
-    if (totalCount === 0) return null;
-    const totalPages = Math.max(1, Math.ceil(totalCount / rowsPerPage));
-    const startEntry = (currentPage - 1) * rowsPerPage + 1;
-    const endEntry = Math.min(currentPage * rowsPerPage, totalCount);
+  const renderPagination = (totalCount = 0) => {
+    const count = typeof totalCount === 'number' && !isNaN(totalCount) ? totalCount : 0;
+    if (count === 0) return null;
+    const limit = rowsPerPage || 10;
+    const totalPages = Math.max(1, Math.ceil(count / limit));
+    const page = Math.min(Math.max(1, currentPage || 1), totalPages);
+    const startEntry = (page - 1) * limit + 1;
+    const endEntry = Math.min(page * limit, count);
 
     const getPageNumbers = () => {
       const pages = [];
@@ -1500,15 +1528,15 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         for (let i = 1; i <= totalPages; i++) pages.push(i);
       } else {
         pages.push(1);
-        if (currentPage > 3) pages.push('...');
+        if (page > 3) pages.push('...');
         
-        const start = Math.max(2, currentPage - 1);
-        const end = Math.min(totalPages - 1, currentPage + 1);
+        const start = Math.max(2, page - 1);
+        const end = Math.min(totalPages - 1, page + 1);
         for (let i = start; i <= end; i++) {
           if (!pages.includes(i)) pages.push(i);
         }
         
-        if (currentPage < totalPages - 2) pages.push('...');
+        if (page < totalPages - 2) pages.push('...');
         if (!pages.includes(totalPages)) pages.push(totalPages);
       }
       return pages;
@@ -1530,7 +1558,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
       }}>
         {/* Showing Entries Count */}
         <div style={{ color: '#475569', fontSize: '0.88rem', fontWeight: '600' }}>
-          Showing <span style={{ fontWeight: '800', color: '#1e293b' }}>{startEntry}</span> to <span style={{ fontWeight: '800', color: '#1e293b' }}>{endEntry}</span> of <span style={{ fontWeight: '800', color: '#1e293b' }}>{totalCount}</span> entries
+          Showing <span style={{ fontWeight: '800', color: '#1e293b' }}>{startEntry}</span> to <span style={{ fontWeight: '800', color: '#1e293b' }}>{endEntry}</span> of <span style={{ fontWeight: '800', color: '#1e293b' }}>{count}</span> entries
         </div>
 
         {/* Controls: Rows per page & Page Navigation */}
@@ -1570,14 +1598,14 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
             <button
               type="button"
               onClick={() => setCurrentPage(1)}
-              disabled={currentPage === 1}
+              disabled={page === 1}
               style={{
                 padding: '0.4rem 0.65rem',
                 borderRadius: '0.35rem',
                 border: '1px solid #cbd5e1',
-                backgroundColor: currentPage === 1 ? '#f1f5f9' : '#ffffff',
-                color: currentPage === 1 ? '#94a3b8' : '#334155',
-                cursor: currentPage === 1 ? 'not-allowed' : 'pointer',
+                backgroundColor: page === 1 ? '#f1f5f9' : '#ffffff',
+                color: page === 1 ? '#94a3b8' : '#334155',
+                cursor: page === 1 ? 'not-allowed' : 'pointer',
                 fontWeight: '700',
                 fontSize: '0.82rem',
                 transition: 'all 0.15s'
@@ -1591,14 +1619,14 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
             <button
               type="button"
               onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
-              disabled={currentPage === 1}
+              disabled={page === 1}
               style={{
                 padding: '0.4rem 0.75rem',
                 borderRadius: '0.35rem',
                 border: '1px solid #cbd5e1',
-                backgroundColor: currentPage === 1 ? '#f1f5f9' : '#ffffff',
-                color: currentPage === 1 ? '#94a3b8' : '#334155',
-                cursor: currentPage === 1 ? 'not-allowed' : 'pointer',
+                backgroundColor: page === 1 ? '#f1f5f9' : '#ffffff',
+                color: page === 1 ? '#94a3b8' : '#334155',
+                cursor: page === 1 ? 'not-allowed' : 'pointer',
                 fontWeight: '700',
                 fontSize: '0.82rem',
                 transition: 'all 0.15s'
@@ -1617,7 +1645,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                   </span>
                 );
               }
-              const isActive = pg === currentPage;
+              const isActive = pg === page;
               return (
                 <button
                   type="button"
@@ -1646,14 +1674,14 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
             <button
               type="button"
               onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
-              disabled={currentPage === totalPages}
+              disabled={page === totalPages}
               style={{
                 padding: '0.4rem 0.75rem',
                 borderRadius: '0.35rem',
                 border: '1px solid #cbd5e1',
-                backgroundColor: currentPage === totalPages ? '#f1f5f9' : '#ffffff',
-                color: currentPage === totalPages ? '#94a3b8' : '#334155',
-                cursor: currentPage === totalPages ? 'not-allowed' : 'pointer',
+                backgroundColor: page === totalPages ? '#f1f5f9' : '#ffffff',
+                color: page === totalPages ? '#94a3b8' : '#334155',
+                cursor: page === totalPages ? 'not-allowed' : 'pointer',
                 fontWeight: '700',
                 fontSize: '0.82rem',
                 transition: 'all 0.15s'
@@ -1667,14 +1695,14 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
             <button
               type="button"
               onClick={() => setCurrentPage(totalPages)}
-              disabled={currentPage === totalPages}
+              disabled={page === totalPages}
               style={{
                 padding: '0.4rem 0.65rem',
                 borderRadius: '0.35rem',
                 border: '1px solid #cbd5e1',
-                backgroundColor: currentPage === totalPages ? '#f1f5f9' : '#ffffff',
-                color: currentPage === totalPages ? '#94a3b8' : '#334155',
-                cursor: currentPage === totalPages ? 'not-allowed' : 'pointer',
+                backgroundColor: page === totalPages ? '#f1f5f9' : '#ffffff',
+                color: page === totalPages ? '#94a3b8' : '#334155',
+                cursor: page === totalPages ? 'not-allowed' : 'pointer',
                 fontWeight: '700',
                 fontSize: '0.82rem',
                 transition: 'all 0.15s'
@@ -2598,7 +2626,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                   <span style={{ fontSize: '1.35rem' }}>⏳</span>
                   <span style={{ fontSize: '0.82rem', fontWeight: '800', color: '#854d0e', letterSpacing: '0.5px' }}>PENDING BILLS</span>
                 </div>
-                <div style={{ fontSize: '1.85rem', fontWeight: '900', color: '#854d0e', lineHeight: 1.1 }}>{bills.length}</div>
+                <div style={{ fontSize: '1.85rem', fontWeight: '900', color: '#854d0e', lineHeight: 1.1 }}>{safeBills.length}</div>
                 <div style={{ fontSize: '0.78rem', fontWeight: '600', color: '#a16207', marginTop: '0.2rem' }}>Bills Pending Payment</div>
               </div>
               <button
@@ -2653,7 +2681,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                   <span style={{ fontSize: '0.82rem', fontWeight: '800', color: '#9f1239', letterSpacing: '0.5px' }}>PENDING AMOUNT</span>
                 </div>
                 <div style={{ fontSize: '1.45rem', fontWeight: '900', color: '#9f1239', lineHeight: 1.2 }}>
-                  ₹{bills.reduce((sum, b) => sum + (parseFloat(b.amount) || 0), 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  ₹{pendingTotalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </div>
                 <div style={{ fontSize: '0.78rem', fontWeight: '600', color: '#be123c', marginTop: '0.2rem' }}>Total Pending Amount</div>
               </div>
@@ -2709,7 +2737,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                     <span style={{ fontSize: '1.35rem' }}>✅</span>
                     <span style={{ fontSize: '0.82rem', fontWeight: '800', color: '#065f46', letterSpacing: '0.5px' }}>PAID BILLS</span>
                   </div>
-                  <div style={{ fontSize: '1.85rem', fontWeight: '900', color: '#065f46', lineHeight: 1.1 }}>{paidBills.length}</div>
+                  <div style={{ fontSize: '1.85rem', fontWeight: '900', color: '#065f46', lineHeight: 1.1 }}>{safePaidBills.length}</div>
                   <div style={{ fontSize: '0.78rem', fontWeight: '600', color: '#059669', marginTop: '0.2rem' }}>Bills Paid / Approved</div>
                 </div>
                 <button
@@ -2766,7 +2794,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                     <span style={{ fontSize: '0.82rem', fontWeight: '800', color: '#1e3a8a', letterSpacing: '0.5px' }}>PAID AMOUNT</span>
                   </div>
                   <div style={{ fontSize: '1.45rem', fontWeight: '900', color: '#1e3a8a', lineHeight: 1.2 }}>
-                    ₹{paidBills.reduce((sum, b) => sum + (parseFloat(b.amount) || 0), 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    ₹{paidTotalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                   </div>
                   <div style={{ fontSize: '0.78rem', fontWeight: '600', color: '#2563eb', marginTop: '0.2rem' }}>Total Paid / Completed Amount</div>
                 </div>
@@ -2822,7 +2850,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                   <span style={{ fontSize: '1.35rem' }}>📑</span>
                   <span style={{ fontSize: '0.82rem', fontWeight: '800', color: '#155e75', letterSpacing: '0.5px' }}>ALREADY PAID</span>
                 </div>
-                <div style={{ fontSize: '1.85rem', fontWeight: '900', color: '#155e75', lineHeight: 1.1 }}>{alreadyPaidBills.length}</div>
+                <div style={{ fontSize: '1.85rem', fontWeight: '900', color: '#155e75', lineHeight: 1.1 }}>{safeAlreadyPaidBills.length}</div>
                 <div style={{ fontSize: '0.78rem', fontWeight: '600', color: '#0891b2', marginTop: '0.2rem' }}>Already Paid Bills (System)</div>
               </div>
               <button
@@ -2876,7 +2904,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                   <span style={{ fontSize: '1.35rem' }}>🗑️</span>
                   <span style={{ fontSize: '0.82rem', fontWeight: '800', color: '#9f1239', letterSpacing: '0.5px' }}>DELETED BILLS</span>
                 </div>
-                <div style={{ fontSize: '1.85rem', fontWeight: '900', color: '#9f1239', lineHeight: 1.1 }}>{deletedBills.length}</div>
+                <div style={{ fontSize: '1.85rem', fontWeight: '900', color: '#9f1239', lineHeight: 1.1 }}>{safeDeletedBills.length}</div>
                 <div style={{ fontSize: '0.78rem', fontWeight: '600', color: '#e11d48', marginTop: '0.2rem' }}>Bills Deleted (From Any Level)</div>
               </div>
               <button
@@ -2930,7 +2958,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                   <span style={{ fontSize: '1.35rem' }}>↩️</span>
                   <span style={{ fontSize: '0.82rem', fontWeight: '800', color: '#6b21a8', letterSpacing: '0.5px' }}>PUSHBACK</span>
                 </div>
-                <div style={{ fontSize: '1.85rem', fontWeight: '900', color: '#6b21a8', lineHeight: 1.1 }}>{deletedBills.length}</div>
+                <div style={{ fontSize: '1.85rem', fontWeight: '900', color: '#6b21a8', lineHeight: 1.1 }}>{safeDeletedBills.length}</div>
                 <div style={{ fontSize: '0.78rem', fontWeight: '600', color: '#9333ea', marginTop: '0.2rem' }}>Bills Can Be Pushback</div>
               </div>
               <button
@@ -2982,7 +3010,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
               }}
             >
               <span style={{ width: '10px', height: '10px', borderRadius: '50%', backgroundColor: '#10b981', display: 'inline-block' }}></span>
-              Paid Bills Amount (₹{paidBills.reduce((sum, b) => sum + (parseFloat(b.amount) || 0), 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}) ({paidBills.length})
+              Paid Bills Amount (₹{paidTotalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}) ({safePaidBills.length})
             </button>
 
             <button
@@ -3005,7 +3033,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
               }}
             >
               <span style={{ width: '10px', height: '10px', borderRadius: '50%', backgroundColor: '#ef4444', display: 'inline-block' }}></span>
-              Pending Bills Amount (₹{bills.reduce((sum, b) => sum + (parseFloat(b.amount) || 0), 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}) ({bills.length})
+              Pending Bills Amount (₹{pendingTotalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}) ({safeBills.length})
             </button>
 
             <button
@@ -3028,7 +3056,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
               }}
             >
               <span style={{ width: '10px', height: '10px', borderRadius: '50%', backgroundColor: '#e11d48', display: 'inline-block' }}></span>
-              Deleted Bills Amount (₹{deletedBills.reduce((sum, b) => sum + (parseFloat(b.amount) || 0), 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}) ({deletedBills.length})
+              Deleted Bills Amount (₹{deletedTotalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}) ({safeDeletedBills.length})
             </button>
           </div>
 
@@ -3055,19 +3083,19 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
 
                 <div style={{ backgroundColor: '#fefce8', padding: '0.6rem', borderRadius: '0.5rem', border: '1.5px solid #fef08a' }}>
                   <div style={{ fontSize: '0.75rem', fontWeight: '700', color: '#854d0e' }}>2. PENDING BILLS</div>
-                  <div style={{ fontSize: '0.88rem', fontWeight: '800', color: '#854d0e' }}>Live Queue ({bills.length})</div>
+                  <div style={{ fontSize: '0.88rem', fontWeight: '800', color: '#854d0e' }}>Live Queue ({safeBills.length})</div>
                   <div style={{ fontSize: '0.72rem', color: '#a16207' }}>Pending Payment</div>
                 </div>
 
                 <div style={{ backgroundColor: '#ecfdf5', padding: '0.6rem', borderRadius: '0.5rem', border: '1.5px solid #a7f3d0' }}>
                   <div style={{ fontSize: '0.75rem', fontWeight: '700', color: '#065f46' }}>3. PAID BILLS</div>
-                  <div style={{ fontSize: '0.88rem', fontWeight: '800', color: '#065f46' }}>Completed ({paidBills.length})</div>
+                  <div style={{ fontSize: '0.88rem', fontWeight: '800', color: '#065f46' }}>Completed ({safePaidBills.length})</div>
                   <div style={{ fontSize: '0.72rem', color: '#059669' }}>After Payment</div>
                 </div>
 
                 <div style={{ backgroundColor: '#fff1f2', padding: '0.6rem', borderRadius: '0.5rem', border: '1.5px solid #fecdd3' }}>
                   <div style={{ fontSize: '0.75rem', fontWeight: '700', color: '#9f1239' }}>4. DELETED BILLS</div>
-                  <div style={{ fontSize: '0.88rem', fontWeight: '800', color: '#9f1239' }}>Archive ({deletedBills.length})</div>
+                  <div style={{ fontSize: '0.88rem', fontWeight: '800', color: '#9f1239' }}>Archive ({safeDeletedBills.length})</div>
                   <div style={{ fontSize: '0.72rem', color: '#e11d48' }}>From Any Level</div>
                 </div>
 
@@ -3151,7 +3179,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
               <span style={{ width: '12px', height: '12px', borderRadius: '50%', backgroundColor: '#10b981', display: 'inline-block' }}></span>
               Paid Bills & Amount (செலுத்தப்பட்ட பில்கள் & தொகை)
               <span style={{ backgroundColor: '#10b981', color: 'white', padding: '0.15rem 0.55rem', borderRadius: '9999px', fontSize: '0.78rem', fontWeight: '800' }}>
-                {paidBills.length}
+                {safePaidBills.length}
               </span>
             </button>
 
@@ -3178,7 +3206,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
               <span style={{ width: '12px', height: '12px', borderRadius: '50%', backgroundColor: '#ef4444', display: 'inline-block' }}></span>
               Pending bills & Amount (நிலுவையில் உள்ள பில்கள் & தொகை)
               <span style={{ backgroundColor: '#ef4444', color: 'white', padding: '0.15rem 0.55rem', borderRadius: '9999px', fontSize: '0.78rem', fontWeight: '800' }}>
-                {bills.length}
+                {safeBills.length}
               </span>
             </button>
 
@@ -3205,7 +3233,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
               <span style={{ width: '12px', height: '12px', borderRadius: '50%', backgroundColor: '#e11d48', display: 'inline-block' }}></span>
               Deleted Bills & Amount (நீக்கப்பட்ட பில்கள் & தொகை)
               <span style={{ backgroundColor: '#e11d48', color: 'white', padding: '0.15rem 0.55rem', borderRadius: '9999px', fontSize: '0.78rem', fontWeight: '800', marginLeft: '0.25rem' }}>
-                {deletedBills.length}
+                {safeDeletedBills.length}
               </span>
             </button>
 
@@ -3232,7 +3260,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
               <span style={{ width: '12px', height: '12px', borderRadius: '50%', backgroundColor: '#0891b2', display: 'inline-block' }}></span>
               Already Paid (ஏற்கனவே செலுத்தப்பட்டவை)
               <span style={{ backgroundColor: '#0891b2', color: 'white', padding: '0.15rem 0.55rem', borderRadius: '9999px', fontSize: '0.78rem', fontWeight: '800' }}>
-                {alreadyPaidBills.length}
+                {safeAlreadyPaidBills.length}
               </span>
             </button>
 
@@ -3575,7 +3603,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
               <div style={{ textAlign: 'right' }}>
                 <span style={{ fontSize: '0.82rem', color: '#065f46', fontWeight: '600', display: 'block' }}>TOTAL PAID AMOUNT</span>
                 <span style={{ fontSize: '1.25rem', fontWeight: '800', color: '#047857' }}>
-                  ₹{paidBills.reduce((sum, b) => sum + (parseFloat(b.amount) || 0), 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  ₹{paidTotalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </span>
               </div>
             </div>
@@ -3589,7 +3617,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                   <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: '800', color: '#1e3a8a', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                     செலுத்தப்பட்ட தொகை விவரப் பட்டியல் (Paid Amount Breakdown Table)
                     <span style={{ backgroundColor: '#2563eb', color: 'white', fontSize: '0.8rem', padding: '0.15rem 0.55rem', borderRadius: '9999px', fontWeight: '700' }}>
-                      {paidBills.length}
+                      {safePaidBills.length}
                     </span>
                   </h3>
                   <p style={{ margin: '0.15rem 0 0 0', fontSize: '0.82rem', color: '#1d4ed8', fontWeight: '600' }}>
@@ -3600,7 +3628,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
               <div style={{ textAlign: 'right' }}>
                 <span style={{ fontSize: '0.82rem', color: '#1e3a8a', fontWeight: '600', display: 'block' }}>TOTAL PAID AMOUNT</span>
                 <span style={{ fontSize: '1.25rem', fontWeight: '800', color: '#1d4ed8' }}>
-                  ₹{paidBills.reduce((sum, b) => sum + (parseFloat(b.amount) || 0), 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  ₹{paidTotalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </span>
               </div>
             </div>
@@ -3614,7 +3642,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                   <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: '800', color: '#155e75', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                     ஏற்கனவே செலுத்தப்பட்ட பில்கள் பட்டியல் (Already Paid Bills)
                     <span style={{ backgroundColor: '#0891b2', color: 'white', fontSize: '0.8rem', padding: '0.15rem 0.55rem', borderRadius: '9999px', fontWeight: '700' }}>
-                      {alreadyPaidBills.length}
+                      {safeAlreadyPaidBills.length}
                     </span>
                   </h3>
                   <p style={{ margin: '0.15rem 0 0 0', fontSize: '0.82rem', color: '#0e7490', fontWeight: '600' }}>
@@ -3625,7 +3653,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
               <div style={{ textAlign: 'right' }}>
                 <span style={{ fontSize: '0.82rem', color: '#155e75', fontWeight: '600', display: 'block' }}>TOTAL ALREADY PAID AMOUNT</span>
                 <span style={{ fontSize: '1.25rem', fontWeight: '800', color: '#0891b2' }}>
-                  ₹{alreadyPaidBills.reduce((sum, b) => sum + (parseFloat(b.amount) || 0), 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  ₹{alreadyPaidTotalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </span>
               </div>
             </div>
@@ -3639,7 +3667,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                   <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: '800', color: '#9f1239', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                     நிலுவை தொகை விவரப் பட்டியல் (Pending Amount Breakdown Table)
                     <span style={{ backgroundColor: '#e11d48', color: 'white', fontSize: '0.8rem', padding: '0.15rem 0.55rem', borderRadius: '9999px', fontWeight: '700' }}>
-                      {bills.length}
+                      {safeBills.length}
                     </span>
                   </h3>
                   <p style={{ margin: '0.15rem 0 0 0', fontSize: '0.82rem', color: '#be123c', fontWeight: '600' }}>
@@ -3650,7 +3678,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
               <div style={{ textAlign: 'right' }}>
                 <span style={{ fontSize: '0.82rem', color: '#881337', fontWeight: '600', display: 'block' }}>TOTAL PENDING AMOUNT</span>
                 <span style={{ fontSize: '1.25rem', fontWeight: '800', color: '#9f1239' }}>
-                  ₹{bills.reduce((sum, b) => sum + (parseFloat(b.amount) || 0), 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  ₹{pendingTotalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </span>
               </div>
             </div>
@@ -3664,7 +3692,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                   <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: '800', color: '#854d0e', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                     நிலுவையில் உள்ள பில்கள் பட்டியல் (Pending Bills Live Queue)
                     <span style={{ backgroundColor: '#ca8a04', color: 'white', fontSize: '0.8rem', padding: '0.15rem 0.55rem', borderRadius: '9999px', fontWeight: '700' }}>
-                      {bills.length}
+                      {safeBills.length}
                     </span>
                   </h3>
                   <p style={{ margin: '0.15rem 0 0 0', fontSize: '0.82rem', color: '#a16207', fontWeight: '600' }}>
@@ -3675,7 +3703,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
               <div style={{ textAlign: 'right' }}>
                 <span style={{ fontSize: '0.82rem', color: '#854d0e', fontWeight: '600', display: 'block' }}>TOTAL PENDING AMOUNT</span>
                 <span style={{ fontSize: '1.25rem', fontWeight: '800', color: '#854d0e' }}>
-                  ₹{bills.reduce((sum, b) => sum + (parseFloat(b.amount) || 0), 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  ₹{pendingTotalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </span>
               </div>
             </div>
@@ -3688,23 +3716,23 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                 <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer', fontWeight: '700', color: '#881337', fontSize: '0.9rem' }}>
                   <input
                     type="checkbox"
-                    checked={deletedBills.length > 0 && selectedBills.size === deletedBills.length}
+                    checked={safeDeletedBills.length > 0 && selectedBills.size === safeDeletedBills.length}
                     onChange={(e) => {
                       if (e.target.checked) {
-                        setSelectedBills(new Set(deletedBills.map(b => b.id)));
+                        setSelectedBills(new Set(safeDeletedBills.map(b => b.id)));
                       } else {
                         setSelectedBills(new Set());
                       }
                     }}
                     style={{ width: '18px', height: '18px', cursor: 'pointer', accentColor: '#e11d48' }}
                   />
-                  Select All Deleted Bills ({deletedBills.length})
+                  Select All Deleted Bills ({safeDeletedBills.length})
                 </label>
 
                 <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', alignItems: 'center' }}>
                   <button
                     onClick={handleRestoreAllDeletedBills}
-                    disabled={deletedBills.length === 0}
+                    disabled={safeDeletedBills.length === 0}
                     style={{
                       padding: '0.55rem 1.1rem',
                       backgroundColor: '#10b981',
@@ -3712,8 +3740,8 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                       border: 'none',
                       borderRadius: '0.4rem',
                       fontWeight: '700',
-                      cursor: deletedBills.length === 0 ? 'not-allowed' : 'pointer',
-                      opacity: deletedBills.length === 0 ? 0.6 : 1,
+                      cursor: safeDeletedBills.length === 0 ? 'not-allowed' : 'pointer',
+                      opacity: safeDeletedBills.length === 0 ? 0.6 : 1,
                       display: 'flex',
                       alignItems: 'center',
                       gap: '0.35rem',
@@ -3722,7 +3750,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                     }}
                     title="Restore all deleted bills back to active workflow"
                   >
-                    🔄 Restore All Bills ({deletedBills.length})
+                    🔄 Restore All Bills ({safeDeletedBills.length})
                   </button>
 
                   <button
