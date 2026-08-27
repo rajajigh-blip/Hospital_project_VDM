@@ -2340,29 +2340,27 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                 </button>
               )}
 
-              {/* Bulk Delete Button - Hidden for Superintendent */}
-              {!['OS', 'OS_VERIFIER', 'SD', 'DO'].includes(assistantType) && (
-                <button
-                  onClick={handleBulkDelete}
-                  disabled={selectedBills.size === 0}
-                  style={{ 
-                    backgroundColor: selectedBills.size > 0 ? '#dc2626' : '#cbd5e1', 
-                    color: 'white', 
-                    padding: '0.5rem 1rem', 
-                    borderRadius: '0.35rem', 
-                    border: 'none', 
-                    fontWeight: '600', 
-                    cursor: selectedBills.size > 0 ? 'pointer' : 'not-allowed', 
-                    display: 'flex', 
-                    alignItems: 'center', 
-                    gap: '0.4rem',
-                    fontSize: '0.88rem'
-                  }}
-                >
-                  <Trash2 size={16} />
-                  Bulk Delete ({selectedBills.size})
-                </button>
-              )}
+              {/* Bulk Delete Button */}
+              <button
+                onClick={handleBulkDelete}
+                disabled={selectedBills.size === 0}
+                style={{ 
+                  backgroundColor: selectedBills.size > 0 ? '#dc2626' : '#cbd5e1', 
+                  color: 'white', 
+                  padding: '0.5rem 1rem', 
+                  borderRadius: '0.35rem', 
+                  border: 'none', 
+                  fontWeight: '600', 
+                  cursor: selectedBills.size > 0 ? 'pointer' : 'not-allowed', 
+                  display: 'flex', 
+                  alignItems: 'center', 
+                  gap: '0.4rem',
+                  fontSize: '0.88rem'
+                }}
+              >
+                <Trash2 size={16} />
+                Bulk Delete ({selectedBills.size})
+              </button>
               
               {/* Clear Selection Button */}
               {selectedBills.size > 0 && (
