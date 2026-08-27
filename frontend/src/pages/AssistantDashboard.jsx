@@ -1718,14 +1718,26 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         setConfirmModal(prev => ({ ...prev, isOpen: false }));
         setLoading(true);
         try {
+          // Instantly purge from React state
+          setBills(prev => prev.filter(b => b.id !== bill.id && b.billRegisterNo !== bill.billRegisterNo));
+          setAllBills(prev => prev.filter(b => b.id !== bill.id && b.billRegisterNo !== bill.billRegisterNo));
+          setPaidBills(prev => prev.filter(b => b.id !== bill.id && b.billRegisterNo !== bill.billRegisterNo));
+          setForwardedBills(prev => prev.filter(b => b.id !== bill.id && b.billRegisterNo !== bill.billRegisterNo));
+
           const res = await fetch(`${API_BASE_URL}/api/bills/bulk-delete`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ regNos: [bill.billRegisterNo] })
+            body: JSON.stringify({ 
+              ids: [bill.id],
+              regNos: [bill.billRegisterNo],
+              deletedBy: assistantName || assistantType,
+              deletedFromStage: assistantType,
+              deleteReason: 'Deleted from ' + assistantType
+            })
           });
           const data = await res.json();
           if (res.ok && data.success) {
-            setSuccessModal({ isOpen: true, message: data.message || 'Bill deleted successfully!' });
+            setSuccessModal({ isOpen: true, message: 'Selected bill deleted successfully.' });
             fetchBills();
           } else {
             setError(data.message || 'Failed to delete bill');
@@ -1740,9 +1752,13 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
   };
 
   const handleBulkDelete = () => {
-    if (selectedBills.size === 0) return;
+    if (selectedBills.size === 0) {
+      alert('Please select at least one bill to delete.');
+      return;
+    }
     const selectedList = bills.filter(b => selectedBills.has(b.id));
     const selectedRegNos = selectedList.map(b => b.billRegisterNo).filter(Boolean);
+    const selectedIds = selectedList.map(b => b.id).filter(Boolean);
 
     setConfirmModal({
       isOpen: true,
@@ -1752,15 +1768,27 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         setConfirmModal(prev => ({ ...prev, isOpen: false }));
         setLoading(true);
         try {
+          // Instantly purge from React state
+          setBills(prev => prev.filter(b => !selectedBills.has(b.id)));
+          setAllBills(prev => prev.filter(b => !selectedBills.has(b.id)));
+          setPaidBills(prev => prev.filter(b => !selectedBills.has(b.id)));
+          setForwardedBills(prev => prev.filter(b => !selectedBills.has(b.id)));
+          setSelectedBills(new Set());
+
           const res = await fetch(`${API_BASE_URL}/api/bills/bulk-delete`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ regNos: selectedRegNos })
+            body: JSON.stringify({
+              ids: selectedIds,
+              regNos: selectedRegNos,
+              deletedBy: assistantName || assistantType,
+              deletedFromStage: assistantType,
+              deleteReason: 'Bulk Deleted from ' + assistantType
+            })
           });
           const data = await res.json();
           if (res.ok && data.success) {
-            setSelectedBills(new Set());
-            setSuccessModal({ isOpen: true, message: data.message || `${selectedBills.size} bill(s) deleted successfully!` });
+            setSuccessModal({ isOpen: true, message: 'Selected bills deleted successfully.' });
             fetchBills();
           } else {
             setError(data.message || 'Failed to bulk delete bills');
