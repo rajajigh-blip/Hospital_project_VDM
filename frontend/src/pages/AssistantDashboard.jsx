@@ -283,6 +283,43 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
   const assistantName = isUnifiedView ? unifiedType : (localStorage.getItem('assistantName') || localStorage.getItem('assistantType') || localStorage.getItem('assistantRole'));
   const assistantType = isUnifiedView ? unifiedType : (localStorage.getItem('assistantType') || localStorage.getItem('assistantRole') || 'RC');
 
+  const [pipelineStats, setPipelineStats] = useState({
+    summary: { totalPending: 0, totalAmount: 0, totalPaid: 0, totalPaidAmount: 0 },
+    billingEntry: { pending: 0, amount: 0 },
+    so1: { pending: 0, amount: 0 },
+    so2: { pending: 0, amount: 0 },
+    so3: { pending: 0, amount: 0 },
+    so4: { pending: 0, amount: 0 },
+    so5: { pending: 0, amount: 0 },
+    rc: { pending: 0, amount: 0 },
+    asst: { pending: 0, completed: 0 },
+    os: { pending: 0, completed: 0 },
+    jao: { pending: 0, completed: 0 }
+  });
+  const [deletedBillsCount, setDeletedBillsCount] = useState(0);
+
+  const sectionMetrics = useMemo(() => {
+    const getStats = (asstKeys) => {
+      const keys = Array.isArray(asstKeys) ? asstKeys : [asstKeys];
+      const list = (allBills || []).filter(b => 
+        keys.includes(b.assistantTypeSource) || 
+        keys.includes(b.sourceAssistant) || 
+        keys.includes(b.currentStage) ||
+        keys.includes(b.assignedAssistant)
+      );
+      const count = list.length;
+      const amount = list.reduce((sum, b) => sum + (parseFloat(b.paidInvoiceAmount || b.amount) || 0), 0);
+      return { count, amount };
+    };
+
+    return {
+      b1: getStats(['A4', 'B1', 'BILL_SECTION_1']),
+      b2: getStats(['A1', 'B2', 'BILL_SECTION_2']),
+      cmchis: getStats(['A3', 'CMCHIS']),
+      os: getStats(['OS', 'OS_VERIFIER', 'SD', 'DO'])
+    };
+  }, [allBills]);
+
   const getAssistantWiseStats = (asstKey) => {
     const asstPending = bills.filter(b => b.assistantTypeSource === asstKey || b.sourceAssistant === asstKey);
     const pendingCount = asstPending.length;
@@ -2220,10 +2257,10 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                       <span style={{ fontSize: '0.72rem', color: '#64748b', fontWeight: '600' }}>AVAILABLE BILLS</span>
                     </div>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '0.2rem' }}>
-                      <span style={{ fontSize: '1.3rem', fontWeight: '800', color: '#16a34a' }}>{sectionMetrics.b1.count}</span>
+                      <span style={{ fontSize: '1.3rem', fontWeight: '800', color: '#16a34a' }}>{sectionMetrics?.b1?.count || 0}</span>
                       <div style={{ textAlign: 'right' }}>
                         <div style={{ fontSize: '0.68rem', color: '#64748b', fontWeight: '600' }}>AMOUNT</div>
-                        <div style={{ fontSize: '1rem', fontWeight: '800', color: '#15803d' }}>₹ {sectionMetrics.b1.amount.toLocaleString('en-IN')}</div>
+                        <div style={{ fontSize: '1rem', fontWeight: '800', color: '#15803d' }}>₹ {(sectionMetrics?.b1?.amount || 0).toLocaleString('en-IN')}</div>
                       </div>
                     </div>
                   </div>
@@ -2238,10 +2275,10 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                       <span style={{ fontSize: '0.72rem', color: '#64748b', fontWeight: '600' }}>AVAILABLE BILLS</span>
                     </div>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '0.2rem' }}>
-                      <span style={{ fontSize: '1.3rem', fontWeight: '800', color: '#2563eb' }}>0{sectionMetrics.b2.count}</span>
+                      <span style={{ fontSize: '1.3rem', fontWeight: '800', color: '#2563eb' }}>{sectionMetrics?.b2?.count || 0}</span>
                       <div style={{ textAlign: 'right' }}>
                         <div style={{ fontSize: '0.68rem', color: '#64748b', fontWeight: '600' }}>AMOUNT</div>
-                        <div style={{ fontSize: '1rem', fontWeight: '800', color: '#1d4ed8' }}>₹ {sectionMetrics.b2.amount.toLocaleString('en-IN')}</div>
+                        <div style={{ fontSize: '1rem', fontWeight: '800', color: '#1d4ed8' }}>₹ {(sectionMetrics?.b2?.amount || 0).toLocaleString('en-IN')}</div>
                       </div>
                     </div>
                   </div>
@@ -2256,10 +2293,10 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                       <span style={{ fontSize: '0.72rem', color: '#64748b', fontWeight: '600' }}>AVAILABLE BILLS</span>
                     </div>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '0.2rem' }}>
-                      <span style={{ fontSize: '1.3rem', fontWeight: '800', color: '#9333ea' }}>0{sectionMetrics.cmchis.count}</span>
+                      <span style={{ fontSize: '1.3rem', fontWeight: '800', color: '#9333ea' }}>{sectionMetrics?.cmchis?.count || 0}</span>
                       <div style={{ textAlign: 'right' }}>
                         <div style={{ fontSize: '0.68rem', color: '#64748b', fontWeight: '600' }}>AMOUNT</div>
-                        <div style={{ fontSize: '1rem', fontWeight: '800', color: '#7e22ce' }}>₹ {sectionMetrics.cmchis.amount.toLocaleString('en-IN')}</div>
+                        <div style={{ fontSize: '1rem', fontWeight: '800', color: '#7e22ce' }}>₹ {(sectionMetrics?.cmchis?.amount || 0).toLocaleString('en-IN')}</div>
                       </div>
                     </div>
                   </div>
@@ -2274,10 +2311,10 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                       <span style={{ fontSize: '0.72rem', color: '#64748b', fontWeight: '600' }}>AVAILABLE BILLS</span>
                     </div>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '0.2rem' }}>
-                      <span style={{ fontSize: '1.3rem', fontWeight: '800', color: '#ea580c' }}>{sectionMetrics.os.count}</span>
+                      <span style={{ fontSize: '1.3rem', fontWeight: '800', color: '#ea580c' }}>{sectionMetrics?.os?.count || 0}</span>
                       <div style={{ textAlign: 'right' }}>
                         <div style={{ fontSize: '0.68rem', color: '#64748b', fontWeight: '600' }}>AMOUNT</div>
-                        <div style={{ fontSize: '1rem', fontWeight: '800', color: '#c2410c' }}>₹ {sectionMetrics.os.amount.toLocaleString('en-IN')}</div>
+                        <div style={{ fontSize: '1rem', fontWeight: '800', color: '#c2410c' }}>₹ {(sectionMetrics?.os?.amount || 0).toLocaleString('en-IN')}</div>
                       </div>
                     </div>
                   </div>
