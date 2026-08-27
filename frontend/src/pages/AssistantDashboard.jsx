@@ -2261,7 +2261,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                 </button>
               )}
 
-                            {/* Render Bulk Approve & Pay on Pending tab, and Bulk Paid on Paid tab */}
+              {/* Render Bulk Approve & Pay on Pending tab, and Bulk Paid on Paid tab */}
               {activeTab === 'paid' ? (
                 <button
                   onClick={handleBulkPaid}
@@ -2280,40 +2280,43 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                     fontSize: '0.9rem'
                   }}
                 >
-                  <CheckCircle size={16} />
+                  <Check size={16} />
                   Bulk Paid ({selectedBills.size})
                 </button>
               ) : (
-                (assistantType === 'RC' || assistantType === 'OS' || assistantType === 'OS_VERIFIER' || assistantType === 'SD' || assistantType === 'DO' || assistantType === 'JAO' || assistantType === 'JAO_APPROVER') ? (
-                  <button
-                    onClick={() => handleBulkForwardToDistribute(false)}
-                    disabled={selectedBills.size === 0}
-                    style={{ 
-                      backgroundColor: selectedBills.size > 0 ? '#1d4ed8' : '#cbd5e1', 
-                      color: 'white', 
-                      padding: '0.5rem 1.1rem', 
-                      borderRadius: '0.35rem', 
-                      border: 'none', 
-                      fontWeight: '700', 
-                      cursor: selectedBills.size > 0 ? 'pointer' : 'not-allowed', 
-                      display: 'flex', 
-                      alignItems: 'center', 
-                      gap: '0.4rem',
-                      fontSize: '0.9rem'
-                    }}
-                  >
-                    <ArrowRight size={16} />
-                    {isForwardingBulk ? 'Processing...' : (
-                      assistantType === 'RC' ? `Bulk Forward (${selectedBills.size})` :
-                      (assistantType === 'OS' || assistantType === 'OS_VERIFIER' || assistantType === 'SD' || assistantType === 'DO') ? `Bulk Forward to JAO (${selectedBills.size})` :
-                      `Bulk Approve & Pay (${selectedBills.size})`
-                    )}
-                  </button>
-                ) : null
+                <button
+                  onClick={handleBulkForwardToDistribute}
+                  disabled={selectedBills.size === 0 || isForwardingBulk}
+                  style={{ 
+                    backgroundColor: selectedBills.size > 0 ? '#4f46e5' : '#cbd5e1', 
+                    color: 'white', 
+                    padding: '0.5rem 1.1rem', 
+                    borderRadius: '0.35rem', 
+                    border: 'none', 
+                    fontWeight: '700', 
+                    cursor: selectedBills.size > 0 && !isForwardingBulk ? 'pointer' : 'not-allowed', 
+                    display: 'flex', 
+                    alignItems: 'center', 
+                    gap: '0.4rem',
+                    fontSize: '0.9rem',
+                    boxShadow: selectedBills.size > 0 ? '0 2px 4px rgba(79, 70, 229, 0.3)' : 'none'
+                  }}
+                >
+                  <ArrowRight size={16} />
+                  {isForwardingBulk 
+                    ? 'Processing...' 
+                    : assistantType === 'RC' 
+                    ? `Bulk Forward to Assistant (${selectedBills.size})` 
+                    : (assistantType === 'OS' || assistantType === 'OS_VERIFIER' || assistantType === 'SD' || assistantType === 'DO')
+                    ? `Bulk Forward to JAO (${selectedBills.size})`
+                    : (assistantType === 'JAO' || assistantType === 'JAO_APPROVER')
+                    ? `Bulk Approve & Close (${selectedBills.size})`
+                    : `Bulk Forward for Verifier (${selectedBills.size})`}
+                </button>
               )}
 
-              {/* Bulk Payment Button for Bill Section-2 (A1), Bill Section-3 (A2), CMCHIS (A3) */}
-              {['A1', 'A2', 'A3', 'ASST'].includes(assistantType) && (
+              {/* Bulk Payment Button for A1, A2, A3 */}
+              {['A1', 'A2', 'A3'].includes(assistantType) && (
                 <button
                   onClick={openBulkEditModal}
                   disabled={selectedBills.size === 0}
@@ -2337,28 +2340,30 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                 </button>
               )}
 
-              {/* Bulk Delete Button */}
-              <button
-                onClick={handleBulkDelete}
-                disabled={selectedBills.size === 0}
-                style={{ 
-                  backgroundColor: selectedBills.size > 0 ? '#dc2626' : '#cbd5e1', 
-                  color: 'white', 
-                  padding: '0.5rem 1rem', 
-                  borderRadius: '0.35rem', 
-                  border: 'none', 
-                  fontWeight: '600', 
-                  cursor: selectedBills.size > 0 ? 'pointer' : 'not-allowed', 
-                  display: 'flex', 
-                  alignItems: 'center', 
-                  gap: '0.4rem',
-                  fontSize: '0.88rem'
-                }}
-              >
-                <Trash2 size={16} />
-                Bulk Delete ({selectedBills.size})
-              </button>
-
+              {/* Bulk Delete Button - Hidden for Superintendent */}
+              {!['OS', 'OS_VERIFIER', 'SD', 'DO'].includes(assistantType) && (
+                <button
+                  onClick={handleBulkDelete}
+                  disabled={selectedBills.size === 0}
+                  style={{ 
+                    backgroundColor: selectedBills.size > 0 ? '#dc2626' : '#cbd5e1', 
+                    color: 'white', 
+                    padding: '0.5rem 1rem', 
+                    borderRadius: '0.35rem', 
+                    border: 'none', 
+                    fontWeight: '600', 
+                    cursor: selectedBills.size > 0 ? 'pointer' : 'not-allowed', 
+                    display: 'flex', 
+                    alignItems: 'center', 
+                    gap: '0.4rem',
+                    fontSize: '0.88rem'
+                  }}
+                >
+                  <Trash2 size={16} />
+                  Bulk Delete ({selectedBills.size})
+                </button>
+              )}
+              
               {/* Clear Selection Button */}
               {selectedBills.size > 0 && (
                 <button
