@@ -318,7 +318,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         const rawData = await response.json();
         let cleanData = Array.isArray(rawData) ? rawData : (rawData.content || []);
 
-        if (['OS', 'OS_VERIFIER', 'SD', 'DO'].includes(typeToFetch)) {
+        if (['OS', 'OS_VERIFIER', 'SD', 'DO', 'JAO', 'JAO_APPROVER'].includes(typeToFetch)) {
           const purgedLegacyRegs = new Set([
             '2025-4034', '2025-4033', '2026-449', '2026-288', '2025-28', '2025-5045', '2025-5044',
             '2025-39', '2025-40', '2025-13', '2025-14', '2025-23', '2025-25', '2025-32',
