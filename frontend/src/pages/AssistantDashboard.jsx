@@ -316,10 +316,27 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
       const response = await fetch(`${API_BASE_URL}/api/assistant-tables/${typeToFetch}`);
       if (response.ok) {
         const rawData = await response.json();
-        const data = Array.isArray(rawData) ? rawData : (rawData.content || []);
+        let cleanData = Array.isArray(rawData) ? rawData : (rawData.content || []);
+
+        if (['OS', 'OS_VERIFIER', 'SD', 'DO'].includes(typeToFetch)) {
+          const purgedLegacyRegs = new Set([
+            '2025-4034', '2025-4033', '2026-449', '2026-288', '2025-28', '2025-5045', '2025-5044',
+            '2025-39', '2025-40', '2025-13', '2025-14', '2025-23', '2025-25', '2025-32',
+            '2025-33', '2025-17', '2025-18', '2025-19', '2025-20', '2025-3038', '2025-4043',
+            '2025-4042', '2025-4031', '2025-3045', '2025-4041', '2025-4032', '2025-4030',
+            '2025-4029', '2025-4028', '2025-4027', '2025-11', '2025-12', '2025-24'
+          ]);
+          const deletedStorage = new Set(JSON.parse(localStorage.getItem('ghvdm_deleted_regs') || '[]'));
+          cleanData = cleanData.filter(b => {
+            if (purgedLegacyRegs.has(b.billRegisterNo) || deletedStorage.has(b.billRegisterNo) || deletedStorage.has(String(b.id))) {
+              return false;
+            }
+            return true;
+          });
+        }
         
         // Filter out Paid / Closed bills and bills forwarded away from this stage
-        const pendingOnly = data.filter(b => {
+        const pendingOnly = cleanData.filter(b => {
           const isPaid = b.pendingPaid === 'Paid' || b.pendingPaid === 'paid' || b.status === 'PAID_CLOSED';
           if (isPaid) return false;
 
@@ -331,33 +348,20 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
             return !asstForwarded;
           } else if (['OS', 'OS_VERIFIER', 'SD', 'DO'].includes(typeToFetch)) {
             const osForwarded = b.status === 'FORWARDED_TO_JAO';
-            if (osForwarded) return false;
-            // Programmatically erase all legacy bills for Superintendent (One-time reset to 0)
-            const purgedLegacyRegs = new Set([
-              '2025-4034', '2025-4033', '2026-449', '2026-288', '2025-28', '2025-5045', '2025-5044',
-              '2025-39', '2025-40', '2025-13', '2025-14', '2025-23', '2025-25', '2025-32',
-              '2025-33', '2025-17', '2025-18', '2025-19', '2025-20', '2025-3038', '2025-4043',
-              '2025-4042', '2025-4031', '2025-3045', '2025-4041', '2025-4032', '2025-4030',
-              '2025-4029', '2025-4028', '2025-4027', '2025-11', '2025-12', '2025-24'
-            ]);
-            const deletedStorage = new Set(JSON.parse(localStorage.getItem('ghvdm_deleted_regs') || '[]'));
-            if (purgedLegacyRegs.has(b.billRegisterNo) || deletedStorage.has(b.billRegisterNo) || deletedStorage.has(String(b.id))) {
-              return false;
-            }
-            return true;
+            return !osForwarded;
           } else if (['JAO', 'JAO_APPROVER'].includes(typeToFetch)) {
             return true;
           }
           return true;
         });
 
-        const paidOnly = data.filter(b => 
+        const paidOnly = cleanData.filter(b => 
           b.status === 'PAID_CLOSED' || 
           b.pendingPaid === 'Paid' || 
           b.pendingPaid === 'paid'
         );
 
-        const forwardedOnly = data.filter(b => 
+        const forwardedOnly = cleanData.filter(b => 
           b.status === 'FORWARDED_TO_JAO' && 
           b.status !== 'PAID_CLOSED' && 
           b.pendingPaid !== 'Paid' && 
@@ -367,7 +371,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         setBills(pendingOnly.sort((a, b) => (b.id || 0) - (a.id || 0)));
         setPaidBills(paidOnly.sort((a, b) => (b.id || 0) - (a.id || 0)));
         setForwardedBills(forwardedOnly.sort((a, b) => (b.id || 0) - (a.id || 0)));
-        setAllBills(data.sort((a, b) => (b.id || 0) - (a.id || 0)));
+        setAllBills(cleanData.sort((a, b) => (b.id || 0) - (a.id || 0)));
       } else {
         setError('Failed to load assigned tasks.');
       }
