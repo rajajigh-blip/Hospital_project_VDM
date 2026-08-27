@@ -10,6 +10,15 @@ import './StockDashboard.css';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080';
 
+const PUSHBACK_DASHBOARD_OPTIONS = [
+  { id: 'A1', label: 'Bill Section-2 (A1)', stage: 'ASSISTANT_1' },
+  { id: 'A2', label: 'Bill Section-3 (A2)', stage: 'ASSISTANT_2' },
+  { id: 'A3', label: 'CMCHIS (A3)', stage: 'ASSISTANT_3' },
+  { id: 'A4', label: 'Bill Section-1 (A4)', stage: 'ASSISTANT_4' },
+  { id: 'RC', label: 'Record Clerk / Receipt Counter (RC)', stage: 'RECORD_CLERK' },
+  { id: 'BILL_ENTRY', label: 'Billing Entry Operator', stage: 'BILL_ENTRY' }
+];
+
 const getAutoOperatingDate = (fallbackBill = null) => {
   const now = new Date();
   const year = now.getFullYear();
@@ -261,6 +270,13 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
   const [rowTargetAssistants, setRowTargetAssistants] = useState({});
   const [bulkTargetAssistant, setBulkTargetAssistant] = useState('A1');
   const [modalError, setModalError] = useState('');
+  const [pushbackModal, setPushbackModal] = useState({
+    isOpen: false,
+    selectedDashboards: new Set(['A1']),
+    reason: 'Returned for correction',
+    isSubmitting: false,
+    error: ''
+  });
 
   const navigate = useNavigate();
   // Support both old localStorage keys (assistantType/assistantName) and new unified login keys (assistantRole/assistantName)
