@@ -1318,6 +1318,8 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
   // Dynamic Gross Amount & Section / Level Filter Options
   const grossSectionOptions = useMemo(() => {
     const map = new Map();
+    
+    // Group bills by section and gross amount / cheque batch
     currentSourceBills.forEach(b => {
       const grossAmt = parseFloat(b.billNetAmount || b.paidInvoiceAmount || b.amount) || 0;
       if (grossAmt <= 0) return;
@@ -1345,13 +1347,17 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
           grossAmt,
           sectionCode,
           sectionLabel,
-          label: `${grossAmt.toLocaleString('en-IN', { minimumFractionDigits: 2 })} - ${sectionCode} (${sectionLabel})`,
-          count: 1
+          label: `₹${grossAmt.toLocaleString('en-IN', { minimumFractionDigits: 2 })} - ${sectionCode} (${sectionLabel})`,
+          count: 1,
+          bills: [b]
         });
       } else {
-        map.get(key).count += 1;
+        const item = map.get(key);
+        item.count += 1;
+        item.bills.push(b);
       }
     });
+
     return Array.from(map.values()).sort((a, b) => b.grossAmt - a.grossAmt);
   }, [currentSourceBills]);
   const filteredBills = currentSourceBills.filter(bill => {
