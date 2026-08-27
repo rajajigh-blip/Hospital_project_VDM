@@ -217,6 +217,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
   const [selectedBills, setSelectedBills] = useState(new Set());
   const [isForwardingBulk, setIsForwardingBulk] = useState(false);
   const [filters, setFilters] = useState([{ column: 'All Columns', value: '' }]);
+  const [selectedGrossSectionFilter, setSelectedGrossSectionFilter] = useState('ALL');
 
   // Dynamic Real-time Calculation for Selected Bills Net Amount
   const selectedBillsSummary = useMemo(() => {
@@ -1306,6 +1307,47 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     setFilters(newFilters);
   };
 
+  
+  // Dynamic Gross Amount & Section / Level Filter Options
+  const grossSectionOptions = useMemo(() => {
+    const map = new Map();
+    currentSourceBills.forEach(b => {
+      const grossAmt = parseFloat(b.billNetAmount || b.paidInvoiceAmount || b.amount) || 0;
+      if (grossAmt <= 0) return;
+
+      let asst = b.assistantTypeSource || b.sourceAssistant || b.assistantType || '';
+      if (!asst && b.status) {
+        if (b.status.includes('A1')) asst = 'A1';
+        else if (b.status.includes('A2')) asst = 'A2';
+        else if (b.status.includes('A3')) asst = 'A3';
+        else if (b.status.includes('A4')) asst = 'A4';
+      }
+      
+      let sectionCode = 'B2';
+      let sectionLabel = 'Bill Section-2';
+      if (asst === 'A1') { sectionCode = 'B2'; sectionLabel = 'Bill Section-2'; }
+      else if (asst === 'A2') { sectionCode = 'B3'; sectionLabel = 'Bill Section-3'; }
+      else if (asst === 'A3') { sectionCode = 'CMCHIS'; sectionLabel = 'CMCHIS'; }
+      else if (asst === 'A4') { sectionCode = 'B1'; sectionLabel = 'Bill Section-1'; }
+      else if (b.subHead && b.subHead.includes('CMCHIS')) { sectionCode = 'CMCHIS'; sectionLabel = 'CMCHIS'; }
+
+      const key = `${grossAmt}-${sectionCode}`;
+      if (!map.has(key)) {
+        map.set(key, {
+          key,
+          grossAmt,
+          sectionCode,
+          sectionLabel,
+          label: `${grossAmt.toLocaleString('en-IN', { minimumFractionDigits: 2 })} - ${sectionCode} (${sectionLabel})`,
+          count: 1
+        });
+      } else {
+        map.get(key).count += 1;
+      }
+    });
+    return Array.from(map.values()).sort((a, b) => b.grossAmt - a.grossAmt);
+  }, [currentSourceBills]);
+
   const currentSourceBills = (() => {
     if (activeTab === 'paid') return paidBills;
     if (activeTab === 'forwarded') return forwardedBills;
@@ -2306,6 +2348,69 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
               )}
             </div>
           </div>
+
+          
+          {/* Gross Amount & Level Auto Filter Dropdown (per Diagram) */}
+          {['OS', 'OS_VERIFIER', 'SD', 'DO', 'JAO', 'JAO_APPROVER'].includes(assistantType) && (
+            <div style={{ 
+              backgroundColor: '#ffffff', 
+              padding: '1rem 1.25rem', 
+              borderRadius: '0.6rem', 
+              border: '2px solid #fbcfe8', 
+              marginBottom: '1rem', 
+              display: 'flex', 
+              alignItems: 'center', 
+              gap: '1rem', 
+              flexWrap: 'wrap', 
+              boxShadow: '0 2px 5px rgba(190, 24, 93, 0.08)' 
+            }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontWeight: '800', color: '#be185d', fontSize: '0.95rem' }}>
+                <Filter size={20} color="#be185d" />
+                <span>Select Bill Gross Amount-B2,B3,CMCHIS:</span>
+              </div>
+              <select
+                value={selectedGrossSectionFilter}
+                onChange={(e) => setSelectedGrossSectionFilter(e.target.value)}
+                style={{
+                  flexGrow: 1,
+                  minWidth: '280px',
+                  maxWidth: '550px',
+                  padding: '0.55rem 0.85rem',
+                  borderRadius: '0.4rem',
+                  border: '2px solid #be185d',
+                  backgroundColor: '#fff5f7',
+                  color: '#831843',
+                  fontWeight: '800',
+                  fontSize: '0.92rem',
+                  cursor: 'pointer'
+                }}
+              >
+                <option value="ALL">All Gross Amounts & Sections (அனைத்து Gross Amount & பிரிவுகள்)</option>
+                {grossSectionOptions.map(opt => (
+                  <option key={opt.key} value={opt.key}>
+                    ₹{opt.grossAmt.toLocaleString('en-IN', { minimumFractionDigits: 2 })} - {opt.sectionCode} ({opt.count} Bills)
+                  </option>
+                ))}
+              </select>
+              {selectedGrossSectionFilter !== 'ALL' && (
+                <button
+                  onClick={() => setSelectedGrossSectionFilter('ALL')}
+                  style={{
+                    padding: '0.5rem 0.9rem',
+                    borderRadius: '0.35rem',
+                    border: '1px solid #cbd5e1',
+                    backgroundColor: '#f1f5f9',
+                    color: '#475569',
+                    fontWeight: '700',
+                    fontSize: '0.85rem',
+                    cursor: 'pointer'
+                  }}
+                >
+                  Clear Filter
+                </button>
+              )}
+            </div>
+          )}
 
           <div style={{ backgroundColor: 'white', padding: '0.75rem 1rem', borderRadius: '0.5rem', marginBottom: '1rem', boxShadow: '0 2px 4px rgba(0,0,0,0.05)', maxWidth: '700px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
