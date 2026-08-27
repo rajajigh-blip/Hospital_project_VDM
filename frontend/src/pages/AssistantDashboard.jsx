@@ -1308,6 +1308,13 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
   };
 
   
+    const currentSourceBills = useMemo(() => {
+    if (activeTab === 'paid') return paidBills;
+    if (activeTab === 'forwarded') return forwardedBills;
+    if (activeTab === 'all') return allBills;
+    return bills;
+  }, [activeTab, paidBills, forwardedBills, allBills, bills]);
+
   // Dynamic Gross Amount & Section / Level Filter Options
   const grossSectionOptions = useMemo(() => {
     const map = new Map();
@@ -1347,13 +1354,6 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     });
     return Array.from(map.values()).sort((a, b) => b.grossAmt - a.grossAmt);
   }, [currentSourceBills]);
-
-  const currentSourceBills = (() => {
-    if (activeTab === 'paid') return paidBills;
-    if (activeTab === 'forwarded') return forwardedBills;
-    if (activeTab === 'all') return allBills;
-    return bills;
-  })();
   const filteredBills = currentSourceBills.filter(bill => {
     return filters.every(filter => {
       const searchColumn = filter.column;
