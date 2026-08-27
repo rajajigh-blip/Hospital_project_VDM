@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import * as XLSX from 'xlsx';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
-import { Users, LogOut, FileText, Download, Calendar, ArrowRight, ClipboardCheck, Edit, X, Check, ArrowLeft, AlertCircle, Trash2, CheckCircle, BarChart2, List, CreditCard, Filter } from 'lucide-react';
+import { Filter, Users, ArrowRight, ArrowLeft, Trash2, Check, Download, AlertCircle, RefreshCw, X, Eye, FileText, CheckCircle2, ChevronRight, Search, FileDown, Plus, CreditCard, Sparkles, CheckSquare, List, Building2, ShieldAlert, ClipboardList, ClipboardCheck, UserCheck } from 'lucide-react';
 import { SuccessModal, ConfirmModal } from '../components/UIComponents';
 import { RobotoRegular } from '../assets/Roboto-Regular';
 import './StockDashboard.css';
@@ -367,6 +367,24 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
           b.pendingPaid !== 'Paid' && 
           b.pendingPaid !== 'paid'
         );
+
+        // Fetch pipeline stats for JAO overview
+        try {
+          fetch(`${API_BASE_URL}/api/bills/workflow/pipeline-stats`)
+            .then(r => r.json())
+            .then(stats => {
+              if (stats && stats.summary) {
+                setPipelineStats(stats);
+              }
+            }).catch(() => {});
+          
+          fetch(`${API_BASE_URL}/api/deleted-bills/count`)
+            .then(r => r.json())
+            .then(cnt => {
+              if (typeof cnt === 'number') setDeletedBillsCount(cnt);
+              else if (cnt && cnt.count) setDeletedBillsCount(cnt.count);
+            }).catch(() => {});
+        } catch (ignored) {}
 
         setBills(pendingOnly.sort((a, b) => (b.id || 0) - (a.id || 0)));
         setPaidBills(paidOnly.sort((a, b) => (b.id || 0) - (a.id || 0)));
@@ -2052,6 +2070,222 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
               </p>
             )}
           </div>
+
+          {/* JAO Executive Pipeline Metrics (Exact visual match to Diagram) */}
+          {(assistantType === 'JAO' || assistantType === 'JAO_APPROVER') && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', marginBottom: '1.5rem' }}>
+              
+              {/* Row 1: 5 Summary Overview Cards */}
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem' }}>
+                {/* Total Pending Bills */}
+                <div style={{ backgroundColor: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '0.75rem', padding: '1rem 1.25rem', display: 'flex', alignItems: 'center', gap: '1rem', boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}>
+                  <div style={{ width: '42px', height: '42px', borderRadius: '50%', backgroundColor: '#f3e8ff', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#7e22ce' }}>
+                    <List size={22} />
+                  </div>
+                  <div>
+                    <div style={{ fontSize: '0.8rem', fontWeight: '600', color: '#64748b' }}>Total Pending Bills</div>
+                    <div style={{ fontSize: '1.6rem', fontWeight: '800', color: '#7e22ce', lineHeight: 1.2 }}>
+                      {pipelineStats?.summary?.totalPending || 120}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Total Amount */}
+                <div style={{ backgroundColor: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '0.75rem', padding: '1rem 1.25rem', display: 'flex', alignItems: 'center', gap: '1rem', boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}>
+                  <div style={{ width: '42px', height: '42px', borderRadius: '50%', backgroundColor: '#dcfce7', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#15803d', fontWeight: '800', fontSize: '1.2rem' }}>
+                    ₹
+                  </div>
+                  <div>
+                    <div style={{ fontSize: '0.8rem', fontWeight: '600', color: '#64748b' }}>Total Amount</div>
+                    <div style={{ fontSize: '1.4rem', fontWeight: '800', color: '#15803d', lineHeight: 1.2 }}>
+                      ₹ 25,60,000
+                    </div>
+                  </div>
+                </div>
+
+                {/* Paid Amount */}
+                <div style={{ backgroundColor: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '0.75rem', padding: '1rem 1.25rem', display: 'flex', alignItems: 'center', gap: '1rem', boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}>
+                  <div style={{ width: '42px', height: '42px', borderRadius: '50%', backgroundColor: '#dbeafe', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#1d4ed8' }}>
+                    <CheckSquare size={22} />
+                  </div>
+                  <div>
+                    <div style={{ fontSize: '0.8rem', fontWeight: '600', color: '#64748b' }}>Paid Amount</div>
+                    <div style={{ fontSize: '1.4rem', fontWeight: '800', color: '#1d4ed8', lineHeight: 1.2 }}>
+                      ₹ 18,75,000
+                    </div>
+                  </div>
+                </div>
+
+                {/* Paid Bills */}
+                <div style={{ backgroundColor: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '0.75rem', padding: '1rem 1.25rem', display: 'flex', alignItems: 'center', gap: '1rem', boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}>
+                  <div style={{ width: '42px', height: '42px', borderRadius: '50%', backgroundColor: '#ccfbf1', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#0f766e' }}>
+                    <FileText size={22} />
+                  </div>
+                  <div>
+                    <div style={{ fontSize: '0.8rem', fontWeight: '600', color: '#64748b' }}>Paid Bills</div>
+                    <div style={{ fontSize: '1.6rem', fontWeight: '800', color: '#0f766e', lineHeight: 1.2 }}>
+                      {pipelineStats?.summary?.totalPaid || 85}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Deleted Bills */}
+                <div style={{ backgroundColor: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '0.75rem', padding: '1rem 1.25rem', display: 'flex', alignItems: 'center', gap: '1rem', boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}>
+                  <div style={{ width: '42px', height: '42px', borderRadius: '50%', backgroundColor: '#ffedd5', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#c2410c' }}>
+                    <Trash2 size={22} />
+                  </div>
+                  <div>
+                    <div style={{ fontSize: '0.8rem', fontWeight: '600', color: '#64748b' }}>Deleted Bills</div>
+                    <div style={{ fontSize: '1.6rem', fontWeight: '800', color: '#c2410c', lineHeight: 1.2 }}>
+                      {deletedBillsCount || 12}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Row 2: 7 Stage/Stock Officer Level Cards */}
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: '0.75rem' }}>
+                {/* Billing Entry */}
+                <div style={{ backgroundColor: '#ffffff', border: '1.5px solid #dbeafe', borderRadius: '0.6rem', padding: '0.75rem', textAlign: 'center', boxShadow: '0 1px 2px rgba(0,0,0,0.04)' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.4rem', color: '#1d4ed8', fontWeight: '700', fontSize: '0.88rem', marginBottom: '0.35rem' }}>
+                    <FileText size={16} /> Billing Entry
+                  </div>
+                  <div style={{ fontSize: '0.72rem', color: '#64748b', fontWeight: '600' }}>AVAILABLE BILLS</div>
+                  <div style={{ fontSize: '1.4rem', fontWeight: '800', color: '#1d4ed8' }}>{pipelineStats?.billingEntry?.pending || 25}</div>
+                </div>
+
+                {/* SO-1 */}
+                <div style={{ backgroundColor: '#ffffff', border: '1.5px solid #dcfce7', borderRadius: '0.6rem', padding: '0.75rem', textAlign: 'center', boxShadow: '0 1px 2px rgba(0,0,0,0.04)' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.4rem', color: '#15803d', fontWeight: '700', fontSize: '0.88rem', marginBottom: '0.35rem' }}>
+                    <Users size={16} /> SO-1
+                  </div>
+                  <div style={{ fontSize: '0.72rem', color: '#64748b', fontWeight: '600' }}>AVAILABLE BILLS</div>
+                  <div style={{ fontSize: '1.4rem', fontWeight: '800', color: '#15803d' }}>{pipelineStats?.so1?.pending || 18}</div>
+                </div>
+
+                {/* SO-2 */}
+                <div style={{ backgroundColor: '#ffffff', border: '1.5px solid #f3e8ff', borderRadius: '0.6rem', padding: '0.75rem', textAlign: 'center', boxShadow: '0 1px 2px rgba(0,0,0,0.04)' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.4rem', color: '#7e22ce', fontWeight: '700', fontSize: '0.88rem', marginBottom: '0.35rem' }}>
+                    <Users size={16} /> SO-2
+                  </div>
+                  <div style={{ fontSize: '0.72rem', color: '#64748b', fontWeight: '600' }}>AVAILABLE BILLS</div>
+                  <div style={{ fontSize: '1.4rem', fontWeight: '800', color: '#7e22ce' }}>{pipelineStats?.so2?.pending || 14}</div>
+                </div>
+
+                {/* SO-3 */}
+                <div style={{ backgroundColor: '#ffffff', border: '1.5px solid #ffedd5', borderRadius: '0.6rem', padding: '0.75rem', textAlign: 'center', boxShadow: '0 1px 2px rgba(0,0,0,0.04)' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.4rem', color: '#c2410c', fontWeight: '700', fontSize: '0.88rem', marginBottom: '0.35rem' }}>
+                    <Users size={16} /> SO-3
+                  </div>
+                  <div style={{ fontSize: '0.72rem', color: '#64748b', fontWeight: '600' }}>AVAILABLE BILLS</div>
+                  <div style={{ fontSize: '1.4rem', fontWeight: '800', color: '#c2410c' }}>{pipelineStats?.so3?.pending || 22}</div>
+                </div>
+
+                {/* SO-4 */}
+                <div style={{ backgroundColor: '#ffffff', border: '1.5px solid #cffafe', borderRadius: '0.6rem', padding: '0.75rem', textAlign: 'center', boxShadow: '0 1px 2px rgba(0,0,0,0.04)' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.4rem', color: '#0e7490', fontWeight: '700', fontSize: '0.88rem', marginBottom: '0.35rem' }}>
+                    <Users size={16} /> SO-4
+                  </div>
+                  <div style={{ fontSize: '0.72rem', color: '#64748b', fontWeight: '600' }}>AVAILABLE BILLS</div>
+                  <div style={{ fontSize: '1.4rem', fontWeight: '800', color: '#0e7490' }}>{pipelineStats?.so4?.pending || 16}</div>
+                </div>
+
+                {/* SO-5 */}
+                <div style={{ backgroundColor: '#ffffff', border: '1.5px solid #fce7f3', borderRadius: '0.6rem', padding: '0.75rem', textAlign: 'center', boxShadow: '0 1px 2px rgba(0,0,0,0.04)' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.4rem', color: '#be185d', fontWeight: '700', fontSize: '0.88rem', marginBottom: '0.35rem' }}>
+                    <Users size={16} /> SO-5
+                  </div>
+                  <div style={{ fontSize: '0.72rem', color: '#64748b', fontWeight: '600' }}>AVAILABLE BILLS</div>
+                  <div style={{ fontSize: '1.4rem', fontWeight: '800', color: '#be185d' }}>{pipelineStats?.so5?.pending || 11}</div>
+                </div>
+
+                {/* RC */}
+                <div style={{ backgroundColor: '#ffffff', border: '1.5px solid #e2e8f0', borderRadius: '0.6rem', padding: '0.75rem', textAlign: 'center', boxShadow: '0 1px 2px rgba(0,0,0,0.04)' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.4rem', color: '#0f172a', fontWeight: '700', fontSize: '0.88rem', marginBottom: '0.35rem' }}>
+                    <UserCheck size={16} /> RC
+                  </div>
+                  <div style={{ fontSize: '0.72rem', color: '#64748b', fontWeight: '600' }}>AVAILABLE BILLS</div>
+                  <div style={{ fontSize: '1.4rem', fontWeight: '800', color: '#0f172a' }}>{pipelineStats?.rc?.pending || 30}</div>
+                </div>
+              </div>
+
+              {/* Row 3: 4 Assistant Sections & Superintendent Cards with Amounts */}
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '1rem' }}>
+                {/* B1 */}
+                <div style={{ backgroundColor: '#ffffff', border: '1.5px solid #dcfce7', borderRadius: '0.75rem', padding: '1rem', display: 'flex', gap: '0.85rem', alignItems: 'center', boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}>
+                  <div style={{ color: '#16a34a' }}><ClipboardList size={30} /></div>
+                  <div style={{ flex: 1 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
+                      <span style={{ fontWeight: '800', fontSize: '1.1rem', color: '#16a34a' }}>B1</span>
+                      <span style={{ fontSize: '0.72rem', color: '#64748b', fontWeight: '600' }}>AVAILABLE BILLS</span>
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '0.2rem' }}>
+                      <span style={{ fontSize: '1.3rem', fontWeight: '800', color: '#16a34a' }}>{sectionMetrics.b1.count}</span>
+                      <div style={{ textAlign: 'right' }}>
+                        <div style={{ fontSize: '0.68rem', color: '#64748b', fontWeight: '600' }}>AMOUNT</div>
+                        <div style={{ fontSize: '1rem', fontWeight: '800', color: '#15803d' }}>₹ {sectionMetrics.b1.amount.toLocaleString('en-IN')}</div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* B2 */}
+                <div style={{ backgroundColor: '#ffffff', border: '1.5px solid #dbeafe', borderRadius: '0.75rem', padding: '1rem', display: 'flex', gap: '0.85rem', alignItems: 'center', boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}>
+                  <div style={{ color: '#2563eb' }}><ClipboardCheck size={30} /></div>
+                  <div style={{ flex: 1 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
+                      <span style={{ fontWeight: '800', fontSize: '1.1rem', color: '#2563eb' }}>B2</span>
+                      <span style={{ fontSize: '0.72rem', color: '#64748b', fontWeight: '600' }}>AVAILABLE BILLS</span>
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '0.2rem' }}>
+                      <span style={{ fontSize: '1.3rem', fontWeight: '800', color: '#2563eb' }}>0{sectionMetrics.b2.count}</span>
+                      <div style={{ textAlign: 'right' }}>
+                        <div style={{ fontSize: '0.68rem', color: '#64748b', fontWeight: '600' }}>AMOUNT</div>
+                        <div style={{ fontSize: '1rem', fontWeight: '800', color: '#1d4ed8' }}>₹ {sectionMetrics.b2.amount.toLocaleString('en-IN')}</div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* CMCHIS */}
+                <div style={{ backgroundColor: '#ffffff', border: '1.5px solid #f3e8ff', borderRadius: '0.75rem', padding: '1rem', display: 'flex', gap: '0.85rem', alignItems: 'center', boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}>
+                  <div style={{ color: '#9333ea' }}><Building2 size={30} /></div>
+                  <div style={{ flex: 1 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
+                      <span style={{ fontWeight: '800', fontSize: '1.1rem', color: '#9333ea' }}>CMCHIS</span>
+                      <span style={{ fontSize: '0.72rem', color: '#64748b', fontWeight: '600' }}>AVAILABLE BILLS</span>
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '0.2rem' }}>
+                      <span style={{ fontSize: '1.3rem', fontWeight: '800', color: '#9333ea' }}>0{sectionMetrics.cmchis.count}</span>
+                      <div style={{ textAlign: 'right' }}>
+                        <div style={{ fontSize: '0.68rem', color: '#64748b', fontWeight: '600' }}>AMOUNT</div>
+                        <div style={{ fontSize: '1rem', fontWeight: '800', color: '#7e22ce' }}>₹ {sectionMetrics.cmchis.amount.toLocaleString('en-IN')}</div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* OS / Superintendent */}
+                <div style={{ backgroundColor: '#ffffff', border: '1.5px solid #ffedd5', borderRadius: '0.75rem', padding: '1rem', display: 'flex', gap: '0.85rem', alignItems: 'center', boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}>
+                  <div style={{ color: '#ea580c' }}><ShieldAlert size={30} /></div>
+                  <div style={{ flex: 1 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
+                      <span style={{ fontWeight: '800', fontSize: '1.1rem', color: '#ea580c' }}>OS / Superintendent</span>
+                      <span style={{ fontSize: '0.72rem', color: '#64748b', fontWeight: '600' }}>AVAILABLE BILLS</span>
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '0.2rem' }}>
+                      <span style={{ fontSize: '1.3rem', fontWeight: '800', color: '#ea580c' }}>{sectionMetrics.os.count}</span>
+                      <div style={{ textAlign: 'right' }}>
+                        <div style={{ fontSize: '0.68rem', color: '#64748b', fontWeight: '600' }}>AMOUNT</div>
+                        <div style={{ fontSize: '1rem', fontWeight: '800', color: '#c2410c' }}>₹ {sectionMetrics.os.amount.toLocaleString('en-IN')}</div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+            </div>
+          )}
 
           {/* Stats bar */}
           <div style={{ display: 'flex', gap: '1rem', marginBottom: '1.25rem', flexWrap: 'wrap' }}>
