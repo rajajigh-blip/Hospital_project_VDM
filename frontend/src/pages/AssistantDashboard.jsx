@@ -1802,6 +1802,56 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     });
   };
 
+  const handleClearAllDashboardBills = () => {
+    const currentList = bills.length > 0 ? bills : (allBills.length > 0 ? allBills : []);
+    if (currentList.length === 0) {
+      alert('பட்டியலில் பில்கள் எதுவும் இல்லை (Already 0 bills).');
+      return;
+    }
+    const allIds = currentList.map(b => b.id).filter(Boolean);
+    const allRegNos = currentList.map(b => b.billRegisterNo).filter(Boolean);
+
+    setConfirmModal({
+      isOpen: true,
+      title: 'Clear All Dashboard Bills (அனைத்தையும் நீக்கு - எண்ணிக்கை 0 ஆக்கு)',
+      message: `Are you sure you want to clear and delete all ${currentList.length} bill(s) from this dashboard? The total bills count will become 0 and all bills will be safely archived.`,
+      onConfirm: async () => {
+        setConfirmModal(prev => ({ ...prev, isOpen: false }));
+        setLoading(true);
+        try {
+          // Instantly clear React state so counts become 0 immediately!
+          setBills([]);
+          setAllBills([]);
+          setPaidBills([]);
+          setForwardedBills([]);
+          setSelectedBills(new Set());
+
+          const res = await fetch(`${API_BASE_URL}/api/bills/bulk-delete`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              ids: allIds,
+              regNos: allRegNos,
+              deletedBy: assistantName || assistantType,
+              deletedFromStage: assistantType,
+              deleteReason: 'Clear All Dashboard - Reset to 0'
+            })
+          });
+          const data = await res.json();
+          setSuccessModal({ 
+            isOpen: true, 
+            message: 'அனைத்துப் பில்களும் வெற்றிகரமாக நீக்கப்பட்டு மொத்த எண்ணிக்கை 0 ஆக மாற்றப்பட்டது! (All bills cleared. Total Count = 0)' 
+          });
+          fetchBills();
+        } catch (err) {
+          setError('Error clearing bills');
+        } finally {
+          setLoading(false);
+        }
+      }
+    });
+  };
+
   return (
     <div className={isUnifiedView ? "unified-view-container" : "stock-dashboard-wrapper"}>
       {!isUnifiedView && (
@@ -2388,6 +2438,29 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
               >
                 <Trash2 size={16} />
                 Bulk Delete ({selectedBills.size})
+              </button>
+
+              {/* Clear All Dashboard Bills Button (Reset to 0) */}
+              <button
+                onClick={handleClearAllDashboardBills}
+                style={{ 
+                  backgroundColor: '#7f1d1d', 
+                  color: 'white', 
+                  padding: '0.5rem 1rem', 
+                  borderRadius: '0.35rem', 
+                  border: 'none', 
+                  fontWeight: '700', 
+                  cursor: 'pointer', 
+                  display: 'flex', 
+                  alignItems: 'center', 
+                  gap: '0.4rem',
+                  fontSize: '0.88rem',
+                  boxShadow: '0 2px 4px rgba(127, 29, 29, 0.25)'
+                }}
+                title="அனைத்துப் பில்களையும் நீக்கி எண்ணிக்கையை 0 என மாற்று"
+              >
+                <Trash2 size={16} />
+                Clear All ({bills.length})
               </button>
               
               {/* Clear Selection Button */}
