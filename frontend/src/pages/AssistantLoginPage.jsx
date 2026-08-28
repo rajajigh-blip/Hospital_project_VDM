@@ -34,7 +34,8 @@ const AssistantLoginPage = () => {
     setIsLoading(true);
 
     try {
-      const response = await fetch(`${API_BASE_URL}/api/assistant-access/login`, {
+      // 1. Try primary assistant-access login
+      let response = await fetch(`${API_BASE_URL}/api/assistant-access/login`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -42,18 +43,65 @@ const AssistantLoginPage = () => {
         body: JSON.stringify({ identifier, password }),
       });
 
-      const data = await response.json();
+      let data = await response.json().catch(() => null);
 
-      if (response.ok && data.success) {
+      if (response.ok && data && data.success) {
+        localStorage.clear();
+        sessionStorage.clear();
         localStorage.setItem('jwtToken', data.token);
+        localStorage.setItem('assistantToken', data.token);
         localStorage.setItem('assistantType', roleParam);
+        localStorage.setItem('assistantRole', roleParam);
         localStorage.setItem('assistantName', data.name || roleData.title);
         navigate('/assistant-dashboard', { replace: true });
-      } else {
-        setError(data.message || 'Invalid credentials');
+        return;
       }
+
+      // 2. Fallback to unified-login endpoint
+      const uniResponse = await fetch(`${API_BASE_URL}/api/auth/unified-login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: identifier, password }),
+      });
+      const uniData = await uniResponse.json().catch(() => null);
+
+      if (uniResponse.ok && uniData && uniData.success) {
+        localStorage.clear();
+        sessionStorage.clear();
+        localStorage.setItem('jwtToken', uniData.token);
+        localStorage.setItem('assistantToken', uniData.token);
+        const resolvedRole = uniData.assistantRole || roleParam;
+        localStorage.setItem('assistantType', resolvedRole);
+        localStorage.setItem('assistantRole', resolvedRole);
+        localStorage.setItem('assistantName', uniData.displayName || roleData.title);
+        navigate(uniData.dashboardUrl || '/assistant-dashboard', { replace: true });
+        return;
+      }
+
+      setError((data && data.message) || (uniData && uniData.message) || 'Invalid credentials');
     } catch (err) {
-      setError('Failed to connect to the server');
+      // If network/connection failure, try unified-login in fallback
+      try {
+        const uniResponse = await fetch(`${API_BASE_URL}/api/auth/unified-login`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username: identifier, password }),
+        });
+        const uniData = await uniResponse.json().catch(() => null);
+        if (uniResponse.ok && uniData && uniData.success) {
+          localStorage.clear();
+          sessionStorage.clear();
+          localStorage.setItem('jwtToken', uniData.token);
+          localStorage.setItem('assistantToken', uniData.token);
+          const resolvedRole = uniData.assistantRole || roleParam;
+          localStorage.setItem('assistantType', resolvedRole);
+          localStorage.setItem('assistantRole', resolvedRole);
+          localStorage.setItem('assistantName', uniData.displayName || roleData.title);
+          navigate(uniData.dashboardUrl || '/assistant-dashboard', { replace: true });
+          return;
+        }
+      } catch (ignored) {}
+      setError('Failed to connect to the server or Invalid credentials');
     } finally {
       setIsLoading(false);
     }

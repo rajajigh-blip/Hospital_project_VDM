@@ -116,11 +116,19 @@ public class UnifiedAuthController {
                 assistantRole = "OS";
                 displayName = "Assistant - OS";
                 break;
+            case "jao":
+            case "jao@gmail.com":
+            case "jao123":
             case "jao123@gmail.com":
+            case "jao.gh@gmail.com":
+            case "jao_approver":
+            case "jaoapprover@gmail.com":
+            case "junioraccountsofficer@gmail.com":
+            case "junioradministrativeofficer@gmail.com":
                 role = "ASSISTANT";
                 dashboardUrl = "/assistant-dashboard";
                 assistantRole = "JAO";
-                displayName = "Assistant - JAO";
+                displayName = "Junior Accounts Officer (JAO)";
                 break;
             case "billsectionofficer":
             case "billsectionofficer@gmail.com":
