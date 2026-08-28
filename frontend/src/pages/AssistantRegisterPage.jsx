@@ -152,10 +152,10 @@ const AssistantRegisterPage = () => {
                 <option value="OS">Office Superintendent (Verifier)</option>
                 <option value="JAO">JAO (Approver)</option>
                 <option value="MO">Bill Section Officer – BSO (Way-1 Final)</option>
-                <option value="A1">B1 Assistant</option>
-                <option value="A2">B2 Assistant</option>
-                <option value="A3">B3 (CMCHIS)</option>
-                <option value="A4">Accountant</option>
+                <option value="A1">Assistant-1 (A1)</option>
+                <option value="A2">Assistant-2 (A2)</option>
+                <option value="A3">Assistant-3 (A3)</option>
+                <option value="CMCHIS">CMCHIS</option>
               </select>
               <ChevronDown size={18} className="select-arrow" />
             </div>

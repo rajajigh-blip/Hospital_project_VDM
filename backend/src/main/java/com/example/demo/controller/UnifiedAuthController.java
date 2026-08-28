@@ -86,35 +86,63 @@ public class UnifiedAuthController {
                 dashboardUrl = "/stock-received-dashboard";
                 displayName = "Stock Received";
                 break;
+            case "assistant1":
             case "assistant1@gmail.com":
+            case "a1":
+            case "a1@gmail.com":
                 role = "ASSISTANT";
                 dashboardUrl = "/assistant-dashboard";
                 assistantRole = "A1";
-                displayName = "Assistant - A1";
+                displayName = "Assistant-1";
                 break;
+            case "assistant2":
             case "assistant2@gmail.com":
+            case "a2":
+            case "a2@gmail.com":
                 role = "ASSISTANT";
                 dashboardUrl = "/assistant-dashboard";
                 assistantRole = "A2";
-                displayName = "Assistant - A2";
+                displayName = "Assistant-2";
                 break;
+            case "assistant3":
             case "assistant3@gmail.com":
+            case "a3":
+            case "a3@gmail.com":
                 role = "ASSISTANT";
                 dashboardUrl = "/assistant-dashboard";
                 assistantRole = "A3";
-                displayName = "Assistant - A3";
+                displayName = "Assistant-3";
                 break;
+            case "cmchis":
+            case "cmchis@gmail.com":
+            case "cmchis123":
+            case "cmchis123@gmail.com":
+            case "assistant4":
+            case "assistant4@gmail.com":
+            case "a4":
+            case "a4@gmail.com":
+                role = "ASSISTANT";
+                dashboardUrl = "/assistant-dashboard";
+                assistantRole = "CMCHIS";
+                displayName = "CMCHIS Section";
+                break;
+            case "rc":
+            case "rcbilling":
             case "rcbilling@gmail.com":
+            case "rc@gmail.com":
                 role = "ASSISTANT";
                 dashboardUrl = "/assistant-dashboard";
                 assistantRole = "RC";
-                displayName = "Assistant - RC";
+                displayName = "Record Clerk";
                 break;
+            case "superintendent":
             case "superintendent@gmail.com":
+            case "os":
+            case "os@gmail.com":
                 role = "ASSISTANT";
                 dashboardUrl = "/assistant-dashboard";
                 assistantRole = "OS";
-                displayName = "Assistant - OS";
+                displayName = "Office Superintendent";
                 break;
             case "jao":
             case "jao@gmail.com":

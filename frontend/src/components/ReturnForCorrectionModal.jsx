@@ -22,10 +22,10 @@ const RECIPIENT_OPTIONS = [
   { id: 'STOCK_OFFICER_4', label: 'Stock Officer 4 (SO-4)', labelTa: 'சரக்கு அலுவலர் 4' },
   { id: 'STOCK_OFFICER_5', label: 'Stock Officer 5 (SO-5)', labelTa: 'சரக்கு அலுவலர் 5' },
   { id: 'RECORD_CLERK', label: 'Record Clerk (RC Section)', labelTa: 'பதிவேடு எழுத்தர்' },
-  { id: 'ASSISTANT_1', label: 'Bill Section-2 (A1)', labelTa: 'Bill Section-2' },
-  { id: 'ASSISTANT_2', label: 'Bill Section-3 (A2)', labelTa: 'Bill Section-3' },
-  { id: 'ASSISTANT_3', label: 'CMCHIS (A3)', labelTa: 'CMCHIS' },
-  { id: 'ASSISTANT_4', label: 'Assistant 4 (Accountant)', labelTa: 'கணக்காளர் (A4)' }
+  { id: 'ASSISTANT_1', label: 'Assistant-1 (A1)', labelTa: 'Assistant-1' },
+  { id: 'ASSISTANT_2', label: 'Assistant-2 (A2)', labelTa: 'Assistant-2' },
+  { id: 'ASSISTANT_3', label: 'Assistant-3 (A3)', labelTa: 'Assistant-3' },
+  { id: 'CMCHIS', label: 'CMCHIS', labelTa: 'CMCHIS' }
 ];
 
 export const ReturnForCorrectionModal = ({

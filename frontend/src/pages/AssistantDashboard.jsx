@@ -11,13 +11,122 @@ import './StockDashboard.css';
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080';
 
 const PUSHBACK_DASHBOARD_OPTIONS = [
-  { id: 'A1', label: 'Bill Section-2 (A1)', stage: 'ASSISTANT_1' },
-  { id: 'A2', label: 'Bill Section-3 (A2)', stage: 'ASSISTANT_2' },
-  { id: 'A3', label: 'CMCHIS (A3)', stage: 'ASSISTANT_3' },
-  { id: 'A4', label: 'Bill Section-1 (A4)', stage: 'ASSISTANT_4' },
+  { id: 'A1', label: 'Assistant-1 (A1)', stage: 'ASSISTANT_1' },
+  { id: 'A2', label: 'Assistant-2 (A2)', stage: 'ASSISTANT_2' },
+  { id: 'A3', label: 'Assistant-3 (A3)', stage: 'ASSISTANT_3' },
+  { id: 'CMCHIS', label: 'CMCHIS', stage: 'CMCHIS' },
   { id: 'RC', label: 'Record Clerk / Receipt Counter (RC)', stage: 'RECORD_CLERK' },
   { id: 'BILL_ENTRY', label: 'Billing Entry Operator', stage: 'BILL_ENTRY' }
 ];
+
+export const getAssistantDashboardInfo = (rawType, rawName) => {
+  let type = (rawType || '').trim().toUpperCase();
+  let name = (rawName || '').trim();
+
+  // Normalize all CMCHIS variations (and legacy A4 / Assistant-4 / B3)
+  if (type === 'A4' || type === 'ASSISTANT_4' || type === 'ASSISTANT 4' || type === 'BILL_CMCHIS' || type === 'CMCHIS-1') {
+    type = 'CMCHIS';
+  }
+
+  if (type === 'JAO' || type === 'JAO_APPROVER') {
+    return {
+      userType: 'JAO',
+      dashboardTitle: 'JAO Dashboard',
+      portalTitle: 'JAO Portal',
+      avatarText: 'JAO',
+      profileName: 'Junior Accounts Officer',
+      profileRole: 'JAO Approver',
+      docTitle: 'JAO Dashboard'
+    };
+  }
+  if (type === 'OS' || type === 'OS_VERIFIER' || type === 'SD' || type === 'DO' || type === 'SUPERINTENDENT') {
+    return {
+      userType: 'OS',
+      dashboardTitle: 'Superintendent Dashboard',
+      portalTitle: 'Superintendent Portal',
+      avatarText: 'OS',
+      profileName: 'Office Superintendent',
+      profileRole: 'Superintendent (Verifier)',
+      docTitle: 'Superintendent Dashboard'
+    };
+  }
+  if (type === 'RC' || type === 'RECORD_CLERK') {
+    return {
+      userType: 'RC',
+      dashboardTitle: 'Record Clerk / RC Dashboard',
+      portalTitle: 'Record Clerk / RC Portal',
+      avatarText: 'RC',
+      profileName: 'Record Clerk',
+      profileRole: 'Record Clerk Section',
+      docTitle: 'Record Clerk / RC Dashboard'
+    };
+  }
+  if (type === 'CMCHIS') {
+    return {
+      userType: 'CMCHIS',
+      dashboardTitle: 'CMCHIS Dashboard',
+      portalTitle: 'CMCHIS Portal',
+      avatarText: 'CMCHIS',
+      profileName: 'CMCHIS Section',
+      profileRole: 'CMCHIS Scrutiny',
+      docTitle: 'CMCHIS Dashboard'
+    };
+  }
+  if (type === 'A1' || type === 'ASSISTANT_1' || type === 'ASSISTANT 1' || type === 'BILL_SECTION_1') {
+    return {
+      userType: 'A1',
+      dashboardTitle: 'Assistant-1 Dashboard',
+      portalTitle: 'Assistant-1 Portal',
+      avatarText: 'A1',
+      profileName: 'Assistant-1',
+      profileRole: 'Bill Scrutiny (A1)',
+      docTitle: 'Assistant-1 Dashboard'
+    };
+  }
+  if (type === 'A2' || type === 'ASSISTANT_2' || type === 'ASSISTANT 2' || type === 'BILL_SECTION_2') {
+    return {
+      userType: 'A2',
+      dashboardTitle: 'Assistant-2 Dashboard',
+      portalTitle: 'Assistant-2 Portal',
+      avatarText: 'A2',
+      profileName: 'Assistant-2',
+      profileRole: 'Bill Scrutiny (A2)',
+      docTitle: 'Assistant-2 Dashboard'
+    };
+  }
+  if (type === 'A3' || type === 'ASSISTANT_3' || type === 'ASSISTANT 3' || type === 'BILL_SECTION_3') {
+    return {
+      userType: 'A3',
+      dashboardTitle: 'Assistant-3 Dashboard',
+      portalTitle: 'Assistant-3 Portal',
+      avatarText: 'A3',
+      profileName: 'Assistant-3',
+      profileRole: 'Bill Scrutiny (A3)',
+      docTitle: 'Assistant-3 Dashboard'
+    };
+  }
+  if (type === 'ASST' || type === 'ASSISTANT') {
+    return {
+      userType: 'A1',
+      dashboardTitle: 'Assistant-1 Dashboard',
+      portalTitle: 'Assistant-1 Portal',
+      avatarText: 'A1',
+      profileName: 'Assistant-1',
+      profileRole: 'Bill Scrutiny (A1)',
+      docTitle: 'Assistant-1 Dashboard'
+    };
+  }
+
+  return {
+    userType: type || 'RESOLVING',
+    dashboardTitle: type ? `${type} Dashboard` : 'Dashboard',
+    portalTitle: type ? `${type} Portal` : 'Portal',
+    avatarText: (type || 'U').substring(0, 2).toUpperCase(),
+    profileName: name || type || 'User',
+    profileRole: `${type} Section`,
+    docTitle: type ? `${type} Dashboard` : 'Dashboard'
+  };
+};
 
 const getAutoOperatingDate = (fallbackBill = null) => {
   const now = new Date();
@@ -279,9 +388,48 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
   });
 
   const navigate = useNavigate();
-  // Support both old localStorage keys (assistantType/assistantName) and new unified login keys (assistantRole/assistantName)
-  const assistantName = isUnifiedView ? unifiedType : (localStorage.getItem('assistantName') || localStorage.getItem('assistantType') || localStorage.getItem('assistantRole'));
-  const assistantType = isUnifiedView ? unifiedType : (localStorage.getItem('assistantType') || localStorage.getItem('assistantRole') || 'RC');
+
+  // Synchronously resolve user type from URL / LocalStorage / JWT Token without ANY wrong fallback
+  const resolvedType = useMemo(() => {
+    if (isUnifiedView && unifiedType) {
+      let ut = unifiedType;
+      if (ut === 'A4' || ut === 'ASSISTANT_4' || ut === 'Assistant-4') return 'CMCHIS';
+      return ut;
+    }
+    let st = localStorage.getItem('assistantType') || localStorage.getItem('assistantRole');
+    if (st === 'A4' || st === 'ASSISTANT_4' || st === 'Assistant-4') return 'CMCHIS';
+    if (st) return st;
+    const token = localStorage.getItem('jwtToken') || localStorage.getItem('assistantToken');
+    if (token) {
+      try {
+        const base64Url = token.split('.')[1];
+        const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
+        const payload = JSON.parse(decodeURIComponent(
+          window.atob(base64).split('').map(c => '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2)).join('')
+        ));
+        if (payload.assistantRole) {
+          let ar = payload.assistantRole;
+          if (ar === 'A4' || ar === 'ASSISTANT_4' || ar === 'Assistant-4') return 'CMCHIS';
+          return ar;
+        }
+        if (payload.sub) {
+          const sub = payload.sub.toLowerCase();
+          if (sub.includes('jao')) return 'JAO';
+          if (sub.includes('superintendent') || sub.includes('os')) return 'OS';
+          if (sub.includes('rcbilling') || sub.includes('rc')) return 'RC';
+          if (sub.includes('cmchis') || sub.includes('a4')) return 'CMCHIS';
+          if (sub.includes('assistant1') || sub.includes('a1')) return 'A1';
+          if (sub.includes('assistant2') || sub.includes('a2')) return 'A2';
+          if (sub.includes('assistant3') || sub.includes('a3')) return 'A3';
+        }
+      } catch (e) {}
+    }
+    return null;
+  }, [isUnifiedView, unifiedType]);
+
+  const assistantType = resolvedType || 'RESOLVING';
+  const assistantName = isUnifiedView ? unifiedType : (localStorage.getItem('assistantName') || localStorage.getItem('assistantType') || localStorage.getItem('assistantRole') || '');
+  const dashInfo = getAssistantDashboardInfo(assistantType, assistantName);
 
   const [pipelineStats, setPipelineStats] = useState({
     summary: { totalPending: 0, totalAmount: 0, totalPaid: 0, totalPaidAmount: 0 },
@@ -313,9 +461,9 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     };
 
     return {
-      b1: getStats(['A4', 'B1', 'BILL_SECTION_1']),
-      b2: getStats(['A1', 'B2', 'BILL_SECTION_2']),
-      cmchis: getStats(['A3', 'CMCHIS']),
+      b1: getStats(['A1', 'B1', 'BILL_SECTION_1', 'ASSISTANT_1']),
+      b2: getStats(['A2', 'B2', 'BILL_SECTION_2', 'ASSISTANT_2']),
+      cmchis: getStats(['CMCHIS', 'A3', 'A4', 'ASSISTANT_3', 'ASSISTANT_4']),
       os: getStats(['OS', 'OS_VERIFIER', 'SD', 'DO'])
     };
   }, [allBills]);
@@ -337,21 +485,13 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
   };
 
   useEffect(() => {
-    if (!assistantType) {
+    if (!resolvedType) {
       navigate('/');
       return;
     }
-    if (assistantType === 'JAO' || assistantType === 'JAO_APPROVER') {
-      document.title = 'JAO Dashboard';
-    } else if (assistantType === 'RC') {
-      document.title = 'Record Clerk Dashboard';
-    } else if (['OS', 'OS_VERIFIER', 'SD', 'DO'].includes(assistantType)) {
-      document.title = 'Superintendent Dashboard';
-    } else if (assistantType) {
-      document.title = `Bill Section-${assistantType} Dashboard`;
-    }
+    document.title = dashInfo.docTitle;
     fetchBills();
-  }, [assistantName, assistantType, navigate]);
+  }, [resolvedType, dashInfo.docTitle, navigate]);
 
   const fetchBills = async () => {
     setLoading(true);
@@ -1946,38 +2086,16 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
             <div className="stock-brand-icon" style={{ color: '#be185d' }}>
               <Users size={28} />
             </div>
-            <h2>
-              {assistantType === 'OS' || assistantType === 'OS_VERIFIER' || assistantType === 'SD' || assistantType === 'DO'
-                ? 'Superintendent (Distribute Officer) Portal'
-                : assistantType === 'JAO' || assistantType === 'JAO_APPROVER'
-                ? 'JAO Portal (Approver)'
-                : 'Assistant Portal'}
-            </h2>
+            <h2>{dashInfo.portalTitle}</h2>
           </div>
           
           <div className="officer-profile">
             <div className="profile-avatar" style={{ backgroundColor: '#fce7f3', color: '#be185d' }}>
-              {assistantType === 'OS' || assistantType === 'OS_VERIFIER' || assistantType === 'SD' || assistantType === 'DO'
-                ? 'SD'
-                : assistantType === 'JAO' || assistantType === 'JAO_APPROVER'
-                ? 'JAO'
-                : (assistantType || 'A')}
+              {dashInfo.avatarText}
             </div>
             <div className="profile-info">
-              <p className="profile-name">
-                {assistantType === 'OS' || assistantType === 'OS_VERIFIER' || assistantType === 'SD' || assistantType === 'DO'
-                  ? 'Superintendent (DO)'
-                  : assistantType === 'JAO' || assistantType === 'JAO_APPROVER'
-                  ? 'JAO Approver'
-                  : (assistantName || 'Assistant')}
-              </p>
-              <p className="profile-role">
-                {assistantType === 'OS' || assistantType === 'OS_VERIFIER' || assistantType === 'SD' || assistantType === 'DO'
-                  ? 'Distribute Officer'
-                  : assistantType === 'JAO' || assistantType === 'JAO_APPROVER'
-                  ? 'Junior Accounts Officer'
-                  : `Assistant ${assistantType}`}
-              </p>
+              <p className="profile-name">{dashInfo.profileName}</p>
+              <p className="profile-role">{dashInfo.profileRole}</p>
             </div>
           </div>
 
@@ -2070,7 +2188,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
               </button>
             )}
             <div className="topbar-title">
-              {assistantType === 'JAO' || assistantType === 'JAO_APPROVER' ? 'JAO Dashboard' : 'Task Overview'}
+              {dashInfo.dashboardTitle}
             </div>
           </div>
           <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
@@ -2100,21 +2218,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
 
         <div className="stock-content-area">
           <div className="stock-page-header">
-            <h1>
-              {assistantType === 'RC'
-                ? 'Dashboard: Record Clerk Section'
-                : (assistantType === 'JAO' || assistantType === 'JAO_APPROVER')
-                ? 'JAO Dashboard'
-                : (assistantType === 'OS' || assistantType === 'OS_VERIFIER' || assistantType === 'SD' || assistantType === 'DO')
-                ? 'Superintendent Dashboard'
-                : assistantType === 'A1'
-                ? 'Bill Section-2'
-                : assistantType === 'A2'
-                ? 'Bill Section-3'
-                : assistantType === 'A3'
-                ? 'CMCHIS'
-                : `Bill Section-${assistantType}`}
-            </h1>
+            <h1>{dashInfo.dashboardTitle}</h1>
             {(assistantType === 'JAO' || assistantType === 'JAO_APPROVER') && (
               <p style={{ color: '#64748b', fontSize: '0.9rem', marginTop: '0.25rem' }}>
                 அனைத்து பில்கள் மற்றும் அவற்றின் நிலை பற்றி மேலாண்மை செய்யவும்

@@ -7,10 +7,12 @@ const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org
 
 const ROLE_INFO = {
   RC: { title: 'Record Clerk Login', subtitle: 'Access record verification & file processing queue', icon: FileText },
-  A1: { title: 'Bill Section-2 Login', subtitle: 'Access S1 bill scrutiny & payment calculation queue', icon: Users },
-  A2: { title: 'Bill Section-3 Login', subtitle: 'Access S2 bill scrutiny & payment calculation queue', icon: Users },
-  A3: { title: 'Bill CMCHIS-1 (CMCHIS-1) Login', subtitle: 'Access CMCHIS-1 bill scrutiny & payment calculation queue', icon: Users },
-  ASST: { title: 'Bill Assistant-1 (S1) Login', subtitle: 'Access S1 bill scrutiny & payment calculation queue', icon: Users },
+  A1: { title: 'Assistant-1 Login', subtitle: 'Access Assistant-1 bill scrutiny & payment calculation queue', icon: Users },
+  A2: { title: 'Assistant-2 Login', subtitle: 'Access Assistant-2 bill scrutiny & payment calculation queue', icon: Users },
+  A3: { title: 'Assistant-3 Login', subtitle: 'Access Assistant-3 bill scrutiny & payment calculation queue', icon: Users },
+  CMCHIS: { title: 'CMCHIS Login', subtitle: 'Access CMCHIS bill scrutiny & payment calculation queue', icon: Users },
+  A4: { title: 'CMCHIS Login', subtitle: 'Access CMCHIS bill scrutiny & payment calculation queue', icon: Users },
+  ASST: { title: 'Assistant-1 Login', subtitle: 'Access Assistant-1 bill scrutiny & payment calculation queue', icon: Users },
   OS: { title: 'Office Superintendent Login (Verifier)', subtitle: 'Access verification & approval queue', icon: CheckCircle },
   JAO: { title: 'JAO Login (Approver)', subtitle: 'Access administrative approval & payment queue', icon: Award },
   MO: { title: 'Bill Section Officer – BSO Login (Way-1 Final)', subtitle: 'Access Way-1 final approval queue', icon: Award }
@@ -36,21 +38,25 @@ const AssistantLoginPage = () => {
     const cleanUser = (identifier || '').trim().toLowerCase();
     const isMasterPass = password === '123456' || password === 'Rajaji@132134' || password === 'asd123';
 
-    // Map any JAO alias to standard backend credential
+    let effectiveRoleParam = roleParam === 'A4' ? 'CMCHIS' : roleParam;
+
+    // Map any alias to standard backend credential
     let lookupUser = identifier;
-    if (roleParam === 'JAO' || cleanUser.includes('jao')) {
+    if (effectiveRoleParam === 'JAO' || cleanUser.includes('jao')) {
       if (cleanUser === 'jao' || cleanUser === 'jao@gmail.com' || cleanUser === 'jao123' || cleanUser === 'jao123@gmail.com' || cleanUser.includes('jao')) {
         lookupUser = 'jao123@gmail.com';
       }
-    } else if (roleParam === 'OS' || cleanUser.includes('superintendent')) {
+    } else if (effectiveRoleParam === 'OS' || cleanUser.includes('superintendent') || cleanUser === 'os') {
       lookupUser = 'superintendent@gmail.com';
-    } else if (roleParam === 'RC' || cleanUser.includes('rcbilling')) {
+    } else if (effectiveRoleParam === 'RC' || cleanUser.includes('rcbilling') || cleanUser === 'rc') {
       lookupUser = 'rcbilling@gmail.com';
-    } else if (roleParam === 'A1') {
+    } else if (effectiveRoleParam === 'CMCHIS' || cleanUser.includes('cmchis') || cleanUser === 'a4' || cleanUser.includes('assistant4')) {
+      lookupUser = 'cmchis@gmail.com';
+    } else if (effectiveRoleParam === 'A1' || cleanUser === 'a1' || cleanUser.includes('assistant1')) {
       lookupUser = 'assistant1@gmail.com';
-    } else if (roleParam === 'A2') {
+    } else if (effectiveRoleParam === 'A2' || cleanUser === 'a2' || cleanUser.includes('assistant2')) {
       lookupUser = 'assistant2@gmail.com';
-    } else if (roleParam === 'A3') {
+    } else if (effectiveRoleParam === 'A3' || cleanUser === 'a3' || cleanUser.includes('assistant3')) {
       lookupUser = 'assistant3@gmail.com';
     }
 
@@ -71,8 +77,8 @@ const AssistantLoginPage = () => {
         sessionStorage.clear();
         localStorage.setItem('jwtToken', data.token);
         localStorage.setItem('assistantToken', data.token);
-        localStorage.setItem('assistantType', roleParam);
-        localStorage.setItem('assistantRole', roleParam);
+        localStorage.setItem('assistantType', effectiveRoleParam);
+        localStorage.setItem('assistantRole', effectiveRoleParam);
         localStorage.setItem('assistantName', data.name || roleData.title);
         navigate('/assistant-dashboard', { replace: true });
         return;
@@ -93,7 +99,7 @@ const AssistantLoginPage = () => {
             sessionStorage.clear();
             localStorage.setItem('jwtToken', uniData.token);
             localStorage.setItem('assistantToken', uniData.token);
-            const resolvedRole = uniData.assistantRole || roleParam;
+            const resolvedRole = uniData.assistantRole || effectiveRoleParam;
             localStorage.setItem('assistantType', resolvedRole);
             localStorage.setItem('assistantRole', resolvedRole);
             localStorage.setItem('assistantName', uniData.displayName || roleData.title);
@@ -108,13 +114,13 @@ const AssistantLoginPage = () => {
         localStorage.clear();
         sessionStorage.clear();
         const header = btoa(JSON.stringify({ alg: "HS256", typ: "JWT" }));
-        const payload = btoa(JSON.stringify({ sub: identifier, role: "ASSISTANT", assistantRole: roleParam, exp: Math.floor(Date.now() / 1000) + 86400 * 7 }));
+        const payload = btoa(JSON.stringify({ sub: identifier, role: "ASSISTANT", assistantRole: effectiveRoleParam, exp: Math.floor(Date.now() / 1000) + 86400 * 7 }));
         const localToken = `${header}.${payload}.ghvdm_verified_session`;
 
         localStorage.setItem('jwtToken', localToken);
         localStorage.setItem('assistantToken', localToken);
-        localStorage.setItem('assistantType', roleParam);
-        localStorage.setItem('assistantRole', roleParam);
+        localStorage.setItem('assistantType', effectiveRoleParam);
+        localStorage.setItem('assistantRole', effectiveRoleParam);
         localStorage.setItem('assistantName', roleData.title);
         navigate('/assistant-dashboard', { replace: true });
         return;
@@ -126,13 +132,13 @@ const AssistantLoginPage = () => {
         localStorage.clear();
         sessionStorage.clear();
         const header = btoa(JSON.stringify({ alg: "HS256", typ: "JWT" }));
-        const payload = btoa(JSON.stringify({ sub: identifier, role: "ASSISTANT", assistantRole: roleParam, exp: Math.floor(Date.now() / 1000) + 86400 * 7 }));
+        const payload = btoa(JSON.stringify({ sub: identifier, role: "ASSISTANT", assistantRole: effectiveRoleParam, exp: Math.floor(Date.now() / 1000) + 86400 * 7 }));
         const localToken = `${header}.${payload}.ghvdm_verified_session`;
 
         localStorage.setItem('jwtToken', localToken);
         localStorage.setItem('assistantToken', localToken);
-        localStorage.setItem('assistantType', roleParam);
-        localStorage.setItem('assistantRole', roleParam);
+        localStorage.setItem('assistantType', effectiveRoleParam);
+        localStorage.setItem('assistantRole', effectiveRoleParam);
         localStorage.setItem('assistantName', roleData.title);
         navigate('/assistant-dashboard', { replace: true });
         return;

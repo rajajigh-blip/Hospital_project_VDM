@@ -303,6 +303,10 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
   const supplyOrderInputRef = useRef(null);
   const bulkFileInputRef = useRef(null);
 
+  useEffect(() => {
+    document.title = 'Billing Entry Dashboard';
+  }, []);
+
   const [entryMode, setEntryMode] = useState('single'); // 'single' or 'bulk'
   const [bulkFile, setBulkFile] = useState(null);
   const [bulkData, setBulkData] = useState([]);
@@ -1803,7 +1807,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
           <div className="bill-sidebar-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', overflow: 'hidden' }}>
               <Receipt size={28} className="bill-brand-icon" style={{ flexShrink: 0 }} />
-              {!isSidebarCollapsed && <h2 style={{ margin: 0, whiteSpace: 'nowrap' }}>Billing Portal</h2>}
+              {!isSidebarCollapsed && <h2 style={{ margin: 0, whiteSpace: 'nowrap' }}>Billing Entry Dashboard</h2>}
             </div>
             <button 
               onClick={toggleSidebar} 

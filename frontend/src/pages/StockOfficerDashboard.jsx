@@ -247,8 +247,41 @@ const StockOfficerDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => 
   
   const navigate = useNavigate();
   
-  const officerType = isUnifiedView ? unifiedType : (localStorage.getItem('stockOfficerType') || localStorage.getItem('stockOfficerName') || 'SO-1');
-  const officerName = isUnifiedView ? unifiedType : (localStorage.getItem('stockOfficerName') || localStorage.getItem('stockOfficerType') || 'Stock Officer 1');
+  const resolvedOfficerType = useMemo(() => {
+    if (isUnifiedView && unifiedType) {
+      const m = String(unifiedType).match(/\d+/);
+      return m ? `SO-${m[0]}` : unifiedType;
+    }
+    const stored = localStorage.getItem('stockOfficerType') || localStorage.getItem('stockOfficerName');
+    if (stored) {
+      const m = String(stored).match(/\d+/);
+      return m ? `SO-${m[0]}` : stored;
+    }
+    const token = localStorage.getItem('jwtToken') || localStorage.getItem('stockOfficerToken');
+    if (token) {
+      try {
+        const base64Url = token.split('.')[1];
+        const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
+        const payload = JSON.parse(decodeURIComponent(
+          window.atob(base64).split('').map(c => '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2)).join('')
+        ));
+        if (payload.sub) {
+          const m = payload.sub.match(/stock(\d)/i);
+          if (m) return `SO-${m[1]}`;
+        }
+      } catch (e) {}
+    }
+    return 'SO-1';
+  }, [isUnifiedView, unifiedType]);
+
+  const soNum = String(resolvedOfficerType).replace(/\D+/g, '') || '1';
+  const officerType = `SO-${soNum}`;
+  const officerName = `Stock Officer-${soNum}`;
+  const soDashboardTitle = `Stock Officer-${soNum} Dashboard`;
+
+  useEffect(() => {
+    document.title = soDashboardTitle;
+  }, [soDashboardTitle]);
 
   const getCoreCompanyName = (name) => {
     if (!name) return "";
@@ -815,13 +848,7 @@ const StockOfficerDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => 
   };
 
   const getHeaderTitle = () => {
-    let name = officerName || 'Stock1';
-    let type = officerType || 'SO-1';
-    if (name.toLowerCase().includes('stock') && !name.includes('(')) {
-      const num = type.replace(/\D+/g, '') || name.replace(/\D+/g, '') || '1';
-      return `Stock${num} (SO-${num})`;
-    }
-    return `${name} (${type})`;
+    return soDashboardTitle;
   };
 
   return (

@@ -94,8 +94,9 @@ const UnifiedBillDashboard = () => {
         return requireAuth('a2', 'assistant', 'A2', AssistantDashboard);
       case 'a3':
         return requireAuth('a3', 'assistant', 'A3', AssistantDashboard);
+      case 'cmchis':
       case 'a4':
-        return requireAuth('a4', 'assistant', 'A4', AssistantDashboard);
+        return requireAuth('cmchis', 'assistant', 'CMCHIS', AssistantDashboard);
       default:
         return <div />;
     }
@@ -186,7 +187,7 @@ const UnifiedBillDashboard = () => {
           {/* Assistant Dropdown */}
           <div className="unified-nav-group">
             <button 
-              className={`unified-nav-item ${['a1', 'a2', 'a3', 'a4'].includes(activeView) ? 'active-group' : ''}`}
+              className={`unified-nav-item ${['a1', 'a2', 'a3', 'cmchis', 'a4'].includes(activeView) ? 'active-group' : ''}`}
               onClick={() => setAssistantMenuOpen(!assistantMenuOpen)}
             >
               <Users size={20} />
@@ -201,25 +202,25 @@ const UnifiedBillDashboard = () => {
                   className={`unified-subnav-item ${activeView === 'a1' ? 'active' : ''}`}
                   onClick={() => setActiveView('a1')}
                 >
-                  B1
+                  Assistant-1
                 </button>
                 <button 
                   className={`unified-subnav-item ${activeView === 'a2' ? 'active' : ''}`}
                   onClick={() => setActiveView('a2')}
                 >
-                  B2
+                  Assistant-2
                 </button>
                 <button 
                   className={`unified-subnav-item ${activeView === 'a3' ? 'active' : ''}`}
                   onClick={() => setActiveView('a3')}
                 >
-                  B3(CMCHIS)
+                  Assistant-3
                 </button>
                 <button 
-                  className={`unified-subnav-item ${activeView === 'a4' ? 'active' : ''}`}
-                  onClick={() => setActiveView('a4')}
+                  className={`unified-subnav-item ${activeView === 'cmchis' || activeView === 'a4' ? 'active' : ''}`}
+                  onClick={() => setActiveView('cmchis')}
                 >
-                  Accountant
+                  CMCHIS
                 </button>
               </div>
             )}

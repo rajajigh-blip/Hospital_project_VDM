@@ -166,8 +166,8 @@ const DepartmentsPage = () => {
                   <UserCheck2 size={22} />
                 </div>
                 <div className="dept-item-info">
-                  <h3 className="dept-item-title">Bill Section-2 Login</h3>
-                  <p className="dept-item-subtitle">Bill Section-2</p>
+                  <h3 className="dept-item-title">Assistant-1 Login</h3>
+                  <p className="dept-item-subtitle">Assistant-1</p>
                 </div>
                 <div className="dept-item-arrow"><ChevronRight size={16} /></div>
               </div>
@@ -177,19 +177,30 @@ const DepartmentsPage = () => {
                   <UserCheck2 size={22} />
                 </div>
                 <div className="dept-item-info">
-                  <h3 className="dept-item-title">Bill Section-3 Login</h3>
-                  <p className="dept-item-subtitle">Bill Section-3</p>
+                  <h3 className="dept-item-title">Assistant-2 Login</h3>
+                  <p className="dept-item-subtitle">Assistant-2</p>
                 </div>
                 <div className="dept-item-arrow"><ChevronRight size={16} /></div>
               </div>
 
               <div className="dept-item-card" onClick={() => navigate('/assistant-login?role=A3')}>
+                <div className="dept-item-icon-wrap" style={{ backgroundColor: '#fef3c7', color: '#d97706' }}>
+                  <UserCheck2 size={22} />
+                </div>
+                <div className="dept-item-info">
+                  <h3 className="dept-item-title">Assistant-3 Login</h3>
+                  <p className="dept-item-subtitle">Assistant-3</p>
+                </div>
+                <div className="dept-item-arrow"><ChevronRight size={16} /></div>
+              </div>
+
+              <div className="dept-item-card" onClick={() => navigate('/assistant-login?role=CMCHIS')}>
                 <div className="dept-item-icon-wrap" style={{ backgroundColor: '#fdf2f8', color: '#be185d' }}>
                   <UserCheck2 size={22} />
                 </div>
                 <div className="dept-item-info">
-                  <h3 className="dept-item-title">Bill CMCHIS-1 (CMCHIS-1) Login</h3>
-                  <p className="dept-item-subtitle">Bill CMCHIS-1 (CMCHIS-1)</p>
+                  <h3 className="dept-item-title">CMCHIS Login</h3>
+                  <p className="dept-item-subtitle">CMCHIS</p>
                 </div>
                 <div className="dept-item-arrow"><ChevronRight size={16} /></div>
               </div>
