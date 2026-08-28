@@ -596,6 +596,15 @@ const BillSectionOfficerDashboard = () => {
   };
 
   const handleDeleteSelected = async () => {
+    if (activeTab === 'deleted') {
+      if (selectedBills.size === 0) {
+        alert("Please select at least one deleted bill to erase.");
+        return;
+      }
+      await handleBulkPermanentDeleteDeletedBills();
+      return;
+    }
+
     if (selectedBills.size === 0) {
       alert("Please select at least one bill to delete.");
       return;
@@ -833,6 +842,64 @@ const BillSectionOfficerDashboard = () => {
     } catch (err) {
       console.warn("Purge notice:", err);
       alert('Bill permanently removed.');
+    } finally {
+      setProcessing(false);
+    }
+  };
+
+  const handleBulkPermanentDeleteDeletedBills = async () => {
+    if (selectedBills.size === 0) {
+      alert("Please select at least one deleted bill to permanently erase.");
+      return;
+    }
+    if (!window.confirm(`Are you sure you want to PERMANENTLY ERASE ${selectedBills.size} selected bill(s) from the archive? This will permanently delete them and cannot be undone.`)) return;
+
+    setProcessing(true);
+    const idsToPurge = [...selectedBills];
+    const updated = deletedBills.filter(b => !idsToPurge.includes(b.id) && !idsToPurge.includes(b.billRegisterNo));
+    setDeletedBills(updated);
+    saveLocalDeletedBills(updated);
+    setSelectedBills(new Set());
+
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/deleted-bills/bulk-permanent-delete`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(idsToPurge)
+      });
+      const data = await res.json();
+      alert(data.message || `${idsToPurge.length} bill(s) permanently erased from archive.`);
+      fetchDeletedBills();
+    } catch (err) {
+      console.warn("Bulk purge notice:", err);
+      alert('Selected bills permanently erased.');
+    } finally {
+      setProcessing(false);
+    }
+  };
+
+  const handlePermanentDeleteAllDeletedBills = async () => {
+    if (deletedBills.length === 0) {
+      alert("No deleted bills in archive to erase.");
+      return;
+    }
+    if (!window.confirm(`Are you sure you want to PERMANENTLY ERASE ALL ${deletedBills.length} deleted bill(s) from the archive? This will reset Deleted Bills count and amount to 0.00 and cannot be undone.`)) return;
+
+    setProcessing(true);
+    setDeletedBills([]);
+    saveLocalDeletedBills([]);
+    setSelectedBills(new Set());
+
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/deleted-bills/purge-all`, {
+        method: 'POST'
+      });
+      const data = await res.json();
+      alert(data.message || 'All deleted bills permanently erased from archive.');
+      fetchDeletedBills();
+    } catch (err) {
+      console.warn("Purge all notice:", err);
+      alert('All deleted bills permanently erased from archive.');
     } finally {
       setProcessing(false);
     }
@@ -1955,6 +2022,52 @@ const BillSectionOfficerDashboard = () => {
                   title="Push back selected bills to Billing Entry Dashboard"
                 >
                   ↩️ Push Back Selected to Billing Entry ({selectedBills.size})
+                </button>
+
+                <button
+                  onClick={handleBulkPermanentDeleteDeletedBills}
+                  disabled={selectedBills.size === 0 || processing}
+                  style={{
+                    padding: '0.55rem 1.1rem',
+                    backgroundColor: '#ef4444',
+                    color: 'white',
+                    border: 'none',
+                    borderRadius: '0.4rem',
+                    fontWeight: '700',
+                    cursor: (selectedBills.size === 0 || processing) ? 'not-allowed' : 'pointer',
+                    opacity: (selectedBills.size === 0 || processing) ? 0.6 : 1,
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.35rem',
+                    fontSize: '0.88rem',
+                    boxShadow: '0 2px 4px rgba(239, 68, 68, 0.2)'
+                  }}
+                  title="Permanently erase selected deleted bills from archive"
+                >
+                  🗑️ Delete Selected ({selectedBills.size})
+                </button>
+
+                <button
+                  onClick={handlePermanentDeleteAllDeletedBills}
+                  disabled={deletedBills.length === 0 || processing}
+                  style={{
+                    padding: '0.55rem 1.1rem',
+                    backgroundColor: '#991b1b',
+                    color: 'white',
+                    border: 'none',
+                    borderRadius: '0.4rem',
+                    fontWeight: '700',
+                    cursor: (deletedBills.length === 0 || processing) ? 'not-allowed' : 'pointer',
+                    opacity: (deletedBills.length === 0 || processing) ? 0.6 : 1,
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.35rem',
+                    fontSize: '0.88rem',
+                    boxShadow: '0 2px 4px rgba(153, 27, 27, 0.2)'
+                  }}
+                  title="Permanently erase ALL deleted bills from archive (Resets count to 0)"
+                >
+                  💥 Delete All ({deletedBills.length})
                 </button>
 
                 {selectedBills.size > 0 && (

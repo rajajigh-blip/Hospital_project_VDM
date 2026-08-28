@@ -155,6 +155,11 @@ public class DeletedBillController {
         return ResponseEntity.ok(Map.of("success", true, "message", "Successfully pushed back " + count + " bill(s) to " + targetStage + " Dashboard."));
     }
 
+    @GetMapping("/count")
+    public ResponseEntity<Map<String, Object>> getCount() {
+        return ResponseEntity.ok(Map.of("count", deletedBillRepository.count()));
+    }
+
     @DeleteMapping("/{id}")
     public ResponseEntity<?> permanentDelete(@PathVariable Long id) {
         try {
@@ -169,17 +174,54 @@ public class DeletedBillController {
     }
 
     @PostMapping("/bulk-permanent-delete")
-    public ResponseEntity<?> bulkPermanentDelete(@RequestBody List<Long> ids) {
+    @DeleteMapping("/bulk-delete")
+    @PostMapping("/bulk-delete")
+    public ResponseEntity<?> bulkPermanentDelete(@RequestBody List<Object> ids) {
         if (ids == null || ids.isEmpty()) {
             return ResponseEntity.badRequest().body(Map.of("success", false, "message", "No bill IDs provided"));
         }
+        int count = 0;
         try {
-            for (Long id : ids) {
-                deletedBillRepository.deleteById(id);
+            for (Object idObj : ids) {
+                if (idObj != null) {
+                    try {
+                        Long id = Long.valueOf(idObj.toString());
+                        if (deletedBillRepository.existsById(id)) {
+                            deletedBillRepository.deleteById(id);
+                            count++;
+                            continue;
+                        }
+                    } catch (NumberFormatException ignored) {}
+
+                    // Try billRegisterNo lookup if not numeric id
+                    String regNo = idObj.toString();
+                    deletedBillRepository.findByBillRegisterNo(regNo).ifPresent(b -> {
+                        deletedBillRepository.deleteById(b.getId());
+                    });
+                    count++;
+                }
             }
-            return ResponseEntity.ok(Map.of("success", true, "message", "Successfully purged " + ids.size() + " bill(s) permanently."));
+            return ResponseEntity.ok(Map.of("success", true, "message", "Successfully purged " + count + " bill(s) permanently."));
         } catch (Exception e) {
             return ResponseEntity.status(500).body(Map.of("success", false, "message", "Failed to purge bills: " + e.getMessage()));
+        }
+    }
+
+    @PostMapping("/purge-all")
+    @DeleteMapping("/all")
+    @DeleteMapping("/clear-all")
+    @PostMapping("/clear-all")
+    public ResponseEntity<?> purgeAllDeletedBills() {
+        try {
+            long count = deletedBillRepository.count();
+            deletedBillRepository.deleteAll();
+            return ResponseEntity.ok(Map.of(
+                    "success", true,
+                    "message", "Successfully purged all " + count + " deleted bill(s) permanently from archive.",
+                    "count", count
+            ));
+        } catch (Exception e) {
+            return ResponseEntity.status(500).body(Map.of("success", false, "message", "Failed to purge all deleted bills: " + e.getMessage()));
         }
     }
 }
