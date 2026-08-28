@@ -1225,13 +1225,13 @@ const BillSectionOfficerDashboard = () => {
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
-            {/* Delete Button */}
+            {/* Delete / Permanently Delete Button */}
             <button
               onClick={handleDeleteSelected}
-              disabled={processing || selectedBills.size === 0}
+              disabled={processing || (activeTab === 'deleted' ? selectedBills.size === 0 : selectedBills.size === 0)}
               style={{
                 padding: '0.6rem 1.25rem',
-                backgroundColor: '#ef4444',
+                backgroundColor: '#dc2626',
                 color: 'white',
                 border: 'none',
                 borderRadius: '0.375rem',
@@ -1243,8 +1243,9 @@ const BillSectionOfficerDashboard = () => {
                 gap: '0.4rem',
                 fontSize: '0.9rem'
               }}
+              title={activeTab === 'deleted' ? 'Permanently Delete Selected Archived Bills' : 'Delete Selected Bills to Archive'}
             >
-              🗑️ Delete
+              🗑️ {activeTab === 'deleted' ? `Permanently Delete (${selectedBills.size})` : `Delete (${selectedBills.size})`}
             </button>
 
             {/* Showing Duplicate Bills Only Toggle Button (Item 1 & 2) */}
@@ -2191,9 +2192,9 @@ const BillSectionOfficerDashboard = () => {
                                 <button
                                   onClick={() => handlePermanentDeleteDeletedBill(b)}
                                   style={{ padding: '0.3rem 0.6rem', backgroundColor: '#fef2f2', color: '#dc2626', border: '1px solid #fecdd3', borderRadius: '0.3rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.25rem', fontSize: '0.78rem', fontWeight: '700' }}
-                                  title="Permanently Purge from Archive"
+                                  title="Permanently Erase Bill from Archive"
                                 >
-                                  🗑️ Purge
+                                  🗑️ Permanently Delete
                                 </button>
                               </div>
                             </td>
@@ -2321,7 +2322,7 @@ const BillSectionOfficerDashboard = () => {
                 onClick={() => handlePermanentDeleteDeletedBill(viewingDeletedBill)}
                 style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.5rem 1rem', borderRadius: '0.35rem', border: 'none', backgroundColor: '#dc2626', color: 'white', cursor: 'pointer', fontWeight: '700', fontSize: '0.88rem' }}
               >
-                🗑️ Permanently Purge
+                🗑️ Permanently Delete
               </button>
               <button
                 type="button"
