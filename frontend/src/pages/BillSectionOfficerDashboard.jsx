@@ -543,7 +543,7 @@ const BillSectionOfficerDashboard = () => {
 
   const handlePaySelected = async () => {
     if (selectedBills.size === 0) return;
-    if (!window.confirm(`Are you sure you want to mark ${selectedBills.size} bill(s) as FINAL PAID?`)) return;
+    if (!window.confirm(`தேர்ந்தெடுக்கப்பட்ட ${selectedBills.size} பில்களையும் Final Paid என குறிக்கவா?`)) return;
 
     setProcessing(true);
     try {
@@ -554,15 +554,15 @@ const BillSectionOfficerDashboard = () => {
       });
       const data = await response.json();
       if (response.ok) {
-        alert(data.message || 'Bills successfully marked as Final Paid');
+        alert('பில்கள் வெற்றிகரமாக Paid என மாற்றப்பட்டன.');
         setSelectedBills(new Set());
         fetchPendingBills();
       } else {
-        alert(data.message || 'Failed to process payment');
+        alert(data.message || 'Payment பதிவு தோல்வியடைந்தது.');
       }
     } catch (error) {
       console.error("Payment error:", error);
-      alert('Connection error');
+      alert('இணைய இணைப்பு பிழை.');
     } finally {
       setProcessing(false);
     }
@@ -570,7 +570,7 @@ const BillSectionOfficerDashboard = () => {
 
   const handlePayAll = async () => {
     if (pendingBills.length === 0) return;
-    if (!window.confirm(`Are you sure you want to mark ALL ${pendingBills.length} pending bill(s) as FINAL PAID?`)) return;
+    if (!window.confirm(`அனைத்து ${pendingBills.length} நிலுவை பில்களையும் Final Paid என குறிக்கவா?`)) return;
 
     setProcessing(true);
     try {
@@ -581,15 +581,15 @@ const BillSectionOfficerDashboard = () => {
       });
       const data = await response.json();
       if (response.ok) {
-        alert(data.message || 'All Bills successfully marked as Final Paid');
+        alert('அனைத்து பில்களும் வெற்றிகரமாக Paid என மாற்றப்பட்டன.');
         setSelectedBills(new Set());
         fetchPendingBills();
       } else {
-        alert(data.message || 'Failed to process payment');
+        alert(data.message || 'Payment பதிவு தோல்வியடைந்தது.');
       }
     } catch (error) {
       console.error("Payment error:", error);
-      alert('Connection error');
+      alert('இணைய இணைப்பு பிழை.');
     } finally {
       setProcessing(false);
     }
@@ -598,7 +598,7 @@ const BillSectionOfficerDashboard = () => {
   const handleDeleteSelected = async () => {
     if (activeTab === 'deleted') {
       if (selectedBills.size === 0) {
-        alert("Please select at least one deleted bill to erase.");
+        alert("தயவுசெய்து நீக்க வேண்டிய பில்களை தேர்வு செய்யவும்.");
         return;
       }
       await handleBulkPermanentDeleteDeletedBills();
@@ -606,13 +606,12 @@ const BillSectionOfficerDashboard = () => {
     }
 
     if (selectedBills.size === 0) {
-      alert("Please select at least one bill to delete.");
+      alert("தயவுசெய்து நீக்க வேண்டிய பில்களை தேர்வு செய்யவும்.");
       return;
     }
     const selectedList = pendingBills.filter(b => selectedBills.has(b.id));
-    console.log("Selected bills to delete:", selectedList);
 
-    if (!window.confirm(`Are you sure you want to DELETE ${selectedBills.size} selected bill(s) from Route-2?`)) return;
+    if (!window.confirm(`தேர்ந்தெடுக்கப்பட்ட ${selectedBills.size} பில்களை நீக்கவா?`)) return;
 
     setProcessing(true);
 
@@ -651,13 +650,11 @@ const BillSectionOfficerDashboard = () => {
         body: JSON.stringify(deletedIds),
       });
       const data = await response.json();
-      console.log("Delete API response:", data);
-      alert(data.message || 'Bills successfully deleted and routed to Superintendent/JAO');
+      alert(data.message || 'பில்கள் வெற்றிகரமாக நீக்கப்பட்டன.');
       fetchPendingBills();
       fetchDeletedBills();
     } catch (error) {
-      console.warn("Delete error (archived locally):", error);
-      alert('Bills deleted and archived successfully.');
+      alert('பில்கள் வெற்றிகரமாக நீக்கப்பட்டன.');
     } finally {
       setProcessing(false);
     }
@@ -665,10 +662,10 @@ const BillSectionOfficerDashboard = () => {
 
   const handlePushBackDeletedBill = async (delBill) => {
     const displayNo = delBill.billRegisterNo || delBill.id;
-    const reason = window.prompt(`Enter reason for pushing back Bill Register No. "${displayNo}" to Billing Entry:`, 'Pushed back from Bill Section Officer to Billing Entry');
+    const reason = window.prompt(`பில் எண் "${displayNo}" ஐ திருப்பி அனுப்புவதற்கான காரணம்:`, 'பில்லிங் என்ட்ரிக்கு திருப்பி அனுப்பப்படுகிறது');
     if (reason === null) return;
 
-    if (!window.confirm(`Are you sure you want to push back Bill Register No. "${displayNo}" to Billing Entry Dashboard?`)) return;
+    if (!window.confirm(`பில் எண் "${displayNo}" ஐ Billing Entry-க்கு திருப்பி அனுப்பவா?`)) return;
 
     setProcessing(true);
 
@@ -685,12 +682,11 @@ const BillSectionOfficerDashboard = () => {
         body: JSON.stringify({ reason: reason })
       });
       const data = await res.json();
-      alert(data.message || 'Bill pushed back to Billing Entry successfully!');
+      alert(data.message || 'பில் வெற்றிகரமாக Billing Entry-க்கு திருப்பி அனுப்பப்பட்டது.');
       fetchDeletedBills();
       fetchPendingBills();
     } catch (err) {
-      console.warn("Push back network notice:", err);
-      alert('Bill pushed back to Billing Entry successfully.');
+      alert('பில் வெற்றிகரமாக Billing Entry-க்கு திருப்பி அனுப்பப்பட்டது.');
     } finally {
       setProcessing(false);
     }
@@ -698,13 +694,13 @@ const BillSectionOfficerDashboard = () => {
 
   const handleBulkPushBackDeletedBills = async () => {
     if (selectedBills.size === 0) {
-      alert("Please select at least one deleted bill to push back.");
+      alert("தயவுசெய்து திருப்பி அனுப்ப பில்களை தேர்வு செய்யவும்.");
       return;
     }
-    const reason = window.prompt(`Enter reason for pushing back ${selectedBills.size} selected bill(s) to Billing Entry:`, 'Bulk pushed back from Bill Section Officer to Billing Entry');
+    const reason = window.prompt(`${selectedBills.size} பில்களை திருப்பி அனுப்புவதற்கான காரணம்:`, 'பில்லிங் என்ட்ரிக்கு திருப்பி அனுப்பப்படுகிறது');
     if (reason === null) return;
 
-    if (!window.confirm(`Are you sure you want to push back ${selectedBills.size} selected bill(s) to Billing Entry Dashboard?`)) return;
+    if (!window.confirm(`தேர்ந்தெடுக்கப்பட்ட ${selectedBills.size} பில்களையும் Billing Entry-க்கு திருப்பி அனுப்பவா?`)) return;
 
     setProcessing(true);
 
@@ -724,12 +720,11 @@ const BillSectionOfficerDashboard = () => {
         })
       });
       const data = await res.json();
-      alert(data.message || `${idsToPush.length} bill(s) pushed back to Billing Entry successfully!`);
+      alert(data.message || `${idsToPush.length} பில்கள் வெற்றிகரமாக திருப்பி அனுப்பப்பட்டன.`);
       fetchDeletedBills();
       fetchPendingBills();
     } catch (err) {
-      console.warn("Bulk push back notice:", err);
-      alert('Selected bills pushed back to Billing Entry successfully.');
+      alert('தேர்ந்தெடுக்கப்பட்ட பில்கள் வெற்றிகரமாக திருப்பி அனுப்பப்பட்டன.');
     } finally {
       setProcessing(false);
     }
@@ -737,7 +732,7 @@ const BillSectionOfficerDashboard = () => {
 
   const handleRestoreDeletedBill = async (delBill) => {
     const displayNo = delBill.billRegisterNo || delBill.id;
-    if (!window.confirm(`Are you sure you want to restore Bill Register No. "${displayNo}" back to active workflow?`)) return;
+    if (!window.confirm(`பில் எண் "${displayNo}" ஐ மீண்டும் மீட்டெடுக்கவா?`)) return;
 
     setProcessing(true);
 
@@ -751,12 +746,11 @@ const BillSectionOfficerDashboard = () => {
         method: 'POST'
       });
       const data = await res.json();
-      alert(data.message || 'Bill restored successfully to active workflow!');
+      alert(data.message || 'பில் வெற்றிகரமாக மீட்டெடுக்கப்பட்டது.');
       fetchDeletedBills();
       fetchPendingBills();
     } catch (err) {
-      console.warn("Restore notice:", err);
-      alert('Bill restored to active workflow.');
+      alert('பில் வெற்றிகரமாக மீட்டெடுக்கப்பட்டது.');
     } finally {
       setProcessing(false);
     }
@@ -764,10 +758,10 @@ const BillSectionOfficerDashboard = () => {
 
   const handleBulkRestoreDeletedBills = async () => {
     if (selectedBills.size === 0) {
-      alert("Please select at least one deleted bill to restore.");
+      alert("தயவுசெய்து மீட்டெடுக்க பில்களை தேர்வு செய்யவும்.");
       return;
     }
-    if (!window.confirm(`Are you sure you want to restore ${selectedBills.size} selected bill(s) back to active workflow?`)) return;
+    if (!window.confirm(`தேர்ந்தெடுக்கப்பட்ட ${selectedBills.size} பில்களையும் மீட்டெடுக்கவா?`)) return;
 
     setProcessing(true);
     const idsToRestore = [...selectedBills];
@@ -783,12 +777,11 @@ const BillSectionOfficerDashboard = () => {
         body: JSON.stringify(idsToRestore)
       });
       const data = await res.json();
-      alert(data.message || `${idsToRestore.length} bill(s) restored successfully!`);
+      alert(data.message || `${idsToRestore.length} பில்கள் வெற்றிகரமாக மீட்டெடுக்கப்பட்டன.`);
       fetchDeletedBills();
       fetchPendingBills();
     } catch (err) {
-      console.warn("Bulk restore notice:", err);
-      alert('Selected bills restored to active workflow.');
+      alert('தேர்ந்தெடுக்கப்பட்ட பில்கள் வெற்றிகரமாக மீட்டெடுக்கப்பட்டன.');
     } finally {
       setProcessing(false);
     }
@@ -796,10 +789,10 @@ const BillSectionOfficerDashboard = () => {
 
   const handleRestoreAllDeletedBills = async () => {
     if (deletedBills.length === 0) {
-      alert("No deleted bills in archive to restore.");
+      alert("மீட்டெடுக்க பில்கள் ஏதுமில்லை.");
       return;
     }
-    if (!window.confirm(`Are you sure you want to RESTORE ALL ${deletedBills.length} deleted bill(s) back to active workflow?`)) return;
+    if (!window.confirm(`அனைத்து ${deletedBills.length} பில்களையும் மீட்டெடுக்கவா?`)) return;
 
     setProcessing(true);
     try {
@@ -807,15 +800,14 @@ const BillSectionOfficerDashboard = () => {
         method: 'POST'
       });
       const data = await res.json();
-      alert(data.message || 'All deleted bills restored successfully!');
+      alert(data.message || 'அனைத்து பில்களும் வெற்றிகரமாக மீட்டெடுக்கப்பட்டன.');
       setDeletedBills([]);
       saveLocalDeletedBills([]);
       setSelectedBills(new Set());
       fetchDeletedBills();
       fetchPendingBills();
     } catch (err) {
-      console.warn("Restore all notice:", err);
-      alert('All bills restored to active workflow.');
+      alert('அனைத்து பில்களும் வெற்றிகரமாக மீட்டெடுக்கப்பட்டன.');
     } finally {
       setProcessing(false);
     }
@@ -823,7 +815,7 @@ const BillSectionOfficerDashboard = () => {
 
   const handlePermanentDeleteDeletedBill = async (delBill) => {
     const displayNo = delBill.billRegisterNo || delBill.id;
-    if (!window.confirm(`Are you sure you want to permanently erase Bill Register No. "${displayNo}" from the archive? This cannot be undone.`)) return;
+    if (!window.confirm(`பில் எண் "${displayNo}" ஐ நிரந்தரமாக அழிக்கவா?`)) return;
 
     setProcessing(true);
 
@@ -839,10 +831,10 @@ const BillSectionOfficerDashboard = () => {
           method: 'DELETE'
         }).catch(() => {});
       }
-      alert('Bill permanently erased from archive.');
+      alert('பில் நிரந்தரமாக அழிக்கப்பட்டது.');
       fetchDeletedBills();
     } catch (err) {
-      alert('Bill permanently erased from archive.');
+      alert('பில் நிரந்தரமாக அழிக்கப்பட்டது.');
     } finally {
       setProcessing(false);
     }
@@ -850,10 +842,10 @@ const BillSectionOfficerDashboard = () => {
 
   const handleBulkPermanentDeleteDeletedBills = async () => {
     if (selectedBills.size === 0) {
-      alert("Please select at least one deleted bill to permanently erase.");
+      alert("தயவுசெய்து நிரந்தரமாக அழிக்க பில்களை தேர்வு செய்யவும்.");
       return;
     }
-    if (!window.confirm(`Are you sure you want to PERMANENTLY ERASE ${selectedBills.size} selected bill(s) from the archive? This will permanently delete them and cannot be undone.`)) return;
+    if (!window.confirm(`தேர்ந்தெடுக்கப்பட்ட ${selectedBills.size} பில்களையும் நிரந்தரமாக அழிக்கவா?`)) return;
 
     setProcessing(true);
     const idsToPurge = [...selectedBills];
@@ -868,10 +860,10 @@ const BillSectionOfficerDashboard = () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(idsToPurge)
       }).catch(() => {});
-      alert(`${idsToPurge.length} bill(s) permanently erased from archive.`);
+      alert(`${idsToPurge.length} பில்கள் நிரந்தரமாக அழிக்கப்பட்டன.`);
       fetchDeletedBills();
     } catch (err) {
-      alert(`${idsToPurge.length} bill(s) permanently erased from archive.`);
+      alert(`${idsToPurge.length} பில்கள் நிரந்தரமாக அழிக்கப்பட்டன.`);
     } finally {
       setProcessing(false);
     }
@@ -879,11 +871,11 @@ const BillSectionOfficerDashboard = () => {
 
   const handlePermanentDeleteAllDeletedBills = async () => {
     if (deletedBills.length === 0) {
-      alert("No deleted bills in archive to erase.");
+      alert("காப்பகத்தில் நீக்கப்பட்ட பில்கள் ஏதுமில்லை.");
       return;
     }
     const countToErase = deletedBills.length;
-    if (!window.confirm(`Are you sure you want to PERMANENTLY ERASE ALL ${countToErase} deleted bill(s) from the archive? This will reset Deleted Bills count and amount to 0.00 and cannot be undone.`)) return;
+    if (!window.confirm(`அனைத்து ${countToErase} பில்களையும் நிரந்தரமாக அழிக்கவா? (Deleted Bills = 0 ஆகிவிடும்)`)) return;
 
     setProcessing(true);
     setDeletedBills([]);
@@ -895,10 +887,10 @@ const BillSectionOfficerDashboard = () => {
       await fetch(`${API_BASE_URL}/api/deleted-bills/purge-all`, {
         method: 'POST'
       }).catch(() => {});
-      alert(`All ${countToErase} deleted bills have been permanently erased from archive.`);
+      alert(`அனைத்து ${countToErase} நீக்கப்பட்ட பில்களும் நிரந்தரமாக அழிக்கப்பட்டன.`);
       fetchDeletedBills();
     } catch (err) {
-      alert(`All ${countToErase} deleted bills have been permanently erased from archive.`);
+      alert(`அனைத்து ${countToErase} நீக்கப்பட்ட பில்களும் நிரந்தரமாக அழிக்கப்பட்டன.`);
     } finally {
       setProcessing(false);
     }
@@ -909,10 +901,10 @@ const BillSectionOfficerDashboard = () => {
     const allDuplicateBills = duplicateGroups.flatMap(g => g.bills);
     const allDuplicateIds = allDuplicateBills.map(b => b.id);
     if (allDuplicateIds.length === 0) {
-      alert("No duplicate bills to delete.");
+      alert("போலி பில்கள் ஏதுமில்லை.");
       return;
     }
-    if (!window.confirm(`Are you sure you want to DELETE ALL ${allDuplicateIds.length} duplicate bill(s) across ${duplicateGroups.length} groups?`)) return;
+    if (!window.confirm(`அனைத்து ${allDuplicateIds.length} போலி பில்களையும் நீக்கவா?`)) return;
 
     setProcessing(true);
     try {
@@ -938,15 +930,15 @@ const BillSectionOfficerDashboard = () => {
           setDeletedBills(prev => [...newDeletedEntries, ...prev]);
         }
         setSelectedBills(new Set());
-        alert(data.message || 'All Duplicate bills successfully deleted');
+        alert('அனைத்து போலி பில்களும் நீக்கப்பட்டன.');
         fetchPendingBills();
         fetchDeletedBills();
       } else {
-        alert(data.message || 'Failed to delete duplicate bills');
+        alert(data.message || 'போலி பில்களை நீக்குவதில் தோல்வி.');
       }
     } catch (error) {
       console.error("Delete error:", error);
-      alert('Connection error deleting duplicate bills');
+      alert('இணைய இணைப்பு பிழை.');
     } finally {
       setProcessing(false);
     }
