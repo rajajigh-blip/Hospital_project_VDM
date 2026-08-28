@@ -47,37 +47,39 @@ const LandingPage = () => {
                   </Link>
                   <div className="dropdown-divider" />
                   
-                  <div className="dropdown-section-label">Administration</div>
-                  <Link to="/official-login" className="dropdown-item">🛡️ Higher Official Login</Link>
-                  <Link to="/login" className="dropdown-item">🏥 Admission (Admin) Login</Link>
+                  <div className="dropdown-section-label">1. Administration</div>
+                  <Link to="/official-login" className="dropdown-item">🛡️ Higher Official</Link>
+                  <Link to="/login" className="dropdown-item">🏥 Admission</Link>
                   <div className="dropdown-divider" />
                   
-                  <div className="dropdown-section-label">1. Billing Entry</div>
-                  <Link to="/bill-login" className="dropdown-item">📋 Billing Entry Login</Link>
+                  <div className="dropdown-section-label">2. Billing Entry</div>
+                  <Link to="/bill-login" className="dropdown-item">📋 Billing Entry</Link>
                   <div className="dropdown-divider" />
                   
-                  <div className="dropdown-section-label">2. Route 1: Stock/Admin Verification Pipeline</div>
-                  <Link to="/stock-login?officer=SO-1" className="dropdown-item">📦 Stock Officer-1 Login</Link>
-                  <Link to="/stock-login?officer=SO-2" className="dropdown-item">📦 Stock Officer-2 Login</Link>
-                  <Link to="/stock-login?officer=SO-3" className="dropdown-item">📦 Stock Officer-3 Login</Link>
-                  <Link to="/stock-login?officer=SO-4" className="dropdown-item">📦 Stock Officer-4 Login</Link>
-                  <Link to="/stock-login?officer=SO-5" className="dropdown-item">📦 Stock Officer-5 Login</Link>
-                  <Link to="/assistant-login?role=RC" className="dropdown-item">📁 Record Clerk Login</Link>
-                  <Link to="/assistant-login?role=ASST" className="dropdown-item">👤 Assistant Login</Link>
-                  <Link to="/assistant-login?role=OS" className="dropdown-item">👔 Office Superintendent Login (Verifier)</Link>
-                  <Link to="/assistant-login?role=JAO" className="dropdown-item">⚖️ JAO Login (Approver)</Link>
-                  <Link to="/assistant-login?role=MO" className="dropdown-item">💼 Bill Section Officer – BSO Login (Way-1 Final)</Link>
+                  <div className="dropdown-section-label">3. Stock Officers</div>
+                  <Link to="/stock-login?officer=SO-1" className="dropdown-item">📦 Stock 1</Link>
+                  <Link to="/stock-login?officer=SO-2" className="dropdown-item">📦 Stock 2</Link>
+                  <Link to="/stock-login?officer=SO-3" className="dropdown-item">📦 Stock 3</Link>
+                  <Link to="/stock-login?officer=SO-4" className="dropdown-item">📦 Stock 4</Link>
+                  <Link to="/stock-login?officer=SO-5" className="dropdown-item">📦 Stock 5</Link>
                   <div className="dropdown-divider" />
                   
-                  <div className="dropdown-section-label">3. Route 2: Bill Section Officer Route</div>
-                  <Link to="/bill-section-login" className="dropdown-item">💰 Bill Section Officer Login</Link>
+                  <div className="dropdown-section-label">4. Record & Verification Sections</div>
+                  <Link to="/assistant-login?role=RC" className="dropdown-item">📁 Record Clerk</Link>
+                  <Link to="/assistant-login?role=A1" className="dropdown-item">👤 Assistant-1</Link>
+                  <Link to="/assistant-login?role=A2" className="dropdown-item">👤 Assistant-2</Link>
+                  <Link to="/assistant-login?role=A3" className="dropdown-item">👤 Assistant-3</Link>
+                  <Link to="/assistant-login?role=CMCHIS" className="dropdown-item">👤 CMCHIS</Link>
+                  <Link to="/assistant-login?role=OS" className="dropdown-item">👔 Superintendent</Link>
+                  <Link to="/assistant-login?role=JAO" className="dropdown-item">⚖️ JAO</Link>
+                  <Link to="/bill-section-login" className="dropdown-item">💼 Bill Section Officer</Link>
                   <div className="dropdown-divider" />
                   
                   <div className="dropdown-section-label">Other Services</div>
-                  <Link to="/letters-login" className="dropdown-item">📨 Letters Login</Link>
-                  <Link to="/record-room-login" className="dropdown-item">📁 Record Room Login</Link>
-                  <Link to="/accounts-login" className="dropdown-item">💼 Accounts Login</Link>
-                  <Link to="/stock-received-login" className="dropdown-item" style={{ color: '#2563eb', fontWeight: '600' }}>📝 MISCELLANEOUS STOCK</Link>
+                  <Link to="/letters-login" className="dropdown-item">📨 Letters</Link>
+                  <Link to="/record-room-login" className="dropdown-item">📁 Record Room</Link>
+                  <Link to="/accounts-login" className="dropdown-item">💼 Accounts</Link>
+                  <Link to="/stock-received-login" className="dropdown-item" style={{ color: '#2563eb', fontWeight: '600' }}>📝 Miscellaneous Stock</Link>
                 </div>
               )}
             </div>

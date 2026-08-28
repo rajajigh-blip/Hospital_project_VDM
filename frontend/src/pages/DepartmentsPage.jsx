@@ -77,18 +77,19 @@ const DepartmentsPage = () => {
         </div>
 
         {/* Content Body */}
+        {/* Content Body */}
         <div className="dept-body">
-          {/* Top Row: Administration & Billing Entry side-by-side */}
+          {/* Section 1: Administration & Billing Entry */}
           <div className="dept-top-row">
             <div className="dept-section dept-flex-2">
-              <h2 className="dept-section-title">ADMINISTRATION</h2>
+              <h2 className="dept-section-title">1. ADMINISTRATION</h2>
               <div className="dept-grid dept-grid-2">
                 <div className="dept-item-card" onClick={() => navigate('/official-login')}>
                   <div className="dept-item-icon-wrap" style={{ backgroundColor: '#e0f2fe', color: '#0284c7' }}>
                     <UserCheck size={22} />
                   </div>
                   <div className="dept-item-info">
-                    <h3 className="dept-item-title">Higher Official Login</h3>
+                    <h3 className="dept-item-title">Higher Official</h3>
                     <p className="dept-item-subtitle">Higher Official</p>
                   </div>
                   <div className="dept-item-arrow"><ChevronRight size={16} /></div>
@@ -99,7 +100,7 @@ const DepartmentsPage = () => {
                     <Hospital size={22} />
                   </div>
                   <div className="dept-item-info">
-                    <h3 className="dept-item-title">Admission (Admin) Login</h3>
+                    <h3 className="dept-item-title">Admission</h3>
                     <p className="dept-item-subtitle">Admission Department</p>
                   </div>
                   <div className="dept-item-arrow"><ChevronRight size={16} /></div>
@@ -108,14 +109,14 @@ const DepartmentsPage = () => {
             </div>
 
             <div className="dept-section dept-flex-1">
-              <h2 className="dept-section-title">1. BILLING ENTRY</h2>
+              <h2 className="dept-section-title">2. BILLING ENTRY</h2>
               <div className="dept-grid dept-grid-1">
                 <div className="dept-item-card" onClick={() => navigate('/bill-login')}>
                   <div className="dept-item-icon-wrap" style={{ backgroundColor: '#fef3c7', color: '#d97706' }}>
                     <FileSpreadsheet size={22} />
                   </div>
                   <div className="dept-item-info">
-                    <h3 className="dept-item-title">Billing Entry Login</h3>
+                    <h3 className="dept-item-title">Billing Entry</h3>
                     <p className="dept-item-subtitle">Billing Entry Section</p>
                   </div>
                   <div className="dept-item-arrow"><ChevronRight size={16} /></div>
@@ -124,11 +125,9 @@ const DepartmentsPage = () => {
             </div>
           </div>
 
-          {/* Section 2: Route 1 Pipeline */}
+          {/* Section 3: Stock Officers */}
           <div className="dept-section">
-            <h2 className="dept-section-title">2. ROUTE 1: STOCK/ADMIN VERIFICATION PIPELINE</h2>
-            
-            {/* Stock Officers Row (5 cols) */}
+            <h2 className="dept-section-title">3. STOCK OFFICERS</h2>
             <div className="dept-grid dept-grid-5 mb-3">
               {[1, 2, 3, 4, 5].map((soNum) => (
                 <div 
@@ -140,7 +139,7 @@ const DepartmentsPage = () => {
                     <PackageCheck size={20} />
                   </div>
                   <div className="dept-item-info">
-                    <h3 className="dept-item-title">{`Stock Officer-${soNum} Login`}</h3>
+                    <h3 className="dept-item-title">{`Stock ${soNum}`}</h3>
                     <p className="dept-item-subtitle">{`Stock Officer-${soNum}`}</p>
                   </div>
                   <div className="dept-item-arrow"><ChevronRight size={16} /></div>
@@ -148,14 +147,14 @@ const DepartmentsPage = () => {
               ))}
             </div>
 
-            {/* Stage Verification Row (6 cards) */}
-            <div className="dept-grid dept-grid-3">
+            {/* Stage Verification Row (7 cards) */}
+            <div className="dept-grid dept-grid-4">
               <div className="dept-item-card" onClick={() => navigate('/assistant-login?role=RC')}>
                 <div className="dept-item-icon-wrap" style={{ backgroundColor: '#fef9c3', color: '#ca8a04' }}>
                   <FolderSearch size={22} />
                 </div>
                 <div className="dept-item-info">
-                  <h3 className="dept-item-title">Record Clerk Login</h3>
+                  <h3 className="dept-item-title">Record Clerk</h3>
                   <p className="dept-item-subtitle">Record Clerk</p>
                 </div>
                 <div className="dept-item-arrow"><ChevronRight size={16} /></div>
@@ -166,7 +165,7 @@ const DepartmentsPage = () => {
                   <UserCheck2 size={22} />
                 </div>
                 <div className="dept-item-info">
-                  <h3 className="dept-item-title">Assistant-1 Login</h3>
+                  <h3 className="dept-item-title">Assistant-1</h3>
                   <p className="dept-item-subtitle">Assistant-1</p>
                 </div>
                 <div className="dept-item-arrow"><ChevronRight size={16} /></div>
@@ -177,7 +176,7 @@ const DepartmentsPage = () => {
                   <UserCheck2 size={22} />
                 </div>
                 <div className="dept-item-info">
-                  <h3 className="dept-item-title">Assistant-2 Login</h3>
+                  <h3 className="dept-item-title">Assistant-2</h3>
                   <p className="dept-item-subtitle">Assistant-2</p>
                 </div>
                 <div className="dept-item-arrow"><ChevronRight size={16} /></div>
@@ -188,7 +187,7 @@ const DepartmentsPage = () => {
                   <UserCheck2 size={22} />
                 </div>
                 <div className="dept-item-info">
-                  <h3 className="dept-item-title">Assistant-3 Login</h3>
+                  <h3 className="dept-item-title">Assistant-3</h3>
                   <p className="dept-item-subtitle">Assistant-3</p>
                 </div>
                 <div className="dept-item-arrow"><ChevronRight size={16} /></div>
@@ -199,7 +198,7 @@ const DepartmentsPage = () => {
                   <UserCheck2 size={22} />
                 </div>
                 <div className="dept-item-info">
-                  <h3 className="dept-item-title">CMCHIS Login</h3>
+                  <h3 className="dept-item-title">CMCHIS</h3>
                   <p className="dept-item-subtitle">CMCHIS</p>
                 </div>
                 <div className="dept-item-arrow"><ChevronRight size={16} /></div>
@@ -210,8 +209,8 @@ const DepartmentsPage = () => {
                   <ShieldCheck size={22} />
                 </div>
                 <div className="dept-item-info">
-                  <h3 className="dept-item-title">Office Superintendent Login (Verifier)</h3>
-                  <p className="dept-item-subtitle">Verifier</p>
+                  <h3 className="dept-item-title">Superintendent</h3>
+                  <p className="dept-item-subtitle">Superintendent (Verifier)</p>
                 </div>
                 <div className="dept-item-arrow"><ChevronRight size={16} /></div>
               </div>
@@ -221,24 +220,18 @@ const DepartmentsPage = () => {
                   <Scale size={22} />
                 </div>
                 <div className="dept-item-info">
-                  <h3 className="dept-item-title">JAO Login (Approver)</h3>
-                  <p className="dept-item-subtitle">Approver</p>
+                  <h3 className="dept-item-title">JAO</h3>
+                  <p className="dept-item-subtitle">JAO (Approver)</p>
                 </div>
                 <div className="dept-item-arrow"><ChevronRight size={16} /></div>
               </div>
-            </div>
-          </div>
 
-          {/* Section 3: Route 2 Bill Section Officer Route */}
-          <div className="dept-section">
-            <h2 className="dept-section-title">3. ROUTE 2: BILL SECTION OFFICER ROUTE</h2>
-            <div className="dept-grid dept-grid-4">
               <div className="dept-item-card" onClick={() => navigate('/bill-section-login')}>
                 <div className="dept-item-icon-wrap" style={{ backgroundColor: '#fef3c7', color: '#b45309' }}>
                   <BadgeIndianRupee size={22} />
                 </div>
                 <div className="dept-item-info">
-                  <h3 className="dept-item-title">Bill Section Officer Login</h3>
+                  <h3 className="dept-item-title">Bill Section Officer</h3>
                   <p className="dept-item-subtitle">Bill Section Officer</p>
                 </div>
                 <div className="dept-item-arrow"><ChevronRight size={16} /></div>
@@ -255,7 +248,7 @@ const DepartmentsPage = () => {
                   <Mail size={22} />
                 </div>
                 <div className="dept-item-info">
-                  <h3 className="dept-item-title">Letters Login</h3>
+                  <h3 className="dept-item-title">Letters</h3>
                   <p className="dept-item-subtitle">Letters Section</p>
                 </div>
                 <div className="dept-item-arrow"><ChevronRight size={16} /></div>
@@ -266,7 +259,7 @@ const DepartmentsPage = () => {
                   <FolderArchive size={22} />
                 </div>
                 <div className="dept-item-info">
-                  <h3 className="dept-item-title">Record Room Login</h3>
+                  <h3 className="dept-item-title">Record Room</h3>
                   <p className="dept-item-subtitle">Record Room</p>
                 </div>
                 <div className="dept-item-arrow"><ChevronRight size={16} /></div>
@@ -277,7 +270,7 @@ const DepartmentsPage = () => {
                   <Calculator size={22} />
                 </div>
                 <div className="dept-item-info">
-                  <h3 className="dept-item-title">Accounts Login</h3>
+                  <h3 className="dept-item-title">Accounts</h3>
                   <p className="dept-item-subtitle">Accounts Section</p>
                 </div>
                 <div className="dept-item-arrow"><ChevronRight size={16} /></div>
@@ -288,7 +281,7 @@ const DepartmentsPage = () => {
                   <Boxes size={22} />
                 </div>
                 <div className="dept-item-info">
-                  <h3 className="dept-item-title">MISCELLANEOUS STOCK</h3>
+                  <h3 className="dept-item-title">Miscellaneous Stock</h3>
                   <p className="dept-item-subtitle">Store / Misc Section</p>
                 </div>
                 <div className="dept-item-arrow"><ChevronRight size={16} /></div>
