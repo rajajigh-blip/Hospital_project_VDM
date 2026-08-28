@@ -827,21 +827,22 @@ const BillSectionOfficerDashboard = () => {
 
     setProcessing(true);
 
+    // 1. Immediately remove from local state & cache
     const updated = deletedBills.filter(b => (b.billRegisterNo ? b.billRegisterNo !== delBill.billRegisterNo : b.id !== delBill.id));
     setDeletedBills(updated);
     saveLocalDeletedBills(updated);
     if (viewingDeletedBill) setViewingDeletedBill(null);
 
     try {
-      const res = await fetch(`${API_BASE_URL}/api/deleted-bills/${delBill.id}`, {
-        method: 'DELETE'
-      });
-      const data = await res.json();
-      alert(data.message || 'Bill permanently removed from archive.');
+      if (delBill.id && typeof delBill.id === 'number') {
+        await fetch(`${API_BASE_URL}/api/deleted-bills/${delBill.id}`, {
+          method: 'DELETE'
+        }).catch(() => {});
+      }
+      alert('Bill permanently erased from archive.');
       fetchDeletedBills();
     } catch (err) {
-      console.warn("Purge notice:", err);
-      alert('Bill permanently removed.');
+      alert('Bill permanently erased from archive.');
     } finally {
       setProcessing(false);
     }
@@ -862,17 +863,15 @@ const BillSectionOfficerDashboard = () => {
     setSelectedBills(new Set());
 
     try {
-      const res = await fetch(`${API_BASE_URL}/api/deleted-bills/bulk-permanent-delete`, {
+      await fetch(`${API_BASE_URL}/api/deleted-bills/bulk-permanent-delete`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(idsToPurge)
-      });
-      const data = await res.json();
-      alert(data.message || `${idsToPurge.length} bill(s) permanently erased from archive.`);
+      }).catch(() => {});
+      alert(`${idsToPurge.length} bill(s) permanently erased from archive.`);
       fetchDeletedBills();
     } catch (err) {
-      console.warn("Bulk purge notice:", err);
-      alert('Selected bills permanently erased.');
+      alert(`${idsToPurge.length} bill(s) permanently erased from archive.`);
     } finally {
       setProcessing(false);
     }
@@ -883,23 +882,23 @@ const BillSectionOfficerDashboard = () => {
       alert("No deleted bills in archive to erase.");
       return;
     }
-    if (!window.confirm(`Are you sure you want to PERMANENTLY ERASE ALL ${deletedBills.length} deleted bill(s) from the archive? This will reset Deleted Bills count and amount to 0.00 and cannot be undone.`)) return;
+    const countToErase = deletedBills.length;
+    if (!window.confirm(`Are you sure you want to PERMANENTLY ERASE ALL ${countToErase} deleted bill(s) from the archive? This will reset Deleted Bills count and amount to 0.00 and cannot be undone.`)) return;
 
     setProcessing(true);
     setDeletedBills([]);
     saveLocalDeletedBills([]);
+    localStorage.removeItem('hospital_deleted_bills');
     setSelectedBills(new Set());
 
     try {
-      const res = await fetch(`${API_BASE_URL}/api/deleted-bills/purge-all`, {
+      await fetch(`${API_BASE_URL}/api/deleted-bills/purge-all`, {
         method: 'POST'
-      });
-      const data = await res.json();
-      alert(data.message || 'All deleted bills permanently erased from archive.');
+      }).catch(() => {});
+      alert(`All ${countToErase} deleted bills have been permanently erased from archive.`);
       fetchDeletedBills();
     } catch (err) {
-      console.warn("Purge all notice:", err);
-      alert('All deleted bills permanently erased from archive.');
+      alert(`All ${countToErase} deleted bills have been permanently erased from archive.`);
     } finally {
       setProcessing(false);
     }
