@@ -363,7 +363,12 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
             '2025-4042', '2025-4031', '2025-3045', '2025-4041', '2025-4032', '2025-4030',
             '2025-4029', '2025-4028', '2025-4027', '2025-11', '2025-12', '2025-24'
           ]);
-          const deletedStorage = new Set(JSON.parse(localStorage.getItem('ghvdm_deleted_regs') || '[]'));
+          let deletedStorage = new Set();
+          try {
+            deletedStorage = new Set(JSON.parse(localStorage.getItem('ghvdm_deleted_regs') || '[]'));
+          } catch (e) {
+            deletedStorage = new Set();
+          }
           cleanData = cleanData.filter(b => {
             if (purgedLegacyRegs.has(b.billRegisterNo) || deletedStorage.has(b.billRegisterNo) || deletedStorage.has(String(b.id))) {
               return false;
