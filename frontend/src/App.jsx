@@ -76,6 +76,15 @@ const getDashboardFromToken = (token) => {
 // ✅ PublicRoute: If user is already logged in with matching role, redirect them to their dashboard.
 function PublicRoute({ children, tokenKey = 'jwtToken', loginRedirect = null, targetRole = null }) {
   const token = localStorage.getItem(tokenKey);
+  const location = useLocation();
+  const searchParams = new URLSearchParams(location.search);
+  const requestedRole = searchParams.get('role');
+
+  // If the user explicitly requested a role login (e.g. ?role=JAO), let them access the login page
+  if (requestedRole) {
+    return children;
+  }
+
   if (token) {
     if (tokenKey === 'jwtToken') {
       const role = getRoleFromToken(token);
