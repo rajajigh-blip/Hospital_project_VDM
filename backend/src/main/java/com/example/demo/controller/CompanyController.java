@@ -101,6 +101,62 @@ public class CompanyController {
         companyRepository.deleteById(id);
     }
 
+    // ── Bulk Delete Companies ──────────────────────────────────────────────────
+    @PostMapping("/bulk-delete")
+    public ResponseEntity<?> bulkDeleteCompanies(@RequestBody List<Long> ids) {
+        if (ids == null || ids.isEmpty()) {
+            return ResponseEntity.badRequest().body(Map.of("success", false, "message", "No IDs provided"));
+        }
+        companyRepository.deleteAllById(ids);
+        return ResponseEntity.ok(Map.of(
+            "success", true,
+            "message", "Successfully deleted " + ids.size() + " company(s)",
+            "deletedCount", ids.size()
+        ));
+    }
+
+    // ── Bulk Forward Companies to JAO Approval ────────────────────────────────
+    @PostMapping("/bulk-forward-jao")
+    public ResponseEntity<?> bulkForwardToJao(@RequestBody Map<String, Object> payload) {
+        @SuppressWarnings("unchecked")
+        List<Integer> rawIds = (List<Integer>) payload.get("ids");
+        String requestedBy = payload.containsKey("requestedBy") ? (String) payload.get("requestedBy") : "Company Master";
+        
+        if (rawIds == null || rawIds.isEmpty()) {
+            return ResponseEntity.badRequest().body(Map.of("success", false, "message", "No company IDs selected"));
+        }
+
+        List<Long> ids = rawIds.stream().map(Number::longValue).toList();
+        List<Company> companies = companyRepository.findAllById(ids);
+        List<CompanyApprovalRequest> requests = new java.util.ArrayList<>();
+
+        for (Company c : companies) {
+            CompanyApprovalRequest req = new CompanyApprovalRequest();
+            req.setName(c.getName() != null ? c.getName().trim().toUpperCase() : "");
+            req.setAddress(c.getAddress() != null ? c.getAddress().trim().toUpperCase() : "");
+            req.setGstNumber(c.getGstNumber() != null ? c.getGstNumber().trim().toUpperCase() : "");
+            req.setPhoneNumber(c.getPhoneNumber() != null ? c.getPhoneNumber().trim() : "");
+            req.setBankAccountNumber(c.getBankAccountNumber() != null ? c.getBankAccountNumber().trim() : "");
+            req.setIfscCode(c.getIfscCode() != null ? c.getIfscCode().trim().toUpperCase() : "");
+            req.setRequestedBy(requestedBy);
+            req.setRequestDate(LocalDate.now());
+            req.setBillReference("Master Forward #" + c.getId());
+            req.setStatus("PENDING");
+            req.setCreatedAt(LocalDateTime.now());
+            requests.add(req);
+        }
+
+        if (!requests.isEmpty()) {
+            approvalRequestRepository.saveAll(requests);
+        }
+
+        return ResponseEntity.ok(Map.of(
+            "success", true,
+            "message", "Successfully forwarded " + requests.size() + " company(s) to JAO for approval",
+            "forwardedCount", requests.size()
+        ));
+    }
+
     // ── Submit Company Approval Request directly from Billing Entry ─────────────
     @PostMapping("/request-approval")
     public ResponseEntity<?> requestCompanyApproval(@RequestBody CompanyApprovalRequest req) {

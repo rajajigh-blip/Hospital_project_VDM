@@ -5,6 +5,7 @@ import MasterBillsView from './MasterBillsView';
 import CompanyMasterView from './CompanyMasterView';
 import './BillDashboard.css';
 import * as XLSX from 'xlsx';
+import ExcelJS from 'exceljs';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
 
@@ -1378,294 +1379,128 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
     fetchNextId();
   };
 
-  const downloadTemplate = () => {
-    const sampleData = [
-      {
-        'Bill Register No': '2025-1',
-        'Received Date': '2025-01-09',
-        'Company Name': 'SRI RAJAIYAN AGENCIE',
-        'Address': 'SRI RAJAIYAN AGENCIES, Trichy - 02',
-        'Invoice No': 'SRA-25/10-8',
-        'Invoice Date': '2025-01-09',
-        'Amount': 3900,
-        'Supply Order No': '-',
-        'Supply Order Date': '-',
-        'Supply To': 'Central Medical Store',
-        'Expenditure Head': 'General',
-        'Sub Head': 'General',
-        'Detail Head': 'General',
-        'Forward To': 'ROUTE–2:Stock Officer-1,ROUTE–2: Bill Section Officer',
-        'GST Number': '-',
-        'Phone Number': '-',
-        'Bank Account Number': '-',
-        'IFSC Code': '-'
-      },
-      {
-        'Bill Register No': '2025-2',
-        'Received Date': '2025-01-09',
-        'Company Name': 'SRI RAJAIYAN AGENCIE',
-        'Address': 'SRI RAJAIYAN AGENCIES, Trichy - 02',
-        'Invoice No': 'SRA-25/10-9',
-        'Invoice Date': '2025-01-09',
-        'Amount': 4950,
-        'Supply Order No': '-',
-        'Supply Order Date': '-',
-        'Supply To': 'Central Medical Store',
-        'Expenditure Head': 'General',
-        'Sub Head': 'General',
-        'Detail Head': 'General',
-        'Forward To': 'ROUTE–2:Stock Officer-1,ROUTE–2: Bill Section Officer',
-        'GST Number': '-',
-        'Phone Number': '-',
-        'Bank Account Number': '-',
-        'IFSC Code': '-'
-      },
-      {
-        'Bill Register No': '2025-3',
-        'Received Date': '2025-01-09',
-        'Company Name': 'SRI RAJAIYAN AGENCIE',
-        'Address': 'SRI RAJAIYAN AGENCIES, Trichy - 02',
-        'Invoice No': 'SRA-25/10-10',
-        'Invoice Date': '2025-01-09',
-        'Amount': 1825,
-        'Supply Order No': '-',
-        'Supply Order Date': '-',
-        'Supply To': 'Central Medical Store',
-        'Expenditure Head': 'General',
-        'Sub Head': 'General',
-        'Detail Head': 'General',
-        'Forward To': 'ROUTE–2:Stock Officer-1,ROUTE–2: Bill Section Officer',
-        'GST Number': '-',
-        'Phone Number': '-',
-        'Bank Account Number': '-',
-        'IFSC Code': '-'
-      },
-      {
-        'Bill Register No': '2025-4',
-        'Received Date': '2025-01-09',
-        'Company Name': 'SRI RAJAIYAN AGENCIE',
-        'Address': 'SRI RAJAIYAN AGENCIES, Trichy - 02',
-        'Invoice No': 'SRA-25/10-11',
-        'Invoice Date': '2025-01-09',
-        'Amount': 2744,
-        'Supply Order No': '-',
-        'Supply Order Date': '-',
-        'Supply To': 'Central Medical Store',
-        'Expenditure Head': 'General',
-        'Sub Head': 'General',
-        'Detail Head': 'General',
-        'Forward To': 'ROUTE–2:Stock Officer-1,ROUTE–2: Bill Section Officer',
-        'GST Number': '-',
-        'Phone Number': '-',
-        'Bank Account Number': '-',
-        'IFSC Code': '-'
-      },
-      {
-        'Bill Register No': '2025-5',
-        'Received Date': '2025-01-09',
-        'Company Name': 'SRI RAJAIYAN AGENCIE',
-        'Address': 'SRI RAJAIYAN AGENCIES, Trichy - 02',
-        'Invoice No': 'SRA-25/10-12',
-        'Invoice Date': '2025-01-09',
-        'Amount': 3000,
-        'Supply Order No': '-',
-        'Supply Order Date': '-',
-        'Supply To': 'Central Medical Store',
-        'Expenditure Head': 'General',
-        'Sub Head': 'General',
-        'Detail Head': 'General',
-        'Forward To': 'ROUTE–2:Stock Officer-1,ROUTE–2: Bill Section Officer',
-        'GST Number': '-',
-        'Phone Number': '-',
-        'Bank Account Number': '-',
-        'IFSC Code': '-'
-      },
-      {
-        'Bill Register No': '2025-6',
-        'Received Date': '2025-01-09',
-        'Company Name': 'SRI RAJAIYAN AGENCIE',
-        'Address': 'SRI RAJAIYAN AGENCIES, Trichy - 02',
-        'Invoice No': 'SRA-25/10-13',
-        'Invoice Date': '2025-01-09',
-        'Amount': 4960,
-        'Supply Order No': '-',
-        'Supply Order Date': '-',
-        'Supply To': 'Central Medical Store',
-        'Expenditure Head': 'General',
-        'Sub Head': 'General',
-        'Detail Head': 'General',
-        'Forward To': 'ROUTE–2:Stock Officer-1,ROUTE–2: Bill Section Officer',
-        'GST Number': '-',
-        'Phone Number': '-',
-        'Bank Account Number': '-',
-        'IFSC Code': '-'
-      },
-      {
-        'Bill Register No': '2025-7',
-        'Received Date': '2025-01-09',
-        'Company Name': 'SRI RAJAIYAN AGENCIE',
-        'Address': 'SRI RAJAIYAN AGENCIES, Trichy - 02',
-        'Invoice No': 'SRA-25/10-14',
-        'Invoice Date': '2025-01-09',
-        'Amount': 2700,
-        'Supply Order No': '-',
-        'Supply Order Date': '-',
-        'Supply To': 'Central Medical Store',
-        'Expenditure Head': 'General',
-        'Sub Head': 'General',
-        'Detail Head': 'General',
-        'Forward To': 'ROUTE–2:Stock Officer-1,ROUTE–2: Bill Section Officer',
-        'GST Number': '-',
-        'Phone Number': '-',
-        'Bank Account Number': '-',
-        'IFSC Code': '-'
-      },
-      {
-        'Bill Register No': '2025-8',
-        'Received Date': '2025-01-09',
-        'Company Name': 'SRI RAJAIYAN AGENCIE',
-        'Address': 'SRI RAJAIYAN AGENCIES, Trichy - 02',
-        'Invoice No': 'SRA-25/10-15',
-        'Invoice Date': '2025-01-09',
-        'Amount': 4900,
-        'Supply Order No': '-',
-        'Supply Order Date': '-',
-        'Supply To': 'Central Medical Store',
-        'Expenditure Head': 'General',
-        'Sub Head': 'General',
-        'Detail Head': 'General',
-        'Forward To': 'ROUTE–2:Stock Officer-1,ROUTE–2: Bill Section Officer',
-        'GST Number': '-',
-        'Phone Number': '-',
-        'Bank Account Number': '-',
-        'IFSC Code': '-'
-      },
-      {
-        'Bill Register No': '2025-9',
-        'Received Date': '2025-01-09',
-        'Company Name': 'SRI RAJAIYAN AGENCIE',
-        'Address': 'SRI RAJAIYAN AGENCIES, Trichy - 02',
-        'Invoice No': 'SRA-25/10-16',
-        'Invoice Date': '2025-01-09',
-        'Amount': 2475,
-        'Supply Order No': '-',
-        'Supply Order Date': '-',
-        'Supply To': 'Central Medical Store',
-        'Expenditure Head': 'General',
-        'Sub Head': 'General',
-        'Detail Head': 'General',
-        'Forward To': 'ROUTE–2:Stock Officer-1,ROUTE–2: Bill Section Officer',
-        'GST Number': '-',
-        'Phone Number': '-',
-        'Bank Account Number': '-',
-        'IFSC Code': '-'
-      },
-      {
-        'Bill Register No': '2025-10',
-        'Received Date': '2025-01-09',
-        'Company Name': 'SRI RAJAIYAN AGENCIE',
-        'Address': 'SRI RAJAIYAN AGENCIES, Trichy - 02',
-        'Invoice No': 'SRA-25/10-17',
-        'Invoice Date': '2025-01-09',
-        'Amount': 2550,
-        'Supply Order No': '-',
-        'Supply Order Date': '-',
-        'Supply To': 'Central Medical Store',
-        'Expenditure Head': 'General',
-        'Sub Head': 'General',
-        'Detail Head': 'General',
-        'Forward To': 'ROUTE–2:Stock Officer-1,ROUTE–2: Bill Section Officer',
-        'GST Number': '-',
-        'Phone Number': '-',
-        'Bank Account Number': '-',
-        'IFSC Code': '-'
-      },
-      {
-        'Bill Register No': '2025-11',
-        'Received Date': '2025-01-09',
-        'Company Name': 'SRI RAJAIYAN AGENCIE',
-        'Address': 'SRI RAJAIYAN AGENCIES, Trichy - 02',
-        'Invoice No': 'SRA-25/10-18',
-        'Invoice Date': '2025-01-09',
-        'Amount': 3600,
-        'Supply Order No': '-',
-        'Supply Order Date': '-',
-        'Supply To': 'Central Medical Store',
-        'Expenditure Head': 'General',
-        'Sub Head': 'General',
-        'Detail Head': 'General',
-        'Forward To': 'ROUTE–2:Stock Officer-1,ROUTE–2: Bill Section Officer',
-        'GST Number': '-',
-        'Phone Number': '-',
-        'Bank Account Number': '-',
-        'IFSC Code': '-'
-      },
-      {
-        'Bill Register No': '2025-12',
-        'Received Date': '2025-01-09',
-        'Company Name': 'SRI RAJAIYAN AGENCIE',
-        'Address': 'SRI RAJAIYAN AGENCIES, Trichy - 02',
-        'Invoice No': 'SRA-25/10-19',
-        'Invoice Date': '2025-01-09',
-        'Amount': 4800,
-        'Supply Order No': '-',
-        'Supply Order Date': '-',
-        'Supply To': 'Central Medical Store',
-        'Expenditure Head': 'General',
-        'Sub Head': 'General',
-        'Detail Head': 'General',
-        'Forward To': 'ROUTE–2:Stock Officer-1,ROUTE–2: Bill Section Officer',
-        'GST Number': '-',
-        'Phone Number': '-',
-        'Bank Account Number': '-',
-        'IFSC Code': '-'
-      },
-      {
-        'Bill Register No': '2025-13',
-        'Received Date': '2025-01-10',
-        'Company Name': 'SRI RAJAIYAN AGENCIE',
-        'Address': 'SRI RAJAIYAN AGENCIES, Trichy - 02',
-        'Invoice No': 'SRA-25/10-167',
-        'Invoice Date': '2025-01-10',
-        'Amount': 4180,
-        'Supply Order No': '-',
-        'Supply Order Date': '-',
-        'Supply To': 'Central Medical Store',
-        'Expenditure Head': 'General',
-        'Sub Head': 'General',
-        'Detail Head': 'General',
-        'Forward To': 'ROUTE–2:Stock Officer-1,ROUTE–2: Bill Section Officer',
-        'GST Number': '-',
-        'Phone Number': '-',
-        'Bank Account Number': '-',
-        'IFSC Code': '-'
-      },
-      {
-        'Bill Register No': '2025-14',
-        'Received Date': '2025-01-10',
-        'Company Name': 'SRI RAJAIYAN AGENCIE',
-        'Address': 'SRI RAJAIYAN AGENCIES, Trichy - 02',
-        'Invoice No': 'SRA-25/10-168',
-        'Invoice Date': '2025-01-10',
-        'Amount': 1250,
-        'Supply Order No': '-',
-        'Supply Order Date': '-',
-        'Supply To': 'Central Medical Store',
-        'Expenditure Head': 'General',
-        'Sub Head': 'General',
-        'Detail Head': 'General',
-        'Forward To': 'ROUTE–2:Stock Officer-1,ROUTE–2: Bill Section Officer',
-        'GST Number': '-',
-        'Phone Number': '-',
-        'Bank Account Number': '-',
-        'IFSC Code': '-'
-      }
-    ];
+  const downloadTemplate = async () => {
+    try {
+      const workbook = new ExcelJS.Workbook();
+      const ws = workbook.addWorksheet('Bulk_Bills_Template');
+      const wsCompanies = workbook.addWorksheet('Registered_Companies');
 
-    const ws = XLSX.utils.json_to_sheet(sampleData);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, "Bulk_Bills_Template");
-    XLSX.writeFile(wb, "Bulk_Bill_Entry_Template_18_Columns.xlsx");
+      // 1. Populate Registered_Companies sheet
+      wsCompanies.columns = [
+        { header: '# ID', key: 'id', width: 10 },
+        { header: 'Company Name', key: 'name', width: 35 },
+        { header: 'Full Address', key: 'address', width: 45 },
+        { header: 'GST Number', key: 'gst', width: 22 },
+        { header: 'Phone Number', key: 'phone', width: 20 },
+        { header: 'Bank Account Number', key: 'bank', width: 25 },
+        { header: 'IFSC Code', key: 'ifsc', width: 18 }
+      ];
+
+      const companiesList = (Array.isArray(dbCompanyList) && dbCompanyList.length > 0) ? dbCompanyList : [
+        { id: 1, name: 'SRI RAJAIYAN AGENCIE', address: 'SRI RAJAIYAN AGENCIES, Trichy - 02', gstNumber: '33AAAAA0000A1Z5', phoneNumber: '9876543210', bankAccountNumber: '123456789012', ifscCode: 'SBIN0001234' }
+      ];
+
+      companiesList.forEach((c, idx) => {
+        wsCompanies.addRow({
+          id: c.id || (idx + 1),
+          name: (c.name || '').trim().toUpperCase(),
+          address: (c.address || '').trim().toUpperCase(),
+          gst: (c.gstNumber || '').trim().toUpperCase(),
+          phone: c.phoneNumber || '',
+          bank: c.bankAccountNumber || '',
+          ifsc: (c.ifscCode || '').trim().toUpperCase()
+        });
+      });
+
+      const lastCompanyRow = Math.max(2, companiesList.length + 1);
+
+      // Style Header row of Registered_Companies
+      const compHeaderRow = wsCompanies.getRow(1);
+      compHeaderRow.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+      compHeaderRow.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E3A8A' } };
+
+      // 2. Setup Main Template Columns
+      ws.columns = [
+        { header: 'Bill Register No', key: 'billRegisterNo', width: 18 },
+        { header: 'Received Date', key: 'receivedDate', width: 15 },
+        { header: 'Company Name', key: 'companyName', width: 34 },
+        { header: 'Address', key: 'address', width: 38 },
+        { header: 'Invoice No', key: 'invoiceNo', width: 18 },
+        { header: 'Invoice Date', key: 'invoiceDate', width: 15 },
+        { header: 'Amount', key: 'amount', width: 15 },
+        { header: 'Supply Order No', key: 'supplyOrderNo', width: 18 },
+        { header: 'Supply Order Date', key: 'supplyOrderDate', width: 18 },
+        { header: 'Supply To', key: 'supplyTo', width: 25 },
+        { header: 'Expenditure Head', key: 'expenditureHead', width: 20 },
+        { header: 'Sub Head', key: 'subHead', width: 20 },
+        { header: 'Detail Head', key: 'detailHead', width: 20 },
+        { header: 'Forward To', key: 'forwardTo', width: 35 },
+        { header: 'GST Number', key: 'gstNumber', width: 20 },
+        { header: 'Phone Number', key: 'phoneNumber', width: 18 },
+        { header: 'Bank Account Number', key: 'bankAccountNumber', width: 24 },
+        { header: 'IFSC Code', key: 'ifscCode', width: 16 }
+      ];
+
+      // Style Header row of Bulk_Bills_Template
+      const templateHeaderRow = ws.getRow(1);
+      templateHeaderRow.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+      templateHeaderRow.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF4F46E5' } };
+
+      // 3. Add 8 Sample Rows
+      const defaultCompanyName = companiesList[0]?.name || 'SRI RAJAIYAN AGENCIE';
+      const defaultAddress = companiesList[0]?.address || 'SRI RAJAIYAN AGENCIES, Trichy - 02';
+      const sampleAmounts = [3900, 4950, 1825, 2744, 3000, 4960, 2700, 4900];
+
+      for (let i = 1; i <= 8; i++) {
+        ws.addRow({
+          billRegisterNo: `2025-${i}`,
+          receivedDate: '2025-01-09',
+          companyName: defaultCompanyName,
+          address: defaultAddress,
+          invoiceNo: `SRA-25/10-${i + 7}`,
+          invoiceDate: '2025-01-09',
+          amount: sampleAmounts[i - 1] || 3900,
+          supplyOrderNo: '-',
+          supplyOrderDate: '-',
+          supplyTo: 'Central Medical Store',
+          expenditureHead: 'General',
+          subHead: 'General',
+          detailHead: 'General',
+          forwardTo: 'ROUTE–2:Stock Officer-1,ROUTE–2: Bill Section Officer',
+          gstNumber: '-',
+          phoneNumber: '-',
+          bankAccountNumber: '-',
+          ifscCode: '-'
+        });
+      }
+
+      // 4. Set Native Excel Dropdown Data Validation for Column C (Company Name) across rows 2 to 500
+      for (let r = 2; r <= 500; r++) {
+        ws.getCell(`C${r}`).dataValidation = {
+          type: 'list',
+          allowBlank: true,
+          formulae: [`Registered_Companies!$B$2:$B$${lastCompanyRow}`],
+          showErrorMessage: true,
+          errorTitle: 'Selective Company Only',
+          error: 'No direct free typing allowed. Please select from dropdown list or copy-paste an existing company from Master List.'
+        };
+      }
+
+      // 5. Download generated Excel file
+      const buffer = await workbook.xlsx.writeBuffer();
+      const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'Bulk_Bill_Entry_Template_18_Columns.xlsx';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      window.URL.revokeObjectURL(url);
+    } catch (err) {
+      console.error('Error generating Excel template:', err);
+      alert('Failed to generate Excel template.');
+    }
   };
 
   // Helper: read a cell value trying multiple possible column name variants safely
@@ -1812,10 +1647,25 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
       const bankAccountNumber = colVal(row, 'Bank Account Number', 'BankAccountNumber', 'bank_account_number', 'AccountNo');
       const ifscCode = colVal(row, 'IFSC Code', 'IFSCCode', 'ifsc_code', 'IFSC');
 
-      // 1. Required fields check
-      if (!companyName) errors.push('Company Name is required');
+      // 1. Required fields check & Strict Master Company matching (No typing, only select / copy-paste allowed)
+      const matchedCompany = (Array.isArray(dbCompanyList) ? dbCompanyList : []).find(
+        c => c && c.name && c.name.trim().toUpperCase() === companyName.trim().toUpperCase()
+      );
+
+      if (!companyName) {
+        errors.push('Company Name is required');
+      } else if (!matchedCompany) {
+        errors.push(`Unregistered Company "${companyName}" — Not in Company Master. (No direct typing allowed; select or copy-paste from Master List).`);
+      }
+
       if (!invoiceNo) errors.push('Invoice No is required');
       if (isNaN(cleanAmt) || cleanAmt <= 0) errors.push('Amount must be a numeric value greater than 0');
+
+      const finalAddress = (matchedCompany && matchedCompany.address) || address;
+      const finalGst = (matchedCompany && matchedCompany.gstNumber) || gstNumber;
+      const finalPhone = (matchedCompany && matchedCompany.phoneNumber) || phoneNumber;
+      const finalBank = (matchedCompany && matchedCompany.bankAccountNumber) || bankAccountNumber;
+      const finalIfsc = (matchedCompany && matchedCompany.ifscCode) || ifscCode;
 
       // Auto-assign or sequence register number
       if (!regNo) {
@@ -1844,9 +1694,9 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
         data: {
           billRegisterNo: regNo,
           receivedDate,
-          companyName,
-          address,
-          companyNameAndAddress: [companyName, address].filter(Boolean).join(', '),
+          companyName: matchedCompany ? matchedCompany.name.toUpperCase() : companyName.toUpperCase(),
+          address: finalAddress,
+          companyNameAndAddress: [matchedCompany ? matchedCompany.name.toUpperCase() : companyName.toUpperCase(), finalAddress].filter(Boolean).join(', '),
           invoiceNo,
           invoiceDate,
           amount: isNaN(cleanAmt) ? 0 : cleanAmt,
@@ -1858,10 +1708,10 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
           detailHead,
           billForwardTo: forwardTo,
           targetStockOfficer: forwardTo,
-          companyGst: gstNumber === '-' ? '' : gstNumber,
-          companyPhone: phoneNumber === '-' ? '' : phoneNumber,
-          companyBank: bankAccountNumber === '-' ? '' : bankAccountNumber,
-          companyIfsc: ifscCode === '-' ? '' : ifscCode
+          companyGst: finalGst === '-' ? '' : finalGst,
+          companyPhone: finalPhone === '-' ? '' : finalPhone,
+          companyBank: finalBank === '-' ? '' : finalBank,
+          companyIfsc: finalIfsc === '-' ? '' : finalIfsc
         }
       });
     });

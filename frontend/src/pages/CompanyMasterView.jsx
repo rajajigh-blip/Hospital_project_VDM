@@ -172,6 +172,118 @@ const CompanyMasterView = () => {
       return String(idB).localeCompare(String(idA));
     });
 
+  // Bulk Selection State (1 to 5 buttons)
+  const [selectedCompanyIds, setSelectedCompanyIds] = useState(new Set());
+  const [bulkActionLoading, setBulkActionLoading] = useState(false);
+
+  const toggleSelectCompany = (id) => {
+    setSelectedCompanyIds(prev => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const toggleSelectAll = () => {
+    if (filteredCompanies.length === 0) return;
+    if (selectedCompanyIds.size === filteredCompanies.length) {
+      setSelectedCompanyIds(new Set());
+    } else {
+      setSelectedCompanyIds(new Set(filteredCompanies.map(c => c.id)));
+    }
+  };
+
+  const handleForwardedToJao = async () => {
+    if (selectedCompanyIds.size === 0) {
+      alert("Please select at least one company to forward to JAO.");
+      return;
+    }
+
+    const count = selectedCompanyIds.size;
+    const confirmed = window.confirm(`Are you sure you want to forward ${count} selected company(s) to JAO for approval?`);
+    if (!confirmed) return;
+
+    setBulkActionLoading(true);
+    setError('');
+    setSuccess('');
+
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/companies/bulk-forward-jao`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ids: Array.from(selectedCompanyIds),
+          requestedBy: localStorage.getItem('userName') || 'Company Master'
+        })
+      });
+
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setSuccess(`Successfully forwarded ${count} company(s) to JAO for approval!`);
+        setSelectedCompanyIds(new Set());
+        try {
+          const channel = new BroadcastChannel('hospital_company_sync');
+          channel.postMessage({ type: 'APPROVAL_REQUEST_SENT' });
+          channel.close();
+        } catch (e) {}
+      } else {
+        setError(data.message || 'Failed to forward companies to JAO.');
+      }
+    } catch (err) {
+      console.error(err);
+      setError('Connection error while forwarding to JAO.');
+    } finally {
+      setBulkActionLoading(false);
+    }
+  };
+
+  const handleCancelSelection = () => {
+    setSelectedCompanyIds(new Set());
+  };
+
+  const handleBulkDelete = async () => {
+    if (selectedCompanyIds.size === 0) {
+      alert("Please select at least one company to delete.");
+      return;
+    }
+
+    const count = selectedCompanyIds.size;
+    const confirmed = window.confirm(`Are you sure you want to delete ${count} selected company(s) from Master List?`);
+    if (!confirmed) return;
+
+    setBulkActionLoading(true);
+    setError('');
+    setSuccess('');
+
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/companies/bulk-delete`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(Array.from(selectedCompanyIds))
+      });
+
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setSuccess(`Successfully deleted ${count} company(s)!`);
+        setSelectedCompanyIds(new Set());
+        fetchCompanies();
+        try {
+          const channel = new BroadcastChannel('hospital_company_sync');
+          channel.postMessage({ type: 'COMPANIES_UPDATED' });
+          channel.close();
+        } catch (e) {}
+      } else {
+        setError(data.message || 'Failed to delete companies.');
+      }
+    } catch (err) {
+      console.error(err);
+      setError('Connection error while deleting companies.');
+    } finally {
+      setBulkActionLoading(false);
+    }
+  };
+
   // Bulk Excel Upload State
   const [showBulkModal, setShowBulkModal] = useState(false);
   const [bulkFile, setBulkFile] = useState(null);
@@ -547,6 +659,17 @@ const CompanyMasterView = () => {
             <table className="master-table">
               <thead style={{ position: 'sticky', top: 0, zIndex: 1 }}>
                 <tr>
+                  <th style={{ width: '120px', padding: '0.75rem 1rem', verticalAlign: 'middle' }}>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', cursor: 'pointer', margin: 0, fontWeight: '700', color: '#1e293b', fontSize: '0.85rem' }}>
+                      <input 
+                        type="checkbox" 
+                        checked={filteredCompanies.length > 0 && selectedCompanyIds.size === filteredCompanies.length}
+                        onChange={toggleSelectAll}
+                        style={{ width: '16px', height: '16px', accentColor: '#4f46e5', cursor: 'pointer' }}
+                      />
+                      Select all
+                    </label>
+                  </th>
                   <th># ID</th>
                   <th>Company Name</th>
                   <th>GST / Phone</th>
@@ -557,7 +680,15 @@ const CompanyMasterView = () => {
               </thead>
               <tbody>
                 {filteredCompanies.map((company) => (
-                  <tr key={company.id} className="hover-row">
+                  <tr key={company.id} className="hover-row" style={{ backgroundColor: selectedCompanyIds.has(company.id) ? '#f5f3ff' : undefined }}>
+                    <td style={{ textAlign: 'center', width: '50px' }}>
+                      <input 
+                        type="checkbox" 
+                        checked={selectedCompanyIds.has(company.id)}
+                        onChange={() => toggleSelectCompany(company.id)}
+                        style={{ width: '16px', height: '16px', accentColor: '#4f46e5', cursor: 'pointer' }}
+                      />
+                    </td>
                     <td style={{ fontWeight: '700', color: '#4f46e5' }}>{company.id}</td>
                     <td>
                       <div style={{ fontWeight: '600', color: '#1e293b' }}>{company.name}</div>
@@ -597,7 +728,7 @@ const CompanyMasterView = () => {
                 ))}
                 {filteredCompanies.length === 0 && (
                   <tr>
-                    <td colSpan="6" style={{ padding: '3rem', textAlign: 'center', color: '#94a3b8', fontStyle: 'italic' }}>
+                    <td colSpan="7" style={{ padding: '3rem', textAlign: 'center', color: '#94a3b8', fontStyle: 'italic' }}>
                       No companies found in the master list.
                     </td>
                   </tr>
@@ -605,6 +736,81 @@ const CompanyMasterView = () => {
               </tbody>
             </table>
           </div>
+
+          {/* Bottom Action Bar (1 to 5 buttons matching user interface design) */}
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '1.25rem', padding: '0.75rem 0', flexWrap: 'wrap', gap: '1rem', borderTop: '1px solid #f1f5f9' }}>
+            
+            {/* Button 3: Forwarded to JAO */}
+            <button
+              type="button"
+              onClick={handleForwardedToJao}
+              disabled={bulkActionLoading || selectedCompanyIds.size === 0}
+              style={{
+                backgroundColor: '#3b82f6',
+                color: 'white',
+                padding: '0.65rem 1.75rem',
+                borderRadius: '0.5rem',
+                border: 'none',
+                fontWeight: '700',
+                fontSize: '0.95rem',
+                cursor: (bulkActionLoading || selectedCompanyIds.size === 0) ? 'not-allowed' : 'pointer',
+                opacity: (bulkActionLoading || selectedCompanyIds.size === 0) ? 0.6 : 1,
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.5rem',
+                boxShadow: '0 2px 4px rgba(59, 130, 246, 0.3)'
+              }}
+            >
+              📤 Forwarded to JAO {selectedCompanyIds.size > 0 && `(${selectedCompanyIds.size})`}
+            </button>
+
+            {/* Right Buttons: Cancel (4) & Deleted (5) */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
+              <button
+                type="button"
+                onClick={handleCancelSelection}
+                disabled={selectedCompanyIds.size === 0}
+                style={{
+                  backgroundColor: '#f1f5f9',
+                  color: '#475569',
+                  padding: '0.65rem 1.75rem',
+                  borderRadius: '0.5rem',
+                  border: '1.5px solid #cbd5e1',
+                  fontWeight: '700',
+                  fontSize: '0.95rem',
+                  cursor: selectedCompanyIds.size === 0 ? 'not-allowed' : 'pointer',
+                  opacity: selectedCompanyIds.size === 0 ? 0.6 : 1
+                }}
+              >
+                Cancel
+              </button>
+
+              <button
+                type="button"
+                onClick={handleBulkDelete}
+                disabled={bulkActionLoading || selectedCompanyIds.size === 0}
+                style={{
+                  backgroundColor: '#dc2626',
+                  color: 'white',
+                  padding: '0.65rem 1.75rem',
+                  borderRadius: '0.5rem',
+                  border: 'none',
+                  fontWeight: '700',
+                  fontSize: '0.95rem',
+                  cursor: (bulkActionLoading || selectedCompanyIds.size === 0) ? 'not-allowed' : 'pointer',
+                  opacity: (bulkActionLoading || selectedCompanyIds.size === 0) ? 0.6 : 1,
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.5rem',
+                  boxShadow: '0 2px 4px rgba(220, 38, 38, 0.3)'
+                }}
+              >
+                <Trash2 size={16} /> Deleted {selectedCompanyIds.size > 0 && `(${selectedCompanyIds.size})`}
+              </button>
+            </div>
+
+          </div>
+
         </div>
       </div>
 
