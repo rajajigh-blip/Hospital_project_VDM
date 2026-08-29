@@ -1,10 +1,10 @@
 import React, { useState, useEffect } from 'react';
-import { Search, Plus, Save, Trash2, Edit2, Building2, MapPin, Hash, Phone, CreditCard, CheckCircle2, AlertCircle, Download } from 'lucide-react';
+import { Search, Plus, Save, Trash2, Edit2, Building2, MapPin, Hash, Phone, CreditCard, CheckCircle2, AlertCircle, Download, ArrowLeft } from 'lucide-react';
 import * as XLSX from 'xlsx';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
 
-const CompanyMasterView = () => {
+const CompanyMasterView = ({ onBack }) => {
   const [companies, setCompanies] = useState([]);
   const [searchTerm, setSearchTerm] = useState('');
   const [loading, setLoading] = useState(false);
@@ -491,9 +491,32 @@ const CompanyMasterView = () => {
 
   return (
     <div className="company-master-container" style={{ padding: '2rem', maxWidth: '1200px' }}>
-      <div className="bill-page-header" style={{ marginBottom: '2rem' }}>
-        <h1 style={{ fontSize: '1.8rem', color: '#1e293b', fontWeight: '700', marginBottom: '0.5rem' }}>Company Details Management</h1>
-        <p style={{ color: '#64748b' }}>Add and manage master list of companies for billing</p>
+      <div className="bill-page-header" style={{ marginBottom: '2rem', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '1rem' }}>
+        <div>
+          <h1 style={{ fontSize: '1.8rem', color: '#1e293b', fontWeight: '700', marginBottom: '0.5rem' }}>Company Details Management</h1>
+          <p style={{ color: '#64748b', margin: 0 }}>Add and manage master list of companies for billing</p>
+        </div>
+        {onBack && (
+          <button
+            type="button"
+            onClick={onBack}
+            style={{
+              backgroundColor: '#f1f5f9',
+              color: '#334155',
+              border: '1.5px solid #cbd5e1',
+              padding: '0.6rem 1.25rem',
+              borderRadius: '0.5rem',
+              fontWeight: '700',
+              cursor: 'pointer',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '0.5rem',
+              fontSize: '0.95rem'
+            }}
+          >
+            <ArrowLeft size={18} /> ⬅ Back to New Bill Entry
+          </button>
+        )}
       </div>
 
       <div style={{ display: 'grid', gridTemplateColumns: '400px 1fr', gap: '2rem', alignItems: 'start' }}>
