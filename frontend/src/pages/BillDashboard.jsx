@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { Receipt, FileText, LogOut, UploadCloud, CheckCircle2, Package, ArrowLeft, BookOpen, X, Building2, Search, RefreshCw, ChevronLeft, ChevronRight, Clock, Download, Lock, ShieldCheck, Mail, FileSpreadsheet, Trash2 } from 'lucide-react';
 import MasterBillsView from './MasterBillsView';
 import CompanyMasterView from './CompanyMasterView';
+import ErrorBoundary from '../components/ErrorBoundary';
 import './BillDashboard.css';
 import * as XLSX from 'xlsx';
 import ExcelJS from 'exceljs';
@@ -2943,7 +2944,9 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
 
           {activeTab === 'COMPANY_MASTER' && (
             <div style={{ flexGrow: 1, overflowY: 'auto' }}>
-              <CompanyMasterView onBack={() => setActiveTab('NEW_BILL')} />
+              <ErrorBoundary>
+                <CompanyMasterView onBack={() => setActiveTab('NEW_BILL')} />
+              </ErrorBoundary>
             </div>
           )}
         </div>

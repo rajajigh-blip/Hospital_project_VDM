@@ -23,6 +23,18 @@ const CompanyMasterView = ({ onBack }) => {
 
   const [isEditing, setIsEditing] = useState(false);
 
+  // Bulk Selection State (1 to 5 buttons)
+  const [selectedCompanyIds, setSelectedCompanyIds] = useState(new Set());
+  const [bulkActionLoading, setBulkActionLoading] = useState(false);
+
+  // Bulk Excel Upload State
+  const [showBulkModal, setShowBulkModal] = useState(false);
+  const [bulkFile, setBulkFile] = useState(null);
+  const [bulkPreview, setBulkPreview] = useState([]);
+  const [bulkImporting, setBulkImporting] = useState(false);
+  const [bulkError, setBulkError] = useState('');
+  const [bulkSuccess, setBulkSuccess] = useState('');
+
   useEffect(() => {
     fetchCompanies();
   }, []);
@@ -33,9 +45,12 @@ const CompanyMasterView = ({ onBack }) => {
       const res = await fetch(`${API_BASE_URL}/api/companies`);
       if (res.ok) {
         const data = await res.json();
-        setCompanies(data);
+        setCompanies(Array.isArray(data) ? data : []);
+      } else {
+        setCompanies([]);
       }
     } catch (err) {
+      setCompanies([]);
       setError("Failed to load companies.");
     } finally {
       setLoading(false);
@@ -44,7 +59,7 @@ const CompanyMasterView = ({ onBack }) => {
 
   const handleInputChange = (e) => {
     const { name, value } = e.target;
-    setFormData({ ...formData, [name]: value.toUpperCase() });
+    setFormData({ ...formData, [name]: (value || '').toUpperCase() });
   };
 
   const resetForm = () => {
@@ -62,7 +77,7 @@ const CompanyMasterView = ({ onBack }) => {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!formData.name) {
+    if (!formData.name || !formData.name.trim()) {
       setError("Company Name is required.");
       return;
     }
@@ -74,14 +89,16 @@ const CompanyMasterView = ({ onBack }) => {
     ]);
     const getCleanWords = (name) => {
       if (!name) return [];
-      return name.toLowerCase()
+      return String(name).toLowerCase()
         .replace(/[^a-z0-9\s]/g, ' ')
         .split(/\s+/)
         .filter(word => word.length >= 2 && !GENERIC_WORDS.has(word));
     };
     const newWords = getCleanWords(formData.name);
+    const safeCompanies = Array.isArray(companies) ? companies : [];
     if (newWords.length >= 2) {
-      for (const c of companies) {
+      for (const c of safeCompanies) {
+        if (!c || !c.name) continue;
         if (isEditing && c.id === formData.id) continue;
         if (c.name.trim().toLowerCase() === formData.name.trim().toLowerCase()) {
           setError(`Company with this name already exists: "${c.name}"`);
@@ -111,6 +128,11 @@ const CompanyMasterView = ({ onBack }) => {
         setSuccess(isEditing ? "Company updated successfully!" : "Company added successfully!");
         resetForm();
         fetchCompanies();
+        try {
+          const channel = new BroadcastChannel('hospital_company_sync');
+          channel.postMessage({ type: 'COMPANIES_UPDATED' });
+          channel.close();
+        } catch (e) {}
       } else {
         const errorData = await res.json().catch(() => ({}));
         setError(errorData.message || "Failed to save company details.");
@@ -123,9 +145,10 @@ const CompanyMasterView = ({ onBack }) => {
   };
 
   const handleEdit = (company) => {
+    if (!company) return;
     setFormData({
       id: company.id,
-      name: company.name,
+      name: company.name || '',
       address: company.address || '',
       gstNumber: company.gstNumber || '',
       phoneNumber: company.phoneNumber || '',
@@ -147,6 +170,11 @@ const CompanyMasterView = ({ onBack }) => {
       if (res.ok) {
         setSuccess("Company deleted successfully!");
         fetchCompanies();
+        try {
+          const channel = new BroadcastChannel('hospital_company_sync');
+          channel.postMessage({ type: 'COMPANIES_UPDATED' });
+          channel.close();
+        } catch (e) {}
         if (formData.id === id) resetForm();
       } else {
         setError("Failed to delete company.");
@@ -158,23 +186,20 @@ const CompanyMasterView = ({ onBack }) => {
     }
   };
 
-  const filteredCompanies = companies
-    .filter(c => 
-      c.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      (c.gstNumber && c.gstNumber.toLowerCase().includes(searchTerm.toLowerCase()))
-    )
+  const filteredCompanies = (Array.isArray(companies) ? companies : [])
+    .filter(c => {
+      if (!c) return false;
+      const q = (searchTerm || '').toLowerCase();
+      const nameMatch = c.name ? String(c.name).toLowerCase().includes(q) : false;
+      const gstMatch = c.gstNumber ? String(c.gstNumber).toLowerCase().includes(q) : false;
+      const addrMatch = c.address ? String(c.address).toLowerCase().includes(q) : false;
+      return nameMatch || gstMatch || addrMatch;
+    })
     .sort((a, b) => {
-      const idA = Number(a.id) || a.id;
-      const idB = Number(b.id) || b.id;
-      if (typeof idA === 'number' && typeof idB === 'number') {
-        return idB - idA;
-      }
-      return String(idB).localeCompare(String(idA));
+      const idA = Number(a?.id) || 0;
+      const idB = Number(b?.id) || 0;
+      return idB - idA;
     });
-
-  // Bulk Selection State (1 to 5 buttons)
-  const [selectedCompanyIds, setSelectedCompanyIds] = useState(new Set());
-  const [bulkActionLoading, setBulkActionLoading] = useState(false);
 
   const toggleSelectCompany = (id) => {
     setSelectedCompanyIds(prev => {
@@ -283,14 +308,6 @@ const CompanyMasterView = ({ onBack }) => {
       setBulkActionLoading(false);
     }
   };
-
-  // Bulk Excel Upload State
-  const [showBulkModal, setShowBulkModal] = useState(false);
-  const [bulkFile, setBulkFile] = useState(null);
-  const [bulkPreview, setBulkPreview] = useState([]);
-  const [bulkImporting, setBulkImporting] = useState(false);
-  const [bulkError, setBulkError] = useState('');
-  const [bulkSuccess, setBulkSuccess] = useState('');
 
   const downloadSampleTemplate = () => {
     const sampleData = [
