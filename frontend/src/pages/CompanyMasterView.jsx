@@ -309,6 +309,24 @@ const CompanyMasterView = ({ onBack }) => {
     }
   };
 
+  const exportToExcel = () => {
+    if (!filteredCompanies || filteredCompanies.length === 0) return;
+    const excelData = filteredCompanies.map(c => ({
+      'ID': c.id || '',
+      'Company Name': c.name || '',
+      'Full Address': c.address || '',
+      'GST Number': c.gstNumber || '',
+      'Phone Number': c.phoneNumber || '',
+      'Bank Account Number': c.bankAccountNumber || '',
+      'IFSC Code': c.ifscCode || ''
+    }));
+
+    const ws = XLSX.utils.json_to_sheet(excelData);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, "Registered_Companies");
+    XLSX.writeFile(wb, `Company_Master_List_${new Date().toISOString().slice(0, 10)}.xlsx`);
+  };
+
   const downloadSampleTemplate = () => {
     const sampleData = [
       {
