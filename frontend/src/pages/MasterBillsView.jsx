@@ -7,14 +7,83 @@ const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080
 
 const formatDateToDMY = (dateStr) => {
   if (!dateStr) return '';
-  const parts = dateStr.split('-');
+  const str = String(dateStr).trim();
+  const parts = str.split(/[-/.]/);
   if (parts.length === 3) {
     if (parts[0].length === 4) {
-      return `${parts[2]}/${parts[1]}/${parts[0]}`;
+      return `${parts[2]}-${parts[1]}-${parts[0]}`;
     }
-    return `${parts[0]}/${parts[1]}/${parts[2]}`;
+    return `${parts[0]}-${parts[1]}-${parts[2]}`;
   }
-  return dateStr;
+  return str;
+};
+
+const formatDateDot = (dateStr) => {
+  if (!dateStr) return '';
+  const str = String(dateStr).trim();
+  if (/^\d{4}-\d{2}-\d{2}/.test(str)) {
+    const parts = str.substring(0, 10).split('-');
+    return `${parts[2]}.${parts[1]}.${parts[0]}`;
+  }
+  if (/^\d{2}[-/.]\d{2}[-/.]\d{4}/.test(str)) {
+    const parts = str.substring(0, 10).split(/[-/.]/);
+    return `${parts[0]}.${parts[1]}.${parts[2]}`;
+  }
+  return str;
+};
+
+const getDashboardShortName = (bill) => {
+  if (!bill) return 'NBE';
+  
+  const candidate = [
+    bill.rdFrom,
+    bill.lastReceivedFrom,
+    bill.returnedFrom,
+    bill.returnedBy,
+    bill.returnFrom,
+    bill.sourceAssistant,
+    bill.assistantTypeSource,
+    bill.targetStockOfficer,
+    bill.billForwardTo,
+    bill.currentStage,
+    bill.billStatus,
+    bill.status
+  ].filter(Boolean).map(s => String(s).trim());
+
+  for (const raw of candidate) {
+    if (/SO[-_ ]?1|STOCK[-_ ]?OFFICER[-_ ]?1/i.test(raw)) return 'SO-1';
+    if (/SO[-_ ]?2|STOCK[-_ ]?OFFICER[-_ ]?2/i.test(raw)) return 'SO-2';
+    if (/SO[-_ ]?3|STOCK[-_ ]?OFFICER[-_ ]?3/i.test(raw)) return 'SO-3';
+    if (/SO[-_ ]?4|STOCK[-_ ]?OFFICER[-_ ]?4/i.test(raw)) return 'SO-4';
+    if (/SO[-_ ]?5|STOCK[-_ ]?OFFICER[-_ ]?5/i.test(raw)) return 'SO-5';
+    if (/RECORD[-_ ]?CLERK|RECORD[-_ ]?CLER|\bRC\b/i.test(raw)) return 'RC';
+    if (/\bA[-_ ]?1\b|ASSISTANT[-_ ]?1\b/i.test(raw)) return 'A1';
+    if (/\bA[-_ ]?2\b|ASSISTANT[-_ ]?2\b/i.test(raw)) return 'A2';
+    if (/\bA[-_ ]?3\b|ASSISTANT[-_ ]?3\b|ASSI3TANT/i.test(raw)) return 'A3';
+    if (/CMCHIS|\bA[-_ ]?4\b|ASSISTANT[-_ ]?4\b/i.test(raw)) return 'CMCHIS';
+    if (/SUPERINTENDENT|OFFICE[-_ ]?SUPERINTENDENT|\bOS\b/i.test(raw)) return 'OS';
+    if (/JUNIOR[-_ ]?(?:ACCOUNT|ACCOUTN|ADMINISTRATIVE)[-_ ]?OFFICER|\bJAO\b/i.test(raw)) return 'JAO';
+    if (/BILL[-_ ]?SECTION|\bBSO\b/i.test(raw)) return 'BSO';
+  }
+
+  return 'NBE';
+};
+
+const formatStatusRdDate = (bill) => {
+  if (!bill) return '—';
+  let dateStr = bill.receivedDate || bill.rdDate || bill.lastReceivedDate || (bill.createdAt ? String(bill.createdAt).substring(0, 10) : '') || bill.invoiceDate || '';
+  let formattedDate = '';
+  if (dateStr) {
+    formattedDate = formatDateDot(dateStr);
+  } else {
+    const today = new Date();
+    const dd = String(today.getDate()).padStart(2, '0');
+    const mm = String(today.getMonth() + 1).padStart(2, '0');
+    const yyyy = today.getFullYear();
+    formattedDate = `${dd}.${mm}.${yyyy}`;
+  }
+  const shortName = getDashboardShortName(bill);
+  return `${formattedDate}-${shortName}`;
 };
 
 const formatAmountInRupees = (amt) => {
@@ -1307,7 +1376,7 @@ Please verify the Invoice Number before proceeding.`);
                     style={{ width: '16px', height: '16px', cursor: 'pointer', accentColor: '#4f46e5' }}
                   />
                 </th>
-                {['Actions', '#', 'Bill Register No', 'Where the Bills In', 'Received Date', 'Company Name', 'Address', 'Invoice No', 'Invoice Date', 'Amount (₹)', 'Supply Order No', 'Supply Order Date', 'Sub Head', 'Detail Head', 'Forwarded To', 'Stock Book', 'Page No', 'Payment Status', 'Payment Mode', 'Paid Inv Amt (₹)', 'Bill Net Amt (₹)', 'Paid Date', 'Cheque/Token', 'Invoice', 'Supply Order', 'Created At'].map(h => (
+                {['Actions', '#', 'Bill Register No', 'Status-Rd Date', 'Where the Bills In', 'Received Date', 'Company Name', 'Address', 'Invoice No', 'Invoice Date', 'Amount (₹)', 'Supply Order No', 'Supply Order Date', 'Sub Head', 'Detail Head', 'Forwarded To', 'Stock Book', 'Page No', 'Payment Status', 'Payment Mode', 'Paid Inv Amt (₹)', 'Bill Net Amt (₹)', 'Paid Date', 'Cheque/Token', 'Invoice', 'Supply Order', 'Created At'].map(h => (
                   <th key={h} style={thStyle({ color: '#3730a3' })}>{h}</th>
                 ))}
               </tr>
@@ -1317,6 +1386,7 @@ Please verify the Invoice Number before proceeding.`);
                 const forwarded = isBillForwarded(b);
                 const isChecked = selectedBills.has(b.id);
                 const displayRegNo = formatBillRegisterNo(b.billRegisterNo, b.receivedDate, b.invoiceDate, b.id);
+                const statusRdDate = formatStatusRdDate(b);
                 const parts = b.companyNameAndAddress ? b.companyNameAndAddress.split(', ') : [''];
                 const companyName = parts[0] || '—';
                 const address = parts.length > 1 ? parts.slice(1).join(', ') : '—';
@@ -1338,6 +1408,9 @@ Please verify the Invoice Number before proceeding.`);
                     <td style={tdStyle({ color: '#94a3b8' })}>{(currentPage - 1) * itemsPerPage + i + 1}</td>
                     <td style={tdStyle({ fontWeight: '700', whiteSpace: 'nowrap' })}>
                       <span style={{ backgroundColor: '#e0e7ff', color: '#3730a3', padding: '0.25rem 0.55rem', borderRadius: '0.35rem', fontFamily: 'monospace', fontSize: '0.85rem' }}>{displayRegNo}</span>
+                    </td>
+                    <td style={tdStyle()}>
+                      <span style={{ padding: '0.25rem 0.55rem', borderRadius: '0.375rem', fontSize: '0.8rem', fontWeight: '700', backgroundColor: '#eff6ff', color: '#1e40af', border: '1px solid #bfdbfe', whiteSpace: 'nowrap', fontFamily: 'monospace' }}>{statusRdDate}</span>
                     </td>
                     <td style={tdStyle()}>
                       {(() => {

@@ -1,17 +1,18 @@
 package com.example.demo.controller;
 
 import com.example.demo.entity.Company;
+import com.example.demo.entity.CompanyApprovalRequest;
 import com.example.demo.repository.CompanyRepository;
+import com.example.demo.repository.CompanyApprovalRequestRepository;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.web.bind.annotation.DeleteMapping;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RestController;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.*;
 
+import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 
 @RestController
 @RequestMapping("/api/companies")
@@ -19,6 +20,9 @@ public class CompanyController {
 
     @Autowired
     private CompanyRepository companyRepository;
+
+    @Autowired
+    private CompanyApprovalRequestRepository approvalRequestRepository;
 
     @GetMapping
     public List<Company> getAllCompanies() {
@@ -67,15 +71,15 @@ public class CompanyController {
     }
 
     @PostMapping
-    public org.springframework.http.ResponseEntity<?> saveCompany(@RequestBody Company company) {
+    public ResponseEntity<?> saveCompany(@RequestBody Company company) {
         if (company.getName() == null || company.getName().trim().isEmpty()) {
-            return org.springframework.http.ResponseEntity.badRequest().body(java.util.Map.of("message", "Company name is required"));
+            return ResponseEntity.badRequest().body(Map.of("message", "Company name is required"));
         }
 
         List<Company> allCompanies = companyRepository.findAll();
         Company conflict = findSharedWordsConflict(company.getName(), allCompanies, company.getId());
         if (conflict != null) {
-            return org.springframework.http.ResponseEntity.badRequest().body(java.util.Map.of(
+            return ResponseEntity.badRequest().body(Map.of(
                 "message", "Company name cannot be registered because it shares two or more core words with existing company: '" + conflict.getName() + "'"
             ));
         }
@@ -87,13 +91,183 @@ public class CompanyController {
             if (company.getPhoneNumber() != null) existing.setPhoneNumber(company.getPhoneNumber());
             if (company.getBankAccountNumber() != null) existing.setBankAccountNumber(company.getBankAccountNumber());
             if (company.getIfscCode() != null) existing.setIfscCode(company.getIfscCode());
-            return org.springframework.http.ResponseEntity.ok(companyRepository.save(existing));
+            return ResponseEntity.ok(companyRepository.save(existing));
         }
-        return org.springframework.http.ResponseEntity.ok(companyRepository.save(company));
+        return ResponseEntity.ok(companyRepository.save(company));
     }
 
     @DeleteMapping("/{id}")
     public void deleteCompany(@PathVariable Long id) {
         companyRepository.deleteById(id);
+    }
+
+    // ── Submit Company Approval Request directly from Billing Entry ─────────────
+    @PostMapping("/request-approval")
+    public ResponseEntity<?> requestCompanyApproval(@RequestBody CompanyApprovalRequest req) {
+        if (req.getName() == null || req.getName().trim().isEmpty()) {
+            return ResponseEntity.badRequest().body(Map.of("success", false, "message", "Company name is required"));
+        }
+
+        req.setName(req.getName().trim().toUpperCase());
+        if (req.getAddress() != null) req.setAddress(req.getAddress().trim().toUpperCase());
+        if (req.getGstNumber() != null) req.setGstNumber(req.getGstNumber().trim().toUpperCase());
+        if (req.getIfscCode() != null) req.setIfscCode(req.getIfscCode().trim().toUpperCase());
+        if (req.getRequestDate() == null) req.setRequestDate(LocalDate.now());
+        req.setStatus("PENDING");
+        req.setCreatedAt(LocalDateTime.now());
+
+        CompanyApprovalRequest saved = approvalRequestRepository.save(req);
+        return ResponseEntity.ok(Map.of(
+            "success", true,
+            "message", "Company approval request submitted to JAO successfully",
+            "request", saved
+        ));
+    }
+
+    // ── Get Pending Approvals for JAO ──────────────────────────────────────────
+    @GetMapping("/approvals/pending")
+    public List<CompanyApprovalRequest> getPendingApprovals() {
+        return approvalRequestRepository.findByStatusOrderByRequestDateDesc("PENDING");
+    }
+
+    // ── Get All Approvals History ─────────────────────────────────────────────
+    @GetMapping("/approvals")
+    public List<CompanyApprovalRequest> getAllApprovals() {
+        return approvalRequestRepository.findAllByOrderByCreatedAtDesc();
+    }
+
+    // ── JAO Approves Company Request ───────────────────────────────────────────
+    @PostMapping("/approvals/{id}/approve")
+    public ResponseEntity<?> approveCompanyRequest(@PathVariable Long id, @RequestBody(required = false) Map<String, String> body) {
+        Optional<CompanyApprovalRequest> opt = approvalRequestRepository.findById(id);
+        if (opt.isEmpty()) {
+            return ResponseEntity.status(404).body(Map.of("success", false, "message", "Approval request not found"));
+        }
+
+        CompanyApprovalRequest req = opt.get();
+        req.setStatus("APPROVED");
+        req.setReviewedAt(LocalDateTime.now());
+        req.setReviewedBy(body != null && body.containsKey("reviewedBy") ? body.get("reviewedBy") : "JAO");
+        if (body != null && body.containsKey("remarks")) {
+            req.setReviewRemarks(body.get("remarks"));
+        }
+        approvalRequestRepository.save(req);
+
+        // Add or update Company Master
+        Company existing = companyRepository.findByName(req.getName());
+        if (existing == null) {
+            Company newComp = new Company(
+                req.getName(),
+                req.getAddress(),
+                req.getGstNumber(),
+                req.getPhoneNumber(),
+                req.getBankAccountNumber(),
+                req.getIfscCode()
+            );
+            companyRepository.save(newComp);
+        } else {
+            if (req.getAddress() != null) existing.setAddress(req.getAddress());
+            if (req.getGstNumber() != null) existing.setGstNumber(req.getGstNumber());
+            if (req.getPhoneNumber() != null) existing.setPhoneNumber(req.getPhoneNumber());
+            if (req.getBankAccountNumber() != null) existing.setBankAccountNumber(req.getBankAccountNumber());
+            if (req.getIfscCode() != null) existing.setIfscCode(req.getIfscCode());
+            companyRepository.save(existing);
+        }
+
+        return ResponseEntity.ok(Map.of(
+            "success", true,
+            "message", "Company approved and added to Company Master successfully",
+            "companyName", req.getName()
+        ));
+    }
+
+    // ── JAO Rejects Company Request ───────────────────────────────────────────
+    @PostMapping("/approvals/{id}/reject")
+    public ResponseEntity<?> rejectCompanyRequest(@PathVariable Long id, @RequestBody(required = false) Map<String, String> body) {
+        Optional<CompanyApprovalRequest> opt = approvalRequestRepository.findById(id);
+        if (opt.isEmpty()) {
+            return ResponseEntity.status(404).body(Map.of("success", false, "message", "Approval request not found"));
+        }
+
+        CompanyApprovalRequest req = opt.get();
+        req.setStatus("REJECTED");
+        req.setReviewedAt(LocalDateTime.now());
+        req.setReviewedBy(body != null && body.containsKey("reviewedBy") ? body.get("reviewedBy") : "JAO");
+        if (body != null && body.containsKey("remarks")) {
+            req.setReviewRemarks(body.get("remarks"));
+        }
+        approvalRequestRepository.save(req);
+
+        return ResponseEntity.ok(Map.of(
+            "success", true,
+            "message", "Company request rejected",
+            "companyName", req.getName()
+        ));
+    }
+
+    // ── Bulk Import Companies from Excel ──────────────────────────────────────
+    @PostMapping("/bulk-import")
+    public ResponseEntity<?> bulkImportCompanies(@RequestBody List<Map<String, String>> companyList) {
+        if (companyList == null || companyList.isEmpty()) {
+            return ResponseEntity.badRequest().body(Map.of("success", false, "message", "Empty company list"));
+        }
+
+        List<Company> allExisting = companyRepository.findAll();
+        java.util.Set<String> existingNames = new java.util.HashSet<>();
+        for (Company c : allExisting) {
+            if (c.getName() != null) existingNames.add(c.getName().trim().toUpperCase());
+        }
+
+        int importedCount = 0;
+        int skippedCount = 0;
+        List<String> skippedNames = new java.util.ArrayList<>();
+        List<Company> toSave = new java.util.ArrayList<>();
+
+        for (Map<String, String> item : companyList) {
+            String name = item.get("name") != null ? item.get("name").trim().toUpperCase() : "";
+            if (name.isEmpty()) {
+                skippedCount++;
+                continue;
+            }
+
+            if (existingNames.contains(name)) {
+                skippedCount++;
+                skippedNames.add(name + " (Already Exists)");
+                continue;
+            }
+
+            Company conflict = findSharedWordsConflict(name, allExisting, null);
+            if (conflict != null) {
+                skippedCount++;
+                skippedNames.add(name + " (Conflict with: " + conflict.getName() + ")");
+                continue;
+            }
+
+            Company c = new Company(
+                name,
+                item.get("address") != null ? item.get("address").trim().toUpperCase() : "",
+                item.get("gstNumber") != null ? item.get("gstNumber").trim().toUpperCase() : "",
+                item.get("phoneNumber") != null ? item.get("phoneNumber").trim() : "",
+                item.get("bankAccountNumber") != null ? item.get("bankAccountNumber").trim() : "",
+                item.get("ifscCode") != null ? item.get("ifscCode").trim().toUpperCase() : ""
+            );
+
+            toSave.add(c);
+            existingNames.add(name);
+            allExisting.add(c);
+            importedCount++;
+        }
+
+        if (!toSave.isEmpty()) {
+            companyRepository.saveAll(toSave);
+        }
+
+        return ResponseEntity.ok(Map.of(
+            "success", true,
+            "importedCount", importedCount,
+            "skippedCount", skippedCount,
+            "skippedNames", skippedNames,
+            "message", String.format("Successfully imported %d company(s). %d skipped.", importedCount, skippedCount)
+        ));
     }
 }

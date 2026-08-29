@@ -10,14 +10,83 @@ const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org
 
 const formatDateToDMY = (dateStr) => {
   if (!dateStr) return '';
-  const parts = dateStr.split('-');
+  const str = String(dateStr).trim();
+  const parts = str.split(/[-/.]/);
   if (parts.length === 3) {
     if (parts[0].length === 4) {
-      return `${parts[2]}/${parts[1]}/${parts[0]}`;
+      return `${parts[2]}-${parts[1]}-${parts[0]}`;
     }
-    return `${parts[0]}/${parts[1]}/${parts[2]}`;
+    return `${parts[0]}-${parts[1]}-${parts[2]}`;
   }
-  return dateStr;
+  return str;
+};
+
+const formatDateDot = (dateStr) => {
+  if (!dateStr) return '';
+  const str = String(dateStr).trim();
+  if (/^\d{4}-\d{2}-\d{2}/.test(str)) {
+    const parts = str.substring(0, 10).split('-');
+    return `${parts[2]}.${parts[1]}.${parts[0]}`;
+  }
+  if (/^\d{2}[-/.]\d{2}[-/.]\d{4}/.test(str)) {
+    const parts = str.substring(0, 10).split(/[-/.]/);
+    return `${parts[0]}.${parts[1]}.${parts[2]}`;
+  }
+  return str;
+};
+
+export const getDashboardShortName = (bill) => {
+  if (!bill) return 'NBE';
+  
+  const candidate = [
+    bill.rdFrom,
+    bill.lastReceivedFrom,
+    bill.returnedFrom,
+    bill.returnedBy,
+    bill.returnFrom,
+    bill.sourceAssistant,
+    bill.assistantTypeSource,
+    bill.targetStockOfficer,
+    bill.billForwardTo,
+    bill.currentStage,
+    bill.billStatus,
+    bill.status
+  ].filter(Boolean).map(s => String(s).trim());
+
+  for (const raw of candidate) {
+    if (/SO[-_ ]?1|STOCK[-_ ]?OFFICER[-_ ]?1/i.test(raw)) return 'SO-1';
+    if (/SO[-_ ]?2|STOCK[-_ ]?OFFICER[-_ ]?2/i.test(raw)) return 'SO-2';
+    if (/SO[-_ ]?3|STOCK[-_ ]?OFFICER[-_ ]?3/i.test(raw)) return 'SO-3';
+    if (/SO[-_ ]?4|STOCK[-_ ]?OFFICER[-_ ]?4/i.test(raw)) return 'SO-4';
+    if (/SO[-_ ]?5|STOCK[-_ ]?OFFICER[-_ ]?5/i.test(raw)) return 'SO-5';
+    if (/RECORD[-_ ]?CLERK|RECORD[-_ ]?CLER|\bRC\b/i.test(raw)) return 'RC';
+    if (/\bA[-_ ]?1\b|ASSISTANT[-_ ]?1\b/i.test(raw)) return 'A1';
+    if (/\bA[-_ ]?2\b|ASSISTANT[-_ ]?2\b/i.test(raw)) return 'A2';
+    if (/\bA[-_ ]?3\b|ASSISTANT[-_ ]?3\b|ASSI3TANT/i.test(raw)) return 'A3';
+    if (/CMCHIS|\bA[-_ ]?4\b|ASSISTANT[-_ ]?4\b/i.test(raw)) return 'CMCHIS';
+    if (/SUPERINTENDENT|OFFICE[-_ ]?SUPERINTENDENT|\bOS\b/i.test(raw)) return 'OS';
+    if (/JUNIOR[-_ ]?(?:ACCOUNT|ACCOUTN|ADMINISTRATIVE)[-_ ]?OFFICER|\bJAO\b/i.test(raw)) return 'JAO';
+    if (/BILL[-_ ]?SECTION|\bBSO\b/i.test(raw)) return 'BSO';
+  }
+
+  return 'NBE';
+};
+
+export const formatStatusRdDate = (bill) => {
+  if (!bill) return '—';
+  let dateStr = bill.receivedDate || bill.rdDate || bill.lastReceivedDate || (bill.createdAt ? String(bill.createdAt).substring(0, 10) : '') || bill.invoiceDate || '';
+  let formattedDate = '';
+  if (dateStr) {
+    formattedDate = formatDateDot(dateStr);
+  } else {
+    const today = new Date();
+    const dd = String(today.getDate()).padStart(2, '0');
+    const mm = String(today.getMonth() + 1).padStart(2, '0');
+    const yyyy = today.getFullYear();
+    formattedDate = `${dd}.${mm}.${yyyy}`;
+  }
+  const shortName = getDashboardShortName(bill);
+  return `${formattedDate}-${shortName}`;
 };
 
 const formatAmountInRupees = (amt) => {
@@ -354,7 +423,23 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
   const [dbCompanyList, setDbCompanyList] = useState([]);
   const [searchTerm, setSearchTerm] = useState('');
   const [showCompanyDropdown, setShowCompanyDropdown] = useState(false);
+  const [companyValidationError, setCompanyValidationError] = useState('');
   const dropdownRef = useRef(null);
+
+  // JAO Company Approval Request State
+  const [showJaoApprovalModal, setShowJaoApprovalModal] = useState(false);
+  const [jaoSubmitting, setJaoSubmitting] = useState(false);
+  const [jaoError, setJaoError] = useState('');
+  const [jaoSuccess, setJaoSuccess] = useState('');
+  const [jaoForm, setJaoForm] = useState({
+    name: '',
+    address: '',
+    gstNumber: '',
+    phoneNumber: '',
+    bankAccountNumber: '',
+    ifscCode: '',
+    billReference: ''
+  });
 
   // Registered bills state
   const [bills, setBills] = useState([]);
@@ -395,7 +480,8 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
       return cLower.includes(q);
     })();
 
-    return m(b.billRegisterNo) || m(b.invoiceNo) || m(b.supplyOrderNo) || companyMatch;
+    const statusRdDate = formatStatusRdDate(b);
+    return m(b.billRegisterNo) || m(b.invoiceNo) || m(b.supplyOrderNo) || m(statusRdDate) || companyMatch;
   });
 
   const totalBillsAmount = filteredBills.reduce((sum, b) => sum + (parseFloat(b.amount) || 0), 0);
@@ -428,7 +514,24 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
       }
     };
     document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
+
+    let companyChannel;
+    try {
+      companyChannel = new BroadcastChannel('hospital_company_sync');
+      companyChannel.onmessage = (msg) => {
+        if (msg.data && (msg.data.type === 'COMPANIES_UPDATED' || msg.data.type === 'COMPANY_APPROVED')) {
+          fetchCompanies();
+          if (msg.data.companyName) {
+            setSearchTerm(msg.data.companyName);
+          }
+        }
+      };
+    } catch (e) {}
+
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      if (companyChannel) companyChannel.close();
+    };
   }, []);
 
   const toggleBillSelect = (id) => {
@@ -862,6 +965,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
     const cName = (company.name || '').toUpperCase();
     setSearchTerm(company.name || '');
     setShowCompanyDropdown(false);
+    setCompanyValidationError('');
     
     setFormData({
       ...formData,
@@ -878,8 +982,63 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
     }
   };
 
+  const handleCompanyPaste = (e) => {
+    const pastedText = (e.clipboardData.getData('text') || '').trim();
+    if (!pastedText) return;
+
+    const upperText = pastedText.toUpperCase();
+    const safeList = Array.isArray(dbCompanyList) ? dbCompanyList : [];
+    const matched = safeList.find(c => c && c.name && c.name.trim().toUpperCase() === upperText);
+
+    if (matched) {
+      e.preventDefault();
+      handleCompanySelect(matched);
+      setCompanyValidationError('');
+    } else {
+      setCompanyValidationError(`❌ Invalid Company "${pastedText}" — Not in Company Master List. Please select an existing company or use "+ Company Not Registered / Send to JAO Approval" below.`);
+    }
+  };
+
+  const handleCompanySearchChange = (e) => {
+    const val = e.target.value;
+    setSearchTerm(val);
+    setShowCompanyDropdown(true);
+
+    const upperVal = val.trim().toUpperCase();
+    const safeList = Array.isArray(dbCompanyList) ? dbCompanyList : [];
+    const matched = safeList.find(c => c && c.name && c.name.trim().toUpperCase() === upperVal);
+
+    if (matched) {
+      setCompanyValidationError('');
+      setFormData({
+        ...formData,
+        companyName: matched.name.toUpperCase(),
+        address: (matched.address || '').toUpperCase(),
+        companyGst: (matched.gstNumber || '').toUpperCase(),
+        companyPhone: matched.phoneNumber || '',
+        companyBank: matched.bankAccountNumber || '',
+        companyIfsc: matched.ifscCode || ''
+      });
+    } else {
+      if (val.trim() && !safeList.some(c => c.name && c.name.toLowerCase().includes(val.toLowerCase()))) {
+        setCompanyValidationError(`❌ "${val}" is not in Master List.`);
+      } else {
+        setCompanyValidationError('');
+      }
+      setFormData(prev => ({
+        ...prev,
+        companyName: '',
+        address: '',
+        companyGst: '',
+        companyPhone: '',
+        companyBank: '',
+        companyIfsc: ''
+      }));
+    }
+  };
+
   const handleCompanyBlur = () => {
-    // Timeout allows the dropdown onClick to fire first before blurring
+    // Timeout allows the dropdown onMouseDown/onClick to fire first before blurring
     setTimeout(() => {
       setSearchTerm(currentSearchTerm => {
         const safeTerm = (currentSearchTerm || '').trim().toUpperCase();
@@ -895,11 +1054,72 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
             companyBank: '',
             companyIfsc: ''
           }));
-          return ''; // clear search term
+          return ''; // clear invalid search term
         }
         return currentSearchTerm;
       });
-    }, 200);
+    }, 250);
+  };
+
+  const handleOpenJaoModal = () => {
+    setJaoForm({
+      name: searchTerm ? searchTerm.toUpperCase() : '',
+      address: '',
+      gstNumber: '',
+      phoneNumber: '',
+      bankAccountNumber: '',
+      ifscCode: '',
+      billReference: (isManualBillNo ? formData.billRegisterNo : predictedNextId) || formData.invoiceNo || ''
+    });
+    setJaoError('');
+    setJaoSuccess('');
+    setShowJaoApprovalModal(true);
+  };
+
+  const handleJaoSubmit = async (e) => {
+    e.preventDefault();
+    if (!jaoForm.name || !jaoForm.name.trim()) {
+      setJaoError('Company Name is required');
+      return;
+    }
+
+    setJaoSubmitting(true);
+    setJaoError('');
+    setJaoSuccess('');
+
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/companies/request-approval`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ...jaoForm,
+          requestedBy: localStorage.getItem('userName') || 'Billing User',
+          requestDate: new Date().toISOString().substring(0, 10)
+        })
+      });
+
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setJaoSuccess(`Company approval request for "${jaoForm.name.toUpperCase()}" submitted to JAO! Once approved by JAO, it will automatically appear in the dropdown.`);
+        try {
+          const channel = new BroadcastChannel('hospital_company_sync');
+          channel.postMessage({ type: 'APPROVAL_REQUEST_SENT' });
+          channel.close();
+        } catch (e) {}
+
+        setTimeout(() => {
+          setShowJaoApprovalModal(false);
+          setJaoSuccess('');
+        }, 2200);
+      } else {
+        setJaoError(data.message || 'Failed to submit request to JAO.');
+      }
+    } catch (err) {
+      console.error(err);
+      setJaoError('Connection error while sending request to JAO.');
+    } finally {
+      setJaoSubmitting(false);
+    }
   };
 
   const handleInvoiceChange = (e) => {
@@ -1993,18 +2213,61 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                     </div>
 
                     <div className="bill-form-group" ref={dropdownRef} style={{ position: 'relative' }}>
-                      <label>Company Name *</label>
-                      <input 
-                        type="text"
-                        name="companyName"
-                        value={searchTerm}
-                        onChange={handleChange}
-                        onFocus={() => setShowCompanyDropdown(true)}
-                        onBlur={handleCompanyBlur}
-                        autoComplete="off"
-                        placeholder="Type to search company..."
-                        required
-                      />
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.4rem' }}>
+                        <label style={{ margin: 0, fontWeight: '700' }}>Company Name *</label>
+                        <button
+                          type="button"
+                          onClick={handleOpenJaoModal}
+                          style={{
+                            background: 'none',
+                            border: 'none',
+                            color: '#4f46e5',
+                            fontSize: '0.82rem',
+                            fontWeight: '700',
+                            cursor: 'pointer',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '0.25rem',
+                            textDecoration: 'underline'
+                          }}
+                        >
+                          + Company Not Registered / Send to JAO Approval
+                        </button>
+                      </div>
+
+                      <div style={{ position: 'relative' }}>
+                        <input 
+                          type="text"
+                          name="companyName"
+                          value={searchTerm}
+                          onChange={handleCompanySearchChange}
+                          onPaste={handleCompanyPaste}
+                          onFocus={() => setShowCompanyDropdown(true)}
+                          onBlur={handleCompanyBlur}
+                          autoComplete="off"
+                          placeholder="▼ Select Company (Type to search Master List)..."
+                          required
+                          style={{
+                            width: '100%',
+                            borderColor: companyValidationError ? '#ef4444' : (formData.companyName ? '#10b981' : '#cbd5e1'),
+                            backgroundColor: formData.companyName ? '#f0fdf4' : 'white',
+                            paddingRight: formData.companyName ? '8.5rem' : '1rem'
+                          }}
+                        />
+                        {formData.companyName && (
+                          <span style={{ position: 'absolute', right: '0.75rem', top: '50%', transform: 'translateY(-50%)', color: '#10b981', fontWeight: '700', fontSize: '0.8rem', backgroundColor: '#dcfce7', padding: '0.15rem 0.45rem', borderRadius: '0.25rem' }}>
+                            ✓ Master Selected
+                          </span>
+                        )}
+                      </div>
+
+                      {companyValidationError && (
+                        <div style={{ color: '#dc2626', fontSize: '0.8rem', marginTop: '0.35rem', display: 'flex', alignItems: 'center', gap: '0.35rem', backgroundColor: '#fef2f2', padding: '0.4rem 0.6rem', borderRadius: '0.25rem', border: '1px solid #fecaca' }}>
+                          <AlertCircle size={14} />
+                          <span>{companyValidationError}</span>
+                        </div>
+                      )}
+
                       {showCompanyDropdown && (
                         <div className="company-dropdown">
                             {filteredCompanies.length > 0 ? (
@@ -2012,32 +2275,45 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                                 <div 
                                   key={index} 
                                   className="company-dropdown-item"
-                                  onClick={() => handleCompanySelect(company)}
-                                  style={{ display: 'flex', flexDirection: 'column', padding: '0.6rem 0.8rem', borderBottom: '1px solid #f1f5f9' }}
+                                  onMouseDown={() => handleCompanySelect(company)}
+                                  style={{ display: 'flex', flexDirection: 'column', padding: '0.6rem 0.8rem', borderBottom: '1px solid #f1f5f9', cursor: 'pointer' }}
                                 >
-                                  <div style={{ fontWeight: '600', color: '#1e293b' }}>{company.id}. {company.name}</div>
+                                  <div style={{ fontWeight: '700', color: '#1e293b' }}>{company.id}. {company.name}</div>
                                   {company.address && <div style={{ fontSize: '0.75rem', color: '#64748b', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{company.address}</div>}
-                                  {company.gstNumber && <div style={{ fontSize: '0.7rem', color: '#94a3b8' }}>GST: {company.gstNumber}</div>}
+                                  {company.gstNumber && <div style={{ fontSize: '0.7rem', color: '#94a3b8' }}>GST: {company.gstNumber} | Ph: {company.phoneNumber || '-'}</div>}
                                 </div>
                               ))
                           ) : (
-                            <div className="company-dropdown-no-results">
-                              No company found. Use 'Company Details' tab to register.
+                            <div style={{ padding: '0.75rem', color: '#64748b', fontSize: '0.85rem' }}>
+                              <div style={{ color: '#dc2626', fontWeight: '600', marginBottom: '0.4rem' }}>No matching company found in Master List.</div>
+                              <button
+                                type="button"
+                                onClick={handleOpenJaoModal}
+                                style={{ backgroundColor: '#eff6ff', color: '#1e40af', border: '1px solid #bfdbfe', padding: '0.4rem 0.75rem', borderRadius: '0.35rem', fontSize: '0.8rem', fontWeight: '700', cursor: 'pointer', width: '100%' }}
+                              >
+                                + Send "{searchTerm ? searchTerm.toUpperCase() : 'New Company'}" to JAO Approval
+                              </button>
                             </div>
                           )}
                         </div>
                       )}
-                      {formData.companyName && (formData.address || formData.companyGst || formData.companyPhone || formData.companyBank) && (
-                        <div style={{ marginTop: '0.5rem', fontSize: '0.78rem', color: '#6366f1', backgroundColor: '#f5f3ff', padding: '0.4rem 0.6rem', borderRadius: '0.25rem', border: '1px solid #ddd6fe', display: 'flex', flexDirection: 'column', gap: '0.2rem' }}>
-                          <div style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                            <strong>Details:</strong> {formData.address || 'No Address'} | <strong>GST:</strong> {formData.companyGst || '-'} | <strong>Phone:</strong> {formData.companyPhone || '-'}
+
+                      {formData.companyName && (formData.address || formData.companyGst || formData.companyPhone || formData.companyBank || formData.companyIfsc) && (
+                        <div style={{ marginTop: '0.5rem', fontSize: '0.8rem', color: '#1e293b', backgroundColor: '#f8fafc', padding: '0.6rem 0.8rem', borderRadius: '0.375rem', border: '1.5px solid #cbd5e1', display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid #e2e8f0', paddingBottom: '0.3rem' }}>
+                            <span style={{ fontWeight: '700', color: '#4f46e5' }}>🏢 {formData.companyName}</span>
+                            <span style={{ color: '#059669', fontWeight: '700', fontSize: '0.75rem', backgroundColor: '#dcfce7', padding: '0.1rem 0.4rem', borderRadius: '0.2rem' }}>✓ Auto-Filled from Master</span>
                           </div>
-                          {(formData.companyBank || formData.companyIfsc) && (
-                            <div style={{ color: '#059669', fontWeight: '500' }}>
-                              💳 <strong>A/C:</strong> {formData.companyBank || '-'} | <strong>IFSC:</strong> {formData.companyIfsc || '-'}
-                            </div>
-                          )}
-                          <div style={{ color: '#b45309', fontWeight: '600', display: 'flex', alignItems: 'center', gap: '0.25rem', marginTop: '0.1rem' }}>
+                          <div><strong>Address:</strong> {formData.address || '—'}</div>
+                          <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap' }}>
+                            <span><strong>GST:</strong> {formData.companyGst || '—'}</span>
+                            <span><strong>Phone:</strong> {formData.companyPhone || '—'}</span>
+                          </div>
+                          <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap', color: '#0369a1', fontWeight: '600' }}>
+                            <span>💳 <strong>Bank A/C:</strong> {formData.companyBank || '—'}</span>
+                            <span><strong>IFSC:</strong> {formData.companyIfsc || '—'}</span>
+                          </div>
+                          <div style={{ color: '#b45309', fontWeight: '700', display: 'flex', alignItems: 'center', gap: '0.25rem', marginTop: '0.2rem' }}>
                             ⏳ <strong>Current Pending Amount:</strong> ₹{(Number(getSelectedCompanyPendingAmount()) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                           </div>
                         </div>
@@ -2714,32 +2990,39 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                           />
                         </th>
                         <th>Sl.No</th>
+                        <th>Bill Reg No</th>
+                        <th>Status-Rd Date</th>
                         <th>Company Name</th>
-                        <th>Bill Register No</th>
+                        <th>Address</th>
                         <th>Invoice No</th>
-                        <th>Date</th>
+                        <th>Invoice Date</th>
                         <th>Invoice Amount (₹)</th>
-                        <th>Running Total Amount (₹)</th>
-                        <th>Status</th>
+                        <th>Running Total (₹)</th>
                         <th style={{ width: '40px', padding: '0.5rem', textAlign: 'center' }}></th>
                       </tr>
                     </thead>
                     <tbody>
                       {loadingBills ? (
                         <tr>
-                          <td colSpan="10" style={{ textAlign: 'center', padding: '2rem', color: '#64748b' }}>
+                          <td colSpan="11" style={{ textAlign: 'center', padding: '2rem', color: '#64748b' }}>
                             Loading registered bills...
                           </td>
                         </tr>
                       ) : billsWithRunningTotal.length === 0 ? (
                         <tr>
-                          <td colSpan="10" style={{ textAlign: 'center', padding: '2rem', color: '#64748b' }}>
+                          <td colSpan="11" style={{ textAlign: 'center', padding: '2rem', color: '#64748b' }}>
                             No registered bills found.
                           </td>
                         </tr>
                       ) : (
                         billsWithRunningTotal.map((b, index) => {
                           const isChecked = selectedBills.has(b.id);
+                          const parts = b.companyNameAndAddress ? b.companyNameAndAddress.split(', ') : [''];
+                          const compName = b.companyName || parts[0] || '—';
+                          const compAddr = parts.length > 1 ? parts.slice(1).join(', ') : (b.companyNameAndAddress || '—');
+                          const invDate = formatDateToDMY(b.invoiceDate) || b.invoiceDate || '—';
+                          const statusRdDate = formatStatusRdDate(b);
+
                           return (
                             <tr 
                               key={b.id} 
@@ -2756,24 +3039,27 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                                 />
                               </td>
                               <td>{index + 1}</td>
-                              <td style={{ fontWeight: '500', color: '#1e293b' }}>
-                                {b.companyNameAndAddress || '—'}
-                              </td>
-                              <td style={{ fontWeight: '600', color: '#1e293b' }}>
+                              <td style={{ fontWeight: '700', color: '#1e293b' }}>
                                 {formatBillRegisterNo(b.billRegisterNo, b.receivedDate, b.invoiceDate, b.id)}
                               </td>
-                              <td>{b.invoiceNo || '—'}</td>
-                              <td>{b.invoiceDate || '—'}</td>
-                              <td style={{ fontWeight: '600', color: '#0f172a', textAlign: 'right' }}>
+                              <td>
+                                <span style={{ padding: '0.25rem 0.6rem', borderRadius: '0.375rem', fontSize: '0.82rem', fontWeight: '700', backgroundColor: '#eff6ff', color: '#1e40af', border: '1px solid #bfdbfe', whiteSpace: 'nowrap', fontFamily: 'monospace' }}>
+                                  {statusRdDate}
+                                </span>
+                              </td>
+                              <td style={{ fontWeight: '600', color: '#1e293b' }}>
+                                {compName}
+                              </td>
+                              <td style={{ color: '#475569', maxWidth: '220px' }}>
+                                {compAddr}
+                              </td>
+                              <td style={{ fontWeight: '500' }}>{b.invoiceNo || '—'}</td>
+                              <td style={{ whiteSpace: 'nowrap' }}>{invDate}</td>
+                              <td style={{ fontWeight: '600', color: '#0f172a', textAlign: 'right', whiteSpace: 'nowrap' }}>
                                 ₹{(parseFloat(b.amount) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                               </td>
-                              <td style={{ fontWeight: '600', color: '#4f46e5', textAlign: 'right' }}>
+                              <td style={{ fontWeight: '700', color: '#4f46e5', textAlign: 'right', whiteSpace: 'nowrap' }}>
                                 ₹{b.runningTotal.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-                              </td>
-                              <td>
-                                <span style={{ padding: '0.2rem 0.6rem', borderRadius: '9999px', fontSize: '0.75rem', fontWeight: '600', backgroundColor: '#e0e7ff', color: '#3730a3' }}>
-                                  {b.billForwardTo || b.targetStockOfficer || 'Ready to Forward'}
-                                </span>
                               </td>
                               <td onClick={e => e.stopPropagation()} style={{ padding: '0.5rem', textAlign: 'center' }}>
                                 <button 
@@ -2802,6 +3088,150 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
           )}
         </div>
       </main>
+
+      {/* Send Company to JAO for Approval Modal */}
+      {showJaoApprovalModal && (
+        <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.5)', zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem' }}>
+          <div style={{ backgroundColor: 'white', borderRadius: '0.75rem', width: '100%', maxWidth: '650px', maxHeight: '90vh', display: 'flex', flexDirection: 'column', boxShadow: '0 20px 25px -5px rgba(0,0,0,0.2)' }}>
+            
+            {/* Header */}
+            <div style={{ padding: '1.25rem 1.5rem', borderBottom: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', backgroundColor: '#f8fafc' }}>
+              <div>
+                <h3 style={{ margin: 0, fontSize: '1.2rem', color: '#1e293b', fontWeight: '700' }}>
+                  🏢 Send Company to JAO for Approval
+                </h3>
+                <p style={{ margin: '0.2rem 0 0', fontSize: '0.82rem', color: '#64748b' }}>
+                  Unregistered companies must be verified & approved by Junior Accounts Officer (JAO)
+                </p>
+              </div>
+              <button 
+                onClick={() => { setShowJaoApprovalModal(false); setJaoError(''); setJaoSuccess(''); }}
+                style={{ background: 'none', border: 'none', fontSize: '1.5rem', cursor: 'pointer', color: '#94a3b8' }}
+              >
+                ✕
+              </button>
+            </div>
+
+            {/* Body Form */}
+            <form onSubmit={handleJaoSubmit} style={{ padding: '1.5rem', overflowY: 'auto', flex: 1, display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+              
+              <div>
+                <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '700', color: '#1e293b', marginBottom: '0.35rem' }}>Company Name *</label>
+                <input 
+                  type="text" 
+                  value={jaoForm.name}
+                  onChange={(e) => setJaoForm({ ...jaoForm, name: e.target.value.toUpperCase() })}
+                  placeholder="ENTER COMPANY NAME"
+                  required
+                  style={{ width: '100%', padding: '0.65rem 0.75rem', borderRadius: '0.375rem', border: '1.5px solid #cbd5e1', fontSize: '0.9rem', textTransform: 'uppercase' }}
+                />
+              </div>
+
+              <div>
+                <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '700', color: '#1e293b', marginBottom: '0.35rem' }}>Full Address</label>
+                <textarea 
+                  value={jaoForm.address}
+                  onChange={(e) => setJaoForm({ ...jaoForm, address: e.target.value.toUpperCase() })}
+                  placeholder="ENTER FULL ADDRESS"
+                  rows="2"
+                  style={{ width: '100%', padding: '0.65rem 0.75rem', borderRadius: '0.375rem', border: '1.5px solid #cbd5e1', fontSize: '0.9rem', resize: 'vertical' }}
+                />
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '700', color: '#1e293b', marginBottom: '0.35rem' }}>GST Number</label>
+                  <input 
+                    type="text" 
+                    value={jaoForm.gstNumber}
+                    onChange={(e) => setJaoForm({ ...jaoForm, gstNumber: e.target.value.toUpperCase() })}
+                    placeholder="E.G. 33AAAAA0000A1Z5"
+                    style={{ width: '100%', padding: '0.65rem 0.75rem', borderRadius: '0.375rem', border: '1.5px solid #cbd5e1', fontSize: '0.9rem' }}
+                  />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '700', color: '#1e293b', marginBottom: '0.35rem' }}>Phone Number</label>
+                  <input 
+                    type="text" 
+                    value={jaoForm.phoneNumber}
+                    onChange={(e) => setJaoForm({ ...jaoForm, phoneNumber: e.target.value })}
+                    placeholder="E.G. 9876543210"
+                    style={{ width: '100%', padding: '0.65rem 0.75rem', borderRadius: '0.375rem', border: '1.5px solid #cbd5e1', fontSize: '0.9rem' }}
+                  />
+                </div>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '700', color: '#1e293b', marginBottom: '0.35rem' }}>Bank Account Number</label>
+                  <input 
+                    type="text" 
+                    value={jaoForm.bankAccountNumber}
+                    onChange={(e) => setJaoForm({ ...jaoForm, bankAccountNumber: e.target.value })}
+                    placeholder="ENTER BANK ACCOUNT NO."
+                    style={{ width: '100%', padding: '0.65rem 0.75rem', borderRadius: '0.375rem', border: '1.5px solid #cbd5e1', fontSize: '0.9rem' }}
+                  />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '700', color: '#1e293b', marginBottom: '0.35rem' }}>IFSC Code</label>
+                  <input 
+                    type="text" 
+                    value={jaoForm.ifscCode}
+                    onChange={(e) => setJaoForm({ ...jaoForm, ifscCode: e.target.value.toUpperCase() })}
+                    placeholder="E.G. SBIN0001234"
+                    style={{ width: '100%', padding: '0.65rem 0.75rem', borderRadius: '0.375rem', border: '1.5px solid #cbd5e1', fontSize: '0.9rem' }}
+                  />
+                </div>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', backgroundColor: '#f1f5f9', padding: '0.75rem 1rem', borderRadius: '0.375rem', fontSize: '0.85rem', color: '#475569' }}>
+                <div>
+                  <strong>Bill Reference:</strong> {jaoForm.billReference || 'New Entry'}
+                </div>
+                <div>
+                  <strong>Request Date:</strong> {new Date().toISOString().substring(0, 10)}
+                </div>
+              </div>
+
+              {jaoError && <div style={{ color: '#dc2626', backgroundColor: '#fef2f2', padding: '0.75rem', borderRadius: '0.5rem', fontSize: '0.85rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}><AlertCircle size={16} />{jaoError}</div>}
+              {jaoSuccess && <div style={{ color: '#059669', backgroundColor: '#f0fdf4', padding: '0.75rem', borderRadius: '0.5rem', fontSize: '0.85rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}><CheckCircle2 size={16} />{jaoSuccess}</div>}
+
+              {/* Footer Buttons */}
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '1rem', marginTop: '0.5rem' }}>
+                <button
+                  type="button"
+                  onClick={() => { setShowJaoApprovalModal(false); setJaoError(''); setJaoSuccess(''); }}
+                  style={{ padding: '0.65rem 1.25rem', backgroundColor: '#e2e8f0', color: '#475569', border: 'none', borderRadius: '0.375rem', fontWeight: '600', cursor: 'pointer' }}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={jaoSubmitting || !jaoForm.name.trim()}
+                  style={{ 
+                    padding: '0.65rem 1.75rem', 
+                    backgroundColor: '#4f46e5', 
+                    color: 'white', 
+                    border: 'none', 
+                    borderRadius: '0.375rem', 
+                    fontWeight: '700', 
+                    cursor: (jaoSubmitting || !jaoForm.name.trim()) ? 'not-allowed' : 'pointer',
+                    opacity: (jaoSubmitting || !jaoForm.name.trim()) ? 0.6 : 1,
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.5rem'
+                  }}
+                >
+                  📤 {jaoSubmitting ? 'Sending to JAO...' : 'Send Directly to JAO Approval'}
+                </button>
+              </div>
+
+            </form>
+
+          </div>
+        </div>
+      )}
+
     </div>
   );
 };

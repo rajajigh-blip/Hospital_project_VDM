@@ -172,23 +172,209 @@ const CompanyMasterView = () => {
       return String(idB).localeCompare(String(idA));
     });
 
-  const exportToExcel = () => {
-    if (filteredCompanies.length === 0) return;
-    
-    const exportData = filteredCompanies.map(c => ({
-      'Company ID': c.id,
-      'Company Name': c.name,
-      'GST Number': c.gstNumber || '-',
-      'Phone Number': c.phoneNumber || '-',
-      'Bank Account Number': c.bankAccountNumber || '-',
-      'IFSC Code': c.ifscCode || '-',
-      'Full Address': c.address || '-'
-    }));
+  // Bulk Excel Upload State
+  const [showBulkModal, setShowBulkModal] = useState(false);
+  const [bulkFile, setBulkFile] = useState(null);
+  const [bulkPreview, setBulkPreview] = useState([]);
+  const [bulkImporting, setBulkImporting] = useState(false);
+  const [bulkError, setBulkError] = useState('');
+  const [bulkSuccess, setBulkSuccess] = useState('');
 
-    const ws = XLSX.utils.json_to_sheet(exportData);
+  const downloadSampleTemplate = () => {
+    const sampleData = [
+      {
+        'Company Name': 'SRI RAJAIYAN AGENCIE',
+        'Full Address': 'SRI RAJAIYAN AGENCIES, Trichy - 02',
+        'GST Number': '33AAAAA0000A1Z5',
+        'Phone Number': '9876543210',
+        'Bank Account Number': '123456789012',
+        'IFSC Code': 'SBIN0001234'
+      },
+      {
+        'Company Name': 'ABC AGENCIES',
+        'Full Address': '123 Main Road, Chennai - 600001',
+        'GST Number': '33BBBBB1111B2Z6',
+        'Phone Number': '9840123456',
+        'Bank Account Number': '987654321098',
+        'IFSC Code': 'HDFC0000567'
+      },
+      {
+        'Company Name': 'XYZ SUPPLIERS',
+        'Full Address': '45 Cross Street, Madurai - 625001',
+        'GST Number': '33CCCCC2222C3Z7',
+        'Phone Number': '9443123456',
+        'Bank Account Number': '555566667777',
+        'IFSC Code': 'ICIC0000890'
+      }
+    ];
+
+    const ws = XLSX.utils.json_to_sheet(sampleData);
     const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, "Companies");
-    XLSX.writeFile(wb, "Company_Master_List.xlsx");
+    XLSX.utils.book_append_sheet(wb, ws, "Company_Template");
+    XLSX.writeFile(wb, "Company_Master_Bulk_Upload_Template.xlsx");
+  };
+
+  const handleBulkFileChange = (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+
+    setBulkFile(file);
+    setBulkError('');
+    setBulkSuccess('');
+
+    const reader = new FileReader();
+    reader.onload = (evt) => {
+      try {
+        const bstr = evt.target.result;
+        const wb = XLSX.read(bstr, { type: 'binary' });
+        const firstSheetName = wb.SheetNames[0];
+        const ws = wb.Sheets[firstSheetName];
+        const rawData = XLSX.utils.sheet_to_json(ws, { defval: '' });
+
+        if (!rawData || rawData.length === 0) {
+          setBulkError('The uploaded Excel file contains no data.');
+          setBulkPreview([]);
+          return;
+        }
+
+        const existingNames = new Set(companies.map(c => (c.name || '').trim().toUpperCase()));
+        
+        const GENERIC_WORDS = new Set([
+          'private', 'limited', 'pvt', 'ltd', 'co', 'company', 'corp', 'corporation',
+          'agency', 'agencies', 'enterprise', 'enterprises', 'and', 'or', 'the', 'of', 'in'
+        ]);
+        const getCleanWords = (name) => {
+          if (!name) return [];
+          return name.toLowerCase()
+            .replace(/[^a-z0-9\s]/g, ' ')
+            .split(/\s+/)
+            .filter(word => word.length >= 2 && !GENERIC_WORDS.has(word));
+        };
+
+        const parsed = rawData.map((row, idx) => {
+          const name = String(
+            row['Company Name'] || row['company_name'] || row['Name'] || row['CompanyName'] || ''
+          ).trim().toUpperCase();
+
+          const address = String(
+            row['Full Address'] || row['Address'] || row['full_address'] || row['address'] || ''
+          ).trim().toUpperCase();
+
+          const gstNumber = String(
+            row['GST Number'] || row['GST'] || row['gst_number'] || row['GstNumber'] || ''
+          ).trim().toUpperCase();
+
+          const phoneNumber = String(
+            row['Phone Number'] || row['Phone'] || row['phone_number'] || row['PhoneNumber'] || ''
+          ).trim();
+
+          const bankAccountNumber = String(
+            row['Bank Account Number'] || row['Account Number'] || row['bank_account_number'] || row['BankAccountNumber'] || ''
+          ).trim();
+
+          const ifscCode = String(
+            row['IFSC Code'] || row['IFSC'] || row['ifsc_code'] || row['IfscCode'] || ''
+          ).trim().toUpperCase();
+
+          let status = 'NEW';
+          let statusText = 'New Company – Ready to Import';
+
+          if (!name) {
+            status = 'INVALID';
+            statusText = 'Company Name is Missing';
+          } else if (existingNames.has(name)) {
+            status = 'EXISTS';
+            statusText = `${name} – Already Exists`;
+          } else {
+            // Check conflict
+            const newWords = getCleanWords(name);
+            if (newWords.length >= 2) {
+              for (const c of companies) {
+                const existingWords = getCleanWords(c.name);
+                const intersection = newWords.filter(w => existingWords.includes(w));
+                if (intersection.length >= 2) {
+                  status = 'CONFLICT';
+                  statusText = `Conflict with "${c.name}"`;
+                  break;
+                }
+              }
+            }
+          }
+
+          return {
+            rowIdx: idx + 1,
+            name,
+            address,
+            gstNumber,
+            phoneNumber,
+            bankAccountNumber,
+            ifscCode,
+            status,
+            statusText
+          };
+        });
+
+        setBulkPreview(parsed);
+      } catch (err) {
+        console.error('Excel parse error:', err);
+        setBulkError('Failed to read Excel file. Please ensure it is a valid .xlsx or .xls file.');
+      }
+    };
+    reader.readAsBinaryString(file);
+  };
+
+  const handleBulkImportConfirm = async () => {
+    const validRows = bulkPreview.filter(r => r.status === 'NEW');
+    if (validRows.length === 0) {
+      setBulkError('No new valid companies to import. Duplicates or invalid rows were detected.');
+      return;
+    }
+
+    setBulkImporting(true);
+    setBulkError('');
+    setBulkSuccess('');
+
+    try {
+      const payload = validRows.map(r => ({
+        name: r.name,
+        address: r.address,
+        gstNumber: r.gstNumber,
+        phoneNumber: r.phoneNumber,
+        bankAccountNumber: r.bankAccountNumber,
+        ifscCode: r.ifscCode
+      }));
+
+      const res = await fetch(`${API_BASE_URL}/api/companies/bulk-import`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setBulkSuccess(`Successfully imported ${data.importedCount} new companies!`);
+        fetchCompanies();
+        try {
+          const channel = new BroadcastChannel('hospital_company_sync');
+          channel.postMessage({ type: 'COMPANIES_UPDATED' });
+          channel.close();
+        } catch (e) {}
+
+        setTimeout(() => {
+          setShowBulkModal(false);
+          setBulkPreview([]);
+          setBulkFile(null);
+          setBulkSuccess('');
+        }, 1500);
+      } else {
+        setBulkError(data.message || 'Failed to import companies.');
+      }
+    } catch (err) {
+      console.error(err);
+      setBulkError('Connection error during bulk import.');
+    } finally {
+      setBulkImporting(false);
+    }
   };
 
   return (
@@ -305,7 +491,6 @@ const CompanyMasterView = () => {
             <div style={{ display: 'flex', gap: '1rem' }}>
               <button 
                 type="submit" 
-                
                 style={{ flex: 1, backgroundColor: '#4f46e5', color: 'white', padding: '0.75rem', borderRadius: '0.5rem', border: 'none', fontWeight: '600', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem' }}
               >
                 <Save size={18} /> {loading ? 'Saving...' : (isEditing ? 'Update' : 'Register')}
@@ -327,8 +512,8 @@ const CompanyMasterView = () => {
         <div style={{ backgroundColor: 'white', padding: '1.5rem', borderRadius: '1rem', boxShadow: '0 4px 6px -1px rgba(0,0,0,0.1)', border: '1px solid #e2e8f0', display: 'flex', flexDirection: 'column', maxHeight: '700px' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem', flexWrap: 'wrap', gap: '1rem' }}>
             <h3 style={{ fontSize: '1.1rem', color: '#1e293b', fontWeight: '600', margin: 0 }}>Master List ({companies.length})</h3>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
-              <div style={{ position: 'relative', width: '250px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+              <div style={{ position: 'relative', width: '220px' }}>
                 <Search size={18} style={{ position: 'absolute', left: '0.75rem', top: '50%', transform: 'translateY(-50%)', color: '#94a3b8' }} />
                 <input 
                   type="text" 
@@ -338,6 +523,14 @@ const CompanyMasterView = () => {
                   style={{ width: '100%', padding: '0.6rem 0.6rem 0.6rem 2.5rem', borderRadius: '0.5rem', border: '1px solid #cbd5e1', fontSize: '0.9rem' }}
                 />
               </div>
+              <button
+                type="button"
+                onClick={() => setShowBulkModal(true)}
+                style={{ backgroundColor: '#6366f1', color: 'white', padding: '0.6rem 1rem', borderRadius: '0.5rem', border: 'none', fontWeight: '600', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.9rem', whiteSpace: 'nowrap', boxShadow: '0 2px 4px rgba(99, 102, 241, 0.2)' }}
+                title="Bulk Upload Companies using Excel"
+              >
+                📊 Bulk Excel Upload
+              </button>
               <button
                 type="button"
                 onClick={exportToExcel}
@@ -414,6 +607,157 @@ const CompanyMasterView = () => {
           </div>
         </div>
       </div>
+
+      {/* Bulk Excel Upload Modal */}
+      {showBulkModal && (
+        <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.5)', zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem' }}>
+          <div style={{ backgroundColor: 'white', borderRadius: '0.75rem', width: '100%', maxWidth: '900px', maxHeight: '90vh', display: 'flex', flexDirection: 'column', boxShadow: '0 20px 25px -5px rgba(0,0,0,0.2)' }}>
+            
+            {/* Modal Header */}
+            <div style={{ padding: '1.25rem 1.5rem', borderBottom: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', backgroundColor: '#f8fafc' }}>
+              <div>
+                <h3 style={{ margin: 0, fontSize: '1.2rem', color: '#1e293b', fontWeight: '700' }}>📊 Bulk Company Excel Upload</h3>
+                <p style={{ margin: '0.2rem 0 0', fontSize: '0.85rem', color: '#64748b' }}>Upload multiple companies with automatic duplicate checking & validation</p>
+              </div>
+              <button 
+                onClick={() => { setShowBulkModal(false); setBulkPreview([]); setBulkFile(null); setBulkError(''); }}
+                style={{ background: 'none', border: 'none', fontSize: '1.5rem', cursor: 'pointer', color: '#94a3b8' }}
+              >
+                ✕
+              </button>
+            </div>
+
+            {/* Modal Body */}
+            <div style={{ padding: '1.5rem', overflowY: 'auto', flex: 1 }}>
+              
+              {/* Template Download & File Select Bar */}
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem', padding: '1rem', backgroundColor: '#eff6ff', borderRadius: '0.5rem', border: '1px solid #bfdbfe', marginBottom: '1.5rem', flexWrap: 'wrap' }}>
+                <div>
+                  <div style={{ fontWeight: '700', color: '#1e3a8a', fontSize: '0.95rem' }}>1. Download Sample Template</div>
+                  <div style={{ fontSize: '0.8rem', color: '#3b82f6' }}>Use official format (Company Name, Full Address, GST Number, Phone Number, Bank Account Number, IFSC Code)</div>
+                </div>
+                <button
+                  onClick={downloadSampleTemplate}
+                  style={{ backgroundColor: '#2563eb', color: 'white', border: 'none', padding: '0.5rem 1rem', borderRadius: '0.375rem', fontWeight: '600', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.85rem' }}
+                >
+                  <Download size={15} /> Download Sample Excel
+                </button>
+              </div>
+
+              {/* Upload Input */}
+              <div style={{ marginBottom: '1.5rem' }}>
+                <label style={{ display: 'block', fontWeight: '700', color: '#1e293b', marginBottom: '0.5rem', fontSize: '0.9rem' }}>2. Select Completed Excel File (.xlsx, .xls)</label>
+                <input 
+                  type="file" 
+                  accept=".xlsx, .xls"
+                  onChange={handleBulkFileChange}
+                  style={{ width: '100%', padding: '0.6rem', border: '1.5px dashed #cbd5e1', borderRadius: '0.5rem', backgroundColor: '#f8fafc', cursor: 'pointer' }}
+                />
+              </div>
+
+              {bulkError && <div style={{ color: '#dc2626', backgroundColor: '#fef2f2', padding: '0.75rem', borderRadius: '0.5rem', fontSize: '0.85rem', marginBottom: '1rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}><AlertCircle size={16} />{bulkError}</div>}
+              {bulkSuccess && <div style={{ color: '#059669', backgroundColor: '#f0fdf4', padding: '0.75rem', borderRadius: '0.5rem', fontSize: '0.85rem', marginBottom: '1rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}><CheckCircle2 size={16} />{bulkSuccess}</div>}
+
+              {/* Preview Table */}
+              {bulkPreview.length > 0 && (
+                <div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
+                    <h4 style={{ margin: 0, color: '#1e293b', fontSize: '1rem', fontWeight: '700' }}>
+                      Preview & Duplicate Validation ({bulkPreview.length} Companies)
+                    </h4>
+                    <div style={{ display: 'flex', gap: '0.5rem', fontSize: '0.8rem' }}>
+                      <span style={{ backgroundColor: '#dcfce7', color: '#15803d', padding: '0.2rem 0.5rem', borderRadius: '0.25rem', fontWeight: '600' }}>
+                        Ready to Import: {bulkPreview.filter(r => r.status === 'NEW').length}
+                      </span>
+                      <span style={{ backgroundColor: '#fef3c7', color: '#b45309', padding: '0.2rem 0.5rem', borderRadius: '0.25rem', fontWeight: '600' }}>
+                        Already Exists / Conflicts: {bulkPreview.filter(r => r.status !== 'NEW').length}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div style={{ maxHeight: '300px', overflowY: 'auto', border: '1px solid #cbd5e1', borderRadius: '0.5rem' }}>
+                    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.85rem' }}>
+                      <thead style={{ backgroundColor: '#f1f5f9', position: 'sticky', top: 0 }}>
+                        <tr>
+                          <th style={{ padding: '0.5rem', borderBottom: '1px solid #cbd5e1', textAlign: 'left' }}>#</th>
+                          <th style={{ padding: '0.5rem', borderBottom: '1px solid #cbd5e1', textAlign: 'left' }}>Company Name</th>
+                          <th style={{ padding: '0.5rem', borderBottom: '1px solid #cbd5e1', textAlign: 'left' }}>GST / Phone</th>
+                          <th style={{ padding: '0.5rem', borderBottom: '1px solid #cbd5e1', textAlign: 'left' }}>Bank & IFSC</th>
+                          <th style={{ padding: '0.5rem', borderBottom: '1px solid #cbd5e1', textAlign: 'left' }}>Validation Status</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {bulkPreview.map((item, idx) => (
+                          <tr key={idx} style={{ borderBottom: '1px solid #e2e8f0', backgroundColor: item.status === 'NEW' ? '#f0fdf4' : (item.status === 'EXISTS' ? '#fefce8' : '#fef2f2') }}>
+                            <td style={{ padding: '0.5rem', fontWeight: '600', color: '#64748b' }}>{item.rowIdx}</td>
+                            <td style={{ padding: '0.5rem', fontWeight: '700', color: '#1e293b' }}>{item.name || '—'}</td>
+                            <td style={{ padding: '0.5rem' }}>
+                              <div>{item.gstNumber || '-'}</div>
+                              <div style={{ fontSize: '0.75rem', color: '#64748b' }}>{item.phoneNumber || '-'}</div>
+                            </td>
+                            <td style={{ padding: '0.5rem' }}>
+                              <div>{item.bankAccountNumber || '-'}</div>
+                              <div style={{ fontSize: '0.75rem', color: '#64748b' }}>{item.ifscCode || '-'}</div>
+                            </td>
+                            <td style={{ padding: '0.5rem' }}>
+                              <span style={{ 
+                                padding: '0.2rem 0.6rem', 
+                                borderRadius: '9999px', 
+                                fontSize: '0.75rem', 
+                                fontWeight: '700',
+                                backgroundColor: item.status === 'NEW' ? '#dcfce7' : (item.status === 'EXISTS' ? '#fef3c7' : '#fee2e2'),
+                                color: item.status === 'NEW' ? '#15803d' : (item.status === 'EXISTS' ? '#b45309' : '#b91c1c')
+                              }}>
+                                {item.status === 'NEW' ? '✅ ' : (item.status === 'EXISTS' ? '⚠️ ' : '❌ ')}
+                                {item.statusText}
+                              </span>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+
+            </div>
+
+            {/* Modal Footer */}
+            <div style={{ padding: '1rem 1.5rem', borderTop: '1px solid #e2e8f0', display: 'flex', justifyContent: 'flex-end', gap: '1rem', backgroundColor: '#f8fafc' }}>
+              <button
+                type="button"
+                onClick={() => { setShowBulkModal(false); setBulkPreview([]); setBulkFile(null); setBulkError(''); }}
+                style={{ padding: '0.6rem 1.25rem', backgroundColor: '#e2e8f0', color: '#475569', border: 'none', borderRadius: '0.375rem', fontWeight: '600', cursor: 'pointer' }}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleBulkImportConfirm}
+                disabled={bulkImporting || bulkPreview.filter(r => r.status === 'NEW').length === 0}
+                style={{ 
+                  padding: '0.6rem 1.75rem', 
+                  backgroundColor: '#4f46e5', 
+                  color: 'white', 
+                  border: 'none', 
+                  borderRadius: '0.375rem', 
+                  fontWeight: '700', 
+                  cursor: (bulkImporting || bulkPreview.filter(r => r.status === 'NEW').length === 0) ? 'not-allowed' : 'pointer',
+                  opacity: (bulkImporting || bulkPreview.filter(r => r.status === 'NEW').length === 0) ? 0.6 : 1,
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.5rem'
+                }}
+              >
+                <Save size={16} />
+                {bulkImporting ? 'Importing...' : `Import Valid Companies (${bulkPreview.filter(r => r.status === 'NEW').length})`}
+              </button>
+            </div>
+
+          </div>
+        </div>
+      )}
+
       <style>{`
         .hover-row:hover { background-color: #f8fafc; }
         
