@@ -225,9 +225,7 @@ public class DeletedBillController {
         }
     }
 
-    @PostMapping("/bulk-permanent-delete")
-    @DeleteMapping("/bulk-delete")
-    @PostMapping("/bulk-delete")
+    @RequestMapping(value = {"/bulk-permanent-delete", "/bulk-delete"}, method = {RequestMethod.POST, RequestMethod.DELETE})
     public ResponseEntity<?> bulkPermanentDelete(@RequestBody List<Object> ids) {
         if (ids == null || ids.isEmpty()) {
             return ResponseEntity.ok(Map.of("success", true, "message", "No bills to purge"));
@@ -260,10 +258,7 @@ public class DeletedBillController {
         }
     }
 
-    @PostMapping("/purge-all")
-    @DeleteMapping("/all")
-    @DeleteMapping("/clear-all")
-    @PostMapping("/clear-all")
+    @RequestMapping(value = {"/purge-all", "/all", "/clear-all"}, method = {RequestMethod.POST, RequestMethod.DELETE})
     public ResponseEntity<?> purgeAllDeletedBills() {
         try {
             ensureTableExists();
