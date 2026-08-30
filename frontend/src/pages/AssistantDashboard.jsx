@@ -19,6 +19,36 @@ const PUSHBACK_DASHBOARD_OPTIONS = [
   { id: 'BILL_ENTRY', label: 'Billing Entry Operator', stage: 'BILL_ENTRY' }
 ];
 
+// Custom Recycle Bin Icon component matching the uploaded user image (Waste paper bin with green recycle logo)
+export const RecycleBinIcon = ({ size = 20, style = {} }) => (
+  <svg 
+    width={size} 
+    height={size} 
+    viewBox="0 0 100 100" 
+    fill="none" 
+    xmlns="http://www.w3.org/2000/svg" 
+    style={{ display: 'inline-block', verticalAlign: 'middle', flexShrink: 0, ...style }}
+  >
+    {/* Bin Body */}
+    <path d="M22 30 L30 90 Q31 94 36 94 L64 94 Q69 94 70 90 L78 30 Z" fill="#E2E8F0" stroke="#1E293B" strokeWidth="4" strokeLinejoin="round" />
+    {/* Bin Rim */}
+    <ellipse cx="50" cy="30" rx="30" ry="7" fill="#CBD5E1" stroke="#1E293B" strokeWidth="4" />
+    {/* Paper Trash inside bin top */}
+    <path d="M26 29 C28 16 38 14 44 24 C50 15 62 16 66 24 C72 17 76 21 74 29 Z" fill="#FFFFFF" stroke="#1E293B" strokeWidth="3" strokeLinejoin="round" />
+    <path d="M34 22 C38 18 45 19 47 25" stroke="#CBD5E1" strokeWidth="2.5" strokeLinecap="round" />
+    <path d="M54 21 C59 17 65 18 67 24" stroke="#CBD5E1" strokeWidth="2.5" strokeLinecap="round" />
+    {/* 3-Arrow Green Recycle Symbol on Trash Can */}
+    <g transform="translate(50,62) scale(0.9) translate(-50,-50)">
+      {/* Top arrow */}
+      <path d="M50 18 L60 34 H52 C52 42 58 48 66 51 L62 56 C51 53 46 44 46 34 H38 L50 18 Z" fill="#10B981" stroke="#047857" strokeWidth="1.5" />
+      {/* Bottom Right arrow */}
+      <path d="M72 54 L81 70 L73 67 C66 73 57 76 48 73 L48 67 C54 70 62 67 67 62 L60 61 L72 54 Z" fill="#10B981" stroke="#047857" strokeWidth="1.5" />
+      {/* Bottom Left arrow */}
+      <path d="M28 64 L34 48 L40 53 C37 59 40 68 46 73 L43 78 C34 72 31 61 34 53 L28 55 L28 64 Z" fill="#10B981" stroke="#047857" strokeWidth="1.5" />
+    </g>
+  </svg>
+);
+
 export const getAssistantDashboardInfo = (rawType, rawName) => {
   let type = (rawType || '').trim().toUpperCase();
   let name = (rawName || '').trim();
@@ -450,6 +480,263 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
       alert('Connection error while rejecting company.');
     }
   };
+
+  // Recycle Bin / Deleted Bills State & Handlers
+  const [deletedBills, setDeletedBills] = useState([]);
+  const [deletedBillsLoading, setDeletedBillsLoading] = useState(false);
+  const [deletedBillsSearch, setDeletedBillsSearch] = useState('');
+  const [viewingDeletedBill, setViewingDeletedBill] = useState(null);
+  const [deletedBillsStats, setDeletedBillsStats] = useState({ count: 0, totalAmount: 0 });
+
+  const fetchDeletedBills = async () => {
+    try {
+      setDeletedBillsLoading(true);
+      const [listRes, statsRes] = await Promise.allSettled([
+        fetch(`${API_BASE_URL}/api/deleted-bills`),
+        fetch(`${API_BASE_URL}/api/deleted-bills/stats`)
+      ]);
+
+      if (listRes.status === 'fulfilled' && listRes.value.ok) {
+        const data = await listRes.value.json();
+        const billsList = Array.isArray(data) ? data : (data?.deletedBills || []);
+        setDeletedBills(billsList);
+        setDeletedBillsCount(billsList.length);
+      }
+
+      if (statsRes.status === 'fulfilled' && statsRes.value.ok) {
+        const statsData = await statsRes.value.json();
+        if (statsData) {
+          setDeletedBillsStats({
+            count: statsData.count || 0,
+            totalAmount: statsData.totalAmount || 0
+          });
+        }
+      }
+    } catch (e) {
+      console.error("Failed to fetch deleted bills", e);
+    } finally {
+      setDeletedBillsLoading(false);
+    }
+  };
+
+  const handleRestoreDeletedBill = async (id) => {
+    try {
+      setLoading(true);
+      const res = await fetch(`${API_BASE_URL}/api/deleted-bills/restore/${id}`, {
+        method: 'POST'
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setSuccessModal({ isOpen: true, message: data.message || 'Bill restored successfully to active workflow!' });
+        fetchDeletedBills();
+        fetchBills();
+      } else {
+        alert(data.message || 'Failed to restore bill.');
+      }
+    } catch (e) {
+      alert('Error restoring bill.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleBulkRestoreDeletedBills = async () => {
+    if (selectedBills.size === 0) {
+      alert('Please select at least one bill to restore.');
+      return;
+    }
+    try {
+      setLoading(true);
+      const res = await fetch(`${API_BASE_URL}/api/deleted-bills/bulk-restore`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(Array.from(selectedBills))
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setSuccessModal({ isOpen: true, message: data.message || 'Selected bills restored successfully!' });
+        setSelectedBills(new Set());
+        fetchDeletedBills();
+        fetchBills();
+      } else {
+        alert(data.message || 'Failed to restore selected bills.');
+      }
+    } catch (e) {
+      alert('Error restoring selected bills.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleRestoreAllDeletedBills = async () => {
+    if (deletedBills.length === 0) {
+      alert('No deleted bills to restore.');
+      return;
+    }
+    const confirmed = window.confirm(`Restore ALL ${deletedBills.length} deleted bills back to active workflow?`);
+    if (!confirmed) return;
+
+    try {
+      setLoading(true);
+      const res = await fetch(`${API_BASE_URL}/api/deleted-bills/restore-all`, {
+        method: 'POST'
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setSuccessModal({ isOpen: true, message: data.message || 'All deleted bills restored successfully!' });
+        setSelectedBills(new Set());
+        fetchDeletedBills();
+        fetchBills();
+      } else {
+        alert(data.message || 'Failed to restore all bills.');
+      }
+    } catch (e) {
+      alert('Error restoring all bills.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handlePushBackDeletedBill = async (delBill, targetStage = 'BILLING_ENTRY', reason = '') => {
+    try {
+      setLoading(true);
+      const res = await fetch(`${API_BASE_URL}/api/deleted-bills/push-back/${delBill.id}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ targetStage, reason: reason || `Pushed back from JAO Recycle Bin to ${targetStage}` })
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setSuccessModal({ isOpen: true, message: data.message || `Bill pushed back to ${targetStage} successfully!` });
+        if (viewingDeletedBill) setViewingDeletedBill(null);
+        fetchDeletedBills();
+        fetchBills();
+      } else {
+        alert(data.message || 'Failed to push back bill.');
+      }
+    } catch (e) {
+      alert('Error pushing back bill.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleBulkPushBackDeletedBills = async (targetStage = 'BILLING_ENTRY') => {
+    if (selectedBills.size === 0) {
+      alert('Please select at least one bill to push back.');
+      return;
+    }
+    try {
+      setLoading(true);
+      const res = await fetch(`${API_BASE_URL}/api/deleted-bills/bulk-push-back`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ids: Array.from(selectedBills),
+          targetStage,
+          reason: `Bulk pushed back from JAO Recycle Bin to ${targetStage}`
+        })
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setSuccessModal({ isOpen: true, message: data.message || `Selected bills pushed back to ${targetStage} successfully!` });
+        setSelectedBills(new Set());
+        fetchDeletedBills();
+        fetchBills();
+      } else {
+        alert(data.message || 'Failed to push back selected bills.');
+      }
+    } catch (e) {
+      alert('Error pushing back bills.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handlePermanentDeleteDeletedBill = async (id) => {
+    const confirmed = window.confirm('Permanently purge this bill from archive? This action CANNOT be undone.');
+    if (!confirmed) return;
+
+    try {
+      setLoading(true);
+      const res = await fetch(`${API_BASE_URL}/api/deleted-bills/${id}`, {
+        method: 'DELETE'
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setSuccessModal({ isOpen: true, message: 'Bill permanently purged from archive.' });
+        if (viewingDeletedBill) setViewingDeletedBill(null);
+        fetchDeletedBills();
+      } else {
+        alert('Failed to delete bill permanently.');
+      }
+    } catch (e) {
+      alert('Error deleting bill.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleBulkPermanentDeleteDeletedBills = async () => {
+    if (selectedBills.size === 0) {
+      alert('Please select at least one bill to delete permanently.');
+      return;
+    }
+    const confirmed = window.confirm(`Permanently purge ${selectedBills.size} selected bill(s) from archive? This CANNOT be undone.`);
+    if (!confirmed) return;
+
+    try {
+      setLoading(true);
+      const res = await fetch(`${API_BASE_URL}/api/deleted-bills/bulk-permanent-delete`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(Array.from(selectedBills))
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setSuccessModal({ isOpen: true, message: 'Selected bills permanently purged.' });
+        setSelectedBills(new Set());
+        fetchDeletedBills();
+      } else {
+        alert('Failed to purge selected bills.');
+      }
+    } catch (e) {
+      alert('Error deleting selected bills.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handlePermanentDeleteAllDeletedBills = async () => {
+    if (deletedBills.length === 0) {
+      alert('Recycle Bin is already empty.');
+      return;
+    }
+    const confirmed = window.confirm(`Permanently EMPTY Recycle Bin (${deletedBills.length} bills)? ALL deleted bills will be permanently purged and reset to 0.`);
+    if (!confirmed) return;
+
+    try {
+      setLoading(true);
+      const res = await fetch(`${API_BASE_URL}/api/deleted-bills/bulk-permanent-delete`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(deletedBills.map(b => b.id))
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setSuccessModal({ isOpen: true, message: 'Recycle Bin completely emptied and reset to 0.' });
+        setSelectedBills(new Set());
+        fetchDeletedBills();
+      } else {
+        alert('Failed to empty recycle bin.');
+      }
+    } catch (e) {
+      alert('Error emptying recycle bin.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const [modalError, setModalError] = useState('');
   const [pushbackModal, setPushbackModal] = useState({
     isOpen: false,
@@ -647,6 +934,8 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
               if (typeof cnt === 'number') setDeletedBillsCount(cnt);
               else if (cnt && cnt.count) setDeletedBillsCount(cnt.count);
             }).catch(() => {});
+
+          fetchDeletedBills();
 
           if (['JAO', 'JAO_APPROVER'].includes(typeToFetch)) {
             fetchPendingCompanyApprovals();
@@ -2204,6 +2493,29 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
               </button>
             )}
 
+            {/* Recycle Bin / Deleted Bills Sidebar Item */}
+            <button 
+              className={`stock-nav-item ${activeTab === 'deleted' ? 'active' : ''}`}
+              onClick={() => { setActiveTab('deleted'); setSelectedBills(new Set()); }}
+              style={{ 
+                color: activeTab === 'deleted' ? '#be185d' : '#831843', 
+                fontWeight: activeTab === 'deleted' ? '700' : '600',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between'
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <RecycleBinIcon size={18} />
+                <span>Recycle Bin (குப்பைத் தொட்டி)</span>
+              </div>
+              {(deletedBillsStats.count > 0 || deletedBills.length > 0 || deletedBillsCount > 0) && (
+                <span style={{ backgroundColor: '#e11d48', color: 'white', fontSize: '0.72rem', padding: '0.1rem 0.5rem', borderRadius: '9999px', fontWeight: '800' }}>
+                  {deletedBillsStats.count || deletedBills.length || deletedBillsCount}
+                </span>
+              )}
+            </button>
+
             {['OS', 'OS_VERIFIER', 'SD', 'DO'].includes(assistantType) && (
               <>
                 <button 
@@ -2268,6 +2580,20 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
             </div>
           </div>
           <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+            {/* Recycle Bin Topbar Button */}
+            <button
+              onClick={() => { setActiveTab('deleted'); setSelectedBills(new Set()); }}
+              style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.5rem 1rem', borderRadius: '0.4rem', border: activeTab === 'deleted' ? '2px solid #e11d48' : '1.5px solid #fecdd3', backgroundColor: activeTab === 'deleted' ? '#ffe4e6' : '#fff1f2', color: '#9f1239', cursor: 'pointer', fontWeight: '700', fontSize: '0.9rem' }}
+              title="Recycle Bin / Deleted Bills"
+            >
+              <RecycleBinIcon size={18} /> Recycle Bin
+              {(deletedBillsStats.count > 0 || deletedBills.length > 0 || deletedBillsCount > 0) && (
+                <span style={{ backgroundColor: '#e11d48', color: 'white', fontSize: '0.75rem', padding: '0.1rem 0.5rem', borderRadius: '9999px', fontWeight: '800', marginLeft: '0.2rem' }}>
+                  {deletedBillsStats.count || deletedBills.length || deletedBillsCount}
+                </span>
+              )}
+            </button>
+
             <button
               onClick={() => setShowPendingReportModal(true)}
               style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.5rem 1rem', borderRadius: '0.4rem', border: '1.5px solid #ca8a04', backgroundColor: '#fefce8', color: '#854d0e', cursor: 'pointer', fontWeight: '600', fontSize: '0.9rem' }}
@@ -2431,6 +2757,60 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                 </div>
               </div>
             )}
+
+            {/* Recycle Bin / Deleted Bills Stat Card */}
+            <div 
+              onClick={() => { setActiveTab('deleted'); setSelectedBills(new Set()); }}
+              style={{ 
+                backgroundColor: '#fff1f2', 
+                borderRadius: '0.6rem', 
+                padding: '0.75rem 1.25rem', 
+                display: 'flex', 
+                alignItems: 'center', 
+                gap: '0.75rem', 
+                border: activeTab === 'deleted' ? '2.5px solid #e11d48' : '1.5px solid #fecdd3', 
+                cursor: 'pointer',
+                transition: 'all 0.2s',
+                boxShadow: activeTab === 'deleted' ? '0 4px 12px rgba(225, 29, 72, 0.15)' : 'none',
+                transform: activeTab === 'deleted' ? 'scale(1.02)' : 'none'
+              }}
+              title="View Recycle Bin / Deleted Bills"
+            >
+              <RecycleBinIcon size={28} />
+              <div>
+                <div style={{ fontSize: '1.5rem', fontWeight: '800', color: '#9f1239', lineHeight: 1 }}>
+                  {deletedBillsStats.count || deletedBills.length || deletedBillsCount}
+                </div>
+                <div style={{ fontSize: '0.78rem', fontWeight: '600', color: '#e11d48' }}>Recycle Bin (குப்பைத் தொட்டி)</div>
+              </div>
+            </div>
+
+            {/* Deleted Bills Amount */}
+            <div 
+              onClick={() => { setActiveTab('deleted'); setSelectedBills(new Set()); }}
+              style={{ 
+                backgroundColor: '#fff1f2', 
+                borderRadius: '0.6rem', 
+                padding: '0.75rem 1.25rem', 
+                display: 'flex', 
+                alignItems: 'center', 
+                gap: '0.75rem', 
+                border: activeTab === 'deleted' ? '2.5px solid #e11d48' : '1.5px solid #fecdd3', 
+                cursor: 'pointer',
+                transition: 'all 0.2s',
+                boxShadow: activeTab === 'deleted' ? '0 4px 12px rgba(225, 29, 72, 0.15)' : 'none',
+                transform: activeTab === 'deleted' ? 'scale(1.02)' : 'none'
+              }}
+              title="View Recycle Bin / Deleted Bills Amount"
+            >
+              <div style={{ fontSize: '1.25rem' }}>💰</div>
+              <div>
+                <div style={{ fontSize: '1.5rem', fontWeight: '800', color: '#9f1239', lineHeight: 1 }}>
+                  ₹{(deletedBillsStats.totalAmount || deletedBills.reduce((sum, b) => sum + (parseFloat(b.amount) || 0), 0)).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                </div>
+                <div style={{ fontSize: '0.78rem', fontWeight: '600', color: '#e11d48' }}>Deleted Bills Amount</div>
+              </div>
+            </div>
           </div>
 
           {/* Quick Filter Toggle Buttons for JAO / All Portals */}
@@ -2475,6 +2855,33 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
             >
               <span style={{ width: '14px', height: '14px', borderRadius: '50%', backgroundColor: '#ef4444', display: 'inline-block' }}></span>
               Pending bills & Amount (நிலுவையில் உள்ள பில்கள் & தொகை)
+            </button>
+
+            {/* Recycle Bin Button */}
+            <button
+              onClick={() => { setActiveTab('deleted'); setSelectedBills(new Set()); }}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.6rem',
+                padding: '0.6rem 1.25rem',
+                borderRadius: '0.5rem',
+                border: activeTab === 'deleted' ? '2px solid #e11d48' : '1.5px solid #fecdd3',
+                backgroundColor: activeTab === 'deleted' ? '#fff1f2' : '#ffffff',
+                color: '#9f1239',
+                fontWeight: '700',
+                cursor: 'pointer',
+                boxShadow: '0 2px 4px rgba(0,0,0,0.04)',
+                fontSize: '0.9rem'
+              }}
+            >
+              <RecycleBinIcon size={18} />
+              Recycle Bin (குப்பைத் தொட்டி / நீக்கப்பட்டவை)
+              {(deletedBillsStats.count > 0 || deletedBills.length > 0 || deletedBillsCount > 0) && (
+                <span style={{ backgroundColor: '#e11d48', color: 'white', fontSize: '0.75rem', padding: '0.15rem 0.5rem', borderRadius: '9999px', fontWeight: '800' }}>
+                  {deletedBillsStats.count || deletedBills.length || deletedBillsCount}
+                </span>
+              )}
             </button>
 
             {['JAO', 'JAO_APPROVER'].includes(assistantType) && (
@@ -2917,6 +3324,345 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                     </tbody>
                   </table>
                 )}
+              </div>
+            </div>
+          ) : activeTab === 'deleted' ? (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem', marginBottom: '2rem' }}>
+              {/* Header Banner */}
+              <div style={{ backgroundColor: '#fff1f2', padding: '1.25rem 1.5rem', borderRadius: '0.8rem', border: '2px solid #fecdd3', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                  <div style={{ backgroundColor: '#e11d48', color: 'white', padding: '0.6rem', borderRadius: '0.5rem', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                    <RecycleBinIcon size={28} />
+                  </div>
+                  <div>
+                    <h2 style={{ margin: 0, color: '#9f1239', fontSize: '1.35rem', fontWeight: '800', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                      நீக்கப்பட்ட பில்கள் பட்டியல் (Recycle Bin / Deleted Bills Archive)
+                      <span style={{ backgroundColor: '#e11d48', color: 'white', fontSize: '0.82rem', padding: '0.2rem 0.6rem', borderRadius: '9999px', fontWeight: '800' }}>
+                        {deletedBills.length}
+                      </span>
+                    </h2>
+                    <span style={{ fontSize: '0.85rem', color: '#be123c', fontWeight: '600' }}>
+                      நீக்கப்பட்ட பில்களை மேற்பார்வையிடலாம், மீண்டும் நிலைக்கு (Restore) கொண்டுவரலாம் அல்லது பில்லிங் என்ட்ரிக்கு (Push Back) அனுப்பலாம்.
+                    </span>
+                  </div>
+                </div>
+                <div style={{ textAlign: 'right', display: 'flex', alignItems: 'center', gap: '1rem' }}>
+                  <button
+                    onClick={fetchDeletedBills}
+                    style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', padding: '0.5rem 0.9rem', backgroundColor: '#ffffff', color: '#9f1239', border: '1.5px solid #fecdd3', borderRadius: '0.4rem', cursor: 'pointer', fontWeight: '700', fontSize: '0.85rem' }}
+                  >
+                    <RefreshCw size={14} /> Refresh
+                  </button>
+                  <div>
+                    <span style={{ fontSize: '0.8rem', color: '#881337', fontWeight: '700', display: 'block' }}>TOTAL DELETED AMOUNT</span>
+                    <span style={{ fontSize: '1.4rem', fontWeight: '800', color: '#9f1239' }}>
+                      ₹{deletedBills.reduce((sum, b) => sum + (parseFloat(b.amount) || 0), 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Search & Actions Toolbar */}
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem', backgroundColor: 'white', padding: '0.85rem 1.25rem', borderRadius: '0.6rem', boxShadow: '0 2px 4px rgba(0,0,0,0.05)', border: '1px solid #fecdd3' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', flexWrap: 'wrap', flex: 1 }}>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer', fontWeight: '700', color: '#881337', fontSize: '0.9rem' }}>
+                    <input
+                      type="checkbox"
+                      checked={filteredDeletedBills.length > 0 && selectedBills.size === filteredDeletedBills.length}
+                      onChange={(e) => {
+                        if (e.target.checked) {
+                          setSelectedBills(new Set(filteredDeletedBills.map(b => b.id)));
+                        } else {
+                          setSelectedBills(new Set());
+                        }
+                      }}
+                      style={{ width: '18px', height: '18px', cursor: 'pointer', accentColor: '#e11d48' }}
+                    />
+                    Select All ({filteredDeletedBills.length})
+                  </label>
+
+                  <div style={{ position: 'relative', minWidth: '220px', maxWidth: '400px', flexGrow: 1 }}>
+                    <input
+                      type="text"
+                      placeholder="Search deleted bills (Reg No, Company, Invoice, Reason)..."
+                      value={deletedBillsSearch}
+                      onChange={(e) => setDeletedBillsSearch(e.target.value)}
+                      style={{ width: '100%', padding: '0.45rem 0.75rem 0.45rem 2rem', borderRadius: '0.4rem', border: '1.5px solid #cbd5e1', fontSize: '0.85rem' }}
+                    />
+                    <Search size={14} style={{ position: 'absolute', left: '0.6rem', top: '50%', transform: 'translateY(-50%)', color: '#94a3b8' }} />
+                    {deletedBillsSearch && (
+                      <X size={14} style={{ position: 'absolute', right: '0.6rem', top: '50%', transform: 'translateY(-50%)', color: '#94a3b8', cursor: 'pointer' }} onClick={() => setDeletedBillsSearch('')} />
+                    )}
+                  </div>
+                </div>
+
+                <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center' }}>
+                  {/* Restore All */}
+                  <button
+                    onClick={handleRestoreAllDeletedBills}
+                    disabled={deletedBills.length === 0 || loading}
+                    style={{
+                      padding: '0.5rem 0.9rem',
+                      backgroundColor: '#10b981',
+                      color: 'white',
+                      border: 'none',
+                      borderRadius: '0.4rem',
+                      fontWeight: '700',
+                      cursor: (deletedBills.length === 0 || loading) ? 'not-allowed' : 'pointer',
+                      opacity: (deletedBills.length === 0 || loading) ? 0.6 : 1,
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '0.35rem',
+                      fontSize: '0.85rem',
+                      boxShadow: '0 2px 4px rgba(16, 185, 129, 0.2)'
+                    }}
+                    title="Restore all deleted bills back to active workflow"
+                  >
+                    <RefreshCw size={14} /> Restore All ({deletedBills.length})
+                  </button>
+
+                  {/* Restore Selected */}
+                  <button
+                    onClick={handleBulkRestoreDeletedBills}
+                    disabled={selectedBills.size === 0 || loading}
+                    style={{
+                      padding: '0.5rem 0.9rem',
+                      backgroundColor: '#059669',
+                      color: 'white',
+                      border: 'none',
+                      borderRadius: '0.4rem',
+                      fontWeight: '700',
+                      cursor: (selectedBills.size === 0 || loading) ? 'not-allowed' : 'pointer',
+                      opacity: (selectedBills.size === 0 || loading) ? 0.6 : 1,
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '0.35rem',
+                      fontSize: '0.85rem',
+                      boxShadow: '0 2px 4px rgba(5, 150, 105, 0.2)'
+                    }}
+                    title="Restore selected deleted bills to active workflow"
+                  >
+                    <Check size={14} /> Restore Selected ({selectedBills.size})
+                  </button>
+
+                  {/* Push Back Selected */}
+                  <button
+                    onClick={() => handleBulkPushBackDeletedBills(bulkTargetAssistant || 'BILL_ENTRY')}
+                    disabled={selectedBills.size === 0 || loading}
+                    style={{
+                      padding: '0.5rem 0.9rem',
+                      backgroundColor: '#2563eb',
+                      color: 'white',
+                      border: 'none',
+                      borderRadius: '0.4rem',
+                      fontWeight: '700',
+                      cursor: (selectedBills.size === 0 || loading) ? 'not-allowed' : 'pointer',
+                      opacity: (selectedBills.size === 0 || loading) ? 0.6 : 1,
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '0.35rem',
+                      fontSize: '0.85rem',
+                      boxShadow: '0 2px 4px rgba(37, 99, 235, 0.2)'
+                    }}
+                    title="Push back selected bills to Billing Entry"
+                  >
+                    <ArrowLeft size={14} /> Push Back Selected ({selectedBills.size})
+                  </button>
+
+                  {/* Permanently Delete Selected */}
+                  <button
+                    onClick={handleBulkPermanentDeleteDeletedBills}
+                    disabled={selectedBills.size === 0 || loading}
+                    style={{
+                      padding: '0.5rem 0.9rem',
+                      backgroundColor: '#dc2626',
+                      color: 'white',
+                      border: 'none',
+                      borderRadius: '0.4rem',
+                      fontWeight: '700',
+                      cursor: (selectedBills.size === 0 || loading) ? 'not-allowed' : 'pointer',
+                      opacity: (selectedBills.size === 0 || loading) ? 0.6 : 1,
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '0.35rem',
+                      fontSize: '0.85rem',
+                      boxShadow: '0 2px 4px rgba(220, 38, 38, 0.2)'
+                    }}
+                    title="Permanently erase selected bills from archive"
+                  >
+                    <Trash2 size={14} /> Purge Selected ({selectedBills.size})
+                  </button>
+
+                  {/* Permanently Empty Recycle Bin */}
+                  <button
+                    onClick={handlePermanentDeleteAllDeletedBills}
+                    disabled={deletedBills.length === 0 || loading}
+                    style={{
+                      padding: '0.5rem 0.9rem',
+                      backgroundColor: '#7f1d1d',
+                      color: 'white',
+                      border: 'none',
+                      borderRadius: '0.4rem',
+                      fontWeight: '800',
+                      cursor: (deletedBills.length === 0 || loading) ? 'not-allowed' : 'pointer',
+                      opacity: (deletedBills.length === 0 || loading) ? 0.6 : 1,
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '0.35rem',
+                      fontSize: '0.85rem',
+                      boxShadow: '0 2px 4px rgba(127, 29, 29, 0.2)'
+                    }}
+                    title="Permanently empty the entire Recycle Bin (Reset to 0)"
+                  >
+                    <RecycleBinIcon size={16} /> Empty Bin ({deletedBills.length})
+                  </button>
+
+                  {selectedBills.size > 0 && (
+                    <button
+                      onClick={() => setSelectedBills(new Set())}
+                      style={{ padding: '0.45rem 0.75rem', backgroundColor: 'transparent', color: '#64748b', border: '1px solid #cbd5e1', borderRadius: '0.4rem', cursor: 'pointer', fontWeight: '600', fontSize: '0.82rem' }}
+                    >
+                      Clear
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Deleted Bills Table */}
+              <div style={{ backgroundColor: 'white', borderRadius: '0.75rem', boxShadow: '0 4px 6px -1px rgba(0,0,0,0.1)', overflow: 'hidden', border: '1px solid #fecdd3' }}>
+                <div className="master-table-container" style={{ margin: 0, borderRadius: 0, boxShadow: 'none' }}>
+                  <table className="master-table" style={{ width: 'max-content', minWidth: '100%' }}>
+                    <thead style={{ position: 'sticky', top: 0, zIndex: 10, backgroundColor: '#fff1f2', borderBottom: '2px solid #fecdd3' }}>
+                      <tr>
+                        <th style={{ width: '45px' }}>
+                          <input
+                            type="checkbox"
+                            checked={filteredDeletedBills.length > 0 && selectedBills.size === filteredDeletedBills.length}
+                            onChange={(e) => {
+                              if (e.target.checked) {
+                                setSelectedBills(new Set(filteredDeletedBills.map(b => b.id)));
+                              } else {
+                                setSelectedBills(new Set());
+                              }
+                            }}
+                            style={{ width: '16px', height: '16px', cursor: 'pointer', accentColor: '#e11d48' }}
+                          />
+                        </th>
+                        <th style={{ width: '55px', color: '#9f1239' }}>S.No</th>
+                        <th style={{ color: '#9f1239' }}>Bill Register No</th>
+                        <th style={{ color: '#9f1239' }}>Deleted Date & Time</th>
+                        <th style={{ color: '#9f1239' }}>Deleted By / Stage</th>
+                        <th style={{ color: '#9f1239' }}>Company Name</th>
+                        <th style={{ color: '#9f1239' }}>Address</th>
+                        <th style={{ color: '#9f1239' }}>Invoice No</th>
+                        <th style={{ color: '#9f1239' }}>Invoice Date</th>
+                        <th style={{ textAlign: 'right', color: '#9f1239', backgroundColor: '#ffe4e6' }}>Invoice Amount (₹)</th>
+                        <th style={{ color: '#9f1239' }}>Supply Order No & Date</th>
+                        <th style={{ color: '#9f1239' }}>Delete Reason</th>
+                        <th style={{ textAlign: 'center', position: 'sticky', right: 0, backgroundColor: '#fff1f2', zIndex: 1, color: '#9f1239' }}>Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {deletedBillsLoading ? (
+                        <tr><td colSpan="13" style={{ textAlign: 'center', padding: '3rem', color: '#64748b' }}>Loading deleted bills archive...</td></tr>
+                      ) : filteredDeletedBills.length === 0 ? (
+                        <tr>
+                          <td colSpan="13" style={{ textAlign: 'center', padding: '3.5rem', color: '#64748b' }}>
+                            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.75rem' }}>
+                              <RecycleBinIcon size={48} />
+                              <div style={{ fontSize: '1.1rem', fontWeight: '700', color: '#1e293b' }}>
+                                {deletedBillsSearch ? 'No deleted bills match your search criteria.' : 'Recycle Bin is Empty (நீக்கப்பட்ட பில்கள் எதுவும் இல்லை)'}
+                              </div>
+                              <div style={{ fontSize: '0.85rem', color: '#64748b' }}>
+                                All active bills are safely managed in their respective workflows.
+                              </div>
+                            </div>
+                          </td>
+                        </tr>
+                      ) : (
+                        filteredDeletedBills.map((b, idx) => {
+                          const parts = b.companyNameAndAddress ? b.companyNameAndAddress.split(',') : [''];
+                          const cName = parts[0] ? parts[0].trim() : (b.companyName || '-');
+                          const cAddr = parts.length > 1 ? parts.slice(1).join(', ').trim() : '-';
+                          return (
+                            <tr key={b.id || idx} style={{ backgroundColor: selectedBills.has(b.id) ? '#fff1f2' : (idx % 2 === 0 ? '#fff' : '#fff5f5') }}>
+                              <td>
+                                <input
+                                  type="checkbox"
+                                  checked={selectedBills.has(b.id)}
+                                  onChange={() => {
+                                    setSelectedBills(prev => {
+                                      const next = new Set(prev);
+                                      if (next.has(b.id)) next.delete(b.id);
+                                      else next.add(b.id);
+                                      return next;
+                                    });
+                                  }}
+                                  style={{ width: '16px', height: '16px', cursor: 'pointer', accentColor: '#e11d48' }}
+                                />
+                              </td>
+                              <td>{idx + 1}</td>
+                              <td style={{ fontWeight: '700', color: '#9f1239' }}>{b.billRegisterNo || '-'}</td>
+                              <td style={{ fontSize: '0.82rem', whiteSpace: 'nowrap', color: '#64748b' }}>
+                                {b.deletedAt ? new Date(b.deletedAt).toLocaleString('en-IN') : '-'}
+                              </td>
+                              <td>
+                                <span style={{ backgroundColor: '#fee2e2', color: '#991b1b', padding: '0.2rem 0.55rem', borderRadius: '0.3rem', fontSize: '0.78rem', fontWeight: '700' }}>
+                                  {b.deletedBy || 'User'} ({b.deletedFromStage || 'Dashboard'})
+                                </span>
+                              </td>
+                              <td style={{ maxWidth: '160px', fontWeight: '600', color: '#1e3a8a' }}>{cName}</td>
+                              <td style={{ maxWidth: '180px', fontSize: '0.82rem', color: '#475569' }}>{cAddr}</td>
+                              <td style={{ fontWeight: '600' }}>{b.invoiceNo || '-'}</td>
+                              <td style={{ whiteSpace: 'nowrap' }}>{b.invoiceDate || '-'}</td>
+                              <td style={{ textAlign: 'right', fontWeight: '800', color: '#9f1239', backgroundColor: '#fff1f2' }}>
+                                ₹{parseFloat(b.amount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                              </td>
+                              <td style={{ fontSize: '0.82rem', whiteSpace: 'nowrap' }}>
+                                {b.supplyOrderNo || '-'}{b.supplyOrderDate ? ` (${b.supplyOrderDate})` : ''}
+                              </td>
+                              <td style={{ maxWidth: '160px', fontSize: '0.82rem', color: '#b91c1c' }}>
+                                {b.deleteReason || 'Deleted'}
+                              </td>
+                              <td style={{ textAlign: 'center', position: 'sticky', right: 0, backgroundColor: selectedBills.has(b.id) ? '#fff1f2' : (idx % 2 === 0 ? '#fff' : '#fff5f5'), zIndex: 1, whiteSpace: 'nowrap' }}>
+                                <div style={{ display: 'flex', gap: '0.35rem', justifyContent: 'center' }}>
+                                  <button
+                                    onClick={() => handleRestoreDeletedBill(b.id)}
+                                    style={{ padding: '0.35rem 0.6rem', backgroundColor: '#10b981', color: 'white', border: 'none', borderRadius: '0.3rem', cursor: 'pointer', fontWeight: '700', fontSize: '0.78rem', display: 'flex', alignItems: 'center', gap: '0.2rem' }}
+                                    title="Restore bill back to active workflow"
+                                  >
+                                    <RefreshCw size={12} /> Restore
+                                  </button>
+                                  <button
+                                    onClick={() => handlePushBackDeletedBill(b, 'BILLING_ENTRY')}
+                                    style={{ padding: '0.35rem 0.6rem', backgroundColor: '#2563eb', color: 'white', border: 'none', borderRadius: '0.3rem', cursor: 'pointer', fontWeight: '700', fontSize: '0.78rem', display: 'flex', alignItems: 'center', gap: '0.2rem' }}
+                                    title="Push back to Billing Entry"
+                                  >
+                                    <ArrowLeft size={12} /> Push Back
+                                  </button>
+                                  <button
+                                    onClick={() => setViewingDeletedBill(b)}
+                                    style={{ padding: '0.35rem 0.5rem', backgroundColor: '#0284c7', color: 'white', border: 'none', borderRadius: '0.3rem', cursor: 'pointer', fontSize: '0.78rem', display: 'flex', alignItems: 'center' }}
+                                    title="View Bill Details"
+                                  >
+                                    <Eye size={13} />
+                                  </button>
+                                  <button
+                                    onClick={() => handlePermanentDeleteDeletedBill(b.id)}
+                                    style={{ padding: '0.35rem 0.5rem', backgroundColor: '#dc2626', color: 'white', border: 'none', borderRadius: '0.3rem', cursor: 'pointer', fontSize: '0.78rem', display: 'flex', alignItems: 'center' }}
+                                    title="Permanently Delete Bill"
+                                  >
+                                    <Trash2 size={13} />
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })
+                      )}
+                    </tbody>
+                  </table>
+                </div>
               </div>
             </div>
           ) : (
@@ -3471,6 +4217,62 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
           </div>
         );
       })()}
+
+      {/* Viewing Deleted Bill Modal */}
+      {viewingDeletedBill && (
+        <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1100 }}>
+          <div style={{ backgroundColor: 'white', borderRadius: '0.75rem', padding: '1.75rem', width: '90%', maxWidth: '700px', maxHeight: '90vh', overflowY: 'auto', boxShadow: '0 20px 25px -5px rgba(0,0,0,0.2)' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1.5px solid #fecdd3', paddingBottom: '1rem', marginBottom: '1.25rem' }}>
+              <h3 style={{ margin: 0, color: '#9f1239', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <RecycleBinIcon size={24} /> Deleted Bill Details - {viewingDeletedBill.billRegisterNo || viewingDeletedBill.id}
+              </h3>
+              <button onClick={() => setViewingDeletedBill(null)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#64748b' }}>
+                <X size={20} />
+              </button>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.85rem', fontSize: '0.9rem' }}>
+              <div><span style={{ fontWeight: '700', color: '#475569' }}>Bill Register No:</span> {viewingDeletedBill.billRegisterNo || '-'}</div>
+              <div><span style={{ fontWeight: '700', color: '#475569' }}>Invoice No:</span> {viewingDeletedBill.invoiceNo || '-'}</div>
+              <div><span style={{ fontWeight: '700', color: '#475569' }}>Invoice Date:</span> {viewingDeletedBill.invoiceDate || '-'}</div>
+              <div><span style={{ fontWeight: '700', color: '#475569' }}>Amount:</span> ₹{parseFloat(viewingDeletedBill.amount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</div>
+              <div><span style={{ fontWeight: '700', color: '#475569' }}>Company Name:</span> {viewingDeletedBill.companyName || viewingDeletedBill.companyNameAndAddress || '-'}</div>
+              <div><span style={{ fontWeight: '700', color: '#475569' }}>Supply Order No:</span> {viewingDeletedBill.supplyOrderNo || '-'}</div>
+              <div><span style={{ fontWeight: '700', color: '#475569' }}>Deleted By:</span> {viewingDeletedBill.deletedBy || '-'}</div>
+              <div><span style={{ fontWeight: '700', color: '#475569' }}>Deleted From Stage:</span> {viewingDeletedBill.deletedFromStage || '-'}</div>
+              <div><span style={{ fontWeight: '700', color: '#475569' }}>Deleted At:</span> {viewingDeletedBill.deletedAt ? new Date(viewingDeletedBill.deletedAt).toLocaleString('en-IN') : '-'}</div>
+              <div><span style={{ fontWeight: '700', color: '#475569' }}>Delete Reason:</span> {viewingDeletedBill.deleteReason || '-'}</div>
+            </div>
+
+            <div style={{ marginTop: '1.5rem', paddingTop: '1rem', borderTop: '1px solid #e2e8f0', display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', flexWrap: 'wrap' }}>
+              <button
+                onClick={() => handleRestoreDeletedBill(viewingDeletedBill.id)}
+                style={{ padding: '0.55rem 1.1rem', backgroundColor: '#10b981', color: 'white', border: 'none', borderRadius: '0.375rem', fontWeight: '700', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.4rem' }}
+              >
+                <RefreshCw size={14} /> Restore to Active Workflow
+              </button>
+              <button
+                onClick={() => handlePushBackDeletedBill(viewingDeletedBill, 'BILLING_ENTRY')}
+                style={{ padding: '0.55rem 1.1rem', backgroundColor: '#2563eb', color: 'white', border: 'none', borderRadius: '0.375rem', fontWeight: '700', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.4rem' }}
+              >
+                <ArrowLeft size={14} /> Push Back to Billing Entry
+              </button>
+              <button
+                onClick={() => handlePermanentDeleteDeletedBill(viewingDeletedBill.id)}
+                style={{ padding: '0.55rem 1.1rem', backgroundColor: '#dc2626', color: 'white', border: 'none', borderRadius: '0.375rem', fontWeight: '700', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.4rem' }}
+              >
+                <Trash2 size={14} /> Permanently Delete
+              </button>
+              <button
+                onClick={() => setViewingDeletedBill(null)}
+                style={{ padding: '0.55rem 1rem', backgroundColor: '#f1f5f9', color: '#475569', border: '1px solid #cbd5e1', borderRadius: '0.375rem', fontWeight: '700', cursor: 'pointer' }}
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Success Modal */}
       <SuccessModal 

@@ -34,6 +34,9 @@ import BillSectionRegisterPage from './pages/BillSectionRegisterPage';
 import BillSectionOfficerDashboard from './pages/BillSectionOfficerDashboard';
 import DepartmentsPage from './pages/DepartmentsPage';
 import UnifiedLoginPage from './pages/UnifiedLoginPage';
+import PaidBillLoginPage from './pages/PaidBillLoginPage';
+import PaidBillRegisterPage from './pages/PaidBillRegisterPage';
+import PaidBillDashboard from './pages/PaidBillDashboard';
 
 
 import { useAutoLogout } from './hooks/useAutoLogout';
@@ -205,12 +208,22 @@ function AccountsProtectedRoute({ children }) {
   return children;
 }
 
+// ✅ Dedicated guard for Standalone Paid Bills section (No JAO, pure ledger)
+function PaidBillProtectedRoute({ children }) {
+  const token = localStorage.getItem('paidBillToken');
+  if (!token) {
+    return <Navigate to="/paid-bill-login" replace />;
+  }
+  return children;
+}
+
 // Paths where the global app header should be HIDDEN (fullscreen login/register pages)
 const HIDE_HEADER_PATHS = [
   '/', '/home',
   '/login', '/register',
   '/official-login',
   '/bill-login', '/bill-register',
+  '/paid-bill-login', '/paid-bill-register', '/paid-bill-dashboard',
   '/stock-login', '/stock-register',
   '/distribute-login', '/distribute-register',
   '/assistant-login', '/assistant-register',
@@ -392,6 +405,19 @@ function AppLayout() {
             <BillSectionProtectedRoute>
               <BillSectionOfficerDashboard />
             </BillSectionProtectedRoute>
+          } />
+
+          {/* Standalone Paid Bills Entry & Duplicate Bills Report (No JAO, pure ledger) */}
+          <Route path="/paid-bill-login" element={
+            <PublicRoute tokenKey="paidBillToken" loginRedirect="/paid-bill-dashboard">
+              <PaidBillLoginPage />
+            </PublicRoute>
+          } />
+          <Route path="/paid-bill-register" element={<PaidBillRegisterPage />} />
+          <Route path="/paid-bill-dashboard" element={
+            <PaidBillProtectedRoute>
+              <PaidBillDashboard />
+            </PaidBillProtectedRoute>
           } />
 
         </Routes>

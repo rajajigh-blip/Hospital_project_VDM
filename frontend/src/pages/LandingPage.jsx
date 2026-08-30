@@ -50,6 +50,7 @@ const LandingPage = () => {
                   <div className="dropdown-section-label">1. Administration</div>
                   <Link to="/official-login" className="dropdown-item">🛡️ Higher Official</Link>
                   <Link to="/login" className="dropdown-item">🏥 Admission</Link>
+                  <Link to="/paid-bill-login" className="dropdown-item" style={{ color: '#dc2626', fontWeight: '600' }}>🧾 Paid Bills Entry</Link>
                   <div className="dropdown-divider" />
                   
                   <div className="dropdown-section-label">2. Billing Entry</div>

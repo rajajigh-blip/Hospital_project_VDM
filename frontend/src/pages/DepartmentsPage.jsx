@@ -16,7 +16,8 @@ import {
   Boxes,
   ChevronRight,
   Info,
-  Stethoscope
+  Stethoscope,
+  Receipt
 } from 'lucide-react';
 import './DepartmentsPage.css';
 
@@ -287,6 +288,35 @@ const DepartmentsPage = () => {
                 <div className="dept-item-arrow"><ChevronRight size={16} /></div>
               </div>
             </div>
+          </div>
+
+          {/* Separate Button for Paid Bills (old) */}
+          <div style={{ marginTop: '1.75rem', display: 'flex', alignItems: 'center', justifyContent: 'flex-start' }}>
+            <button 
+              onClick={() => navigate('/paid-bill-login')} 
+              style={{
+                backgroundColor: '#16a34a',
+                color: '#ffffff',
+                border: 'none',
+                borderRadius: '8px',
+                padding: '0.8rem 1.75rem',
+                fontSize: '1rem',
+                fontWeight: '700',
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.65rem',
+                boxShadow: '0 4px 12px rgba(22, 163, 74, 0.3)',
+                transition: 'all 0.2s ease',
+                letterSpacing: '0.02em'
+              }}
+              onMouseEnter={(e) => e.currentTarget.style.backgroundColor = '#15803d'}
+              onMouseLeave={(e) => e.currentTarget.style.backgroundColor = '#16a34a'}
+            >
+              <Receipt size={22} />
+              <span>Paid Bills (old)</span>
+              <ChevronRight size={18} />
+            </button>
           </div>
         </div>
 

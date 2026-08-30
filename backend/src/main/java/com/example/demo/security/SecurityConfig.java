@@ -73,6 +73,7 @@ public class SecurityConfig {
                     "/api/stock-received-access/**",
                     "/api/stock-transactions/**",
                     "/api/tenders/**",
+                    "/api/paid-bills/**",
                     "/api/upload/**",
                     "/api/server-time"
                 ).permitAll()

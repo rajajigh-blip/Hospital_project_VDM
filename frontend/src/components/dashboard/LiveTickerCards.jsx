@@ -9,7 +9,8 @@ import {
   Clock, 
   ChevronLeft, 
   ChevronRight, 
-  ArrowRight 
+  ArrowRight,
+  Trash2
 } from 'lucide-react';
 import './LiveTickerCards.css';
 
@@ -19,6 +20,7 @@ export const LiveTickerCards = ({ stats, onCardClick, assistantType }) => {
   const scrollRef = useRef(null);
   const [isPaused, setIsPaused] = useState(false);
   const [pipelineStats, setPipelineStats] = useState(null);
+  const [deletedCount, setDeletedCount] = useState(0);
 
   // Fetch live stats across all stages for JAO dashboard
   useEffect(() => {
@@ -32,6 +34,14 @@ export const LiveTickerCards = ({ stats, onCardClick, assistantType }) => {
       } catch (e) {
         console.warn('Failed to fetch pipeline stats for live ticker', e);
       }
+      try {
+        const delRes = await fetch(`${API_BASE_URL}/api/deleted-bills/count`);
+        if (delRes.ok) {
+          const delData = await delRes.json();
+          if (typeof delData === 'number') setDeletedCount(delData);
+          else if (delData && delData.count !== undefined) setDeletedCount(delData.count);
+        }
+      } catch (e) {}
     };
     fetchStats();
     const timer = setInterval(fetchStats, 15000);
@@ -208,6 +218,19 @@ export const LiveTickerCards = ({ stats, onCardClick, assistantType }) => {
       borderColor: '#fecdd3',
       btnBg: '#e11d48',
       tab: 'pending'
+    },
+    {
+      id: 'recycle_bin',
+      icon: Trash2,
+      count: deletedCount,
+      label: 'Recycle Bin',
+      badge: 'ARCHIVE',
+      theme: 'rose',
+      color: '#be123c',
+      bgColor: '#fff1f2',
+      borderColor: '#fecdd3',
+      btnBg: '#e11d48',
+      tab: 'deleted'
     }
   ];
 
