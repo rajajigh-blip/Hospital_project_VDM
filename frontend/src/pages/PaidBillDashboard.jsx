@@ -2115,40 +2115,12 @@ const PaidBillDashboard = () => {
                   </table>
                 </div>
 
-                {/* 4. DOCUMENTS (OPTIONAL) */}
-                <div className="pbd-section-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
-                  <span>4. DOCUMENTS (OPTIONAL)</span>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '1.25rem', fontSize: '0.85rem', fontWeight: '700', textTransform: 'none', color: '#1e293b' }}>
-                    <span>Document upload:</span>
-                    <label style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', cursor: 'pointer' }}>
-                      <input
-                        type="radio"
-                        name="docUploadToggle"
-                        value="no"
-                        checked={hasDocUpload === 'no'}
-                        onChange={() => setHasDocUpload('no')}
-                      />
-                      <span>No</span>
-                    </label>
-                    <label style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', cursor: 'pointer' }}>
-                      <input
-                        type="radio"
-                        name="docUploadToggle"
-                        value="yes"
-                        checked={hasDocUpload === 'yes'}
-                        onChange={() => setHasDocUpload('yes')}
-                      />
-                      <span>Yes</span>
-                    </label>
-                  </div>
-                </div>
-
                 {/* 4. DOCUMENTS (OPTIONAL) & PROCEEDING SCAN */}
                 <div className="pbd-section-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
                     <span>4. DOCUMENTS (OPTIONAL)</span>
-                    <span style={{ fontSize: '0.75rem', fontWeight: '600', backgroundColor: '#e0f2fe', color: '#0369a1', padding: '0.2rem 0.5rem', borderRadius: '4px' }}>
-                      OCR Auto-Fill Supported
+                    <span style={{ fontSize: '0.75rem', fontWeight: '700', backgroundColor: '#e0f2fe', color: '#0369a1', padding: '0.2rem 0.5rem', borderRadius: '4px' }}>
+                      ⚡ Quick Upload & OCR Supported
                     </span>
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '1.25rem', fontSize: '0.85rem', fontWeight: '700', textTransform: 'none', color: '#1e293b' }}>
@@ -2190,7 +2162,7 @@ const PaidBillDashboard = () => {
                       }}
                     />
 
-                    {/* OCR Scanning Progress Box */}
+                    {/* OCR Scanning Progress Box with Instant Skip Button */}
                     {isOcrScanning && (
                       <div
                         style={{
@@ -2205,17 +2177,50 @@ const PaidBillDashboard = () => {
                           boxShadow: '0 4px 6px -1px rgba(2, 132, 199, 0.15)'
                         }}
                       >
-                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem' }}>
                           <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
                             <Loader2 size={20} className="pbd-spin" color="#0284c7" />
                             <span style={{ fontWeight: '800', fontSize: '0.9rem', color: '#0369a1' }}>
                               {ocrStatusText || 'Scanning Proceeding Document...'}
                             </span>
                           </div>
-                          <span style={{ fontWeight: '800', fontSize: '0.95rem', color: '#0284c7' }}>
-                            {ocrProgress}%
-                          </span>
+                          
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                            <span style={{ fontWeight: '800', fontSize: '0.95rem', color: '#0284c7' }}>
+                              {ocrProgress}%
+                            </span>
+
+                            {/* Instant Skip & Quick Upload Button */}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setIsOcrScanning(false);
+                                setOcrProgress(0);
+                                setOcrStatusText('');
+                                setFormMsg({
+                                  type: 'info',
+                                  text: '⚡ Switched to Quick Upload: Document attached. You can enter details and save directly!'
+                                });
+                              }}
+                              style={{
+                                padding: '0.35rem 0.75rem',
+                                backgroundColor: '#0284c7',
+                                color: '#ffffff',
+                                border: 'none',
+                                borderRadius: '6px',
+                                fontSize: '0.775rem',
+                                fontWeight: '700',
+                                cursor: 'pointer',
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: '0.3rem'
+                              }}
+                            >
+                              ⚡ Skip to Quick Upload
+                            </button>
+                          </div>
                         </div>
+
                         <div style={{ width: '100%', height: '8px', backgroundColor: '#e2e8f0', borderRadius: '4px', overflow: 'hidden' }}>
                           <div
                             style={{
@@ -2227,7 +2232,7 @@ const PaidBillDashboard = () => {
                           />
                         </div>
                         <p style={{ margin: 0, fontSize: '0.775rem', color: '#64748b' }}>
-                          Extracting Sanction Orders, Gross Budget (₹), Supplier Names, and Invoice Bill Table...
+                          Extracting Sanction Orders, Gross Budget (₹), Supplier Names, and Invoice Bill Table... Click <strong>"Skip to Quick Upload"</strong> if you want to proceed immediately.
                         </p>
                       </div>
                     )}
@@ -2247,7 +2252,16 @@ const PaidBillDashboard = () => {
                           accept=".pdf,image/*"
                           ref={proceedingInputRef}
                           style={{ display: 'none' }}
-                          onChange={(e) => setProceedingFile(e.target.files[0] || null)}
+                          onChange={(e) => {
+                            const file = e.target.files[0] || null;
+                            setProceedingFile(file);
+                            if (file) {
+                              setFormMsg({
+                                type: 'success',
+                                text: `⚡ Quick Upload: "${file.name}" attached successfully!`
+                              });
+                            }
+                          }}
                         />
 
                         <div className="pbd-dropzone" style={{ padding: '1rem' }}>
@@ -2267,14 +2281,14 @@ const PaidBillDashboard = () => {
                               onClick={() => proceedingInputRef.current?.click()}
                               style={{
                                 flex: 1,
-                                minWidth: '120px',
-                                padding: '0.45rem 0.75rem',
-                                backgroundColor: '#f1f5f9',
-                                border: '1px solid #cbd5e1',
+                                minWidth: '130px',
+                                padding: '0.5rem 0.75rem',
+                                backgroundColor: '#e0f2fe',
+                                border: '1.5px solid #0284c7',
                                 borderRadius: '6px',
-                                fontSize: '0.775rem',
-                                fontWeight: '700',
-                                color: '#334155',
+                                fontSize: '0.8rem',
+                                fontWeight: '800',
+                                color: '#0369a1',
                                 cursor: 'pointer',
                                 display: 'flex',
                                 alignItems: 'center',
@@ -2282,7 +2296,7 @@ const PaidBillDashboard = () => {
                                 gap: '0.35rem'
                               }}
                             >
-                              <FileText size={14} /> Upload Only
+                              ⚡ Quick Upload (Instant)
                             </button>
 
                             <button
@@ -2296,13 +2310,13 @@ const PaidBillDashboard = () => {
                                 }
                               }}
                               style={{
-                                flex: 1.4,
+                                flex: 1.3,
                                 minWidth: '160px',
-                                padding: '0.45rem 0.85rem',
+                                padding: '0.5rem 0.85rem',
                                 backgroundColor: '#0284c7',
                                 border: 'none',
                                 borderRadius: '6px',
-                                fontSize: '0.775rem',
+                                fontSize: '0.8rem',
                                 fontWeight: '800',
                                 color: '#ffffff',
                                 cursor: 'pointer',
@@ -2313,7 +2327,7 @@ const PaidBillDashboard = () => {
                                 boxShadow: '0 2px 4px rgba(2, 132, 199, 0.3)'
                               }}
                             >
-                              <Scan size={15} /> Proceeding Scan & Auto Fill
+                              <Scan size={15} /> 🔍 Scan & Auto Fill
                             </button>
                           </div>
                         </div>
