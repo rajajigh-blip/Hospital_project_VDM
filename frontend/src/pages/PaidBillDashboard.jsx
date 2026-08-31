@@ -119,8 +119,10 @@ const PaidBillDashboard = () => {
   const [invoiceLines, setInvoiceLines] = useState([]);
   const [editingLineId, setEditingLineId] = useState(null);
 
-  // PDF Batch Report Selector on Entry Page
+  // PDF Batch Report Selector on Entry Page & Preview Modal
   const [selectedBatchForReport, setSelectedBatchForReport] = useState('');
+  const [pdfPreviewUrl, setPdfPreviewUrl] = useState(null);
+  const [pdfPreviewTitle, setPdfPreviewTitle] = useState('');
 
   const [subHead, setSubHead] = useState('General');
   const [detailHead, setDetailHead] = useState('A3');
@@ -696,16 +698,53 @@ const PaidBillDashboard = () => {
   // Generate & Open Batch PDF Report directly from the Entry Page!
   const generateBatchPDFReport = (targetBatchNo) => {
     const batchKey = targetBatchNo || selectedBatchForReport || grossBatchNo;
-    const targetBills = bills.filter(b => (b.grossBatchNo || 'GR-2026-001') === batchKey);
+    let targetBills = bills.filter(b => (b.grossBatchNo || 'GR-2026-001') === batchKey);
+
+    // Fallback: If no saved bills in this batch yet, check if there are unsaved line items in current form!
+    if (targetBills.length === 0 && invoiceLines.length > 0) {
+      targetBills = invoiceLines.map((line, idx) => ({
+        id: line.id,
+        billRegisterNo: `2026-${String(idx + 1).padStart(3, '0')}`,
+        companyName: companyName.trim() || 'General Supplier',
+        invoiceSubNo: line.invoiceSubNo || '',
+        invoiceNo: line.invoiceNo,
+        invoiceDate: line.invoiceDate || invoiceDate,
+        grossAmount: parseFloat(grossAmount) || 0,
+        grossBatchNo: grossBatchNo,
+        invoiceAmount: line.amount,
+        amount: line.amount,
+        paidDate: paidDate,
+        referenceDetails: referenceDetails || 'Online',
+        detailHead: detailHead,
+        subHead: subHead
+      }));
+    } else if (targetBills.length === 0 && companyName.trim() && invoiceNo.trim() && invoiceAmount) {
+      targetBills = [{
+        id: Date.now(),
+        billRegisterNo: billRegisterNo,
+        companyName: companyName.trim(),
+        invoiceSubNo: invoiceSubNo.trim(),
+        invoiceNo: invoiceNo.trim(),
+        invoiceDate: invoiceDate,
+        grossAmount: parseFloat(grossAmount) || 0,
+        grossBatchNo: grossBatchNo,
+        invoiceAmount: parseFloat(invoiceAmount) || 0,
+        amount: parseFloat(invoiceAmount) || 0,
+        paidDate: paidDate,
+        referenceDetails: referenceDetails || 'Online',
+        detailHead: detailHead,
+        subHead: subHead
+      }];
+    }
 
     if (targetBills.length === 0) {
-      alert(`No bills found under Gross Batch ${batchKey}`);
+      alert(`No bills found under Gross Batch ${batchKey}. Please enter and save invoice lines for this batch first.`);
       return;
     }
 
     const firstBill = targetBills[0];
-    const compName = firstBill.companyName || '—';
-    const batchGross = firstBill.grossAmount || 0;
+    const compName = firstBill.companyName || companyName || 'General Supplier';
+    const batchGross = firstBill.grossAmount || parseFloat(grossAmount) || 0;
     const totalInvSum = targetBills.reduce((acc, b) => acc + (b.invoiceAmount || b.amount || 0), 0);
     const balance = batchGross - totalInvSum;
 
@@ -741,7 +780,7 @@ const PaidBillDashboard = () => {
     doc.text(`Total Invoices Count: ${targetBills.length} Bills`, 320, 104);
     
     doc.setFont('helvetica', 'bold');
-    doc.setTextColor(totalInvSum >= batchGross ? 21 : 2, totalInvSum >= batchGross ? 128 : 132, totalInvSum >= batchGross ? 61 : 199);
+    doc.setTextColor(totalInvSum >= batchGross && batchGross > 0 ? 21 : 2, totalInvSum >= batchGross && batchGross > 0 ? 128 : 132, totalInvSum >= batchGross && batchGross > 0 ? 61 : 199);
     doc.text(`Total Invoices Allocated: Rs. ${totalInvSum.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`, 52, 122);
     doc.text(`Remaining Balance: Rs. ${balance.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`, 320, 122);
 
@@ -780,14 +819,21 @@ const PaidBillDashboard = () => {
     doc.text('Verified by Superintendent', 240, finalY + 35);
     doc.text('Higher Official Approval', 420, finalY + 35);
 
+    // Generate Blob for instant in-app modal preview
+    const pdfBlob = doc.output('blob');
+    const blobUrl = URL.createObjectURL(pdfBlob);
+    const fileName = `Gross_Batch_Report_${batchKey}_${String(compName).replace(/[^a-zA-Z0-9]/g, '_')}.pdf`;
+
+    setPdfPreviewUrl(blobUrl);
+    setPdfPreviewTitle(`Batch Report: ${batchKey} — ${compName}`);
+
+    // Trigger local download file as well
     try {
-      doc.save(`Gross_Batch_Report_${batchKey}_${String(compName).replace(/[^a-zA-Z0-9]/g, '_')}.pdf`);
+      doc.save(fileName);
     } catch (saveErr) {
-      const pdfBlob = doc.output('blob');
-      const blobUrl = URL.createObjectURL(pdfBlob);
       const downloadLink = document.createElement('a');
       downloadLink.href = blobUrl;
-      downloadLink.download = `Gross_Batch_Report_${batchKey}.pdf`;
+      downloadLink.download = fileName;
       document.body.appendChild(downloadLink);
       downloadLink.click();
       document.body.removeChild(downloadLink);
@@ -1147,6 +1193,121 @@ const PaidBillDashboard = () => {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Instant In-App PDF Preview Modal */}
+      {pdfPreviewUrl && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            backgroundColor: 'rgba(15, 23, 42, 0.85)',
+            backdropFilter: 'blur(5px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 10000,
+            padding: '1.25rem'
+          }}
+        >
+          <div
+            style={{
+              backgroundColor: '#ffffff',
+              borderRadius: '14px',
+              width: '95%',
+              maxWidth: '950px',
+              height: '88vh',
+              display: 'flex',
+              flexDirection: 'column',
+              boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.35)',
+              overflow: 'hidden',
+              border: '1px solid #cbd5e1'
+            }}
+          >
+            {/* Modal Header */}
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                padding: '0.85rem 1.25rem',
+                backgroundColor: '#0284c7',
+                color: '#ffffff'
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontWeight: '800', fontSize: '1rem' }}>
+                <FileText size={20} />
+                <span>{pdfPreviewTitle || 'GROSS BATCH REPORT (PDF)'}</span>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
+                <a
+                  href={pdfPreviewUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.35rem',
+                    backgroundColor: 'rgba(255, 255, 255, 0.2)',
+                    color: '#ffffff',
+                    padding: '0.4rem 0.75rem',
+                    borderRadius: '6px',
+                    textDecoration: 'none',
+                    fontSize: '0.825rem',
+                    fontWeight: '700'
+                  }}
+                >
+                  <Eye size={15} /> New Tab
+                </a>
+                <a
+                  href={pdfPreviewUrl}
+                  download={pdfPreviewTitle ? `${pdfPreviewTitle.replace(/[^a-zA-Z0-9]/g, '_')}.pdf` : 'Gross_Batch_Report.pdf'}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.35rem',
+                    backgroundColor: '#ffffff',
+                    color: '#0284c7',
+                    padding: '0.4rem 0.85rem',
+                    borderRadius: '6px',
+                    textDecoration: 'none',
+                    fontSize: '0.825rem',
+                    fontWeight: '800'
+                  }}
+                >
+                  <Download size={15} /> Download
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setPdfPreviewUrl(null)}
+                  style={{
+                    backgroundColor: 'rgba(255, 255, 255, 0.15)',
+                    border: 'none',
+                    color: '#ffffff',
+                    cursor: 'pointer',
+                    borderRadius: '6px',
+                    padding: '0.35rem 0.5rem',
+                    display: 'flex',
+                    alignItems: 'center',
+                    marginLeft: '0.25rem'
+                  }}
+                  title="Close Preview"
+                >
+                  <X size={20} />
+                </button>
+              </div>
+            </div>
+
+            {/* Embedded Iframe Preview */}
+            <div style={{ flex: 1, backgroundColor: '#f8fafc', position: 'relative' }}>
+              <iframe
+                src={pdfPreviewUrl}
+                title="Gross Batch Report PDF"
+                style={{ width: '100%', height: '100%', border: 'none' }}
+              />
+            </div>
           </div>
         </div>
       )}
@@ -2072,18 +2233,19 @@ const PaidBillDashboard = () => {
                         <th onClick={() => handleSort('invoiceAmount')}>Invoice Amount (₹) ⇅</th>
                         <th onClick={() => handleSort('paidDate')}>Received Date</th>
                         <th>Duplicate Count</th>
+                        <th>Report</th>
                       </tr>
                     </thead>
                     <tbody>
                       {isLoadingBills ? (
                         <tr>
-                          <td colSpan="11" style={{ textAlign: 'center', padding: '2rem' }}>
+                          <td colSpan="12" style={{ textAlign: 'center', padding: '2rem' }}>
                             Loading bills...
                           </td>
                         </tr>
                       ) : paginatedBills.length === 0 ? (
                         <tr>
-                          <td colSpan="11" style={{ textAlign: 'center', padding: '2rem', color: '#94a3b8' }}>
+                          <td colSpan="12" style={{ textAlign: 'center', padding: '2rem', color: '#94a3b8' }}>
                             No bills found matching your criteria.
                           </td>
                         </tr>
@@ -2130,6 +2292,28 @@ const PaidBillDashboard = () => {
                                 <span className={isDup ? 'pbd-dup-count-badge' : ''} style={!isDup ? { color: '#64748b' } : {}}>
                                   {dupCount}
                                 </span>
+                              </td>
+                              <td>
+                                <button
+                                  type="button"
+                                  onClick={() => generateBatchPDFReport(bill.grossBatchNo)}
+                                  title={`Open Batch PDF Report for ${bill.grossBatchNo || 'this batch'}`}
+                                  style={{
+                                    backgroundColor: '#f0f9ff',
+                                    border: '1px solid #bae6fd',
+                                    color: '#0284c7',
+                                    borderRadius: '6px',
+                                    padding: '0.25rem 0.5rem',
+                                    cursor: 'pointer',
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: '0.25rem',
+                                    fontSize: '0.75rem',
+                                    fontWeight: '700'
+                                  }}
+                                >
+                                  <FileText size={13} /> PDF
+                                </button>
                               </td>
                             </tr>
                           );
