@@ -36,7 +36,11 @@ import {
   Scan,
   Wand2,
   Loader2,
-  FileSearch
+  FileSearch,
+  Play,
+  PlayCircle,
+  FilePlus,
+  FileUp
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { jsPDF } from 'jspdf';
@@ -2243,7 +2247,7 @@ const PaidBillDashboard = () => {
                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.35rem' }}>
                           <label style={{ margin: 0, fontWeight: '700' }}>Proceeding (PDF / Image)</label>
                           <span style={{ fontSize: '0.725rem', color: '#0284c7', fontWeight: '700' }}>
-                            Supported: PDF, JPG, PNG
+                            PDF, JPG, PNG
                           </span>
                         </div>
 
@@ -2258,35 +2262,90 @@ const PaidBillDashboard = () => {
                             if (file) {
                               setFormMsg({
                                 type: 'success',
-                                text: `⚡ Quick Upload: "${file.name}" attached successfully!`
+                                text: `📁 File Selected: "${file.name}". Click "▶ Run Scan & Auto Fill" to extract or "⚡ Quick Upload" to attach directly!`
                               });
                             }
                           }}
                         />
 
-                        <div className="pbd-dropzone" style={{ padding: '1rem' }}>
-                          <Upload size={24} color="#0284c7" style={{ marginBottom: '0.25rem' }} />
+                        <div className="pbd-dropzone" style={{ padding: '1rem', backgroundColor: '#ffffff' }}>
                           {proceedingFile ? (
-                            <span className="filename" style={{ fontWeight: '700', color: '#0f172a' }}>{proceedingFile.name}</span>
+                            <div style={{ width: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.5rem', marginBottom: '0.5rem' }}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', backgroundColor: '#f0fdf4', border: '1px solid #bbf7d0', padding: '0.4rem 0.75rem', borderRadius: '6px', width: '100%', justifyContent: 'space-between' }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', overflow: 'hidden' }}>
+                                  <FileText size={18} color="#16a34a" />
+                                  <span style={{ fontWeight: '700', fontSize: '0.85rem', color: '#166534', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                    {proceedingFile.name}
+                                  </span>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setProceedingFile(null);
+                                    if (proceedingInputRef.current) proceedingInputRef.current.value = '';
+                                  }}
+                                  style={{ border: 'none', background: 'none', color: '#ef4444', cursor: 'pointer', display: 'flex', alignItems: 'center' }}
+                                  title="Clear File"
+                                >
+                                  <X size={16} />
+                                </button>
+                              </div>
+                            </div>
                           ) : (
-                            <p style={{ margin: 0, fontSize: '0.825rem', color: '#64748b' }}>
-                              Select Proceeding Document (PDF or Photo)
-                            </p>
+                            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.25rem', marginBottom: '0.5rem' }}>
+                              <Upload size={24} color="#0284c7" />
+                              <p style={{ margin: 0, fontSize: '0.825rem', color: '#64748b' }}>
+                                Choose a Proceeding Document (PDF or Photo)
+                              </p>
+                            </div>
                           )}
 
-                          {/* Dual Action Buttons */}
-                          <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem', width: '100%', flexWrap: 'wrap' }}>
+                          {/* 3-Button Action Toolbar: New / Upload / Run */}
+                          <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.5rem', width: '100%', flexWrap: 'wrap' }}>
                             <button
                               type="button"
                               onClick={() => proceedingInputRef.current?.click()}
                               style={{
                                 flex: 1,
-                                minWidth: '130px',
-                                padding: '0.5rem 0.75rem',
-                                backgroundColor: '#e0f2fe',
-                                border: '1.5px solid #0284c7',
+                                minWidth: '110px',
+                                padding: '0.5rem 0.65rem',
+                                backgroundColor: '#f8fafc',
+                                border: '1px solid #cbd5e1',
                                 borderRadius: '6px',
-                                fontSize: '0.8rem',
+                                fontSize: '0.775rem',
+                                fontWeight: '700',
+                                color: '#334155',
+                                cursor: 'pointer',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                gap: '0.35rem'
+                              }}
+                            >
+                              <FilePlus size={15} /> ➕ New File
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (proceedingFile) {
+                                  setFormMsg({
+                                    type: 'success',
+                                    text: `⚡ Quick Upload: "${proceedingFile.name}" attached successfully!`
+                                  });
+                                } else {
+                                  proceedingInputRef.current?.click();
+                                }
+                              }}
+                              style={{
+                                flex: 1,
+                                minWidth: '120px',
+                                padding: '0.5rem 0.65rem',
+                                backgroundColor: '#e0f2fe',
+                                border: '1px solid #0284c7',
+                                borderRadius: '6px',
+                                fontSize: '0.775rem',
                                 fontWeight: '800',
                                 color: '#0369a1',
                                 cursor: 'pointer',
@@ -2296,7 +2355,7 @@ const PaidBillDashboard = () => {
                                 gap: '0.35rem'
                               }}
                             >
-                              ⚡ Quick Upload (Instant)
+                              <FileUp size={15} /> ⚡ Quick Upload
                             </button>
 
                             <button
@@ -2310,13 +2369,13 @@ const PaidBillDashboard = () => {
                                 }
                               }}
                               style={{
-                                flex: 1.3,
-                                minWidth: '160px',
+                                flex: 1.4,
+                                minWidth: '150px',
                                 padding: '0.5rem 0.85rem',
-                                backgroundColor: '#0284c7',
+                                backgroundColor: '#16a34a',
                                 border: 'none',
                                 borderRadius: '6px',
-                                fontSize: '0.8rem',
+                                fontSize: '0.825rem',
                                 fontWeight: '800',
                                 color: '#ffffff',
                                 cursor: 'pointer',
@@ -2324,10 +2383,10 @@ const PaidBillDashboard = () => {
                                 alignItems: 'center',
                                 justifyContent: 'center',
                                 gap: '0.4rem',
-                                boxShadow: '0 2px 4px rgba(2, 132, 199, 0.3)'
+                                boxShadow: '0 2px 5px rgba(22, 163, 74, 0.35)'
                               }}
                             >
-                              <Scan size={15} /> 🔍 Scan & Auto Fill
+                              <Play size={15} fill="#ffffff" /> ▶ Run Scan & Auto Fill
                             </button>
                           </div>
                         </div>
