@@ -30,11 +30,13 @@ import {
   Calculator,
   PieChart,
   Sparkles,
-  Printer
+  Printer,
+  Pencil,
+  Check
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { jsPDF } from 'jspdf';
-import 'jspdf-autotable';
+import autoTable from 'jspdf-autotable';
 import './PaidBillDashboard.css';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
@@ -113,19 +115,31 @@ const PaidBillDashboard = () => {
   const [grossAmount, setGrossAmount] = useState('');
   const [invoiceAmount, setInvoiceAmount] = useState('');
 
+  // Invoice Line Items state for table in Section 3
+  const [invoiceLines, setInvoiceLines] = useState([]);
+  const [editingLineId, setEditingLineId] = useState(null);
+
   // PDF Batch Report Selector on Entry Page
   const [selectedBatchForReport, setSelectedBatchForReport] = useState('');
 
-  const [subHead, setSubHead] = useState('CeMONC');
-  const [detailHead, setDetailHead] = useState('A1');
-  const [referenceDetails, setReferenceDetails] = useState('Online');
+  const [subHead, setSubHead] = useState('General');
+  const [detailHead, setDetailHead] = useState('A3');
+  const [referenceDetails, setReferenceDetails] = useState('');
   const [bankNeftDetails, setBankNeftDetails] = useState('');
 
   // File uploads
+  const [hasDocUpload, setHasDocUpload] = useState('no');
   const [proceedingFile, setProceedingFile] = useState(null);
   const [bankNeftFile, setBankNeftFile] = useState(null);
   const proceedingInputRef = useRef(null);
   const bankNeftInputRef = useRef(null);
+
+  // Line items input refs for Enter key navigation (1 -> 2 -> 3 -> 4 -> 5 -> 1)
+  const invoiceDateRef = useRef(null);
+  const invoiceNoRef = useRef(null);
+  const invoiceSubNoRef = useRef(null);
+  const invoiceAmountRef = useRef(null);
+  const addLineBtnRef = useRef(null);
 
   // Status feedback
   const [formMsg, setFormMsg] = useState({ type: '', text: '' });
@@ -198,15 +212,20 @@ const PaidBillDashboard = () => {
   };
 
   // Generate Auto Number for Gross Amount Batch
-  const generateNewGrossBatchAutoNo = () => {
+  const generateNewGrossBatchAutoNo = (customList = null) => {
     const currentYear = new Date().getFullYear();
-    const allBatches = new Set();
-    bills.forEach(b => {
+    const sourceList = customList || [...bills, ...getLocalBills()];
+    let maxNum = 0;
+    sourceList.forEach(b => {
       if (b.grossBatchNo && b.grossBatchNo.startsWith(`GR-${currentYear}-`)) {
-        allBatches.add(b.grossBatchNo);
+        const parts = b.grossBatchNo.split('-');
+        if (parts.length >= 3) {
+          const num = parseInt(parts[2]);
+          if (!isNaN(num) && num > maxNum) maxNum = num;
+        }
       }
     });
-    const nextNum = allBatches.size + 1;
+    const nextNum = maxNum + 1;
     const newNo = `GR-${currentYear}-${String(nextNum).padStart(3, '0')}`;
     setGrossBatchNo(newNo);
     return newNo;
@@ -345,159 +364,313 @@ const PaidBillDashboard = () => {
     return Object.values(batchMap);
   }, [bills]);
 
+  // Line item handlers for Section 3 Table
+  const handleAddOrUpdateLine = () => {
+    const numAmt = parseFloat(invoiceAmount);
+    if (!invoiceAmount || isNaN(numAmt) || numAmt <= 0) {
+      setFormMsg({ type: 'error', text: 'Invoice Amount is required (e.g. 5000)' });
+      invoiceAmountRef.current?.focus();
+      return;
+    }
+
+    const effectiveInvNo = invoiceNo.trim() || invoiceSubNo.trim() || String(invoiceLines.length + 1);
+    const effectiveSubNo = invoiceSubNo.trim() || (invoiceNo.trim() ? '' : '—');
+
+    // Over-allocation prevention
+    let projectedTotal = 0;
+    if (editingLineId !== null) {
+      projectedTotal = invoiceLines.reduce((acc, l) => acc + (l.id === editingLineId ? numAmt : (parseFloat(l.invoiceAmount) || 0)), 0);
+    } else {
+      projectedTotal = currentLinesTotal + numAmt;
+    }
+
+    if (currentGross > 0 && projectedTotal > currentGross) {
+      setFormMsg({ 
+        type: 'error', 
+        text: `⚠️ Over-allocation Error: Adding ₹${numAmt.toLocaleString('en-IN')} makes total (${formatAmountRupees(projectedTotal)}) exceed Gross Sanction (${formatAmountRupees(currentGross)}). Remaining budget is only ${formatAmountRupees(remainingGross)}.` 
+      });
+      invoiceAmountRef.current?.focus();
+      return;
+    }
+
+    if (editingLineId !== null) {
+      setInvoiceLines(prev => prev.map(line => {
+        if (line.id === editingLineId) {
+          return {
+            ...line,
+            invoiceDate: invoiceDate || getTodayDateString(),
+            invoiceNo: effectiveInvNo,
+            invoiceSubNo: effectiveSubNo,
+            invoiceAmount: numAmt
+          };
+        }
+        return line;
+      }));
+      setEditingLineId(null);
+    } else {
+      const newLine = {
+        id: Date.now() + Math.random(),
+        invoiceDate: invoiceDate || getTodayDateString(),
+        invoiceNo: effectiveInvNo,
+        invoiceSubNo: effectiveSubNo,
+        invoiceAmount: numAmt
+      };
+      setInvoiceLines(prev => [...prev, newLine]);
+    }
+
+    setInvoiceNo('');
+    setInvoiceSubNo('');
+    setInvoiceAmount('');
+
+    if (currentGross > 0 && Math.abs(projectedTotal - currentGross) < 0.01) {
+      setFormMsg({ 
+        type: 'success', 
+        text: `✅ Successfully Matched! Batch No: ${grossBatchNo} (Gross ₹${currentGross.toLocaleString('en-IN')} = Invoice Total ₹${projectedTotal.toLocaleString('en-IN')}) is 100% Fully Allocated & Table Closed! Click 'Save' to save this batch.` 
+      });
+    } else {
+      setFormMsg({ type: '', text: '' });
+    }
+
+    // Move focus back to 1 (3.1 Invoice Date) so user can cycle 1 -> 2 -> 3 -> 4 -> 5 -> 1
+    setTimeout(() => {
+      invoiceDateRef.current?.focus();
+    }, 50);
+  };
+
+  const handleEditLine = (line) => {
+    setEditingLineId(line.id);
+    setInvoiceDate(line.invoiceDate);
+    setInvoiceNo(line.invoiceNo);
+    setInvoiceSubNo(line.invoiceSubNo || '');
+    setInvoiceAmount(String(line.invoiceAmount));
+  };
+
+  const handleDeleteLine = (id) => {
+    setInvoiceLines(prev => prev.filter(line => line.id !== id));
+    if (editingLineId === id) {
+      setEditingLineId(null);
+      setInvoiceNo('');
+      setInvoiceSubNo('');
+      setInvoiceAmount('');
+    }
+  };
+
   // Gross Amount & Batch Tracker calculations for current active batch
   const batchBills = bills.filter(b => 
     (b.grossBatchNo && b.grossBatchNo === grossBatchNo) ||
     (!b.grossBatchNo && companyName && b.companyName?.trim().toLowerCase() === companyName.trim().toLowerCase())
   );
   const batchInvoicesTotal = batchBills.reduce((acc, b) => acc + (b.invoiceAmount || b.amount || 0), 0);
+  const currentLinesTotal = invoiceLines.reduce((acc, l) => acc + (parseFloat(l.invoiceAmount) || 0), 0);
+  const currentInvInput = parseFloat(invoiceAmount) || 0;
   const currentGross = parseFloat(grossAmount) || 0;
-  const currentInv = parseFloat(invoiceAmount) || 0;
-  const totalWithCurrent = batchInvoicesTotal + currentInv;
-  const remainingGross = currentGross > 0 ? (currentGross - totalWithCurrent) : null;
-  const isFullyAllocated = currentGross > 0 && Math.abs(currentGross - totalWithCurrent) < 0.01;
-  const isExceeded = currentGross > 0 && totalWithCurrent > currentGross;
+  const tableRunningTotal = currentLinesTotal > 0 ? currentLinesTotal : currentInvInput;
+  const remainingGross = currentGross > 0 ? (currentGross - currentLinesTotal) : null;
+  const isFullyAllocated = currentGross > 0 && currentLinesTotal > 0 && Math.abs(currentGross - currentLinesTotal) < 0.01;
+  const isExceeded = currentGross > 0 && currentLinesTotal > currentGross;
 
   // Save Bill (Entry Form)
   const handleSaveBill = async (saveAndNew = false) => {
+    if (!referenceDetails.trim()) {
+      setFormMsg({ type: 'error', text: 'Reference Details is required (*)' });
+      return;
+    }
     if (!companyName.trim()) {
-      setFormMsg({ type: 'error', text: 'Company Name is required' });
-      return;
-    }
-    if (!invoiceNo.trim()) {
-      setFormMsg({ type: 'error', text: 'Invoice No (numbers only 0-9) is required' });
-      return;
-    }
-    if (!invoiceAmount || parseFloat(invoiceAmount) <= 0) {
-      setFormMsg({ type: 'error', text: 'Invoice Amount is required' });
+      setFormMsg({ type: 'error', text: 'Company Name is required (*)' });
       return;
     }
 
-    if (isExceeded) {
-      if (!window.confirm(`Warning: Total invoice amount (${formatAmountRupees(totalWithCurrent)}) exceeds Gross Amount (${formatAmountRupees(currentGross)}). Do you wish to continue?`)) {
+    let linesToSave = [...invoiceLines];
+    if (linesToSave.length === 0) {
+      const invNo = invoiceNo.trim() || invoiceSubNo.trim() || '1';
+      const numAmt = parseFloat(invoiceAmount) || 0;
+      if (numAmt <= 0) {
+        setFormMsg({ type: 'error', text: 'Invoice Amount is required before saving' });
+        invoiceAmountRef.current?.focus();
         return;
       }
+      linesToSave = [{
+        id: Date.now(),
+        invoiceDate: invoiceDate || getTodayDateString(),
+        invoiceNo: invNo,
+        invoiceSubNo: invoiceSubNo.trim(),
+        invoiceAmount: numAmt
+      }];
+    }
+
+    const totalLinesSum = linesToSave.reduce((a, b) => a + (parseFloat(b.invoiceAmount) || 0), 0);
+    const numGross = grossAmount ? parseFloat(grossAmount) : totalLinesSum;
+
+    if (currentGross > 0 && totalLinesSum > currentGross) {
+      setFormMsg({ 
+        type: 'error', 
+        text: `⚠️ Over-allocation Error: Total invoice amount (${formatAmountRupees(totalLinesSum)}) exceeds Gross Sanction (${formatAmountRupees(currentGross)}). Saving is blocked. Please adjust invoice amounts.` 
+      });
+      return;
     }
 
     setIsSaving(true);
     setFormMsg({ type: '', text: '' });
 
-    const numGross = grossAmount ? parseFloat(grossAmount) : parseFloat(invoiceAmount);
-    const numInv = parseFloat(invoiceAmount);
-
-    const newBillRecord = {
-      id: Date.now(),
-      billRegisterNo: billRegisterNo,
-      paidDate: paidDate || getTodayDateString(),
-      companyName: companyName.trim(),
-      invoiceSubNo: invoiceSubNo.trim(),
-      invoiceNo: invoiceNo.trim(),
-      fullInvoiceNo: fullInvoicePreview,
-      invoiceDate: invoiceDate || getTodayDateString(),
-      grossBatchNo: grossBatchNo || 'GR-2026-001',
-      grossAmount: numGross,
-      invoiceAmount: numInv,
-      amount: numInv,
-      subHead: subHead || 'CeMONC',
-      detailHead: detailHead || 'A1',
-      referenceDetails: referenceDetails || 'Online',
-      bankNeftDetails: bankNeftDetails.trim(),
-      createdAt: new Date().toISOString()
-    };
+    const savedRecords = [];
+    const localBills = getLocalBills();
+    let currentRegParts = billRegisterNo.split('-');
+    let curPrefix = currentRegParts[0];
+    let curSeq = parseInt(currentRegParts[1]) || 1;
 
     try {
-      const formData = new FormData();
-      formData.append('billRegisterNo', billRegisterNo);
-      formData.append('paidDate', paidDate);
-      formData.append('companyName', companyName.trim());
-      formData.append('invoiceSubNo', invoiceSubNo.trim());
-      formData.append('invoiceNo', invoiceNo.trim());
-      formData.append('invoiceDate', invoiceDate);
-      formData.append('amount', String(numInv));
-      formData.append('grossAmount', String(numGross));
-      formData.append('grossBatchNo', grossBatchNo || 'GR-2026-001');
-      formData.append('invoiceAmount', String(numInv));
-      formData.append('subHead', subHead);
-      formData.append('detailHead', detailHead);
-      formData.append('referenceDetails', referenceDetails);
-      formData.append('bankNeftDetails', bankNeftDetails);
+      for (let i = 0; i < linesToSave.length; i++) {
+        const line = linesToSave[i];
+        const assignedRegNo = i === 0 ? billRegisterNo : `${curPrefix}-${String(curSeq + i).padStart(3, '0')}`;
+        const fullRef = line.invoiceSubNo ? `${line.invoiceSubNo}-${line.invoiceNo}` : line.invoiceNo;
 
-      if (proceedingFile) {
-        formData.append('proceedingFile', proceedingFile);
+        const record = {
+          id: Date.now() + i,
+          billRegisterNo: assignedRegNo,
+          paidDate: paidDate || getTodayDateString(),
+          companyName: companyName.trim(),
+          invoiceSubNo: (line.invoiceSubNo || '').trim(),
+          invoiceNo: (line.invoiceNo || '').trim(),
+          fullInvoiceNo: fullRef,
+          invoiceDate: line.invoiceDate || getTodayDateString(),
+          grossBatchNo: grossBatchNo || 'GR-2026-001',
+          grossAmount: numGross,
+          invoiceAmount: line.invoiceAmount,
+          amount: line.invoiceAmount,
+          subHead: subHead || 'General',
+          detailHead: detailHead || 'A3',
+          referenceDetails: referenceDetails || '',
+          bankNeftDetails: bankNeftDetails.trim(),
+          createdAt: new Date().toISOString()
+        };
+
+        try {
+          const formData = new FormData();
+          formData.append('billRegisterNo', record.billRegisterNo);
+          formData.append('paidDate', record.paidDate);
+          formData.append('companyName', record.companyName);
+          formData.append('invoiceSubNo', record.invoiceSubNo);
+          formData.append('invoiceNo', record.invoiceNo);
+          formData.append('invoiceDate', record.invoiceDate);
+          formData.append('amount', String(record.amount));
+          formData.append('grossAmount', String(record.grossAmount));
+          formData.append('grossBatchNo', record.grossBatchNo);
+          formData.append('invoiceAmount', String(record.invoiceAmount));
+          formData.append('subHead', record.subHead);
+          formData.append('detailHead', record.detailHead);
+          formData.append('referenceDetails', record.referenceDetails);
+          formData.append('bankNeftDetails', record.bankNeftDetails);
+
+          if (proceedingFile) {
+            formData.append('proceedingFile', proceedingFile);
+          }
+          if (bankNeftFile) {
+            formData.append('bankNeftFile', bankNeftFile);
+          }
+
+          await fetch(`${API_BASE_URL}/api/paid-bills`, {
+            method: 'POST',
+            body: formData
+          }).catch(() => {});
+        } catch (e) {}
+
+        savedRecords.push(record);
       }
-      if (bankNeftFile) {
-        formData.append('bankNeftFile', bankNeftFile);
-      }
 
-      await fetch(`${API_BASE_URL}/api/paid-bills`, {
-        method: 'POST',
-        body: formData
-      }).catch(() => {});
-
-      const existingLocal = getLocalBills();
-      const updatedLocal = [newBillRecord, ...existingLocal];
+      const updatedLocal = [...savedRecords, ...localBills];
       saveLocalBills(updatedLocal);
 
-      setBills(prev => [newBillRecord, ...prev]);
-      setFilteredBills(prev => [newBillRecord, ...prev]);
+      setBills(prev => [...savedRecords, ...prev]);
+      setFilteredBills(prev => [...savedRecords, ...prev]);
 
-      const statusText = isFullyAllocated
-        ? `Bill ${billRegisterNo} saved! Gross Amount ${formatAmountRupees(numGross)} (${grossBatchNo}) completed/fully allocated!`
-        : `Bill ${billRegisterNo} (₹${numInv}) saved successfully under ${grossBatchNo}!`;
+      const isCompletedBatch = (currentGross > 0 && Math.abs(currentGross - totalLinesSum) < 0.01) || isFullyAllocated;
+      const statusText = `✅ Successfully Saved! Batch No: ${grossBatchNo} | Bill ${billRegisterNo}${savedRecords.length > 1 ? ` - ${savedRecords[savedRecords.length - 1].billRegisterNo}` : ''} (₹${totalLinesSum.toLocaleString('en-IN')}) saved successfully!${isCompletedBatch ? ' [Batch Fully Allocated & Completed]' : ''}`;
 
       setFormMsg({ 
         type: 'success', 
         text: statusText
       });
 
+      setInvoiceLines([]);
+      setEditingLineId(null);
       setCompanySuggestions(prev => Array.from(new Set([...prev, companyName.trim()])).sort());
-      if (invoiceSubNo.trim()) {
-        setSubNoSuggestions(prev => Array.from(new Set([...prev, invoiceSubNo.trim()])).sort());
-      }
-
-      if (saveAndNew) {
-        // Keep Company Name, Sub No, Gross Amount, and Gross Batch Auto No
-        setInvoiceNo('');
-        setInvoiceAmount('');
-        setProceedingFile(null);
-        setBankNeftFile(null);
-        if (proceedingInputRef.current) proceedingInputRef.current.value = '';
-        if (bankNeftInputRef.current) bankNeftInputRef.current.value = '';
-        fetchNextRegisterNo();
-      } else {
-        resetEntryForm();
-        fetchNextRegisterNo();
-      }
-    } catch (err) {
-      const existingLocal = getLocalBills();
-      const updatedLocal = [newBillRecord, ...existingLocal];
-      saveLocalBills(updatedLocal);
-      setBills(prev => [newBillRecord, ...prev]);
-      setFilteredBills(prev => [newBillRecord, ...prev]);
-
-      setFormMsg({ 
-        type: 'success', 
-        text: `Bill ${billRegisterNo} saved successfully to Ledger!` 
+      linesToSave.forEach(l => {
+        if (l.invoiceSubNo) {
+          setSubNoSuggestions(prev => Array.from(new Set([...prev, l.invoiceSubNo.trim()])).sort());
+        }
       });
 
-      if (saveAndNew) {
-        setInvoiceNo('');
-        setInvoiceAmount('');
-        setProceedingFile(null);
-        setBankNeftFile(null);
-        if (proceedingInputRef.current) proceedingInputRef.current.value = '';
-        if (bankNeftInputRef.current) bankNeftInputRef.current.value = '';
+      if (isCompletedBatch) {
+        // Current batch is completed: Generate and set Next Gross Batch Auto No!
+        const nextBatchNo = generateNewGrossBatchAutoNo([...savedRecords, ...bills, ...localBills]);
+        resetEntryForm(false);
+        setGrossBatchNo(nextBatchNo);
         fetchNextRegisterNo();
+        setFormMsg({ 
+          type: 'success', 
+          text: `✅ Successfully Saved! Batch No: ${grossBatchNo} (₹${totalLinesSum.toLocaleString('en-IN')}) saved. Next Batch No: ${nextBatchNo} is now ready!` 
+        });
       } else {
-        resetEntryForm();
+        // Batch is still open: Batch Auto No remains unchanged!
+        if (saveAndNew) {
+          setInvoiceNo('');
+          setInvoiceSubNo('');
+          setInvoiceAmount('');
+          setProceedingFile(null);
+          setBankNeftFile(null);
+          if (proceedingInputRef.current) proceedingInputRef.current.value = '';
+          if (bankNeftInputRef.current) bankNeftInputRef.current.value = '';
+          fetchNextRegisterNo();
+        } else {
+          resetEntryForm(false);
+          fetchNextRegisterNo();
+        }
+        setFormMsg({ 
+          type: 'success', 
+          text: statusText 
+        });
+      }
+    } catch (err) {
+      const updatedLocal = [...savedRecords, ...localBills];
+      saveLocalBills(updatedLocal);
+      setBills(prev => [...savedRecords, ...prev]);
+      setFilteredBills(prev => [...savedRecords, ...prev]);
+
+      const isCompletedBatch = (currentGross > 0 && Math.abs(currentGross - totalLinesSum) < 0.01) || isFullyAllocated;
+      if (isCompletedBatch) {
+        const nextBatchNo = generateNewGrossBatchAutoNo([...savedRecords, ...bills, ...localBills]);
+        resetEntryForm(false);
+        setGrossBatchNo(nextBatchNo);
         fetchNextRegisterNo();
+        setFormMsg({ 
+          type: 'success', 
+          text: `✅ Successfully Saved! Batch No: ${grossBatchNo} (₹${totalLinesSum.toLocaleString('en-IN')}) saved to Ledger. Next Batch No: ${nextBatchNo} is now ready!` 
+        });
+      } else {
+        if (saveAndNew) {
+          setInvoiceNo('');
+          setInvoiceSubNo('');
+          setInvoiceAmount('');
+          setProceedingFile(null);
+          setBankNeftFile(null);
+          if (proceedingInputRef.current) proceedingInputRef.current.value = '';
+          if (bankNeftInputRef.current) bankNeftInputRef.current.value = '';
+          fetchNextRegisterNo();
+        } else {
+          resetEntryForm(false);
+          fetchNextRegisterNo();
+        }
+        setFormMsg({ 
+          type: 'success', 
+          text: `✅ Successfully Saved! Batch No: ${grossBatchNo} | Bill ${billRegisterNo} saved successfully to Ledger!` 
+        });
       }
     } finally {
       setIsSaving(false);
     }
   };
 
-  const resetEntryForm = () => {
+  const resetEntryForm = (clearMsg = true) => {
     setCompanyName('');
     setInvoiceSubNo('');
     setInvoiceNo('');
@@ -505,15 +678,19 @@ const PaidBillDashboard = () => {
     setPaidDate(getTodayDateString());
     setGrossAmount('');
     setInvoiceAmount('');
-    setSubHead('CeMONC');
-    setDetailHead('A1');
-    setReferenceDetails('Online');
+    setInvoiceLines([]);
+    setEditingLineId(null);
+    setSubHead('General');
+    setDetailHead('A3');
+    setReferenceDetails('');
     setBankNeftDetails('');
     setProceedingFile(null);
     setBankNeftFile(null);
     if (proceedingInputRef.current) proceedingInputRef.current.value = '';
     if (bankNeftInputRef.current) bankNeftInputRef.current.value = '';
-    setFormMsg({ type: '', text: '' });
+    if (clearMsg) {
+      setFormMsg({ type: '', text: '' });
+    }
   };
 
   // Generate & Open Batch PDF Report directly from the Entry Page!
@@ -571,17 +748,17 @@ const PaidBillDashboard = () => {
     // Table of Bills
     const tableData = targetBills.map((b, i) => [
       i + 1,
-      b.billRegisterNo,
+      b.billRegisterNo || `BR-${i + 1}`,
       b.invoiceSubNo || '—',
       b.invoiceNo || '—',
       formatDateDMY(b.invoiceDate),
       `Rs. ${(b.invoiceAmount || b.amount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`,
       formatDateDMY(b.paidDate),
       b.referenceDetails || 'Online',
-      b.detailHead || 'A1'
+      b.detailHead || 'A3'
     ]);
 
-    doc.autoTable({
+    autoTable(doc, {
       head: [['S.No', 'BR No', 'Sub No', 'Inv No', 'Inv Date', 'Invoice Amt (Rs)', 'Paid Date', 'Payment Mode', 'Head']],
       body: tableData,
       startY: 148,
@@ -591,7 +768,7 @@ const PaidBillDashboard = () => {
     });
 
     // Summary & Signatures at bottom
-    const finalY = doc.lastAutoTable.finalY + 35;
+    const finalY = (doc.lastAutoTable?.finalY || (148 + tableData.length * 20)) + 35;
     doc.setFontSize(8);
     doc.setFont('helvetica', 'normal');
     doc.setTextColor(100, 116, 139);
@@ -603,7 +780,18 @@ const PaidBillDashboard = () => {
     doc.text('Verified by Superintendent', 240, finalY + 35);
     doc.text('Higher Official Approval', 420, finalY + 35);
 
-    doc.save(`Gross_Batch_Report_${batchKey}_${compName.replace(/[^a-zA-Z0-9]/g, '_')}.pdf`);
+    try {
+      doc.save(`Gross_Batch_Report_${batchKey}_${String(compName).replace(/[^a-zA-Z0-9]/g, '_')}.pdf`);
+    } catch (saveErr) {
+      const pdfBlob = doc.output('blob');
+      const blobUrl = URL.createObjectURL(pdfBlob);
+      const downloadLink = document.createElement('a');
+      downloadLink.href = blobUrl;
+      downloadLink.download = `Gross_Batch_Report_${batchKey}.pdf`;
+      document.body.appendChild(downloadLink);
+      downloadLink.click();
+      document.body.removeChild(downloadLink);
+    }
   };
 
   // Helper to compute duplicate occurrence count for a bill
@@ -1068,233 +1256,40 @@ const PaidBillDashboard = () => {
                       marginBottom: '1rem',
                       display: 'flex',
                       alignItems: 'center',
-                      gap: '0.5rem',
+                      justifyContent: 'space-between',
                       fontSize: '0.875rem',
                       backgroundColor: formMsg.type === 'success' ? '#f0fdf4' : '#fef2f2',
                       color: formMsg.type === 'success' ? '#15803d' : '#b91c1c',
                       border: `1px solid ${formMsg.type === 'success' ? '#bbf7d0' : '#fecaca'}`
                     }}
                   >
-                    {formMsg.type === 'success' ? <CheckCircle2 size={18} /> : <AlertCircle size={18} />}
-                    <span>{formMsg.text}</span>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                      {formMsg.type === 'success' ? <CheckCircle2 size={18} /> : <AlertCircle size={18} />}
+                      <span>{formMsg.text}</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setFormMsg({ type: '', text: '' })}
+                      style={{
+                        background: 'none',
+                        border: 'none',
+                        cursor: 'pointer',
+                        color: formMsg.type === 'success' ? '#15803d' : '#b91c1c',
+                        padding: '0 4px',
+                        display: 'flex',
+                        alignItems: 'center'
+                      }}
+                    >
+                      <X size={16} />
+                    </button>
                   </div>
                 )}
 
                 {/* 1. BASIC DETAILS */}
                 <div className="pbd-section-header">1. BASIC DETAILS</div>
-                <div className="pbd-form-grid">
-                  <div className="pbd-field">
-                    <label>
-                      Bill Register No <span className="req">*</span>
-                    </label>
-                    <input
-                      type="text"
-                      className="pbd-input locked"
-                      value={billRegisterNo}
-                      readOnly
-                      title="Locked auto-generated sequence"
-                    />
-                  </div>
-
-                  <div className="pbd-field">
-                    <label>
-                      Paid Date <span className="req">*</span>
-                    </label>
-                    <input
-                      type="date"
-                      className="pbd-input"
-                      value={paidDate}
-                      onChange={(e) => setPaidDate(e.target.value)}
-                    />
-                  </div>
-
-                  <div className="pbd-field" style={{ gridColumn: 'span 2' }}>
-                    <label>
-                      Company Name <span className="req">*</span>
-                    </label>
-                    <input
-                      type="text"
-                      list="company-list"
-                      className="pbd-input"
-                      placeholder="Type or select previously entered company..."
-                      value={companyName}
-                      onChange={(e) => setCompanyName(e.target.value)}
-                    />
-                    <datalist id="company-list">
-                      {companySuggestions.map((comp, idx) => (
-                        <option key={idx} value={comp} />
-                      ))}
-                    </datalist>
-                  </div>
-                </div>
-
-                {/* 2. INVOICE DETAILS (IMPORTANT) */}
-                <div className="pbd-section-header">2. INVOICE DETAILS (IMPORTANT)</div>
-                <div className="pbd-form-grid">
-                  <div className="pbd-field">
-                    <label>Invoice Sub No</label>
-                    <input
-                      type="text"
-                      list="subno-list"
-                      className="pbd-input"
-                      placeholder="e.g. opm-12546 / SRI/2026/08"
-                      value={invoiceSubNo}
-                      onChange={(e) => setInvoiceSubNo(e.target.value)}
-                    />
-                    <datalist id="subno-list">
-                      {subNoSuggestions.map((sub, idx) => (
-                        <option key={idx} value={sub} />
-                      ))}
-                    </datalist>
-                  </div>
-
-                  <div className="pbd-field">
-                    <label>
-                      Invoice No <span className="req">* (Numbers only 0-9)</span>
-                    </label>
-                    <input
-                      type="text"
-                      className="pbd-input"
-                      placeholder="e.g. 26 / 14562"
-                      value={invoiceNo}
-                      onChange={handleInvoiceNoChange}
-                      onKeyDown={handleInvoiceNoKeyDown}
-                      autoComplete="off"
-                    />
-                  </div>
-
-                  <div className="pbd-field">
-                    <label>
-                      Invoice Date <span className="req">*</span>
-                    </label>
-                    <input
-                      type="date"
-                      className="pbd-input"
-                      value={invoiceDate}
-                      onChange={(e) => setInvoiceDate(e.target.value)}
-                    />
-                  </div>
-
-                  {/* Dynamic Preview of Full Invoice Reference */}
-                  <div className="pbd-invoice-preview-card">
-                    <div className="pbd-invoice-preview-label">Full Invoice Reference (Preview)</div>
-                    <div className="pbd-invoice-preview-val">
-                      {fullInvoicePreview || '—'}
-                    </div>
-                  </div>
-                </div>
-
-                {/* 3. BILL AMOUNT & BATCH ALLOCATION */}
-                <div className="pbd-section-header">
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', justifyContent: 'space-between', width: '100%' }}>
-                    <span>3. BILL AMOUNT & GROSS BATCH ALLOCATION</span>
-                    <button
-                      type="button"
-                      onClick={generateNewGrossBatchAutoNo}
-                      style={{
-                        backgroundColor: '#e0f2fe',
-                        color: '#0284c7',
-                        border: '1px solid #bae6fd',
-                        borderRadius: '6px',
-                        padding: '0.2rem 0.6rem',
-                        fontSize: '0.75rem',
-                        fontWeight: '700',
-                        cursor: 'pointer',
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '0.3rem'
-                      }}
-                    >
-                      <Sparkles size={13} /> + New Gross Batch
-                    </button>
-                  </div>
-                </div>
                 
-                {/* Real-time Gross Amount & Batch Progress Tracker */}
-                <div
-                  style={{
-                    backgroundColor: '#f0f9ff',
-                    border: '1px solid #bae6fd',
-                    borderRadius: '8px',
-                    padding: '0.85rem 1rem',
-                    marginBottom: '1.25rem'
-                  }}
-                >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '0.5rem' }}>
-                    <div style={{ fontSize: '0.85rem', fontWeight: '700', color: '#0369a1', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                      <span>Batch Auto No: <strong style={{ color: '#0f172a', fontFamily: 'monospace' }}>{grossBatchNo}</strong></span>
-                      {companyName && <span>| Company: <strong>{companyName}</strong></span>}
-                    </div>
-                    {isFullyAllocated && (
-                      <span style={{ backgroundColor: '#dcfce7', color: '#15803d', border: '1px solid #86efac', borderRadius: '9999px', padding: '0.2rem 0.6rem', fontSize: '0.75rem', fontWeight: '800' }}>
-                        ✅ COMPLETED / FULLY ALLOCATED
-                      </span>
-                    )}
-                    {isExceeded && (
-                      <span style={{ backgroundColor: '#fef2f2', color: '#b91c1c', border: '1px solid #fca5a5', borderRadius: '9999px', padding: '0.2rem 0.6rem', fontSize: '0.75rem', fontWeight: '800' }}>
-                        ⚠️ EXCEEDS GROSS AMOUNT
-                      </span>
-                    )}
-                  </div>
-
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: '0.5rem', fontSize: '0.8rem' }}>
-                    <div>Gross Sanction: <strong>{currentGross > 0 ? formatAmountRupees(currentGross) : 'Not entered'}</strong></div>
-                    <div>Batch Invoices Total: <strong>{formatAmountRupees(batchInvoicesTotal)}</strong> ({batchBills.length} bills)</div>
-                    <div>Current Bill: <strong>{formatAmountRupees(currentInv)}</strong></div>
-                    <div>Sum: <strong>{formatAmountRupees(totalWithCurrent)}</strong></div>
-                    {remainingGross !== null && (
-                      <div style={{ color: remainingGross < 0 ? '#dc2626' : '#059669', fontWeight: '700' }}>
-                        Remaining: {formatAmountRupees(remainingGross)}
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                <div className="pbd-form-grid">
-                  {/* Gross Batch Auto Number */}
-                  <div className="pbd-field">
-                    <label>
-                      Gross Batch Auto No <span className="req">*</span>
-                    </label>
-                    <input
-                      type="text"
-                      className="pbd-input locked"
-                      value={grossBatchNo}
-                      readOnly
-                      title="Auto-generated Gross Amount Batch Identifier"
-                    />
-                  </div>
-
-                  {/* Separate Input 1: Gross Amount */}
-                  <div className="pbd-field">
-                    <label>
-                      Gross Amount (₹) <span className="req">* (e.g. 2,00,000)</span>
-                    </label>
-                    <input
-                      type="number"
-                      step="0.01"
-                      className="pbd-input"
-                      placeholder="200000.00"
-                      value={grossAmount}
-                      onChange={(e) => setGrossAmount(e.target.value)}
-                    />
-                  </div>
-
-                  {/* Separate Input 2: Invoice Amount */}
-                  <div className="pbd-field">
-                    <label>
-                      Invoice Amount (₹) <span className="req">* (e.g. 5000)</span>
-                    </label>
-                    <input
-                      type="number"
-                      step="0.01"
-                      className="pbd-input"
-                      placeholder="5000.00"
-                      value={invoiceAmount}
-                      onChange={(e) => setInvoiceAmount(e.target.value)}
-                    />
-                  </div>
-
+                {/* Row 1: Sub Head, Detail Head, Reference Details */}
+                <div className="pbd-form-grid-3">
                   <div className="pbd-field">
                     <label>
                       Sub Head <span className="req">*</span>
@@ -1329,13 +1324,14 @@ const PaidBillDashboard = () => {
                     </select>
                   </div>
 
-                  <div className="pbd-field" style={{ gridColumn: 'span 2' }}>
-                    <label>Reference Details (Typing / Select)</label>
+                  <div className="pbd-field">
+                    <label>
+                      Reference Details (Typing / Select) <span className="req">*</span>
+                    </label>
                     <input
                       type="text"
                       list="ref-details-list"
                       className="pbd-input"
-                      placeholder="e.g. incentive / Online / Cheque No."
                       value={referenceDetails}
                       onChange={(e) => setReferenceDetails(e.target.value)}
                     />
@@ -1347,60 +1343,454 @@ const PaidBillDashboard = () => {
                   </div>
                 </div>
 
-                {/* 4. DOCUMENTS (OPTIONAL) */}
-                <div className="pbd-section-header">4. DOCUMENTS (OPTIONAL)</div>
-                <div className="pbd-form-grid">
+                {/* Row 2: Bill Register No, Paid Date, Company Name */}
+                <div className="pbd-form-grid-3">
                   <div className="pbd-field">
-                    <label>Proceeding (PDF)</label>
+                    <label>
+                      Bill Register No <span className="req">*</span>
+                    </label>
                     <input
-                      type="file"
-                      accept=".pdf"
-                      ref={proceedingInputRef}
-                      style={{ display: 'none' }}
-                      onChange={(e) => setProceedingFile(e.target.files[0] || null)}
+                      type="text"
+                      className="pbd-input locked"
+                      value={billRegisterNo}
+                      readOnly
+                      title="Locked auto-generated sequence"
                     />
-                    <div
-                      className="pbd-dropzone"
-                      onClick={() => proceedingInputRef.current?.click()}
-                    >
-                      <Upload size={22} color="#0284c7" />
-                      {proceedingFile ? (
-                        <span className="filename">{proceedingFile.name}</span>
-                      ) : (
-                        <p>Click to upload Proceeding PDF</p>
-                      )}
-                    </div>
                   </div>
 
                   <div className="pbd-field">
-                    <label>Bank account No / NEFT details (PDF or Text)</label>
+                    <label>
+                      Paid Date <span className="req">*</span>
+                    </label>
                     <input
-                      type="file"
-                      accept=".pdf"
-                      ref={bankNeftInputRef}
-                      style={{ display: 'none' }}
-                      onChange={(e) => setBankNeftFile(e.target.files[0] || null)}
+                      type="date"
+                      className="pbd-input"
+                      value={paidDate}
+                      onChange={(e) => setPaidDate(e.target.value)}
                     />
-                    <div
-                      className="pbd-dropzone"
-                      onClick={() => bankNeftInputRef.current?.click()}
-                    >
-                      <Upload size={22} color="#0284c7" />
-                      {bankNeftFile ? (
-                        <span className="filename">{bankNeftFile.name}</span>
-                      ) : (
-                        <p>Click to upload Bank / NEFT Document</p>
-                      )}
+                  </div>
+
+                  <div className="pbd-field">
+                    <label>
+                      Company Name <span className="req">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      list="company-list"
+                      className="pbd-input"
+                      value={companyName}
+                      onChange={(e) => setCompanyName(e.target.value)}
+                    />
+                    <datalist id="company-list">
+                      {companySuggestions.map((comp, idx) => (
+                        <option key={idx} value={comp} />
+                      ))}
+                    </datalist>
+                  </div>
+                </div>
+
+                {/* 2. INVOICE DETAILS (IMPORTANT) */}
+                <div className="pbd-section-header">2. INVOICE DETAILS (IMPORTANT)</div>
+                <div className="pbd-form-grid-3">
+                  <div className="pbd-field">
+                    <label>
+                      Gross Batch Auto No <span className="req">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      className="pbd-input locked"
+                      value={grossBatchNo}
+                      readOnly
+                      title="Auto-generated Gross Amount Batch Identifier"
+                    />
+                  </div>
+
+                  <div className="pbd-field">
+                    <label>
+                      Gross Amount (₹) <span className="req">* (e.g. 2,00,000)</span>
+                    </label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      className="pbd-input"
+                      value={grossAmount}
+                      onChange={(e) => setGrossAmount(e.target.value)}
+                    />
+                  </div>
+
+                  <div className="pbd-invoice-preview-card">
+                    <div className="pbd-invoice-preview-label">FULL INVOICE REFERENCE (PREVIEW)</div>
+                    <div className="pbd-invoice-preview-val">
+                      {fullInvoicePreview || '—'}
                     </div>
                   </div>
                 </div>
 
+                {/* 3. BILL AMOUNT & GROSS BATCH ALLOCATION */}
+                <div className="pbd-section-header">
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', justifyContent: 'space-between', width: '100%' }}>
+                    <span>3. BILL AMOUNT & GROSS BATCH ALLOCATION</span>
+                    <button
+                      type="button"
+                      onClick={generateNewGrossBatchAutoNo}
+                      style={{
+                        backgroundColor: '#e0f2fe',
+                        color: '#0284c7',
+                        border: '1px solid #bae6fd',
+                        borderRadius: '6px',
+                        padding: '0.25rem 0.75rem',
+                        fontSize: '0.775rem',
+                        fontWeight: '700',
+                        cursor: 'pointer',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '0.3rem'
+                      }}
+                    >
+                      <Sparkles size={13} /> + New Gross Batch
+                    </button>
+                  </div>
+                </div>
+                
+                {/* Real-time Gross Amount & Batch Progress Tracker */}
+                <div
+                  style={{
+                    backgroundColor: isFullyAllocated ? '#f0fdf4' : (isExceeded ? '#fef2f2' : '#f0f9ff'),
+                    border: `1.5px solid ${isFullyAllocated ? '#86efac' : (isExceeded ? '#fca5a5' : '#bae6fd')}`,
+                    borderRadius: '8px',
+                    padding: '0.85rem 1.15rem',
+                    marginBottom: '1.25rem'
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '0.5rem' }}>
+                    <div style={{ fontSize: '0.9rem', fontWeight: '700', color: isFullyAllocated ? '#15803d' : (isExceeded ? '#b91c1c' : '#0369a1'), display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                      <span>Batch Auto No: <strong style={{ color: '#0f172a', fontFamily: 'monospace' }}>{grossBatchNo}</strong></span>
+                      {companyName && <span>| Company: <strong>{companyName}</strong></span>}
+                    </div>
+                    {isFullyAllocated && (
+                      <span style={{ backgroundColor: '#dcfce7', color: '#15803d', border: '1px solid #86efac', borderRadius: '9999px', padding: '0.2rem 0.65rem', fontSize: '0.75rem', fontWeight: '800' }}>
+                        🔒 FULLY ALLOCATED &amp; TABLE CLOSED
+                      </span>
+                    )}
+                    {isExceeded && (
+                      <span style={{ backgroundColor: '#fee2e2', color: '#b91c1c', border: '1px solid #fca5a5', borderRadius: '9999px', padding: '0.2rem 0.65rem', fontSize: '0.75rem', fontWeight: '800' }}>
+                        ⚠️ OVER-ALLOCATION ERROR (EXCEEDS GROSS AMOUNT)
+                      </span>
+                    )}
+                    {!isFullyAllocated && !isExceeded && currentGross > 0 && (
+                      <span style={{ backgroundColor: '#e0f2fe', color: '#0369a1', border: '1px solid #7dd3fc', borderRadius: '9999px', padding: '0.2rem 0.65rem', fontSize: '0.75rem', fontWeight: '700' }}>
+                        🟡 BATCH OPEN ({formatAmountRupees(remainingGross)} remaining)
+                      </span>
+                    )}
+                  </div>
+
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '0.75rem', fontSize: '0.85rem' }}>
+                    <div>Gross Sanction: <strong>{currentGross > 0 ? formatAmountRupees(currentGross) : '₹0.00'}</strong></div>
+                    <div>Invoice Amount Total: <strong>{formatAmountRupees(currentLinesTotal)}</strong> ({invoiceLines.length} {invoiceLines.length === 1 ? 'line' : 'lines'})</div>
+                    {remainingGross !== null && (
+                      <div style={{ color: remainingGross < 0 ? '#dc2626' : (remainingGross === 0 ? '#15803d' : '#0284c7'), fontWeight: '700' }}>
+                        Remaining Amount: {formatAmountRupees(remainingGross)}
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Table Closed Alert Banner when Gross Amount & Invoice Amount match 100% */}
+                {isFullyAllocated && editingLineId === null && (
+                  <div
+                    style={{
+                      backgroundColor: '#ecfdf5',
+                      border: '1.5px solid #10b981',
+                      borderRadius: '8px',
+                      padding: '0.85rem 1.15rem',
+                      marginBottom: '1rem',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      flexWrap: 'wrap',
+                      gap: '0.75rem'
+                    }}
+                  >
+                    <div>
+                      <div style={{ fontWeight: '800', color: '#065f46', fontSize: '0.95rem' }}>
+                        🔒 GROSS AMOUNT &amp; INVOICE AMOUNT சமம் ஆனது — BATCH COMPLETED &amp; TABLE CLOSED
+                      </div>
+                      <div style={{ fontSize: '0.825rem', color: '#047857', marginTop: '0.25rem' }}>
+                        Gross Amount ₹{currentGross.toLocaleString('en-IN', { minimumFractionDigits: 2 })} முழுமையாகப் பூர்த்தியடைந்தது. இந்த Batch-ஐச் சேமித்து அடுத்த Batch உருவாக்க கீழே உள்ள <strong>+ Save &amp; New</strong> பட்டனை அழுத்தவும்.
+                      </div>
+                    </div>
+                    <span
+                      style={{
+                        backgroundColor: '#10b981',
+                        color: '#ffffff',
+                        padding: '0.35rem 0.75rem',
+                        borderRadius: '9999px',
+                        fontSize: '0.75rem',
+                        fontWeight: '800',
+                        letterSpacing: '0.05em'
+                      }}
+                    >
+                      TABLE CLOSED
+                    </span>
+                  </div>
+                )}
+
+                {/* Line Item Inputs (3.1, 3.2, 3.3, 3.4, Add Line) */}
+                <div className="pbd-invoice-line-grid" style={{ opacity: (isFullyAllocated && editingLineId === null) ? 0.6 : 1 }}>
+                  <div className="pbd-field">
+                    <label>
+                      3.1 Invoice Date <span className="req">*</span>
+                    </label>
+                    <input
+                      ref={invoiceDateRef}
+                      type="date"
+                      className="pbd-input"
+                      value={invoiceDate}
+                      disabled={isFullyAllocated && editingLineId === null}
+                      onChange={(e) => setInvoiceDate(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          invoiceNoRef.current?.focus();
+                        }
+                      }}
+                    />
+                  </div>
+
+                  <div className="pbd-field">
+                    <label>
+                      3.2 Invoice No <span className="req">* (Numbers only)</span>
+                    </label>
+                    <input
+                      ref={invoiceNoRef}
+                      type="text"
+                      className="pbd-input"
+                      value={invoiceNo}
+                      disabled={isFullyAllocated && editingLineId === null}
+                      onChange={handleInvoiceNoChange}
+                      onKeyDown={(e) => {
+                        handleInvoiceNoKeyDown(e);
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          invoiceSubNoRef.current?.focus();
+                        }
+                      }}
+                      autoComplete="off"
+                    />
+                  </div>
+
+                  <div className="pbd-field">
+                    <label>3.3 Invoice Sub No</label>
+                    <input
+                      ref={invoiceSubNoRef}
+                      type="text"
+                      list="subno-list"
+                      className="pbd-input"
+                      value={invoiceSubNo}
+                      disabled={isFullyAllocated && editingLineId === null}
+                      onChange={(e) => setInvoiceSubNo(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          invoiceAmountRef.current?.focus();
+                        }
+                      }}
+                    />
+                    <datalist id="subno-list">
+                      {subNoSuggestions.map((sub, idx) => (
+                        <option key={idx} value={sub} />
+                      ))}
+                    </datalist>
+                  </div>
+
+                  <div className="pbd-field">
+                    <label>
+                      3.4 Invoice Amount (₹) <span className="req">* (e.g. 5000)</span>
+                    </label>
+                    <input
+                      ref={invoiceAmountRef}
+                      type="number"
+                      step="0.01"
+                      className="pbd-input"
+                      value={invoiceAmount}
+                      disabled={isFullyAllocated && editingLineId === null}
+                      onChange={(e) => setInvoiceAmount(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          handleAddOrUpdateLine();
+                        }
+                      }}
+                    />
+                  </div>
+
+                  <div className="pbd-field" style={{ justifyContent: 'flex-end' }}>
+                    <button
+                      ref={addLineBtnRef}
+                      type="button"
+                      className="pbd-btn-add-line"
+                      disabled={isFullyAllocated && editingLineId === null}
+                      style={{
+                        backgroundColor: (isFullyAllocated && editingLineId === null) ? '#94a3b8' : '#0284c7',
+                        cursor: (isFullyAllocated && editingLineId === null) ? 'not-allowed' : 'pointer'
+                      }}
+                      onClick={handleAddOrUpdateLine}
+                    >
+                      {editingLineId !== null ? 'Update Line' : (isFullyAllocated ? '🔒 Closed' : 'Add Line')}
+                    </button>
+                  </div>
+                </div>
+
+                {/* Line Items Table */}
+                <div className="pbd-lines-table-container">
+                  <table className="pbd-lines-table">
+                    <thead>
+                      <tr>
+                        <th style={{ width: '60px', textAlign: 'center' }}>S.No</th>
+                        <th>Invoice Date</th>
+                        <th>Invoice No</th>
+                        <th>Invoice Sub No</th>
+                        <th style={{ textAlign: 'right' }}>Invoice Amount (₹)</th>
+                        <th style={{ width: '100px', textAlign: 'center' }}>Action</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {invoiceLines.length === 0 ? (
+                        <tr>
+                          <td colSpan={6} style={{ textAlign: 'center', color: '#94a3b8', padding: '1.25rem', fontStyle: 'italic' }}>
+                            No invoice lines added yet. Enter 3.1 &gt; 3.2 &gt; 3.3 &gt; 3.4 and press Enter or 'Add Line'
+                          </td>
+                        </tr>
+                      ) : (
+                        invoiceLines.map((line, idx) => (
+                          <tr key={line.id} style={{ backgroundColor: editingLineId === line.id ? '#f0f9ff' : 'transparent' }}>
+                            <td style={{ textAlign: 'center', fontWeight: '600' }}>{idx + 1}</td>
+                            <td>{formatDateDMY(line.invoiceDate)}</td>
+                            <td style={{ fontWeight: '600' }}>{line.invoiceNo}</td>
+                            <td>{line.invoiceSubNo || '—'}</td>
+                            <td style={{ textAlign: 'right', fontWeight: '600' }}>
+                              {(line.invoiceAmount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                            </td>
+                            <td style={{ textAlign: 'center' }}>
+                              <div style={{ display: 'flex', gap: '0.4rem', justifyContent: 'center' }}>
+                                <button
+                                  type="button"
+                                  className="pbd-action-icon-btn edit"
+                                  title="Edit Line"
+                                  onClick={() => handleEditLine(line)}
+                                >
+                                  <Pencil size={15} />
+                                </button>
+                                <button
+                                  type="button"
+                                  className="pbd-action-icon-btn delete"
+                                  title="Delete Line"
+                                  onClick={() => handleDeleteLine(line.id)}
+                                >
+                                  <Trash2 size={15} />
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                    {invoiceLines.length > 0 && (
+                      <tfoot>
+                        <tr>
+                          <td colSpan={4} style={{ textAlign: 'left', fontWeight: '700' }}>Total</td>
+                          <td style={{ textAlign: 'right', fontWeight: '700', color: '#0f172a' }}>
+                            {invoiceLines.reduce((sum, l) => sum + (l.invoiceAmount || 0), 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                          </td>
+                          <td></td>
+                        </tr>
+                      </tfoot>
+                    )}
+                  </table>
+                </div>
+
+                {/* 4. DOCUMENTS (OPTIONAL) */}
+                <div className="pbd-section-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
+                  <span>4. DOCUMENTS (OPTIONAL)</span>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '1.25rem', fontSize: '0.85rem', fontWeight: '700', textTransform: 'none', color: '#1e293b' }}>
+                    <span>Document upload:</span>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', cursor: 'pointer' }}>
+                      <input
+                        type="radio"
+                        name="docUploadToggle"
+                        value="no"
+                        checked={hasDocUpload === 'no'}
+                        onChange={() => setHasDocUpload('no')}
+                      />
+                      <span>No</span>
+                    </label>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', cursor: 'pointer' }}>
+                      <input
+                        type="radio"
+                        name="docUploadToggle"
+                        value="yes"
+                        checked={hasDocUpload === 'yes'}
+                        onChange={() => setHasDocUpload('yes')}
+                      />
+                      <span>Yes</span>
+                    </label>
+                  </div>
+                </div>
+
+                {hasDocUpload === 'yes' && (
+                  <div className="pbd-form-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', marginBottom: '1.25rem' }}>
+                    <div className="pbd-field">
+                      <label>Proceeding (PDF)</label>
+                      <input
+                        type="file"
+                        accept=".pdf"
+                        ref={proceedingInputRef}
+                        style={{ display: 'none' }}
+                        onChange={(e) => setProceedingFile(e.target.files[0] || null)}
+                      />
+                      <div
+                        className="pbd-dropzone"
+                        onClick={() => proceedingInputRef.current?.click()}
+                      >
+                        <Upload size={22} color="#0284c7" />
+                        {proceedingFile ? (
+                          <span className="filename">{proceedingFile.name}</span>
+                        ) : (
+                          <p>Click to upload Proceeding PDF</p>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="pbd-field">
+                      <label>Bank account No / NEFT details (PDF or Text)</label>
+                      <input
+                        type="file"
+                        accept=".pdf"
+                        ref={bankNeftInputRef}
+                        style={{ display: 'none' }}
+                        onChange={(e) => setBankNeftFile(e.target.files[0] || null)}
+                      />
+                      <div
+                        className="pbd-dropzone"
+                        onClick={() => bankNeftInputRef.current?.click()}
+                      >
+                        <Upload size={22} color="#0284c7" />
+                        {bankNeftFile ? (
+                          <span className="filename">{bankNeftFile.name}</span>
+                        ) : (
+                          <p>Click to upload Bank / NEFT Document</p>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
                 {/* Action Buttons */}
-                <div className="pbd-form-actions">
+                <div className="pbd-form-actions" style={{ justifyContent: 'flex-end', gap: '0.75rem' }}>
                   <button
                     type="button"
                     className="pbd-btn-cancel"
-                    onClick={resetEntryForm}
+                    onClick={() => resetEntryForm(true)}
                     disabled={isSaving}
                   >
                     Cancel
@@ -1411,24 +1801,15 @@ const PaidBillDashboard = () => {
                     className="pbd-btn-save-new"
                     onClick={() => handleSaveBill(true)}
                     disabled={isSaving}
+                    style={{ minWidth: '160px', padding: '0.65rem 1.5rem', fontSize: '0.95rem', fontWeight: '800' }}
                   >
-                    <Plus size={16} />
-                    {isSaving ? 'Saving...' : 'Save & New'}
-                  </button>
-
-                  <button
-                    type="button"
-                    className="pbd-btn-save"
-                    onClick={() => handleSaveBill(false)}
-                    disabled={isSaving}
-                  >
-                    <CheckCircle2 size={16} />
-                    {isSaving ? 'Saving...' : 'Save'}
+                    <Plus size={18} />
+                    {isSaving ? 'Saving...' : '+ Save & New'}
                   </button>
                 </div>
               </div>
 
-              {/* Right Column: PDF Batch Report Generator & Rules Card */}
+              {/* Right Column: PDF Batch Report Generator */}
               <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
                 {/* Dedicated Gross Batch Report Box right on this Entry Page */}
                 <div
@@ -1498,33 +1879,6 @@ const PaidBillDashboard = () => {
                   >
                     <FileDown size={17} /> Open / Download Batch PDF Report
                   </button>
-                </div>
-
-                {/* Plan & Rules Card */}
-                <div className="pbd-rules-card">
-                  <div className="pbd-rules-title">GROSS AMOUNT AUTO NUMBER & RULES</div>
-
-                  <div className="pbd-rules-section">
-                    <div className="pbd-rules-section-title">1. GROSS AUTO NUMBER</div>
-                    <ul className="pbd-rules-list">
-                      <li>ஒவ்வொரு Gross Amount ஒதுக்கீட்டிற்கும் <code>GR-2026-001</code> என <strong>Auto Number</strong> உருவாக்கப்படுகிறது.</li>
-                      <li>இதன் கீழ் சுமார் 40 பில்களை (e.g. 40 x ₹5,000 = ₹2,00,000) எளிதாக உள்ளிடலாம்.</li>
-                    </ul>
-                  </div>
-
-                  <div className="pbd-rules-section">
-                    <div className="pbd-rules-section-title">2. DIRECT PDF GENERATION</div>
-                    <ul className="pbd-rules-list">
-                      <li>Duplicate Bills Report லாக் செய்யப்பட்டிருந்தாலும், <strong>இங்குள்ள Listbox-ல்</strong> Gross Auto எண்ணைத் தேர்வு செய்து உடனடியாக PDF அறிக்கையைப் பெற முடியும்.</li>
-                    </ul>
-                  </div>
-
-                  <div className="pbd-rules-section">
-                    <div className="pbd-rules-section-title">3. BUDGET TRACKER</div>
-                    <ul className="pbd-rules-list">
-                      <li>Remaining Balance நேரலையாகக் கணக்கிடப்பட்டு, முழு ஒதுக்கீடு முடிந்ததும் <strong>✅ COMPLETED</strong> பேட்ஜ் தோன்றும்.</li>
-                    </ul>
-                  </div>
                 </div>
               </div>
             </div>

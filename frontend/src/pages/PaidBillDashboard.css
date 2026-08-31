@@ -275,6 +275,123 @@
   justify-content: center;
 }
 
+/* 3-Column Form Grid for Section 1 and Section 2 */
+.pbd-form-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+
+@media (max-width: 900px) {
+  .pbd-form-grid-3 {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* 4-Input Line Entry Grid for Section 3 */
+.pbd-invoice-line-grid {
+  display: grid;
+  grid-template-columns: 1.1fr 1.1fr 1.1fr 1.2fr auto;
+  gap: 0.75rem;
+  align-items: flex-end;
+  margin-bottom: 1.25rem;
+}
+
+@media (max-width: 950px) {
+  .pbd-invoice-line-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.pbd-btn-add-line {
+  background-color: #0284c7;
+  color: #ffffff;
+  border: none;
+  padding: 0.62rem 1.25rem;
+  border-radius: 6px;
+  font-weight: 700;
+  font-size: 0.875rem;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.15s ease;
+  height: 38px;
+}
+
+.pbd-btn-add-line:hover {
+  background-color: #0369a1;
+}
+
+/* Line Items Table in Section 3 */
+.pbd-lines-table-container {
+  overflow-x: auto;
+  margin-bottom: 1.5rem;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background-color: #ffffff;
+}
+
+.pbd-lines-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+}
+
+.pbd-lines-table th {
+  background-color: #f8fafc;
+  color: #475569;
+  font-weight: 700;
+  padding: 0.65rem 0.85rem;
+  border-bottom: 1px solid #e2e8f0;
+  text-align: left;
+}
+
+.pbd-lines-table td {
+  padding: 0.65rem 0.85rem;
+  border-bottom: 1px solid #f1f5f9;
+  color: #1e293b;
+}
+
+.pbd-lines-table tbody tr:hover {
+  background-color: #f8fafc;
+}
+
+.pbd-lines-table tfoot td {
+  background-color: #f8fafc;
+  font-weight: 700;
+  border-top: 1px solid #cbd5e1;
+  border-bottom: none;
+  padding: 0.75rem 0.85rem;
+}
+
+.pbd-action-icon-btn {
+  background: transparent;
+  border: none;
+  padding: 0.25rem;
+  border-radius: 4px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.15s;
+}
+
+.pbd-action-icon-btn.edit {
+  color: #0284c7;
+}
+
+.pbd-action-icon-btn.edit:hover {
+  background-color: #e0f2fe;
+}
+
+.pbd-action-icon-btn.delete {
+  color: #ef4444;
+}
+
+.pbd-action-icon-btn.delete:hover {
+  background-color: #fee2e2;
+}
+
 .pbd-invoice-preview-label {
   font-size: 0.75rem;
   font-weight: 600;
