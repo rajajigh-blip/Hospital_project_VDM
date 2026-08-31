@@ -32,11 +32,16 @@ import {
   Sparkles,
   Printer,
   Pencil,
-  Check
+  Check,
+  Scan,
+  Wand2,
+  Loader2,
+  FileSearch
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
+import { extractTextFromPdf, extractTextFromImage, parseProceedingText } from '../utils/proceedingOcrParser';
 import './PaidBillDashboard.css';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
@@ -129,12 +134,17 @@ const PaidBillDashboard = () => {
   const [referenceDetails, setReferenceDetails] = useState('');
   const [bankNeftDetails, setBankNeftDetails] = useState('');
 
-  // File uploads
+  // File uploads & OCR Scanning
   const [hasDocUpload, setHasDocUpload] = useState('no');
   const [proceedingFile, setProceedingFile] = useState(null);
   const [bankNeftFile, setBankNeftFile] = useState(null);
+  const [isOcrScanning, setIsOcrScanning] = useState(false);
+  const [ocrProgress, setOcrProgress] = useState(0);
+  const [ocrStatusText, setOcrStatusText] = useState('');
+  const [scannedResultModal, setScannedResultModal] = useState(null);
   const proceedingInputRef = useRef(null);
   const bankNeftInputRef = useRef(null);
+  const scanFileInputRef = useRef(null);
 
   // Line items input refs for Enter key navigation (1 -> 2 -> 3 -> 4 -> 5 -> 1)
   const invoiceDateRef = useRef(null);
@@ -669,6 +679,78 @@ const PaidBillDashboard = () => {
       }
     } finally {
       setIsSaving(false);
+    }
+  };
+
+  // OCR Proceeding Document Scanning & Automatic Auto-Fill
+  const handleProceedingScan = async (file) => {
+    if (!file) return;
+    try {
+      setIsOcrScanning(true);
+      setOcrProgress(10);
+      setOcrStatusText('Reading Proceeding document...');
+
+      let rawText = '';
+      const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+
+      if (isPdf) {
+        setOcrStatusText('Extracting PDF text layers...');
+        rawText = await extractTextFromPdf(file, (p) => {
+          setOcrProgress(p);
+          setOcrStatusText(`Reading PDF (${p}%)...`);
+        });
+      } else {
+        setOcrStatusText('Running OCR scanner on image...');
+        rawText = await extractTextFromImage(file, (p) => {
+          setOcrProgress(p);
+          setOcrStatusText(`OCR Scanning (${p}%)...`);
+        });
+      }
+
+      setOcrStatusText('Parsing Sanction Order, Gross Budget & Bill Lines...');
+      const parsed = parseProceedingText(rawText);
+
+      // Auto-populate form fields
+      if (parsed.grossAmount) {
+        setGrossAmount(parsed.grossAmount);
+      }
+      if (parsed.referenceDetails) {
+        setReferenceDetails(parsed.referenceDetails);
+      }
+      if (parsed.companyName) {
+        setCompanyName(parsed.companyName);
+        setCompanySuggestions(prev => Array.from(new Set([...prev, parsed.companyName])).sort());
+      }
+      if (parsed.detectedCompanies && parsed.detectedCompanies.length > 0) {
+        setCompanySuggestions(prev => Array.from(new Set([...prev, ...parsed.detectedCompanies])).sort());
+      }
+
+      if (parsed.invoiceLines && parsed.invoiceLines.length > 0) {
+        setInvoiceLines(parsed.invoiceLines);
+        // Fill first invoice into active line input fields for instant verification
+        const first = parsed.invoiceLines[0];
+        if (first.invoiceNo) setInvoiceNo(first.invoiceNo);
+        if (first.invoiceSubNo) setInvoiceSubNo(first.invoiceSubNo);
+        if (first.invoiceDate) setInvoiceDate(first.invoiceDate);
+        if (first.invoiceAmount) setInvoiceAmount(String(first.invoiceAmount));
+      }
+
+      setProceedingFile(file);
+      setHasDocUpload('yes');
+
+      setFormMsg({
+        type: 'success',
+        text: `🎉 Proceeding Scanned Successfully! Auto-filled: Gross Budget (₹${Number(parsed.grossAmount || 0).toLocaleString('en-IN')}), Ref (${parsed.referenceDetails || 'Sanctioned'}), Supplier (${parsed.companyName || '—'}), and ${parsed.invoiceLines.length} Bill lines. All fields are open and editable for verification.`
+      });
+
+      setScannedResultModal(parsed);
+    } catch (err) {
+      console.error('Proceeding Scan Error:', err);
+      alert(`Could not scan proceeding: ${err.message || 'Unknown error'}. Please enter fields manually.`);
+    } finally {
+      setIsOcrScanning(false);
+      setOcrProgress(0);
+      setOcrStatusText('');
     }
   };
 
@@ -1312,6 +1394,169 @@ const PaidBillDashboard = () => {
         </div>
       )}
 
+      {/* Scanned Proceeding OCR Results Review Modal */}
+      {scannedResultModal && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            backgroundColor: 'rgba(15, 23, 42, 0.8)',
+            backdropFilter: 'blur(4px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 10001,
+            padding: '1rem'
+          }}
+        >
+          <div
+            style={{
+              backgroundColor: '#ffffff',
+              borderRadius: '12px',
+              width: '95%',
+              maxWidth: '680px',
+              maxHeight: '90vh',
+              display: 'flex',
+              flexDirection: 'column',
+              boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.25)',
+              overflow: 'hidden'
+            }}
+          >
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                padding: '1rem 1.25rem',
+                backgroundColor: '#0284c7',
+                color: '#ffffff'
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontWeight: '800', fontSize: '1rem' }}>
+                <Scan size={20} />
+                <span>PROCEEDING SCAN & AUTO-FILL SUMMARY</span>
+              </div>
+              <button
+                onClick={() => setScannedResultModal(null)}
+                style={{ background: 'none', border: 'none', color: '#ffffff', cursor: 'pointer' }}
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            <div style={{ padding: '1.25rem', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+              <div style={{ backgroundColor: '#f0f9ff', border: '1px solid #bae6fd', borderRadius: '8px', padding: '0.85rem', fontSize: '0.825rem', color: '#0369a1' }}>
+                ✨ <strong>Proceeding Scanned Successfully!</strong> The following details were extracted and loaded into your form. You can adjust and edit all fields below before saving.
+              </div>
+
+              {/* Extracted Key Fields Grid */}
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.75rem' }}>
+                <div style={{ border: '1px solid #e2e8f0', borderRadius: '6px', padding: '0.75rem', backgroundColor: '#f8fafc' }}>
+                  <div style={{ fontSize: '0.75rem', fontWeight: '700', color: '#64748b', textTransform: 'uppercase' }}>Gross Budget (₹)</div>
+                  <div style={{ fontSize: '1.1rem', fontWeight: '800', color: '#0284c7' }}>
+                    {scannedResultModal.grossAmount ? `₹${Number(scannedResultModal.grossAmount).toLocaleString('en-IN')}` : '—'}
+                  </div>
+                </div>
+
+                <div style={{ border: '1px solid #e2e8f0', borderRadius: '6px', padding: '0.75rem', backgroundColor: '#f8fafc' }}>
+                  <div style={{ fontSize: '0.75rem', fontWeight: '700', color: '#64748b', textTransform: 'uppercase' }}>Reference / Sanction No</div>
+                  <div style={{ fontSize: '0.95rem', fontWeight: '700', color: '#0f172a' }}>
+                    {scannedResultModal.referenceDetails || '—'}
+                  </div>
+                </div>
+
+                <div style={{ border: '1px solid #e2e8f0', borderRadius: '6px', padding: '0.75rem', backgroundColor: '#f8fafc' }}>
+                  <div style={{ fontSize: '0.75rem', fontWeight: '700', color: '#64748b', textTransform: 'uppercase' }}>Supplier / Company</div>
+                  <div style={{ fontSize: '0.95rem', fontWeight: '700', color: '#0f172a' }}>
+                    {scannedResultModal.companyName || '—'}
+                  </div>
+                </div>
+
+                <div style={{ border: '1px solid #e2e8f0', borderRadius: '6px', padding: '0.75rem', backgroundColor: '#f8fafc' }}>
+                  <div style={{ fontSize: '0.75rem', fontWeight: '700', color: '#64748b', textTransform: 'uppercase' }}>Extracted Bills Count</div>
+                  <div style={{ fontSize: '1.1rem', fontWeight: '800', color: '#16a34a' }}>
+                    {scannedResultModal.invoiceLines?.length || 0} Bills (₹{(scannedResultModal.linesSum || 0).toLocaleString('en-IN')})
+                  </div>
+                </div>
+              </div>
+
+              {/* Detected Suppliers Selector if multiple exist */}
+              {scannedResultModal.detectedCompanies?.length > 1 && (
+                <div style={{ border: '1px solid #e2e8f0', borderRadius: '8px', padding: '0.85rem', backgroundColor: '#ffffff' }}>
+                  <label style={{ display: 'block', fontSize: '0.775rem', fontWeight: '700', color: '#334155', marginBottom: '0.35rem' }}>
+                    Multiple Suppliers Detected in Proceeding. Select primary:
+                  </label>
+                  <select
+                    className="pbd-select"
+                    style={{ width: '100%', fontSize: '0.85rem' }}
+                    value={companyName}
+                    onChange={(e) => setCompanyName(e.target.value)}
+                  >
+                    {scannedResultModal.detectedCompanies.map((c, i) => (
+                      <option key={i} value={c}>{c}</option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              {/* Invoices List Table */}
+              {scannedResultModal.invoiceLines?.length > 0 && (
+                <div>
+                  <div style={{ fontSize: '0.825rem', fontWeight: '700', color: '#0f172a', marginBottom: '0.5rem' }}>
+                    Extracted Bills Table ({scannedResultModal.invoiceLines.length} items):
+                  </div>
+                  <div style={{ maxHeight: '180px', overflowY: 'auto', border: '1px solid #e2e8f0', borderRadius: '6px' }}>
+                    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.775rem' }}>
+                      <thead style={{ backgroundColor: '#f1f5f9', position: 'sticky', top: 0 }}>
+                        <tr>
+                          <th style={{ padding: '6px 8px', textAlign: 'left', borderBottom: '1px solid #cbd5e1' }}>S.No</th>
+                          <th style={{ padding: '6px 8px', textAlign: 'left', borderBottom: '1px solid #cbd5e1' }}>Supplier</th>
+                          <th style={{ padding: '6px 8px', textAlign: 'left', borderBottom: '1px solid #cbd5e1' }}>Bill No</th>
+                          <th style={{ padding: '6px 8px', textAlign: 'center', borderBottom: '1px solid #cbd5e1' }}>Date</th>
+                          <th style={{ padding: '6px 8px', textAlign: 'right', borderBottom: '1px solid #cbd5e1' }}>Amount (₹)</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {scannedResultModal.invoiceLines.map((line, idx) => (
+                          <tr key={idx} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                            <td style={{ padding: '5px 8px' }}>{idx + 1}</td>
+                            <td style={{ padding: '5px 8px' }}>{line.companyName || '—'}</td>
+                            <td style={{ padding: '5px 8px', fontWeight: '600' }}>{line.invoiceSubNo ? `${line.invoiceSubNo}-` : ''}{line.invoiceNo}</td>
+                            <td style={{ padding: '5px 8px', textAlign: 'center' }}>{line.invoiceDate}</td>
+                            <td style={{ padding: '5px 8px', textAlign: 'right', fontWeight: '700', color: '#0284c7' }}>
+                              ₹{Number(line.invoiceAmount || 0).toLocaleString('en-IN')}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div style={{ padding: '0.85rem 1.25rem', backgroundColor: '#f8fafc', borderTop: '1px solid #e2e8f0', display: 'flex', justifyContent: 'flex-end', gap: '0.75rem' }}>
+              <button
+                type="button"
+                onClick={() => setScannedResultModal(null)}
+                style={{
+                  padding: '0.55rem 1.25rem',
+                  backgroundColor: '#0284c7',
+                  color: '#ffffff',
+                  border: 'none',
+                  borderRadius: '6px',
+                  fontWeight: '700',
+                  fontSize: '0.85rem',
+                  cursor: 'pointer'
+                }}
+              >
+                ✅ Verify & Proceed in Form
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Sidebar */}
       <aside className="pbd-sidebar">
         <div className="pbd-sidebar-header">
@@ -1898,49 +2143,204 @@ const PaidBillDashboard = () => {
                   </div>
                 </div>
 
-                {hasDocUpload === 'yes' && (
-                  <div className="pbd-form-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', marginBottom: '1.25rem' }}>
-                    <div className="pbd-field">
-                      <label>Proceeding (PDF)</label>
+                {/* 4. DOCUMENTS (OPTIONAL) & PROCEEDING SCAN */}
+                <div className="pbd-section-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
+                    <span>4. DOCUMENTS (OPTIONAL)</span>
+                    <span style={{ fontSize: '0.75rem', fontWeight: '600', backgroundColor: '#e0f2fe', color: '#0369a1', padding: '0.2rem 0.5rem', borderRadius: '4px' }}>
+                      OCR Auto-Fill Supported
+                    </span>
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '1.25rem', fontSize: '0.85rem', fontWeight: '700', textTransform: 'none', color: '#1e293b' }}>
+                    <span>Document upload:</span>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', cursor: 'pointer' }}>
                       <input
-                        type="file"
-                        accept=".pdf"
-                        ref={proceedingInputRef}
-                        style={{ display: 'none' }}
-                        onChange={(e) => setProceedingFile(e.target.files[0] || null)}
+                        type="radio"
+                        name="docUploadToggle"
+                        value="no"
+                        checked={hasDocUpload === 'no'}
+                        onChange={() => setHasDocUpload('no')}
                       />
-                      <div
-                        className="pbd-dropzone"
-                        onClick={() => proceedingInputRef.current?.click()}
-                      >
-                        <Upload size={22} color="#0284c7" />
-                        {proceedingFile ? (
-                          <span className="filename">{proceedingFile.name}</span>
-                        ) : (
-                          <p>Click to upload Proceeding PDF</p>
-                        )}
-                      </div>
-                    </div>
+                      <span>No</span>
+                    </label>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', cursor: 'pointer' }}>
+                      <input
+                        type="radio"
+                        name="docUploadToggle"
+                        value="yes"
+                        checked={hasDocUpload === 'yes'}
+                        onChange={() => setHasDocUpload('yes')}
+                      />
+                      <span>Yes</span>
+                    </label>
+                  </div>
+                </div>
 
-                    <div className="pbd-field">
-                      <label>Bank account No / NEFT details (PDF or Text)</label>
-                      <input
-                        type="file"
-                        accept=".pdf"
-                        ref={bankNeftInputRef}
-                        style={{ display: 'none' }}
-                        onChange={(e) => setBankNeftFile(e.target.files[0] || null)}
-                      />
+                {hasDocUpload === 'yes' && (
+                  <div>
+                    {/* Hidden Scan File Input */}
+                    <input
+                      type="file"
+                      accept=".pdf,image/*"
+                      ref={scanFileInputRef}
+                      style={{ display: 'none' }}
+                      onChange={(e) => {
+                        const file = e.target.files[0];
+                        if (file) handleProceedingScan(file);
+                      }}
+                    />
+
+                    {/* OCR Scanning Progress Box */}
+                    {isOcrScanning && (
                       <div
-                        className="pbd-dropzone"
-                        onClick={() => bankNeftInputRef.current?.click()}
+                        style={{
+                          backgroundColor: '#f0f9ff',
+                          border: '1.5px solid #0284c7',
+                          borderRadius: '10px',
+                          padding: '1.25rem',
+                          marginBottom: '1.25rem',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: '0.75rem',
+                          boxShadow: '0 4px 6px -1px rgba(2, 132, 199, 0.15)'
+                        }}
                       >
-                        <Upload size={22} color="#0284c7" />
-                        {bankNeftFile ? (
-                          <span className="filename">{bankNeftFile.name}</span>
-                        ) : (
-                          <p>Click to upload Bank / NEFT Document</p>
-                        )}
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
+                            <Loader2 size={20} className="pbd-spin" color="#0284c7" />
+                            <span style={{ fontWeight: '800', fontSize: '0.9rem', color: '#0369a1' }}>
+                              {ocrStatusText || 'Scanning Proceeding Document...'}
+                            </span>
+                          </div>
+                          <span style={{ fontWeight: '800', fontSize: '0.95rem', color: '#0284c7' }}>
+                            {ocrProgress}%
+                          </span>
+                        </div>
+                        <div style={{ width: '100%', height: '8px', backgroundColor: '#e2e8f0', borderRadius: '4px', overflow: 'hidden' }}>
+                          <div
+                            style={{
+                              width: `${ocrProgress}%`,
+                              height: '100%',
+                              backgroundColor: '#0284c7',
+                              transition: 'width 0.3s ease'
+                            }}
+                          />
+                        </div>
+                        <p style={{ margin: 0, fontSize: '0.775rem', color: '#64748b' }}>
+                          Extracting Sanction Orders, Gross Budget (₹), Supplier Names, and Invoice Bill Table...
+                        </p>
+                      </div>
+                    )}
+
+                    <div className="pbd-form-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', marginBottom: '1.25rem', gap: '1.25rem' }}>
+                      {/* Proceeding Upload & Scan Box */}
+                      <div className="pbd-field">
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.35rem' }}>
+                          <label style={{ margin: 0, fontWeight: '700' }}>Proceeding (PDF / Image)</label>
+                          <span style={{ fontSize: '0.725rem', color: '#0284c7', fontWeight: '700' }}>
+                            Supported: PDF, JPG, PNG
+                          </span>
+                        </div>
+
+                        <input
+                          type="file"
+                          accept=".pdf,image/*"
+                          ref={proceedingInputRef}
+                          style={{ display: 'none' }}
+                          onChange={(e) => setProceedingFile(e.target.files[0] || null)}
+                        />
+
+                        <div className="pbd-dropzone" style={{ padding: '1rem' }}>
+                          <Upload size={24} color="#0284c7" style={{ marginBottom: '0.25rem' }} />
+                          {proceedingFile ? (
+                            <span className="filename" style={{ fontWeight: '700', color: '#0f172a' }}>{proceedingFile.name}</span>
+                          ) : (
+                            <p style={{ margin: 0, fontSize: '0.825rem', color: '#64748b' }}>
+                              Select Proceeding Document (PDF or Photo)
+                            </p>
+                          )}
+
+                          {/* Dual Action Buttons */}
+                          <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem', width: '100%', flexWrap: 'wrap' }}>
+                            <button
+                              type="button"
+                              onClick={() => proceedingInputRef.current?.click()}
+                              style={{
+                                flex: 1,
+                                minWidth: '120px',
+                                padding: '0.45rem 0.75rem',
+                                backgroundColor: '#f1f5f9',
+                                border: '1px solid #cbd5e1',
+                                borderRadius: '6px',
+                                fontSize: '0.775rem',
+                                fontWeight: '700',
+                                color: '#334155',
+                                cursor: 'pointer',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                gap: '0.35rem'
+                              }}
+                            >
+                              <FileText size={14} /> Upload Only
+                            </button>
+
+                            <button
+                              type="button"
+                              disabled={isOcrScanning}
+                              onClick={() => {
+                                if (proceedingFile) {
+                                  handleProceedingScan(proceedingFile);
+                                } else {
+                                  scanFileInputRef.current?.click();
+                                }
+                              }}
+                              style={{
+                                flex: 1.4,
+                                minWidth: '160px',
+                                padding: '0.45rem 0.85rem',
+                                backgroundColor: '#0284c7',
+                                border: 'none',
+                                borderRadius: '6px',
+                                fontSize: '0.775rem',
+                                fontWeight: '800',
+                                color: '#ffffff',
+                                cursor: 'pointer',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                gap: '0.4rem',
+                                boxShadow: '0 2px 4px rgba(2, 132, 199, 0.3)'
+                              }}
+                            >
+                              <Scan size={15} /> Proceeding Scan & Auto Fill
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Bank account No / NEFT details */}
+                      <div className="pbd-field">
+                        <label>Bank account No / NEFT details (PDF or Text)</label>
+                        <input
+                          type="file"
+                          accept=".pdf,image/*"
+                          ref={bankNeftInputRef}
+                          style={{ display: 'none' }}
+                          onChange={(e) => setBankNeftFile(e.target.files[0] || null)}
+                        />
+                        <div
+                          className="pbd-dropzone"
+                          onClick={() => bankNeftInputRef.current?.click()}
+                          style={{ minHeight: '128px' }}
+                        >
+                          <Upload size={22} color="#0284c7" />
+                          {bankNeftFile ? (
+                            <span className="filename">{bankNeftFile.name}</span>
+                          ) : (
+                            <p>Click to upload Bank / NEFT Document</p>
+                          )}
+                        </div>
                       </div>
                     </div>
                   </div>

@@ -22,12 +22,14 @@
     "jspdf": "^4.2.1",
     "jspdf-autotable": "^5.0.8",
     "lucide-react": "^1.8.0",
+    "pdfjs-dist": "^6.3.289",
     "puppeteer": "^24.42.0",
     "react": "^19.2.4",
     "react-datepicker": "^9.1.0",
     "react-dom": "^19.2.4",
     "react-i18next": "^17.0.6",
     "react-router-dom": "^7.14.1",
+    "tesseract.js": "^7.0.0",
     "xlsx": "^0.18.5"
   },
   "devDependencies": {
