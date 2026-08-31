@@ -729,8 +729,13 @@ const PaidBillDashboard = () => {
         setCompanyName(parsed.companyName);
         setCompanySuggestions(prev => Array.from(new Set([...prev, parsed.companyName])).sort());
       }
-      if (parsed.detectedCompanies && parsed.detectedCompanies.length > 0) {
-        setCompanySuggestions(prev => Array.from(new Set([...prev, ...parsed.detectedCompanies])).sort());
+      if (parsed.detailHead) {
+        setDetailHead(parsed.detailHead);
+      } else {
+        setDetailHead('A1');
+      }
+      if (parsed.subHead) {
+        setSubHead(parsed.subHead);
       }
 
       if (parsed.invoiceLines && parsed.invoiceLines.length > 0) {
@@ -2125,8 +2130,8 @@ const PaidBillDashboard = () => {
                 <div className="pbd-section-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
                     <span>4. DOCUMENTS (OPTIONAL)</span>
-                    <span style={{ fontSize: '0.75rem', fontWeight: '700', backgroundColor: '#e0f2fe', color: '#0369a1', padding: '0.2rem 0.5rem', borderRadius: '4px' }}>
-                      ⚡ Quick Upload & OCR Supported
+                    <span style={{ fontSize: '0.75rem', fontWeight: '800', backgroundColor: '#e0f2fe', color: '#0369a1', padding: '0.2rem 0.6rem', borderRadius: '4px', display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                      <Sparkles size={13} /> 🤖 AI Call to Auto Fill (PDF & Image)
                     </span>
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '1.25rem', fontSize: '0.85rem', fontWeight: '700', textTransform: 'none', color: '#1e293b' }}>
@@ -2159,7 +2164,7 @@ const PaidBillDashboard = () => {
                     {/* Hidden Scan File Input */}
                     <input
                       type="file"
-                      accept=".pdf,image/*"
+                      accept=".pdf,image/*,.jpg,.jpeg,.png,.webp"
                       ref={scanFileInputRef}
                       style={{ display: 'none' }}
                       onChange={(e) => {
@@ -2187,7 +2192,7 @@ const PaidBillDashboard = () => {
                           <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
                             <Loader2 size={20} className="pbd-spin" color="#0284c7" />
                             <span style={{ fontWeight: '800', fontSize: '0.9rem', color: '#0369a1' }}>
-                              {ocrStatusText || 'Scanning Proceeding Document...'}
+                              {ocrStatusText || '🤖 AI Reading & Extracting Proceeding Document...'}
                             </span>
                           </div>
                           
@@ -2255,7 +2260,7 @@ const PaidBillDashboard = () => {
 
                         <input
                           type="file"
-                          accept=".pdf,image/*"
+                          accept=".pdf,image/*,.jpg,.jpeg,.png,.webp"
                           ref={proceedingInputRef}
                           style={{ display: 'none' }}
                           onChange={(e) => {
@@ -2264,7 +2269,7 @@ const PaidBillDashboard = () => {
                             if (file) {
                               setFormMsg({
                                 type: 'success',
-                                text: `📁 File Selected: "${file.name}". Click "▶ Run Scan & Auto Fill" to extract or "⚡ Quick Upload" to attach directly!`
+                                text: `📁 File Selected: "${file.name}". Click "🤖 AI Call to Auto Fill" to extract or "⚡ Quick Upload" to attach directly!`
                               });
                             }
                           }}
@@ -2303,15 +2308,15 @@ const PaidBillDashboard = () => {
                             </div>
                           )}
 
-                          {/* 3-Button Action Toolbar: New / Upload / Run */}
+                          {/* 3-Button Action Toolbar: New / Upload / AI Call to Auto Fill */}
                           <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.5rem', width: '100%', flexWrap: 'wrap' }}>
                             <button
                               type="button"
                               onClick={() => proceedingInputRef.current?.click()}
                               style={{
                                 flex: 1,
-                                minWidth: '110px',
-                                padding: '0.5rem 0.65rem',
+                                minWidth: '105px',
+                                padding: '0.5rem 0.6rem',
                                 backgroundColor: '#f8fafc',
                                 border: '1px solid #cbd5e1',
                                 borderRadius: '6px',
@@ -2342,8 +2347,8 @@ const PaidBillDashboard = () => {
                               }}
                               style={{
                                 flex: 1,
-                                minWidth: '120px',
-                                padding: '0.5rem 0.65rem',
+                                minWidth: '115px',
+                                padding: '0.5rem 0.6rem',
                                 backgroundColor: '#e0f2fe',
                                 border: '1px solid #0284c7',
                                 borderRadius: '6px',
@@ -2371,10 +2376,10 @@ const PaidBillDashboard = () => {
                                 }
                               }}
                               style={{
-                                flex: 1.4,
-                                minWidth: '150px',
+                                flex: 1.5,
+                                minWidth: '165px',
                                 padding: '0.5rem 0.85rem',
-                                backgroundColor: '#16a34a',
+                                backgroundColor: '#0284c7',
                                 border: 'none',
                                 borderRadius: '6px',
                                 fontSize: '0.825rem',
@@ -2385,10 +2390,10 @@ const PaidBillDashboard = () => {
                                 alignItems: 'center',
                                 justifyContent: 'center',
                                 gap: '0.4rem',
-                                boxShadow: '0 2px 5px rgba(22, 163, 74, 0.35)'
+                                boxShadow: '0 2px 5px rgba(2, 132, 199, 0.35)'
                               }}
                             >
-                              <Play size={15} fill="#ffffff" /> ▶ Run Scan & Auto Fill
+                              <Sparkles size={16} fill="#ffffff" /> 🤖 AI Call to Auto Fill
                             </button>
                           </div>
                         </div>

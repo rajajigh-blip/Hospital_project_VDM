@@ -1,4 +1,4 @@
-﻿import { createWorker } from 'tesseract.js';
+import { createWorker } from 'tesseract.js';
 import * as pdfjsLib from 'pdfjs-dist';
 
 try {
@@ -198,6 +198,22 @@ export function parseProceedingText(rawText) {
     companyName = detectedCompanies[0];
   }
 
+  // Detect Detail Head (Defaults to A1 as requested)
+  let detailHead = 'A1';
+  if (/A2\b/i.test(text)) detailHead = 'A2';
+  else if (/A3\b/i.test(text)) detailHead = 'A3';
+  else if (/CMCHIS\b/i.test(text)) detailHead = 'CMCHIS';
+
+  // Detect Sub Head
+  let subHead = 'General';
+  if (/CeMONC\b/i.test(text)) subHead = 'CeMONC';
+  else if (/TAEI\b/i.test(text)) subHead = 'TAEI';
+  else if (/SNCU\b/i.test(text)) subHead = 'SNCU';
+  else if (/LAQSHYA\b/i.test(text)) subHead = 'LAQSHYA';
+  else if (/NQAS\b/i.test(text)) subHead = 'NQAS';
+  else if (/CMCHIS\b/i.test(text)) subHead = 'CMCHIS';
+  else if (/Biomedical\b/i.test(text)) subHead = 'Biomedical Waste';
+
   const linesSum = invoiceLines.reduce((acc, l) => acc + (l.invoiceAmount || 0), 0);
 
   if (!grossAmount && linesSum > 0) {
@@ -210,6 +226,8 @@ export function parseProceedingText(rawText) {
     referenceDetails: referenceDetails || 'K.Dis.No Sanctioned (ECS)',
     companyName: companyName || (detectedCompanies.length > 0 ? detectedCompanies[0] : ''),
     detectedCompanies,
+    detailHead,
+    subHead,
     invoiceLines,
     linesSum
   };
