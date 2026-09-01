@@ -3205,19 +3205,21 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
             </div>
           </div>
           <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
-            {/* Recycle Bin Topbar Button */}
-            <button
-              onClick={() => { setActiveTab('deleted'); setSelectedBills(new Set()); }}
-              style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.5rem 1rem', borderRadius: '0.4rem', border: activeTab === 'deleted' ? '2px solid #e11d48' : '1.5px solid #fecdd3', backgroundColor: activeTab === 'deleted' ? '#ffe4e6' : '#fff1f2', color: '#9f1239', cursor: 'pointer', fontWeight: '700', fontSize: '0.9rem' }}
-              title="Recycle Bin / Deleted Bills"
-            >
-              <RecycleBinIcon size={18} /> Recycle Bin
-              {(deletedBillsStats.count > 0 || deletedBills.length > 0 || deletedBillsCount > 0) && (
-                <span style={{ backgroundColor: '#e11d48', color: 'white', fontSize: '0.75rem', padding: '0.1rem 0.5rem', borderRadius: '9999px', fontWeight: '800', marginLeft: '0.2rem' }}>
-                  {deletedBillsStats.count || deletedBills.length || deletedBillsCount}
-                </span>
-              )}
-            </button>
+            {/* Recycle Bin Topbar Button (JAO only) */}
+            {isJao && (
+              <button
+                onClick={() => { setActiveTab('deleted'); setSelectedBills(new Set()); }}
+                style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.5rem 1rem', borderRadius: '0.4rem', border: activeTab === 'deleted' ? '2px solid #e11d48' : '1.5px solid #fecdd3', backgroundColor: activeTab === 'deleted' ? '#ffe4e6' : '#fff1f2', color: '#9f1239', cursor: 'pointer', fontWeight: '700', fontSize: '0.9rem' }}
+                title="Recycle Bin / Deleted Bills"
+              >
+                <RecycleBinIcon size={18} /> Recycle Bin
+                {(deletedBillsStats.count > 0 || deletedBills.length > 0 || deletedBillsCount > 0) && (
+                  <span style={{ backgroundColor: '#e11d48', color: 'white', fontSize: '0.75rem', padding: '0.1rem 0.5rem', borderRadius: '9999px', fontWeight: '800', marginLeft: '0.2rem' }}>
+                    {deletedBillsStats.count || deletedBills.length || deletedBillsCount}
+                  </span>
+                )}
+              </button>
+            )}
 
             {/* Live Pipeline Report Topbar Button */}
             <button
@@ -3781,59 +3783,63 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                 </div>
               )}
 
-              {/* Recycle Bin / Deleted Bills Stat Card */}
-              <div 
-                onClick={() => { setActiveTab('deleted'); setSelectedBills(new Set()); }}
-                style={{ 
-                  backgroundColor: '#fff1f2', 
-                  borderRadius: '0.6rem', 
-                  padding: '0.75rem 1.25rem', 
-                  display: 'flex', 
-                  alignItems: 'center', 
-                  gap: '0.75rem', 
-                  border: activeTab === 'deleted' ? '2.5px solid #e11d48' : '1.5px solid #fecdd3', 
-                  cursor: 'pointer',
-                  transition: 'all 0.2s',
-                  boxShadow: activeTab === 'deleted' ? '0 4px 12px rgba(225, 29, 72, 0.15)' : 'none',
-                  transform: activeTab === 'deleted' ? 'scale(1.02)' : 'none'
-                }}
-                title="View Recycle Bin / Deleted Bills"
-              >
-                <RecycleBinIcon size={28} />
-                <div>
-                  <div style={{ fontSize: '1.5rem', fontWeight: '800', color: '#9f1239', lineHeight: 1 }}>
-                    {deletedBillsStats.count || deletedBills.length || deletedBillsCount}
+              {/* Recycle Bin / Deleted Bills Stat Card (JAO only) */}
+              {isJao && (
+                <div 
+                  onClick={() => { setActiveTab('deleted'); setSelectedBills(new Set()); }}
+                  style={{ 
+                    backgroundColor: '#fff1f2', 
+                    borderRadius: '0.6rem', 
+                    padding: '0.75rem 1.25rem', 
+                    display: 'flex', 
+                    alignItems: 'center', 
+                    gap: '0.75rem', 
+                    border: activeTab === 'deleted' ? '2.5px solid #e11d48' : '1.5px solid #fecdd3', 
+                    cursor: 'pointer',
+                    transition: 'all 0.2s',
+                    boxShadow: activeTab === 'deleted' ? '0 4px 12px rgba(225, 29, 72, 0.15)' : 'none',
+                    transform: activeTab === 'deleted' ? 'scale(1.02)' : 'none'
+                  }}
+                  title="View Recycle Bin / Deleted Bills"
+                >
+                  <RecycleBinIcon size={28} />
+                  <div>
+                    <div style={{ fontSize: '1.5rem', fontWeight: '800', color: '#9f1239', lineHeight: 1 }}>
+                      {deletedBillsStats.count || deletedBills.length || deletedBillsCount}
+                    </div>
+                    <div style={{ fontSize: '0.78rem', fontWeight: '600', color: '#e11d48' }}>Recycle Bin (குப்பைத் தொட்டி)</div>
                   </div>
-                  <div style={{ fontSize: '0.78rem', fontWeight: '600', color: '#e11d48' }}>Recycle Bin (குப்பைத் தொட்டி)</div>
                 </div>
-              </div>
+              )}
 
-              {/* Deleted Bills Amount */}
-              <div 
-                onClick={() => { setActiveTab('deleted'); setSelectedBills(new Set()); }}
-                style={{ 
-                  backgroundColor: '#fff1f2', 
-                  borderRadius: '0.6rem', 
-                  padding: '0.75rem 1.25rem', 
-                  display: 'flex', 
-                  alignItems: 'center', 
-                  gap: '0.75rem', 
-                  border: activeTab === 'deleted' ? '2.5px solid #e11d48' : '1.5px solid #fecdd3', 
-                  cursor: 'pointer',
-                  transition: 'all 0.2s',
-                  boxShadow: activeTab === 'deleted' ? '0 4px 12px rgba(225, 29, 72, 0.15)' : 'none',
-                  transform: activeTab === 'deleted' ? 'scale(1.02)' : 'none'
-                }}
-                title="View Recycle Bin / Deleted Bills Amount"
-              >
-                <div style={{ fontSize: '1.25rem' }}>💰</div>
-                <div>
-                  <div style={{ fontSize: '1.5rem', fontWeight: '800', color: '#9f1239', lineHeight: 1 }}>
-                    ₹{(deletedBillsStats.totalAmount || deletedBills.reduce((sum, b) => sum + (parseFloat(b.amount) || 0), 0)).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+              {/* Deleted Bills Amount (JAO only) */}
+              {isJao && (
+                <div 
+                  onClick={() => { setActiveTab('deleted'); setSelectedBills(new Set()); }}
+                  style={{ 
+                    backgroundColor: '#fff1f2', 
+                    borderRadius: '0.6rem', 
+                    padding: '0.75rem 1.25rem', 
+                    display: 'flex', 
+                    alignItems: 'center', 
+                    gap: '0.75rem', 
+                    border: activeTab === 'deleted' ? '2.5px solid #e11d48' : '1.5px solid #fecdd3', 
+                    cursor: 'pointer',
+                    transition: 'all 0.2s',
+                    boxShadow: activeTab === 'deleted' ? '0 4px 12px rgba(225, 29, 72, 0.15)' : 'none',
+                    transform: activeTab === 'deleted' ? 'scale(1.02)' : 'none'
+                  }}
+                  title="View Recycle Bin / Deleted Bills Amount"
+                >
+                  <div style={{ fontSize: '1.25rem' }}>💰</div>
+                  <div>
+                    <div style={{ fontSize: '1.5rem', fontWeight: '800', color: '#9f1239', lineHeight: 1 }}>
+                      ₹{(deletedBillsStats.totalAmount || deletedBills.reduce((sum, b) => sum + (parseFloat(b.amount) || 0), 0)).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </div>
+                    <div style={{ fontSize: '0.78rem', fontWeight: '600', color: '#e11d48' }}>Deleted Bills Amount</div>
                   </div>
-                  <div style={{ fontSize: '0.78rem', fontWeight: '600', color: '#e11d48' }}>Deleted Bills Amount</div>
                 </div>
-              </div>
+              )}
             </div>
           )}
 
@@ -3881,32 +3887,34 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
               Pending bills & Amount (நிலுவையில் உள்ள பில்கள் & தொகை)
             </button>
 
-            {/* Recycle Bin Button */}
-            <button
-              onClick={() => { setActiveTab('deleted'); setSelectedBills(new Set()); }}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '0.6rem',
-                padding: '0.6rem 1.25rem',
-                borderRadius: '0.5rem',
-                border: activeTab === 'deleted' ? '2px solid #e11d48' : '1.5px solid #fecdd3',
-                backgroundColor: activeTab === 'deleted' ? '#fff1f2' : '#ffffff',
-                color: '#9f1239',
-                fontWeight: '700',
-                cursor: 'pointer',
-                boxShadow: '0 2px 4px rgba(0,0,0,0.04)',
-                fontSize: '0.9rem'
-              }}
-            >
-              <RecycleBinIcon size={18} />
-              Recycle Bin (குப்பைத் தொட்டி / நீக்கப்பட்டவை)
-              {(deletedBillsStats.count > 0 || deletedBills.length > 0 || deletedBillsCount > 0) && (
-                <span style={{ backgroundColor: '#e11d48', color: 'white', fontSize: '0.75rem', padding: '0.15rem 0.5rem', borderRadius: '9999px', fontWeight: '800' }}>
-                  {deletedBillsStats.count || deletedBills.length || deletedBillsCount}
-                </span>
-              )}
-            </button>
+            {/* Recycle Bin Button (JAO only) */}
+            {isJao && (
+              <button
+                onClick={() => { setActiveTab('deleted'); setSelectedBills(new Set()); }}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.6rem',
+                  padding: '0.6rem 1.25rem',
+                  borderRadius: '0.5rem',
+                  border: activeTab === 'deleted' ? '2px solid #e11d48' : '1.5px solid #fecdd3',
+                  backgroundColor: activeTab === 'deleted' ? '#fff1f2' : '#ffffff',
+                  color: '#9f1239',
+                  fontWeight: '700',
+                  cursor: 'pointer',
+                  boxShadow: '0 2px 4px rgba(0,0,0,0.04)',
+                  fontSize: '0.9rem'
+                }}
+              >
+                <RecycleBinIcon size={18} />
+                Recycle Bin (குப்பைத் தொட்டி / நீக்கப்பட்டவை)
+                {(deletedBillsStats.count > 0 || deletedBills.length > 0 || deletedBillsCount > 0) && (
+                  <span style={{ backgroundColor: '#e11d48', color: 'white', fontSize: '0.75rem', padding: '0.15rem 0.5rem', borderRadius: '9999px', fontWeight: '800' }}>
+                    {deletedBillsStats.count || deletedBills.length || deletedBillsCount}
+                  </span>
+                )}
+              </button>
+            )}
 
             {['JAO', 'JAO_APPROVER'].includes(assistantType) && (
               <button
