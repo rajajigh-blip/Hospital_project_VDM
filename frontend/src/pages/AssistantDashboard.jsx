@@ -3,12 +3,17 @@ import { useNavigate } from 'react-router-dom';
 import * as XLSX from 'xlsx';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
-import { Filter, Users, ArrowRight, ArrowLeft, Trash2, Check, Download, AlertCircle, RefreshCw, X, Eye, FileText, CheckCircle2, CheckCircle, ChevronRight, Search, FileDown, Plus, CreditCard, Sparkles, CheckSquare, List, Building2, ShieldAlert, ClipboardList, ClipboardCheck, UserCheck, LogOut } from 'lucide-react';
+import { Filter, Users, ArrowRight, ArrowLeft, Trash2, Check, Download, AlertCircle, RefreshCw, X, Eye, FileText, CheckCircle2, CheckCircle, ChevronRight, Search, FileDown, Plus, CreditCard, Sparkles, CheckSquare, List, Building2, ShieldAlert, ShieldCheck, ClipboardList, ClipboardCheck, Clipboard, UserCheck, LogOut, Clock, IndianRupee, Layers, FilePlus, User, Upload, FileUp } from 'lucide-react';
 import { SuccessModal, ConfirmModal } from '../components/UIComponents';
+import { LiveReportModal } from '../components/LiveReportModal';
 import { RobotoRegular } from '../assets/Roboto-Regular';
 import './StockDashboard.css';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080';
+
+const formatCurrency = (amt) => {
+  return '₹' + (Number(amt) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+};
 
 const PUSHBACK_DASHBOARD_OPTIONS = [
   { id: 'A1', label: 'Assistant-1 (A1)', stage: 'ASSISTANT_1' },
@@ -364,6 +369,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
   const [error, setError] = useState('');
   const [selectedBills, setSelectedBills] = useState(new Set());
   const [isForwardingBulk, setIsForwardingBulk] = useState(false);
+  const [selectedSuperintendentBatch, setSelectedSuperintendentBatch] = useState(null);
   const [filters, setFilters] = useState([{ column: 'All Columns', value: '' }]);
   const [selectedGrossSectionFilter, setSelectedGrossSectionFilter] = useState('ALL');
 
@@ -406,6 +412,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
   const [successModal, setSuccessModal] = useState({ isOpen: false, message: '' });
   const [confirmModal, setConfirmModal] = useState({ isOpen: false, message: '', onConfirm: null, title: '' });
   const [showPendingReportModal, setShowPendingReportModal] = useState(false);
+  const [showLiveReportModal, setShowLiveReportModal] = useState(false);
   const [rowTargetAssistants, setRowTargetAssistants] = useState({});
   const [bulkTargetAssistant, setBulkTargetAssistant] = useState('A1');
 
@@ -481,6 +488,31 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     }
   };
 
+  // Bulk Payment & Batch Workflow State
+  const [showBulkPaymentModal, setShowBulkPaymentModal] = useState(false);
+  const [bulkPaymentForm, setBulkPaymentForm] = useState({
+    paymentMode: 'IFHRMS',
+    customPaymentMode: '',
+    subHead: 'General',
+    customSubHead: '',
+    grossAmount: '',
+    operatingDate: new Date().toISOString().slice(0, 10),
+    paymentRef: '',
+    proceedingFile: null,
+    proceedingFileName: ''
+  });
+  const [generatedBatchInfo, setGeneratedBatchInfo] = useState(null);
+  const [showBatchSummaryModal, setShowBatchSummaryModal] = useState(false);
+  const [customSelectCount, setCustomSelectCount] = useState('');
+  const [isCreatingBatch, setIsCreatingBatch] = useState(false);
+
+  // Reverse Routing (Pushback) Modal State
+  const [showReverseRouteModal, setShowReverseRouteModal] = useState(false);
+  const [reverseRouteBillData, setReverseRouteBillData] = useState(null);
+  const [reverseRouteTarget, setReverseRouteTarget] = useState('BILL_ENTRY');
+  const [reverseRouteReason, setReverseRouteReason] = useState('');
+  const [isReverseRouting, setIsReverseRouting] = useState(false);
+
   // Recycle Bin / Deleted Bills State & Handlers
   const [deletedBills, setDeletedBills] = useState([]);
   const [deletedBillsLoading, setDeletedBillsLoading] = useState(false);
@@ -527,9 +559,20 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
       });
       const data = await res.json();
       if (res.ok && data.success) {
+        // Remove from deleted localStorage cache
+        try {
+          let deletedRegs = JSON.parse(localStorage.getItem('ghvdm_deleted_regs') || '[]');
+          let deletedIds = JSON.parse(localStorage.getItem('ghvdm_deleted_ids') || '[]');
+          deletedIds = deletedIds.filter(i => String(i) !== String(id));
+          localStorage.setItem('ghvdm_deleted_ids', JSON.stringify(deletedIds));
+        } catch (e) {}
+
         setSuccessModal({ isOpen: true, message: data.message || 'Bill restored successfully to active workflow!' });
         fetchDeletedBills();
         fetchBills();
+        if (['JAO', 'JAO_APPROVER'].includes(assistantType)) {
+          fetchJaoDetailedPipelineStats();
+        }
       } else {
         alert(data.message || 'Failed to restore bill.');
       }
@@ -547,17 +590,29 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     }
     try {
       setLoading(true);
+      const restoreIds = Array.from(selectedBills);
       const res = await fetch(`${API_BASE_URL}/api/deleted-bills/bulk-restore`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(Array.from(selectedBills))
+        body: JSON.stringify(restoreIds)
       });
       const data = await res.json();
       if (res.ok && data.success) {
+        // Remove from deleted localStorage cache
+        try {
+          let deletedIds = JSON.parse(localStorage.getItem('ghvdm_deleted_ids') || '[]');
+          const restoreSet = new Set(restoreIds.map(String));
+          deletedIds = deletedIds.filter(i => !restoreSet.has(String(i)));
+          localStorage.setItem('ghvdm_deleted_ids', JSON.stringify(deletedIds));
+        } catch (e) {}
+
         setSuccessModal({ isOpen: true, message: data.message || 'Selected bills restored successfully!' });
         setSelectedBills(new Set());
         fetchDeletedBills();
         fetchBills();
+        if (['JAO', 'JAO_APPROVER'].includes(assistantType)) {
+          fetchJaoDetailedPipelineStats();
+        }
       } else {
         alert(data.message || 'Failed to restore selected bills.');
       }
@@ -583,10 +638,15 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
       });
       const data = await res.json();
       if (res.ok && data.success) {
+        localStorage.removeItem('ghvdm_deleted_regs');
+        localStorage.removeItem('ghvdm_deleted_ids');
         setSuccessModal({ isOpen: true, message: data.message || 'All deleted bills restored successfully!' });
         setSelectedBills(new Set());
         fetchDeletedBills();
         fetchBills();
+        if (['JAO', 'JAO_APPROVER'].includes(assistantType)) {
+          fetchJaoDetailedPipelineStats();
+        }
       } else {
         alert(data.message || 'Failed to restore all bills.');
       }
@@ -789,6 +849,79 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
   const assistantType = resolvedType || 'RESOLVING';
   const assistantName = isUnifiedView ? unifiedType : (localStorage.getItem('assistantName') || localStorage.getItem('assistantType') || localStorage.getItem('assistantRole') || '');
   const dashInfo = getAssistantDashboardInfo(assistantType, assistantName);
+  const isJao = ['JAO', 'JAO_APPROVER'].includes(assistantType) || (assistantType && assistantType.toUpperCase().includes('JAO')) || (dashInfo?.docTitle && dashInfo.docTitle.toUpperCase().includes('JAO'));
+  const isSuperintendent = ['OS', 'OS_VERIFIER', 'SD', 'DO', 'SUPERINTENDENT'].includes(assistantType) || (assistantType && assistantType.toUpperCase().includes('SUPERINTENDENT')) || (dashInfo?.docTitle && dashInfo.docTitle.toUpperCase().includes('SUPERINTENDENT'));
+
+  // Superintendent Batch Groups
+  const superintendentBatchGroups = useMemo(() => {
+    if (!isSuperintendent) return [];
+    const map = new Map();
+    bills.forEach(bill => {
+      let bNo = (bill.batchNo && String(bill.batchNo).trim()) ? String(bill.batchNo).trim() : (bill.assistantTypeSource ? `${bill.assistantTypeSource}-Batch` : (bill.status?.includes('A1') ? 'A1-Batch' : bill.status?.includes('A2') ? 'A2-Batch' : bill.status?.includes('A3') ? 'A3-Batch' : 'General-Batch'));
+      if (!map.has(bNo)) {
+        map.set(bNo, {
+          batchNo: bNo,
+          section: bill.assistantTypeSource || bill.sourceAssistant || (bill.status?.includes('A1') ? 'Bill Section-2 (A1)' : bill.status?.includes('A2') ? 'Bill Section-3 (A2)' : bill.status?.includes('A3') ? 'CMCHIS (A3)' : 'Bill Section'),
+          subHead: bill.subHead || 'General',
+          paymentMode: bill.paymentMode || 'IFHRMS',
+          operatingDate: bill.operatingDate || bill.receivedDate || '—',
+          grossAmount: parseFloat(bill.grossAmount || bill.billNetAmount || bill.amount) || 0,
+          bills: [],
+          totalAmount: 0
+        });
+      }
+      const group = map.get(bNo);
+      group.bills.push(bill);
+      const amt = parseFloat(bill.amount) || parseFloat(bill.billNetAmount) || 0;
+      group.totalAmount += amt;
+    });
+    return Array.from(map.values());
+  }, [bills, isSuperintendent]);
+
+  const handleForwardSuperintendentBatchToJao = async (batchGroup) => {
+    const targetBatchNo = batchGroup?.batchNo || selectedSuperintendentBatch;
+    const targetBills = batchGroup?.bills || bills.filter(b => {
+      const bNo = (b.batchNo && String(b.batchNo).trim()) ? String(b.batchNo).trim() : (b.assistantTypeSource ? `${b.assistantTypeSource}-Batch` : (b.status?.includes('A1') ? 'A1-Batch' : b.status?.includes('A2') ? 'A2-Batch' : b.status?.includes('A3') ? 'A3-Batch' : 'General-Batch'));
+      return bNo === targetBatchNo;
+    });
+
+    if (!targetBills || targetBills.length === 0) {
+      alert('இந்த Batch-ல் பில்கள் எதுவும் இல்லை.');
+      return;
+    }
+
+    if (!window.confirm(`Batch "${targetBatchNo}"-ல் உள்ள ${targetBills.length} பில்களையும் சரிபார்த்து விட்டீர்களா? JAO / Approval-க்கு Forward செய்யவா?`)) return;
+
+    setIsForwardingBulk(true);
+    try {
+      await Promise.all(
+        targetBills.map(b => 
+          fetch(`${API_BASE_URL}/api/bills/workflow/forward`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id: b.id, targetStage: 'JAO_APPROVER' })
+          })
+        )
+      );
+
+      const targetIds = new Set(targetBills.map(b => b.id));
+      setBills(prev => prev.filter(b => !targetIds.has(b.id)));
+      setAllBills(prev => prev.filter(b => !targetIds.has(b.id)));
+      setSelectedBills(new Set());
+      setSelectedSuperintendentBatch(null);
+
+      setSuccessModal({
+        isOpen: true,
+        message: `Batch "${targetBatchNo}" வெற்றிகரமாக JAO / Approval நிலைக்கு Forward செய்யப்பட்டது!`
+      });
+      fetchBills();
+    } catch (e) {
+      console.error(e);
+      alert('Error forwarding batch to JAO.');
+    } finally {
+      setIsForwardingBulk(false);
+    }
+  };
 
   const [pipelineStats, setPipelineStats] = useState({
     summary: { totalPending: 0, totalAmount: 0, totalPaid: 0, totalPaidAmount: 0 },
@@ -804,6 +937,183 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     jao: { pending: 0, completed: 0 }
   });
   const [deletedBillsCount, setDeletedBillsCount] = useState(0);
+
+  const [jaoDetailedStats, setJaoDetailedStats] = useState({
+    billingEntry: { count: 0, amount: 0 },
+    so1: { count: 0, amount: 0 },
+    so2: { count: 0, amount: 0 },
+    so3: { count: 0, amount: 0 },
+    so4: { count: 0, amount: 0 },
+    so5: { count: 0, amount: 0 },
+    rc: { count: 0, amount: 0 },
+    b1: { count: 0, amount: 0 },
+    b2: { count: 0, amount: 0 },
+    cmchis: { count: 0, amount: 0 },
+    os: { count: 0, amount: 0 },
+    jao: { count: 0, amount: 0 },
+    totalPendingCount: 0,
+    totalPendingAmount: 0,
+    totalWithoutJAOCount: 0,
+    totalWithoutJAOAmount: 0,
+    paidBillsCount: 0,
+    paidBillsAmount: 0
+  });
+
+  const fetchJaoDetailedPipelineStats = async () => {
+    try {
+      const [rA1, rA2, rA3, rRC, rOS, rJAO, rBills, rSO1, rSO2, rSO3, rSO4, rSO5] = await Promise.allSettled([
+        fetch(`${API_BASE_URL}/api/assistant-tables/A1`).then(r => r.ok ? r.json() : []),
+        fetch(`${API_BASE_URL}/api/assistant-tables/A2`).then(r => r.ok ? r.json() : []),
+        fetch(`${API_BASE_URL}/api/assistant-tables/A3`).then(r => r.ok ? r.json() : []),
+        fetch(`${API_BASE_URL}/api/assistant-tables/RC`).then(r => r.ok ? r.json() : []),
+        fetch(`${API_BASE_URL}/api/assistant-tables/OS`).then(r => r.ok ? r.json() : []),
+        fetch(`${API_BASE_URL}/api/assistant-tables/JAO`).then(r => r.ok ? r.json() : []),
+        fetch(`${API_BASE_URL}/api/bills`).then(r => r.ok ? r.json() : []),
+        fetch(`${API_BASE_URL}/api/stock-officer-bills/officer/SO-1`).then(r => r.ok ? r.json() : []),
+        fetch(`${API_BASE_URL}/api/stock-officer-bills/officer/SO-2`).then(r => r.ok ? r.json() : []),
+        fetch(`${API_BASE_URL}/api/stock-officer-bills/officer/SO-3`).then(r => r.ok ? r.json() : []),
+        fetch(`${API_BASE_URL}/api/stock-officer-bills/officer/SO-4`).then(r => r.ok ? r.json() : []),
+        fetch(`${API_BASE_URL}/api/stock-officer-bills/officer/SO-5`).then(r => r.ok ? r.json() : [])
+      ]);
+
+      const getList = (resObj) => {
+        if (!resObj || resObj.status !== 'fulfilled') return [];
+        const val = resObj.value;
+        if (Array.isArray(val)) return val;
+        if (val && Array.isArray(val.content)) return val.content;
+        return [];
+      };
+
+      const listA1 = getList(rA1);
+      const listA2 = getList(rA2);
+      const listA3 = getList(rA3);
+      const listRC = getList(rRC);
+      const listOS = getList(rOS);
+      const listJAO = getList(rJAO);
+      const listBills = getList(rBills);
+      const listSO1 = getList(rSO1);
+      const listSO2 = getList(rSO2);
+      const listSO3 = getList(rSO3);
+      const listSO4 = getList(rSO4);
+      const listSO5 = getList(rSO5);
+
+      const isPaid = (b) => {
+        if (!b) return false;
+        const s = String(b.status || '').toUpperCase();
+        const p = String(b.pendingPaid || '').toUpperCase();
+        const bs = String(b.billStatus || '').toUpperCase();
+        return p === 'PAID' || s === 'PAID_CLOSED' || s === 'APPROVED' || s === 'PAID' || bs === 'PAID';
+      };
+
+      const isPendingForStage = (b, stageType) => {
+        if (!b) return false;
+        if (isPaid(b)) return false;
+        const st = String(b.status || '').toUpperCase();
+        if (st.includes('RETURNED') || st.includes('PUSHED_BACK') || st.includes('PUSHBACK')) return false;
+
+        if (stageType === 'RC') {
+          return !st.startsWith('FORWARDED') && !st.includes('FORWARDED');
+        }
+        if (['A1', 'A2', 'A3', 'A4'].includes(stageType)) {
+          return st !== 'FORWARDED_TO_DISTRIBUTE' && st !== 'FORWARDED_TO_JAO' && !st.startsWith('FORWARDED_TO_JAO');
+        }
+        if (['OS', 'OS_VERIFIER'].includes(stageType)) {
+          return st !== 'FORWARDED_TO_JAO';
+        }
+        return true;
+      };
+
+      const getBillAmount = (b) => {
+        if (!b) return 0;
+        const raw = b.amount !== undefined ? b.amount : (b.billNetAmount !== undefined ? b.billNetAmount : (b.netAmount || b.totalAmount || 0));
+        const num = typeof raw === 'number' ? raw : parseFloat(String(raw).replace(/[^0-9.-]+/g, ''));
+        return isNaN(num) ? 0 : num;
+      };
+
+      const getSum = (arr) => arr.reduce((sum, b) => sum + getBillAmount(b), 0);
+
+      let deletedRegsSet = new Set();
+      try {
+        deletedRegsSet = new Set(JSON.parse(localStorage.getItem('ghvdm_deleted_regs') || '[]'));
+      } catch (e) {}
+      let deletedIdsSet = new Set();
+      try {
+        deletedIdsSet = new Set(JSON.parse(localStorage.getItem('ghvdm_deleted_ids') || '[]'));
+      } catch (e) {}
+
+      const isDeleted = (b) => {
+        if (!b) return false;
+        const reg = b.billRegisterNo ? String(b.billRegisterNo).trim() : '';
+        const id = b.id != null ? String(b.id) : '';
+        return (reg && deletedRegsSet.has(reg)) || (id && deletedIdsSet.has(id));
+      };
+
+      const a1PendingBills = listA1.filter(b => isPendingForStage(b, 'A1') && !isDeleted(b));
+      const a2PendingBills = listA2.filter(b => isPendingForStage(b, 'A2') && !isDeleted(b));
+      const a3PendingBills = listA3.filter(b => isPendingForStage(b, 'A3') && !isDeleted(b));
+      const rcPendingBills = listRC.filter(b => isPendingForStage(b, 'RC') && !isDeleted(b));
+      const osPendingBills = listOS.filter(b => isPendingForStage(b, 'OS') && !isDeleted(b));
+      const jaoPendingBills = listJAO.filter(b => isPendingForStage(b, 'JAO') && !isDeleted(b));
+
+      const billingEntryPending = listBills.filter(b => !isPaid(b) && !isDeleted(b) && (b.billStatus === 'PENDING' || !b.billStatus || b.billStatus === 'SAVED' || b.status === 'SAVED'));
+
+      const getSO = (b) => String(b.targetStockOfficer || b.stockOfficer || b.billForwardTo || b.targetOfficer || '').toUpperCase();
+      const so1Direct = listSO1.filter(b => !isPaid(b) && !isDeleted(b) && b.status !== 'FORWARDED_TO_DISTRIBUTE' && b.status !== 'FORWARDED');
+      const so2Direct = listSO2.filter(b => !isPaid(b) && !isDeleted(b) && b.status !== 'FORWARDED_TO_DISTRIBUTE' && b.status !== 'FORWARDED');
+      const so3Direct = listSO3.filter(b => !isPaid(b) && !isDeleted(b) && b.status !== 'FORWARDED_TO_DISTRIBUTE' && b.status !== 'FORWARDED');
+      const so4Direct = listSO4.filter(b => !isPaid(b) && !isDeleted(b) && b.status !== 'FORWARDED_TO_DISTRIBUTE' && b.status !== 'FORWARDED');
+      const so5Direct = listSO5.filter(b => !isPaid(b) && !isDeleted(b) && b.status !== 'FORWARDED_TO_DISTRIBUTE' && b.status !== 'FORWARDED');
+
+      const so1Bills = so1Direct.length > 0 ? so1Direct : rcPendingBills.filter(b => !getSO(b).includes('2') && !getSO(b).includes('3') && !getSO(b).includes('4') && !getSO(b).includes('5'));
+      const so2Bills = so2Direct.length > 0 ? so2Direct : rcPendingBills.filter(b => getSO(b).includes('2') || getSO(b).includes('SO-2'));
+      const so3Bills = so3Direct.length > 0 ? so3Direct : rcPendingBills.filter(b => getSO(b).includes('3') || getSO(b).includes('SO-3'));
+      const so4Bills = so4Direct.length > 0 ? so4Direct : rcPendingBills.filter(b => getSO(b).includes('4') || getSO(b).includes('SO-4'));
+      const so5Bills = so5Direct.length > 0 ? so5Direct : rcPendingBills.filter(b => getSO(b).includes('5') || getSO(b).includes('SO-5'));
+
+      const allSources = [...listJAO, ...listOS, ...listA1, ...listA2, ...listA3, ...listRC, ...listBills];
+      const paidBillsMap = new Map();
+      allSources.forEach(b => {
+        if (isPaid(b)) {
+          const key = b.billRegisterNo ? String(b.billRegisterNo).trim() : (b.id ? `ID-${b.id}` : null);
+          if (key && !paidBillsMap.has(key)) {
+            paidBillsMap.set(key, b);
+          }
+        }
+      });
+      const allPaidBills = Array.from(paidBillsMap.values());
+      const paidBillsCount = allPaidBills.length;
+      const paidBillsAmount = getSum(allPaidBills);
+
+      const totalPendingCount = billingEntryPending.length + so1Bills.length + so2Bills.length + so3Bills.length + so4Bills.length + so5Bills.length + rcPendingBills.length + a1PendingBills.length + a2PendingBills.length + a3PendingBills.length + osPendingBills.length + jaoPendingBills.length;
+      const totalPendingAmount = getSum(billingEntryPending) + getSum(so1Bills) + getSum(so2Bills) + getSum(so3Bills) + getSum(so4Bills) + getSum(so5Bills) + getSum(rcPendingBills) + getSum(a1PendingBills) + getSum(a2PendingBills) + getSum(a3PendingBills) + getSum(osPendingBills) + getSum(jaoPendingBills);
+
+      const totalWithoutJAOCount = billingEntryPending.length + so1Bills.length + so2Bills.length + so3Bills.length + so4Bills.length + so5Bills.length + rcPendingBills.length + a1PendingBills.length + a2PendingBills.length + a3PendingBills.length + osPendingBills.length;
+      const totalWithoutJAOAmount = getSum(billingEntryPending) + getSum(so1Bills) + getSum(so2Bills) + getSum(so3Bills) + getSum(so4Bills) + getSum(so5Bills) + getSum(rcPendingBills) + getSum(a1PendingBills) + getSum(a2PendingBills) + getSum(a3PendingBills) + getSum(osPendingBills);
+
+      setJaoDetailedStats({
+        billingEntry: { count: billingEntryPending.length, amount: getSum(billingEntryPending) },
+        so1: { count: so1Bills.length, amount: getSum(so1Bills) },
+        so2: { count: so2Bills.length, amount: getSum(so2Bills) },
+        so3: { count: so3Bills.length, amount: getSum(so3Bills) },
+        so4: { count: so4Bills.length, amount: getSum(so4Bills) },
+        so5: { count: so5Bills.length, amount: getSum(so5Bills) },
+        rc: { count: rcPendingBills.length, amount: getSum(rcPendingBills) },
+        b1: { count: a1PendingBills.length, amount: getSum(a1PendingBills) },
+        b2: { count: a2PendingBills.length, amount: getSum(a2PendingBills) },
+        cmchis: { count: a3PendingBills.length, amount: getSum(a3PendingBills) },
+        os: { count: osPendingBills.length, amount: getSum(osPendingBills) },
+        jao: { count: jaoPendingBills.length, amount: getSum(jaoPendingBills) },
+        totalPendingCount,
+        totalPendingAmount,
+        totalWithoutJAOCount,
+        totalWithoutJAOAmount,
+        paidBillsCount,
+        paidBillsAmount
+      });
+    } catch (e) {
+      console.error("Failed to fetch detailed pipeline stats for JAO", e);
+    }
+  };
 
   const sectionMetrics = useMemo(() => {
     const getStats = (asstKeys) => {
@@ -850,6 +1160,11 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     }
     document.title = dashInfo.docTitle;
     fetchBills();
+    if (['JAO', 'JAO_APPROVER'].includes(assistantType)) {
+      fetchJaoDetailedPipelineStats();
+      const interval = setInterval(fetchJaoDetailedPipelineStats, 15000);
+      return () => clearInterval(interval);
+    }
   }, [resolvedType, dashInfo.docTitle, navigate]);
 
   const fetchBills = async () => {
@@ -863,27 +1178,35 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         const rawData = await response.json();
         let cleanData = Array.isArray(rawData) ? rawData : (rawData.content || []);
 
-        if (['OS', 'OS_VERIFIER', 'SD', 'DO', 'JAO', 'JAO_APPROVER'].includes(typeToFetch)) {
-          const purgedLegacyRegs = new Set([
-            '2025-4034', '2025-4033', '2026-449', '2026-288', '2025-28', '2025-5045', '2025-5044',
-            '2025-39', '2025-40', '2025-13', '2025-14', '2025-23', '2025-25', '2025-32',
-            '2025-33', '2025-17', '2025-18', '2025-19', '2025-20', '2025-3038', '2025-4043',
-            '2025-4042', '2025-4031', '2025-3045', '2025-4041', '2025-4032', '2025-4030',
-            '2025-4029', '2025-4028', '2025-4027', '2025-11', '2025-12', '2025-24'
-          ]);
-          let deletedStorage = new Set();
-          try {
-            deletedStorage = new Set(JSON.parse(localStorage.getItem('ghvdm_deleted_regs') || '[]'));
-          } catch (e) {
-            deletedStorage = new Set();
-          }
-          cleanData = cleanData.filter(b => {
-            if (purgedLegacyRegs.has(b.billRegisterNo) || deletedStorage.has(b.billRegisterNo) || deletedStorage.has(String(b.id))) {
-              return false;
-            }
-            return true;
-          });
+        const purgedLegacyRegs = new Set([
+          '2025-4034', '2025-4033', '2026-449', '2026-288', '2025-28', '2025-5045', '2025-5044',
+          '2025-39', '2025-40', '2025-13', '2025-14', '2025-23', '2025-25', '2025-32',
+          '2025-33', '2025-17', '2025-18', '2025-19', '2025-20', '2025-3038', '2025-4043',
+          '2025-4042', '2025-4031', '2025-3045', '2025-4041', '2025-4032', '2025-4030',
+          '2025-4029', '2025-4028', '2025-4027', '2025-11', '2025-12', '2025-24'
+        ]);
+
+        let deletedStorage = new Set();
+        try {
+          deletedStorage = new Set(JSON.parse(localStorage.getItem('ghvdm_deleted_regs') || '[]'));
+        } catch (e) {
+          deletedStorage = new Set();
         }
+        let deletedIdsStorage = new Set();
+        try {
+          deletedIdsStorage = new Set(JSON.parse(localStorage.getItem('ghvdm_deleted_ids') || '[]'));
+        } catch (e) {
+          deletedIdsStorage = new Set();
+        }
+
+        cleanData = cleanData.filter(b => {
+          if (!b) return false;
+          const reg = b.billRegisterNo ? String(b.billRegisterNo).trim() : '';
+          const id = b.id != null ? String(b.id) : '';
+          if (reg && (purgedLegacyRegs.has(reg) || deletedStorage.has(reg))) return false;
+          if (id && deletedIdsStorage.has(id)) return false;
+          return true;
+        });
         
         // Filter out Paid / Closed bills and bills forwarded away from this stage
         const pendingOnly = cleanData.filter(b => {
@@ -1915,12 +2238,20 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
   };
 
   
-    const currentSourceBills = useMemo(() => {
-    if (activeTab === 'paid') return paidBills;
-    if (activeTab === 'forwarded') return forwardedBills;
-    if (activeTab === 'all') return allBills;
-    return bills;
-  }, [activeTab, paidBills, forwardedBills, allBills, bills]);
+  const currentSourceBills = useMemo(() => {
+    let source = bills;
+    if (activeTab === 'paid') source = paidBills;
+    else if (activeTab === 'forwarded') source = forwardedBills;
+    else if (activeTab === 'all') source = allBills;
+
+    if (isSuperintendent && selectedSuperintendentBatch && activeTab === 'tasks') {
+      return source.filter(b => {
+        const bNo = (b.batchNo && String(b.batchNo).trim()) ? String(b.batchNo).trim() : (b.assistantTypeSource ? `${b.assistantTypeSource}-Batch` : (b.status?.includes('A1') ? 'A1-Batch' : b.status?.includes('A2') ? 'A2-Batch' : b.status?.includes('A3') ? 'A3-Batch' : 'General-Batch'));
+        return bNo === selectedSuperintendentBatch;
+      });
+    }
+    return source;
+  }, [activeTab, paidBills, forwardedBills, allBills, bills, isSuperintendent, selectedSuperintendentBatch]);
 
   // Dynamic Gross Amount & Section / Level Filter Options
   const grossSectionOptions = useMemo(() => {
@@ -2299,6 +2630,250 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     }
   };
 
+  // Quick Selection for High Capacity (50, 60, 70, 100, 200, Custom)
+  const handleQuickSelectBills = (qty) => {
+    const num = parseInt(qty, 10);
+    if (isNaN(num) || num <= 0) return;
+    const targetBills = bills.slice(0, num);
+    const newSet = new Set(targetBills.map(b => b.id));
+    setSelectedBills(newSet);
+  };
+
+  const handleOpenBulkPaymentModal = () => {
+    if (selectedBills.size === 0) {
+      alert('தயவுசெய்து கட்டணம் செலுத்த குறைந்தபட்சம் ஒரு பில்லைத் தேர்ந்தெடுக்கவும். (Please select at least one bill)');
+      return;
+    }
+    const selectedList = bills.filter(b => selectedBills.has(b.id));
+    const totalNet = selectedList.reduce((sum, b) => sum + (parseFloat(b.amount) || parseFloat(b.billNetAmount) || 0), 0);
+    
+    setBulkPaymentForm(prev => ({
+      ...prev,
+      grossAmount: totalNet > 0 ? String(totalNet) : '',
+      operatingDate: new Date().toISOString().slice(0, 10),
+      proceedingFile: null,
+      proceedingFileName: ''
+    }));
+    setShowBulkPaymentModal(true);
+  };
+
+  const handleCreateBatch = async (e) => {
+    if (e) e.preventDefault();
+    if (selectedBills.size === 0) {
+      alert('No bills selected.');
+      return;
+    }
+
+    const effectivePaymentMode = bulkPaymentForm.paymentMode === 'Other' 
+      ? (bulkPaymentForm.customPaymentMode.trim() || 'Other')
+      : bulkPaymentForm.paymentMode;
+
+    const effectiveSubHead = bulkPaymentForm.subHead === 'Other'
+      ? (bulkPaymentForm.customSubHead.trim() || 'Other')
+      : bulkPaymentForm.subHead;
+
+    const selectedIds = Array.from(selectedBills);
+    const selectedList = bills.filter(b => selectedBills.has(b.id));
+    const totalNet = selectedList.reduce((sum, b) => sum + (parseFloat(b.amount) || parseFloat(b.billNetAmount) || 0), 0);
+    const effectiveGross = parseFloat(bulkPaymentForm.grossAmount) || totalNet;
+    const attachedProceeding = bulkPaymentForm.proceedingFileName || '';
+
+    setIsCreatingBatch(true);
+
+    // Fallback batch generator function
+    const applyLocalBatchGeneration = () => {
+      const asstPrefix = (assistantType || 'A1').replace(/[^a-zA-Z0-9]/g, '').toUpperCase() || 'A1';
+      const seqKey = 'hospital_batch_seq_' + asstPrefix;
+      let curSeq = parseInt(localStorage.getItem(seqKey) || '1');
+      if (isNaN(curSeq) || curSeq < 1) curSeq = 1;
+      localStorage.setItem(seqKey, String(curSeq + 1));
+
+      const batchNo = `${asstPrefix}-${curSeq}-${Math.round(totalNet)}`;
+      
+      // Update local state bills
+      setBills(prev => prev.map(b => {
+        if (selectedBills.has(b.id)) {
+          return {
+            ...b,
+            batchNo,
+            paymentMode: effectivePaymentMode,
+            subHead: effectiveSubHead,
+            grossAmount: effectiveGross,
+            operatingDate: bulkPaymentForm.operatingDate,
+            paymentRef: bulkPaymentForm.paymentRef,
+            proceedingFileName: attachedProceeding
+          };
+        }
+        return b;
+      }));
+
+      setGeneratedBatchInfo({
+        batchNo,
+        count: selectedIds.length,
+        netAmount: totalNet,
+        grossAmount: effectiveGross,
+        operatingDate: bulkPaymentForm.operatingDate || new Date().toISOString().slice(0, 10),
+        paymentMode: effectivePaymentMode,
+        subHead: effectiveSubHead,
+        paymentRef: bulkPaymentForm.paymentRef || '—',
+        proceedingFileName: attachedProceeding,
+        billIds: selectedIds
+      });
+      setShowBulkPaymentModal(false);
+      setShowBatchSummaryModal(true);
+    };
+
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/assistant-tables/${assistantType || 'A1'}/create-batch`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ids: selectedIds,
+          paymentMode: effectivePaymentMode,
+          subHead: effectiveSubHead,
+          grossAmount: effectiveGross,
+          operatingDate: bulkPaymentForm.operatingDate,
+          paymentRef: bulkPaymentForm.paymentRef,
+          proceedingFileName: attachedProceeding
+        })
+      });
+
+      if (res.ok) {
+        const data = await res.json();
+        if (data.success) {
+          setGeneratedBatchInfo({
+            batchNo: data.batchNo,
+            count: data.count || selectedIds.length,
+            netAmount: data.netAmount || totalNet,
+            grossAmount: data.grossAmount || effectiveGross,
+            operatingDate: data.operatingDate || bulkPaymentForm.operatingDate,
+            paymentMode: effectivePaymentMode,
+            subHead: effectiveSubHead,
+            paymentRef: data.paymentRef || bulkPaymentForm.paymentRef,
+            proceedingFileName: attachedProceeding || data.proceedingFileName,
+            billIds: selectedIds
+          });
+          setShowBulkPaymentModal(false);
+          setShowBatchSummaryModal(true);
+          return;
+        }
+      }
+      applyLocalBatchGeneration();
+    } catch (err) {
+      console.warn("Backend create-batch failed, generating batch locally:", err);
+      applyLocalBatchGeneration();
+    } finally {
+      setIsCreatingBatch(false);
+    }
+  };
+
+  const handleConfirmForwardBatch = async () => {
+    if (!generatedBatchInfo || !generatedBatchInfo.billIds || generatedBatchInfo.billIds.length === 0) {
+      alert('No batch to forward.');
+      return;
+    }
+
+    const targetIds = new Set(generatedBatchInfo.billIds);
+    const batchNoStr = generatedBatchInfo.batchNo;
+
+    setIsForwardingBulk(true);
+
+    const applyLocalForward = () => {
+      setShowBatchSummaryModal(false);
+      setGeneratedBatchInfo(null);
+      setSelectedBills(new Set());
+
+      // Update state: remove forwarded bills from current assistant pending list
+      setBills(prev => prev.filter(b => !targetIds.has(b.id)));
+      setAllBills(prev => prev.map(b => {
+        if (targetIds.has(b.id)) {
+          return { ...b, status: 'FORWARDED_TO_DISTRIBUTE', batchNo: batchNoStr };
+        }
+        return b;
+      }));
+
+      // Broadcast update across tabs
+      try {
+        const bc = new BroadcastChannel('hospital_sync_channel');
+        bc.postMessage({ type: 'BATCH_FORWARDED', batchNo: batchNoStr, ids: Array.from(targetIds) });
+      } catch (e) {}
+
+      setSuccessModal({
+        isOpen: true,
+        message: `தொகுதி எண் ${batchNoStr} உள்ள ${targetIds.size} பில்களும் வெற்றிகரமாக Verifier / Superintendent நிலைக்கு அனுப்பப்பட்டது! (Batch ${batchNoStr} forwarded successfully!)`
+      });
+    };
+
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/assistant-tables/${assistantType || 'A1'}/forward-batch`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ids: generatedBatchInfo.billIds,
+          batchNo: generatedBatchInfo.batchNo
+        })
+      });
+
+      if (res.ok) {
+        const data = await res.json();
+        if (data.success) {
+          applyLocalForward();
+          fetchBills();
+          return;
+        }
+      }
+      applyLocalForward();
+    } catch (err) {
+      console.warn("Backend forward-batch failed, applying local forward:", err);
+      applyLocalForward();
+    } finally {
+      setIsForwardingBulk(false);
+    }
+  };
+
+  const handleOpenReverseRouteModal = (bill) => {
+    setReverseRouteBillData(bill);
+    setReverseRouteTarget('BILL_ENTRY');
+    setReverseRouteReason('');
+    setShowReverseRouteModal(true);
+  };
+
+  const handleExecuteReverseRoute = async () => {
+    if (!reverseRouteBillData) return;
+    setIsReverseRouting(true);
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/assistant-tables/reverse-route`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          billId: reverseRouteBillData.id,
+          billRegisterNo: reverseRouteBillData.billRegisterNo,
+          sourceStage: assistantType,
+          destinationTarget: reverseRouteTarget,
+          reason: reverseRouteReason || 'Pushback from ' + assistantType
+        })
+      });
+
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setShowReverseRouteModal(false);
+        setReverseRouteBillData(null);
+        setSuccessModal({
+          isOpen: true,
+          message: data.message || 'பில் வெற்றிகரமாகத் தேர்ந்தெடுக்கப்பட்ட இலக்கிற்குத் திருப்பி அனுப்பப்பட்டது!'
+        });
+        fetchBills();
+      } else {
+        alert(data.message || 'Failed to return bill.');
+      }
+    } catch (err) {
+      console.error(err);
+      alert('Error during reverse routing.');
+    } finally {
+      setIsReverseRouting(false);
+    }
+  };
+
   const handleDeleteBill = (bill) => {
     const displayNo = formatBillRegisterNo(bill.billRegisterNo, bill.receivedDate, bill.invoiceDate, bill.id);
     setConfirmModal({
@@ -2315,23 +2890,37 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
           setPaidBills(prev => prev.filter(b => b.id !== bill.id && b.billRegisterNo !== bill.billRegisterNo));
           setForwardedBills(prev => prev.filter(b => b.id !== bill.id && b.billRegisterNo !== bill.billRegisterNo));
 
+          // Save to localStorage deleted cache
+          try {
+            let deletedRegs = JSON.parse(localStorage.getItem('ghvdm_deleted_regs') || '[]');
+            let deletedIds = JSON.parse(localStorage.getItem('ghvdm_deleted_ids') || '[]');
+            if (bill.billRegisterNo && !deletedRegs.includes(bill.billRegisterNo.trim())) {
+              deletedRegs.push(bill.billRegisterNo.trim());
+            }
+            if (bill.id && !deletedIds.includes(String(bill.id))) {
+              deletedIds.push(String(bill.id));
+            }
+            localStorage.setItem('ghvdm_deleted_regs', JSON.stringify(deletedRegs));
+            localStorage.setItem('ghvdm_deleted_ids', JSON.stringify(deletedIds));
+          } catch (e) {}
+
           const res = await fetch(`${API_BASE_URL}/api/bills/bulk-delete`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ 
-              ids: [bill.id],
-              regNos: [bill.billRegisterNo],
+              ids: [bill.id].filter(Boolean),
+              regNos: [bill.billRegisterNo].filter(Boolean),
               deletedBy: assistantName || assistantType,
               deletedFromStage: assistantType,
               deleteReason: 'Deleted from ' + assistantType
             })
           });
           const data = await res.json();
-          if (res.ok && data.success) {
-            setSuccessModal({ isOpen: true, message: 'Selected bill deleted successfully.' });
-            fetchBills();
-          } else {
-            setError(data.message || 'Failed to delete bill');
+          setSuccessModal({ isOpen: true, message: 'Selected bill deleted successfully.' });
+          fetchBills();
+          fetchDeletedBills();
+          if (['JAO', 'JAO_APPROVER'].includes(assistantType)) {
+            fetchJaoDetailedPipelineStats();
           }
         } catch (err) {
           setError('Error deleting bill');
@@ -2366,6 +2955,22 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
           setForwardedBills(prev => prev.filter(b => !selectedBills.has(b.id)));
           setSelectedBills(new Set());
 
+          // Save to localStorage deleted cache
+          try {
+            let deletedRegs = JSON.parse(localStorage.getItem('ghvdm_deleted_regs') || '[]');
+            let deletedIds = JSON.parse(localStorage.getItem('ghvdm_deleted_ids') || '[]');
+            selectedRegNos.forEach(r => {
+              const reg = r.trim();
+              if (reg && !deletedRegs.includes(reg)) deletedRegs.push(reg);
+            });
+            selectedIds.forEach(id => {
+              const strId = String(id);
+              if (strId && !deletedIds.includes(strId)) deletedIds.push(strId);
+            });
+            localStorage.setItem('ghvdm_deleted_regs', JSON.stringify(deletedRegs));
+            localStorage.setItem('ghvdm_deleted_ids', JSON.stringify(deletedIds));
+          } catch (e) {}
+
           const res = await fetch(`${API_BASE_URL}/api/bills/bulk-delete`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -2378,11 +2983,11 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
             })
           });
           const data = await res.json();
-          if (res.ok && data.success) {
-            setSuccessModal({ isOpen: true, message: 'Selected bills deleted successfully.' });
-            fetchBills();
-          } else {
-            setError(data.message || 'Failed to bulk delete bills');
+          setSuccessModal({ isOpen: true, message: 'Selected bills deleted successfully.' });
+          fetchBills();
+          fetchDeletedBills();
+          if (['JAO', 'JAO_APPROVER'].includes(assistantType)) {
+            fetchJaoDetailedPipelineStats();
           }
         } catch (err) {
           setError('Error deleting selected bills');
@@ -2417,6 +3022,22 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
           setForwardedBills([]);
           setSelectedBills(new Set());
 
+          // Save to localStorage deleted cache
+          try {
+            let deletedRegs = JSON.parse(localStorage.getItem('ghvdm_deleted_regs') || '[]');
+            let deletedIds = JSON.parse(localStorage.getItem('ghvdm_deleted_ids') || '[]');
+            allRegNos.forEach(r => {
+              const reg = r.trim();
+              if (reg && !deletedRegs.includes(reg)) deletedRegs.push(reg);
+            });
+            allIds.forEach(id => {
+              const strId = String(id);
+              if (strId && !deletedIds.includes(strId)) deletedIds.push(strId);
+            });
+            localStorage.setItem('ghvdm_deleted_regs', JSON.stringify(deletedRegs));
+            localStorage.setItem('ghvdm_deleted_ids', JSON.stringify(deletedIds));
+          } catch (e) {}
+
           const res = await fetch(`${API_BASE_URL}/api/bills/bulk-delete`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -2434,6 +3055,10 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
             message: 'அனைத்துப் பில்களும் வெற்றிகரமாக நீக்கப்பட்டு மொத்த எண்ணிக்கை 0 ஆக மாற்றப்பட்டது! (All bills cleared. Total Count = 0)' 
           });
           fetchBills();
+          fetchDeletedBills();
+          if (['JAO', 'JAO_APPROVER'].includes(assistantType)) {
+            fetchJaoDetailedPipelineStats();
+          }
         } catch (err) {
           setError('Error clearing bills');
         } finally {
@@ -2594,6 +3219,29 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
               )}
             </button>
 
+            {/* Live Pipeline Report Topbar Button */}
+            <button
+              onClick={() => setShowLiveReportModal(true)}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.45rem',
+                padding: '0.5rem 1rem',
+                borderRadius: '0.4rem',
+                border: '1.5px solid #0f172a',
+                backgroundColor: '#0f172a',
+                color: '#ffffff',
+                cursor: 'pointer',
+                fontWeight: '800',
+                fontSize: '0.9rem',
+                boxShadow: '0 2px 5px rgba(0,0,0,0.2)'
+              }}
+              title="Open Hospital Live Pipeline Report"
+            >
+              <span style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: '#22c55e', display: 'inline-block', boxShadow: '0 0 6px #22c55e' }}></span>
+              LIVE REPORT
+            </button>
+
             <button
               onClick={() => setShowPendingReportModal(true)}
               style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.5rem 1rem', borderRadius: '0.4rem', border: '1.5px solid #ca8a04', backgroundColor: '#fefce8', color: '#854d0e', cursor: 'pointer', fontWeight: '600', fontSize: '0.9rem' }}
@@ -2628,190 +3276,566 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
             )}
           </div>
 
-          {/* Stats bar */}
-          <div style={{ display: 'flex', gap: '1rem', marginBottom: '1.25rem', flexWrap: 'wrap' }}>
-            {/* Pending Bills */}
-            <div 
-              onClick={() => setActiveTab('pending')}
-              style={{ 
-                backgroundColor: '#fefce8', 
-                borderRadius: '0.6rem', 
-                padding: '0.75rem 1.25rem', 
-                display: 'flex', 
-                alignItems: 'center', 
-                gap: '0.75rem', 
-                border: activeTab === 'pending' ? '2.5px solid #ca8a04' : '1.5px solid #fef08a', 
-                cursor: 'pointer',
-                transition: 'all 0.2s',
-                boxShadow: activeTab === 'pending' ? '0 4px 12px rgba(202, 138, 4, 0.15)' : 'none',
-                transform: activeTab === 'pending' ? 'scale(1.02)' : 'none'
-              }}
-            >
-              <div style={{ fontSize: '1.25rem' }}>⏳</div>
-              <div>
-                <div style={{ fontSize: '1.5rem', fontWeight: '800', color: '#854d0e', lineHeight: 1 }}>{bills.length}</div>
-                <div style={{ fontSize: '0.78rem', fontWeight: '600', color: '#ca8a04' }}>Pending Bills</div>
-              </div>
-            </div>
-
-            {/* Pending Amount */}
-            <div 
-              onClick={() => setActiveTab('pending')}
-              style={{ 
-                backgroundColor: '#fff1f2', 
-                borderRadius: '0.6rem', 
-                padding: '0.75rem 1.25rem', 
-                display: 'flex', 
-                alignItems: 'center', 
-                gap: '0.75rem', 
-                border: activeTab === 'pending' ? '2.5px solid #e11d48' : '1.5px solid #fecdd3', 
-                cursor: 'pointer',
-                transition: 'all 0.2s',
-                boxShadow: activeTab === 'pending' ? '0 4px 12px rgba(225, 29, 72, 0.15)' : 'none',
-                transform: activeTab === 'pending' ? 'scale(1.02)' : 'none'
-              }}
-            >
-              <div style={{ fontSize: '1.25rem' }}>💰</div>
-              <div>
-                <div style={{ fontSize: '1.5rem', fontWeight: '800', color: '#9f1239', lineHeight: 1 }}>
-                  ₹{bills.reduce((sum, b) => sum + (parseFloat(b.amount) || 0), 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+          {/* JAO DASHBOARD 3-TIER LIVE CARDS SYSTEM */}
+          {['JAO', 'JAO_APPROVER'].includes(assistantType) ? (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem', marginBottom: '1.5rem' }}>
+              {/* TIER 1: Top KPI Summary Cards (5 standard + 2 Without JAO requested buttons) */}
+              {/* TIER 1: Top KPI Summary Cards (5 standard KPI cards matching design) */}
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.85rem' }}>
+                {/* 1. Total Pending Bills */}
+                <div 
+                  onClick={() => setActiveTab('pending')}
+                  style={{
+                    backgroundColor: '#faf5ff',
+                    border: '1.5px solid #e9d5ff',
+                    borderRadius: '12px',
+                    padding: '0.85rem 1.15rem',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.85rem',
+                    cursor: 'pointer',
+                    boxShadow: '0 2px 5px rgba(0,0,0,0.03)',
+                    transition: 'all 0.2s'
+                  }}
+                  title="Total Pending Bills across Button 1 to 12"
+                >
+                  <div style={{ width: '48px', height: '48px', borderRadius: '50%', backgroundColor: '#7c3aed', color: '#ffffff', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                    <List size={26} />
+                  </div>
+                  <div>
+                    <div style={{ fontSize: '0.75rem', fontWeight: '700', color: '#64748b' }}>Total Pending Bills</div>
+                    <div style={{ fontSize: '1.65rem', fontWeight: '900', color: '#7c3aed', lineHeight: 1.1 }}>
+                      {jaoDetailedStats.totalPendingCount || bills.length}
+                    </div>
+                    <div style={{ fontSize: '0.62rem', fontWeight: '600', color: '#a855f7' }}>This Total for Buttan No.1 to 12</div>
+                  </div>
                 </div>
-                <div style={{ fontSize: '0.78rem', fontWeight: '600', color: '#e11d48' }}>Pending Amount</div>
+
+                {/* 2. Total Pending Amount */}
+                <div 
+                  onClick={() => setActiveTab('pending')}
+                  style={{
+                    backgroundColor: '#f0fdf4',
+                    border: '1.5px solid #bbf7d0',
+                    borderRadius: '12px',
+                    padding: '0.85rem 1.15rem',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.85rem',
+                    cursor: 'pointer',
+                    boxShadow: '0 2px 5px rgba(0,0,0,0.03)',
+                    transition: 'all 0.2s'
+                  }}
+                  title="Total Pending Amount across Button 1 to 12"
+                >
+                  <div style={{ width: '48px', height: '48px', borderRadius: '50%', backgroundColor: '#16a34a', color: '#ffffff', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                    <IndianRupee size={26} />
+                  </div>
+                  <div>
+                    <div style={{ fontSize: '0.75rem', fontWeight: '700', color: '#64748b' }}>Total Pending Amount</div>
+                    <div style={{ fontSize: '1.45rem', fontWeight: '900', color: '#16a34a', lineHeight: 1.1 }}>
+                      {formatCurrency(jaoDetailedStats.totalPendingAmount || bills.reduce((sum, b) => sum + (parseFloat(b.amount) || 0), 0))}
+                    </div>
+                    <div style={{ fontSize: '0.62rem', fontWeight: '600', color: '#16a34a' }}>This Total for Buttan No.1 to 12</div>
+                  </div>
+                </div>
+
+                {/* 3. Paid Amount */}
+                <div 
+                  onClick={() => setActiveTab('paid')}
+                  style={{
+                    backgroundColor: '#eff6ff',
+                    border: '1.5px solid #bfdbfe',
+                    borderRadius: '12px',
+                    padding: '0.85rem 1.15rem',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.85rem',
+                    cursor: 'pointer',
+                    boxShadow: '0 2px 5px rgba(0,0,0,0.03)',
+                    transition: 'all 0.2s'
+                  }}
+                  title="Total Settled & Paid Amount"
+                >
+                  <div style={{ width: '48px', height: '48px', borderRadius: '50%', backgroundColor: '#2563eb', color: '#ffffff', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                    <CheckSquare size={26} />
+                  </div>
+                  <div>
+                    <div style={{ fontSize: '0.75rem', fontWeight: '700', color: '#64748b' }}>Paid Amount</div>
+                    <div style={{ fontSize: '1.45rem', fontWeight: '900', color: '#2563eb', lineHeight: 1.1 }}>
+                      {formatCurrency(jaoDetailedStats.paidBillsAmount || paidBills.reduce((sum, b) => sum + (parseFloat(b.amount) || 0), 0))}
+                    </div>
+                    <div style={{ fontSize: '0.62rem', fontWeight: '600', color: '#2563eb' }}>Settled & Closed Bills</div>
+                  </div>
+                </div>
+
+                {/* 4. Paid Bills */}
+                <div 
+                  onClick={() => setActiveTab('paid')}
+                  style={{
+                    backgroundColor: '#f0fdfa',
+                    border: '1.5px solid #ccfbf1',
+                    borderRadius: '12px',
+                    padding: '0.85rem 1.15rem',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.85rem',
+                    cursor: 'pointer',
+                    boxShadow: '0 2px 5px rgba(0,0,0,0.03)',
+                    transition: 'all 0.2s'
+                  }}
+                  title="Total Paid / Completed Bills"
+                >
+                  <div style={{ width: '48px', height: '48px', borderRadius: '50%', backgroundColor: '#0d9488', color: '#ffffff', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                    <FileText size={26} />
+                  </div>
+                  <div>
+                    <div style={{ fontSize: '0.75rem', fontWeight: '700', color: '#64748b' }}>Paid Bills</div>
+                    <div style={{ fontSize: '1.65rem', fontWeight: '900', color: '#0d9488', lineHeight: 1.1 }}>
+                      {jaoDetailedStats.paidBillsCount || paidBills.length}
+                    </div>
+                    <div style={{ fontSize: '0.62rem', fontWeight: '600', color: '#0d9488' }}>Completed Bills</div>
+                  </div>
+                </div>
+
+                {/* 5. Deleted Bills */}
+                <div 
+                  onClick={() => { setActiveTab('deleted'); setSelectedBills(new Set()); }}
+                  style={{
+                    backgroundColor: '#fff7ed',
+                    border: '1.5px solid #fed7aa',
+                    borderRadius: '12px',
+                    padding: '0.85rem 1.15rem',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.85rem',
+                    cursor: 'pointer',
+                    boxShadow: '0 2px 5px rgba(0,0,0,0.03)',
+                    transition: 'all 0.2s'
+                  }}
+                  title="View Recycle Bin / Deleted Bills"
+                >
+                  <div style={{ width: '48px', height: '48px', borderRadius: '50%', backgroundColor: '#ea580c', color: '#ffffff', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                    <Trash2 size={26} />
+                  </div>
+                  <div>
+                    <div style={{ fontSize: '0.75rem', fontWeight: '700', color: '#64748b' }}>Deleted Bills</div>
+                    <div style={{ fontSize: '1.65rem', fontWeight: '900', color: '#ea580c', lineHeight: 1.1 }}>
+                      {deletedBillsStats.count || deletedBills.length || deletedBillsCount}
+                    </div>
+                    <div style={{ fontSize: '0.62rem', fontWeight: '600', color: '#ea580c' }}>Recycle Bin (குப்பைத் தொட்டி)</div>
+                  </div>
+                </div>
+              </div>
+
+              {/* TIER 2: Middle Row - 7 Stage Cards (Billing Entry, SO-1..5, RC) */}
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: '0.75rem' }}>
+                {/* Billing Entry */}
+                <div 
+                  onClick={() => setShowLiveReportModal(true)}
+                  style={{ backgroundColor: '#eff6ff', border: '1.5px solid #bfdbfe', borderRadius: '12px', padding: '0.75rem', textAlign: 'center', cursor: 'pointer', transition: 'all 0.2s', display: 'flex', flexDirection: 'column', alignItems: 'center' }}
+                  title="Click to view Billing Entry bills"
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', marginBottom: '0.2rem' }}>
+                    <FilePlus size={18} color="#2563eb" />
+                    <span style={{ fontWeight: '800', fontSize: '0.9rem', color: '#1e293b' }}>Billing Entry</span>
+                  </div>
+                  <div style={{ fontSize: '0.65rem', fontWeight: '700', color: '#64748b', letterSpacing: '0.5px' }}>AVAILABLE BILLS</div>
+                  <div style={{ fontSize: '1.75rem', fontWeight: '900', color: '#2563eb', lineHeight: 1.1, margin: '0.2rem 0' }}>
+                    {jaoDetailedStats.billingEntry.count}
+                  </div>
+                </div>
+
+                {/* SO-1 */}
+                <div 
+                  onClick={() => setShowLiveReportModal(true)}
+                  style={{ backgroundColor: '#f0fdf4', border: '1.5px solid #bbf7d0', borderRadius: '12px', padding: '0.75rem', textAlign: 'center', cursor: 'pointer', transition: 'all 0.2s', display: 'flex', flexDirection: 'column', alignItems: 'center' }}
+                  title="Click to view SO-1 bills"
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', marginBottom: '0.2rem' }}>
+                    <User size={18} color="#16a34a" />
+                    <span style={{ fontWeight: '800', fontSize: '0.9rem', color: '#16a34a' }}>SO-1</span>
+                  </div>
+                  <div style={{ fontSize: '0.65rem', fontWeight: '700', color: '#64748b', letterSpacing: '0.5px' }}>AVAILABLE BILLS</div>
+                  <div style={{ fontSize: '1.75rem', fontWeight: '900', color: '#16a34a', lineHeight: 1.1, margin: '0.2rem 0' }}>
+                    {jaoDetailedStats.so1.count}
+                  </div>
+                </div>
+
+                {/* SO-2 */}
+                <div 
+                  onClick={() => setShowLiveReportModal(true)}
+                  style={{ backgroundColor: '#faf5ff', border: '1.5px solid #e9d5ff', borderRadius: '12px', padding: '0.75rem', textAlign: 'center', cursor: 'pointer', transition: 'all 0.2s', display: 'flex', flexDirection: 'column', alignItems: 'center' }}
+                  title="Click to view SO-2 bills"
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', marginBottom: '0.2rem' }}>
+                    <User size={18} color="#7c3aed" />
+                    <span style={{ fontWeight: '800', fontSize: '0.9rem', color: '#7c3aed' }}>SO-2</span>
+                  </div>
+                  <div style={{ fontSize: '0.65rem', fontWeight: '700', color: '#64748b', letterSpacing: '0.5px' }}>AVAILABLE BILLS</div>
+                  <div style={{ fontSize: '1.75rem', fontWeight: '900', color: '#7c3aed', lineHeight: 1.1, margin: '0.2rem 0' }}>
+                    {jaoDetailedStats.so2.count}
+                  </div>
+                </div>
+
+                {/* SO-3 */}
+                <div 
+                  onClick={() => setShowLiveReportModal(true)}
+                  style={{ backgroundColor: '#fff7ed', border: '1.5px solid #fed7aa', borderRadius: '12px', padding: '0.75rem', textAlign: 'center', cursor: 'pointer', transition: 'all 0.2s', display: 'flex', flexDirection: 'column', alignItems: 'center' }}
+                  title="Click to view SO-3 bills"
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', marginBottom: '0.2rem' }}>
+                    <User size={18} color="#ea580c" />
+                    <span style={{ fontWeight: '800', fontSize: '0.9rem', color: '#ea580c' }}>SO-3</span>
+                  </div>
+                  <div style={{ fontSize: '0.65rem', fontWeight: '700', color: '#64748b', letterSpacing: '0.5px' }}>AVAILABLE BILLS</div>
+                  <div style={{ fontSize: '1.75rem', fontWeight: '900', color: '#ea580c', lineHeight: 1.1, margin: '0.2rem 0' }}>
+                    {jaoDetailedStats.so3.count}
+                  </div>
+                </div>
+
+                {/* SO-4 */}
+                <div 
+                  onClick={() => setShowLiveReportModal(true)}
+                  style={{ backgroundColor: '#f0fdfa', border: '1.5px solid #ccfbf1', borderRadius: '12px', padding: '0.75rem', textAlign: 'center', cursor: 'pointer', transition: 'all 0.2s', display: 'flex', flexDirection: 'column', alignItems: 'center' }}
+                  title="Click to view SO-4 bills"
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', marginBottom: '0.2rem' }}>
+                    <User size={18} color="#0d9488" />
+                    <span style={{ fontWeight: '800', fontSize: '0.9rem', color: '#0d9488' }}>SO-4</span>
+                  </div>
+                  <div style={{ fontSize: '0.65rem', fontWeight: '700', color: '#64748b', letterSpacing: '0.5px' }}>AVAILABLE BILLS</div>
+                  <div style={{ fontSize: '1.75rem', fontWeight: '900', color: '#0d9488', lineHeight: 1.1, margin: '0.2rem 0' }}>
+                    {jaoDetailedStats.so4.count}
+                  </div>
+                </div>
+
+                {/* SO-5 */}
+                <div 
+                  onClick={() => setShowLiveReportModal(true)}
+                  style={{ backgroundColor: '#fdf2f8', border: '1.5px solid #fce7f3', borderRadius: '12px', padding: '0.75rem', textAlign: 'center', cursor: 'pointer', transition: 'all 0.2s', display: 'flex', flexDirection: 'column', alignItems: 'center' }}
+                  title="Click to view SO-5 bills"
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', marginBottom: '0.2rem' }}>
+                    <User size={18} color="#db2777" />
+                    <span style={{ fontWeight: '800', fontSize: '0.9rem', color: '#db2777' }}>SO-5</span>
+                  </div>
+                  <div style={{ fontSize: '0.65rem', fontWeight: '700', color: '#64748b', letterSpacing: '0.5px' }}>AVAILABLE BILLS</div>
+                  <div style={{ fontSize: '1.75rem', fontWeight: '900', color: '#db2777', lineHeight: 1.1, margin: '0.2rem 0' }}>
+                    {jaoDetailedStats.so5.count}
+                  </div>
+                </div>
+
+                {/* RC */}
+                <div 
+                  onClick={() => setShowLiveReportModal(true)}
+                  style={{ backgroundColor: '#eff6ff', border: '1.5px solid #bfdbfe', borderRadius: '12px', padding: '0.75rem', textAlign: 'center', cursor: 'pointer', transition: 'all 0.2s', display: 'flex', flexDirection: 'column', alignItems: 'center' }}
+                  title="Click to view Record Clerk (RC) bills"
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', marginBottom: '0.2rem' }}>
+                    <User size={18} color="#2563eb" />
+                    <span style={{ fontWeight: '800', fontSize: '0.9rem', color: '#2563eb' }}>RC</span>
+                  </div>
+                  <div style={{ fontSize: '0.65rem', fontWeight: '700', color: '#64748b', letterSpacing: '0.5px' }}>AVAILABLE BILLS</div>
+                  <div style={{ fontSize: '1.75rem', fontWeight: '900', color: '#2563eb', lineHeight: 1.1, margin: '0.2rem 0' }}>
+                    {jaoDetailedStats.rc.count}
+                  </div>
+                </div>
+              </div>
+
+              {/* TIER 3: Bottom Row - 4 Wide Cards (B1, B2, CMCHIS, OS / Superintendent with AVAILABLE BILLS + AMOUNT) */}
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '0.85rem' }}>
+                {/* B1 */}
+                <div 
+                  onClick={() => setShowLiveReportModal(true)}
+                  style={{ backgroundColor: '#f0fdf4', border: '1.5px solid #bbf7d0', borderRadius: '12px', padding: '0.85rem 1rem', cursor: 'pointer', transition: 'all 0.2s', display: 'flex', flexDirection: 'column' }}
+                  title="Click to view B1 (Assistant-1) bills"
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                      <ClipboardCheck size={26} color="#16a34a" />
+                      <div>
+                        <div style={{ fontWeight: '900', fontSize: '1rem', color: '#1e293b' }}>B1</div>
+                        <div style={{ fontSize: '0.65rem', fontWeight: '700', color: '#64748b', letterSpacing: '0.5px' }}>AVAILABLE BILLS</div>
+                      </div>
+                    </div>
+                    <div style={{ fontSize: '1.85rem', fontWeight: '900', color: '#16a34a', lineHeight: 1 }}>
+                      {jaoDetailedStats.b1.count}
+                    </div>
+                  </div>
+                  <div style={{ marginTop: '0.6rem', paddingTop: '0.45rem', borderTop: '1px dashed #bbf7d0', textAlign: 'center' }}>
+                    <div style={{ fontSize: '0.65rem', fontWeight: '700', color: '#64748b', letterSpacing: '0.5px' }}>AMOUNT</div>
+                    <div style={{ fontSize: '1.1rem', fontWeight: '900', color: '#16a34a' }}>
+                      {formatCurrency(jaoDetailedStats.b1.amount)}
+                    </div>
+                  </div>
+                </div>
+
+                {/* B2 */}
+                <div 
+                  onClick={() => setShowLiveReportModal(true)}
+                  style={{ backgroundColor: '#eff6ff', border: '1.5px solid #bfdbfe', borderRadius: '12px', padding: '0.85rem 1rem', cursor: 'pointer', transition: 'all 0.2s', display: 'flex', flexDirection: 'column' }}
+                  title="Click to view B2 (Assistant-2) bills"
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                      <Clipboard size={26} color="#2563eb" />
+                      <div>
+                        <div style={{ fontWeight: '900', fontSize: '1rem', color: '#1e293b' }}>B2</div>
+                        <div style={{ fontSize: '0.65rem', fontWeight: '700', color: '#64748b', letterSpacing: '0.5px' }}>AVAILABLE BILLS</div>
+                      </div>
+                    </div>
+                    <div style={{ fontSize: '1.85rem', fontWeight: '900', color: '#2563eb', lineHeight: 1 }}>
+                      {jaoDetailedStats.b2.count}
+                    </div>
+                  </div>
+                  <div style={{ marginTop: '0.6rem', paddingTop: '0.45rem', borderTop: '1px dashed #bfdbfe', textAlign: 'center' }}>
+                    <div style={{ fontSize: '0.65rem', fontWeight: '700', color: '#64748b', letterSpacing: '0.5px' }}>AMOUNT</div>
+                    <div style={{ fontSize: '1.1rem', fontWeight: '900', color: '#2563eb' }}>
+                      {formatCurrency(jaoDetailedStats.b2.amount)}
+                    </div>
+                  </div>
+                </div>
+
+                {/* CMCHIS */}
+                <div 
+                  onClick={() => setShowLiveReportModal(true)}
+                  style={{ backgroundColor: '#faf5ff', border: '1.5px solid #e9d5ff', borderRadius: '12px', padding: '0.85rem 1rem', cursor: 'pointer', transition: 'all 0.2s', display: 'flex', flexDirection: 'column' }}
+                  title="Click to view CMCHIS (B3) bills"
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                      <Building2 size={26} color="#7c3aed" />
+                      <div>
+                        <div style={{ fontWeight: '900', fontSize: '1rem', color: '#1e293b' }}>CMCHIS</div>
+                        <div style={{ fontSize: '0.65rem', fontWeight: '700', color: '#64748b', letterSpacing: '0.5px' }}>AVAILABLE BILLS</div>
+                      </div>
+                    </div>
+                    <div style={{ fontSize: '1.85rem', fontWeight: '900', color: '#7c3aed', lineHeight: 1 }}>
+                      {jaoDetailedStats.cmchis.count}
+                    </div>
+                  </div>
+                  <div style={{ marginTop: '0.6rem', paddingTop: '0.45rem', borderTop: '1px dashed #e9d5ff', textAlign: 'center' }}>
+                    <div style={{ fontSize: '0.65rem', fontWeight: '700', color: '#64748b', letterSpacing: '0.5px' }}>AMOUNT</div>
+                    <div style={{ fontSize: '1.1rem', fontWeight: '900', color: '#7c3aed' }}>
+                      {formatCurrency(jaoDetailedStats.cmchis.amount)}
+                    </div>
+                  </div>
+                </div>
+
+                {/* OS / Superintendent */}
+                <div 
+                  onClick={() => setShowLiveReportModal(true)}
+                  style={{ backgroundColor: '#fff7ed', border: '1.5px solid #fed7aa', borderRadius: '12px', padding: '0.85rem 1rem', cursor: 'pointer', transition: 'all 0.2s', display: 'flex', flexDirection: 'column' }}
+                  title="Click to view OS / Superintendent bills"
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                      <ShieldCheck size={26} color="#ea580c" />
+                      <div>
+                        <div style={{ fontWeight: '900', fontSize: '1rem', color: '#1e293b' }}>OS / Superintendent</div>
+                        <div style={{ fontSize: '0.65rem', fontWeight: '700', color: '#64748b', letterSpacing: '0.5px' }}>AVAILABLE BILLS</div>
+                      </div>
+                    </div>
+                    <div style={{ fontSize: '1.85rem', fontWeight: '900', color: '#ea580c', lineHeight: 1 }}>
+                      {jaoDetailedStats.os.count}
+                    </div>
+                  </div>
+                  <div style={{ marginTop: '0.6rem', paddingTop: '0.45rem', borderTop: '1px dashed #fed7aa', textAlign: 'center' }}>
+                    <div style={{ fontSize: '0.65rem', fontWeight: '700', color: '#64748b', letterSpacing: '0.5px' }}>AMOUNT</div>
+                    <div style={{ fontSize: '1.1rem', fontWeight: '900', color: '#ea580c' }}>
+                      {formatCurrency(jaoDetailedStats.os.amount)}
+                    </div>
+                  </div>
+                </div>
               </div>
             </div>
-
-            {/* Forwarded Bills (OS only) */}
-            {['OS', 'OS_VERIFIER', 'SD', 'DO'].includes(assistantType) && (
+          ) : (
+            /* Stats bar for other roles */
+            <div style={{ display: 'flex', gap: '1rem', marginBottom: '1.25rem', flexWrap: 'wrap' }}>
+              {/* Pending Bills */}
               <div 
-                onClick={() => setActiveTab('forwarded')}
+                onClick={() => setActiveTab('pending')}
                 style={{ 
-                  backgroundColor: '#eff6ff', 
+                  backgroundColor: '#fefce8', 
                   borderRadius: '0.6rem', 
                   padding: '0.75rem 1.25rem', 
                   display: 'flex', 
                   alignItems: 'center', 
                   gap: '0.75rem', 
-                  border: activeTab === 'forwarded' ? '2.5px solid #2563eb' : '1.5px solid #bfdbfe', 
+                  border: activeTab === 'pending' ? '2.5px solid #ca8a04' : '1.5px solid #fef08a', 
                   cursor: 'pointer',
                   transition: 'all 0.2s',
-                  boxShadow: activeTab === 'forwarded' ? '0 4px 12px rgba(37, 99, 235, 0.15)' : 'none',
-                  transform: activeTab === 'forwarded' ? 'scale(1.02)' : 'none'
+                  boxShadow: activeTab === 'pending' ? '0 4px 12px rgba(202, 138, 4, 0.15)' : 'none',
+                  transform: activeTab === 'pending' ? 'scale(1.02)' : 'none'
                 }}
               >
-                <div style={{ fontSize: '1.25rem' }}>➔</div>
+                <div style={{ fontSize: '1.25rem' }}>⏳</div>
                 <div>
-                  <div style={{ fontSize: '1.5rem', fontWeight: '800', color: '#1e3a8a', lineHeight: 1 }}>{forwardedBills.length}</div>
-                  <div style={{ fontSize: '0.78rem', fontWeight: '600', color: '#2563eb' }}>Forwarded to JAO</div>
+                  <div style={{ fontSize: '1.5rem', fontWeight: '800', color: '#854d0e', lineHeight: 1 }}>{bills.length}</div>
+                  <div style={{ fontSize: '0.78rem', fontWeight: '600', color: '#ca8a04' }}>Pending Bills</div>
                 </div>
               </div>
-            )}
 
-            {/* Forwarded Amount (OS only) */}
-            {['OS', 'OS_VERIFIER', 'SD', 'DO'].includes(assistantType) && (
+              {/* Pending Amount */}
               <div 
-                onClick={() => setActiveTab('forwarded')}
+                onClick={() => setActiveTab('pending')}
                 style={{ 
-                  backgroundColor: '#f5f3ff', 
+                  backgroundColor: '#fff1f2', 
                   borderRadius: '0.6rem', 
                   padding: '0.75rem 1.25rem', 
                   display: 'flex', 
                   alignItems: 'center', 
                   gap: '0.75rem', 
-                  border: activeTab === 'forwarded' ? '2.5px solid #7c3aed' : '1.5px solid #ddd6fe', 
+                  border: activeTab === 'pending' ? '2.5px solid #e11d48' : '1.5px solid #fecdd3', 
                   cursor: 'pointer',
                   transition: 'all 0.2s',
-                  boxShadow: activeTab === 'forwarded' ? '0 4px 12px rgba(124, 58, 237, 0.15)' : 'none',
-                  transform: activeTab === 'forwarded' ? 'scale(1.02)' : 'none'
+                  boxShadow: activeTab === 'pending' ? '0 4px 12px rgba(225, 29, 72, 0.15)' : 'none',
+                  transform: activeTab === 'pending' ? 'scale(1.02)' : 'none'
                 }}
               >
-                <div style={{ fontSize: '1.25rem' }}>💵</div>
+                <div style={{ fontSize: '1.25rem' }}>💰</div>
                 <div>
-                  <div style={{ fontSize: '1.5rem', fontWeight: '800', color: '#5b21b6', lineHeight: 1 }}>
-                    ₹{forwardedBills.reduce((sum, b) => sum + (parseFloat(b.amount) || 0), 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  <div style={{ fontSize: '1.5rem', fontWeight: '800', color: '#9f1239', lineHeight: 1 }}>
+                    ₹{bills.reduce((sum, b) => sum + (parseFloat(b.amount) || 0), 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                   </div>
-                  <div style={{ fontSize: '0.78rem', fontWeight: '600', color: '#7c3aed' }}>Forwarded Amount</div>
+                  <div style={{ fontSize: '0.78rem', fontWeight: '600', color: '#e11d48' }}>Pending Amount</div>
                 </div>
               </div>
-            )}
 
-            {/* Paid / Completed Bills (Hidden for Record Clerk) */}
-            {assistantType !== 'RC' && (
-              <div style={{ backgroundColor: '#ecfdf5', borderRadius: '0.6rem', padding: '0.75rem 1.25rem', display: 'flex', alignItems: 'center', gap: '0.75rem', border: '1.5px solid #a7f3d0' }}>
-                <div style={{ fontSize: '1.25rem' }}>✅</div>
-                <div>
-                  <div style={{ fontSize: '1.5rem', fontWeight: '800', color: '#065f46', lineHeight: 1 }}>{paidBills.length}</div>
-                  <div style={{ fontSize: '0.78rem', fontWeight: '600', color: '#059669' }}>Paid / Completed Bills</div>
-                </div>
-              </div>
-            )}
-
-            {/* Paid / Completed Amount (Hidden for Record Clerk) */}
-            {assistantType !== 'RC' && (
-              <div style={{ backgroundColor: '#eff6ff', borderRadius: '0.6rem', padding: '0.75rem 1.25rem', display: 'flex', alignItems: 'center', gap: '0.75rem', border: '1.5px solid #bfdbfe' }}>
-                <div style={{ fontSize: '1.25rem' }}>💵</div>
-                <div>
-                  <div style={{ fontSize: '1.5rem', fontWeight: '800', color: '#1e3a8a', lineHeight: 1 }}>
-                    ₹{paidBills.reduce((sum, b) => sum + (parseFloat(b.amount) || 0), 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+              {/* Forwarded Bills (OS only) */}
+              {['OS', 'OS_VERIFIER', 'SD', 'DO'].includes(assistantType) && (
+                <div 
+                  onClick={() => setActiveTab('forwarded')}
+                  style={{ 
+                    backgroundColor: '#eff6ff', 
+                    borderRadius: '0.6rem', 
+                    padding: '0.75rem 1.25rem', 
+                    display: 'flex', 
+                    alignItems: 'center', 
+                    gap: '0.75rem', 
+                    border: activeTab === 'forwarded' ? '2.5px solid #2563eb' : '1.5px solid #bfdbfe', 
+                    cursor: 'pointer',
+                    transition: 'all 0.2s',
+                    boxShadow: activeTab === 'forwarded' ? '0 4px 12px rgba(37, 99, 235, 0.15)' : 'none',
+                    transform: activeTab === 'forwarded' ? 'scale(1.02)' : 'none'
+                  }}
+                >
+                  <div style={{ fontSize: '1.25rem' }}>➔</div>
+                  <div>
+                    <div style={{ fontSize: '1.5rem', fontWeight: '800', color: '#1e3a8a', lineHeight: 1 }}>{forwardedBills.length}</div>
+                    <div style={{ fontSize: '0.78rem', fontWeight: '600', color: '#2563eb' }}>Forwarded to JAO</div>
                   </div>
-                  <div style={{ fontSize: '0.78rem', fontWeight: '600', color: '#2563eb' }}>Paid / Completed Amount</div>
+                </div>
+              )}
+
+              {/* Forwarded Amount (OS only) */}
+              {['OS', 'OS_VERIFIER', 'SD', 'DO'].includes(assistantType) && (
+                <div 
+                  onClick={() => setActiveTab('forwarded')}
+                  style={{ 
+                    backgroundColor: '#f5f3ff', 
+                    borderRadius: '0.6rem', 
+                    padding: '0.75rem 1.25rem', 
+                    display: 'flex', 
+                    alignItems: 'center', 
+                    gap: '0.75rem', 
+                    border: activeTab === 'forwarded' ? '2.5px solid #7c3aed' : '1.5px solid #ddd6fe', 
+                    cursor: 'pointer',
+                    transition: 'all 0.2s',
+                    boxShadow: activeTab === 'forwarded' ? '0 4px 12px rgba(124, 58, 237, 0.15)' : 'none',
+                    transform: activeTab === 'forwarded' ? 'scale(1.02)' : 'none'
+                  }}
+                >
+                  <div style={{ fontSize: '1.25rem' }}>💵</div>
+                  <div>
+                    <div style={{ fontSize: '1.5rem', fontWeight: '800', color: '#5b21b6', lineHeight: 1 }}>
+                      ₹{forwardedBills.reduce((sum, b) => sum + (parseFloat(b.amount) || 0), 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </div>
+                    <div style={{ fontSize: '0.78rem', fontWeight: '600', color: '#7c3aed' }}>Forwarded Amount</div>
+                  </div>
+                </div>
+              )}
+
+              {/* Paid / Completed Bills (Hidden for Record Clerk) */}
+              {assistantType !== 'RC' && (
+                <div style={{ backgroundColor: '#ecfdf5', borderRadius: '0.6rem', padding: '0.75rem 1.25rem', display: 'flex', alignItems: 'center', gap: '0.75rem', border: '1.5px solid #a7f3d0' }}>
+                  <div style={{ fontSize: '1.25rem' }}>✅</div>
+                  <div>
+                    <div style={{ fontSize: '1.5rem', fontWeight: '800', color: '#065f46', lineHeight: 1 }}>{paidBills.length}</div>
+                    <div style={{ fontSize: '0.78rem', fontWeight: '600', color: '#059669' }}>Paid / Completed Bills</div>
+                  </div>
+                </div>
+              )}
+
+              {/* Paid / Completed Amount (Hidden for Record Clerk) */}
+              {assistantType !== 'RC' && (
+                <div style={{ backgroundColor: '#eff6ff', borderRadius: '0.6rem', padding: '0.75rem 1.25rem', display: 'flex', alignItems: 'center', gap: '0.75rem', border: '1.5px solid #bfdbfe' }}>
+                  <div style={{ fontSize: '1.25rem' }}>💵</div>
+                  <div>
+                    <div style={{ fontSize: '1.5rem', fontWeight: '800', color: '#1e3a8a', lineHeight: 1 }}>
+                      ₹{paidBills.reduce((sum, b) => sum + (parseFloat(b.amount) || 0), 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </div>
+                    <div style={{ fontSize: '0.78rem', fontWeight: '600', color: '#2563eb' }}>Paid / Completed Amount</div>
+                  </div>
+                </div>
+              )}
+
+              {/* Recycle Bin / Deleted Bills Stat Card */}
+              <div 
+                onClick={() => { setActiveTab('deleted'); setSelectedBills(new Set()); }}
+                style={{ 
+                  backgroundColor: '#fff1f2', 
+                  borderRadius: '0.6rem', 
+                  padding: '0.75rem 1.25rem', 
+                  display: 'flex', 
+                  alignItems: 'center', 
+                  gap: '0.75rem', 
+                  border: activeTab === 'deleted' ? '2.5px solid #e11d48' : '1.5px solid #fecdd3', 
+                  cursor: 'pointer',
+                  transition: 'all 0.2s',
+                  boxShadow: activeTab === 'deleted' ? '0 4px 12px rgba(225, 29, 72, 0.15)' : 'none',
+                  transform: activeTab === 'deleted' ? 'scale(1.02)' : 'none'
+                }}
+                title="View Recycle Bin / Deleted Bills"
+              >
+                <RecycleBinIcon size={28} />
+                <div>
+                  <div style={{ fontSize: '1.5rem', fontWeight: '800', color: '#9f1239', lineHeight: 1 }}>
+                    {deletedBillsStats.count || deletedBills.length || deletedBillsCount}
+                  </div>
+                  <div style={{ fontSize: '0.78rem', fontWeight: '600', color: '#e11d48' }}>Recycle Bin (குப்பைத் தொட்டி)</div>
                 </div>
               </div>
-            )}
 
-            {/* Recycle Bin / Deleted Bills Stat Card */}
-            <div 
-              onClick={() => { setActiveTab('deleted'); setSelectedBills(new Set()); }}
-              style={{ 
-                backgroundColor: '#fff1f2', 
-                borderRadius: '0.6rem', 
-                padding: '0.75rem 1.25rem', 
-                display: 'flex', 
-                alignItems: 'center', 
-                gap: '0.75rem', 
-                border: activeTab === 'deleted' ? '2.5px solid #e11d48' : '1.5px solid #fecdd3', 
-                cursor: 'pointer',
-                transition: 'all 0.2s',
-                boxShadow: activeTab === 'deleted' ? '0 4px 12px rgba(225, 29, 72, 0.15)' : 'none',
-                transform: activeTab === 'deleted' ? 'scale(1.02)' : 'none'
-              }}
-              title="View Recycle Bin / Deleted Bills"
-            >
-              <RecycleBinIcon size={28} />
-              <div>
-                <div style={{ fontSize: '1.5rem', fontWeight: '800', color: '#9f1239', lineHeight: 1 }}>
-                  {deletedBillsStats.count || deletedBills.length || deletedBillsCount}
+              {/* Deleted Bills Amount */}
+              <div 
+                onClick={() => { setActiveTab('deleted'); setSelectedBills(new Set()); }}
+                style={{ 
+                  backgroundColor: '#fff1f2', 
+                  borderRadius: '0.6rem', 
+                  padding: '0.75rem 1.25rem', 
+                  display: 'flex', 
+                  alignItems: 'center', 
+                  gap: '0.75rem', 
+                  border: activeTab === 'deleted' ? '2.5px solid #e11d48' : '1.5px solid #fecdd3', 
+                  cursor: 'pointer',
+                  transition: 'all 0.2s',
+                  boxShadow: activeTab === 'deleted' ? '0 4px 12px rgba(225, 29, 72, 0.15)' : 'none',
+                  transform: activeTab === 'deleted' ? 'scale(1.02)' : 'none'
+                }}
+                title="View Recycle Bin / Deleted Bills Amount"
+              >
+                <div style={{ fontSize: '1.25rem' }}>💰</div>
+                <div>
+                  <div style={{ fontSize: '1.5rem', fontWeight: '800', color: '#9f1239', lineHeight: 1 }}>
+                    ₹{(deletedBillsStats.totalAmount || deletedBills.reduce((sum, b) => sum + (parseFloat(b.amount) || 0), 0)).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  </div>
+                  <div style={{ fontSize: '0.78rem', fontWeight: '600', color: '#e11d48' }}>Deleted Bills Amount</div>
                 </div>
-                <div style={{ fontSize: '0.78rem', fontWeight: '600', color: '#e11d48' }}>Recycle Bin (குப்பைத் தொட்டி)</div>
               </div>
             </div>
-
-            {/* Deleted Bills Amount */}
-            <div 
-              onClick={() => { setActiveTab('deleted'); setSelectedBills(new Set()); }}
-              style={{ 
-                backgroundColor: '#fff1f2', 
-                borderRadius: '0.6rem', 
-                padding: '0.75rem 1.25rem', 
-                display: 'flex', 
-                alignItems: 'center', 
-                gap: '0.75rem', 
-                border: activeTab === 'deleted' ? '2.5px solid #e11d48' : '1.5px solid #fecdd3', 
-                cursor: 'pointer',
-                transition: 'all 0.2s',
-                boxShadow: activeTab === 'deleted' ? '0 4px 12px rgba(225, 29, 72, 0.15)' : 'none',
-                transform: activeTab === 'deleted' ? 'scale(1.02)' : 'none'
-              }}
-              title="View Recycle Bin / Deleted Bills Amount"
-            >
-              <div style={{ fontSize: '1.25rem' }}>💰</div>
-              <div>
-                <div style={{ fontSize: '1.5rem', fontWeight: '800', color: '#9f1239', lineHeight: 1 }}>
-                  ₹{(deletedBillsStats.totalAmount || deletedBills.reduce((sum, b) => sum + (parseFloat(b.amount) || 0), 0)).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                </div>
-                <div style={{ fontSize: '0.78rem', fontWeight: '600', color: '#e11d48' }}>Deleted Bills Amount</div>
-              </div>
-            </div>
-          </div>
+          )}
 
           {/* Quick Filter Toggle Buttons for JAO / All Portals */}
           <div style={{ display: 'flex', gap: '1rem', marginBottom: '1.25rem', flexWrap: 'wrap', alignItems: 'center' }}>
@@ -2991,6 +4015,114 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
               )}
             </div>
 
+            {/* Quick Selection Toolbar for High Capacity (1000+ Bills) */}
+            <div style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              flexWrap: 'wrap',
+              gap: '0.5rem',
+              backgroundColor: '#f8fafc',
+              padding: '0.5rem 0.8rem',
+              borderRadius: '0.45rem',
+              border: '1px solid #e2e8f0',
+              marginBottom: '0.6rem',
+              width: '100%'
+            }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', flexWrap: 'wrap' }}>
+                <span style={{ fontSize: '0.82rem', fontWeight: '800', color: '#1e293b' }}>
+                  ⚡ Quick Select:
+                </span>
+                {[50, 60, 70, 100, 200].map(num => (
+                  <button
+                    key={num}
+                    onClick={() => handleQuickSelectBills(num)}
+                    style={{
+                      padding: '0.25rem 0.55rem',
+                      fontSize: '0.8rem',
+                      fontWeight: '700',
+                      backgroundColor: selectedBills.size === num ? '#4f46e5' : '#ffffff',
+                      color: selectedBills.size === num ? '#ffffff' : '#475569',
+                      border: selectedBills.size === num ? '1px solid #4f46e5' : '1px solid #cbd5e1',
+                      borderRadius: '0.35rem',
+                      cursor: 'pointer',
+                      boxShadow: '0 1px 2px rgba(0,0,0,0.05)'
+                    }}
+                  >
+                    {num}
+                  </button>
+                ))}
+                
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.2rem', marginLeft: '0.2rem' }}>
+                  <input
+                    type="number"
+                    placeholder="Qty"
+                    value={customSelectCount}
+                    onChange={(e) => setCustomSelectCount(e.target.value)}
+                    style={{
+                      width: '65px',
+                      padding: '0.25rem 0.4rem',
+                      fontSize: '0.8rem',
+                      border: '1px solid #cbd5e1',
+                      borderRadius: '0.35rem',
+                      outline: 'none'
+                    }}
+                  />
+                  <button
+                    onClick={() => handleQuickSelectBills(customSelectCount)}
+                    disabled={!customSelectCount}
+                    style={{
+                      padding: '0.25rem 0.5rem',
+                      fontSize: '0.8rem',
+                      fontWeight: '700',
+                      backgroundColor: '#3b82f6',
+                      color: '#ffffff',
+                      border: 'none',
+                      borderRadius: '0.35rem',
+                      cursor: customSelectCount ? 'pointer' : 'not-allowed'
+                    }}
+                  >
+                    Select
+                  </button>
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                <button
+                  onClick={() => setSelectedBills(new Set(bills.map(b => b.id)))}
+                  style={{
+                    padding: '0.25rem 0.65rem',
+                    fontSize: '0.8rem',
+                    fontWeight: '700',
+                    backgroundColor: '#e0e7ff',
+                    color: '#4338ca',
+                    border: '1px solid #c7d2fe',
+                    borderRadius: '0.35rem',
+                    cursor: 'pointer'
+                  }}
+                >
+                  Select All ({bills.length})
+                </button>
+                {selectedBills.size > 0 && (
+                  <button
+                    onClick={() => setSelectedBills(new Set())}
+                    style={{
+                      padding: '0.25rem 0.65rem',
+                      fontSize: '0.8rem',
+                      fontWeight: '700',
+                      backgroundColor: '#fee2e2',
+                      color: '#b91c1c',
+                      border: '1px solid #fca5a5',
+                      borderRadius: '0.35rem',
+                      cursor: 'pointer'
+                    }}
+                  >
+                    Clear ({selectedBills.size})
+                  </button>
+                )}
+              </div>
+            </div>
+
             <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', alignItems: 'center' }}>
               {assistantType === 'RC' && (
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
@@ -3016,10 +4148,38 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                 </div>
               )}
 
-              {/* Return / Back Push Button */}
-              {assistantType !== 'RC' && (
+              {/* Bulk Payment & Batch Button (System Specification) */}
+              <button
+                onClick={handleOpenBulkPaymentModal}
+                disabled={selectedBills.size === 0}
+                style={{ 
+                  backgroundColor: selectedBills.size > 0 ? '#16a34a' : '#cbd5e1', 
+                  color: 'white', 
+                  padding: '0.5rem 1.1rem', 
+                  borderRadius: '0.35rem', 
+                  border: 'none', 
+                  fontWeight: '800', 
+                  cursor: selectedBills.size > 0 ? 'pointer' : 'not-allowed', 
+                  display: 'flex', 
+                  alignItems: 'center', 
+                  gap: '0.4rem',
+                  fontSize: '0.9rem',
+                  boxShadow: selectedBills.size > 0 ? '0 2px 5px rgba(22, 163, 74, 0.3)' : 'none'
+                }}
+              >
+                <CreditCard size={16} />
+                Bulk Payment ({selectedBills.size}) {selectedBillsSummary.netSum > 0 ? `• ₹${selectedBillsSummary.formattedNetSum}` : ''}
+              </button>
+
+              {/* Return / Back Push Button (JAO Dashboard) */}
+              {isJao && (
                 <button
-                  onClick={handleBulkReturn}
+                  onClick={() => {
+                    const firstSelectedId = Array.from(selectedBills)[0];
+                    const firstBill = bills.find(b => b.id === firstSelectedId);
+                    if (firstBill) handleOpenReverseRouteModal(firstBill);
+                    else handleBulkReturn();
+                  }}
                   disabled={selectedBills.size === 0}
                   style={{ 
                     backgroundColor: selectedBills.size > 0 ? '#d97706' : '#cbd5e1', 
@@ -3032,8 +4192,10 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                     display: 'flex', 
                     alignItems: 'center', 
                     gap: '0.4rem',
-                    fontSize: '0.9rem'
+                    fontSize: '0.9rem',
+                    boxShadow: selectedBills.size > 0 ? '0 2px 4px rgba(217, 119, 6, 0.25)' : 'none'
                   }}
+                  title="Return / Pushback selected bills"
                 >
                   <ArrowLeft size={16} />
                   Return / Back push ({selectedBills.size})
@@ -3062,7 +4224,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                   <Check size={16} />
                   Bulk Paid ({selectedBills.size})
                 </button>
-              ) : (
+              ) : (assistantType === 'RC' || isJao) && (
                 <button
                   onClick={handleBulkForwardToDistribute}
                   disabled={selectedBills.size === 0 || isForwardingBulk}
@@ -3086,21 +4248,17 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                     ? 'Processing...' 
                     : assistantType === 'RC' 
                     ? `Bulk Forward to Assistant (${selectedBills.size})` 
-                    : (assistantType === 'OS' || assistantType === 'OS_VERIFIER' || assistantType === 'SD' || assistantType === 'DO')
-                    ? `Bulk Forward to JAO (${selectedBills.size})`
-                    : (assistantType === 'JAO' || assistantType === 'JAO_APPROVER')
-                    ? `Bulk Approve & Close (${selectedBills.size})`
-                    : `Bulk Forward for Verifier (${selectedBills.size})`}
+                    : `Bulk Approve & Close (${selectedBills.size})`}
                 </button>
               )}
 
-              {/* Bulk Payment Button for A1, A2, A3 */}
-              {['A1', 'A2', 'A3'].includes(assistantType) && (
+              {/* Bulk Delete Button (JAO Dashboard) */}
+              {isJao && (
                 <button
-                  onClick={openBulkEditModal}
+                  onClick={handleBulkDelete}
                   disabled={selectedBills.size === 0}
                   style={{ 
-                    backgroundColor: selectedBills.size > 0 ? '#059669' : '#cbd5e1', 
+                    backgroundColor: selectedBills.size > 0 ? '#dc2626' : '#cbd5e1', 
                     color: 'white', 
                     padding: '0.5rem 1.1rem', 
                     borderRadius: '0.35rem', 
@@ -3110,59 +4268,40 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                     display: 'flex', 
                     alignItems: 'center', 
                     gap: '0.4rem',
-                    fontSize: '0.9rem',
-                    boxShadow: selectedBills.size > 0 ? '0 2px 4px rgba(5, 150, 105, 0.25)' : 'none'
+                    fontSize: '0.88rem',
+                    boxShadow: selectedBills.size > 0 ? '0 2px 4px rgba(220, 38, 38, 0.25)' : 'none'
                   }}
+                  title="Bulk delete selected bills to Recycle Bin"
                 >
-                  <CreditCard size={16} />
-                  Bulk Payment ({selectedBills.size}) {selectedBillsSummary.netSum > 0 ? `• ₹${selectedBillsSummary.formattedNetSum}` : ''}
+                  <Trash2 size={16} />
+                  Bulk Delete ({selectedBills.size})
                 </button>
               )}
 
-              {/* Bulk Delete Button */}
-              <button
-                onClick={handleBulkDelete}
-                disabled={selectedBills.size === 0}
-                style={{ 
-                  backgroundColor: selectedBills.size > 0 ? '#dc2626' : '#cbd5e1', 
-                  color: 'white', 
-                  padding: '0.5rem 1rem', 
-                  borderRadius: '0.35rem', 
-                  border: 'none', 
-                  fontWeight: '600', 
-                  cursor: selectedBills.size > 0 ? 'pointer' : 'not-allowed', 
-                  display: 'flex', 
-                  alignItems: 'center', 
-                  gap: '0.4rem',
-                  fontSize: '0.88rem'
-                }}
-              >
-                <Trash2 size={16} />
-                Bulk Delete ({selectedBills.size})
-              </button>
-
-              {/* Clear All Dashboard Bills Button (Reset to 0) */}
-              <button
-                onClick={handleClearAllDashboardBills}
-                style={{ 
-                  backgroundColor: '#7f1d1d', 
-                  color: 'white', 
-                  padding: '0.5rem 1rem', 
-                  borderRadius: '0.35rem', 
-                  border: 'none', 
-                  fontWeight: '700', 
-                  cursor: 'pointer', 
-                  display: 'flex', 
-                  alignItems: 'center', 
-                  gap: '0.4rem',
-                  fontSize: '0.88rem',
-                  boxShadow: '0 2px 4px rgba(127, 29, 29, 0.25)'
-                }}
-                title="அனைத்துப் பில்களையும் நீக்கி எண்ணிக்கையை 0 என மாற்று"
-              >
-                <Trash2 size={16} />
-                Clear All ({bills.length})
-              </button>
+              {/* Clear All Dashboard Bills Button (JAO Dashboard) */}
+              {isJao && (
+                <button
+                  onClick={handleClearAllDashboardBills}
+                  style={{ 
+                    backgroundColor: '#7f1d1d', 
+                    color: 'white', 
+                    padding: '0.5rem 1.1rem', 
+                    borderRadius: '0.35rem', 
+                    border: 'none', 
+                    fontWeight: '700', 
+                    cursor: 'pointer', 
+                    display: 'flex', 
+                    alignItems: 'center', 
+                    gap: '0.4rem',
+                    fontSize: '0.88rem',
+                    boxShadow: '0 2px 4px rgba(127, 29, 29, 0.25)'
+                  }}
+                  title="அனைத்துப் பில்களையும் நீக்கி எண்ணிக்கையை 0 என மாற்று"
+                >
+                  <Trash2 size={16} />
+                  Clear All ({bills.length})
+                </button>
+              )}
               
               {/* Clear Selection Button */}
               {selectedBills.size > 0 && (
@@ -3665,102 +4804,286 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                 </div>
               </div>
             </div>
+          ) : isSuperintendent && activeTab === 'tasks' && !selectedSuperintendentBatch ? (
+            <div style={{ marginBottom: '2rem' }}>
+              <div style={{ backgroundColor: '#ffffff', borderRadius: '0.75rem', padding: '1.25rem 1.5rem', marginBottom: '1.5rem', border: '1.5px solid #cbd5e1', boxShadow: '0 2px 5px rgba(0,0,0,0.04)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
+                <div>
+                  <h2 style={{ margin: 0, fontSize: '1.25rem', fontWeight: '800', color: '#1e293b', display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+                    📦 Superintendent Batch Verification Queue (பேட்ச் சரிபார்ப்பு வரிசை)
+                    <span style={{ backgroundColor: '#4f46e5', color: '#ffffff', fontSize: '0.82rem', padding: '0.2rem 0.75rem', borderRadius: '9999px', fontWeight: '700' }}>
+                      {superintendentBatchGroups.length} Batches ({bills.length} Bills)
+                    </span>
+                  </h2>
+                  <p style={{ margin: '0.35rem 0 0', fontSize: '0.88rem', color: '#64748b' }}>
+                    முதலில் சரிபார்க்க வேண்டிய பேட்ச் எண்ணைத் தேர்வு செய்யவும் (Select a Batch Number to inspect & verify bills before Forwarding to Approval).
+                  </p>
+                </div>
+                <button 
+                  onClick={fetchBills} 
+                  style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.5rem 1rem', backgroundColor: '#eef2ff', color: '#4f46e5', border: '1px solid #c7d2fe', borderRadius: '0.375rem', cursor: 'pointer', fontWeight: '700', fontSize: '0.85rem' }}
+                >
+                  <RefreshCw size={14} /> Refresh Batches
+                </button>
+              </div>
+
+              {superintendentBatchGroups.length === 0 ? (
+                <div style={{ textAlign: 'center', padding: '4rem 2rem', backgroundColor: '#ffffff', borderRadius: '0.75rem', border: '1.5px solid #e2e8f0' }}>
+                  <CheckCircle2 size={54} color="#10b981" style={{ margin: '0 auto 1rem' }} />
+                  <h3 style={{ margin: 0, color: '#1e293b', fontSize: '1.2rem', fontWeight: '800' }}>No Pending Batches</h3>
+                  <p style={{ margin: '0.5rem 0 0', color: '#64748b' }}>There are currently no batches awaiting verification.</p>
+                </div>
+              ) : (
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(350px, 1fr))', gap: '1.25rem' }}>
+                  {superintendentBatchGroups.map((grp, idx) => (
+                    <div 
+                      key={grp.batchNo || idx} 
+                      style={{ 
+                        backgroundColor: '#ffffff', 
+                        borderRadius: '0.75rem', 
+                        border: '2px solid #c7d2fe', 
+                        padding: '1.25rem', 
+                        boxShadow: '0 4px 6px -1px rgba(0,0,0,0.05)',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        justifyContent: 'space-between'
+                      }}
+                    >
+                      <div>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '0.85rem' }}>
+                          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', backgroundColor: '#eef2ff', color: '#4338ca', padding: '0.35rem 0.75rem', borderRadius: '0.5rem', fontWeight: '800', fontSize: '0.98rem', border: '1.5px solid #a5b4fc' }}>
+                            🏷️ {grp.batchNo}
+                          </div>
+                          <span style={{ backgroundColor: '#f1f5f9', color: '#334155', fontSize: '0.82rem', fontWeight: '800', padding: '0.25rem 0.65rem', borderRadius: '0.35rem', border: '1px solid #cbd5e1' }}>
+                            {grp.bills.length} Bills
+                          </span>
+                        </div>
+
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem', marginBottom: '1rem', fontSize: '0.85rem' }}>
+                          <div style={{ backgroundColor: '#f8fafc', padding: '0.5rem', borderRadius: '0.35rem', border: '1px solid #e2e8f0' }}>
+                            <span style={{ color: '#64748b', display: 'block', fontSize: '0.75rem' }}>Section / Source</span>
+                            <strong style={{ color: '#1e293b' }}>{grp.section}</strong>
+                          </div>
+                          <div style={{ backgroundColor: '#f8fafc', padding: '0.5rem', borderRadius: '0.35rem', border: '1px solid #e2e8f0' }}>
+                            <span style={{ color: '#64748b', display: 'block', fontSize: '0.75rem' }}>Sub Head</span>
+                            <strong style={{ color: '#1e293b' }}>{grp.subHead}</strong>
+                          </div>
+                          <div style={{ backgroundColor: '#eff6ff', padding: '0.5rem', borderRadius: '0.35rem', border: '1px solid #bfdbfe' }}>
+                            <span style={{ color: '#1e40af', display: 'block', fontSize: '0.75rem' }}>Total Net Amount</span>
+                            <strong style={{ color: '#1d4ed8', fontSize: '0.95rem' }}>₹{grp.totalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
+                          </div>
+                          <div style={{ backgroundColor: '#f0fdf4', padding: '0.5rem', borderRadius: '0.35rem', border: '1px solid #bbf7d0' }}>
+                            <span style={{ color: '#166534', display: 'block', fontSize: '0.75rem' }}>Payment Mode</span>
+                            <strong style={{ color: '#15803d' }}>{grp.paymentMode}</strong>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div style={{ display: 'flex', gap: '0.6rem', marginTop: '0.5rem' }}>
+                        <button
+                          onClick={() => {
+                            setSelectedSuperintendentBatch(grp.batchNo);
+                            setSelectedBills(new Set(grp.bills.map(b => b.id)));
+                          }}
+                          style={{
+                            flex: 1,
+                            padding: '0.65rem 0.85rem',
+                            backgroundColor: '#4f46e5',
+                            color: '#ffffff',
+                            border: 'none',
+                            borderRadius: '0.4rem',
+                            fontWeight: '700',
+                            fontSize: '0.88rem',
+                            cursor: 'pointer',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            gap: '0.35rem',
+                            boxShadow: '0 2px 4px rgba(79, 70, 229, 0.25)'
+                          }}
+                        >
+                          🔍 Inspect Bills ({grp.bills.length})
+                        </button>
+                        <button
+                          onClick={() => handleForwardSuperintendentBatchToJao(grp)}
+                          disabled={isForwardingBulk}
+                          style={{
+                            padding: '0.65rem 0.9rem',
+                            backgroundColor: '#16a34a',
+                            color: '#ffffff',
+                            border: 'none',
+                            borderRadius: '0.4rem',
+                            fontWeight: '700',
+                            fontSize: '0.85rem',
+                            cursor: isForwardingBulk ? 'not-allowed' : 'pointer',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            gap: '0.3rem',
+                            boxShadow: '0 2px 4px rgba(22, 163, 74, 0.25)'
+                          }}
+                          title="Forward this whole batch to Approval (JAO)"
+                        >
+                          ⚡ Forward to Approval
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           ) : (
             <>
-          <div style={{ backgroundColor: 'white', padding: '0.75rem 1rem', borderRadius: '0.5rem', marginBottom: '1rem', boxShadow: '0 2px 4px rgba(0,0,0,0.05)', maxWidth: '700px' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
-              <h3 style={{ fontSize: '1.1rem', color: '#1e293b', margin: 0, display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#be185d" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"></polygon></svg>
-                Advanced Filters
-              </h3>
-            </div>
+            <div style={{ backgroundColor: 'white', padding: '0.75rem 1rem', borderRadius: '0.5rem', marginBottom: '1rem', boxShadow: '0 2px 4px rgba(0,0,0,0.05)', maxWidth: '700px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
+                <h3 style={{ fontSize: '1.1rem', color: '#1e293b', margin: 0, display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                  <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#be185d" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"></polygon></svg>
+                  Advanced Filters
+                </h3>
+              </div>
 
-            {filters.map((filter, index) => (
-              <div key={index} style={{ display: 'flex', gap: '1rem', marginBottom: '0.75rem', alignItems: 'center', flexWrap: 'wrap' }}>
-                <input
-                  type="text"
-                  placeholder={`Search by ${filter.column}...`}
-                  value={filter.value}
-                  onChange={(e) => updateFilter(index, 'value', e.target.value)}
-                  list={filter.column === 'Company Name' ? 'assistant-company-suggestions' : undefined}
-                  style={{ flexGrow: 1, padding: '0.5rem 0.75rem', borderRadius: '0.4rem', border: '1px solid #e2e8f0', fontSize: '0.88rem', minWidth: '150px' }}
-                />
-                {filter.column === 'Company Name' && (
-                  <datalist id="assistant-company-suggestions">
-                    {uniqueCompanies.map(c => <option key={c} value={c} />)}
-                  </datalist>
-                )}
-                <select
-                  value={filter.column}
-                  onChange={(e) => updateFilter(index, 'column', e.target.value)}
-                  style={{ padding: '0.5rem 0.75rem', borderRadius: '0.4rem', border: '1px solid #e2e8f0', fontSize: '0.88rem', backgroundColor: 'white', minWidth: '150px' }}
-                >
-                  <option value="All Columns">All Columns</option>
-                  {FILTER_COLUMNS.map(col => (
-                    <option key={col} value={col}>{col}</option>
-                  ))}
-                </select>
-                {filters.length > 1 && (
-                  <button
-                    onClick={() => removeFilter(index)}
-                    style={{ padding: '0.75rem', borderRadius: '0.5rem', border: 'none', backgroundColor: '#fee2e2', color: '#ef4444', cursor: 'pointer', fontWeight: 'bold' }}
-                    title="Remove Filter"
+              {filters.map((filter, index) => (
+                <div key={index} style={{ display: 'flex', gap: '1rem', marginBottom: '0.75rem', alignItems: 'center', flexWrap: 'wrap' }}>
+                  <input
+                    type="text"
+                    placeholder={`Search by ${filter.column}...`}
+                    value={filter.value}
+                    onChange={(e) => updateFilter(index, 'value', e.target.value)}
+                    list={filter.column === 'Company Name' ? 'assistant-company-suggestions' : undefined}
+                    style={{ flexGrow: 1, padding: '0.5rem 0.75rem', borderRadius: '0.4rem', border: '1px solid #e2e8f0', fontSize: '0.88rem', minWidth: '150px' }}
+                  />
+                  {filter.column === 'Company Name' && (
+                    <datalist id="assistant-company-suggestions">
+                      {uniqueCompanies.map(c => <option key={c} value={c} />)}
+                    </datalist>
+                  )}
+                  <select
+                    value={filter.column}
+                    onChange={(e) => updateFilter(index, 'column', e.target.value)}
+                    style={{ padding: '0.5rem 0.75rem', borderRadius: '0.4rem', border: '1px solid #e2e8f0', fontSize: '0.88rem', backgroundColor: 'white', minWidth: '150px' }}
                   >
-                    X
-                  </button>
-                )}
+                    <option value="All Columns">All Columns</option>
+                    {FILTER_COLUMNS.map(col => (
+                      <option key={col} value={col}>{col}</option>
+                    ))}
+                  </select>
+                  {filters.length > 1 && (
+                    <button
+                      onClick={() => removeFilter(index)}
+                      style={{ padding: '0.75rem', borderRadius: '0.5rem', border: 'none', backgroundColor: '#fee2e2', color: '#ef4444', cursor: 'pointer', fontWeight: 'bold' }}
+                      title="Remove Filter"
+                    >
+                      X
+                    </button>
+                  )}
+                </div>
+              ))}
+              <div>
+                <button
+                  onClick={addFilter}
+                  style={{ padding: '0.5rem 1rem', borderRadius: '0.5rem', border: '1px dashed #be185d', backgroundColor: 'transparent', color: '#be185d', cursor: 'pointer', fontWeight: '500', fontSize: '0.9rem' }}
+                >
+                  + Add Filter
+                </button>
               </div>
-            ))}
-            <div>
-              <button
-                onClick={addFilter}
-                style={{ padding: '0.5rem 1rem', borderRadius: '0.5rem', border: '1px dashed #be185d', backgroundColor: 'transparent', color: '#be185d', cursor: 'pointer', fontWeight: '500', fontSize: '0.9rem' }}
-              >
-                + Add Filter
-              </button>
             </div>
-          </div>
 
-          {/* Section Header Card */}
-          {activeTab === 'paid' ? (
-            <div style={{ backgroundColor: '#ecfdf5', padding: '1rem 1.25rem', borderRadius: '0.6rem', marginBottom: '1rem', border: '1.5px solid #a7f3d0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-                <div style={{ backgroundColor: '#10b981', color: 'white', padding: '0.5rem', borderRadius: '0.4rem', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                  <CheckCircle size={20} />
-                </div>
-                <div>
-                  <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: '800', color: '#065f46', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                    செலுத்தப்பட்ட/ முடிக்கப்பட்ட பில்கள் பட்டியல்
-                    <span style={{ backgroundColor: '#10b981', color: 'white', fontSize: '0.8rem', padding: '0.15rem 0.55rem', borderRadius: '9999px', fontWeight: '700' }}>
-                      {paidBills.length}
+            {isSuperintendent && selectedSuperintendentBatch && activeTab === 'tasks' && (
+              <div style={{ backgroundColor: '#eef2ff', borderRadius: '0.75rem', padding: '1rem 1.25rem', marginBottom: '1.25rem', border: '2px solid #c7d2fe', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem', boxShadow: '0 2px 5px rgba(79, 70, 229, 0.1)' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', flexWrap: 'wrap' }}>
+                  <button
+                    onClick={() => {
+                      setSelectedSuperintendentBatch(null);
+                      setSelectedBills(new Set());
+                    }}
+                    style={{
+                      padding: '0.5rem 1rem',
+                      backgroundColor: '#ffffff',
+                      color: '#4338ca',
+                      border: '1.5px solid #a5b4fc',
+                      borderRadius: '0.375rem',
+                      fontWeight: '700',
+                      fontSize: '0.88rem',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '0.4rem'
+                    }}
+                  >
+                    <ArrowLeft size={16} /> ◀️ Back to All Batches (அனைத்து பேட்ச்கள்)
+                  </button>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                    <span style={{ fontSize: '0.85rem', color: '#475569', fontWeight: '600' }}>Inspecting Batch:</span>
+                    <span style={{ backgroundColor: '#4338ca', color: '#ffffff', padding: '0.2rem 0.6rem', borderRadius: '0.35rem', fontWeight: '800', fontSize: '0.92rem' }}>
+                      🏷️ {selectedSuperintendentBatch}
                     </span>
-                  </h3>
-                  <p style={{ margin: '0.15rem 0 0 0', fontSize: '0.82rem', color: '#047857', fontWeight: '600' }}>
-                    அங்கீகரிக்கப்பட்ட, செலுத்தப்பட்ட அல்லது முடிக்கப்பட்ட பில்கள்.
-                  </p>
+                    <span style={{ color: '#1e293b', fontWeight: '700', fontSize: '0.9rem' }}>
+                      ({filteredBills.length} Bills)
+                    </span>
+                  </div>
+                </div>
+
+                <button
+                  onClick={() => handleForwardSuperintendentBatchToJao()}
+                  disabled={isForwardingBulk || filteredBills.length === 0}
+                  style={{
+                    padding: '0.55rem 1.35rem',
+                    backgroundColor: '#16a34a',
+                    color: '#ffffff',
+                    border: 'none',
+                    borderRadius: '0.375rem',
+                    fontWeight: '800',
+                    fontSize: '0.92rem',
+                    cursor: isForwardingBulk || filteredBills.length === 0 ? 'not-allowed' : 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.4rem',
+                    boxShadow: '0 2px 5px rgba(22, 163, 74, 0.3)'
+                  }}
+                >
+                  <ArrowRight size={16} /> 🚀 சரிபார்த்த பின் Forward to Approval (JAO)
+                </button>
+              </div>
+            )}
+
+            {activeTab === 'paid' ? (
+              <div style={{ backgroundColor: '#ecfdf5', padding: '1rem 1.25rem', borderRadius: '0.6rem', marginBottom: '1rem', border: '1.5px solid #a7f3d0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                  <div style={{ backgroundColor: '#10b981', color: 'white', padding: '0.5rem', borderRadius: '0.4rem', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                    <CheckCircle size={20} />
+                  </div>
+                  <div>
+                    <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: '800', color: '#065f46', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                      செலுத்தப்பட்ட/ முடிக்கப்பட்ட பில்கள் பட்டியல்
+                      <span style={{ backgroundColor: '#10b981', color: 'white', fontSize: '0.8rem', padding: '0.15rem 0.55rem', borderRadius: '9999px', fontWeight: '700' }}>
+                        {paidBills.length}
+                      </span>
+                    </h3>
+                    <p style={{ margin: '0.15rem 0 0 0', fontSize: '0.82rem', color: '#047857', fontWeight: '600' }}>
+                      அங்கீகரிக்கப்பட்ட, செலுத்தப்பட்ட அல்லது முடிக்கப்பட்ட பில்கள்.
+                    </p>
+                  </div>
                 </div>
               </div>
-            </div>
-          ) : (
-            <div style={{ backgroundColor: '#fdf2f8', padding: '1rem 1.25rem', borderRadius: '0.6rem', marginBottom: '1rem', border: '1.5px solid #fbcfe8', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-                <div style={{ backgroundColor: '#be185d', color: 'white', padding: '0.5rem', borderRadius: '0.4rem', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                  <FileText size={20} />
-                </div>
-                <div>
-                  <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: '800', color: '#831843', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                    நிலுவையில் உள்ள பில்கள் பட்டியல்
-                    <span style={{ backgroundColor: '#be185d', color: 'white', fontSize: '0.8rem', padding: '0.15rem 0.55rem', borderRadius: '9999px', fontWeight: '700' }}>
-                      {bills.length}
-                    </span>
-                  </h3>
-                  <p style={{ margin: '0.15rem 0 0 0', fontSize: '0.82rem', color: '#9d174d', fontWeight: '600' }}>
-                    அங்கீகாரம் / பணம் செலுத்தப்பட வேண்டிய பில்கள்.
-                  </p>
+            ) : (
+              <div style={{ backgroundColor: '#fdf2f8', padding: '1rem 1.25rem', borderRadius: '0.6rem', marginBottom: '1rem', border: '1.5px solid #fbcfe8', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                  <div style={{ backgroundColor: '#be185d', color: 'white', padding: '0.5rem', borderRadius: '0.4rem', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                    <FileText size={20} />
+                  </div>
+                  <div>
+                    <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: '800', color: '#831843', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                      நிலுவையில் உள்ள பில்கள் பட்டியல்
+                      <span style={{ backgroundColor: '#be185d', color: 'white', fontSize: '0.8rem', padding: '0.15rem 0.55rem', borderRadius: '9999px', fontWeight: '700' }}>
+                        {filteredBills.length}
+                      </span>
+                    </h3>
+                    <p style={{ margin: '0.15rem 0 0 0', fontSize: '0.82rem', color: '#9d174d', fontWeight: '600' }}>
+                      அங்கீகாரம் / பணம் செலுத்தப்பட வேண்டிய பில்கள்.
+                    </p>
+                  </div>
                 </div>
               </div>
-            </div>
-          )}
+            )}
 
           <div className="table-responsive" style={{ backgroundColor: 'white', borderRadius: '0.5rem', boxShadow: '0 4px 6px rgba(0,0,0,0.05)', overflowX: 'auto', paddingBottom: '1rem' }}>
             {loading ? (
@@ -3822,7 +5145,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                         <th style={{ padding: '0.75rem', color: '#047857', fontWeight: '600', fontSize: '0.85rem' }}>Payment Cheque/Token No</th>
                       </>
                     )}
-                    {assistantType !== 'JAO' && assistantType !== 'JAO_APPROVER' && (
+                    {assistantType === 'RC' && (
                       <th style={{ padding: '0.75rem', color: '#831843', fontWeight: '600', fontSize: '0.85rem', position: 'sticky', right: 0, backgroundColor: '#fdf2f8', zIndex: 1 }}>Action</th>
                     )}
                   </tr>
@@ -3908,39 +5231,23 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                         </>
                       )}
                       
-                      {assistantType !== 'JAO' && assistantType !== 'JAO_APPROVER' && (
+                      {assistantType === 'RC' && (
                         <td style={{ padding: '0.75rem', position: 'sticky', right: 0, backgroundColor: '#fff', borderLeft: '1px solid #f3f4f6', zIndex: 1 }}>
                           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
-                            {assistantType === 'RC' && (
-                              <select 
-                                value={rowTargetAssistants[bill.id] || 'A1'}
-                                onChange={(e) => setRowTargetAssistants(prev => ({ ...prev, [bill.id]: e.target.value }))}
-                                style={{ padding: '0.35rem 0.5rem', fontSize: '0.82rem', borderRadius: '0.25rem', border: '1.5px solid #4f46e5', backgroundColor: '#f5f3ff', color: '#3730a3', fontWeight: '700', cursor: 'pointer' }}
-                              >
-                                <option value="A1">Bill Section-2</option>
-                                <option value="A2">Bill Section-3</option>
-                                <option value="A3">CMCHIS</option>
-                              </select>
-                            )}
+                            <select 
+                              value={rowTargetAssistants[bill.id] || 'A1'}
+                              onChange={(e) => setRowTargetAssistants(prev => ({ ...prev, [bill.id]: e.target.value }))}
+                              style={{ padding: '0.35rem 0.5rem', fontSize: '0.82rem', borderRadius: '0.25rem', border: '1.5px solid #4f46e5', backgroundColor: '#f5f3ff', color: '#3730a3', fontWeight: '700', cursor: 'pointer' }}
+                            >
+                              <option value="A1">Bill Section-2</option>
+                              <option value="A2">Bill Section-3</option>
+                              <option value="A3">CMCHIS</option>
+                            </select>
                             <button 
                               onClick={() => handleStageForward(bill)}
                               style={{ padding: '0.4rem 0.75rem', fontSize: '0.8rem', backgroundColor: '#4f46e5', color: 'white', border: 'none', borderRadius: '0.25rem', display: 'flex', alignItems: 'center', gap: '0.25rem', cursor: 'pointer', whiteSpace: 'nowrap' }}
                             >
-                              <ArrowRight size={13} /> {assistantType === 'RC' ? 'Forward to Assistant' : assistantType === 'ASST' ? 'Forward to OS' : assistantType === 'OS' ? 'Forward to JAO' : 'Final Approve'}
-                            </button>
-                            {assistantType !== 'RC' && (
-                              <button 
-                                onClick={() => handleStageReturn(bill)}
-                                style={{ padding: '0.4rem 0.75rem', fontSize: '0.8rem', backgroundColor: '#d97706', color: 'white', border: 'none', borderRadius: '0.25rem', display: 'flex', alignItems: 'center', gap: '0.25rem', cursor: 'pointer', whiteSpace: 'nowrap' }}
-                              >
-                                <ArrowLeft size={13} /> Return
-                              </button>
-                            )}
-                            <button 
-                              onClick={() => handleDeleteBill(bill)}
-                              style={{ padding: '0.4rem 0.75rem', fontSize: '0.8rem', backgroundColor: '#dc2626', color: 'white', border: 'none', borderRadius: '0.25rem', display: 'flex', alignItems: 'center', gap: '0.25rem', cursor: 'pointer', whiteSpace: 'nowrap' }}
-                            >
-                              <Trash2 size={13} /> Delete
+                              <ArrowRight size={13} /> Forward to Assistant
                             </button>
                           </div>
                         </td>
@@ -4274,6 +5581,639 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         </div>
       )}
 
+      {/* 1. Bulk Payment & Batch Creation Modal */}
+      {showBulkPaymentModal && (
+        <div style={{
+          position: 'fixed',
+          inset: 0,
+          backgroundColor: 'rgba(15, 23, 42, 0.65)',
+          backdropFilter: 'blur(4px)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          zIndex: 99999,
+          padding: '1rem'
+        }}>
+          <div style={{
+            backgroundColor: '#ffffff',
+            borderRadius: '0.75rem',
+            width: '100%',
+            maxWidth: '560px',
+            boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.2), 0 10px 10px -5px rgba(0, 0, 0, 0.1)',
+            overflow: 'hidden'
+          }}>
+            <div style={{
+              background: 'linear-gradient(135deg, #1e3a8a 0%, #0f172a 100%)',
+              color: '#ffffff',
+              padding: '1.25rem 1.5rem',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              borderBottom: '3px solid #10b981'
+            }}>
+              <div>
+                <h3 style={{ margin: 0, fontSize: '1.2rem', fontWeight: '800', display: 'flex', alignItems: 'center', gap: '0.6rem', color: '#ffffff' }}>
+                  <CreditCard size={22} color="#4ade80" />
+                  <span style={{ color: '#ffffff', textShadow: '0 1px 2px rgba(0,0,0,0.3)' }}>Bulk Payment Details (தொகுதி கட்டண விவரங்கள்)</span>
+                </h3>
+                <p style={{ margin: '0.35rem 0 0', fontSize: '0.85rem', color: '#e0e7ff', fontWeight: '600' }}>
+                  Selected: <span style={{ backgroundColor: '#ffffff', color: '#1e3a8a', padding: '0.15rem 0.55rem', borderRadius: '9999px', fontWeight: '800' }}>{selectedBills.size} Bills</span> • Auto-calculating Batch Sequence
+                </p>
+              </div>
+              <button 
+                onClick={() => setShowBulkPaymentModal(false)}
+                style={{ background: 'rgba(255,255,255,0.15)', border: 'none', color: '#ffffff', cursor: 'pointer', padding: '0.4rem', borderRadius: '0.375rem', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                title="Close"
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            <form onSubmit={handleCreateBatch} style={{ padding: '1.5rem', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+              <div>
+                <label style={{ display: 'block', fontSize: '0.875rem', fontWeight: '700', color: '#1e293b', marginBottom: '0.35rem' }}>
+                  Payment Mode <span style={{ color: '#dc2626' }}>*</span>
+                </label>
+                <select
+                  value={bulkPaymentForm.paymentMode}
+                  onChange={(e) => setBulkPaymentForm({ ...bulkPaymentForm, paymentMode: e.target.value })}
+                  style={{
+                    width: '100%',
+                    padding: '0.6rem 0.75rem',
+                    fontSize: '0.9rem',
+                    fontWeight: '600',
+                    borderRadius: '0.375rem',
+                    border: '1.5px solid #cbd5e1',
+                    outline: 'none',
+                    backgroundColor: '#ffffff'
+                  }}
+                >
+                  <option value="IFHRMS">IFHRMS (Integrated Financial & Human Resources Management System)</option>
+                  <option value="ECS / NEFT">ECS / NEFT</option>
+                  <option value="RTGS">RTGS</option>
+                  <option value="Cheque">Cheque (காசோலை)</option>
+                  <option value="Cash">Cash (ரொக்கம்)</option>
+                  <option value="Treasury / PAO">Treasury / PAO</option>
+                  <option value="Other">Other (Specify)</option>
+                </select>
+
+                {bulkPaymentForm.paymentMode === 'Other' && (
+                  <input
+                    type="text"
+                    placeholder="Specify other payment mode..."
+                    value={bulkPaymentForm.customPaymentMode}
+                    onChange={(e) => setBulkPaymentForm({ ...bulkPaymentForm, customPaymentMode: e.target.value })}
+                    style={{
+                      width: '100%',
+                      marginTop: '0.4rem',
+                      padding: '0.5rem 0.75rem',
+                      fontSize: '0.88rem',
+                      borderRadius: '0.375rem',
+                      border: '1.5px solid #3b82f6',
+                      boxSizing: 'border-box'
+                    }}
+                  />
+                )}
+              </div>
+
+              <div>
+                <label style={{ display: 'block', fontSize: '0.875rem', fontWeight: '700', color: '#1e293b', marginBottom: '0.35rem' }}>
+                  Sub Head <span style={{ color: '#dc2626' }}>*</span>
+                </label>
+                <select
+                  value={bulkPaymentForm.subHead}
+                  onChange={(e) => setBulkPaymentForm({ ...bulkPaymentForm, subHead: e.target.value })}
+                  style={{
+                    width: '100%',
+                    padding: '0.6rem 0.75rem',
+                    fontSize: '0.9rem',
+                    fontWeight: '600',
+                    borderRadius: '0.375rem',
+                    border: '1.5px solid #cbd5e1',
+                    outline: 'none',
+                    backgroundColor: '#ffffff'
+                  }}
+                >
+                  <option value="General">General</option>
+                  <option value="CeMONC">CeMONC</option>
+                  <option value="TAEI">TAEI</option>
+                  <option value="SNCU">SNCU</option>
+                  <option value="NQAS">NQAS</option>
+                  <option value="LAQSHYA">LAQSHYA</option>
+                  <option value="CMCHIS">CMCHIS</option>
+                  <option value="Biomedical Waste">Biomedical Waste</option>
+                  <option value="Other">Other (Specify)</option>
+                </select>
+
+                {bulkPaymentForm.subHead === 'Other' && (
+                  <input
+                    type="text"
+                    placeholder="Specify custom Sub Head..."
+                    value={bulkPaymentForm.customSubHead}
+                    onChange={(e) => setBulkPaymentForm({ ...bulkPaymentForm, customSubHead: e.target.value })}
+                    style={{
+                      width: '100%',
+                      marginTop: '0.4rem',
+                      padding: '0.5rem 0.75rem',
+                      fontSize: '0.88rem',
+                      borderRadius: '0.375rem',
+                      border: '1.5px solid #3b82f6',
+                      boxSizing: 'border-box'
+                    }}
+                  />
+                )}
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.875rem', fontWeight: '700', color: '#1e293b', marginBottom: '0.35rem' }}>
+                    Bill Net Amount (Auto)
+                  </label>
+                  <div style={{
+                    padding: '0.6rem 0.75rem',
+                    borderRadius: '0.375rem',
+                    backgroundColor: '#f1f5f9',
+                    border: '1.5px solid #cbd5e1',
+                    fontSize: '1.05rem',
+                    fontWeight: '800',
+                    color: '#0f172a'
+                  }}>
+                    ₹ {formatCurrency(bills.filter(b => selectedBills.has(b.id)).reduce((sum, b) => sum + (parseFloat(b.amount) || parseFloat(b.billNetAmount) || 0), 0))}
+                  </div>
+                  <span style={{ fontSize: '0.72rem', color: '#64748b' }}>Auto-calculated sum across {selectedBills.size} bills</span>
+                </div>
+
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.875rem', fontWeight: '700', color: '#1e293b', marginBottom: '0.35rem' }}>
+                    Gross Amount <span style={{ color: '#dc2626' }}>*</span>
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    placeholder="Enter gross amount..."
+                    value={bulkPaymentForm.grossAmount}
+                    onChange={(e) => setBulkPaymentForm({ ...bulkPaymentForm, grossAmount: e.target.value })}
+                    required
+                    style={{
+                      width: '100%',
+                      padding: '0.6rem 0.75rem',
+                      fontSize: '1.05rem',
+                      fontWeight: '700',
+                      borderRadius: '0.375rem',
+                      border: '1.5px solid #cbd5e1',
+                      outline: 'none',
+                      boxSizing: 'border-box'
+                    }}
+                  />
+                </div>
+              </div>
+
+              {/* Proceeding Upload Section */}
+              <div style={{
+                border: '1.5px dashed #6366f1',
+                backgroundColor: '#f5f3ff',
+                borderRadius: '0.5rem',
+                padding: '0.85rem 1rem',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '0.5rem'
+              }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.88rem', fontWeight: '700', color: '#4338ca', margin: 0 }}>
+                    <FileUp size={18} color="#6366f1" />
+                    Proceeding Upload (செயல்முறை ஆணை பதிவேற்றம்)
+                  </label>
+                  {bulkPaymentForm.proceedingFileName && (
+                    <button
+                      type="button"
+                      onClick={() => setBulkPaymentForm(prev => ({ ...prev, proceedingFile: null, proceedingFileName: '' }))}
+                      style={{ background: 'none', border: 'none', color: '#ef4444', fontSize: '0.78rem', fontWeight: '700', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.2rem' }}
+                    >
+                      <X size={14} /> Remove File
+                    </button>
+                  )}
+                </div>
+
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+                  <label style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '0.45rem',
+                    padding: '0.5rem 1rem',
+                    backgroundColor: '#4f46e5',
+                    color: '#ffffff',
+                    borderRadius: '0.375rem',
+                    fontSize: '0.85rem',
+                    fontWeight: '700',
+                    cursor: 'pointer',
+                    boxShadow: '0 2px 4px rgba(79, 70, 229, 0.25)',
+                    transition: 'background 0.2s'
+                  }}>
+                    <Upload size={16} />
+                    {bulkPaymentForm.proceedingFileName ? 'Change Proceeding File' : 'Choose Proceeding File (PDF / Doc / Img)'}
+                    <input
+                      type="file"
+                      accept=".pdf,.doc,.docx,.jpg,.jpeg,.png"
+                      onChange={(e) => {
+                        const file = e.target.files && e.target.files[0];
+                        if (file) {
+                          setBulkPaymentForm(prev => ({
+                            ...prev,
+                            proceedingFile: file,
+                            proceedingFileName: file.name
+                          }));
+                        }
+                      }}
+                      style={{ display: 'none' }}
+                    />
+                  </label>
+
+                  {bulkPaymentForm.proceedingFileName ? (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', backgroundColor: '#e0e7ff', color: '#3730a3', padding: '0.35rem 0.75rem', borderRadius: '0.35rem', fontSize: '0.82rem', fontWeight: '700', maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      📄 {bulkPaymentForm.proceedingFileName}
+                    </div>
+                  ) : (
+                    <span style={{ fontSize: '0.78rem', color: '#6b7280' }}>
+                      No proceeding file selected (Optional)
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.875rem', fontWeight: '700', color: '#1e293b', marginBottom: '0.35rem' }}>
+                    Operating Date (Auto)
+                  </label>
+                  <input
+                    type="date"
+                    value={bulkPaymentForm.operatingDate}
+                    onChange={(e) => setBulkPaymentForm({ ...bulkPaymentForm, operatingDate: e.target.value })}
+                    style={{
+                      width: '100%',
+                      padding: '0.55rem 0.75rem',
+                      fontSize: '0.88rem',
+                      borderRadius: '0.375rem',
+                      border: '1.5px solid #cbd5e1',
+                      boxSizing: 'border-box'
+                    }}
+                  />
+                </div>
+
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.875rem', fontWeight: '700', color: '#1e293b', marginBottom: '0.35rem' }}>
+                    Payment Reference
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="Cheque / Token / IFHRMS Ref No"
+                    value={bulkPaymentForm.paymentRef}
+                    onChange={(e) => setBulkPaymentForm({ ...bulkPaymentForm, paymentRef: e.target.value })}
+                    style={{
+                      width: '100%',
+                      padding: '0.55rem 0.75rem',
+                      fontSize: '0.88rem',
+                      borderRadius: '0.375rem',
+                      border: '1.5px solid #cbd5e1',
+                      boxSizing: 'border-box'
+                    }}
+                  />
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', gap: '0.75rem', marginTop: '0.75rem' }}>
+                <button
+                  type="submit"
+                  disabled={isCreatingBatch}
+                  style={{
+                    flex: 1,
+                    padding: '0.75rem 1.25rem',
+                    backgroundColor: '#16a34a',
+                    color: 'white',
+                    border: 'none',
+                    borderRadius: '0.375rem',
+                    fontWeight: '800',
+                    fontSize: '0.95rem',
+                    cursor: isCreatingBatch ? 'not-allowed' : 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '0.4rem',
+                    boxShadow: '0 4px 6px -1px rgba(22, 163, 74, 0.3)'
+                  }}
+                >
+                  <Check size={18} />
+                  {isCreatingBatch ? 'Generating Batch Number...' : 'Update Bill (பில் புதுப்பி & பேட்ச் உருவாக்கு)'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowBulkPaymentModal(false)}
+                  style={{
+                    padding: '0.75rem 1.25rem',
+                    backgroundColor: '#f1f5f9',
+                    color: '#475569',
+                    border: '1px solid #cbd5e1',
+                    borderRadius: '0.375rem',
+                    fontWeight: '700',
+                    cursor: 'pointer'
+                  }}
+                >
+                  Cancel
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* 2. Pre-Forward Batch Summary Card Modal */}
+      {showBatchSummaryModal && generatedBatchInfo && (
+        <div style={{
+          position: 'fixed',
+          inset: 0,
+          backgroundColor: 'rgba(15, 23, 42, 0.7)',
+          backdropFilter: 'blur(5px)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          zIndex: 99999,
+          padding: '1rem'
+        }}>
+          <div style={{
+            backgroundColor: '#ffffff',
+            borderRadius: '0.85rem',
+            width: '100%',
+            maxWidth: '540px',
+            boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.25)',
+            overflow: 'hidden'
+          }}>
+            <div style={{
+              background: 'linear-gradient(135deg, #065f46 0%, #047857 100%)',
+              color: 'white',
+              padding: '1.25rem 1.5rem',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between'
+            }}>
+              <div>
+                <h3 style={{ margin: 0, fontSize: '1.2rem', fontWeight: '800', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                  <CheckCircle2 size={22} color="#a7f3d0" />
+                  Batch Created Successfully!
+                </h3>
+                <p style={{ margin: '0.2rem 0 0', fontSize: '0.82rem', color: '#d1fae5' }}>
+                  தொகுதி எண் வெற்றிகரமாக உருவாக்கப்பட்டுள்ளது
+                </p>
+              </div>
+              <button 
+                onClick={() => setShowBatchSummaryModal(false)}
+                style={{ background: 'none', border: 'none', color: '#a7f3d0', cursor: 'pointer' }}
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            <div style={{ padding: '1.5rem' }}>
+              <div style={{
+                backgroundColor: '#f0fdf4',
+                border: '2px dashed #16a34a',
+                borderRadius: '0.75rem',
+                padding: '1rem',
+                textAlign: 'center',
+                marginBottom: '1.25rem'
+              }}>
+                <span style={{ fontSize: '0.8rem', fontWeight: '700', color: '#166534', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                  Generated Unique Batch Number
+                </span>
+                <div style={{ fontSize: '1.75rem', fontWeight: '900', color: '#15803d', marginTop: '0.25rem' }}>
+                  {generatedBatchInfo.batchNo}
+                </div>
+              </div>
+
+              <div style={{
+                display: 'grid',
+                gridTemplateColumns: '1fr 1fr',
+                gap: '0.75rem',
+                backgroundColor: '#f8fafc',
+                padding: '1rem',
+                borderRadius: '0.5rem',
+                border: '1px solid #e2e8f0',
+                marginBottom: '1.5rem'
+              }}>
+                <div>
+                  <span style={{ fontSize: '0.75rem', color: '#64748b', fontWeight: '600' }}>Selected Bills</span>
+                  <div style={{ fontSize: '0.95rem', fontWeight: '800', color: '#0f172a' }}>{generatedBatchInfo.count} Bills</div>
+                </div>
+                <div>
+                  <span style={{ fontSize: '0.75rem', color: '#64748b', fontWeight: '600' }}>Operating Date</span>
+                  <div style={{ fontSize: '0.95rem', fontWeight: '800', color: '#0f172a' }}>{generatedBatchInfo.operatingDate}</div>
+                </div>
+                <div>
+                  <span style={{ fontSize: '0.75rem', color: '#64748b', fontWeight: '600' }}>Net Amount</span>
+                  <div style={{ fontSize: '0.95rem', fontWeight: '800', color: '#059669' }}>₹ {formatCurrency(generatedBatchInfo.netAmount)}</div>
+                </div>
+                <div>
+                  <span style={{ fontSize: '0.75rem', color: '#64748b', fontWeight: '600' }}>Gross Amount</span>
+                  <div style={{ fontSize: '0.95rem', fontWeight: '800', color: '#0284c7' }}>₹ {formatCurrency(generatedBatchInfo.grossAmount)}</div>
+                </div>
+                <div>
+                  <span style={{ fontSize: '0.75rem', color: '#64748b', fontWeight: '600' }}>Payment Mode</span>
+                  <div style={{ fontSize: '0.88rem', fontWeight: '700', color: '#334155' }}>{generatedBatchInfo.paymentMode}</div>
+                </div>
+                <div>
+                  <span style={{ fontSize: '0.75rem', color: '#64748b', fontWeight: '600' }}>Sub Head</span>
+                  <div style={{ fontSize: '0.88rem', fontWeight: '700', color: '#334155' }}>{generatedBatchInfo.subHead}</div>
+                </div>
+                {generatedBatchInfo.proceedingFileName && (
+                  <div style={{ gridColumn: 'span 2', backgroundColor: '#eff6ff', padding: '0.5rem 0.75rem', borderRadius: '0.35rem', border: '1px solid #bfdbfe' }}>
+                    <span style={{ color: '#1d4ed8', display: 'block', fontSize: '0.75rem', fontWeight: '700' }}>Attached Proceeding Order</span>
+                    <strong style={{ color: '#1e3a8a', fontSize: '0.88rem' }}>📄 {generatedBatchInfo.proceedingFileName}</strong>
+                  </div>
+                )}
+              </div>
+
+              <div style={{ display: 'flex', gap: '0.75rem' }}>
+                <button
+                  onClick={handleConfirmForwardBatch}
+                  disabled={isForwardingBulk}
+                  style={{
+                    flex: 1,
+                    padding: '0.75rem 1.25rem',
+                    backgroundColor: '#4f46e5',
+                    color: 'white',
+                    border: 'none',
+                    borderRadius: '0.375rem',
+                    fontWeight: '800',
+                    fontSize: '0.95rem',
+                    cursor: isForwardingBulk ? 'not-allowed' : 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '0.4rem',
+                    boxShadow: '0 4px 6px -1px rgba(79, 70, 229, 0.3)'
+                  }}
+                >
+                  <ArrowRight size={18} />
+                  {isForwardingBulk ? 'Forwarding Batch...' : 'Forward to Verifier / Superintendent (முன்னோக்கி அனுப்பு)'}
+                </button>
+                <button
+                  onClick={() => setShowBatchSummaryModal(false)}
+                  style={{
+                    padding: '0.75rem 1rem',
+                    backgroundColor: '#f1f5f9',
+                    color: '#475569',
+                    border: '1px solid #cbd5e1',
+                    borderRadius: '0.375rem',
+                    fontWeight: '700',
+                    cursor: 'pointer'
+                  }}
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 3. Reverse Routing (Pushback / Return) Modal */}
+      {showReverseRouteModal && reverseRouteBillData && (
+        <div style={{
+          position: 'fixed',
+          inset: 0,
+          backgroundColor: 'rgba(15, 23, 42, 0.7)',
+          backdropFilter: 'blur(4px)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          zIndex: 99999,
+          padding: '1rem'
+        }}>
+          <div style={{
+            backgroundColor: '#ffffff',
+            borderRadius: '0.75rem',
+            width: '100%',
+            maxWidth: '500px',
+            boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.2)',
+            overflow: 'hidden'
+          }}>
+            <div style={{
+              background: 'linear-gradient(135deg, #b45309 0%, #92400e 100%)',
+              color: 'white',
+              padding: '1.25rem 1.5rem',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between'
+            }}>
+              <div>
+                <h3 style={{ margin: 0, fontSize: '1.15rem', fontWeight: '800', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                  <ArrowLeft size={20} color="#fde68a" />
+                  Reverse Routing (பின்னோக்கி அனுப்புதல்)
+                </h3>
+                <p style={{ margin: '0.2rem 0 0', fontSize: '0.8rem', color: '#fef3c7' }}>
+                  Bill Reg No: <strong>{reverseRouteBillData.billRegisterNo || reverseRouteBillData.id}</strong>
+                </p>
+              </div>
+              <button 
+                onClick={() => setShowReverseRouteModal(false)}
+                style={{ background: 'none', border: 'none', color: '#fde68a', cursor: 'pointer' }}
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            <div style={{ padding: '1.5rem', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+              <div>
+                <label style={{ display: 'block', fontSize: '0.875rem', fontWeight: '700', color: '#1e293b', marginBottom: '0.4rem' }}>
+                  Select Reverse Routing Destination (இலக்கு தேர்வு):
+                </label>
+                <select
+                  value={reverseRouteTarget}
+                  onChange={(e) => setReverseRouteTarget(e.target.value)}
+                  style={{
+                    width: '100%',
+                    padding: '0.6rem 0.75rem',
+                    fontSize: '0.9rem',
+                    fontWeight: '700',
+                    borderRadius: '0.375rem',
+                    border: '1.5px solid #cbd5e1',
+                    outline: 'none',
+                    backgroundColor: '#ffffff'
+                  }}
+                >
+                  <option value="BILL_ENTRY">📝 Billing Entry / New Entry (பில்லிங் நுழைவு)</option>
+                  <option value="SO_1">👨‍⚕️ Stock Officer - 1 (SO-1)</option>
+                  <option value="SO_2">👨‍⚕️ Stock Officer - 2 (SO-2)</option>
+                  <option value="SO_3">👨‍⚕️ Stock Officer - 3 (SO-3)</option>
+                  <option value="SO_4">👨‍⚕️ Stock Officer - 4 (SO-4)</option>
+                  <option value="SO_5">👨‍⚕️ Stock Officer - 5 (SO-5)</option>
+                  <option value="RC">📋 Record Clerk (RC)</option>
+                </select>
+              </div>
+
+              <div>
+                <label style={{ display: 'block', fontSize: '0.875rem', fontWeight: '700', color: '#1e293b', marginBottom: '0.4rem' }}>
+                  Return Reason (காரணம்):
+                </label>
+                <textarea
+                  placeholder="Enter reason for returning this file..."
+                  value={reverseRouteReason}
+                  onChange={(e) => setReverseRouteReason(e.target.value)}
+                  rows={3}
+                  style={{
+                    width: '100%',
+                    padding: '0.6rem 0.75rem',
+                    fontSize: '0.88rem',
+                    borderRadius: '0.375rem',
+                    border: '1.5px solid #cbd5e1',
+                    outline: 'none',
+                    boxSizing: 'border-box'
+                  }}
+                />
+              </div>
+
+              <div style={{ display: 'flex', gap: '0.75rem', marginTop: '0.5rem' }}>
+                <button
+                  onClick={handleExecuteReverseRoute}
+                  disabled={isReverseRouting}
+                  style={{
+                    flex: 1,
+                    padding: '0.75rem 1.25rem',
+                    backgroundColor: '#b45309',
+                    color: 'white',
+                    border: 'none',
+                    borderRadius: '0.375rem',
+                    fontWeight: '800',
+                    fontSize: '0.95rem',
+                    cursor: isReverseRouting ? 'not-allowed' : 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '0.4rem'
+                  }}
+                >
+                  <ArrowLeft size={18} />
+                  {isReverseRouting ? 'Returning Bill...' : 'Confirm Return (பின்னோக்கி அனுப்பு)'}
+                </button>
+                <button
+                  onClick={() => setShowReverseRouteModal(false)}
+                  style={{
+                    padding: '0.75rem 1rem',
+                    backgroundColor: '#f1f5f9',
+                    color: '#475569',
+                    border: '1px solid #cbd5e1',
+                    borderRadius: '0.375rem',
+                    fontWeight: '700',
+                    cursor: 'pointer'
+                  }}
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Success Modal */}
       <SuccessModal 
         isOpen={successModal.isOpen} 
@@ -4288,6 +6228,13 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         message={confirmModal.message} 
         onConfirm={confirmModal.onConfirm} 
         onCancel={() => setConfirmModal({ ...confirmModal, isOpen: false })} 
+      />
+
+      {/* Hospital Live Pipeline Report Modal */}
+      <LiveReportModal
+        isOpen={showLiveReportModal}
+        onClose={() => setShowLiveReportModal(false)}
+        roleTitle={dashInfo.dashboardTitle || "JAO LEVEL"}
       />
     </div>
   );

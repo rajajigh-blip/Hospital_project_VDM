@@ -1011,34 +1011,6 @@ const StockOfficerDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => 
                 </div>
               )}
 
-              <button
-                onClick={() => setReturnModalOpen(true)}
-                disabled={isProcessingBulk || selectedBills.size === 0}
-                style={{
-                  padding: '0.55rem 1.1rem',
-                  backgroundColor: '#d97706',
-                  color: 'white',
-                  border: 'none',
-                  borderRadius: '0.375rem',
-                  fontWeight: '700',
-                  fontSize: '0.88rem',
-                  cursor: (isProcessingBulk || selectedBills.size === 0) ? 'not-allowed' : 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '0.35rem',
-                  opacity: (isProcessingBulk || selectedBills.size === 0) ? 0.7 : 1
-                }}
-              >
-                <RotateCcw size={15} /> 🔄 Return for Correction
-              </button>
-
-              <button
-                onClick={handleBulkDelete}
-                disabled={isProcessingBulk || selectedBills.size === 0}
-                style={{ padding: '0.55rem 1rem', backgroundColor: '#ef4444', color: 'white', border: 'none', borderRadius: '0.375rem', fontWeight: '700', fontSize: '0.88rem', cursor: (isProcessingBulk || selectedBills.size === 0) ? 'not-allowed' : 'pointer', display: 'flex', alignItems: 'center', gap: '0.3rem', opacity: (isProcessingBulk || selectedBills.size === 0) ? 0.7 : 1 }}
-              >
-                <Trash2 size={15} /> Delete
-              </button>
             </div>
           </div>
 
@@ -1239,14 +1211,6 @@ const StockOfficerDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => 
                     title="Direct PDF file download (No print dialog)"
                   >
                     📄 PDF Download
-                  </button>
-
-                  <button
-                    onClick={handleDeleteAllDuplicates}
-                    style={{ padding: '0.5rem 0.9rem', backgroundColor: '#b91c1c', color: 'white', border: 'none', borderRadius: '0.375rem', fontWeight: '700', cursor: 'pointer', fontSize: '0.85rem', display: 'flex', alignItems: 'center', gap: '0.3rem' }}
-                    title="Delete all duplicate bills shown on screen"
-                  >
-                    🗑️ Delete ({duplicateGroups.length})
                   </button>
                 </div>
               </div>

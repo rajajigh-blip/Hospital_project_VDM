@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import * as XLSX from 'xlsx';
 import jsPDF from 'jspdf';
 import 'jspdf-autotable';
+import { LiveReportModal } from '../components/LiveReportModal';
 import './BillSectionOfficerDashboard.css';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
@@ -275,6 +276,7 @@ const BillSectionOfficerDashboard = () => {
   const [loading, setLoading] = useState(false);
   const [processing, setProcessing] = useState(false);
   const [showDuplicatesOnly, setShowDuplicatesOnly] = useState(false);
+  const [showLiveReportModal, setShowLiveReportModal] = useState(false);
   const [filters, setFilters] = useState([{ column: 'All Columns', value: '', selectedCompanies: [] }]);
 
   useEffect(() => {
@@ -1237,6 +1239,29 @@ const BillSectionOfficerDashboard = () => {
               title={activeTab === 'deleted' ? 'Permanently Delete Selected Archived Bills' : 'Delete Selected Bills to Archive'}
             >
               🗑️ {activeTab === 'deleted' ? `Permanently Delete (${selectedBills.size})` : `Delete (${selectedBills.size})`}
+            </button>
+
+            {/* Live Pipeline Report Button */}
+            <button
+              onClick={() => setShowLiveReportModal(true)}
+              style={{
+                padding: '0.55rem 1.1rem',
+                borderRadius: '0.4rem',
+                border: '1.5px solid #0f172a',
+                backgroundColor: '#0f172a',
+                color: '#ffffff',
+                fontWeight: '800',
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.45rem',
+                fontSize: '0.88rem',
+                boxShadow: '0 2px 5px rgba(0,0,0,0.2)'
+              }}
+              title="Open Hospital Live Pipeline Report"
+            >
+              <span style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: '#22c55e', display: 'inline-block', boxShadow: '0 0 6px #22c55e' }}></span>
+              LIVE REPORT
             </button>
 
             {/* Showing Duplicate Bills Only Toggle Button (Item 1 & 2) */}
@@ -2326,6 +2351,13 @@ const BillSectionOfficerDashboard = () => {
           </div>
         </div>
       )}
+
+      {/* Hospital Live Pipeline Report Modal */}
+      <LiveReportModal
+        isOpen={showLiveReportModal}
+        onClose={() => setShowLiveReportModal(false)}
+        roleTitle="BILL SECTION OFFICER LEVEL"
+      />
     </div>
   );
 };

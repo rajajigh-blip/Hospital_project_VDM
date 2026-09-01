@@ -4,6 +4,7 @@ import { Receipt, FileText, LogOut, UploadCloud, CheckCircle2, Package, ArrowLef
 import MasterBillsView from './MasterBillsView';
 import CompanyMasterView from './CompanyMasterView';
 import ErrorBoundary from '../components/ErrorBoundary';
+import { LiveReportModal } from '../components/LiveReportModal';
 import './BillDashboard.css';
 import * as XLSX from 'xlsx';
 import ExcelJS from 'exceljs';
@@ -422,6 +423,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
   const [duplicateInvoiceDetails, setDuplicateInvoiceDetails] = useState(null);
   const [isManualEditAllowed, setIsManualEditAllowed] = useState(false);
 
+  const [showLiveReportModal, setShowLiveReportModal] = useState(false);
   const [dbCompanyList, setDbCompanyList] = useState([]);
   const [searchTerm, setSearchTerm] = useState('');
   const [showCompanyDropdown, setShowCompanyDropdown] = useState(false);
@@ -1942,8 +1944,29 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
               <ArrowLeft size={16} /> Back to Dashboard
             </button>
           )}
-          <div style={{ marginLeft: 'auto', fontWeight: '500', color: 'var(--text-light)' }}>
-            Logged in as Billing Staff
+          <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+            <button
+              onClick={() => setShowLiveReportModal(true)}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.45rem',
+                padding: '0.45rem 1rem',
+                borderRadius: '0.4rem',
+                border: '1.5px solid #0f172a',
+                backgroundColor: '#0f172a',
+                color: '#ffffff',
+                cursor: 'pointer',
+                fontWeight: '800',
+                fontSize: '0.85rem',
+                boxShadow: '0 2px 5px rgba(0,0,0,0.2)'
+              }}
+              title="Open Hospital Live Pipeline Report"
+            >
+              <span style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: '#22c55e', display: 'inline-block', boxShadow: '0 0 6px #22c55e' }}></span>
+              LIVE REPORT
+            </button>
+            <span style={{ fontWeight: '500', color: 'var(--text-light)' }}>Logged in as Billing Staff</span>
           </div>
         </header>
 
@@ -2820,13 +2843,6 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                         📤 {bulkForwarding ? 'Forwarding...' : 'Forward Bills'}
                       </button>
                       <button 
-                        onClick={handleDeleteSelected} 
-                        disabled={isDeleting || bulkForwarding}
-                        style={{ padding: '0.65rem 1.75rem', backgroundColor: '#dc2626', color: 'white', border: 'none', borderRadius: '0.5rem', fontWeight: '700', fontSize: '0.95rem', cursor: (isDeleting || bulkForwarding) ? 'not-allowed' : 'pointer', opacity: (isDeleting || bulkForwarding) ? 0.7 : 1, display: 'flex', alignItems: 'center', gap: '0.4rem', boxShadow: '0 2px 4px rgba(220, 38, 38, 0.25)' }}
-                      >
-                        <Trash2 size={16} /> {isDeleting ? 'Routing...' : `Delete Selected (${selectedBills.size})`}
-                      </button>
-                      <button 
                         onClick={() => setSelectedBills(new Set())} 
                         style={{ padding: '0.65rem 1.5rem', backgroundColor: 'white', color: '#475569', border: '1.5px solid #cbd5e1', borderRadius: '0.5rem', fontWeight: '700', fontSize: '0.95rem', cursor: 'pointer' }}
                       >
@@ -2859,19 +2875,18 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                         <th>Invoice Date</th>
                         <th>Invoice Amount (₹)</th>
                         <th>Running Total (₹)</th>
-                        <th style={{ width: '40px', padding: '0.5rem', textAlign: 'center' }}></th>
                       </tr>
                     </thead>
                     <tbody>
                       {loadingBills ? (
                         <tr>
-                          <td colSpan="11" style={{ textAlign: 'center', padding: '2rem', color: '#64748b' }}>
+                          <td colSpan="10" style={{ textAlign: 'center', padding: '2rem', color: '#64748b' }}>
                             Loading registered bills...
                           </td>
                         </tr>
                       ) : billsWithRunningTotal.length === 0 ? (
                         <tr>
-                          <td colSpan="11" style={{ textAlign: 'center', padding: '2rem', color: '#64748b' }}>
+                          <td colSpan="10" style={{ textAlign: 'center', padding: '2rem', color: '#64748b' }}>
                             No registered bills found.
                           </td>
                         </tr>
@@ -2921,15 +2936,6 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                               </td>
                               <td style={{ fontWeight: '700', color: '#4f46e5', textAlign: 'right', whiteSpace: 'nowrap' }}>
                                 ₹{b.runningTotal.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-                              </td>
-                              <td onClick={e => e.stopPropagation()} style={{ padding: '0.5rem', textAlign: 'center' }}>
-                                <button 
-                                  onClick={(e) => handleDeleteSingleBill(e, b)}
-                                  title="Delete / Route to Superintendent & JAO"
-                                  style={{ background: 'none', border: 'none', color: '#ef4444', cursor: 'pointer', padding: '0.2rem', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
-                                >
-                                  <X size={16} />
-                                </button>
                               </td>
                             </tr>
                           );
@@ -3095,9 +3101,14 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
         </div>
       )}
 
+      {/* Hospital Live Pipeline Report Modal */}
+      <LiveReportModal
+        isOpen={showLiveReportModal}
+        onClose={() => setShowLiveReportModal(false)}
+        roleTitle="BILLING ENTRY LEVEL"
+      />
     </div>
   );
 };
 
 export default BillDashboard;
-

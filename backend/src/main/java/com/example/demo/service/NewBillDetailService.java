@@ -213,9 +213,10 @@ public class NewBillDetailService {
 
         LocalDateTime now = LocalDateTime.now();
         int deletedCount = 0;
-        List<String> affectedRegNos = new java.util.ArrayList<>();
-        List<Long> affectedIds = new java.util.ArrayList<>();
+        Set<String> affectedRegNos = new java.util.LinkedHashSet<>(cleanRegSet);
+        Set<Long> affectedIds = new java.util.LinkedHashSet<>(idSet);
 
+        // 1. Process and save from NewBillDetail
         for (NewBillDetail mb : targetBills) {
             DeletedBill db = new DeletedBill();
             db.setBillRegisterNo(mb.getBillRegisterNo());
@@ -256,26 +257,71 @@ public class NewBillDetailService {
             deletedCount++;
         }
 
-        // Delete from all active queue tables
-        if (!affectedRegNos.isEmpty()) {
-            List<String> queueEntities = List.of("ApprovalBill", "A1", "A2", "A3", "A4", "AssistantBill", "StockOfficerBill");
-            for (String entity : queueEntities) {
-                try {
-                    entityManager.createQuery("DELETE FROM " + entity + " WHERE billRegisterNo IN :regs")
-                            .setParameter("regs", affectedRegNos)
-                            .executeUpdate();
-                } catch (Exception ignored) {}
+        // 2. Also check Assistant and Approval tables if some bills were only in queue tables
+        List<String> queueEntities = List.of("ApprovalBill", "A1", "A2", "A3", "A4", "AssistantBill", "StockOfficerBill");
+        for (String entity : queueEntities) {
+            try {
+                if (!cleanRegSet.isEmpty()) {
+                    List<?> queueBills = entityManager.createQuery("SELECT b FROM " + entity + " b WHERE b.billRegisterNo IN :regs")
+                            .setParameter("regs", new java.util.ArrayList<>(cleanRegSet))
+                            .getResultList();
+                    for (Object qb : queueBills) {
+                        try {
+                            if (targetBills.isEmpty()) {
+                                // Extract and save to DeletedBill
+                                java.lang.reflect.Method getReg = qb.getClass().getMethod("getBillRegisterNo");
+                                String reg = (String) getReg.invoke(qb);
+                                if (reg != null && !reg.isBlank()) affectedRegNos.add(reg.trim());
+                            }
+                        } catch (Exception ignored) {}
+                    }
+                }
+            } catch (Exception ignored) {}
+        }
+
+        // 3. If targetBills was empty but cleanRegSet has items, save minimal DeletedBill entries to ensure Recycle Bin tracking
+        if (deletedCount == 0 && !cleanRegSet.isEmpty()) {
+            for (String reg : cleanRegSet) {
+                DeletedBill db = new DeletedBill();
+                db.setBillRegisterNo(reg);
+                db.setDeletedFromStage(deletedFromStage != null ? deletedFromStage : "WORKFLOW");
+                db.setDeletedBy(deletedBy != null ? deletedBy : "User");
+                db.setDeleteReason(deleteReason != null ? deleteReason : "Deleted from dashboard");
+                db.setDeletedAt(now);
+                deletedBillRepository.save(db);
+                deletedCount++;
             }
         }
 
-        // Also remove master NewBillDetail records from active workflow
-        if (!affectedIds.isEmpty()) {
+        // 4. Delete from all active queue tables by billRegisterNo and by id
+        for (String entity : queueEntities) {
             try {
-                entityManager.createQuery("DELETE FROM NewBillDetail WHERE id IN :ids")
-                        .setParameter("ids", affectedIds)
-                        .executeUpdate();
+                if (!affectedRegNos.isEmpty()) {
+                    entityManager.createQuery("DELETE FROM " + entity + " WHERE billRegisterNo IN :regs")
+                            .setParameter("regs", new java.util.ArrayList<>(affectedRegNos))
+                            .executeUpdate();
+                }
+                if (!affectedIds.isEmpty()) {
+                    entityManager.createQuery("DELETE FROM " + entity + " WHERE id IN :ids")
+                            .setParameter("ids", new java.util.ArrayList<>(affectedIds))
+                            .executeUpdate();
+                }
             } catch (Exception ignored) {}
         }
+
+        // 5. Also remove master NewBillDetail records from active workflow
+        try {
+            if (!affectedRegNos.isEmpty()) {
+                entityManager.createQuery("DELETE FROM NewBillDetail WHERE billRegisterNo IN :regs")
+                        .setParameter("regs", new java.util.ArrayList<>(affectedRegNos))
+                        .executeUpdate();
+            }
+            if (!affectedIds.isEmpty()) {
+                entityManager.createQuery("DELETE FROM NewBillDetail WHERE id IN :ids")
+                        .setParameter("ids", new java.util.ArrayList<>(affectedIds))
+                        .executeUpdate();
+            }
+        } catch (Exception ignored) {}
 
         return deletedCount > 0 ? deletedCount : Math.max(cleanRegSet.size(), idSet.size());
     }

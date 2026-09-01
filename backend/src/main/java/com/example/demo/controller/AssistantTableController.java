@@ -15,6 +15,9 @@ import com.example.demo.repository.AssistantBillRepository;
 import com.example.demo.repository.ApprovalBillRepository;
 import com.example.demo.repository.NewBillDetailRepository;
 import com.example.demo.entity.NewBillDetail;
+import com.example.demo.entity.StockOfficerBill;
+import com.example.demo.repository.StockOfficerBillRepository;
+import java.time.LocalDate;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
@@ -51,6 +54,9 @@ public class AssistantTableController {
 
     @Autowired
     private NewBillDetailRepository newBillDetailRepository;
+
+    @Autowired
+    private StockOfficerBillRepository stockOfficerBillRepository;
 
     @jakarta.persistence.PersistenceContext
     private jakarta.persistence.EntityManager entityManager;
@@ -889,6 +895,301 @@ public class AssistantTableController {
             NewBillDetail nb = opt.get();
             nb.setBillStatus(status);
             newBillDetailRepository.save(nb);
+        }
+    }
+
+    private static final java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicInteger> batchSeqMap = new java.util.concurrent.ConcurrentHashMap<>();
+
+    @PostMapping("/{assistantType}/create-batch")
+    @SuppressWarnings("unchecked")
+    public ResponseEntity<?> createBatchForBills(@PathVariable String assistantType,
+                                                 @RequestBody Map<String, Object> payload) {
+        try {
+            List<?> rawIds = (List<?>) payload.get("ids");
+            if (rawIds == null || rawIds.isEmpty()) {
+                return ResponseEntity.badRequest().body(Map.of("success", false, "message", "No bills selected for batch"));
+            }
+
+            String paymentMode = payload.get("paymentMode") != null ? payload.get("paymentMode").toString() : "IFHRMS";
+            String subHead = payload.get("subHead") != null ? payload.get("subHead").toString() : "General";
+            String paymentRef = payload.get("paymentRef") != null ? payload.get("paymentRef").toString() : "";
+            
+            Double grossAmount = null;
+            if (payload.get("grossAmount") != null) {
+                try {
+                    grossAmount = Double.valueOf(payload.get("grossAmount").toString().replaceAll("[^0-9.]", ""));
+                } catch (Exception ignored) {}
+            }
+
+            LocalDate operatingDate = LocalDate.now();
+            if (payload.get("operatingDate") != null && !payload.get("operatingDate").toString().isBlank()) {
+                try {
+                    operatingDate = LocalDate.parse(payload.get("operatingDate").toString().trim());
+                } catch (Exception ignored) {}
+            }
+
+            // Calculate total net amount
+            double totalNetAmount = 0.0;
+            List<AssistantBaseTable> targetBills = new java.util.ArrayList<>();
+
+            for (Object objId : rawIds) {
+                Long id = Long.valueOf(objId.toString().trim());
+                AssistantBaseTable bill = null;
+                if ("A1".equalsIgnoreCase(assistantType)) {
+                    Optional<A1> opt = a1Repository.findById(id);
+                    if (opt.isPresent()) bill = opt.get();
+                } else if ("A2".equalsIgnoreCase(assistantType)) {
+                    Optional<A2> opt = a2Repository.findById(id);
+                    if (opt.isPresent()) bill = opt.get();
+                } else if ("A3".equalsIgnoreCase(assistantType)) {
+                    Optional<A3> opt = a3Repository.findById(id);
+                    if (opt.isPresent()) bill = opt.get();
+                } else if ("A4".equalsIgnoreCase(assistantType)) {
+                    Optional<A4> opt = a4Repository.findById(id);
+                    if (opt.isPresent()) bill = opt.get();
+                } else if ("RC".equalsIgnoreCase(assistantType) || "ASST".equalsIgnoreCase(assistantType)) {
+                    Optional<AssistantBill> opt = assistantBillRepository.findById(id);
+                    if (opt.isPresent()) bill = opt.get();
+                } else {
+                    Optional<ApprovalBill> opt = approvalBillRepository.findById(id);
+                    if (opt.isPresent()) bill = opt.get();
+                }
+
+                if (bill != null) {
+                    targetBills.add(bill);
+                    Double amt = bill.getAmount() != null ? bill.getAmount() : (bill.getBillNetAmount() != null ? bill.getBillNetAmount() : 0.0);
+                    totalNetAmount += amt;
+                }
+            }
+
+            if (targetBills.isEmpty()) {
+                return ResponseEntity.badRequest().body(Map.of("success", false, "message", "No valid bills found matching IDs"));
+            }
+
+            // Generate Batch Number: [assistantType]-[BatchSeq]-[RoundedNetAmount] (e.g. A1-24-36)
+            String normalizedType = assistantType.toUpperCase();
+            if (normalizedType.equals("ASSISTANT_1")) normalizedType = "A1";
+            if (normalizedType.equals("ASSISTANT_2")) normalizedType = "A2";
+            if (normalizedType.equals("ASSISTANT_3")) normalizedType = "A3";
+
+            int seq = batchSeqMap.computeIfAbsent(normalizedType, k -> new java.util.concurrent.atomic.AtomicInteger(23)).incrementAndGet();
+            long roundedAmt = Math.round(totalNetAmount > 1000 ? (totalNetAmount / 1000.0) : totalNetAmount);
+            String batchNo = String.format("%s-%d-%d", normalizedType, seq, roundedAmt);
+
+            // Update all bills with batch metadata
+            for (AssistantBaseTable bill : targetBills) {
+                bill.setBatchNo(batchNo);
+                bill.setPaymentMode(paymentMode);
+                bill.setSubHead(subHead);
+                bill.setGrossAmount(grossAmount != null ? grossAmount : totalNetAmount);
+                bill.setOperatingDate(operatingDate);
+                bill.setPaymentRef(paymentRef);
+                bill.setBillNetAmount(totalNetAmount);
+                bill.setPendingPaid("Process");
+
+                if (bill instanceof A1) a1Repository.save((A1) bill);
+                else if (bill instanceof A2) a2Repository.save((A2) bill);
+                else if (bill instanceof A3) a3Repository.save((A3) bill);
+                else if (bill instanceof A4) a4Repository.save((A4) bill);
+                else if (bill instanceof AssistantBill) assistantBillRepository.save((AssistantBill) bill);
+                else if (bill instanceof ApprovalBill) approvalBillRepository.save((ApprovalBill) bill);
+
+                if (bill.getBillRegisterNo() != null) {
+                    syncNewBillDetailPaymentFields(bill);
+                }
+            }
+
+            return ResponseEntity.ok(Map.of(
+                "success", true,
+                "batchNo", batchNo,
+                "count", targetBills.size(),
+                "netAmount", totalNetAmount,
+                "grossAmount", grossAmount != null ? grossAmount : totalNetAmount,
+                "operatingDate", operatingDate.toString(),
+                "paymentMode", paymentMode,
+                "subHead", subHead,
+                "paymentRef", paymentRef,
+                "message", "Batch Number " + batchNo + " created successfully."
+            ));
+        } catch (Exception e) {
+            e.printStackTrace();
+            return ResponseEntity.status(500).body(Map.of("success", false, "message", "Failed to create batch: " + e.getMessage()));
+        }
+    }
+
+    @PostMapping("/{assistantType}/forward-batch")
+    @SuppressWarnings("unchecked")
+    public ResponseEntity<?> forwardBatchBills(@PathVariable String assistantType,
+                                               @RequestBody Map<String, Object> payload) {
+        try {
+            List<?> rawIds = (List<?>) payload.get("ids");
+            String batchNo = payload.get("batchNo") != null ? payload.get("batchNo").toString() : null;
+
+            if (rawIds == null || rawIds.isEmpty()) {
+                return ResponseEntity.badRequest().body(Map.of("success", false, "message", "No bills provided"));
+            }
+
+            int count = 0;
+            for (Object objId : rawIds) {
+                Long id = Long.valueOf(objId.toString().trim());
+                AssistantBaseTable bill = null;
+
+                if ("A1".equalsIgnoreCase(assistantType)) {
+                    Optional<A1> opt = a1Repository.findById(id);
+                    if (opt.isPresent()) {
+                        bill = opt.get();
+                        opt.get().setStatus("FORWARDED_TO_DISTRIBUTE");
+                        a1Repository.save(opt.get());
+                    }
+                } else if ("A2".equalsIgnoreCase(assistantType)) {
+                    Optional<A2> opt = a2Repository.findById(id);
+                    if (opt.isPresent()) {
+                        bill = opt.get();
+                        opt.get().setStatus("FORWARDED_TO_DISTRIBUTE");
+                        a2Repository.save(opt.get());
+                    }
+                } else if ("A3".equalsIgnoreCase(assistantType)) {
+                    Optional<A3> opt = a3Repository.findById(id);
+                    if (opt.isPresent()) {
+                        bill = opt.get();
+                        opt.get().setStatus("FORWARDED_TO_DISTRIBUTE");
+                        a3Repository.save(opt.get());
+                    }
+                } else if ("A4".equalsIgnoreCase(assistantType)) {
+                    Optional<A4> opt = a4Repository.findById(id);
+                    if (opt.isPresent()) {
+                        bill = opt.get();
+                        opt.get().setStatus("FORWARDED_TO_DISTRIBUTE");
+                        a4Repository.save(opt.get());
+                    }
+                } else if ("RC".equalsIgnoreCase(assistantType) || "ASST".equalsIgnoreCase(assistantType)) {
+                    Optional<AssistantBill> opt = assistantBillRepository.findById(id);
+                    if (opt.isPresent()) {
+                        bill = opt.get();
+                        opt.get().setStatus("FORWARDED_TO_DISTRIBUTE");
+                        assistantBillRepository.save(opt.get());
+                    }
+                }
+
+                if (bill != null) {
+                    if (batchNo != null) bill.setBatchNo(batchNo);
+                    syncToApprovalBill(bill);
+                    if (bill.getBillRegisterNo() != null) {
+                        syncNewBillDetailStatus(bill.getBillRegisterNo(), "FORWARDED_TO_DISTRIBUTE");
+                    }
+                    count++;
+                }
+            }
+
+            return ResponseEntity.ok(Map.of(
+                "success", true,
+                "forwardedCount", count,
+                "batchNo", batchNo != null ? batchNo : "",
+                "message", "Successfully forwarded " + count + " bill(s) in batch " + (batchNo != null ? batchNo : "") + " to Verifier / Superintendent."
+            ));
+        } catch (Exception e) {
+            e.printStackTrace();
+            return ResponseEntity.status(500).body(Map.of("success", false, "message", "Failed to forward batch: " + e.getMessage()));
+        }
+    }
+
+    @PostMapping("/reverse-route")
+    public ResponseEntity<?> reverseRouteBill(@RequestBody Map<String, Object> payload) {
+        try {
+            Long billId = payload.get("billId") != null ? Long.valueOf(payload.get("billId").toString()) : null;
+            String billRegisterNo = payload.get("billRegisterNo") != null ? payload.get("billRegisterNo").toString().trim() : null;
+            String sourceStage = payload.get("sourceStage") != null ? payload.get("sourceStage").toString().trim() : "A1";
+            String destinationTarget = payload.get("destinationTarget") != null ? payload.get("destinationTarget").toString().trim() : "BILL_ENTRY";
+            String reason = payload.get("reason") != null ? payload.get("reason").toString() : "Pushback from " + sourceStage;
+
+            AssistantBaseTable sourceBill = null;
+            if ("A1".equalsIgnoreCase(sourceStage) && billId != null) {
+                Optional<A1> opt = a1Repository.findById(billId);
+                if (opt.isPresent()) {
+                    sourceBill = opt.get();
+                    a1Repository.delete(opt.get());
+                }
+            } else if ("A2".equalsIgnoreCase(sourceStage) && billId != null) {
+                Optional<A2> opt = a2Repository.findById(billId);
+                if (opt.isPresent()) {
+                    sourceBill = opt.get();
+                    a2Repository.delete(opt.get());
+                }
+            } else if ("A3".equalsIgnoreCase(sourceStage) && billId != null) {
+                Optional<A3> opt = a3Repository.findById(billId);
+                if (opt.isPresent()) {
+                    sourceBill = opt.get();
+                    a3Repository.delete(opt.get());
+                }
+            } else if ("A4".equalsIgnoreCase(sourceStage) && billId != null) {
+                Optional<A4> opt = a4Repository.findById(billId);
+                if (opt.isPresent()) {
+                    sourceBill = opt.get();
+                    a4Repository.delete(opt.get());
+                }
+            } else if (("RC".equalsIgnoreCase(sourceStage) || "ASST".equalsIgnoreCase(sourceStage)) && billId != null) {
+                Optional<AssistantBill> opt = assistantBillRepository.findById(billId);
+                if (opt.isPresent()) {
+                    sourceBill = opt.get();
+                    assistantBillRepository.delete(opt.get());
+                }
+            }
+
+            if (destinationTarget.startsWith("SO") || destinationTarget.contains("STOCK")) {
+                StockOfficerBill sob = new StockOfficerBill();
+                if (sourceBill != null) {
+                    sob.setBillRegisterNo(sourceBill.getBillRegisterNo());
+                    sob.setReceivedDate(sourceBill.getReceivedDate());
+                    sob.setCompanyNameAndAddress(sourceBill.getCompanyNameAndAddress());
+                    sob.setInvoiceNo(sourceBill.getInvoiceNo());
+                    sob.setInvoiceDate(sourceBill.getInvoiceDate());
+                    sob.setAmount(sourceBill.getAmount());
+                    sob.setSupplyOrderNo(sourceBill.getSupplyOrderNo());
+                    sob.setSupplyOrderDate(sourceBill.getSupplyOrderDate());
+                    sob.setSupplyTo(sourceBill.getSupplyTo());
+                    sob.setStockBookName(sourceBill.getStockBookName());
+                    sob.setStockBookPageNo(sourceBill.getStockBookPageNo());
+                    sob.setAttachedInvoiceName(sourceBill.getAttachedInvoiceName());
+                    sob.setAttachedInvoiceType(sourceBill.getAttachedInvoiceType());
+                    sob.setAttachedInvoiceData(sourceBill.getAttachedInvoiceData());
+                    sob.setAttachedSupplyOrderName(sourceBill.getAttachedSupplyOrderName());
+                    sob.setAttachedSupplyOrderType(sourceBill.getAttachedSupplyOrderType());
+                    sob.setAttachedSupplyOrderData(sourceBill.getAttachedSupplyOrderData());
+                } else if (billRegisterNo != null) {
+                    sob.setBillRegisterNo(billRegisterNo);
+                }
+                sob.setTargetStockOfficer(destinationTarget.replace("_", "-"));
+                sob.setStatus("RETURNED_FROM_ASSISTANT");
+                stockOfficerBillRepository.save(sob);
+            } else if ("RC".equalsIgnoreCase(destinationTarget) || "RECORD_CLERK".equalsIgnoreCase(destinationTarget)) {
+                AssistantBill ab = new AssistantBill();
+                if (sourceBill != null) {
+                    copyFields(ab, sourceBill);
+                } else if (billRegisterNo != null) {
+                    ab.setBillRegisterNo(billRegisterNo);
+                }
+                ab.setStatus("RETURNED_FROM_ASSISTANT");
+                ab.setTargetAssistant("RC");
+                assistantBillRepository.save(ab);
+            } else {
+                if (billRegisterNo != null) {
+                    Optional<NewBillDetail> nbOpt = newBillDetailRepository.findByBillRegisterNo(billRegisterNo);
+                    if (nbOpt.isPresent()) {
+                        NewBillDetail nb = nbOpt.get();
+                        nb.setBillStatus("REJECTED_RETURNED");
+                        nb.setCurrentStage("BILL_ENTRY");
+                        newBillDetailRepository.save(nb);
+                    }
+                }
+            }
+
+            return ResponseEntity.ok(Map.of(
+                "success", true,
+                "message", "Bill " + (billRegisterNo != null ? billRegisterNo : billId) + " successfully returned to " + destinationTarget + "."
+            ));
+        } catch (Exception e) {
+            e.printStackTrace();
+            return ResponseEntity.status(500).body(Map.of("success", false, "message", "Failed to reverse route bill: " + e.getMessage()));
         }
     }
 }

@@ -62,6 +62,21 @@ public class AssistantBaseTable {
     @Column(name = "payment_cheque_token_no")
     private String paymentChequeTokenNo;
 
+    @Column(name = "batch_no")
+    private String batchNo;
+
+    @Column(name = "sub_head")
+    private String subHead;
+
+    @Column(name = "gross_amount")
+    private Double grossAmount;
+
+    @Column(name = "operating_date")
+    private LocalDate operatingDate;
+
+    @Column(name = "payment_ref")
+    private String paymentRef;
+
     @Column(name = "status")
     private String status = "ACTIVE";  // ACTIVE, FORWARDED_TO_DISTRIBUTE
 
@@ -163,6 +178,21 @@ public class AssistantBaseTable {
 
     public String getAttachedSupplyOrderType() { return attachedSupplyOrderType; }
     public void setAttachedSupplyOrderType(String attachedSupplyOrderType) { this.attachedSupplyOrderType = attachedSupplyOrderType; }
+
+    public String getBatchNo() { return batchNo; }
+    public void setBatchNo(String batchNo) { this.batchNo = batchNo; }
+
+    public String getSubHead() { return subHead; }
+    public void setSubHead(String subHead) { this.subHead = subHead; }
+
+    public Double getGrossAmount() { return grossAmount; }
+    public void setGrossAmount(Double grossAmount) { this.grossAmount = grossAmount; }
+
+    public LocalDate getOperatingDate() { return operatingDate; }
+    public void setOperatingDate(LocalDate operatingDate) { this.operatingDate = operatingDate; }
+
+    public String getPaymentRef() { return paymentRef; }
+    public void setPaymentRef(String paymentRef) { this.paymentRef = paymentRef; }
 
     public byte[] getAttachedSupplyOrderData() { return attachedSupplyOrderData; }
     public void setAttachedSupplyOrderData(byte[] attachedSupplyOrderData) { this.attachedSupplyOrderData = attachedSupplyOrderData; }
