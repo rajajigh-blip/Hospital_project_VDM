@@ -898,6 +898,18 @@ public class AssistantTableController {
         }
     }
 
+    private void syncToApprovalBill(AssistantBaseTable bill) {
+        if (bill == null || bill.getBillRegisterNo() == null) return;
+        Optional<ApprovalBill> existingOpt = approvalBillRepository.findAll().stream()
+            .filter(b -> bill.getBillRegisterNo().equals(b.getBillRegisterNo()))
+            .findFirst();
+        ApprovalBill appBill = existingOpt.orElse(new ApprovalBill());
+        copyBaseFields(bill, appBill);
+        if (bill.getBatchNo() != null) appBill.setBatchNo(bill.getBatchNo());
+        appBill.setStatus("FORWARDED_TO_DISTRIBUTE");
+        approvalBillRepository.save(appBill);
+    }
+
     private static final java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicInteger> batchSeqMap = new java.util.concurrent.ConcurrentHashMap<>();
 
     @PostMapping("/{assistantType}/create-batch")
@@ -1148,7 +1160,7 @@ public class AssistantTableController {
                     sob.setSupplyOrderDate(sourceBill.getSupplyOrderDate());
                     sob.setSupplyTo(sourceBill.getSupplyTo());
                     sob.setStockBookName(sourceBill.getStockBookName());
-                    sob.setStockBookPageNo(sourceBill.getStockBookPageNo());
+                    sob.setPageNo(sourceBill.getStockBookPageNo());
                     sob.setAttachedInvoiceName(sourceBill.getAttachedInvoiceName());
                     sob.setAttachedInvoiceType(sourceBill.getAttachedInvoiceType());
                     sob.setAttachedInvoiceData(sourceBill.getAttachedInvoiceData());
@@ -1158,13 +1170,13 @@ public class AssistantTableController {
                 } else if (billRegisterNo != null) {
                     sob.setBillRegisterNo(billRegisterNo);
                 }
-                sob.setTargetStockOfficer(destinationTarget.replace("_", "-"));
+                sob.setTargetOfficer(destinationTarget.replace("_", "-"));
                 sob.setStatus("RETURNED_FROM_ASSISTANT");
                 stockOfficerBillRepository.save(sob);
             } else if ("RC".equalsIgnoreCase(destinationTarget) || "RECORD_CLERK".equalsIgnoreCase(destinationTarget)) {
                 AssistantBill ab = new AssistantBill();
                 if (sourceBill != null) {
-                    copyFields(ab, sourceBill);
+                    copyBaseFields(sourceBill, ab);
                 } else if (billRegisterNo != null) {
                     ab.setBillRegisterNo(billRegisterNo);
                 }

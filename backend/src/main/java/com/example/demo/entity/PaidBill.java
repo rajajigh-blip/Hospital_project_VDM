@@ -32,6 +32,9 @@ public class PaidBill {
     @Column(name = "full_invoice_no")
     private String fullInvoiceNo;
 
+    @Column(name = "invoice_date")
+    private LocalDate invoiceDate;
+
     @Column(name = "amount")
     private Double amount;
 
