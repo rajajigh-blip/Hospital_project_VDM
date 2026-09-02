@@ -21,20 +21,9 @@
     <script>
       if ('serviceWorker' in navigator) {
         window.addEventListener('load', () => {
-          navigator.serviceWorker.register('/sw.js?v=' + Date.now())
+          navigator.serviceWorker.register('/sw.js')
             .then(reg => {
-              reg.update();
-              reg.onupdatefound = () => {
-                const installingWorker = reg.installing;
-                if (installingWorker) {
-                  installingWorker.onstatechange = () => {
-                    if (installingWorker.state === 'installed' && navigator.serviceWorker.controller) {
-                      console.log('New version installed, reloading...');
-                      window.location.reload();
-                    }
-                  };
-                }
-              };
+              console.log('PWA ServiceWorker registered:', reg.scope);
             })
             .catch(err => console.log('PWA ServiceWorker error:', err));
         });
