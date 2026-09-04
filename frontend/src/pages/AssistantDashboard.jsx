@@ -927,13 +927,59 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ id: b.id, targetStage: 'JAO_APPROVER' })
-          })
+          }).catch(() => {})
         )
       );
 
-      const targetIds = new Set(targetBills.map(b => b.id));
-      setBills(prev => prev.filter(b => !targetIds.has(b.id)));
-      setAllBills(prev => prev.filter(b => !targetIds.has(b.id)));
+      await Promise.all(
+        targetBills.map(b => 
+          fetch(`${API_BASE_URL}/api/assistant-tables/${assistantType}/${b.id}/forward-to-distribute`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' }
+          }).catch(() => {})
+        )
+      );
+
+      const targetIds = new Set(targetBills.map(b => b.id != null ? String(b.id) : null).filter(Boolean));
+      const targetRegNos = new Set(targetBills.map(b => b.billRegisterNo ? String(b.billRegisterNo).trim() : null).filter(Boolean));
+
+      // Persist JAO forwarded state in localStorage
+      try {
+        const forwardedKey = 'hospital_forwarded_bills_map';
+        const existingMap = JSON.parse(localStorage.getItem(forwardedKey) || '{}');
+        targetBills.forEach(b => {
+          if (b) {
+            const updated = {
+              ...b,
+              status: 'FORWARDED_TO_JAO',
+              forwardedToJaoAt: new Date().toISOString()
+            };
+            if (b.id != null) existingMap[String(b.id)] = updated;
+            if (b.billRegisterNo) existingMap[String(b.billRegisterNo).trim()] = updated;
+          }
+        });
+        localStorage.setItem(forwardedKey, JSON.stringify(existingMap));
+
+        let jaoForwardedIds = JSON.parse(localStorage.getItem('hospital_jao_forwarded_ids') || '[]');
+        targetBills.forEach(b => {
+          if (b.id != null && !jaoForwardedIds.includes(String(b.id))) jaoForwardedIds.push(String(b.id));
+          if (b.billRegisterNo && !jaoForwardedIds.includes(String(b.billRegisterNo).trim())) jaoForwardedIds.push(String(b.billRegisterNo).trim());
+        });
+        localStorage.setItem('hospital_jao_forwarded_ids', JSON.stringify(jaoForwardedIds));
+      } catch (storageErr) {
+        console.error('Error saving forwarded state to storage:', storageErr);
+      }
+
+      // Broadcast update across tabs
+      try {
+        const bc = new BroadcastChannel('hospital_sync_channel');
+        bc.postMessage({ type: 'BATCH_FORWARDED_TO_JAO', batchNo: targetBatchNo, ids: Array.from(targetIds) });
+      } catch (bcErr) {}
+
+      // Immediately remove from pending bills state and add to forwarded state
+      setBills(prev => prev.filter(b => !targetIds.has(String(b.id)) && (!b.billRegisterNo || !targetRegNos.has(String(b.billRegisterNo).trim()))));
+      setForwardedBills(prev => [...targetBills.map(b => ({ ...b, status: 'FORWARDED_TO_JAO' })), ...prev]);
+      setAllBills(prev => prev.map(b => (targetIds.has(String(b.id)) || (b.billRegisterNo && targetRegNos.has(String(b.billRegisterNo).trim()))) ? { ...b, status: 'FORWARDED_TO_JAO' } : b));
       setSelectedBills(new Set());
       setSelectedSuperintendentBatch(null);
       setAppliedGrossSectionFilter('ALL');
@@ -943,7 +989,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         isOpen: true,
         message: `Batch "${targetBatchNo}" (${targetBills.length} பில்கள், ${formattedAmt}) வெற்றிகரமாக JAO / Approval நிலைக்கு Forward செய்யப்பட்டது!`
       });
-      fetchBills();
+      await fetchBills();
     } catch (e) {
       console.error(e);
       alert('Error forwarding batch to JAO.');
@@ -1237,6 +1283,14 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
           return true;
         });
 
+        // Retrieve jaoForwarded IDs from storage
+        let jaoForwardedStorage = new Set();
+        try {
+          jaoForwardedStorage = new Set(JSON.parse(localStorage.getItem('hospital_jao_forwarded_ids') || '[]'));
+        } catch (e) {
+          jaoForwardedStorage = new Set();
+        }
+
         // Merge forwarded map from storage
         let forwardedMap = {};
         try {
@@ -1244,20 +1298,35 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         } catch (e) {}
 
         cleanData = cleanData.map(b => {
-          if (b && (forwardedMap[b.id] || (b.billRegisterNo && forwardedMap[b.billRegisterNo]))) {
-            const saved = forwardedMap[b.id] || forwardedMap[b.billRegisterNo];
-            return { ...b, ...saved };
+          if (!b) return b;
+          let merged = { ...b };
+          const bIdStr = b.id != null ? String(b.id) : '';
+          const bRegStr = b.billRegisterNo ? String(b.billRegisterNo).trim() : '';
+          if (forwardedMap[bIdStr] || (bRegStr && forwardedMap[bRegStr])) {
+            const saved = forwardedMap[bIdStr] || forwardedMap[bRegStr];
+            merged = { ...merged, ...saved };
           }
-          return b;
+          if ((bIdStr && jaoForwardedStorage.has(bIdStr)) || (bRegStr && jaoForwardedStorage.has(bRegStr))) {
+            merged.status = 'FORWARDED_TO_JAO';
+          }
+          return merged;
         });
 
         // For Superintendent (OS), ensure all forwarded assistant bills are available
         if (['OS', 'OS_VERIFIER', 'SD', 'DO', 'SUPERINTENDENT'].includes(typeToFetch)) {
           const osExistingIds = new Set(cleanData.map(b => String(b.id)));
+          const osExistingRegs = new Set(cleanData.map(b => b.billRegisterNo ? String(b.billRegisterNo).trim() : '').filter(Boolean));
           Object.values(forwardedMap).forEach(savedBill => {
-            if (savedBill && !osExistingIds.has(String(savedBill.id))) {
-              cleanData.push(savedBill);
-              osExistingIds.add(String(savedBill.id));
+            if (savedBill && !osExistingIds.has(String(savedBill.id)) && (!savedBill.billRegisterNo || !osExistingRegs.has(String(savedBill.billRegisterNo).trim()))) {
+              let bToAdd = { ...savedBill };
+              const sIdStr = bToAdd.id != null ? String(bToAdd.id) : '';
+              const sRegStr = bToAdd.billRegisterNo ? String(bToAdd.billRegisterNo).trim() : '';
+              if ((sIdStr && jaoForwardedStorage.has(sIdStr)) || (sRegStr && jaoForwardedStorage.has(sRegStr))) {
+                bToAdd.status = 'FORWARDED_TO_JAO';
+              }
+              cleanData.push(bToAdd);
+              if (sIdStr) osExistingIds.add(sIdStr);
+              if (sRegStr) osExistingRegs.add(sRegStr);
             }
           });
         }
@@ -1267,15 +1336,21 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
           const isPaid = b.pendingPaid === 'Paid' || b.pendingPaid === 'paid' || b.status === 'PAID_CLOSED';
           if (isPaid) return false;
 
+          const bIdStr = b.id != null ? String(b.id) : '';
+          const bRegStr = b.billRegisterNo ? String(b.billRegisterNo).trim() : '';
+          const isJaoForwarded = b.status === 'FORWARDED_TO_JAO' || 
+            (b.status && b.status.includes('JAO')) || 
+            (bIdStr && jaoForwardedStorage.has(bIdStr)) ||
+            (bRegStr && jaoForwardedStorage.has(bRegStr));
+
           if (typeToFetch === 'RC') {
-            const rcForwarded = b.status && (b.status.startsWith('FORWARDED_TO_A') || b.status === 'FORWARDED_TO_DISTRIBUTE' || b.status === 'FORWARDED_TO_JAO');
+            const rcForwarded = b.status && (b.status.startsWith('FORWARDED_TO_A') || b.status === 'FORWARDED_TO_DISTRIBUTE' || isJaoForwarded);
             return !rcForwarded;
           } else if (['A1', 'A2', 'A3', 'A4', 'CMCHIS', 'ASST'].includes(typeToFetch)) {
-            const asstForwarded = b.status === 'FORWARDED_TO_DISTRIBUTE' || b.status === 'FORWARDED_TO_JAO';
+            const asstForwarded = b.status === 'FORWARDED_TO_DISTRIBUTE' || isJaoForwarded;
             return !asstForwarded;
           } else if (['OS', 'OS_VERIFIER', 'SD', 'DO', 'SUPERINTENDENT'].includes(typeToFetch)) {
-            const osForwarded = b.status === 'FORWARDED_TO_JAO';
-            return !osForwarded;
+            return !isJaoForwarded;
           } else if (['JAO', 'JAO_APPROVER'].includes(typeToFetch)) {
             return true;
           }
@@ -1288,12 +1363,15 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
           b.pendingPaid === 'paid'
         );
 
-        const forwardedOnly = cleanData.filter(b => 
-          b.status === 'FORWARDED_TO_JAO' && 
-          b.status !== 'PAID_CLOSED' && 
-          b.pendingPaid !== 'Paid' && 
-          b.pendingPaid !== 'paid'
-        );
+        const forwardedOnly = cleanData.filter(b => {
+          const bIdStr = b.id != null ? String(b.id) : '';
+          const bRegStr = b.billRegisterNo ? String(b.billRegisterNo).trim() : '';
+          const isJaoForwarded = b.status === 'FORWARDED_TO_JAO' || (bIdStr && jaoForwardedStorage.has(bIdStr)) || (bRegStr && jaoForwardedStorage.has(bRegStr));
+          return isJaoForwarded && 
+            b.status !== 'PAID_CLOSED' && 
+            b.pendingPaid !== 'Paid' && 
+            b.pendingPaid !== 'paid';
+        });
 
         // Fetch pipeline stats for JAO overview
         try {
@@ -2515,6 +2593,28 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' }
       });
+      if (isDistributeOfficer) {
+        fetch(`${API_BASE_URL}/api/bills/workflow/forward`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id: bill.id, targetStage: 'JAO_APPROVER' })
+        }).catch(() => {});
+
+        try {
+          const bIdStr = bill.id != null ? String(bill.id) : '';
+          const bRegStr = bill.billRegisterNo ? String(bill.billRegisterNo).trim() : '';
+          let jaoForwardedIds = JSON.parse(localStorage.getItem('hospital_jao_forwarded_ids') || '[]');
+          if (bIdStr && !jaoForwardedIds.includes(bIdStr)) jaoForwardedIds.push(bIdStr);
+          if (bRegStr && !jaoForwardedIds.includes(bRegStr)) jaoForwardedIds.push(bRegStr);
+          localStorage.setItem('hospital_jao_forwarded_ids', JSON.stringify(jaoForwardedIds));
+
+          const forwardedKey = 'hospital_forwarded_bills_map';
+          const existingMap = JSON.parse(localStorage.getItem(forwardedKey) || '{}');
+          if (bIdStr && existingMap[bIdStr]) existingMap[bIdStr].status = 'FORWARDED_TO_JAO';
+          if (bRegStr && existingMap[bRegStr]) existingMap[bRegStr].status = 'FORWARDED_TO_JAO';
+          localStorage.setItem(forwardedKey, JSON.stringify(existingMap));
+        } catch (e) {}
+      }
       const data = await res.json();
       if (res.ok && (data.success || data.message)) {
         setSuccessModal({ isOpen: true, message: data.message || (isJaoRole ? 'Bill approved and moved to Paid/Closed list successfully!' : `Bill successfully forwarded to ${targetStageName}!`) });
@@ -2674,13 +2774,25 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ id, targetStage: 'JAO_APPROVER' })
-            })
+            }).catch(() => {})
           )
         );
+        try {
+          let jaoForwardedIds = JSON.parse(localStorage.getItem('hospital_jao_forwarded_ids') || '[]');
+          const forwardedKey = 'hospital_forwarded_bills_map';
+          const existingMap = JSON.parse(localStorage.getItem(forwardedKey) || '{}');
+          selectedBills.forEach(id => {
+            const idStr = String(id);
+            if (!jaoForwardedIds.includes(idStr)) jaoForwardedIds.push(idStr);
+            if (existingMap[idStr]) existingMap[idStr].status = 'FORWARDED_TO_JAO';
+          });
+          localStorage.setItem('hospital_jao_forwarded_ids', JSON.stringify(jaoForwardedIds));
+          localStorage.setItem(forwardedKey, JSON.stringify(existingMap));
+        } catch (e) {}
         setIsBulkEditing(false);
         setSelectedBills(new Set());
         setSuccessModal({ isOpen: true, message: `${selectedBills.size} bill(s) forwarded to JAO successfully!` });
-        fetchBills();
+        await fetchBills();
       } else if (isJaoRole) {
         await Promise.all(
           Array.from(selectedBills).map(id => 
