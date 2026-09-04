@@ -166,8 +166,8 @@ const DepartmentsPage = () => {
                   <UserCheck2 size={22} />
                 </div>
                 <div className="dept-item-info">
-                  <h3 className="dept-item-title">Assistant-1</h3>
-                  <p className="dept-item-subtitle">Assistant-1</p>
+                  <h3 className="dept-item-title">B1 (Assistant-1)</h3>
+                  <p className="dept-item-subtitle">Dashboard B1</p>
                 </div>
                 <div className="dept-item-arrow"><ChevronRight size={16} /></div>
               </div>
@@ -177,8 +177,8 @@ const DepartmentsPage = () => {
                   <UserCheck2 size={22} />
                 </div>
                 <div className="dept-item-info">
-                  <h3 className="dept-item-title">Assistant-2</h3>
-                  <p className="dept-item-subtitle">Assistant-2</p>
+                  <h3 className="dept-item-title">B2 (Assistant-2)</h3>
+                  <p className="dept-item-subtitle">Dashboard B2</p>
                 </div>
                 <div className="dept-item-arrow"><ChevronRight size={16} /></div>
               </div>
@@ -188,8 +188,8 @@ const DepartmentsPage = () => {
                   <UserCheck2 size={22} />
                 </div>
                 <div className="dept-item-info">
-                  <h3 className="dept-item-title">Assistant-3</h3>
-                  <p className="dept-item-subtitle">Assistant-3</p>
+                  <h3 className="dept-item-title">B3 (Assistant-3)</h3>
+                  <p className="dept-item-subtitle">Dashboard B3</p>
                 </div>
                 <div className="dept-item-arrow"><ChevronRight size={16} /></div>
               </div>
@@ -199,8 +199,8 @@ const DepartmentsPage = () => {
                   <UserCheck2 size={22} />
                 </div>
                 <div className="dept-item-info">
-                  <h3 className="dept-item-title">CMCHIS</h3>
-                  <p className="dept-item-subtitle">CMCHIS</p>
+                  <h3 className="dept-item-title">CMCHIS (Assistant-4)</h3>
+                  <p className="dept-item-subtitle">Dashboard CMCHIS</p>
                 </div>
                 <div className="dept-item-arrow"><ChevronRight size={16} /></div>
               </div>

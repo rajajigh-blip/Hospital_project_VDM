@@ -7,12 +7,12 @@ const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org
 
 const ROLE_INFO = {
   RC: { title: 'Record Clerk Login', subtitle: 'Access record verification & file processing queue', icon: FileText },
-  A1: { title: 'Assistant-1 Login', subtitle: 'Access Assistant-1 bill scrutiny & payment calculation queue', icon: Users },
-  A2: { title: 'Assistant-2 Login', subtitle: 'Access Assistant-2 bill scrutiny & payment calculation queue', icon: Users },
-  A3: { title: 'Assistant-3 Login', subtitle: 'Access Assistant-3 bill scrutiny & payment calculation queue', icon: Users },
-  CMCHIS: { title: 'CMCHIS Login', subtitle: 'Access CMCHIS bill scrutiny & payment calculation queue', icon: Users },
-  A4: { title: 'CMCHIS Login', subtitle: 'Access CMCHIS bill scrutiny & payment calculation queue', icon: Users },
-  ASST: { title: 'Assistant-1 Login', subtitle: 'Access Assistant-1 bill scrutiny & payment calculation queue', icon: Users },
+  A1: { title: 'B1 (Assistant-1) Login', subtitle: 'Access B1 (Assistant-1) bill scrutiny & payment calculation queue', icon: Users },
+  A2: { title: 'B2 (Assistant-2) Login', subtitle: 'Access B2 (Assistant-2) bill scrutiny & payment calculation queue', icon: Users },
+  A3: { title: 'B3 (Assistant-3) Login', subtitle: 'Access B3 (Assistant-3) bill scrutiny & payment calculation queue', icon: Users },
+  CMCHIS: { title: 'CMCHIS (Assistant-4) Login', subtitle: 'Access CMCHIS (Assistant-4) bill scrutiny & payment calculation queue', icon: Users },
+  A4: { title: 'CMCHIS (Assistant-4) Login', subtitle: 'Access CMCHIS (Assistant-4) bill scrutiny & payment calculation queue', icon: Users },
+  ASST: { title: 'B1 (Assistant-1) Login', subtitle: 'Access B1 (Assistant-1) bill scrutiny & payment calculation queue', icon: Users },
   OS: { title: 'Office Superintendent Login (Verifier)', subtitle: 'Access verification & approval queue', icon: CheckCircle },
   JAO: { title: 'JAO Login (Approver)', subtitle: 'Access administrative approval & payment queue', icon: Award },
   MO: { title: 'Bill Section Officer – BSO Login (Way-1 Final)', subtitle: 'Access Way-1 final approval queue', icon: Award }

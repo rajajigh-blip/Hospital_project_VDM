@@ -67,10 +67,10 @@ const LandingPage = () => {
                   
                   <div className="dropdown-section-label">4. Record & Verification Sections</div>
                   <Link to="/assistant-login?role=RC" className="dropdown-item">📁 Record Clerk</Link>
-                  <Link to="/assistant-login?role=A1" className="dropdown-item">👤 Assistant-1</Link>
-                  <Link to="/assistant-login?role=A2" className="dropdown-item">👤 Assistant-2</Link>
-                  <Link to="/assistant-login?role=A3" className="dropdown-item">👤 Assistant-3</Link>
-                  <Link to="/assistant-login?role=CMCHIS" className="dropdown-item">👤 CMCHIS</Link>
+                  <Link to="/assistant-login?role=A1" className="dropdown-item">👤 B1 (Assistant-1)</Link>
+                  <Link to="/assistant-login?role=A2" className="dropdown-item">👤 B2 (Assistant-2)</Link>
+                  <Link to="/assistant-login?role=A3" className="dropdown-item">👤 B3 (Assistant-3)</Link>
+                  <Link to="/assistant-login?role=CMCHIS" className="dropdown-item">👤 CMCHIS (Assistant-4)</Link>
                   <Link to="/assistant-login?role=OS" className="dropdown-item">👔 Superintendent</Link>
                   <Link to="/assistant-login?role=JAO" className="dropdown-item">⚖️ JAO</Link>
                   <Link to="/bill-section-login" className="dropdown-item">💼 Bill Section Officer</Link>

@@ -86,10 +86,10 @@ export const LiveReportModal = ({ isOpen, onClose, roleTitle = 'JAO / SUPERINTEN
         if (stageType === 'RC') {
           return !st.startsWith('FORWARDED') && !st.includes('FORWARDED');
         }
-        if (['A1', 'A2', 'A3', 'A4'].includes(stageType)) {
+        if (['A1', 'A2', 'A3', 'A4', 'CMCHIS', 'ASST'].includes(stageType)) {
           return st !== 'FORWARDED_TO_DISTRIBUTE' && st !== 'FORWARDED_TO_JAO' && !st.startsWith('FORWARDED_TO_JAO');
         }
-        if (['OS', 'OS_VERIFIER'].includes(stageType)) {
+        if (['OS', 'OS_VERIFIER', 'SUPERINTENDENT', 'SD', 'DO'].includes(stageType)) {
           return st !== 'FORWARDED_TO_JAO';
         }
         return true;
@@ -108,6 +108,7 @@ export const LiveReportModal = ({ isOpen, onClose, roleTitle = 'JAO / SUPERINTEN
       const a1PendingBills = listA1.filter(b => isPendingForStage(b, 'A1'));
       const a2PendingBills = listA2.filter(b => isPendingForStage(b, 'A2'));
       const a3PendingBills = listA3.filter(b => isPendingForStage(b, 'A3'));
+      const cmchisPendingBills = (listA4.length > 0 ? listA4 : listBills.filter(b => b.subHead?.includes('CMCHIS') || b.assistantTypeSource === 'CMCHIS' || b.sourceAssistant === 'CMCHIS')).filter(b => isPendingForStage(b, 'CMCHIS'));
       const rcPendingBills = listRC.filter(b => isPendingForStage(b, 'RC'));
       const osPendingBills = listOS.filter(b => isPendingForStage(b, 'OS'));
       const jaoPendingBills = listJAO.filter(b => isPendingForStage(b, 'JAO'));
@@ -131,7 +132,7 @@ export const LiveReportModal = ({ isOpen, onClose, roleTitle = 'JAO / SUPERINTEN
       const so5Bills = so5Direct.length > 0 ? so5Direct : rcPendingBills.filter(b => getSO(b).includes('5') || getSO(b).includes('SO-5'));
 
       // Aggregate Paid Bills across all sources
-      const allSources = [...listJAO, ...listOS, ...listA1, ...listA2, ...listA3, ...listRC, ...listBills];
+      const allSources = [...listJAO, ...listOS, ...listA1, ...listA2, ...listA3, ...listA4, ...listRC, ...listBills];
       const paidBillsMap = new Map();
       allSources.forEach(b => {
         if (isPaid(b)) {
@@ -146,8 +147,8 @@ export const LiveReportModal = ({ isOpen, onClose, roleTitle = 'JAO / SUPERINTEN
       const paidBillsAmount = getSum(allPaidBills);
 
       // Total Pending across all active stages (including JAO)
-      const totalPendingCount = billingEntryPending.length + so1Bills.length + so2Bills.length + so3Bills.length + so4Bills.length + so5Bills.length + rcPendingBills.length + a1PendingBills.length + a2PendingBills.length + a3PendingBills.length + osPendingBills.length + jaoPendingBills.length;
-      const totalPendingAmount = getSum(billingEntryPending) + getSum(so1Bills) + getSum(so2Bills) + getSum(so3Bills) + getSum(so4Bills) + getSum(so5Bills) + getSum(rcPendingBills) + getSum(a1PendingBills) + getSum(a2PendingBills) + getSum(a3PendingBills) + getSum(osPendingBills) + getSum(jaoPendingBills);
+      const totalPendingCount = billingEntryPending.length + so1Bills.length + so2Bills.length + so3Bills.length + so4Bills.length + so5Bills.length + rcPendingBills.length + a1PendingBills.length + a2PendingBills.length + a3PendingBills.length + cmchisPendingBills.length + osPendingBills.length + jaoPendingBills.length;
+      const totalPendingAmount = getSum(billingEntryPending) + getSum(so1Bills) + getSum(so2Bills) + getSum(so3Bills) + getSum(so4Bills) + getSum(so5Bills) + getSum(rcPendingBills) + getSum(a1PendingBills) + getSum(a2PendingBills) + getSum(a3PendingBills) + getSum(cmchisPendingBills) + getSum(osPendingBills) + getSum(jaoPendingBills);
 
       // Total Dashboard Bills Without JAO (Total pending count & amount excluding JAO)
       const billsWithoutJAO = [
@@ -161,10 +162,11 @@ export const LiveReportModal = ({ isOpen, onClose, roleTitle = 'JAO / SUPERINTEN
         ...a1PendingBills,
         ...a2PendingBills,
         ...a3PendingBills,
+        ...cmchisPendingBills,
         ...osPendingBills
       ];
-      const totalWithoutJAOCount = billingEntryPending.length + so1Bills.length + so2Bills.length + so3Bills.length + so4Bills.length + so5Bills.length + rcPendingBills.length + a1PendingBills.length + a2PendingBills.length + a3PendingBills.length + osPendingBills.length;
-      const totalWithoutJAOAmount = getSum(billingEntryPending) + getSum(so1Bills) + getSum(so2Bills) + getSum(so3Bills) + getSum(so4Bills) + getSum(so5Bills) + getSum(rcPendingBills) + getSum(a1PendingBills) + getSum(a2PendingBills) + getSum(a3PendingBills) + getSum(osPendingBills);
+      const totalWithoutJAOCount = billingEntryPending.length + so1Bills.length + so2Bills.length + so3Bills.length + so4Bills.length + so5Bills.length + rcPendingBills.length + a1PendingBills.length + a2PendingBills.length + a3PendingBills.length + cmchisPendingBills.length + osPendingBills.length;
+      const totalWithoutJAOAmount = getSum(billingEntryPending) + getSum(so1Bills) + getSum(so2Bills) + getSum(so3Bills) + getSum(so4Bills) + getSum(so5Bills) + getSum(rcPendingBills) + getSum(a1PendingBills) + getSum(a2PendingBills) + getSum(a3PendingBills) + getSum(cmchisPendingBills) + getSum(osPendingBills);
 
       const mergedStats = {
         billingEntry: { name: 'Billing Entry', code: 'BILLING_ENTRY', count: billingEntryPending.length, amount: getSum(billingEntryPending), bills: billingEntryPending, color: '#2563eb', bg: '#eff6ff', border: '#bfdbfe', icon: '📝' },
@@ -177,7 +179,8 @@ export const LiveReportModal = ({ isOpen, onClose, roleTitle = 'JAO / SUPERINTEN
         
         b1: { name: 'B1 (Assistant-1)', code: 'A1', count: a1PendingBills.length, amount: getSum(a1PendingBills), bills: a1PendingBills, color: '#15803d', bg: '#f0fdf4', border: '#86efac', icon: '📋' },
         b2: { name: 'B2 (Assistant-2)', code: 'A2', count: a2PendingBills.length, amount: getSum(a2PendingBills), bills: a2PendingBills, color: '#1d4ed8', bg: '#eff6ff', border: '#93c5fd', icon: '📋' },
-        cmchis: { name: 'CMCHIS (B3/A3)', code: 'CMCHIS', count: a3PendingBills.length, amount: getSum(a3PendingBills), bills: a3PendingBills, color: '#6b21a8', bg: '#faf5ff', border: '#d8b4fe', icon: '🏢' },
+        b3: { name: 'B3 (Assistant-3)', code: 'A3', count: a3PendingBills.length, amount: getSum(a3PendingBills), bills: a3PendingBills, color: '#0891b2', bg: '#ecfeff', border: '#a5f3fc', icon: '📋' },
+        cmchis: { name: 'CMCHIS (A4)', code: 'CMCHIS', count: cmchisPendingBills.length, amount: getSum(cmchisPendingBills), bills: cmchisPendingBills, color: '#6b21a8', bg: '#faf5ff', border: '#d8b4fe', icon: '🏢' },
         os: { name: 'OS / Superintendent', code: 'OS', count: osPendingBills.length, amount: getSum(osPendingBills), bills: osPendingBills, color: '#c2410c', bg: '#fff7ed', border: '#fed7aa', icon: '🛡️' },
         jao: { name: 'JAO (Junior Accounts Officer)', code: 'JAO', count: jaoPendingBills.length, amount: getSum(jaoPendingBills), bills: jaoPendingBills, color: '#be123c', bg: '#fff1f2', border: '#fecdd3', icon: '⚖️' },
         
