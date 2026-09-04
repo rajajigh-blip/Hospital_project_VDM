@@ -1318,8 +1318,8 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
           return merged;
         });
 
-        // For Superintendent (OS), ensure all forwarded assistant bills are available
-        if (['OS', 'OS_VERIFIER', 'SD', 'DO', 'SUPERINTENDENT'].includes(typeToFetch)) {
+        // For Superintendent (OS) and JAO, ensure all forwarded assistant bills are available
+        if (['OS', 'OS_VERIFIER', 'SD', 'DO', 'SUPERINTENDENT', 'JAO', 'JAO_APPROVER'].includes(typeToFetch)) {
           const osExistingIds = new Set(cleanData.map(b => String(b.id)));
           const osExistingRegs = new Set(cleanData.map(b => b.billRegisterNo ? String(b.billRegisterNo).trim() : '').filter(Boolean));
           Object.values(forwardedMap).forEach(savedBill => {
@@ -4722,7 +4722,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
             }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontWeight: '800', color: '#be185d', fontSize: '0.88rem' }}>
                 <Filter size={18} color="#be185d" />
-                <span>Select Bill Gross Amount-B2,B3,CMCHIS:</span>
+                <span>Select Batch & Gross Amount (B1, B2, B3, CMCHIS):</span>
               </div>
               <select
                 value={selectedGrossSectionFilter}
@@ -4744,10 +4744,10 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                   cursor: 'pointer'
                 }}
               >
-                <option value="ALL">All Gross Amounts & Sections (அனைத்து Gross Amount & பிரிவுகள்)</option>
+                <option value="ALL">All Batches & Gross Amounts (அனைத்து Batch & பிரிவுகள்)</option>
                 {grossSectionOptions.map(opt => (
                   <option key={opt.key} value={opt.key}>
-                    {opt.batchNo ? `[${opt.batchNo}] ` : ''}₹{opt.grossAmt.toLocaleString('en-IN', { minimumFractionDigits: 2 })} - {opt.sectionCode} ({opt.count} Bills)
+                    {opt.batchNo ? `🏷️ [${opt.batchNo}] ` : ''}₹{opt.grossAmt.toLocaleString('en-IN', { minimumFractionDigits: 2 })} - {opt.sectionLabel || opt.sectionCode} ({opt.count} Bills)
                   </option>
                 ))}
               </select>
@@ -5204,7 +5204,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
             </div>
           ) : (
             <>
-            {isSuperintendent && activeTab === 'tasks' && (
+            {(isSuperintendent || isJao) && (activeTab === 'tasks' || activeTab === 'pending' || activeTab === 'all') && (
               (selectedSuperintendentBatch || (appliedGrossSectionFilter && appliedGrossSectionFilter !== 'ALL')) ? (() => {
                 const currentBatchTotal = filteredBills.reduce((sum, b) => sum + (parseFloat(b.amount) || parseFloat(b.billNetAmount) || 0), 0);
                 const currentBatchLabel = selectedSuperintendentBatch || (filteredBills[0]?.batchNo ? formatBatchNumber(filteredBills[0].batchNo) : appliedGrossSectionFilter);
