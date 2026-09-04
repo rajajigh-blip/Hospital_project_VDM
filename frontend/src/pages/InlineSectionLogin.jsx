@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { Lock, User, LogIn, AlertCircle, Package, Truck, Users, Receipt } from 'lucide-react';
 import './LoginPage.css';
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080';
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
 
 const InlineSectionLogin = ({ sectionId, sectionType, unifiedType, onSuccess }) => {
   const [identifier, setIdentifier] = useState('');

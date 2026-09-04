@@ -9,7 +9,7 @@ import { LiveReportModal } from '../components/LiveReportModal';
 import { RobotoRegular } from '../assets/Roboto-Regular';
 import './StockDashboard.css';
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080';
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
 
 const formatCurrency = (amt) => {
   return '₹' + (Number(amt) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });

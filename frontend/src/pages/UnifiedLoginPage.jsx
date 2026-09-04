@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { Lock, User, CheckCircle2, AlertCircle, Loader2, ShieldCheck, Activity, Eye, EyeOff, LogIn } from 'lucide-react';
 import './LoginPage.css'; // Reusing existing styles
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080';
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
 
 const SuccessBanner = ({ msg }) => (
   <div className="auth-banner auth-banner--success" style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '10px', backgroundColor: '#d1fae5', color: '#065f46', borderRadius: '4px', marginBottom: '15px' }}>
