@@ -1046,7 +1046,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         fetch(`${API_BASE_URL}/api/assistant-tables/RC`).then(r => r.ok ? r.json() : []),
         fetch(`${API_BASE_URL}/api/assistant-tables/OS`).then(r => r.ok ? r.json() : []),
         fetch(`${API_BASE_URL}/api/assistant-tables/JAO`).then(r => r.ok ? r.json() : []),
-        fetch(`${API_BASE_URL}/api/bills`).then(r => r.ok ? r.json() : []),
+        fetch(`${API_BASE_URL}/api/bills/registering?size=10000`).then(r => r.ok ? r.json() : fetch(`${API_BASE_URL}/api/bills`).then(r2 => r2.ok ? r2.json() : [])),
         fetch(`${API_BASE_URL}/api/stock-officer-bills/officer/SO-1`).then(r => r.ok ? r.json() : []),
         fetch(`${API_BASE_URL}/api/stock-officer-bills/officer/SO-2`).then(r => r.ok ? r.json() : []),
         fetch(`${API_BASE_URL}/api/stock-officer-bills/officer/SO-3`).then(r => r.ok ? r.json() : []),
@@ -1135,7 +1135,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
       const osPendingBills = listOS.filter(b => isPendingForStage(b, 'OS') && !isDeleted(b));
       const jaoPendingBills = listJAO.filter(b => isPendingForStage(b, 'JAO') && !isDeleted(b));
 
-      const billingEntryPending = listBills.filter(b => !isPaid(b) && !isDeleted(b) && (b.billStatus === 'PENDING' || !b.billStatus || b.billStatus === 'SAVED' || b.status === 'SAVED'));
+      const billingEntryPending = listBills.filter(b => !isPaid(b) && !isDeleted(b) && (b.currentStage === 'REGISTERING' || b.billStatus === 'PENDING' || !b.billStatus || b.billStatus === 'SAVED' || b.status === 'SAVED' || b.status === 'REGISTERING' || !b.status || b.status === 'PENDING'));
 
       const getSO = (b) => String(b.targetStockOfficer || b.stockOfficer || b.billForwardTo || b.targetOfficer || '').toUpperCase();
       const so1Direct = listSO1.filter(b => !isPaid(b) && !isDeleted(b) && b.status !== 'FORWARDED_TO_DISTRIBUTE' && b.status !== 'FORWARDED');
@@ -2541,6 +2541,26 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
       };
     });
   }, [filteredBills]);
+
+  const filteredDeletedBills = useMemo(() => {
+    if (!deletedBills || !Array.isArray(deletedBills)) return [];
+    if (!deletedBillsSearch || !deletedBillsSearch.trim()) return deletedBills;
+    const q = deletedBillsSearch.trim().toLowerCase();
+    return deletedBills.filter(b => {
+      if (!b) return false;
+      const match = (val) => val != null && String(val).toLowerCase().includes(q);
+      return (
+        match(b.billRegisterNo) ||
+        match(b.companyNameAndAddress) ||
+        match(b.companyName) ||
+        match(b.invoiceNo) ||
+        match(b.invoiceDate) ||
+        match(b.amount) ||
+        match(b.supplyOrderNo) ||
+        match(b.stockBookName)
+      );
+    });
+  }, [deletedBills, deletedBillsSearch]);
 
   const handleSelectAll = (e) => {
     if (e.target.checked) {

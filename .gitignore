@@ -13,3 +13,6 @@ backend/target/
 backups/
 scratch/
 .env*
+
+.vercel
+.env*
