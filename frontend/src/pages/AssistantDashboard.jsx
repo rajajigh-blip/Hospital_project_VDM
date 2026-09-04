@@ -1512,7 +1512,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         'Status': b.status === 'REJECTED' 
           ? 'REJECTED' 
           : (b.status === 'FORWARDED_TO_DISTRIBUTE' || b.status === 'FORWARDED_TO_JAO') 
-            ? 'Forwarded to JAO' 
+            ? (['JAO', 'JAO_APPROVER'].includes(assistantType) ? 'waiting for approval' : 'Forwarded to JAO') 
             : (b.paymentMode || b.paymentChequeTokenNo || b.paidDate) 
               ? 'Ready to Forward' 
               : 'Pending Update',
@@ -5411,7 +5411,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                             </span>
                           ) : (bill.status === 'FORWARDED_TO_DISTRIBUTE' || bill.status === 'FORWARDED_TO_JAO') ? (
                             <span style={{ backgroundColor: '#e0e7ff', color: '#3730a3', padding: '0.25rem 0.6rem', borderRadius: '9999px', fontSize: '0.75rem', fontWeight: '700', whiteSpace: 'nowrap', display: 'inline-block', width: 'fit-content' }}>
-                              ✓ Forwarded to JAO
+                              {['JAO', 'JAO_APPROVER'].includes(assistantType) ? '✓ waiting for approval' : '✓ Forwarded to JAO'}
                             </span>
                           ) : (bill.paymentMode || bill.paymentChequeTokenNo || bill.paidDate) ? (
                             <span style={{ backgroundColor: '#e0f2fe', color: '#0369a1', padding: '0.25rem 0.6rem', borderRadius: '9999px', fontSize: '0.75rem', fontWeight: '700', whiteSpace: 'nowrap', display: 'inline-block', width: 'fit-content' }}>
