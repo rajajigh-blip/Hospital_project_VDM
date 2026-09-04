@@ -894,18 +894,30 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
   }, [bills, isSuperintendent]);
 
   const handleForwardSuperintendentBatchToJao = async (batchGroup) => {
-    const targetBatchNo = batchGroup?.batchNo || selectedSuperintendentBatch;
-    const targetBills = batchGroup?.bills || bills.filter(b => {
-      const bNo = (b.batchNo && String(b.batchNo).trim()) ? String(b.batchNo).trim() : (b.assistantTypeSource ? `${b.assistantTypeSource}-Batch` : (b.status?.includes('A1') ? 'A1-Batch' : b.status?.includes('A2') ? 'A2-Batch' : b.status?.includes('A3') ? 'A3-Batch' : 'General-Batch'));
-      return bNo === targetBatchNo;
-    });
+    let targetBatchNo = batchGroup?.batchNo || selectedSuperintendentBatch;
+    let targetBills = batchGroup?.bills;
+
+    if (!targetBills && appliedGrossSectionFilter && appliedGrossSectionFilter !== 'ALL') {
+      targetBills = filteredBills;
+      targetBatchNo = targetBatchNo || (targetBills[0]?.batchNo ? formatBatchNumber(targetBills[0].batchNo) : appliedGrossSectionFilter);
+    }
+
+    if (!targetBills) {
+      targetBills = bills.filter(b => {
+        const bNo = (b.batchNo && String(b.batchNo).trim()) ? String(b.batchNo).trim() : (b.assistantTypeSource ? `${b.assistantTypeSource}-Batch` : (b.status?.includes('A1') ? 'A1-Batch' : b.status?.includes('A2') ? 'A2-Batch' : b.status?.includes('A3') ? 'A3-Batch' : 'General-Batch'));
+        return bNo === targetBatchNo;
+      });
+    }
 
     if (!targetBills || targetBills.length === 0) {
       alert('இந்த Batch-ல் பில்கள் எதுவும் இல்லை.');
       return;
     }
 
-    if (!window.confirm(`Batch "${targetBatchNo}"-ல் உள்ள ${targetBills.length} பில்களையும் சரிபார்த்து விட்டீர்களா? JAO / Approval-க்கு Forward செய்யவா?`)) return;
+    const totalBatchAmt = targetBills.reduce((sum, b) => sum + (parseFloat(b.amount) || parseFloat(b.billNetAmount) || 0), 0);
+    const formattedAmt = formatCurrency(totalBatchAmt);
+
+    if (!window.confirm(`Batch "${targetBatchNo}" (${targetBills.length} பில்கள், மொத்த தொகை: ${formattedAmt})-ஐ JAO / Approval-க்கு Forward செய்யவா?`)) return;
 
     setIsForwardingBulk(true);
     try {
@@ -924,10 +936,12 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
       setAllBills(prev => prev.filter(b => !targetIds.has(b.id)));
       setSelectedBills(new Set());
       setSelectedSuperintendentBatch(null);
+      setAppliedGrossSectionFilter('ALL');
+      setSelectedGrossSectionFilter('ALL');
 
       setSuccessModal({
         isOpen: true,
-        message: `Batch "${targetBatchNo}" வெற்றிகரமாக JAO / Approval நிலைக்கு Forward செய்யப்பட்டது!`
+        message: `Batch "${targetBatchNo}" (${targetBills.length} பில்கள், ${formattedAmt}) வெற்றிகரமாக JAO / Approval நிலைக்கு Forward செய்யப்பட்டது!`
       });
       fetchBills();
     } catch (e) {
@@ -4164,279 +4178,278 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
             flexDirection: 'column',
             gap: '0.5rem'
           }}>
-            {/* ROW 1: Selection Controls & Action Buttons */}
-            <div style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              flexWrap: 'wrap',
-              gap: '0.6rem'
-            }}>
-              {/* Left: Select All Checkbox + Quick Select Pills */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
-                <label style={{ 
-                  display: 'flex', 
-                  alignItems: 'center', 
-                  gap: '0.45rem', 
-                  fontWeight: '700', 
-                  color: '#1e293b', 
-                  cursor: 'pointer', 
-                  fontSize: '0.88rem',
-                  backgroundColor: selectedBills.size > 0 ? '#fdf2f8' : '#f8fafc',
-                  padding: '0.3rem 0.6rem',
-                  borderRadius: '0.4rem',
-                  border: selectedBills.size > 0 ? '1px solid #fbcfe8' : '1px solid #e2e8f0'
-                }}>
-                  <input 
-                    type="checkbox"
-                    checked={filteredBills.length > 0 && selectedBills.size === filteredBills.length}
-                    onChange={handleSelectAll}
-                    style={{ width: '16px', height: '16px', cursor: 'pointer', accentColor: '#be185d' }}
-                  />
-                  <span>Select All ({filteredBills.length})</span>
-                </label>
-                
-                {selectedBills.size > 0 && (
-                  <span style={{ backgroundColor: '#be185d', color: 'white', padding: '0.15rem 0.55rem', borderRadius: '9999px', fontSize: '0.78rem', fontWeight: '700' }}>
-                    {selectedBills.size} Selected
-                  </span>
-                )}
-
-                {/* Quick Select Buttons */}
-                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem', backgroundColor: '#f8fafc', padding: '0.2rem 0.4rem', borderRadius: '0.4rem', border: '1px solid #e2e8f0' }}>
-                  <span style={{ fontSize: '0.78rem', fontWeight: '800', color: '#475569', marginRight: '0.15rem' }}>
-                    ⚡ Quick:
-                  </span>
-                  {[50, 60, 70, 100, 200].map(num => (
-                    <button
-                      key={num}
-                      onClick={() => handleQuickSelectBills(num)}
-                      style={{
-                        padding: '0.2rem 0.45rem',
-                        fontSize: '0.78rem',
-                        fontWeight: '700',
-                        backgroundColor: selectedBills.size === num ? '#4f46e5' : '#ffffff',
-                        color: selectedBills.size === num ? '#ffffff' : '#475569',
-                        border: selectedBills.size === num ? '1px solid #4f46e5' : '1px solid #cbd5e1',
-                        borderRadius: '0.3rem',
-                        cursor: 'pointer',
-                        lineHeight: 1.2
-                      }}
-                    >
-                      {num}
-                    </button>
-                  ))}
-                  
-                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.15rem', marginLeft: '0.15rem' }}>
-                    <input
-                      type="number"
-                      placeholder="Qty"
-                      value={customSelectCount}
-                      onChange={(e) => setCustomSelectCount(e.target.value)}
-                      style={{
-                        width: '55px',
-                        padding: '0.2rem 0.35rem',
-                        fontSize: '0.78rem',
-                        border: '1px solid #cbd5e1',
-                        borderRadius: '0.3rem',
-                        outline: 'none',
-                        lineHeight: 1.2
-                      }}
-                    />
-                    <button
-                      onClick={() => handleQuickSelectBills(customSelectCount)}
-                      disabled={!customSelectCount}
-                      style={{
-                        padding: '0.2rem 0.45rem',
-                        fontSize: '0.78rem',
-                        fontWeight: '700',
-                        backgroundColor: '#3b82f6',
-                        color: '#ffffff',
-                        border: 'none',
-                        borderRadius: '0.3rem',
-                        cursor: customSelectCount ? 'pointer' : 'not-allowed',
-                        lineHeight: 1.2
-                      }}
-                    >
-                      Set
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-              {/* Right: Action Buttons */}
-              <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center' }}>
-                {assistantType === 'RC' && (
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
-                    <span style={{ fontSize: '0.82rem', fontWeight: '700', color: '#475569' }}>Target:</span>
-                    <select
-                      value={bulkTargetAssistant}
-                      onChange={(e) => setBulkTargetAssistant(e.target.value)}
-                      style={{ 
-                        padding: '0.35rem 0.6rem', 
-                        fontSize: '0.82rem', 
-                        borderRadius: '0.35rem', 
-                        border: '1.5px solid #be185d', 
-                        backgroundColor: '#ffffff', 
-                        color: '#be185d', 
-                        fontWeight: '800', 
-                        cursor: 'pointer'
-                      }}
-                    >
-                      <option value="A1">Bill Section-1 (A1)</option>
-                      <option value="A2">Bill Section-2 (A2)</option>
-                      <option value="A3">Bill Section-3 (A3)</option>
-                      <option value="CMCHIS">CMCHIS (A4)</option>
-                    </select>
-                  </div>
-                )}
-
-                {/* Bulk Payment / Forward to JAO Button */}
-                <button
-                  onClick={handleOpenBulkPaymentModal}
-                  disabled={selectedBills.size === 0}
-                  style={{ 
-                    backgroundColor: selectedBills.size > 0 ? '#16a34a' : '#cbd5e1', 
-                    color: 'white', 
-                    padding: '0.4rem 0.9rem', 
-                    borderRadius: '0.35rem', 
-                    border: 'none', 
-                    fontWeight: '800', 
-                    cursor: selectedBills.size > 0 ? 'pointer' : 'not-allowed', 
+            {/* ROW 1: Selection Controls & Action Buttons (Hidden on Superintendent Dashboard - Batch-only mode) */}
+            {!isSuperintendent && (
+              <div style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                flexWrap: 'wrap',
+                gap: '0.6rem'
+              }}>
+                {/* Left: Select All Checkbox + Quick Select Pills */}
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
+                  <label style={{ 
                     display: 'flex', 
                     alignItems: 'center', 
-                    gap: '0.35rem',
-                    fontSize: '0.85rem',
-                    boxShadow: selectedBills.size > 0 ? '0 2px 4px rgba(22, 163, 74, 0.3)' : 'none'
-                  }}
-                >
-                  <CreditCard size={15} />
-                  {isSuperintendent 
-                    ? `🚀 Forward to Approval (JAO) (${selectedBills.size}) ${selectedBillsSummary.netSum > 0 ? `• ₹${selectedBillsSummary.formattedNetSum}` : ''}`
-                    : `Bulk Payment (${selectedBills.size}) ${selectedBillsSummary.netSum > 0 ? `• ₹${selectedBillsSummary.formattedNetSum}` : ''}`
-                  }
-                </button>
+                    gap: '0.45rem', 
+                    fontWeight: '700', 
+                    color: '#1e293b', 
+                    cursor: 'pointer', 
+                    fontSize: '0.88rem',
+                    backgroundColor: selectedBills.size > 0 ? '#fdf2f8' : '#f8fafc',
+                    padding: '0.3rem 0.6rem',
+                    borderRadius: '0.4rem',
+                    border: selectedBills.size > 0 ? '1px solid #fbcfe8' : '1px solid #e2e8f0'
+                  }}>
+                    <input 
+                      type="checkbox"
+                      checked={filteredBills.length > 0 && selectedBills.size === filteredBills.length}
+                      onChange={handleSelectAll}
+                      style={{ width: '16px', height: '16px', cursor: 'pointer', accentColor: '#be185d' }}
+                    />
+                    <span>Select All ({filteredBills.length})</span>
+                  </label>
+                  
+                  {selectedBills.size > 0 && (
+                    <span style={{ backgroundColor: '#be185d', color: 'white', padding: '0.15rem 0.55rem', borderRadius: '9999px', fontSize: '0.78rem', fontWeight: '700' }}>
+                      {selectedBills.size} Selected
+                    </span>
+                  )}
 
-                {/* Return / Back Push Button (JAO Dashboard) */}
-                {isJao && (
+                  {/* Quick Select Buttons */}
+                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem', backgroundColor: '#f8fafc', padding: '0.2rem 0.4rem', borderRadius: '0.4rem', border: '1px solid #e2e8f0' }}>
+                    <span style={{ fontSize: '0.78rem', fontWeight: '800', color: '#475569', marginRight: '0.15rem' }}>
+                      ⚡ Quick:
+                    </span>
+                    {[50, 60, 70, 100, 200].map(num => (
+                      <button
+                        key={num}
+                        onClick={() => handleQuickSelectBills(num)}
+                        style={{
+                          padding: '0.2rem 0.45rem',
+                          fontSize: '0.78rem',
+                          fontWeight: '700',
+                          backgroundColor: selectedBills.size === num ? '#4f46e5' : '#ffffff',
+                          color: selectedBills.size === num ? '#ffffff' : '#475569',
+                          border: selectedBills.size === num ? '1px solid #4f46e5' : '1px solid #cbd5e1',
+                          borderRadius: '0.3rem',
+                          cursor: 'pointer',
+                          lineHeight: 1.2
+                        }}
+                      >
+                        {num}
+                      </button>
+                    ))}
+                    
+                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.15rem', marginLeft: '0.15rem' }}>
+                      <input
+                        type="number"
+                        placeholder="Qty"
+                        value={customSelectCount}
+                        onChange={(e) => setCustomSelectCount(e.target.value)}
+                        style={{
+                          width: '55px',
+                          padding: '0.2rem 0.35rem',
+                          fontSize: '0.78rem',
+                          border: '1px solid #cbd5e1',
+                          borderRadius: '0.3rem',
+                          outline: 'none',
+                          lineHeight: 1.2
+                        }}
+                      />
+                      <button
+                        onClick={() => handleQuickSelectBills(customSelectCount)}
+                        disabled={!customSelectCount}
+                        style={{
+                          padding: '0.2rem 0.45rem',
+                          fontSize: '0.78rem',
+                          fontWeight: '700',
+                          backgroundColor: '#3b82f6',
+                          color: '#ffffff',
+                          border: 'none',
+                          borderRadius: '0.3rem',
+                          cursor: customSelectCount ? 'pointer' : 'not-allowed',
+                          lineHeight: 1.2
+                        }}
+                      >
+                        Set
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Right: Action Buttons */}
+                <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center' }}>
+                  {assistantType === 'RC' && (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                      <span style={{ fontSize: '0.82rem', fontWeight: '700', color: '#475569' }}>Target:</span>
+                      <select
+                        value={bulkTargetAssistant}
+                        onChange={(e) => setBulkTargetAssistant(e.target.value)}
+                        style={{ 
+                          padding: '0.35rem 0.6rem', 
+                          fontSize: '0.82rem', 
+                          borderRadius: '0.35rem', 
+                          border: '1.5px solid #be185d', 
+                          backgroundColor: '#ffffff', 
+                          color: '#be185d', 
+                          fontWeight: '800', 
+                          cursor: 'pointer'
+                        }}
+                      >
+                        <option value="A1">Bill Section-1 (A1)</option>
+                        <option value="A2">Bill Section-2 (A2)</option>
+                        <option value="A3">Bill Section-3 (A3)</option>
+                        <option value="CMCHIS">CMCHIS (A4)</option>
+                      </select>
+                    </div>
+                  )}
+
+                  {/* Bulk Payment Button */}
                   <button
-                    onClick={() => {
-                      const firstSelectedId = Array.from(selectedBills)[0];
-                      const firstBill = bills.find(b => b.id === firstSelectedId);
-                      if (firstBill) handleOpenReverseRouteModal(firstBill);
-                      else handleBulkReturn();
-                    }}
+                    onClick={handleOpenBulkPaymentModal}
                     disabled={selectedBills.size === 0}
                     style={{ 
-                      backgroundColor: selectedBills.size > 0 ? '#d97706' : '#cbd5e1', 
+                      backgroundColor: selectedBills.size > 0 ? '#16a34a' : '#cbd5e1', 
                       color: 'white', 
-                      padding: '0.4rem 0.85rem', 
+                      padding: '0.4rem 0.9rem', 
                       borderRadius: '0.35rem', 
                       border: 'none', 
-                      fontWeight: '700', 
+                      fontWeight: '800', 
                       cursor: selectedBills.size > 0 ? 'pointer' : 'not-allowed', 
                       display: 'flex', 
                       alignItems: 'center', 
                       gap: '0.35rem',
-                      fontSize: '0.85rem'
+                      fontSize: '0.85rem',
+                      boxShadow: selectedBills.size > 0 ? '0 2px 4px rgba(22, 163, 74, 0.3)' : 'none'
                     }}
-                    title="Return / Pushback selected bills"
                   >
-                    <ArrowLeft size={15} />
-                    Return ({selectedBills.size})
+                    <CreditCard size={15} />
+                    Bulk Payment ({selectedBills.size}) {selectedBillsSummary.netSum > 0 ? `• ₹${selectedBillsSummary.formattedNetSum}` : ''}
                   </button>
-                )}
 
-                {activeTab === 'paid' ? (
-                  <button
-                    onClick={handleBulkPaid}
-                    disabled={selectedBills.size === 0}
-                    style={{ 
-                      backgroundColor: selectedBills.size > 0 ? '#7c3aed' : '#cbd5e1', 
-                      color: 'white', 
-                      padding: '0.4rem 0.85rem', 
-                      borderRadius: '0.35rem', 
-                      border: 'none', 
-                      fontWeight: '700', 
-                      cursor: selectedBills.size > 0 ? 'pointer' : 'not-allowed', 
-                      display: 'flex', 
-                      alignItems: 'center', 
-                      gap: '0.35rem',
-                      fontSize: '0.85rem'
-                    }}
-                  >
-                    <Check size={15} />
-                    Bulk Paid ({selectedBills.size})
-                  </button>
-                ) : (assistantType === 'RC' || isJao) && (
-                  <button
-                    onClick={handleBulkForwardToDistribute}
-                    disabled={selectedBills.size === 0 || isForwardingBulk}
-                    style={{ 
-                      backgroundColor: selectedBills.size > 0 ? '#4f46e5' : '#cbd5e1', 
-                      color: 'white', 
-                      padding: '0.4rem 0.85rem', 
-                      borderRadius: '0.35rem', 
-                      border: 'none', 
-                      fontWeight: '700', 
-                      cursor: selectedBills.size > 0 && !isForwardingBulk ? 'pointer' : 'not-allowed', 
-                      display: 'flex', 
-                      alignItems: 'center', 
-                      gap: '0.35rem',
-                      fontSize: '0.85rem'
-                    }}
-                  >
-                    <ArrowRight size={15} />
-                    {isForwardingBulk 
-                      ? 'Processing...' 
-                      : assistantType === 'RC' 
-                      ? `Forward (${selectedBills.size})` 
-                      : `Approve (${selectedBills.size})`}
-                  </button>
-                )}
+                  {/* Return / Back Push Button (JAO Dashboard) */}
+                  {isJao && (
+                    <button
+                      onClick={() => {
+                        const firstSelectedId = Array.from(selectedBills)[0];
+                        const firstBill = bills.find(b => b.id === firstSelectedId);
+                        if (firstBill) handleOpenReverseRouteModal(firstBill);
+                        else handleBulkReturn();
+                      }}
+                      disabled={selectedBills.size === 0}
+                      style={{ 
+                        backgroundColor: selectedBills.size > 0 ? '#ea580c' : '#cbd5e1', 
+                        color: 'white', 
+                        padding: '0.4rem 0.85rem', 
+                        borderRadius: '0.35rem', 
+                        border: 'none', 
+                        fontWeight: '700', 
+                        cursor: selectedBills.size > 0 ? 'pointer' : 'not-allowed', 
+                        display: 'flex', 
+                        alignItems: 'center', 
+                        gap: '0.35rem',
+                        fontSize: '0.85rem'
+                      }}
+                      title="Return / Pushback selected bills"
+                    >
+                      <ArrowLeft size={15} />
+                      Return ({selectedBills.size})
+                    </button>
+                  )}
 
-                {isJao && (
-                  <button
-                    onClick={handleBulkDelete}
-                    disabled={selectedBills.size === 0}
-                    style={{ 
-                      backgroundColor: selectedBills.size > 0 ? '#dc2626' : '#cbd5e1', 
-                      color: 'white', 
-                      padding: '0.4rem 0.85rem', 
-                      borderRadius: '0.35rem', 
-                      border: 'none', 
-                      fontWeight: '700', 
-                      cursor: selectedBills.size > 0 ? 'pointer' : 'not-allowed', 
-                      display: 'flex', 
-                      alignItems: 'center', 
-                      gap: '0.35rem',
-                      fontSize: '0.85rem'
-                    }}
-                  >
-                    <Trash2 size={15} />
-                    Delete ({selectedBills.size})
-                  </button>
-                )}
+                  {activeTab === 'paid' ? (
+                    <button
+                      onClick={handleBulkPaid}
+                      disabled={selectedBills.size === 0}
+                      style={{ 
+                        backgroundColor: selectedBills.size > 0 ? '#7c3aed' : '#cbd5e1', 
+                        color: 'white', 
+                        padding: '0.4rem 0.85rem', 
+                        borderRadius: '0.35rem', 
+                        border: 'none', 
+                        fontWeight: '700', 
+                        cursor: selectedBills.size > 0 ? 'pointer' : 'not-allowed', 
+                        display: 'flex', 
+                        alignItems: 'center', 
+                        gap: '0.35rem',
+                        fontSize: '0.85rem'
+                      }}
+                    >
+                      <Check size={15} />
+                      Bulk Paid ({selectedBills.size})
+                    </button>
+                  ) : (assistantType === 'RC' || isJao) && (
+                    <button
+                      onClick={handleBulkForwardToDistribute}
+                      disabled={selectedBills.size === 0 || isForwardingBulk}
+                      style={{ 
+                        backgroundColor: selectedBills.size > 0 ? '#4f46e5' : '#cbd5e1', 
+                        color: 'white', 
+                        padding: '0.4rem 0.85rem', 
+                        borderRadius: '0.35rem', 
+                        border: 'none', 
+                        fontWeight: '700', 
+                        cursor: selectedBills.size > 0 && !isForwardingBulk ? 'pointer' : 'not-allowed', 
+                        display: 'flex', 
+                        alignItems: 'center', 
+                        gap: '0.35rem',
+                        fontSize: '0.85rem'
+                      }}
+                    >
+                      <ArrowRight size={15} />
+                      {isForwardingBulk 
+                        ? 'Processing...' 
+                        : assistantType === 'RC' 
+                        ? `Forward (${selectedBills.size})` 
+                        : `Approve (${selectedBills.size})`}
+                    </button>
+                  )}
 
-                {selectedBills.size > 0 && (
-                  <button
-                    onClick={() => setSelectedBills(new Set())}
-                    style={{ 
-                      backgroundColor: '#fff1f2', 
-                      color: '#9f1239', 
-                      border: '1px solid #fecdd3', 
-                      padding: '0.35rem 0.65rem', 
-                      borderRadius: '0.35rem', 
-                      cursor: 'pointer', 
-                      fontWeight: '700', 
-                      fontSize: '0.82rem' 
-                    }}
-                  >
-                    Clear Selection
-                  </button>
-                )}
+                  {isJao && (
+                    <button
+                      onClick={handleBulkDelete}
+                      disabled={selectedBills.size === 0}
+                      style={{ 
+                        backgroundColor: selectedBills.size > 0 ? '#dc2626' : '#cbd5e1', 
+                        color: 'white', 
+                        padding: '0.4rem 0.85rem', 
+                        borderRadius: '0.35rem', 
+                        border: 'none', 
+                        fontWeight: '700', 
+                        cursor: selectedBills.size > 0 ? 'pointer' : 'not-allowed', 
+                        display: 'flex', 
+                        alignItems: 'center', 
+                        gap: '0.35rem',
+                        fontSize: '0.85rem'
+                      }}
+                    >
+                      <Trash2 size={15} />
+                      Delete ({selectedBills.size})
+                    </button>
+                  )}
+
+                  {selectedBills.size > 0 && (
+                    <button
+                      onClick={() => setSelectedBills(new Set())}
+                      style={{ 
+                        backgroundColor: '#fff1f2', 
+                        color: '#9f1239', 
+                        border: '1px solid #fecdd3', 
+                        padding: '0.35rem 0.65rem', 
+                        borderRadius: '0.35rem', 
+                        cursor: 'pointer', 
+                        fontWeight: '700', 
+                        fontSize: '0.82rem' 
+                      }}
+                    >
+                      Clear Selection
+                    </button>
+                  )}
+                </div>
               </div>
-            </div>
+            )}
 
             {/* ROW 2: Compact Inline Search & Advanced Filters */}
             <div style={{
@@ -5045,62 +5058,152 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
             </div>
           ) : (
             <>
-            {isSuperintendent && selectedSuperintendentBatch && activeTab === 'tasks' && (
-              <div style={{ backgroundColor: '#eef2ff', borderRadius: '0.5rem', padding: '0.75rem 1rem', marginBottom: '0.75rem', border: '1.5px solid #c7d2fe', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem', boxShadow: '0 2px 4px rgba(79, 70, 229, 0.08)' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
-                  <button
-                    onClick={() => {
-                      setSelectedSuperintendentBatch(null);
-                      setSelectedBills(new Set());
-                    }}
-                    style={{
-                      padding: '0.4rem 0.85rem',
-                      backgroundColor: '#ffffff',
-                      color: '#4338ca',
-                      border: '1.5px solid #a5b4fc',
-                      borderRadius: '0.35rem',
-                      fontWeight: '700',
-                      fontSize: '0.82rem',
-                      cursor: 'pointer',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '0.35rem'
-                    }}
-                  >
-                    <ArrowLeft size={15} /> ◀️ Back to All Batches (அனைத்து பேட்ச்கள்)
-                  </button>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                    <span style={{ fontSize: '0.82rem', color: '#475569', fontWeight: '600' }}>Inspecting Batch:</span>
-                    <span style={{ backgroundColor: '#4338ca', color: '#ffffff', padding: '0.15rem 0.5rem', borderRadius: '0.3rem', fontWeight: '800', fontSize: '0.85rem' }}>
-                      🏷️ {selectedSuperintendentBatch}
-                    </span>
-                    <span style={{ color: '#1e293b', fontWeight: '700', fontSize: '0.85rem' }}>
-                      ({filteredBills.length} Bills)
-                    </span>
+            {isSuperintendent && activeTab === 'tasks' && (
+              (selectedSuperintendentBatch || (appliedGrossSectionFilter && appliedGrossSectionFilter !== 'ALL')) ? (() => {
+                const currentBatchTotal = filteredBills.reduce((sum, b) => sum + (parseFloat(b.amount) || parseFloat(b.billNetAmount) || 0), 0);
+                const currentBatchLabel = selectedSuperintendentBatch || (filteredBills[0]?.batchNo ? formatBatchNumber(filteredBills[0].batchNo) : appliedGrossSectionFilter);
+                return (
+                  <div style={{ backgroundColor: '#eff6ff', borderRadius: '0.6rem', padding: '0.85rem 1.15rem', marginBottom: '0.85rem', border: '1.5px solid #bfdbfe', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.85rem', boxShadow: '0 2px 5px rgba(37, 99, 235, 0.08)' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+                      <button
+                        onClick={() => {
+                          setSelectedSuperintendentBatch(null);
+                          setAppliedGrossSectionFilter('ALL');
+                          setSelectedGrossSectionFilter('ALL');
+                        }}
+                        style={{
+                          padding: '0.4rem 0.85rem',
+                          backgroundColor: '#ffffff',
+                          color: '#1e3a8a',
+                          border: '1.5px solid #93c5fd',
+                          borderRadius: '0.35rem',
+                          fontWeight: '700',
+                          fontSize: '0.82rem',
+                          cursor: 'pointer',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '0.35rem'
+                        }}
+                      >
+                        <ArrowLeft size={15} /> ◀️ All Batches (அனைத்து பேட்ச்கள்)
+                      </button>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+                        <span style={{ fontSize: '0.85rem', color: '#475569', fontWeight: '700' }}>Selected Batch:</span>
+                        <span style={{ backgroundColor: '#1e3a8a', color: '#ffffff', padding: '0.2rem 0.65rem', borderRadius: '0.35rem', fontWeight: '900', fontSize: '0.88rem', letterSpacing: '0.3px' }}>
+                          🏷️ {currentBatchLabel}
+                        </span>
+                        <span style={{ backgroundColor: '#dbeafe', color: '#1e40af', padding: '0.2rem 0.6rem', borderRadius: '0.35rem', fontWeight: '800', fontSize: '0.85rem' }}>
+                          📋 {filteredBills.length} Bills
+                        </span>
+                        <span style={{ backgroundColor: '#f0fdf4', color: '#166534', padding: '0.2rem 0.65rem', borderRadius: '0.35rem', fontWeight: '900', fontSize: '0.88rem', border: '1px solid #bbf7d0' }}>
+                          💰 Total: {formatCurrency(currentBatchTotal)}
+                        </span>
+                      </div>
+                    </div>
+
+                    <button
+                      onClick={() => handleForwardSuperintendentBatchToJao()}
+                      disabled={isForwardingBulk || filteredBills.length === 0}
+                      style={{
+                        padding: '0.55rem 1.3rem',
+                        backgroundColor: isForwardingBulk || filteredBills.length === 0 ? '#94a3b8' : '#16a34a',
+                        color: '#ffffff',
+                        border: 'none',
+                        borderRadius: '0.4rem',
+                        fontWeight: '900',
+                        fontSize: '0.92rem',
+                        cursor: isForwardingBulk || filteredBills.length === 0 ? 'not-allowed' : 'pointer',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '0.45rem',
+                        boxShadow: '0 2px 6px rgba(22, 163, 74, 0.3)'
+                      }}
+                    >
+                      <ArrowRight size={16} /> {isForwardingBulk ? 'Forwarding Batch to JAO...' : `🚀 Forward Entire Batch to JAO / Approval (${filteredBills.length} Bills • ${formatCurrency(currentBatchTotal)})`}
+                    </button>
+                  </div>
+                );
+              })() : superintendentBatchGroups.length > 0 && (
+                <div style={{ backgroundColor: '#f8fafc', borderRadius: '0.6rem', padding: '0.85rem 1rem', marginBottom: '0.85rem', border: '1.5px solid #e2e8f0' }}>
+                  <div style={{ fontSize: '0.88rem', fontWeight: '800', color: '#1e293b', marginBottom: '0.6rem', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                    <span>🏷️ Available Batches for Verification & Forwarding ({superintendentBatchGroups.length} Batches):</span>
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: '0.65rem' }}>
+                    {superintendentBatchGroups.map((group) => (
+                      <div
+                        key={group.batchNo}
+                        style={{
+                          backgroundColor: '#ffffff',
+                          border: '1.5px solid #cbd5e1',
+                          borderRadius: '0.5rem',
+                          padding: '0.65rem 0.85rem',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: '0.45rem',
+                          boxShadow: '0 1px 3px rgba(0,0,0,0.05)'
+                        }}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                          <span style={{ fontWeight: '800', color: '#1e3a8a', fontSize: '0.85rem' }}>🏷️ {group.batchNo}</span>
+                          <span style={{ backgroundColor: '#dbeafe', color: '#1e40af', padding: '0.1rem 0.45rem', borderRadius: '0.25rem', fontSize: '0.75rem', fontWeight: '800' }}>
+                            {group.bills.length} Bills
+                          </span>
+                        </div>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.78rem', color: '#475569' }}>
+                          <span>{group.section}</span>
+                          <span style={{ fontWeight: '800', color: '#16a34a' }}>{formatCurrency(group.totalAmount)}</span>
+                        </div>
+                        <div style={{ display: 'flex', gap: '0.4rem', marginTop: '0.2rem' }}>
+                          <button
+                            onClick={() => {
+                              setSelectedSuperintendentBatch(group.batchNo);
+                              setAppliedGrossSectionFilter('ALL');
+                            }}
+                            style={{
+                              flex: 1,
+                              padding: '0.35rem 0.5rem',
+                              backgroundColor: '#f1f5f9',
+                              color: '#334155',
+                              border: '1px solid #cbd5e1',
+                              borderRadius: '0.3rem',
+                              fontWeight: '700',
+                              fontSize: '0.75rem',
+                              cursor: 'pointer',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              gap: '0.25rem'
+                            }}
+                          >
+                            <Eye size={13} /> Inspect Batch
+                          </button>
+                          <button
+                            onClick={() => handleForwardSuperintendentBatchToJao(group)}
+                            disabled={isForwardingBulk}
+                            style={{
+                              flex: 1.3,
+                              padding: '0.35rem 0.5rem',
+                              backgroundColor: '#16a34a',
+                              color: '#ffffff',
+                              border: 'none',
+                              borderRadius: '0.3rem',
+                              fontWeight: '800',
+                              fontSize: '0.75rem',
+                              cursor: isForwardingBulk ? 'not-allowed' : 'pointer',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              gap: '0.25rem'
+                            }}
+                          >
+                            <ArrowRight size={13} /> Forward to JAO
+                          </button>
+                        </div>
+                      </div>
+                    ))}
                   </div>
                 </div>
-
-                <button
-                  onClick={() => handleForwardSuperintendentBatchToJao()}
-                  disabled={isForwardingBulk || filteredBills.length === 0}
-                  style={{
-                    padding: '0.45rem 1.1rem',
-                    backgroundColor: '#16a34a',
-                    color: '#ffffff',
-                    border: 'none',
-                    borderRadius: '0.35rem',
-                    fontWeight: '800',
-                    fontSize: '0.85rem',
-                    cursor: isForwardingBulk || filteredBills.length === 0 ? 'not-allowed' : 'pointer',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '0.35rem',
-                    boxShadow: '0 2px 4px rgba(22, 163, 74, 0.25)'
-                  }}
-                >
-                  <ArrowRight size={15} /> 🚀 சரிபார்த்த பின் Forward to Approval (JAO)
-                </button>
-              </div>
+              )
             )}
 
             {activeTab === 'paid' ? (
@@ -5162,14 +5265,16 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
               <table className="table table-bordered table-hover" style={{ width: 'max-content', borderCollapse: 'collapse', textAlign: 'left', minWidth: '100%' }}>
                 <thead style={{ backgroundColor: '#fdf2f8', borderBottom: '2px solid #fbcfe8' }}>
                   <tr>
-                    <th style={{ padding: '0.75rem', width: '40px' }}>
-                      <input 
-                        type="checkbox" 
-                        checked={filteredBills.length > 0 && selectedBills.size === filteredBills.length}
-                        onChange={handleSelectAll}
-                        style={{ width: '16px', height: '16px', cursor: 'pointer', accentColor: '#be185d' }}
-                      />
-                    </th>
+                    {!isSuperintendent && (
+                      <th style={{ padding: '0.75rem', width: '40px' }}>
+                        <input 
+                          type="checkbox" 
+                          checked={filteredBills.length > 0 && selectedBills.size === filteredBills.length}
+                          onChange={handleSelectAll}
+                          style={{ width: '16px', height: '16px', cursor: 'pointer', accentColor: '#be185d' }}
+                        />
+                      </th>
+                    )}
                     <th style={{ padding: '0.75rem', color: '#831843', fontWeight: '600', fontSize: '0.85rem' }}>Sl.No</th>
                     <th style={{ padding: '0.75rem', color: '#831843', fontWeight: '600', fontSize: '0.85rem' }}>Bill Register No</th>
                     <th style={{ padding: '0.75rem', color: '#831843', fontWeight: '600', fontSize: '0.85rem' }}>Status</th>
@@ -5209,14 +5314,16 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                     const cAddr = parts.length > 1 ? parts.slice(1).join(', ') : '-';
                     return (
                     <tr key={bill.id} style={{ borderBottom: '1px solid #fbcfe8', fontSize: '0.9rem', backgroundColor: selectedBills.has(bill.id) ? '#fdf2f8' : 'transparent' }}>
-                      <td style={{ padding: '0.75rem' }}>
-                        <input 
-                          type="checkbox" 
-                          checked={selectedBills.has(bill.id)}
-                          onChange={() => handleSelectBill(bill.id)}
-                          style={{ width: '16px', height: '16px', cursor: 'pointer', accentColor: '#be185d' }}
-                        />
-                      </td>
+                      {!isSuperintendent && (
+                        <td style={{ padding: '0.75rem' }}>
+                          <input 
+                            type="checkbox" 
+                            checked={selectedBills.has(bill.id)}
+                            onChange={() => handleSelectBill(bill.id)}
+                            style={{ width: '16px', height: '16px', cursor: 'pointer', accentColor: '#be185d' }}
+                          />
+                        </td>
+                      )}
                       <td style={{ padding: '0.75rem' }}>{index + 1}</td>
                       <td style={{ padding: '0.75rem', fontWeight: '600' }}>{formatBillRegisterNo(bill.billRegisterNo, bill.receivedDate, bill.invoiceDate, bill.id)}</td>
                       <td style={{ padding: '0.75rem' }}>
