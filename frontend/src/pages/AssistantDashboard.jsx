@@ -2443,7 +2443,6 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
   }, [filteredBills]);
 
   const handleSelectAll = (e) => {
-    if (isSuperintendent) return;
     if (e.target.checked) {
       setSelectedBills(new Set(filteredBills.map(b => b.id)));
     } else {
@@ -2452,7 +2451,6 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
   };
 
   const handleSelectBill = (id) => {
-    if (isSuperintendent) return;
     const newSelected = new Set(selectedBills);
     if (newSelected.has(id)) {
       newSelected.delete(id);
@@ -2708,7 +2706,6 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
 
   // Quick Selection for High Capacity (50, 60, 70, 100, 200, Custom)
   const handleQuickSelectBills = (qty) => {
-    if (isSuperintendent) return;
     const num = parseInt(qty, 10);
     if (isNaN(num) || num <= 0) return;
     const targetBills = bills.slice(0, num);
@@ -4183,7 +4180,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                   gap: '0.45rem', 
                   fontWeight: '700', 
                   color: '#1e293b', 
-                  cursor: isSuperintendent ? 'not-allowed' : 'pointer', 
+                  cursor: 'pointer', 
                   fontSize: '0.88rem',
                   backgroundColor: selectedBills.size > 0 ? '#fdf2f8' : '#f8fafc',
                   padding: '0.3rem 0.6rem',
@@ -4192,10 +4189,9 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                 }}>
                   <input 
                     type="checkbox"
-                    disabled={isSuperintendent}
-                    checked={!isSuperintendent && filteredBills.length > 0 && selectedBills.size === filteredBills.length}
+                    checked={filteredBills.length > 0 && selectedBills.size === filteredBills.length}
                     onChange={handleSelectAll}
-                    style={{ width: '16px', height: '16px', cursor: isSuperintendent ? 'not-allowed' : 'pointer', accentColor: '#be185d' }}
+                    style={{ width: '16px', height: '16px', cursor: 'pointer', accentColor: '#be185d' }}
                   />
                   <span>Select All ({filteredBills.length})</span>
                 </label>
@@ -4295,7 +4291,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                   </div>
                 )}
 
-                {/* Bulk Payment Button */}
+                {/* Bulk Payment / Forward to JAO Button */}
                 <button
                   onClick={handleOpenBulkPaymentModal}
                   disabled={selectedBills.size === 0}
@@ -4315,7 +4311,10 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                   }}
                 >
                   <CreditCard size={15} />
-                  Bulk Payment ({selectedBills.size}) {selectedBillsSummary.netSum > 0 ? `• ₹${selectedBillsSummary.formattedNetSum}` : ''}
+                  {isSuperintendent 
+                    ? `🚀 Forward to Approval (JAO) (${selectedBills.size}) ${selectedBillsSummary.netSum > 0 ? `• ₹${selectedBillsSummary.formattedNetSum}` : ''}`
+                    : `Bulk Payment (${selectedBills.size}) ${selectedBillsSummary.netSum > 0 ? `• ₹${selectedBillsSummary.formattedNetSum}` : ''}`
+                  }
                 </button>
 
                 {/* Return / Back Push Button (JAO Dashboard) */}
@@ -5166,17 +5165,9 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                     <th style={{ padding: '0.75rem', width: '40px' }}>
                       <input 
                         type="checkbox" 
-                        disabled={isSuperintendent}
-                        checked={!isSuperintendent && filteredBills.length > 0 && selectedBills.size === filteredBills.length}
+                        checked={filteredBills.length > 0 && selectedBills.size === filteredBills.length}
                         onChange={handleSelectAll}
-                        title={isSuperintendent ? "Superintendent நிலையில் Batch தொகை மாறாமல் இருக்க தேர்வு முடக்கப்பட்டுள்ளது (Disabled)" : "Select All"}
-                        style={{ 
-                          width: '16px', 
-                          height: '16px', 
-                          cursor: isSuperintendent ? 'not-allowed' : 'pointer', 
-                          opacity: isSuperintendent ? 0.45 : 1,
-                          accentColor: '#be185d' 
-                        }}
+                        style={{ width: '16px', height: '16px', cursor: 'pointer', accentColor: '#be185d' }}
                       />
                     </th>
                     <th style={{ padding: '0.75rem', color: '#831843', fontWeight: '600', fontSize: '0.85rem' }}>Sl.No</th>
@@ -5221,17 +5212,9 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                       <td style={{ padding: '0.75rem' }}>
                         <input 
                           type="checkbox" 
-                          disabled={isSuperintendent}
-                          checked={!isSuperintendent && selectedBills.has(bill.id)}
+                          checked={selectedBills.has(bill.id)}
                           onChange={() => handleSelectBill(bill.id)}
-                          title={isSuperintendent ? "Superintendent நிலையில் Batch தொகை மாறாமல் இருக்க தேர்வு முடக்கப்பட்டுள்ளது (Disabled)" : "Select Bill"}
-                          style={{ 
-                            width: '16px', 
-                            height: '16px', 
-                            cursor: isSuperintendent ? 'not-allowed' : 'pointer', 
-                            opacity: isSuperintendent ? 0.45 : 1,
-                            accentColor: '#be185d' 
-                          }}
+                          style={{ width: '16px', height: '16px', cursor: 'pointer', accentColor: '#be185d' }}
                         />
                       </td>
                       <td style={{ padding: '0.75rem' }}>{index + 1}</td>
