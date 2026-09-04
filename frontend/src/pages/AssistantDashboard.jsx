@@ -4324,8 +4324,8 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
             flexDirection: 'column',
             gap: '0.5rem'
           }}>
-            {/* ROW 1: Selection Controls & Action Buttons (Hidden on Superintendent Dashboard - Batch-only mode) */}
-            {!isSuperintendent && (
+            {/* ROW 1: Selection Controls & Action Buttons (Hidden on Superintendent & JAO Dashboards - Batch-only mode) */}
+            {!isSuperintendent && !isJao && (
               <div style={{
                 display: 'flex',
                 alignItems: 'center',
@@ -5331,7 +5331,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
               <table className="table table-bordered table-hover" style={{ width: 'max-content', borderCollapse: 'collapse', textAlign: 'left', minWidth: '100%' }}>
                 <thead style={{ backgroundColor: '#fdf2f8', borderBottom: '2px solid #fbcfe8' }}>
                   <tr>
-                    {!isSuperintendent && (
+                    {!isSuperintendent && !isJao && (
                       <th style={{ padding: '0.75rem', width: '40px' }}>
                         <input 
                           type="checkbox" 
@@ -5391,7 +5391,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
 
                     return (
                     <tr key={bill.id} style={{ borderBottom: '1px solid #fbcfe8', fontSize: '0.9rem', backgroundColor: selectedBills.has(bill.id) ? '#fdf2f8' : 'transparent' }}>
-                      {!isSuperintendent && (
+                      {!isSuperintendent && !isJao && (
                         <td style={{ padding: '0.75rem' }}>
                           <input 
                             type="checkbox" 
