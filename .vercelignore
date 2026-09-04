@@ -1,0 +1,7 @@
+backend
+.git
+node_modules
+frontend/node_modules
+*.log
+.system_generated
+.vercel
