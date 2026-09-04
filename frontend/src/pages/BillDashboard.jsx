@@ -1945,27 +1945,6 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
             </button>
           )}
           <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-            <button
-              onClick={() => setShowLiveReportModal(true)}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '0.45rem',
-                padding: '0.45rem 1rem',
-                borderRadius: '0.4rem',
-                border: '1.5px solid #0f172a',
-                backgroundColor: '#0f172a',
-                color: '#ffffff',
-                cursor: 'pointer',
-                fontWeight: '800',
-                fontSize: '0.85rem',
-                boxShadow: '0 2px 5px rgba(0,0,0,0.2)'
-              }}
-              title="Open Hospital Live Pipeline Report"
-            >
-              <span style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: '#22c55e', display: 'inline-block', boxShadow: '0 0 6px #22c55e' }}></span>
-              LIVE REPORT
-            </button>
             <span style={{ fontWeight: '500', color: 'var(--text-light)' }}>Logged in as Billing Staff</span>
           </div>
         </header>
