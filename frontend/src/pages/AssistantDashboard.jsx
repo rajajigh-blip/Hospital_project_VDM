@@ -1510,24 +1510,13 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         '3756', '3755', '3753', '3752', '3741', '3740', '3739', '3738', '3734', '3733'
       ]);
 
-      let deletedRegsSet = new Set();
-      try {
-        deletedRegsSet = new Set(JSON.parse(localStorage.getItem('ghvdm_deleted_regs') || '[]'));
-      } catch (e) {}
-      let deletedIdsSet = new Set();
-      try {
-        deletedIdsSet = new Set(JSON.parse(localStorage.getItem('ghvdm_deleted_ids') || '[]'));
-      } catch (e) {}
-
       const isDeleted = (b) => {
         if (!b) return false;
         const reg = b.billRegisterNo ? String(b.billRegisterNo).trim() : '';
         const id = b.id != null ? String(b.id) : '';
         const inv = b.invoiceNo ? String(b.invoiceNo).trim() : '';
-        const fmtReg = formatBillRegisterNo(b.billRegisterNo, b.receivedDate, b.invoiceDate, b.id);
-        return (reg && (purgedLegacyRegs.has(reg) || deletedRegsSet.has(reg))) ||
-               (fmtReg && (purgedLegacyRegs.has(fmtReg) || deletedRegsSet.has(fmtReg))) ||
-               (id && (purgedLegacyRegs.has(id) || deletedIdsSet.has(id))) ||
+        return (reg && purgedLegacyRegs.has(reg)) ||
+               (id && purgedLegacyRegs.has(id)) ||
                (inv && purgedLegacyRegs.has(inv));
       };
 
@@ -1728,33 +1717,13 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
           '2025-4029', '2025-4028', '2025-4027', '2025-11', '2025-12', '2025-24'
         ]);
 
-        let deletedStorage = new Set();
-        try {
-          deletedStorage = new Set(JSON.parse(localStorage.getItem('ghvdm_deleted_regs') || '[]'));
-        } catch (e) {
-          deletedStorage = new Set();
-        }
-        let deletedIdsStorage = new Set();
-        try {
-          deletedIdsStorage = new Set(JSON.parse(localStorage.getItem('ghvdm_deleted_ids') || '[]'));
-        } catch (e) {
-          deletedIdsStorage = new Set();
-        }
-
-        let clearedStages = {};
-        try {
-          clearedStages = JSON.parse(localStorage.getItem('ghvdm_cleared_stages') || '{}');
-        } catch (e) {}
-
         const isDeleted = (b) => {
           if (!b) return false;
           const reg = b.billRegisterNo ? String(b.billRegisterNo).trim() : '';
           const id = b.id != null ? String(b.id) : '';
           const inv = b.invoiceNo ? String(b.invoiceNo).trim() : '';
-          const fmtReg = formatBillRegisterNo(b.billRegisterNo, b.receivedDate, b.invoiceDate, b.id);
-          return (reg && (purgedLegacyRegs.has(reg) || deletedStorage.has(reg))) ||
-                 (fmtReg && (purgedLegacyRegs.has(fmtReg) || deletedStorage.has(fmtReg))) ||
-                 (id && (purgedLegacyRegs.has(id) || deletedIdsStorage.has(id))) ||
+          return (reg && purgedLegacyRegs.has(reg)) ||
+                 (id && purgedLegacyRegs.has(id)) ||
                  (inv && purgedLegacyRegs.has(inv));
         };
 

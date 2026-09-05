@@ -96,14 +96,6 @@ export const LiveReportModal = ({ isOpen, onClose, roleTitle = 'JAO / SUPERINTEN
         const st = String(b.status || '').toUpperCase();
         if (st.includes('RETURNED') || st.includes('PUSHED_BACK') || st.includes('PUSHBACK')) return false;
 
-        let pushedKeys = new Set();
-        try {
-          const raw = localStorage.getItem(`pushedBackBills_${stageType}`);
-          if (raw) pushedKeys = new Set(JSON.parse(raw));
-        } catch (e) {}
-
-        if ((bReg && pushedKeys.has(bReg)) || (bId && pushedKeys.has(bId))) return false;
-
         if (stageType === 'RC') {
           return !st.startsWith('FORWARDED_TO_A') && !st.includes('FORWARDED_TO_CMCHIS') && !st.includes('DISTRIBUTE') && !st.includes('JAO');
         }
