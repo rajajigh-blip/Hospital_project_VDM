@@ -1264,36 +1264,6 @@ const BillSectionOfficerDashboard = () => {
               LIVE REPORT
             </button>
 
-            {/* Showing Duplicate Bills Only Toggle Button (Item 1 & 2) */}
-            <button
-              onClick={() => setShowDuplicatesOnly(!showDuplicatesOnly)}
-              style={{
-                padding: '0.55rem 1.1rem',
-                borderRadius: '0.4rem',
-                border: showDuplicatesOnly ? '2px solid #eab308' : '1.5px solid #cbd5e1',
-                backgroundColor: showDuplicatesOnly ? '#fefce8' : 'white',
-                color: showDuplicatesOnly ? '#854d0e' : '#1e293b',
-                fontWeight: '700',
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '0.5rem',
-                fontSize: '0.88rem',
-                boxShadow: '0 2px 4px rgba(0,0,0,0.1)'
-              }}
-            >
-              🔍 {showDuplicatesOnly ? 'Showing Duplicate Bills Only' : 'Find Duplicate Bills (Invoice No)'}
-              <span style={{
-                backgroundColor: showDuplicatesOnly ? '#ca8a04' : '#64748b',
-                color: 'white',
-                borderRadius: '9999px',
-                padding: '0.1rem 0.55rem',
-                fontSize: '0.78rem',
-                fontWeight: '800'
-              }}>
-                {duplicateGroups.length}
-              </span>
-            </button>
           </div>
         </div>
       </header>

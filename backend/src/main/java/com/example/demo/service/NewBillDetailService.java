@@ -883,45 +883,7 @@ public class NewBillDetailService {
     billDetail.setBillStatus("REGISTERING");
     billDetail.setPendingPaid("Process");
 
-    NewBillDetail saved = repository.save(billDetail);
-
-    // Create Route 1 entry for Stock Officer
-    StockOfficerBill officerBill = new StockOfficerBill();
-    officerBill.setTargetOfficer(targetSO);
-    officerBill.setBillRegisterNo(saved.getBillRegisterNo());
-    officerBill.setReceivedDate(saved.getReceivedDate());
-    officerBill.setCompanyNameAndAddress(saved.getCompanyNameAndAddress());
-    officerBill.setInvoiceNo(saved.getInvoiceNo());
-    officerBill.setInvoiceDate(saved.getInvoiceDate());
-    officerBill.setAmount(saved.getAmount());
-    officerBill.setAttachedInvoiceName(saved.getAttachedInvoiceName());
-    officerBill.setAttachedInvoiceType(saved.getAttachedInvoiceType());
-    officerBill.setAttachedInvoiceData(saved.getAttachedInvoiceData());
-    officerBill.setAttachedSupplyOrderName(saved.getAttachedSupplyOrderName());
-    officerBill.setAttachedSupplyOrderType(saved.getAttachedSupplyOrderType());
-    officerBill.setAttachedSupplyOrderData(saved.getAttachedSupplyOrderData());
-    officerBill.setSupplyOrderNo(saved.getSupplyOrderNo());
-    officerBill.setSupplyOrderDate(saved.getSupplyOrderDate());
-    officerBill.setSupplyTo(saved.getSupplyTo());
-    officerBill.setCreatedAt(LocalDateTime.now());
-    stockOfficerBillRepository.save(officerBill);
-
-    // Create/update Route 2 entry for Billing Section Officer
-    java.util.Optional<BillSectionOfficerBill> existingSecOpt = billSectionOfficerBillRepository.findByBillRegisterNo(saved.getBillRegisterNo());
-    BillSectionOfficerBill sectionBill = existingSecOpt.orElseGet(BillSectionOfficerBill::new);
-    sectionBill.setBillRegisterNo(saved.getBillRegisterNo());
-    sectionBill.setReceivedDate(saved.getReceivedDate());
-    sectionBill.setCompanyNameAndAddress(saved.getCompanyNameAndAddress());
-    sectionBill.setInvoiceNo(saved.getInvoiceNo());
-    sectionBill.setInvoiceDate(saved.getInvoiceDate());
-    sectionBill.setAmount(saved.getAmount());
-    if (sectionBill.getCreatedAt() == null) {
-        sectionBill.setCreatedAt(LocalDateTime.now());
-    }
-    sectionBill.setStatus("PENDING");
-    billSectionOfficerBillRepository.save(sectionBill);
-
-    return saved;
+    return repository.save(billDetail);
 }
 
     @Transactional
@@ -959,8 +921,6 @@ public class NewBillDetailService {
 
         java.util.Set<String> batchInvoices = new java.util.HashSet<>();
         List<NewBillDetail> billsToSave = new java.util.ArrayList<>();
-        List<StockOfficerBill> stockOfficerBillsToSave = new java.util.ArrayList<>();
-        List<BillSectionOfficerBill> sectionBillsToSave = new java.util.ArrayList<>();
 
         java.util.Set<String> existingDbRegNos = new java.util.HashSet<>();
         for (NewBillDetail b : all) {
@@ -1056,45 +1016,13 @@ public class NewBillDetailService {
             bill.setUpdatedAt(LocalDateTime.now());
 
             billsToSave.add(bill);
-
-            // Create Route 1 entry for Stock Officer
-            StockOfficerBill officerBill = new StockOfficerBill();
-            officerBill.setTargetOfficer(targetSO);
-            officerBill.setBillRegisterNo(bill.getBillRegisterNo());
-            officerBill.setReceivedDate(bill.getReceivedDate());
-            officerBill.setCompanyNameAndAddress(bill.getCompanyNameAndAddress());
-            officerBill.setInvoiceNo(bill.getInvoiceNo());
-            officerBill.setInvoiceDate(bill.getInvoiceDate());
-            officerBill.setAmount(bill.getAmount());
-            officerBill.setSupplyOrderNo(bill.getSupplyOrderNo());
-            officerBill.setSupplyOrderDate(bill.getSupplyOrderDate());
-            officerBill.setSupplyTo(bill.getSupplyTo());
-            officerBill.setStatus("PENDING");
-            officerBill.setCreatedAt(LocalDateTime.now());
-            stockOfficerBillsToSave.add(officerBill);
-
-            // Create Route 2 entry for Bill Section Officer
-            BillSectionOfficerBill sectionBill = new BillSectionOfficerBill();
-            sectionBill.setBillRegisterNo(bill.getBillRegisterNo());
-            sectionBill.setReceivedDate(bill.getReceivedDate());
-            sectionBill.setCompanyNameAndAddress(bill.getCompanyNameAndAddress());
-            sectionBill.setInvoiceNo(bill.getInvoiceNo());
-            sectionBill.setInvoiceDate(bill.getInvoiceDate());
-            sectionBill.setAmount(bill.getAmount());
-            sectionBill.setCreatedAt(LocalDateTime.now());
-            sectionBill.setStatus("PENDING");
-            sectionBillsToSave.add(sectionBill);
         }
 
         if (!newCompaniesToSave.isEmpty()) {
             companyRepository.saveAll(newCompaniesToSave);
         }
 
-        List<NewBillDetail> savedList = repository.saveAll(billsToSave);
-        stockOfficerBillRepository.saveAll(stockOfficerBillsToSave);
-        billSectionOfficerBillRepository.saveAll(sectionBillsToSave);
-
-        return savedList;
+        return repository.saveAll(billsToSave);
     }
 
     public static String getCoreCompanyName(String name) {

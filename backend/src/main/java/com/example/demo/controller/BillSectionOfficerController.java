@@ -77,6 +77,13 @@ public class BillSectionOfficerController {
                     continue;
                 }
 
+                // Skip if bill is still in Registering / Billing Entry stage and not yet forwarded
+                String st = mb.getBillStatus();
+                String stage = mb.getCurrentStage();
+                if ("REGISTERING".equalsIgnoreCase(st) || "REGISTERING".equalsIgnoreCase(stage) || "BILLING_ENTRY".equalsIgnoreCase(stage)) {
+                    continue;
+                }
+
                 Optional<BillSectionOfficerBill> opt = repository.findByBillRegisterNo(mb.getBillRegisterNo());
                 if (opt.isEmpty()) {
                     BillSectionOfficerBill bsob = new BillSectionOfficerBill();

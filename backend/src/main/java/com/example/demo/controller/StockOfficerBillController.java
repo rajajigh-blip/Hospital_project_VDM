@@ -63,6 +63,17 @@ public class StockOfficerBillController {
                 String target = bill.getTargetOfficer();
                 if (target == null) return false;
                 
+                if (bill.getBillRegisterNo() != null) {
+                    Optional<NewBillDetail> nbOpt = newBillDetailRepository.findByBillRegisterNo(bill.getBillRegisterNo());
+                    if (nbOpt.isPresent()) {
+                        String st = nbOpt.get().getBillStatus();
+                        String stage = nbOpt.get().getCurrentStage();
+                        if ("REGISTERING".equalsIgnoreCase(st) || "REGISTERING".equalsIgnoreCase(stage) || "BILLING_ENTRY".equalsIgnoreCase(stage)) {
+                            return false;
+                        }
+                    }
+                }
+
                 if (target.equalsIgnoreCase(officerType) || target.contains(officerType) || officerType.contains(target)) {
                     return true;
                 }

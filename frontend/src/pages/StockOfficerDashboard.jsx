@@ -1090,36 +1090,6 @@ const StockOfficerDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => 
               </span>
             </div>
 
-            {/* Find Duplicate Bills (Invoice No) Toggle Button (Image 16 AFTER) */}
-            <button
-              onClick={() => { setShowDuplicatesOnly(!showDuplicatesOnly); setCurrentPage(1); }}
-              style={{
-                padding: '0.45rem 1rem',
-                borderRadius: '0.4rem',
-                border: showDuplicatesOnly ? '2px solid #ca8a04' : '1.5px solid #fde047',
-                backgroundColor: showDuplicatesOnly ? '#fefce8' : '#fef9c3',
-                color: '#854d0e',
-                fontWeight: '800',
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '0.5rem',
-                fontSize: '0.88rem',
-                boxShadow: '0 2px 4px rgba(0,0,0,0.05)'
-              }}
-            >
-              🔍 {showDuplicatesOnly ? 'Showing Duplicate Bills Only' : 'Find Duplicate Bills (Invoice No)'}
-              <span style={{
-                backgroundColor: '#ca8a04',
-                color: 'white',
-                borderRadius: '9999px',
-                padding: '0.1rem 0.55rem',
-                fontSize: '0.78rem',
-                fontWeight: '800'
-              }}>
-                {duplicateGroups.length}
-              </span>
-            </button>
           </div>
 
           {/* Filter Section */}
