@@ -435,77 +435,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
   const [rowTargetAssistants, setRowTargetAssistants] = useState({});
   const [bulkTargetAssistant, setBulkTargetAssistant] = useState('A1');
 
-  // Company Approvals for JAO
-  const [pendingCompanyApprovals, setPendingCompanyApprovals] = useState([]);
-  const [companyApprovalLoading, setCompanyApprovalLoading] = useState(false);
 
-  const fetchPendingCompanyApprovals = async () => {
-    try {
-      setCompanyApprovalLoading(true);
-      const res = await fetch(`${API_BASE_URL}/api/companies/approvals/pending`);
-      if (res.ok) {
-        const data = await res.json();
-        setPendingCompanyApprovals(Array.isArray(data) ? data : []);
-      }
-    } catch (e) {
-      console.error("Failed to fetch pending company approvals", e);
-    } finally {
-      setCompanyApprovalLoading(false);
-    }
-  };
-
-  const handleApproveCompany = async (req) => {
-    const confirmed = window.confirm(`Are you sure you want to approve company "${req.name}" and add it to the Company Master list?`);
-    if (!confirmed) return;
-
-    try {
-      const res = await fetch(`${API_BASE_URL}/api/companies/approvals/${req.id}/approve`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ reviewedBy: (dashInfo && dashInfo.profileName) || 'JAO' })
-      });
-
-      const data = await res.json();
-      if (res.ok && data.success) {
-        alert(`Company "${req.name}" approved and added to Company Master successfully!`);
-        fetchPendingCompanyApprovals();
-        try {
-          const channel = new BroadcastChannel('hospital_company_sync');
-          channel.postMessage({ type: 'COMPANY_APPROVED', companyName: req.name });
-          channel.close();
-        } catch (e) {}
-      } else {
-        alert(data.message || 'Failed to approve company.');
-      }
-    } catch (e) {
-      console.error(e);
-      alert('Connection error while approving company.');
-    }
-  };
-
-  const handleRejectCompany = async (req) => {
-    const reason = window.prompt(`Enter reason for rejecting company "${req.name}":`);
-    if (reason === null) return;
-
-    try {
-      const res = await fetch(`${API_BASE_URL}/api/companies/approvals/${req.id}/reject`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ reviewedBy: (dashInfo && dashInfo.profileName) || 'JAO', remarks: reason })
-      });
-
-      const data = await res.json();
-      if (res.ok && data.success) {
-        alert(`Company request for "${req.name}" rejected.`);
-        fetchPendingCompanyApprovals();
-      } else {
-        alert(data.message || 'Failed to reject company.');
-      }
-    } catch (e) {
-      console.error(e);
-      alert('Connection error while rejecting company.');
-    }
-  };
 
   // Bulk Payment & Batch Workflow State
   const [showBulkPaymentModal, setShowBulkPaymentModal] = useState(false);
@@ -1891,9 +1821,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
 
           fetchDeletedBills();
 
-          if (['JAO', 'JAO_APPROVER'].includes(typeToFetch)) {
-            fetchPendingCompanyApprovals();
-          }
+
         } catch (ignored) {}
 
         setBills(pendingOnly.sort((a, b) => (b.id || 0) - (a.id || 0)));
@@ -4971,33 +4899,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
               </button>
             )}
 
-            {['JAO', 'JAO_APPROVER'].includes(assistantType) && (
-              <button
-                onClick={() => setActiveTab('company_approvals')}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '0.6rem',
-                  padding: '0.6rem 1.25rem',
-                  borderRadius: '0.5rem',
-                  border: activeTab === 'company_approvals' ? '2px solid #4f46e5' : '1.5px solid #c7d2fe',
-                  backgroundColor: activeTab === 'company_approvals' ? '#eef2ff' : '#ffffff',
-                  color: '#3730a3',
-                  fontWeight: '700',
-                  cursor: 'pointer',
-                  boxShadow: '0 2px 4px rgba(0,0,0,0.04)',
-                  fontSize: '0.9rem'
-                }}
-              >
-                <span style={{ fontSize: '1.1rem' }}>🏢</span>
-                New Company Approvals (புதிய நிறுவன அனுமதி)
-                {pendingCompanyApprovals.length > 0 && (
-                  <span style={{ backgroundColor: '#ef4444', color: 'white', fontSize: '0.75rem', padding: '0.15rem 0.5rem', borderRadius: '9999px', fontWeight: '800' }}>
-                    {pendingCompanyApprovals.length}
-                  </span>
-                )}
-              </button>
-            )}
+
 
             {['OS', 'OS_VERIFIER', 'SD', 'DO'].includes(assistantType) && (
               <>
@@ -5556,94 +5458,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
           )}
 
 
-          {activeTab === 'company_approvals' ? (
-            <div style={{ backgroundColor: 'white', borderRadius: '0.75rem', boxShadow: '0 4px 6px rgba(0,0,0,0.05)', overflow: 'hidden', border: '1.5px solid #e2e8f0', marginBottom: '2rem' }}>
-              <div style={{ padding: '1.25rem 1.5rem', borderBottom: '1px solid #e2e8f0', backgroundColor: '#f8fafc', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
-                <div>
-                  <h3 style={{ margin: 0, fontSize: '1.15rem', color: '#1e293b', fontWeight: '800', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                    🏢 New Company Approval Requests – Pending (புதிய நிறுவன அனுமதி)
-                    <span style={{ backgroundColor: '#4f46e5', color: 'white', fontSize: '0.8rem', padding: '0.2rem 0.65rem', borderRadius: '9999px', fontWeight: '700' }}>
-                      {pendingCompanyApprovals.length}
-                    </span>
-                  </h3>
-                  <p style={{ margin: '0.25rem 0 0', fontSize: '0.85rem', color: '#64748b' }}>
-                    Billing Entry-லிருந்து சமர்ப்பிக்கப்பட்ட புதிய நிறுவனங்களை சரிபார்த்து Master List-ல் சேர்க்க Approval வழங்கவும்.
-                  </p>
-                </div>
-                <button
-                  onClick={fetchPendingCompanyApprovals}
-                  style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', padding: '0.5rem 1rem', backgroundColor: '#eef2ff', color: '#4f46e5', border: '1px solid #c7d2fe', borderRadius: '0.375rem', cursor: 'pointer', fontWeight: '700', fontSize: '0.85rem' }}
-                >
-                  <RefreshCw size={14} /> Refresh Requests
-                </button>
-              </div>
-
-              <div style={{ overflowX: 'auto', padding: '1rem' }}>
-                {companyApprovalLoading ? (
-                  <div style={{ padding: '3rem', textAlign: 'center', color: '#64748b' }}>Loading pending company requests...</div>
-                ) : pendingCompanyApprovals.length === 0 ? (
-                  <div style={{ padding: '3.5rem', textAlign: 'center', color: '#94a3b8' }}>
-                    <CheckCircle2 size={52} style={{ color: '#10b981', margin: '0 auto 0.75rem' }} />
-                    <h3 style={{ margin: 0, color: '#1e293b', fontSize: '1.2rem' }}>No Pending Company Approvals</h3>
-                    <p style={{ margin: '0.35rem 0 0', fontSize: '0.9rem', color: '#64748b' }}>All submitted company requests have been verified and processed.</p>
-                  </div>
-                ) : (
-                  <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.88rem', textAlign: 'left' }}>
-                    <thead style={{ backgroundColor: '#f1f5f9', borderBottom: '2px solid #cbd5e1' }}>
-                      <tr>
-                        <th style={{ padding: '0.75rem', color: '#334155', fontWeight: '700' }}>#</th>
-                        <th style={{ padding: '0.75rem', color: '#334155', fontWeight: '700' }}>Request Date</th>
-                        <th style={{ padding: '0.75rem', color: '#334155', fontWeight: '700' }}>Company Name</th>
-                        <th style={{ padding: '0.75rem', color: '#334155', fontWeight: '700' }}>Full Address</th>
-                        <th style={{ padding: '0.75rem', color: '#334155', fontWeight: '700' }}>GST Number</th>
-                        <th style={{ padding: '0.75rem', color: '#334155', fontWeight: '700' }}>Phone</th>
-                        <th style={{ padding: '0.75rem', color: '#334155', fontWeight: '700' }}>Bank & IFSC</th>
-                        <th style={{ padding: '0.75rem', color: '#334155', fontWeight: '700' }}>Requested By</th>
-                        <th style={{ padding: '0.75rem', color: '#334155', fontWeight: '700' }}>Bill Ref</th>
-                        <th style={{ padding: '0.75rem', color: '#334155', fontWeight: '700', textAlign: 'center' }}>Action</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {pendingCompanyApprovals.map((req, idx) => (
-                        <tr key={req.id} style={{ borderBottom: '1px solid #e2e8f0', backgroundColor: idx % 2 === 0 ? '#fff' : '#f8fafc' }}>
-                          <td style={{ padding: '0.75rem', fontWeight: '700', color: '#64748b' }}>{idx + 1}</td>
-                          <td style={{ padding: '0.75rem', whiteSpace: 'nowrap' }}>{req.requestDate || '—'}</td>
-                          <td style={{ padding: '0.75rem', fontWeight: '700', color: '#1e3a8a' }}>{req.name}</td>
-                          <td style={{ padding: '0.75rem', maxWidth: '200px' }}>{req.address || '—'}</td>
-                          <td style={{ padding: '0.75rem', fontWeight: '600' }}>{req.gstNumber || '—'}</td>
-                          <td style={{ padding: '0.75rem' }}>{req.phoneNumber || '—'}</td>
-                          <td style={{ padding: '0.75rem' }}>
-                            <div style={{ fontWeight: '600', color: '#0f172a' }}>{req.bankAccountNumber || '—'}</div>
-                            <div style={{ fontSize: '0.75rem', color: '#64748b' }}>{req.ifscCode || '—'}</div>
-                          </td>
-                          <td style={{ padding: '0.75rem', color: '#475569' }}>{req.requestedBy || 'Billing User'}</td>
-                          <td style={{ padding: '0.75rem', color: '#64748b' }}>{req.billReference || '—'}</td>
-                          <td style={{ padding: '0.75rem', textAlign: 'center', whiteSpace: 'nowrap' }}>
-                            <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'center' }}>
-                              <button
-                                onClick={() => handleApproveCompany(req)}
-                                style={{ backgroundColor: '#059669', color: 'white', border: 'none', padding: '0.45rem 0.9rem', borderRadius: '0.375rem', fontWeight: '700', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.3rem', fontSize: '0.82rem', boxShadow: '0 2px 4px rgba(5, 150, 105, 0.2)' }}
-                                title="Approve and Add to Company Master"
-                              >
-                                <Check size={14} /> Approve & Add
-                              </button>
-                              <button
-                                onClick={() => handleRejectCompany(req)}
-                                style={{ backgroundColor: '#dc2626', color: 'white', border: 'none', padding: '0.45rem 0.8rem', borderRadius: '0.375rem', fontWeight: '700', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.3rem', fontSize: '0.82rem' }}
-                                title="Reject Request"
-                              >
-                                <X size={14} /> Reject
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                )}
-              </div>
-            </div>
-          ) : activeTab === 'deleted' ? (
+          {activeTab === 'deleted' ? (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem', marginBottom: '2rem' }}>
               {/* Header Banner */}
               <div style={{ backgroundColor: '#fff1f2', padding: '1.25rem 1.5rem', borderRadius: '0.8rem', border: '2px solid #fecdd3', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>

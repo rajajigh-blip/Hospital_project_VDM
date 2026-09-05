@@ -41,25 +41,50 @@ import { DialogProvider } from './components/DialogContext';
 import './App.css';
 
 
-// Helper to decode token and get the role
-const getRoleFromToken = (token) => {
+// Helper to decode token safely
+const decodeToken = (token) => {
   try {
-    if (!token) return null;
-    const base64Url = token.split('.')[1];
-    if (!base64Url) return null;
+    if (!token || typeof token !== 'string') return null;
+    const parts = token.split('.');
+    if (parts.length < 2) return null;
+    const base64Url = parts[1];
     const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
-    const jsonPayload = decodeURIComponent(window.atob(base64).split('').map(function(c) {
-        return '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2);
-    }).join(''));
-    return JSON.parse(jsonPayload).role;
+    const jsonPayload = decodeURIComponent(
+      window
+        .atob(base64)
+        .split('')
+        .map((c) => '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2))
+        .join('')
+    );
+    return JSON.parse(jsonPayload);
   } catch (e) {
-    console.error("Failed to decode token for role", e);
     return null;
   }
 };
 
+// Helper: Check if token exists, is valid, and has not expired
+const isTokenValid = (token) => {
+  if (!token || typeof token !== 'string') return false;
+  const payload = decodeToken(token);
+  if (payload) {
+    if (payload.exp && Date.now() >= payload.exp * 1000) {
+      return false; // Token expired
+    }
+    return true;
+  }
+  // Fallback for non-JWT session tokens
+  return token.trim().length >= 10;
+};
+
+// Helper to get role from token
+const getRoleFromToken = (token) => {
+  const payload = decodeToken(token);
+  return payload ? payload.role : null;
+};
+
 // Helper: given a valid jwtToken, return the correct dashboard URL
 const getDashboardFromToken = (token) => {
+  if (!isTokenValid(token)) return null;
   const role = getRoleFromToken(token);
   switch (role) {
     case 'ADMIN':         return '/admin';
@@ -72,42 +97,47 @@ const getDashboardFromToken = (token) => {
   }
 };
 
-// ✅ PublicRoute: If user is already logged in with matching role, redirect them to their dashboard.
+// ✅ PublicRoute: Allow users to view login pages without getting trapped in back/forward loops
 function PublicRoute({ children, tokenKey = 'jwtToken', loginRedirect = null, targetRole = null }) {
   const token = localStorage.getItem(tokenKey);
   const location = useLocation();
   const searchParams = new URLSearchParams(location.search);
   const requestedRole = searchParams.get('role');
 
-  // If the user explicitly requested a role login (e.g. ?role=JAO), let them access the login page
+  // If token is expired or invalid, clean it up immediately
+  if (token && !isTokenValid(token)) {
+    localStorage.removeItem(tokenKey);
+  }
+
+  // If user requested a specific role or clicked back to a login page, always render the login page
   if (requestedRole) {
     return children;
   }
 
-  if (token) {
+  // If user is already authenticated with a valid token and matching role, allow clean redirect
+  if (token && isTokenValid(token)) {
     if (tokenKey === 'jwtToken') {
       const role = getRoleFromToken(token);
-      // If a targetRole is specified for this login page, only redirect if current token matches targetRole
-      if (targetRole && role !== targetRole) {
-        return children;
+      if (targetRole && role === targetRole) {
+        const dashboard = getDashboardFromToken(token);
+        if (dashboard && location.pathname !== dashboard) {
+          return <Navigate to={dashboard} replace />;
+        }
       }
-      const dashboard = getDashboardFromToken(token);
-      if (dashboard) return <Navigate to={dashboard} replace />;
-    } else if (loginRedirect) {
+    } else if (loginRedirect && location.pathname !== loginRedirect) {
       return <Navigate to={loginRedirect} replace />;
     }
   }
+
   return children;
 }
 
 // ✅ Dedicated guard for Bill Section Officer
 function BillSectionProtectedRoute({ children }) {
-  let token = localStorage.getItem('billSectionToken') || localStorage.getItem('unifiedBillToken') || localStorage.getItem('jwtToken');
-  if (!token) {
-    token = 'bso_token';
-    localStorage.setItem('billSectionToken', token);
-    localStorage.setItem('jwtToken', token);
-    localStorage.setItem('userRole', 'BILL_SECTION_OFFICER');
+  const token = localStorage.getItem('billSectionToken') || localStorage.getItem('jwtToken');
+  if (!isTokenValid(token)) {
+    localStorage.removeItem('billSectionToken');
+    return <Navigate to="/bill-section-login" replace />;
   }
   return children;
 }
@@ -115,9 +145,8 @@ function BillSectionProtectedRoute({ children }) {
 // ✅ Dedicated guard for Stock Officer
 function StockOfficerProtectedRoute({ children }) {
   const token = localStorage.getItem('stockOfficerToken') || localStorage.getItem('jwtToken');
-  const userRole = localStorage.getItem('userRole');
-  const stockType = localStorage.getItem('stockOfficerType') || localStorage.getItem('stockOfficerName');
-  if (!token && userRole !== 'STOCK_OFFICER' && !stockType) {
+  if (!isTokenValid(token)) {
+    localStorage.removeItem('stockOfficerToken');
     return <Navigate to="/stock-login" replace />;
   }
   return children;
@@ -125,46 +154,38 @@ function StockOfficerProtectedRoute({ children }) {
 
 // ✅ Dedicated guard for Assistant / Record Clerk
 function AssistantProtectedRoute({ children }) {
-  const token = localStorage.getItem('jwtToken') || localStorage.getItem('assistantToken');
-  const asstType = localStorage.getItem('assistantType') || localStorage.getItem('assistantRole');
-  const userRole = localStorage.getItem('userRole');
-  if (!token && !asstType && userRole !== 'ASSISTANT') {
+  const token = localStorage.getItem('assistantToken') || localStorage.getItem('jwtToken');
+  if (!isTokenValid(token)) {
+    localStorage.removeItem('assistantToken');
     return <Navigate to="/assistant-login" replace />;
   }
   return children;
 }
+
+// ✅ General ProtectedRoute with JWT validation & role matching
 function ProtectedRoute({ children, allowedRoles, redirectTo = '/' }) {
   const token = localStorage.getItem('jwtToken');
-  console.log('[Security Guard] Checking path:', window.location.pathname);
-  console.log('[Security Guard] Token present:', !!token);
   
-  if (!token) {
-    console.log('[Security Guard] No token found. Redirecting to:', redirectTo);
+  if (!isTokenValid(token)) {
+    localStorage.removeItem('jwtToken');
     return <Navigate to={redirectTo} replace />;
   }
   
-  if (allowedRoles) {
+  if (allowedRoles && allowedRoles.length > 0) {
     const role = getRoleFromToken(token);
-    console.log('[Security Guard] Decoded user role:', role);
-    console.log('[Security Guard] Allowed roles for this route:', allowedRoles);
-    
-    if (!allowedRoles.includes(role)) {
-      console.log('[Security Guard] Role mismatch! Redirecting to:', redirectTo);
+    if (!role || !allowedRoles.includes(role)) {
       return <Navigate to={redirectTo} replace />;
     }
-    console.log('[Security Guard] Role matched successfully. Access granted.');
-  } else {
-    console.log('[Security Guard] No role restrictions. Access granted.');
   }
   
   return children;
 }
 
-// ✅ Dedicated guard for Letters section — only accepts lettersToken
-// Prevents any other section's token (admin, bill, etc.) from granting access
+// ✅ Dedicated guard for Letters section
 function LettersProtectedRoute({ children }) {
   const lettersToken = localStorage.getItem('lettersToken');
-  if (!lettersToken) {
+  if (!isTokenValid(lettersToken)) {
+    localStorage.removeItem('lettersToken');
     return <Navigate to="/letters-login" replace />;
   }
   return children;
@@ -173,13 +194,14 @@ function LettersProtectedRoute({ children }) {
 // ✅ Dedicated guard for Record Room section
 function RecordRoomProtectedRoute({ children, allowedRoles }) {
   const token = localStorage.getItem('recordRoomToken');
-  if (!token) {
+  if (!isTokenValid(token)) {
+    localStorage.removeItem('recordRoomToken');
     return <Navigate to="/record-room-login" replace />;
   }
-  if (allowedRoles) {
+  if (allowedRoles && allowedRoles.length > 0) {
     const role = getRoleFromToken(token);
     const simpleRole = role ? role.replace('RECORD_ROOM_', '') : null;
-    if (!allowedRoles.includes(simpleRole)) {
+    if (!simpleRole || !allowedRoles.includes(simpleRole)) {
       return <Navigate to="/record-room-login" replace />;
     }
   }
@@ -189,7 +211,8 @@ function RecordRoomProtectedRoute({ children, allowedRoles }) {
 // ✅ Dedicated guard for Tender section
 function TenderProtectedRoute({ children }) {
   const token = localStorage.getItem('tenderToken');
-  if (!token) {
+  if (!isTokenValid(token)) {
+    localStorage.removeItem('tenderToken');
     return <Navigate to="/tender-login" replace />;
   }
   return children;
@@ -198,16 +221,18 @@ function TenderProtectedRoute({ children }) {
 // ✅ Dedicated guard for Accounts section
 function AccountsProtectedRoute({ children }) {
   const token = localStorage.getItem('accountsToken');
-  if (!token) {
+  if (!isTokenValid(token)) {
+    localStorage.removeItem('accountsToken');
     return <Navigate to="/accounts-login" replace />;
   }
   return children;
 }
 
-// ✅ Dedicated guard for Standalone Paid Bills section (No JAO, pure ledger)
+// ✅ Dedicated guard for Standalone Paid Bills section
 function PaidBillProtectedRoute({ children }) {
   const token = localStorage.getItem('paidBillToken');
-  if (!token) {
+  if (!isTokenValid(token)) {
+    localStorage.removeItem('paidBillToken');
     return <Navigate to="/paid-bill-login" replace />;
   }
   return children;

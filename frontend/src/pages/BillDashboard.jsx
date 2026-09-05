@@ -447,20 +447,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
   const dropdownRef = useRef(null);
   const companyBlurTimeoutRef = useRef(null);
 
-  // JAO Company Approval Request State
-  const [showJaoApprovalModal, setShowJaoApprovalModal] = useState(false);
-  const [jaoSubmitting, setJaoSubmitting] = useState(false);
-  const [jaoError, setJaoError] = useState('');
-  const [jaoSuccess, setJaoSuccess] = useState('');
-  const [jaoForm, setJaoForm] = useState({
-    name: '',
-    address: '',
-    gstNumber: '',
-    phoneNumber: '',
-    bankAccountNumber: '',
-    ifscCode: '',
-    billReference: ''
-  });
+
 
   // Registered bills state
   const [bills, setBills] = useState([]);
@@ -928,40 +915,17 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
 
   const fetchCompanies = async () => {
     try {
-      const [resCompanies, resApprovals] = await Promise.allSettled([
-        fetch(`${API_BASE_URL}/api/companies`),
-        fetch(`${API_BASE_URL}/api/companies/approvals`)
-      ]);
-
-      let allCompaniesList = [];
-      let approvalsList = [];
-
-      if (resCompanies.status === 'fulfilled' && resCompanies.value.ok) {
-        const data = await resCompanies.value.json();
-        allCompaniesList = Array.isArray(data) ? data : (data && Array.isArray(data.content) ? data.content : []);
+      const res = await fetch(`${API_BASE_URL}/api/companies`);
+      if (res.ok) {
+        const data = await res.json();
+        const allCompaniesList = Array.isArray(data) ? data : (data && Array.isArray(data.content) ? data.content : []);
+        const sorted = allCompaniesList.filter(Boolean).sort((a, b) => (Number(b.id) || 0) - (Number(a.id) || 0));
+        setDbCompanyList(sorted);
+      } else {
+        setDbCompanyList([]);
       }
-
-      if (resApprovals.status === 'fulfilled' && resApprovals.value.ok) {
-        const dataAppr = await resApprovals.value.json();
-        approvalsList = Array.isArray(dataAppr) ? dataAppr : [];
-      }
-
-      // Filter: ONLY Approved Companies (JAO-Approved Master List)
-      const approvedOnly = allCompaniesList.filter(c => {
-        if (!c) return false;
-        const cName = (c.name || '').trim().toUpperCase();
-        const cId = String(c.id);
-        const matchingAppr = approvalsList.find(a => {
-          const aName = (a.name || '').trim().toUpperCase();
-          const aRef = (a.billReference || '');
-          return (aRef.includes('#' + cId)) || (aName && cName && aName === cName);
-        });
-        return matchingAppr && matchingAppr.status === 'APPROVED';
-      }).sort((a, b) => (Number(b.id) || 0) - (Number(a.id) || 0));
-
-      setDbCompanyList(approvedOnly);
     } catch (err) {
-      console.error("Failed to fetch approved companies", err);
+      console.error("Failed to fetch companies", err);
     }
   };
 
@@ -1144,7 +1108,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
       handleCompanySelect(matched);
       setCompanyValidationError('');
     } else {
-      setCompanyValidationError(`❌ Invalid Company "${pastedText}" — Not in Company Master List. Please select an existing company or use "+ Company Not Registered / Send to JAO Approval" below.`);
+      setCompanyValidationError(`❌ Invalid Company "${pastedText}" — Not in Company Master List. Please select an existing company or register it in Company Details Master.`);
     }
   };
 
@@ -1235,66 +1199,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
     }, 300);
   };
 
-  const handleOpenJaoModal = () => {
-    setJaoForm({
-      name: searchTerm ? searchTerm.toUpperCase() : '',
-      address: '',
-      gstNumber: '',
-      phoneNumber: '',
-      bankAccountNumber: '',
-      ifscCode: '',
-      billReference: (isManualBillNo ? formData.billRegisterNo : predictedNextId) || formData.invoiceNo || ''
-    });
-    setJaoError('');
-    setJaoSuccess('');
-    setShowJaoApprovalModal(true);
-  };
 
-  const handleJaoSubmit = async (e) => {
-    e.preventDefault();
-    if (!jaoForm.name || !jaoForm.name.trim()) {
-      setJaoError('Company Name is required');
-      return;
-    }
-
-    setJaoSubmitting(true);
-    setJaoError('');
-    setJaoSuccess('');
-
-    try {
-      const res = await fetch(`${API_BASE_URL}/api/companies/request-approval`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          ...jaoForm,
-          requestedBy: localStorage.getItem('userName') || 'Billing User',
-          requestDate: new Date().toISOString().substring(0, 10)
-        })
-      });
-
-      const data = await res.json();
-      if (res.ok && data.success) {
-        setJaoSuccess(`Company approval request for "${jaoForm.name.toUpperCase()}" submitted to JAO! Once approved by JAO, it will automatically appear in the dropdown.`);
-        try {
-          const channel = new BroadcastChannel('hospital_company_sync');
-          channel.postMessage({ type: 'APPROVAL_REQUEST_SENT' });
-          channel.close();
-        } catch (e) {}
-
-        setTimeout(() => {
-          setShowJaoApprovalModal(false);
-          setJaoSuccess('');
-        }, 2200);
-      } else {
-        setJaoError(data.message || 'Failed to submit request to JAO.');
-      }
-    } catch (err) {
-      console.error(err);
-      setJaoError('Connection error while sending request to JAO.');
-    } finally {
-      setJaoSubmitting(false);
-    }
-  };
 
   const handleInvoiceChange = (e) => {
     if (e.target.files && e.target.files.length > 0) {
@@ -2253,27 +2158,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                     </div>
 
                     <div className="bill-form-group" ref={dropdownRef} style={{ position: 'relative' }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.4rem' }}>
-                        <label style={{ margin: 0, fontWeight: '700' }}>Company Name *</label>
-                        <button
-                          type="button"
-                          onClick={handleOpenJaoModal}
-                          style={{
-                            background: 'none',
-                            border: 'none',
-                            color: '#4f46e5',
-                            fontSize: '0.82rem',
-                            fontWeight: '700',
-                            cursor: 'pointer',
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: '0.25rem',
-                            textDecoration: 'underline'
-                          }}
-                        >
-                          + Company Not Registered / Send to JAO Approval
-                        </button>
-                      </div>
+                      <label style={{ display: 'block', margin: '0 0 0.4rem 0', fontWeight: '700' }}>Company Name *</label>
 
                       <div style={{ position: 'relative' }}>
                         <input 
@@ -2313,14 +2198,9 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                             {filteredCompanies.length > 0 ? (
                               filteredCompanies.map((company, index) => (
                                 <div 
-                                  key={index} 
+                                  key={company.id || index} 
                                   className="company-dropdown-item"
                                   onMouseDown={(e) => {
-                                    e.preventDefault();
-                                    e.stopPropagation();
-                                    handleCompanySelect(company);
-                                  }}
-                                  onClick={(e) => {
                                     e.preventDefault();
                                     e.stopPropagation();
                                     handleCompanySelect(company);
@@ -2337,10 +2217,10 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                               <div style={{ color: '#dc2626', fontWeight: '600', marginBottom: '0.4rem' }}>No matching company found in Master List.</div>
                               <button
                                 type="button"
-                                onClick={handleOpenJaoModal}
+                                onClick={() => setActiveTab('COMPANY_MASTER')}
                                 style={{ backgroundColor: '#eff6ff', color: '#1e40af', border: '1px solid #bfdbfe', padding: '0.4rem 0.75rem', borderRadius: '0.35rem', fontSize: '0.8rem', fontWeight: '700', cursor: 'pointer', width: '100%' }}
                               >
-                                + Send "{searchTerm ? searchTerm.toUpperCase() : 'New Company'}" to JAO Approval
+                                🏢 Open Company Details Master
                               </button>
                             </div>
                           )}
@@ -3129,148 +3009,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
         </div>
       </main>
 
-      {/* Send Company to JAO for Approval Modal */}
-      {showJaoApprovalModal && (
-        <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.5)', zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem' }}>
-          <div style={{ backgroundColor: 'white', borderRadius: '0.75rem', width: '100%', maxWidth: '650px', maxHeight: '90vh', display: 'flex', flexDirection: 'column', boxShadow: '0 20px 25px -5px rgba(0,0,0,0.2)' }}>
-            
-            {/* Header */}
-            <div style={{ padding: '1.25rem 1.5rem', borderBottom: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', backgroundColor: '#f8fafc' }}>
-              <div>
-                <h3 style={{ margin: 0, fontSize: '1.2rem', color: '#1e293b', fontWeight: '700' }}>
-                  🏢 Send Company to JAO for Approval
-                </h3>
-                <p style={{ margin: '0.2rem 0 0', fontSize: '0.82rem', color: '#64748b' }}>
-                  Unregistered companies must be verified & approved by Junior Accounts Officer (JAO)
-                </p>
-              </div>
-              <button 
-                onClick={() => { setShowJaoApprovalModal(false); setJaoError(''); setJaoSuccess(''); }}
-                style={{ background: 'none', border: 'none', fontSize: '1.5rem', cursor: 'pointer', color: '#94a3b8' }}
-              >
-                ✕
-              </button>
-            </div>
 
-            {/* Body Form */}
-            <form onSubmit={handleJaoSubmit} style={{ padding: '1.5rem', overflowY: 'auto', flex: 1, display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-              
-              <div>
-                <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '700', color: '#1e293b', marginBottom: '0.35rem' }}>Company Name *</label>
-                <input 
-                  type="text" 
-                  value={jaoForm.name}
-                  onChange={(e) => setJaoForm({ ...jaoForm, name: e.target.value.toUpperCase() })}
-                  placeholder="ENTER COMPANY NAME"
-                  required
-                  style={{ width: '100%', padding: '0.65rem 0.75rem', borderRadius: '0.375rem', border: '1.5px solid #cbd5e1', fontSize: '0.9rem', textTransform: 'uppercase' }}
-                />
-              </div>
-
-              <div>
-                <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '700', color: '#1e293b', marginBottom: '0.35rem' }}>Full Address</label>
-                <textarea 
-                  value={jaoForm.address}
-                  onChange={(e) => setJaoForm({ ...jaoForm, address: e.target.value.toUpperCase() })}
-                  placeholder="ENTER FULL ADDRESS"
-                  rows="2"
-                  style={{ width: '100%', padding: '0.65rem 0.75rem', borderRadius: '0.375rem', border: '1.5px solid #cbd5e1', fontSize: '0.9rem', resize: 'vertical' }}
-                />
-              </div>
-
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
-                <div>
-                  <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '700', color: '#1e293b', marginBottom: '0.35rem' }}>GST Number</label>
-                  <input 
-                    type="text" 
-                    value={jaoForm.gstNumber}
-                    onChange={(e) => setJaoForm({ ...jaoForm, gstNumber: e.target.value.toUpperCase() })}
-                    placeholder="E.G. 33AAAAA0000A1Z5"
-                    style={{ width: '100%', padding: '0.65rem 0.75rem', borderRadius: '0.375rem', border: '1.5px solid #cbd5e1', fontSize: '0.9rem' }}
-                  />
-                </div>
-                <div>
-                  <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '700', color: '#1e293b', marginBottom: '0.35rem' }}>Phone Number</label>
-                  <input 
-                    type="text" 
-                    value={jaoForm.phoneNumber}
-                    onChange={(e) => setJaoForm({ ...jaoForm, phoneNumber: e.target.value })}
-                    placeholder="E.G. 9876543210"
-                    style={{ width: '100%', padding: '0.65rem 0.75rem', borderRadius: '0.375rem', border: '1.5px solid #cbd5e1', fontSize: '0.9rem' }}
-                  />
-                </div>
-              </div>
-
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
-                <div>
-                  <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '700', color: '#1e293b', marginBottom: '0.35rem' }}>Bank Account Number</label>
-                  <input 
-                    type="text" 
-                    value={jaoForm.bankAccountNumber}
-                    onChange={(e) => setJaoForm({ ...jaoForm, bankAccountNumber: e.target.value })}
-                    placeholder="ENTER BANK ACCOUNT NO."
-                    style={{ width: '100%', padding: '0.65rem 0.75rem', borderRadius: '0.375rem', border: '1.5px solid #cbd5e1', fontSize: '0.9rem' }}
-                  />
-                </div>
-                <div>
-                  <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '700', color: '#1e293b', marginBottom: '0.35rem' }}>IFSC Code</label>
-                  <input 
-                    type="text" 
-                    value={jaoForm.ifscCode}
-                    onChange={(e) => setJaoForm({ ...jaoForm, ifscCode: e.target.value.toUpperCase() })}
-                    placeholder="E.G. SBIN0001234"
-                    style={{ width: '100%', padding: '0.65rem 0.75rem', borderRadius: '0.375rem', border: '1.5px solid #cbd5e1', fontSize: '0.9rem' }}
-                  />
-                </div>
-              </div>
-
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', backgroundColor: '#f1f5f9', padding: '0.75rem 1rem', borderRadius: '0.375rem', fontSize: '0.85rem', color: '#475569' }}>
-                <div>
-                  <strong>Bill Reference:</strong> {jaoForm.billReference || 'New Entry'}
-                </div>
-                <div>
-                  <strong>Request Date:</strong> {new Date().toISOString().substring(0, 10)}
-                </div>
-              </div>
-
-              {jaoError && <div style={{ color: '#dc2626', backgroundColor: '#fef2f2', padding: '0.75rem', borderRadius: '0.5rem', fontSize: '0.85rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}><AlertCircle size={16} />{jaoError}</div>}
-              {jaoSuccess && <div style={{ color: '#059669', backgroundColor: '#f0fdf4', padding: '0.75rem', borderRadius: '0.5rem', fontSize: '0.85rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}><CheckCircle2 size={16} />{jaoSuccess}</div>}
-
-              {/* Footer Buttons */}
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '1rem', marginTop: '0.5rem' }}>
-                <button
-                  type="button"
-                  onClick={() => { setShowJaoApprovalModal(false); setJaoError(''); setJaoSuccess(''); }}
-                  style={{ padding: '0.65rem 1.25rem', backgroundColor: '#e2e8f0', color: '#475569', border: 'none', borderRadius: '0.375rem', fontWeight: '600', cursor: 'pointer' }}
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={jaoSubmitting || !jaoForm.name.trim()}
-                  style={{ 
-                    padding: '0.65rem 1.75rem', 
-                    backgroundColor: '#4f46e5', 
-                    color: 'white', 
-                    border: 'none', 
-                    borderRadius: '0.375rem', 
-                    fontWeight: '700', 
-                    cursor: (jaoSubmitting || !jaoForm.name.trim()) ? 'not-allowed' : 'pointer',
-                    opacity: (jaoSubmitting || !jaoForm.name.trim()) ? 0.6 : 1,
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '0.5rem'
-                  }}
-                >
-                  📤 {jaoSubmitting ? 'Sending to JAO...' : 'Send Directly to JAO Approval'}
-                </button>
-              </div>
-
-            </form>
-
-          </div>
-        </div>
-      )}
 
       {/* Hospital Live Pipeline Report Modal */}
       <LiveReportModal
