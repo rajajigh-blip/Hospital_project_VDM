@@ -611,23 +611,23 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
     }
     
     setBulkForwarding(true);
-    const forwardedIds = new Set(selectedBills);
+    const forwardedIds = new Set(Array.from(selectedBills).map(String));
     try {
       const res = await fetch(`${API_BASE_URL}/api/bills/bulk-forward`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ids: [...forwardedIds], stockOfficer: bulkStockOfficer }),
+        body: JSON.stringify({ ids: Array.from(selectedBills), stockOfficer: bulkStockOfficer }),
       });
       const data = await res.json();
       if (data.success) {
         alert(data.message || 'Bills forwarded successfully');
         try {
           const stored = JSON.parse(localStorage.getItem('local_billing_entry_pushed_bills') || '[]');
-          const updated = stored.filter(s => !forwardedIds.has(s.id));
+          const updated = stored.filter(s => !forwardedIds.has(String(s.id)));
           localStorage.setItem('local_billing_entry_pushed_bills', JSON.stringify(updated));
         } catch (e) {}
-        setBills(prev => prev.filter(b => !forwardedIds.has(b.id)));
-        setAllBills(prev => prev.filter(b => !forwardedIds.has(b.id)));
+        setBills(prev => prev.filter(b => !forwardedIds.has(String(b.id))));
+        setAllBills(prev => prev.filter(b => !forwardedIds.has(String(b.id))));
         setSelectedBills(new Set());
         setBulkStockOfficer('');
         fetchBills();
@@ -870,9 +870,8 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
         }
       }
 
-      setBills(prev => {
+      setBills(() => {
         const map = new Map();
-        const isServerRecord = (b) => b && (typeof b.id === 'number' || (typeof b.id === 'string' && !b.id.startsWith('bill_') && !b.id.startsWith('local_')));
 
         // 1. Authoritative registeredList from server
         (registeredList || []).forEach(b => {
@@ -886,17 +885,6 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
           if (!b || isDeleted(b)) return;
           const key = getBillUniqueKey(b);
           if (key && !map.has(key)) map.set(key, b);
-        });
-
-        // 3. Prev state if not already in map
-        (prev || []).forEach(b => {
-          if (!b || isDeleted(b)) return;
-          const key = getBillUniqueKey(b);
-          if (key && !map.has(key)) {
-            map.set(key, b);
-          } else if (key && isServerRecord(b) && !isServerRecord(map.get(key))) {
-            map.set(key, b);
-          }
         });
 
         return Array.from(map.values()).sort(compareBillsInOrder);
