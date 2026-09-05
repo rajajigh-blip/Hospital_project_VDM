@@ -308,12 +308,12 @@ function AppLayout() {
           <Route path="/bill-register" element={<BillRegisterRegisterPage />} />
           <Route path="/bill-dashboard" element={
             <ProtectedRoute allowedRoles={['BILLING']} redirectTo="/bill-login">
-              <BillDashboard />
+              <ErrorBoundary><BillDashboard /></ErrorBoundary>
             </ProtectedRoute>
           } />
           <Route path="/unified-bill-dashboard" element={
             <ProtectedRoute allowedRoles={['BILLING']} redirectTo="/bill-login">
-              <UnifiedBillDashboard />
+              <ErrorBoundary><UnifiedBillDashboard /></ErrorBoundary>
             </ProtectedRoute>
           } />
           

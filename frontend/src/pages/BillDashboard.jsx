@@ -1103,27 +1103,31 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
 
   const handleCompanySelect = (company) => {
     if (!company) return;
-    if (companyBlurTimeoutRef.current) {
-      clearTimeout(companyBlurTimeoutRef.current);
-      companyBlurTimeoutRef.current = null;
-    }
-    const cName = (company.name || '').trim().toUpperCase();
-    setSearchTerm(company.name || '');
-    setShowCompanyDropdown(false);
-    setCompanyValidationError('');
-    
-    setFormData(prev => ({
-      ...prev,
-      companyName: cName,
-      address: (company.address || '').toUpperCase(),
-      companyGst: (company.gstNumber || '').toUpperCase(),
-      companyPhone: company.phoneNumber || '',
-      companyBank: company.bankAccountNumber || '',
-      companyIfsc: company.ifscCode || ''
-    }));
+    try {
+      if (companyBlurTimeoutRef.current) {
+        clearTimeout(companyBlurTimeoutRef.current);
+        companyBlurTimeoutRef.current = null;
+      }
+      const cName = String(company.name || '').trim().toUpperCase();
+      setSearchTerm(String(company.name || ''));
+      setShowCompanyDropdown(false);
+      setCompanyValidationError('');
+      
+      setFormData(prev => ({
+        ...prev,
+        companyName: cName,
+        address: String(company.address || '').toUpperCase(),
+        companyGst: String(company.gstNumber || '').toUpperCase(),
+        companyPhone: String(company.phoneNumber || ''),
+        companyBank: String(company.bankAccountNumber || ''),
+        companyIfsc: String(company.ifscCode || '').toUpperCase()
+      }));
 
-    if (formData.invoiceNo) {
-      checkInvoiceDuplicate(formData.invoiceNo, cName);
+      if (formData && formData.invoiceNo) {
+        checkInvoiceDuplicate(formData.invoiceNo, cName);
+      }
+    } catch (err) {
+      console.error("Error selecting company:", err);
     }
   };
 
@@ -2359,7 +2363,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                             <span><strong>IFSC:</strong> {formData.companyIfsc || '—'}</span>
                           </div>
                           <div style={{ color: '#b45309', fontWeight: '700', display: 'flex', alignItems: 'center', gap: '0.25rem', marginTop: '0.2rem' }}>
-                            ⏳ <strong>Current Pending Amount:</strong> ₹{(Number(getSelectedCompanyPendingAmount()) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                            ⏳ <strong>Current Pending Amount:</strong> ₹{(typeof getSelectedCompanyPendingAmount === 'function' ? Number(getSelectedCompanyPendingAmount()) : 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                           </div>
                         </div>
                       )}
