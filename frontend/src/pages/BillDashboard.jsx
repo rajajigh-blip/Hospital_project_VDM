@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Receipt, FileText, LogOut, UploadCloud, CheckCircle2, Package, ArrowLeft, BookOpen, X, Building2, Search, RefreshCw, ChevronLeft, ChevronRight, Clock, Download, Lock, ShieldCheck, Mail, FileSpreadsheet, Trash2, AlertCircle, AlertTriangle, CheckCircle, Info, Check } from 'lucide-react';
+import { Receipt, FileText, LogOut, UploadCloud, CheckCircle2, Package, ArrowLeft, BookOpen, X, Building2, Search, RefreshCw, ChevronLeft, ChevronRight, Clock, Download, Lock, ShieldCheck, Mail, FileSpreadsheet, Trash2, AlertCircle, AlertTriangle, CheckCircle, Info, Check, Edit2, Pencil } from 'lucide-react';
 import MasterBillsView from './MasterBillsView';
 import CompanyMasterView from './CompanyMasterView';
 import ErrorBoundary from '../components/ErrorBoundary';
@@ -459,6 +459,24 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
   const [bulkForwarding, setBulkForwarding] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [bulkStockOfficer, setBulkStockOfficer] = useState('');
+  
+  // Registered bills edit modal state
+  const [editingBill, setEditingBill] = useState(null);
+  const [editFormData, setEditFormData] = useState({
+    billRegisterNo: '',
+    receivedDate: '',
+    companyName: '',
+    address: '',
+    invoiceNo: '',
+    invoiceDate: '',
+    amount: '',
+    supplyOrderNo: '',
+    supplyOrderDate: '',
+    supplyTo: '',
+    billForwardTo: ''
+  });
+  const [isSavingEdit, setIsSavingEdit] = useState(false);
+  const [editError, setEditError] = useState('');
 
   const displayPool = React.useMemo(() => {
     const map = new Map();
@@ -816,6 +834,163 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
     } catch (err) {
       console.error("Route single bill error:", err);
       alert('Connection error. Please check the network and server status.');
+    }
+  };
+
+  const handleOpenEditModal = (e, bill) => {
+    e.stopPropagation();
+    setEditError('');
+    setEditingBill(bill);
+    const parts = bill.companyNameAndAddress ? bill.companyNameAndAddress.split(', ') : [''];
+
+    let rDate = bill.receivedDate || '';
+    if (/^\d{4}-\d{2}-\d{2}$/.test(rDate)) {
+      const p = rDate.split('-');
+      rDate = `${p[2]}-${p[1]}-${p[0]}`;
+    }
+    let invDate = bill.invoiceDate || '';
+    if (/^\d{4}-\d{2}-\d{2}$/.test(invDate)) {
+      const p = invDate.split('-');
+      invDate = `${p[2]}-${p[1]}-${p[0]}`;
+    }
+    let sDate = bill.supplyOrderDate || '';
+    if (/^\d{4}-\d{2}-\d{2}$/.test(sDate)) {
+      const p = sDate.split('-');
+      sDate = `${p[2]}-${p[1]}-${p[0]}`;
+    }
+
+    setEditFormData({
+      billRegisterNo: bill.billRegisterNo || '',
+      receivedDate: rDate || invDate || '',
+      companyName: bill.companyName || parts[0] || '',
+      address: parts.length > 1 ? parts.slice(1).join(', ') : '',
+      invoiceNo: bill.invoiceNo || '',
+      invoiceDate: invDate || '',
+      amount: bill.amount != null ? String(bill.amount) : '',
+      supplyOrderNo: bill.supplyOrderNo || '',
+      supplyOrderDate: sDate || '',
+      supplyTo: bill.supplyTo || '',
+      billForwardTo: bill.billForwardTo || ''
+    });
+  };
+
+  const handleEditInputChange = (e) => {
+    let { name, value } = e.target;
+    if (name === 'companyName' || name === 'address') {
+      value = value.toUpperCase();
+    }
+    setEditFormData(prev => ({
+      ...prev,
+      [name]: value
+    }));
+  };
+
+  const handleEditDateBlur = (e) => {
+    const { name, value } = e.target;
+    if (value) {
+      const formattedDate = parseCustomDate(value);
+      setEditFormData(prev => {
+        const updated = { ...prev, [name]: formattedDate };
+        if (name === 'invoiceDate' && formattedDate) {
+          const parts = formattedDate.split('-');
+          if (parts.length === 3) {
+            const year = parts[2];
+            if (!prev.invoiceNo || prev.invoiceNo.trim() === '') {
+              updated.invoiceNo = `${year}-`;
+            } else if (/^\d{4}-/.test(prev.invoiceNo.trim())) {
+              const suffix = prev.invoiceNo.trim().replace(/^\d{4}-/, '').replace(/\D/g, '');
+              updated.invoiceNo = `${year}-${suffix}`;
+            } else {
+              const suffix = prev.invoiceNo.trim().replace(/\D/g, '');
+              updated.invoiceNo = `${year}-${suffix}`;
+            }
+          }
+        }
+        return updated;
+      });
+    }
+  };
+
+  const handleSaveEditedBill = async (e) => {
+    e.preventDefault();
+    if (!editingBill) return;
+    setEditError('');
+
+    if (!editFormData.companyName.trim()) {
+      setEditError('Company Name is required.');
+      return;
+    }
+    if (!editFormData.invoiceDate.trim()) {
+      setEditError('Invoice Date is required.');
+      return;
+    }
+    if (!editFormData.invoiceNo.trim()) {
+      setEditError('Invoice No is required.');
+      return;
+    }
+    if (!editFormData.amount) {
+      setEditError('Amount is required.');
+      return;
+    }
+
+    setIsSavingEdit(true);
+    try {
+      const formatToYMD = (dStr) => {
+        if (!dStr) return null;
+        if (/^\d{2}[-/]\d{2}[-/]\d{4}$/.test(dStr)) {
+          const p = dStr.split(/[-/]/);
+          return `${p[2]}-${p[1]}-${p[0]}`;
+        }
+        return dStr;
+      };
+
+      const combinedCompanyDetails = [editFormData.companyName, editFormData.address].filter(Boolean).join(', ');
+
+      const payload = {
+        billRegisterNo: editFormData.billRegisterNo,
+        receivedDate: formatToYMD(editFormData.receivedDate) || formatToYMD(editFormData.invoiceDate),
+        companyName: editFormData.companyName,
+        address: editFormData.address,
+        companyNameAndAddress: combinedCompanyDetails,
+        invoiceNo: editFormData.invoiceNo,
+        invoiceDate: formatToYMD(editFormData.invoiceDate),
+        amount: parseFloat(editFormData.amount) || 0,
+        supplyOrderNo: editFormData.supplyOrderNo,
+        supplyOrderDate: formatToYMD(editFormData.supplyOrderDate),
+        supplyTo: editFormData.supplyTo,
+        billForwardTo: editFormData.billForwardTo
+      };
+
+      const res = await fetch(`${API_BASE_URL}/api/bills/${editingBill.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && (data.success || !data.error)) {
+        try {
+          const stored = JSON.parse(localStorage.getItem('local_billing_entry_pushed_bills') || '[]');
+          const updatedStored = stored.map(s => {
+            if (s.id === editingBill.id || s.billRegisterNo === editingBill.billRegisterNo) {
+              return { ...s, ...payload, id: editingBill.id };
+            }
+            return s;
+          });
+          localStorage.setItem('local_billing_entry_pushed_bills', JSON.stringify(updatedStored));
+        } catch (err) {}
+
+        setEditingBill(null);
+        fetchBills();
+        alert('Bill updated successfully!');
+      } else {
+        setEditError(data.message || 'Failed to update bill.');
+      }
+    } catch (err) {
+      console.error(err);
+      setEditError('Could not connect to the server to update bill.');
+    } finally {
+      setIsSavingEdit(false);
     }
   };
 
@@ -2903,13 +3078,21 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                     </div>
 
                     {/* Action Buttons Below the Panel */}
-                    <div style={{ display: 'flex', justifyContent: 'center', gap: '1rem' }}>
+                    <div style={{ display: 'flex', justifyContent: 'center', gap: '1rem', flexWrap: 'wrap' }}>
                       <button 
                         onClick={handleBulkForward} 
                         disabled={!bulkStockOfficer || bulkForwarding || isDeleting}
                         style={{ padding: '0.65rem 2.5rem', backgroundColor: '#4f46e5', color: 'white', border: 'none', borderRadius: '0.5rem', fontWeight: '700', fontSize: '0.95rem', cursor: (!bulkStockOfficer || bulkForwarding || isDeleting) ? 'not-allowed' : 'pointer', opacity: (!bulkStockOfficer || bulkForwarding || isDeleting) ? 0.7 : 1, display: 'flex', alignItems: 'center', gap: '0.5rem', boxShadow: '0 2px 4px rgba(79, 70, 229, 0.3)' }}
                       >
                         📤 {bulkForwarding ? 'Forwarding...' : 'Forward Bills'}
+                      </button>
+                      <button 
+                        onClick={handleDeleteSelected} 
+                        disabled={bulkForwarding || isDeleting}
+                        style={{ padding: '0.65rem 1.75rem', backgroundColor: '#fef2f2', color: '#dc2626', border: '1.5px solid #fca5a5', borderRadius: '0.5rem', fontWeight: '700', fontSize: '0.95rem', cursor: (bulkForwarding || isDeleting) ? 'not-allowed' : 'pointer', display: 'flex', alignItems: 'center', gap: '0.5rem' }}
+                      >
+                        <Trash2 size={16} />
+                        {isDeleting ? 'Deleting...' : `Delete Selected (${selectedBills.size})`}
                       </button>
                       <button 
                         onClick={() => setSelectedBills(new Set())} 
@@ -2944,18 +3127,19 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                         <th>Invoice Date</th>
                         <th>Invoice Amount (₹)</th>
                         <th>Running Total (₹)</th>
+                        <th style={{ textAlign: 'center', width: '130px' }}>Actions</th>
                       </tr>
                     </thead>
                     <tbody>
                       {loadingBills ? (
                         <tr>
-                          <td colSpan="10" style={{ textAlign: 'center', padding: '2rem', color: '#64748b' }}>
+                          <td colSpan="11" style={{ textAlign: 'center', padding: '2rem', color: '#64748b' }}>
                             Loading registered bills...
                           </td>
                         </tr>
                       ) : billsWithRunningTotal.length === 0 ? (
                         <tr>
-                          <td colSpan="10" style={{ textAlign: 'center', padding: '2rem', color: '#64748b' }}>
+                          <td colSpan="11" style={{ textAlign: 'center', padding: '2rem', color: '#64748b' }}>
                             No registered bills found.
                           </td>
                         </tr>
@@ -3006,6 +3190,54 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                               <td style={{ fontWeight: '700', color: '#4f46e5', textAlign: 'right', whiteSpace: 'nowrap' }}>
                                 ₹{b.runningTotal.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                               </td>
+                              <td onClick={e => e.stopPropagation()} style={{ textAlign: 'center', whiteSpace: 'nowrap', padding: '0.4rem 0.5rem' }}>
+                                <div style={{ display: 'inline-flex', gap: '0.35rem', alignItems: 'center', justifyContent: 'center' }}>
+                                  <button
+                                    type="button"
+                                    onClick={(e) => handleOpenEditModal(e, b)}
+                                    style={{
+                                      display: 'inline-flex',
+                                      alignItems: 'center',
+                                      gap: '0.25rem',
+                                      padding: '0.35rem 0.55rem',
+                                      backgroundColor: '#eff6ff',
+                                      color: '#2563eb',
+                                      border: '1px solid #bfdbfe',
+                                      borderRadius: '0.375rem',
+                                      fontSize: '0.75rem',
+                                      fontWeight: '700',
+                                      cursor: 'pointer',
+                                      boxShadow: '0 1px 2px rgba(0,0,0,0.05)'
+                                    }}
+                                    title="Edit Bill"
+                                  >
+                                    <Edit2 size={13} />
+                                    Edit
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={(e) => handleDeleteSingleBill(e, b)}
+                                    style={{
+                                      display: 'inline-flex',
+                                      alignItems: 'center',
+                                      gap: '0.25rem',
+                                      padding: '0.35rem 0.55rem',
+                                      backgroundColor: '#fef2f2',
+                                      color: '#dc2626',
+                                      border: '1px solid #fecaca',
+                                      borderRadius: '0.375rem',
+                                      fontSize: '0.75rem',
+                                      fontWeight: '700',
+                                      cursor: 'pointer',
+                                      boxShadow: '0 1px 2px rgba(0,0,0,0.05)'
+                                    }}
+                                    title="Delete Bill"
+                                  >
+                                    <Trash2 size={13} />
+                                    Delete
+                                  </button>
+                                </div>
+                              </td>
                             </tr>
                           );
                         })
@@ -3034,6 +3266,298 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
       </main>
 
 
+
+      {/* Edit Bill Modal */}
+      {editingBill && (
+        <div style={{
+          position: 'fixed',
+          top: 0,
+          left: 0,
+          right: 0,
+          bottom: 0,
+          backgroundColor: 'rgba(15, 23, 42, 0.65)',
+          backdropFilter: 'blur(4px)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          zIndex: 9999,
+          padding: '1rem'
+        }}>
+          <div style={{
+            backgroundColor: '#ffffff',
+            borderRadius: '0.75rem',
+            boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.2), 0 10px 10px -5px rgba(0, 0, 0, 0.1)',
+            width: '100%',
+            maxWidth: '650px',
+            maxHeight: '90vh',
+            display: 'flex',
+            flexDirection: 'column',
+            overflow: 'hidden',
+            border: '1px solid #e2e8f0'
+          }}>
+            {/* Modal Header */}
+            <div style={{
+              padding: '1.2rem 1.5rem',
+              backgroundColor: '#f8fafc',
+              borderBottom: '1px solid #e2e8f0',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between'
+            }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+                <div style={{ backgroundColor: '#eff6ff', padding: '0.4rem', borderRadius: '0.4rem', color: '#2563eb' }}>
+                  <Edit2 size={20} />
+                </div>
+                <div>
+                  <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: '700', color: '#1e293b' }}>
+                    Edit Registered Bill
+                  </h3>
+                  <div style={{ fontSize: '0.8rem', color: '#64748b' }}>
+                    Reg No: <strong>{editingBill.billRegisterNo || editingBill.id}</strong>
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingBill(null)}
+                style={{
+                  background: 'none',
+                  border: 'none',
+                  cursor: 'pointer',
+                  color: '#94a3b8',
+                  padding: '0.3rem',
+                  borderRadius: '0.375rem',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center'
+                }}
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            {/* Modal Body */}
+            <form onSubmit={handleSaveEditedBill} style={{ display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+              <div style={{ padding: '1.5rem', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '1rem', maxHeight: 'calc(90vh - 140px)' }}>
+                {editError && (
+                  <div style={{
+                    backgroundColor: '#fef2f2',
+                    border: '1px solid #fecaca',
+                    color: '#dc2626',
+                    padding: '0.75rem 1rem',
+                    borderRadius: '0.5rem',
+                    fontSize: '0.85rem',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.5rem'
+                  }}>
+                    <AlertCircle size={16} />
+                    <span>{editError}</span>
+                  </div>
+                )}
+
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
+                  <div className="bill-form-group">
+                    <label style={{ fontWeight: '600', fontSize: '0.85rem', color: '#334155', marginBottom: '0.3rem', display: 'block' }}>
+                      Bill Register No
+                    </label>
+                    <input
+                      type="text"
+                      name="billRegisterNo"
+                      value={editFormData.billRegisterNo}
+                      onChange={handleEditInputChange}
+                      style={{ width: '100%', padding: '0.55rem 0.75rem', borderRadius: '0.375rem', border: '1px solid #cbd5e1', fontSize: '0.875rem' }}
+                    />
+                  </div>
+
+                  <div className="bill-form-group">
+                    <label style={{ fontWeight: '600', fontSize: '0.85rem', color: '#334155', marginBottom: '0.3rem', display: 'block' }}>
+                      Bill Received Date
+                    </label>
+                    <input
+                      type="text"
+                      name="receivedDate"
+                      value={editFormData.receivedDate}
+                      onChange={handleEditInputChange}
+                      onBlur={handleEditDateBlur}
+                      placeholder="DD-MM-YYYY"
+                      style={{ width: '100%', padding: '0.55rem 0.75rem', borderRadius: '0.375rem', border: '1px solid #cbd5e1', fontSize: '0.875rem' }}
+                    />
+                  </div>
+                </div>
+
+                <div className="bill-form-group">
+                  <label style={{ fontWeight: '600', fontSize: '0.85rem', color: '#334155', marginBottom: '0.3rem', display: 'block' }}>
+                    Company Name *
+                  </label>
+                  <input
+                    type="text"
+                    name="companyName"
+                    value={editFormData.companyName}
+                    onChange={handleEditInputChange}
+                    required
+                    style={{ width: '100%', padding: '0.55rem 0.75rem', borderRadius: '0.375rem', border: '1px solid #cbd5e1', fontSize: '0.875rem' }}
+                  />
+                </div>
+
+                <div className="bill-form-group">
+                  <label style={{ fontWeight: '600', fontSize: '0.85rem', color: '#334155', marginBottom: '0.3rem', display: 'block' }}>
+                    Address
+                  </label>
+                  <input
+                    type="text"
+                    name="address"
+                    value={editFormData.address}
+                    onChange={handleEditInputChange}
+                    style={{ width: '100%', padding: '0.55rem 0.75rem', borderRadius: '0.375rem', border: '1px solid #cbd5e1', fontSize: '0.875rem' }}
+                  />
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
+                  <div className="bill-form-group">
+                    <label style={{ fontWeight: '600', fontSize: '0.85rem', color: '#334155', marginBottom: '0.3rem', display: 'block' }}>
+                      Invoice Date *
+                    </label>
+                    <input
+                      type="text"
+                      name="invoiceDate"
+                      value={editFormData.invoiceDate}
+                      onChange={handleEditInputChange}
+                      onBlur={handleEditDateBlur}
+                      placeholder="DD-MM-YYYY"
+                      required
+                      style={{ width: '100%', padding: '0.55rem 0.75rem', borderRadius: '0.375rem', border: '1px solid #cbd5e1', fontSize: '0.875rem' }}
+                    />
+                  </div>
+
+                  <div className="bill-form-group">
+                    <label style={{ fontWeight: '600', fontSize: '0.85rem', color: '#334155', marginBottom: '0.3rem', display: 'block' }}>
+                      Invoice No *
+                    </label>
+                    <input
+                      type="text"
+                      name="invoiceNo"
+                      value={editFormData.invoiceNo}
+                      onChange={handleEditInputChange}
+                      required
+                      style={{ width: '100%', padding: '0.55rem 0.75rem', borderRadius: '0.375rem', border: '1px solid #cbd5e1', fontSize: '0.875rem' }}
+                    />
+                  </div>
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
+                  <div className="bill-form-group">
+                    <label style={{ fontWeight: '600', fontSize: '0.85rem', color: '#334155', marginBottom: '0.3rem', display: 'block' }}>
+                      Amount (₹) *
+                    </label>
+                    <input
+                      type="number"
+                      step="any"
+                      name="amount"
+                      value={editFormData.amount}
+                      onChange={handleEditInputChange}
+                      required
+                      style={{ width: '100%', padding: '0.55rem 0.75rem', borderRadius: '0.375rem', border: '1px solid #cbd5e1', fontSize: '0.875rem' }}
+                    />
+                  </div>
+
+                  <div className="bill-form-group">
+                    <label style={{ fontWeight: '600', fontSize: '0.85rem', color: '#334155', marginBottom: '0.3rem', display: 'block' }}>
+                      Supply To
+                    </label>
+                    <input
+                      type="text"
+                      name="supplyTo"
+                      value={editFormData.supplyTo}
+                      onChange={handleEditInputChange}
+                      placeholder="e.g. Pharmacy / Stores"
+                      style={{ width: '100%', padding: '0.55rem 0.75rem', borderRadius: '0.375rem', border: '1px solid #cbd5e1', fontSize: '0.875rem' }}
+                    />
+                  </div>
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
+                  <div className="bill-form-group">
+                    <label style={{ fontWeight: '600', fontSize: '0.85rem', color: '#334155', marginBottom: '0.3rem', display: 'block' }}>
+                      Supply Order No
+                    </label>
+                    <input
+                      type="text"
+                      name="supplyOrderNo"
+                      value={editFormData.supplyOrderNo}
+                      onChange={handleEditInputChange}
+                      style={{ width: '100%', padding: '0.55rem 0.75rem', borderRadius: '0.375rem', border: '1px solid #cbd5e1', fontSize: '0.875rem' }}
+                    />
+                  </div>
+
+                  <div className="bill-form-group">
+                    <label style={{ fontWeight: '600', fontSize: '0.85rem', color: '#334155', marginBottom: '0.3rem', display: 'block' }}>
+                      Supply Order Date
+                    </label>
+                    <input
+                      type="text"
+                      name="supplyOrderDate"
+                      value={editFormData.supplyOrderDate}
+                      onChange={handleEditInputChange}
+                      onBlur={handleEditDateBlur}
+                      placeholder="DD-MM-YYYY"
+                      style={{ width: '100%', padding: '0.55rem 0.75rem', borderRadius: '0.375rem', border: '1px solid #cbd5e1', fontSize: '0.875rem' }}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Modal Footer */}
+              <div style={{
+                padding: '1rem 1.5rem',
+                backgroundColor: '#f8fafc',
+                borderTop: '1px solid #e2e8f0',
+                display: 'flex',
+                justifyContent: 'flex-end',
+                gap: '0.75rem'
+              }}>
+                <button
+                  type="button"
+                  onClick={() => setEditingBill(null)}
+                  disabled={isSavingEdit}
+                  style={{
+                    padding: '0.55rem 1.25rem',
+                    backgroundColor: '#ffffff',
+                    color: '#475569',
+                    border: '1px solid #cbd5e1',
+                    borderRadius: '0.375rem',
+                    fontWeight: '600',
+                    fontSize: '0.875rem',
+                    cursor: 'pointer'
+                  }}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSavingEdit}
+                  style={{
+                    padding: '0.55rem 1.5rem',
+                    backgroundColor: '#2563eb',
+                    color: '#ffffff',
+                    border: 'none',
+                    borderRadius: '0.375rem',
+                    fontWeight: '700',
+                    fontSize: '0.875rem',
+                    cursor: isSavingEdit ? 'not-allowed' : 'pointer',
+                    opacity: isSavingEdit ? 0.7 : 1,
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.4rem'
+                  }}
+                >
+                  {isSavingEdit ? 'Saving...' : 'Save Changes'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* Hospital Live Pipeline Report Modal */}
       <LiveReportModal
