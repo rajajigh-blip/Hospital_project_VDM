@@ -23,14 +23,15 @@ export const LiveReportModal = ({ isOpen, onClose, roleTitle = 'JAO / SUPERINTEN
   const fetchStats = async () => {
     setLoading(true);
     try {
-      const [rA1, rA2, rA3, rRC, rOS, rJAO, rBills, rSO1, rSO2, rSO3, rSO4, rSO5] = await Promise.allSettled([
+      const [rA1, rA2, rA3, rA4, rRC, rOS, rJAO, rBills, rSO1, rSO2, rSO3, rSO4, rSO5] = await Promise.allSettled([
         fetch(`${API_BASE_URL}/api/assistant-tables/A1`).then(r => r.ok ? r.json() : []),
         fetch(`${API_BASE_URL}/api/assistant-tables/A2`).then(r => r.ok ? r.json() : []),
         fetch(`${API_BASE_URL}/api/assistant-tables/A3`).then(r => r.ok ? r.json() : []),
+        fetch(`${API_BASE_URL}/api/assistant-tables/A4`).then(r => r.ok ? r.json() : []),
         fetch(`${API_BASE_URL}/api/assistant-tables/RC`).then(r => r.ok ? r.json() : []),
         fetch(`${API_BASE_URL}/api/assistant-tables/OS`).then(r => r.ok ? r.json() : []),
         fetch(`${API_BASE_URL}/api/assistant-tables/JAO`).then(r => r.ok ? r.json() : []),
-        fetch(`${API_BASE_URL}/api/bills`).then(r => r.ok ? r.json() : []),
+        fetch(`${API_BASE_URL}/api/bills/registering?size=10000`).then(r => r.ok ? r.json() : fetch(`${API_BASE_URL}/api/bills/master?size=10000`).then(r2 => r2.ok ? r2.json() : [])),
         fetch(`${API_BASE_URL}/api/stock-officer-bills/officer/SO-1`).then(r => r.ok ? r.json() : []),
         fetch(`${API_BASE_URL}/api/stock-officer-bills/officer/SO-2`).then(r => r.ok ? r.json() : []),
         fetch(`${API_BASE_URL}/api/stock-officer-bills/officer/SO-3`).then(r => r.ok ? r.json() : []),
@@ -43,6 +44,11 @@ export const LiveReportModal = ({ isOpen, onClose, roleTitle = 'JAO / SUPERINTEN
         const val = resObj.value;
         if (Array.isArray(val)) return val;
         if (val && Array.isArray(val.content)) return val.content;
+        if (val && Array.isArray(val._embedded?.newBillDetails)) return val._embedded.newBillDetails;
+        if (val && Array.isArray(val._embedded?.newBillDetailList)) return val._embedded.newBillDetailList;
+        if (val && Array.isArray(val._embedded?.bills)) return val._embedded.bills;
+        if (val && Array.isArray(val.data)) return val.data;
+        if (val && Array.isArray(val.data?.content)) return val.data.content;
         return [];
       };
 

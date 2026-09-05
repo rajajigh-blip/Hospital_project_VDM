@@ -1415,7 +1415,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         fetch(`${API_BASE_URL}/api/assistant-tables/RC`).then(r => r.ok ? r.json() : []),
         fetch(`${API_BASE_URL}/api/assistant-tables/OS`).then(r => r.ok ? r.json() : []),
         fetch(`${API_BASE_URL}/api/assistant-tables/JAO`).then(r => r.ok ? r.json() : []),
-        fetch(`${API_BASE_URL}/api/bills/registering?size=10000`).then(r => r.ok ? r.json() : fetch(`${API_BASE_URL}/api/bills`).then(r2 => r2.ok ? r2.json() : [])),
+        fetch(`${API_BASE_URL}/api/bills/registering?size=10000`).then(r => r.ok ? r.json() : fetch(`${API_BASE_URL}/api/bills/master?size=10000`).then(r2 => r2.ok ? r2.json() : [])),
         fetch(`${API_BASE_URL}/api/stock-officer-bills/officer/SO-1`).then(r => r.ok ? r.json() : []),
         fetch(`${API_BASE_URL}/api/stock-officer-bills/officer/SO-2`).then(r => r.ok ? r.json() : []),
         fetch(`${API_BASE_URL}/api/stock-officer-bills/officer/SO-3`).then(r => r.ok ? r.json() : []),
@@ -1428,6 +1428,11 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         const val = resObj.value;
         if (Array.isArray(val)) return val;
         if (val && Array.isArray(val.content)) return val.content;
+        if (val && Array.isArray(val._embedded?.newBillDetails)) return val._embedded.newBillDetails;
+        if (val && Array.isArray(val._embedded?.newBillDetailList)) return val._embedded.newBillDetailList;
+        if (val && Array.isArray(val._embedded?.bills)) return val._embedded.bills;
+        if (val && Array.isArray(val.data)) return val.data;
+        if (val && Array.isArray(val.data?.content)) return val.data.content;
         return [];
       };
 
@@ -1526,29 +1531,24 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                (inv && purgedLegacyRegs.has(inv));
       };
 
-      let clearedStages = {};
-      try {
-        clearedStages = JSON.parse(localStorage.getItem('ghvdm_cleared_stages') || '{}');
-      } catch (e) {}
-
       const filterSO = (list) => (list || []).filter(b => !isPaid(b) && !isDeleted(b) && b.status !== 'FORWARDED_TO_DISTRIBUTE' && b.status !== 'FORWARDED' && b.status !== 'FORWARDED_TO_RC' && b.status !== 'REJECTED' && b.status !== 'REJECTED_BY_STOCK');
-      const so1Bills = clearedStages['SO1'] ? [] : filterSO(listSO1);
-      const so2Bills = clearedStages['SO2'] ? [] : filterSO(listSO2);
-      const so3Bills = clearedStages['SO3'] ? [] : filterSO(listSO3);
-      const so4Bills = clearedStages['SO4'] ? [] : filterSO(listSO4);
-      const so5Bills = clearedStages['SO5'] ? [] : filterSO(listSO5);
+      const so1Bills = filterSO(listSO1);
+      const so2Bills = filterSO(listSO2);
+      const so3Bills = filterSO(listSO3);
+      const so4Bills = filterSO(listSO4);
+      const so5Bills = filterSO(listSO5);
 
       const soRegs = new Set([...so1Bills, ...so2Bills, ...so3Bills, ...so4Bills, ...so5Bills].map(b => b.billRegisterNo ? String(b.billRegisterNo).trim() : '').filter(Boolean));
 
-      const a1PendingBills = (clearedStages['A1'] || clearedStages['B1']) ? [] : listA1.filter(b => isPendingForStage(b, 'A1') && !isDeleted(b));
-      const a2PendingBills = (clearedStages['A2'] || clearedStages['B2']) ? [] : listA2.filter(b => isPendingForStage(b, 'A2') && !isDeleted(b));
-      const a3PendingBills = (clearedStages['A3'] || clearedStages['B3']) ? [] : listA3.filter(b => isPendingForStage(b, 'A3') && !isDeleted(b));
-      const cmchisPendingBills = (clearedStages['CMCHIS'] || clearedStages['A4'] || clearedStages['ASSISTANT_4']) ? [] : listA4.filter(b => isPendingForStage(b, 'CMCHIS') && !isDeleted(b));
-      const rcPendingBills = (clearedStages['RC'] || clearedStages['RECORD_CLERK']) ? [] : listRC.filter(b => isPendingForStage(b, 'RC') && !isDeleted(b) && !soRegs.has(b.billRegisterNo ? String(b.billRegisterNo).trim() : ''));
-      const osPendingBills = (clearedStages['OS'] || clearedStages['SUPERINTENDENT'] || clearedStages['OS_VERIFIER'] || clearedStages['SD'] || clearedStages['DO']) ? [] : listOS.filter(b => isPendingForStage(b, 'OS') && !isDeleted(b));
-      const jaoPendingBills = (clearedStages['JAO'] || clearedStages['JAO_APPROVER']) ? [] : listJAO.filter(b => isPendingForStage(b, 'JAO') && !isDeleted(b));
+      const a1PendingBills = listA1.filter(b => isPendingForStage(b, 'A1') && !isDeleted(b));
+      const a2PendingBills = listA2.filter(b => isPendingForStage(b, 'A2') && !isDeleted(b));
+      const a3PendingBills = listA3.filter(b => isPendingForStage(b, 'A3') && !isDeleted(b));
+      const cmchisPendingBills = listA4.filter(b => isPendingForStage(b, 'CMCHIS') && !isDeleted(b));
+      const rcPendingBills = listRC.filter(b => isPendingForStage(b, 'RC') && !isDeleted(b) && !soRegs.has(b.billRegisterNo ? String(b.billRegisterNo).trim() : ''));
+      const osPendingBills = listOS.filter(b => isPendingForStage(b, 'OS') && !isDeleted(b));
+      const jaoPendingBills = listJAO.filter(b => isPendingForStage(b, 'JAO') && !isDeleted(b));
 
-      const billingEntryPending = clearedStages['BILLING_ENTRY'] ? [] : listBills.filter(b => {
+      const billingEntryPending = listBills.filter(b => {
         if (!b || isPaid(b) || isDeleted(b)) return false;
         const st = String(b.billStatus || b.status || '').toUpperCase();
         const stage = String(b.currentStage || '').toUpperCase();
@@ -1767,10 +1767,6 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
           if (!hasCompany && !hasInvoice && !hasAmount) return false;
 
           if (isDeleted(b)) return false;
-          if (clearedStages[typeToFetch]) return false;
-          if (['JAO', 'JAO_APPROVER'].includes(typeToFetch) && clearedStages['JAO']) return false;
-          if (['OS', 'OS_VERIFIER', 'SUPERINTENDENT', 'SD', 'DO'].includes(typeToFetch) && (clearedStages['OS'] || clearedStages['SUPERINTENDENT'] || clearedStages['OS_VERIFIER'] || clearedStages['SD'] || clearedStages['DO'])) return false;
-          if (['A4', 'CMCHIS', 'ASSISTANT_4'].includes(typeToFetch) && (clearedStages['CMCHIS'] || clearedStages['A4'] || clearedStages['ASSISTANT_4'])) return false;
           return true;
         });
 
