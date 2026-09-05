@@ -2176,14 +2176,9 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                             width: '100%',
                             borderColor: companyValidationError ? '#ef4444' : (formData.companyName ? '#10b981' : '#cbd5e1'),
                             backgroundColor: formData.companyName ? '#f0fdf4' : 'white',
-                            paddingRight: formData.companyName ? '8.5rem' : '1rem'
+                            paddingRight: '1rem'
                           }}
                         />
-                        {formData.companyName && (
-                          <span style={{ position: 'absolute', right: '0.75rem', top: '50%', transform: 'translateY(-50%)', color: '#10b981', fontWeight: '700', fontSize: '0.8rem', backgroundColor: '#dcfce7', padding: '0.15rem 0.45rem', borderRadius: '0.25rem' }}>
-                            ✓ Master Selected
-                          </span>
-                        )}
                       </div>
 
                       {companyValidationError && (
@@ -2224,27 +2219,6 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                               </button>
                             </div>
                           )}
-                        </div>
-                      )}
-
-                      {formData.companyName && (formData.address || formData.companyGst || formData.companyPhone || formData.companyBank || formData.companyIfsc) && (
-                        <div style={{ marginTop: '0.5rem', fontSize: '0.8rem', color: '#1e293b', backgroundColor: '#f8fafc', padding: '0.6rem 0.8rem', borderRadius: '0.375rem', border: '1.5px solid #cbd5e1', display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
-                          <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid #e2e8f0', paddingBottom: '0.3rem' }}>
-                            <span style={{ fontWeight: '700', color: '#4f46e5' }}>🏢 {formData.companyName}</span>
-                            <span style={{ color: '#059669', fontWeight: '700', fontSize: '0.75rem', backgroundColor: '#dcfce7', padding: '0.1rem 0.4rem', borderRadius: '0.2rem' }}>✓ Auto-Filled from Master</span>
-                          </div>
-                          <div><strong>Address:</strong> {formData.address || '—'}</div>
-                          <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap' }}>
-                            <span><strong>GST:</strong> {formData.companyGst || '—'}</span>
-                            <span><strong>Phone:</strong> {formData.companyPhone || '—'}</span>
-                          </div>
-                          <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap', color: '#0369a1', fontWeight: '600' }}>
-                            <span>💳 <strong>Bank A/C:</strong> {formData.companyBank || '—'}</span>
-                            <span><strong>IFSC:</strong> {formData.companyIfsc || '—'}</span>
-                          </div>
-                          <div style={{ color: '#b45309', fontWeight: '700', display: 'flex', alignItems: 'center', gap: '0.25rem', marginTop: '0.2rem' }}>
-                            ⏳ <strong>Current Pending Amount:</strong> ₹{(typeof getSelectedCompanyPendingAmount === 'function' ? Number(getSelectedCompanyPendingAmount()) : 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                          </div>
                         </div>
                       )}
                     </div>
