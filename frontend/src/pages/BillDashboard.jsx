@@ -556,6 +556,23 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
     company && company.name && company.name.toLowerCase().includes((searchTerm || '').toLowerCase())
   );
 
+  const getSelectedCompanyPendingAmount = () => {
+    if (!formData.companyName) return 0;
+    const target = formData.companyName.trim().toUpperCase();
+    const list = Array.isArray(allBills) && allBills.length > 0 ? allBills : (Array.isArray(bills) ? bills : []);
+    return list.reduce((sum, b) => {
+      if (!b) return sum;
+      const bComp = (b.companyNameAndAddress || b.companyName || '').toUpperCase();
+      const st = String(b.status || b.billStatus || '').toUpperCase();
+      const p = String(b.pendingPaid || '').toUpperCase();
+      if (bComp.includes(target) && st !== 'PAID_CLOSED' && st !== 'PAID' && p !== 'PAID') {
+        const amt = parseFloat(b.amount || b.billNetAmount || 0) || 0;
+        return sum + amt;
+      }
+      return sum;
+    }, 0);
+  };
+
   useEffect(() => {
     fetchNextId();
     fetchCompanies();
