@@ -1465,7 +1465,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         if (st.includes('RETURNED') || st.includes('PUSHED_BACK') || st.includes('PUSHBACK')) return false;
 
         if (stageType === 'RC') {
-          return !st.startsWith('FORWARDED') && !st.includes('FORWARDED');
+          return !st.startsWith('FORWARDED_TO_A') && !st.includes('FORWARDED_TO_CMCHIS') && !st.includes('DISTRIBUTE') && !st.includes('JAO');
         }
         if (['A1', 'A2', 'A3', 'ASST'].includes(stageType)) {
           return st !== 'FORWARDED_TO_DISTRIBUTE' && st !== 'FORWARDED_TO_JAO' && !st.startsWith('FORWARDED_TO_JAO');
@@ -1548,7 +1548,14 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
       const osPendingBills = (clearedStages['OS'] || clearedStages['SUPERINTENDENT'] || clearedStages['OS_VERIFIER'] || clearedStages['SD'] || clearedStages['DO']) ? [] : listOS.filter(b => isPendingForStage(b, 'OS') && !isDeleted(b));
       const jaoPendingBills = (clearedStages['JAO'] || clearedStages['JAO_APPROVER']) ? [] : listJAO.filter(b => isPendingForStage(b, 'JAO') && !isDeleted(b));
 
-      const billingEntryPending = clearedStages['BILLING_ENTRY'] ? [] : listBills.filter(b => !isPaid(b) && !isDeleted(b) && (b.currentStage === 'REGISTERING' || b.billStatus === 'PENDING' || !b.billStatus || b.billStatus === 'SAVED' || b.status === 'SAVED' || b.status === 'REGISTERING' || !b.status || b.status === 'PENDING'));
+      const billingEntryPending = clearedStages['BILLING_ENTRY'] ? [] : listBills.filter(b => {
+        if (!b || isPaid(b) || isDeleted(b)) return false;
+        const st = String(b.billStatus || b.status || '').toUpperCase();
+        const stage = String(b.currentStage || '').toUpperCase();
+        if (st.includes('FORWARDED_TO_') || st.includes('ROUTED') || st === 'PAID_CLOSED' || st === 'PAID') return false;
+        if (['STOCK_OFFICER', 'RECORD_CLERK', 'RC', 'A1', 'A2', 'A3', 'A4', 'CMCHIS', 'OS', 'JAO'].includes(stage)) return false;
+        return true;
+      });
 
       // Active Paid Bills in JAO table
       const jaoPaidBills = clearedStages['PAID_BILLS'] ? [] : listJAO.filter(b => isPaid(b) && !isDeleted(b));

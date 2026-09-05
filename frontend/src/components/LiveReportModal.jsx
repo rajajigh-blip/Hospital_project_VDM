@@ -99,10 +99,15 @@ export const LiveReportModal = ({ isOpen, onClose, roleTitle = 'JAO / SUPERINTEN
         if ((bReg && pushedKeys.has(bReg)) || (bId && pushedKeys.has(bId))) return false;
 
         if (stageType === 'RC') {
-          return !st.startsWith('FORWARDED') && !st.includes('FORWARDED');
+          return !st.startsWith('FORWARDED_TO_A') && !st.includes('FORWARDED_TO_CMCHIS') && !st.includes('DISTRIBUTE') && !st.includes('JAO');
         }
-        if (['A1', 'A2', 'A3', 'A4', 'CMCHIS', 'ASST'].includes(stageType)) {
+        if (['A1', 'A2', 'A3', 'ASST'].includes(stageType)) {
           return st !== 'FORWARDED_TO_DISTRIBUTE' && st !== 'FORWARDED_TO_JAO' && !st.startsWith('FORWARDED_TO_JAO');
+        }
+        if (['A4', 'CMCHIS'].includes(stageType)) {
+          const isCmchisTarget = b.assistantTypeSource === 'CMCHIS' || b.assistantTypeSource === 'A4' || b.sourceAssistant === 'CMCHIS' || b.sourceAssistant === 'A4' || b.subHead?.includes('CMCHIS');
+          const isForwardedAway = st === 'FORWARDED_TO_DISTRIBUTE' || st === 'FORWARDED_TO_JAO' || st.startsWith('FORWARDED_TO_JAO');
+          return isCmchisTarget && !isForwardedAway;
         }
         if (['OS', 'OS_VERIFIER', 'SUPERINTENDENT', 'SD', 'DO'].includes(stageType)) {
           return st !== 'FORWARDED_TO_JAO' && !st.startsWith('FORWARDED_TO_JAO') && !st.includes('JAO');
@@ -139,7 +144,14 @@ export const LiveReportModal = ({ isOpen, onClose, roleTitle = 'JAO / SUPERINTEN
       const jaoPendingBills = listJAO.filter(b => isPendingForStage(b, 'JAO'));
 
       // Billing Entry Pending
-      const billingEntryPending = listBills.filter(b => !isPaid(b) && (b.billStatus === 'PENDING' || !b.billStatus || b.billStatus === 'SAVED' || b.status === 'SAVED'));
+      const billingEntryPending = listBills.filter(b => {
+        if (!b || isPaid(b)) return false;
+        const st = String(b.billStatus || b.status || '').toUpperCase();
+        const stage = String(b.currentStage || '').toUpperCase();
+        if (st.includes('FORWARDED_TO_') || st.includes('ROUTED') || st === 'PAID_CLOSED' || st === 'PAID') return false;
+        if (['STOCK_OFFICER', 'RECORD_CLERK', 'RC', 'A1', 'A2', 'A3', 'A4', 'CMCHIS', 'OS', 'JAO'].includes(stage)) return false;
+        return true;
+      });
 
       // Active Paid Bills in JAO table
       const allPaidBills = listJAO.filter(b => isPaid(b) && !purgedLegacyRegs.has(b.billRegisterNo ? String(b.billRegisterNo).trim() : ''));
