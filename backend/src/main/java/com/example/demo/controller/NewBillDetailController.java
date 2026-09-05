@@ -41,8 +41,10 @@ public class NewBillDetailController {
     }
 
     @GetMapping("/next-id")
-    public ResponseEntity<String> getNextId(@RequestParam(value = "receivedDate", required = false) String receivedDate) {
-        return ResponseEntity.ok(service.generateNextBillRegisterNoForDate(receivedDate));
+    public ResponseEntity<String> getNextId(@RequestParam(value = "receivedDate", required = false) String receivedDate,
+                                           @RequestParam(value = "invoiceDate", required = false) String invoiceDate) {
+        String dateToUse = (invoiceDate != null && !invoiceDate.isBlank()) ? invoiceDate : receivedDate;
+        return ResponseEntity.ok(service.generateNextBillRegisterNoForDate(dateToUse));
     }
 
     @PostMapping(value = "/create", consumes = {MediaType.MULTIPART_FORM_DATA_VALUE})

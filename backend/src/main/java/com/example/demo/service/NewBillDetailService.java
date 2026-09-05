@@ -755,9 +755,6 @@ public class NewBillDetailService {
 
     public int extractYearFromBill(NewBillDetail b) {
         if (b != null) {
-            if (b.getReceivedDate() != null) {
-                return b.getReceivedDate().getYear();
-            }
             if (b.getInvoiceDate() != null) {
                 return b.getInvoiceDate().getYear();
             }
@@ -768,6 +765,9 @@ public class NewBillDetailService {
                         return Integer.parseInt(yearPart);
                     }
                 } catch (Exception e) {}
+            }
+            if (b.getReceivedDate() != null) {
+                return b.getReceivedDate().getYear();
             }
         }
         return java.time.Year.now().getValue();
