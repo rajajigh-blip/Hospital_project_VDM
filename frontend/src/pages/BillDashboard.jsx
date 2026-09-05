@@ -404,6 +404,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
   const [uploadProgress, setUploadProgress] = useState(null);
 
   const [isManualBillNo, setIsManualBillNo] = useState(false);
+  const [isManualReceivedDate, setIsManualReceivedDate] = useState(false);
   const [predictedNextId, setPredictedNextId] = useState('Loading...');
 
   const [selectedSubHead, setSelectedSubHead] = useState('');
@@ -411,7 +412,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
 
   const [formData, setFormData] = useState({
     billRegisterNo: '',
-    receivedDate: getCurrentDate(),
+    receivedDate: '',
     companyName: '',
     address: '',
     invoiceNo: '',
@@ -961,12 +962,16 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
       setSearchTerm(value);
       setShowCompanyDropdown(true);
     }
-    
 
-
-    setFormData({
-      ...formData,
-      [name]: value
+    setFormData(prev => {
+      const updated = {
+        ...prev,
+        [name]: value
+      };
+      if (name === 'invoiceDate' && !isManualReceivedDate) {
+        updated.receivedDate = value;
+      }
+      return updated;
     });
   };
 
@@ -979,6 +984,9 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
       setFormData(prev => {
         const updated = { ...prev, [name]: formattedDate };
         if (name === 'invoiceDate' && formattedDate) {
+          if (!isManualReceivedDate) {
+            updated.receivedDate = formattedDate;
+          }
           const parts = formattedDate.split('-');
           if (parts.length === 3) {
             const year = parts[2];
@@ -1000,13 +1008,31 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
       });
 
       if (name === 'invoiceDate') {
+        fetchNextId(formattedDate);
         setTimeout(() => {
           checkInvoiceDuplicate(nextInvoiceNo, currentCompany);
         }, 50);
+      } else if (name === 'receivedDate') {
+        fetchNextId(formattedDate);
       }
     }
   };
 
+  const handleToggleManualReceivedDate = (checked) => {
+    setIsManualReceivedDate(checked);
+    if (!checked) {
+      setFormData(prev => {
+        const syncedDate = prev.invoiceDate || '';
+        if (syncedDate) {
+          fetchNextId(syncedDate);
+        }
+        return {
+          ...prev,
+          receivedDate: syncedDate
+        };
+      });
+    }
+  };
 
   const handleInvoiceNoChange = (e) => {
     const value = e.target.value;
@@ -1018,11 +1044,6 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
       setFormData(prev => ({
         ...prev,
         billRegisterNo: predictedNextId
-      }));
-    } else if (!isManualBillNo) {
-      setFormData(prev => ({
-        ...prev,
-        receivedDate: getCurrentDate()
       }));
     }
   }, [isManualBillNo, predictedNextId]);
@@ -1399,7 +1420,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
           setBills(prev => [newCreatedBill, ...prev.filter(b => b.billRegisterNo !== finalBillNo)].sort(compareBillsInOrder));
           setFormData({
             billRegisterNo: '',
-            receivedDate: getCurrentDate(),
+            receivedDate: '',
             companyName: '',
             address: '',
             invoiceNo: '',
@@ -1414,6 +1435,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
             companyBank: '',
             companyIfsc: ''
           });
+          setIsManualReceivedDate(false);
           setInvoiceFile(null);
           setSupplyOrderFile(null);
           setSearchTerm('');
@@ -1437,9 +1459,10 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
   };
 
   const handleReset = () => {
+    setIsManualReceivedDate(false);
     setFormData({
       billRegisterNo: '',
-      receivedDate: getCurrentDate(),
+      receivedDate: '',
       companyName: '',
       address: '',
       invoiceNo: '',
@@ -2145,14 +2168,41 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                     </div>
 
                     <div className="bill-form-group">
-                      <label>Bill Received Date *</label>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.4rem' }}>
+                        <label style={{ margin: 0, fontWeight: '700', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                          <span>Bill Received Date *</span>
+                          {!isManualReceivedDate && (
+                            <span style={{ fontSize: '0.72rem', color: '#059669', backgroundColor: '#ecfdf5', padding: '0.1rem 0.45rem', borderRadius: '0.25rem', border: '1px solid #a7f3d0', fontWeight: '600' }}>
+                              Auto-synced
+                            </span>
+                          )}
+                        </label>
+                        <label style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', cursor: 'pointer', fontSize: '0.82rem', color: isManualReceivedDate ? '#2563eb' : '#64748b', fontWeight: isManualReceivedDate ? '700' : 'normal', backgroundColor: 'transparent', padding: 0, boxShadow: 'none', margin: 0 }}>
+                          <input 
+                            type="checkbox" 
+                            checked={isManualReceivedDate}
+                            onChange={(e) => handleToggleManualReceivedDate(e.target.checked)}
+                            style={{ width: 'auto', padding: 0, margin: 0, cursor: 'pointer' }}
+                          />
+                          Edit
+                        </label>
+                      </div>
                       <input 
                         type="text" 
                         name="receivedDate" 
                         value={formData.receivedDate} 
                         onChange={handleChange}
                         onBlur={handleDateBlur}
-                        placeholder="DD-MM-YYYY"
+                        placeholder={isManualReceivedDate ? "DD-MM-YYYY" : (formData.invoiceDate ? formData.invoiceDate : "Auto-filled with Invoice Date")}
+                        readOnly={!isManualReceivedDate}
+                        style={!isManualReceivedDate ? { 
+                          backgroundColor: '#f8fafc', 
+                          color: '#334155', 
+                          cursor: 'not-allowed',
+                          borderColor: formData.receivedDate ? '#cbd5e1' : '#e2e8f0'
+                        } : {
+                          backgroundColor: '#ffffff'
+                        }}
                         required
                       />
                     </div>
