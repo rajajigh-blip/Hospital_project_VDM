@@ -77,7 +77,10 @@ public class AssistantTableController {
             } else if ("A4".equalsIgnoreCase(assistantType)) {
                 return ResponseEntity.ok(a4Repository.findAllByOrderByIdDesc());
             } else if ("RC".equalsIgnoreCase(assistantType) || "ASST".equalsIgnoreCase(assistantType)) {
-                return ResponseEntity.ok(assistantBillRepository.findAllByOrderByIdDesc());
+                List<AssistantBill> allRc = assistantBillRepository.findAllByOrderByIdDesc().stream()
+                    .filter(b -> (b.getCompanyNameAndAddress() != null && !b.getCompanyNameAndAddress().isBlank()) || (b.getInvoiceNo() != null && !b.getInvoiceNo().isBlank()) || (b.getAmount() != null && b.getAmount() > 0))
+                    .toList();
+                return ResponseEntity.ok(allRc);
             } else if ("JAO".equalsIgnoreCase(assistantType) || "JAO_APPROVER".equalsIgnoreCase(assistantType)) {
                 List<AssistantBaseTable> jaoList = new java.util.ArrayList<>();
                 approvalBillRepository.findAll().stream()

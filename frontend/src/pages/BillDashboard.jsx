@@ -38,9 +38,25 @@ const formatDateDot = (dateStr) => {
   return str;
 };
 
+export const getBillUniqueKey = (b) => {
+  if (!b) return null;
+  const reg = b.billRegisterNo ? String(b.billRegisterNo).trim().toUpperCase() : '';
+  if (reg) return `REG_${reg}`;
+  if (b.id != null && String(b.id).trim() !== '') return `ID_${String(b.id).trim()}`;
+  const inv = b.invoiceNo ? String(b.invoiceNo).trim().toUpperCase() : '';
+  const comp = b.companyNameAndAddress ? String(b.companyNameAndAddress).trim().toUpperCase() : '';
+  if (inv && comp) return `INV_${inv}_${comp}`;
+  return null;
+};
+
 export const getDashboardShortName = (bill) => {
   if (!bill) return 'NBE';
   
+  // If the bill is in initial registering / new bill entry stage and not yet forwarded, show NBE
+  if (bill.billStatus === 'REGISTERING' || bill.currentStage === 'REGISTERING' || bill.currentStage === 'BILLING_ENTRY') {
+    return 'NBE';
+  }
+
   const candidate = [
     bill.rdFrom,
     bill.lastReceivedFrom,
@@ -49,11 +65,11 @@ export const getDashboardShortName = (bill) => {
     bill.returnFrom,
     bill.sourceAssistant,
     bill.assistantTypeSource,
-    bill.targetStockOfficer,
-    bill.billForwardTo,
     bill.currentStage,
     bill.billStatus,
-    bill.status
+    bill.status,
+    bill.billForwardTo,
+    bill.targetStockOfficer
   ].filter(Boolean).map(s => String(s).trim());
 
   for (const raw of candidate) {
@@ -94,7 +110,7 @@ export const formatStatusRdDate = (bill) => {
 
 const formatAmountInRupees = (amt) => {
   if (amt == null) return '';
-  return '₹' + Number(amt).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return '₹' + Math.round(Number(amt) || 0).toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 0 });
 };
 
 const getBillYear = (receivedDate, invoiceDate, regNo) => {
@@ -429,6 +445,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
   const [showCompanyDropdown, setShowCompanyDropdown] = useState(false);
   const [companyValidationError, setCompanyValidationError] = useState('');
   const dropdownRef = useRef(null);
+  const companyBlurTimeoutRef = useRef(null);
 
   // JAO Company Approval Request State
   const [showJaoApprovalModal, setShowJaoApprovalModal] = useState(false);
@@ -455,9 +472,41 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
   const [isDeleting, setIsDeleting] = useState(false);
   const [bulkStockOfficer, setBulkStockOfficer] = useState('');
 
-  const displayPool = billSearchTerm.trim() 
-    ? Array.from(new Map([...allBills, ...bills].map(b => [b.id, b])).values())
-    : bills;
+  const displayPool = React.useMemo(() => {
+    const map = new Map();
+    const isServerRecord = (b) => b && (typeof b.id === 'number' || (typeof b.id === 'string' && !b.id.startsWith('bill_') && !b.id.startsWith('local_')));
+
+    (bills || []).forEach(b => { 
+      if (!b) return;
+      const key = getBillUniqueKey(b);
+      if (!key) return;
+      if (!map.has(key)) {
+        map.set(key, b);
+      } else {
+        const existing = map.get(key);
+        if (isServerRecord(b) && !isServerRecord(existing)) {
+          map.set(key, b);
+        }
+      }
+    });
+
+    (allBills || []).forEach(b => { 
+      if (!b) return;
+      const key = getBillUniqueKey(b);
+      if (!key) return;
+      if (!map.has(key)) {
+        if (b.billStatus === 'REGISTERING' || b.currentStage === 'REGISTERING' || b.currentStage === 'BILLING_ENTRY' || !b.billStatus || b.billStatus === 'PENDING' || billSearchTerm.trim()) {
+          map.set(key, b);
+        }
+      } else {
+        const existing = map.get(key);
+        if (isServerRecord(b) && !isServerRecord(existing)) {
+          map.set(key, b);
+        }
+      }
+    });
+    return Array.from(map.values());
+  }, [bills, allBills, billSearchTerm]);
 
   const filteredBills = displayPool.filter(b => {
     if (!b) return false;
@@ -774,13 +823,19 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
         localPushed = JSON.parse(localStorage.getItem('local_billing_entry_pushed_bills') || '[]');
       } catch (e) {}
 
-      if (localPushed.length > 0) {
-        setBills(prev => {
-          const map = new Map(prev.map(b => [b.id || b.billRegisterNo, b]));
-          localPushed.forEach(b => { if (b) map.set(b.id || b.billRegisterNo, b); });
-          return Array.from(map.values()).sort(compareBillsInOrder);
-        });
-      }
+      let deletedRegs = new Set();
+      let deletedIds = new Set();
+      try {
+        deletedRegs = new Set(JSON.parse(localStorage.getItem('ghvdm_deleted_regs') || '[]'));
+        deletedIds = new Set(JSON.parse(localStorage.getItem('ghvdm_deleted_ids') || '[]'));
+      } catch (e) {}
+
+      const isDeleted = (b) => {
+        if (!b) return true;
+        const reg = b.billRegisterNo ? String(b.billRegisterNo).trim() : '';
+        const id = b.id != null ? String(b.id) : '';
+        return (reg && deletedRegs.has(reg)) || (id && deletedIds.has(id));
+      };
 
       const regRes = await fetch(`${API_BASE_URL}/api/bills/registering?size=10000&_t=${timestamp}`, { cache: 'no-store' });
       let registeredList = [];
@@ -789,19 +844,70 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
         registeredList = extractBills(regData);
       }
 
-      const map = new Map();
-      registeredList.forEach(b => { if (b && b.id != null) map.set(b.id, b); });
-      localPushed.forEach(b => { if (b && (b.id != null || b.billRegisterNo)) map.set(b.id || b.billRegisterNo, b); });
+      if (registeredList.length === 0) {
+        try {
+          const allRes = await fetch(`${API_BASE_URL}/api/bills?size=10000&_t=${timestamp}`, { cache: 'no-store' });
+          if (allRes.ok) {
+            const allData = await allRes.json();
+            const extracted = extractBills(allData);
+            registeredList = extracted.filter(b => b && (b.currentStage === 'REGISTERING' || b.currentStage === 'BILLING_ENTRY' || b.billStatus === 'REGISTERING' || b.billStatus === 'PENDING' || !b.billStatus));
+          }
+        } catch (e) {}
+      }
 
-      const finalBills = Array.from(map.values()).sort(compareBillsInOrder);
-      setBills(finalBills);
+      // Deduplicate server list against local temporary items
+      const serverKeySet = new Set((registeredList || []).map(getBillUniqueKey).filter(Boolean));
+      if (serverKeySet.size > 0 && localPushed.length > 0) {
+        const remainingLocal = localPushed.filter(b => {
+          const k = getBillUniqueKey(b);
+          return k && !serverKeySet.has(k);
+        });
+        if (remainingLocal.length !== localPushed.length) {
+          try {
+            localStorage.setItem('local_billing_entry_pushed_bills', JSON.stringify(remainingLocal));
+            localPushed = remainingLocal;
+          } catch (e) {}
+        }
+      }
+
+      setBills(prev => {
+        const map = new Map();
+        const isServerRecord = (b) => b && (typeof b.id === 'number' || (typeof b.id === 'string' && !b.id.startsWith('bill_') && !b.id.startsWith('local_')));
+
+        // 1. Authoritative registeredList from server
+        (registeredList || []).forEach(b => {
+          if (!b || isDeleted(b)) return;
+          const key = getBillUniqueKey(b);
+          if (key) map.set(key, b);
+        });
+
+        // 2. Unsynced localPushed
+        (localPushed || []).forEach(b => {
+          if (!b || isDeleted(b)) return;
+          const key = getBillUniqueKey(b);
+          if (key && !map.has(key)) map.set(key, b);
+        });
+
+        // 3. Prev state if not already in map
+        (prev || []).forEach(b => {
+          if (!b || isDeleted(b)) return;
+          const key = getBillUniqueKey(b);
+          if (key && !map.has(key)) {
+            map.set(key, b);
+          } else if (key && isServerRecord(b) && !isServerRecord(map.get(key))) {
+            map.set(key, b);
+          }
+        });
+
+        return Array.from(map.values()).sort(compareBillsInOrder);
+      });
       setLoadingBills(false);
 
       fetch(`${API_BASE_URL}/api/bills/master?size=10000&_t=${timestamp}`, { cache: 'no-store' })
         .then(res => res.ok ? res.json() : null)
         .then(data => {
           if (data) {
-            const masterList = extractBills(data);
+            const masterList = extractBills(data).filter(b => !isDeleted(b));
             setAllBills(masterList);
           }
         })
@@ -817,14 +923,40 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
 
   const fetchCompanies = async () => {
     try {
-      const response = await fetch(`${API_BASE_URL}/api/companies`);
-      if (response.ok) {
-        const data = await response.json();
-        const list = Array.isArray(data) ? data : (data && Array.isArray(data.content) ? data.content : []);
-        setDbCompanyList(list);
+      const [resCompanies, resApprovals] = await Promise.allSettled([
+        fetch(`${API_BASE_URL}/api/companies`),
+        fetch(`${API_BASE_URL}/api/companies/approvals`)
+      ]);
+
+      let allCompaniesList = [];
+      let approvalsList = [];
+
+      if (resCompanies.status === 'fulfilled' && resCompanies.value.ok) {
+        const data = await resCompanies.value.json();
+        allCompaniesList = Array.isArray(data) ? data : (data && Array.isArray(data.content) ? data.content : []);
       }
+
+      if (resApprovals.status === 'fulfilled' && resApprovals.value.ok) {
+        const dataAppr = await resApprovals.value.json();
+        approvalsList = Array.isArray(dataAppr) ? dataAppr : [];
+      }
+
+      // Filter: ONLY Approved Companies (JAO-Approved Master List)
+      const approvedOnly = allCompaniesList.filter(c => {
+        if (!c) return false;
+        const cName = (c.name || '').trim().toUpperCase();
+        const cId = String(c.id);
+        const matchingAppr = approvalsList.find(a => {
+          const aName = (a.name || '').trim().toUpperCase();
+          const aRef = (a.billReference || '');
+          return (aRef.includes('#' + cId)) || (aName && cName && aName === cName);
+        });
+        return matchingAppr && matchingAppr.status === 'APPROVED';
+      }).sort((a, b) => (Number(b.id) || 0) - (Number(a.id) || 0));
+
+      setDbCompanyList(approvedOnly);
     } catch (err) {
-      console.error("Failed to fetch companies", err);
+      console.error("Failed to fetch approved companies", err);
     }
   };
 
@@ -966,20 +1098,24 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
 
   const handleCompanySelect = (company) => {
     if (!company) return;
-    const cName = (company.name || '').toUpperCase();
+    if (companyBlurTimeoutRef.current) {
+      clearTimeout(companyBlurTimeoutRef.current);
+      companyBlurTimeoutRef.current = null;
+    }
+    const cName = (company.name || '').trim().toUpperCase();
     setSearchTerm(company.name || '');
     setShowCompanyDropdown(false);
     setCompanyValidationError('');
     
-    setFormData({
-      ...formData,
+    setFormData(prev => ({
+      ...prev,
       companyName: cName,
       address: (company.address || '').toUpperCase(),
       companyGst: (company.gstNumber || '').toUpperCase(),
       companyPhone: company.phoneNumber || '',
       companyBank: company.bankAccountNumber || '',
       companyIfsc: company.ifscCode || ''
-    });
+    }));
 
     if (formData.invoiceNo) {
       checkInvoiceDuplicate(formData.invoiceNo, cName);
@@ -1014,55 +1150,80 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
 
     if (matched) {
       setCompanyValidationError('');
-      setFormData({
-        ...formData,
+      setFormData(prev => ({
+        ...prev,
         companyName: matched.name.toUpperCase(),
         address: (matched.address || '').toUpperCase(),
         companyGst: (matched.gstNumber || '').toUpperCase(),
         companyPhone: matched.phoneNumber || '',
         companyBank: matched.bankAccountNumber || '',
         companyIfsc: matched.ifscCode || ''
-      });
+      }));
     } else {
-      if (val.trim() && !safeList.some(c => c.name && c.name.toLowerCase().includes(val.toLowerCase()))) {
+      if (val.trim() && !safeList.some(c => c && c.name && c.name.toLowerCase().includes(val.toLowerCase()))) {
         setCompanyValidationError(`❌ "${val}" is not in Master List.`);
       } else {
         setCompanyValidationError('');
       }
-      setFormData(prev => ({
-        ...prev,
-        companyName: '',
-        address: '',
-        companyGst: '',
-        companyPhone: '',
-        companyBank: '',
-        companyIfsc: ''
-      }));
     }
   };
 
   const handleCompanyBlur = () => {
-    // Timeout allows the dropdown onMouseDown/onClick to fire first before blurring
-    setTimeout(() => {
-      setSearchTerm(currentSearchTerm => {
-        const safeTerm = (currentSearchTerm || '').trim().toUpperCase();
-        const safeList = Array.isArray(dbCompanyList) ? dbCompanyList : [];
-        const isMatch = safeList.some(c => c && c.name && c.name.toUpperCase() === safeTerm);
-        if (!isMatch) {
-          setFormData(prev => ({
-            ...prev,
-            companyName: '',
-            address: '',
-            companyGst: '',
-            companyPhone: '',
-            companyBank: '',
-            companyIfsc: ''
-          }));
-          return ''; // clear invalid search term
+    if (companyBlurTimeoutRef.current) {
+      clearTimeout(companyBlurTimeoutRef.current);
+    }
+    companyBlurTimeoutRef.current = setTimeout(() => {
+      setShowCompanyDropdown(false);
+      const safeList = Array.isArray(dbCompanyList) ? dbCompanyList : [];
+      
+      setFormData(prev => {
+        const currentFormCompany = (prev.companyName || '').trim().toUpperCase();
+        const currentSearch = (searchTerm || '').trim().toUpperCase();
+
+        // 1. If form already has a valid company, preserve it!
+        if (currentFormCompany) {
+          const formMatched = safeList.find(c => c && c.name && c.name.trim().toUpperCase() === currentFormCompany);
+          if (formMatched) {
+            setSearchTerm(formMatched.name);
+            setCompanyValidationError('');
+            return {
+              ...prev,
+              companyName: formMatched.name.toUpperCase(),
+              address: (formMatched.address || '').toUpperCase(),
+              companyGst: (formMatched.gstNumber || '').toUpperCase(),
+              companyPhone: formMatched.phoneNumber || '',
+              companyBank: formMatched.bankAccountNumber || '',
+              companyIfsc: formMatched.ifscCode || ''
+            };
+          }
         }
-        return currentSearchTerm;
+
+        // 2. If search term matches a company, select it!
+        if (currentSearch) {
+          const searchMatched = safeList.find(c => c && c.name && c.name.trim().toUpperCase() === currentSearch);
+          if (searchMatched) {
+            setSearchTerm(searchMatched.name);
+            setCompanyValidationError('');
+            return {
+              ...prev,
+              companyName: searchMatched.name.toUpperCase(),
+              address: (searchMatched.address || '').toUpperCase(),
+              companyGst: (searchMatched.gstNumber || '').toUpperCase(),
+              companyPhone: searchMatched.phoneNumber || '',
+              companyBank: searchMatched.bankAccountNumber || '',
+              companyIfsc: searchMatched.ifscCode || ''
+            };
+          }
+        }
+
+        // 3. Only if empty or completely invalid without prior selection
+        if (!currentFormCompany && !currentSearch) {
+          setSearchTerm('');
+          setCompanyValidationError('');
+        }
+        return prev;
       });
-    }, 250);
+    }, 300);
   };
 
   const handleOpenJaoModal = () => {
@@ -1314,6 +1475,13 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
             billStatus: 'REGISTERING',
             currentStage: 'REGISTERING'
           };
+          
+          try {
+            const stored = JSON.parse(localStorage.getItem('local_billing_entry_pushed_bills') || '[]');
+            const updated = [newCreatedBill, ...stored.filter(s => s.billRegisterNo !== finalBillNo && s.id !== newCreatedBill.id)];
+            localStorage.setItem('local_billing_entry_pushed_bills', JSON.stringify(updated));
+          } catch (e) {}
+
           setBills(prev => [newCreatedBill, ...prev.filter(b => b.billRegisterNo !== finalBillNo)].sort(compareBillsInOrder));
           setFormData({
             billRegisterNo: '',
@@ -2138,7 +2306,16 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                                 <div 
                                   key={index} 
                                   className="company-dropdown-item"
-                                  onMouseDown={() => handleCompanySelect(company)}
+                                  onMouseDown={(e) => {
+                                    e.preventDefault();
+                                    e.stopPropagation();
+                                    handleCompanySelect(company);
+                                  }}
+                                  onClick={(e) => {
+                                    e.preventDefault();
+                                    e.stopPropagation();
+                                    handleCompanySelect(company);
+                                  }}
                                   style={{ display: 'flex', flexDirection: 'column', padding: '0.6rem 0.8rem', borderBottom: '1px solid #f1f5f9', cursor: 'pointer' }}
                                 >
                                   <div style={{ fontWeight: '700', color: '#1e293b' }}>{company.id}. {company.name}</div>
@@ -2930,7 +3107,13 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
           {activeTab === 'COMPANY_MASTER' && (
             <div style={{ flexGrow: 1, overflowY: 'auto' }}>
               <ErrorBoundary>
-                <CompanyMasterView onBack={() => setActiveTab('NEW_BILL')} />
+                <CompanyMasterView 
+                  onBack={() => setActiveTab('NEW_BILL')} 
+                  onSelectCompany={(comp) => {
+                    handleCompanySelect(comp);
+                    setActiveTab('NEW_BILL');
+                  }}
+                />
               </ErrorBoundary>
             </div>
           )}

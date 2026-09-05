@@ -1589,7 +1589,7 @@ const BillSectionOfficerDashboard = () => {
                                   <td style={{ fontWeight: '600', color: '#1e293b' }}>{b.invoiceNo}</td>
                                   <td>{b.invoiceDate}</td>
                                   <td style={{ textAlign: 'right', fontWeight: '700', color: '#0f172a' }}>
-                                    ₹{b.amount?.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                                    ₹{Math.round(b.amount || 0).toLocaleString('en-IN')}
                                   </td>
                                 </tr>
                               ))}
@@ -1688,7 +1688,7 @@ const BillSectionOfficerDashboard = () => {
                             <td>{b.invoiceNo}</td>
                             <td>{b.invoiceDate}</td>
                             <td style={{ textAlign: 'right', fontWeight: '600', color: '#0f172a' }}>
-                              ₹{b.amount?.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                              ₹{Math.round(b.amount || 0).toLocaleString('en-IN')}
                             </td>
                           </tr>
                         ))
@@ -1838,7 +1838,7 @@ const BillSectionOfficerDashboard = () => {
                           </td>
                           <td style={{ textAlign: 'center', fontWeight: '700', color: '#2563eb' }}>{item.totalBills}</td>
                           <td style={{ textAlign: 'right', fontWeight: '700', color: '#059669' }}>
-                            ₹{item.totalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                            ₹{Math.round(item.totalAmount || 0).toLocaleString('en-IN')}
                           </td>
                         </tr>
                       ))
@@ -1852,7 +1852,7 @@ const BillSectionOfficerDashboard = () => {
                           {companyAbstract.reduce((acc, curr) => acc + curr.totalBills, 0)} bills
                         </td>
                         <td style={{ textAlign: 'right', padding: '1rem', color: '#047857', fontSize: '1.1rem' }}>
-                          ₹{companyAbstract.reduce((acc, curr) => acc + curr.totalAmount, 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                          ₹{Math.round(companyAbstract.reduce((acc, curr) => acc + curr.totalAmount, 0)).toLocaleString('en-IN')}
                         </td>
                       </tr>
                     </tfoot>
@@ -1895,8 +1895,8 @@ const BillSectionOfficerDashboard = () => {
                           <td style={{ fontWeight: '500' }}>{b.companyName}</td>
                           <td>{b.invoiceNo}</td>
                           <td>{b.invoiceDate}</td>
-                          <td style={{ textAlign: 'right', fontWeight: '500' }}>₹{b.amount?.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
-                          <td style={{ textAlign: 'right', fontWeight: '700', color: '#9a3412' }}>₹{b.runningTotal?.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
+                          <td style={{ textAlign: 'right', fontWeight: '500' }}>₹{Math.round(b.amount || 0).toLocaleString('en-IN')}</td>
+                          <td style={{ textAlign: 'right', fontWeight: '700', color: '#9a3412' }}>₹{Math.round(b.runningTotal || 0).toLocaleString('en-IN')}</td>
                           <td style={{ textAlign: 'center' }}>
                             <span style={{ padding: '0.25rem 0.75rem', backgroundColor: '#fff1f2', borderRadius: '1rem', fontSize: '0.85rem', fontWeight: '600', color: '#be123c' }}>
                               {b.daysPending} days
@@ -1911,7 +1911,7 @@ const BillSectionOfficerDashboard = () => {
                       <tr>
                         <td colSpan="5" style={{ textAlign: 'right', fontWeight: '700', padding: '1rem', backgroundColor: '#f8fafc' }}>TOTAL (₹) :</td>
                         <td colSpan="3" style={{ textAlign: 'left', fontWeight: '800', padding: '1rem', backgroundColor: '#f8fafc', color: '#0f172a', fontSize: '1.1rem' }}>
-                          ₹{displayedPendingBills.reduce((acc, curr) => acc + (curr.amount || 0), 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                          ₹{Math.round(displayedPendingBills.reduce((acc, curr) => acc + (curr.amount || 0), 0)).toLocaleString('en-IN')}
                         </td>
                       </tr>
                     </tfoot>

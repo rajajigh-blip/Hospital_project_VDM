@@ -10,7 +10,7 @@ import './LiveReportModal.css';
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
 
 const formatCurrency = (amt) => {
-  return '₹' + (Number(amt) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return '₹' + Math.round(Number(amt) || 0).toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 0 });
 };
 
 export const LiveReportModal = ({ isOpen, onClose, roleTitle = 'JAO / SUPERINTENDENT LEVEL' }) => {
@@ -70,6 +70,23 @@ export const LiveReportModal = ({ isOpen, onClose, roleTitle = 'JAO / SUPERINTEN
       const isPendingForStage = (b, stageType) => {
         if (!b) return false;
         if (isPaid(b)) return false;
+        const hasCompany = !!(b.companyNameAndAddress && String(b.companyNameAndAddress).trim());
+        const hasInvoice = !!(b.invoiceNo && String(b.invoiceNo).trim());
+        const hasAmount = (parseFloat(b.amount || b.billNetAmount || 0) || 0) > 0;
+        if (!hasCompany && !hasInvoice && !hasAmount) return false;
+
+        const purgedLegacyRegs = new Set([
+          '2025-4034', '2025-4033', '2026-449', '2026-288', '2025-28', '2025-5045', '2025-5044',
+          '2025-39', '2025-40', '2025-13', '2025-14', '2025-23', '2025-25', '2025-32',
+          '2025-33', '2025-17', '2025-18', '2025-19', '2025-20', '2025-3038', '2025-4043',
+          '2025-4042', '2025-4031', '2025-3045', '2025-4041', '2025-4032', '2025-4030',
+          '2025-4029', '2025-4028', '2025-4027', '2025-11', '2025-12', '2025-24'
+        ]);
+
+        const bReg = b.billRegisterNo ? String(b.billRegisterNo).trim() : null;
+        const bId = b.id != null ? String(b.id) : null;
+        if (bReg && purgedLegacyRegs.has(bReg)) return false;
+
         const st = String(b.status || '').toUpperCase();
         if (st.includes('RETURNED') || st.includes('PUSHED_BACK') || st.includes('PUSHBACK')) return false;
 
@@ -79,8 +96,6 @@ export const LiveReportModal = ({ isOpen, onClose, roleTitle = 'JAO / SUPERINTEN
           if (raw) pushedKeys = new Set(JSON.parse(raw));
         } catch (e) {}
 
-        const bReg = b.billRegisterNo ? String(b.billRegisterNo).trim() : null;
-        const bId = b.id != null ? String(b.id) : null;
         if ((bReg && pushedKeys.has(bReg)) || (bId && pushedKeys.has(bId))) return false;
 
         if (stageType === 'RC') {
@@ -90,7 +105,7 @@ export const LiveReportModal = ({ isOpen, onClose, roleTitle = 'JAO / SUPERINTEN
           return st !== 'FORWARDED_TO_DISTRIBUTE' && st !== 'FORWARDED_TO_JAO' && !st.startsWith('FORWARDED_TO_JAO');
         }
         if (['OS', 'OS_VERIFIER', 'SUPERINTENDENT', 'SD', 'DO'].includes(stageType)) {
-          return st !== 'FORWARDED_TO_JAO';
+          return st !== 'FORWARDED_TO_JAO' && !st.startsWith('FORWARDED_TO_JAO') && !st.includes('JAO');
         }
         return true;
       };
@@ -104,45 +119,30 @@ export const LiveReportModal = ({ isOpen, onClose, roleTitle = 'JAO / SUPERINTEN
 
       const getSum = (arr) => arr.reduce((sum, b) => sum + getBillAmount(b), 0);
 
+      // Stock Officers Pending
+      const filterSO = (list) => (list || []).filter(b => !isPaid(b) && b.status !== 'FORWARDED_TO_DISTRIBUTE' && b.status !== 'FORWARDED' && b.status !== 'FORWARDED_TO_RC');
+      const so1Bills = filterSO(listSO1);
+      const so2Bills = filterSO(listSO2);
+      const so3Bills = filterSO(listSO3);
+      const so4Bills = filterSO(listSO4);
+      const so5Bills = filterSO(listSO5);
+
+      const soRegs = new Set([...so1Bills, ...so2Bills, ...so3Bills, ...so4Bills, ...so5Bills].map(b => b.billRegisterNo ? String(b.billRegisterNo).trim() : '').filter(Boolean));
+
       // Filter Pending for Assistants and Higher Authorities
       const a1PendingBills = listA1.filter(b => isPendingForStage(b, 'A1'));
       const a2PendingBills = listA2.filter(b => isPendingForStage(b, 'A2'));
       const a3PendingBills = listA3.filter(b => isPendingForStage(b, 'A3'));
       const cmchisPendingBills = (listA4.length > 0 ? listA4 : listBills.filter(b => b.subHead?.includes('CMCHIS') || b.assistantTypeSource === 'CMCHIS' || b.sourceAssistant === 'CMCHIS')).filter(b => isPendingForStage(b, 'CMCHIS'));
-      const rcPendingBills = listRC.filter(b => isPendingForStage(b, 'RC'));
+      const rcPendingBills = listRC.filter(b => isPendingForStage(b, 'RC') && !soRegs.has(b.billRegisterNo ? String(b.billRegisterNo).trim() : ''));
       const osPendingBills = listOS.filter(b => isPendingForStage(b, 'OS'));
       const jaoPendingBills = listJAO.filter(b => isPendingForStage(b, 'JAO'));
 
       // Billing Entry Pending
       const billingEntryPending = listBills.filter(b => !isPaid(b) && (b.billStatus === 'PENDING' || !b.billStatus || b.billStatus === 'SAVED' || b.status === 'SAVED'));
 
-      // Stock Officers Pending
-      const getSO = (b) => String(b.targetStockOfficer || b.stockOfficer || b.billForwardTo || b.targetOfficer || '').toUpperCase();
-      
-      const so1Direct = listSO1.filter(b => !isPaid(b) && b.status !== 'FORWARDED_TO_DISTRIBUTE' && b.status !== 'FORWARDED');
-      const so2Direct = listSO2.filter(b => !isPaid(b) && b.status !== 'FORWARDED_TO_DISTRIBUTE' && b.status !== 'FORWARDED');
-      const so3Direct = listSO3.filter(b => !isPaid(b) && b.status !== 'FORWARDED_TO_DISTRIBUTE' && b.status !== 'FORWARDED');
-      const so4Direct = listSO4.filter(b => !isPaid(b) && b.status !== 'FORWARDED_TO_DISTRIBUTE' && b.status !== 'FORWARDED');
-      const so5Direct = listSO5.filter(b => !isPaid(b) && b.status !== 'FORWARDED_TO_DISTRIBUTE' && b.status !== 'FORWARDED');
-
-      const so1Bills = so1Direct.length > 0 ? so1Direct : rcPendingBills.filter(b => !getSO(b).includes('2') && !getSO(b).includes('3') && !getSO(b).includes('4') && !getSO(b).includes('5'));
-      const so2Bills = so2Direct.length > 0 ? so2Direct : rcPendingBills.filter(b => getSO(b).includes('2') || getSO(b).includes('SO-2'));
-      const so3Bills = so3Direct.length > 0 ? so3Direct : rcPendingBills.filter(b => getSO(b).includes('3') || getSO(b).includes('SO-3'));
-      const so4Bills = so4Direct.length > 0 ? so4Direct : rcPendingBills.filter(b => getSO(b).includes('4') || getSO(b).includes('SO-4'));
-      const so5Bills = so5Direct.length > 0 ? so5Direct : rcPendingBills.filter(b => getSO(b).includes('5') || getSO(b).includes('SO-5'));
-
-      // Aggregate Paid Bills across all sources
-      const allSources = [...listJAO, ...listOS, ...listA1, ...listA2, ...listA3, ...listA4, ...listRC, ...listBills];
-      const paidBillsMap = new Map();
-      allSources.forEach(b => {
-        if (isPaid(b)) {
-          const key = b.billRegisterNo ? String(b.billRegisterNo).trim() : (b.id ? `ID-${b.id}` : null);
-          if (key && !paidBillsMap.has(key)) {
-            paidBillsMap.set(key, b);
-          }
-        }
-      });
-      const allPaidBills = Array.from(paidBillsMap.values());
+      // Active Paid Bills in JAO table
+      const allPaidBills = listJAO.filter(b => isPaid(b) && !purgedLegacyRegs.has(b.billRegisterNo ? String(b.billRegisterNo).trim() : ''));
       const paidBillsCount = allPaidBills.length;
       const paidBillsAmount = getSum(allPaidBills);
 
@@ -260,11 +260,25 @@ export const LiveReportModal = ({ isOpen, onClose, roleTitle = 'JAO / SUPERINTEN
 
   const tickerItems = [...stageList, ...stageList];
 
+  const getBatchDisplay = (b) => {
+    if (b.batchNo && String(b.batchNo).trim()) {
+      const raw = String(b.batchNo).trim();
+      return raw.toUpperCase().startsWith('BATCH-') ? raw.toUpperCase() : `BATCH-${raw}`;
+    }
+    if (b.assistantTypeSource) return `${b.assistantTypeSource}-Batch`;
+    if (b.status?.includes('A1')) return 'A1-Batch';
+    if (b.status?.includes('A2')) return 'A2-Batch';
+    if (b.status?.includes('A3')) return 'A3-Batch';
+    if (b.status?.includes('A4') || b.status?.includes('CMCHIS')) return 'CMCHIS-Batch';
+    return '-';
+  };
+
   const handleExportStageCsv = () => {
     if (!selectedStage || !filteredBills.length) return;
-    const headers = ["S.No", "Bill Register No", "Received Date", "Company Name", "Invoice No", "Invoice Date", "Amount (Rs)", "Status", "Supply To/Order"];
+    const headers = ["S.No", "Batch No", "Bill Register No", "Received Date", "Company Name", "Invoice No", "Invoice Date", "Amount (Rs)", "Status", "Supply To/Order"];
     const rows = filteredBills.map((b, idx) => [
       idx + 1,
+      `"${getBatchDisplay(b)}"`,
       `"${b.billRegisterNo || '-'}"`,
       `"${b.receivedDate || '-'}"`,
       `"${(b.companyName || b.companyNameAndAddress || '-').replace(/"/g, '""')}"`,
@@ -442,6 +456,7 @@ export const LiveReportModal = ({ isOpen, onClose, roleTitle = 'JAO / SUPERINTEN
                   <thead>
                     <tr>
                       <th style={{ width: '50px', textAlign: 'center' }}>S.No</th>
+                      <th>Batch No</th>
                       <th>Bill Register No</th>
                       <th>Received Date</th>
                       <th>Company Name</th>
@@ -454,7 +469,7 @@ export const LiveReportModal = ({ isOpen, onClose, roleTitle = 'JAO / SUPERINTEN
                   <tbody>
                     {filteredBills.length === 0 ? (
                       <tr>
-                        <td colSpan={8} style={{ textAlign: 'center', padding: '2.5rem', color: '#64748b' }}>
+                        <td colSpan={9} style={{ textAlign: 'center', padding: '2.5rem', color: '#64748b' }}>
                           <AlertCircle size={24} style={{ display: 'inline', marginBottom: '0.5rem', color: '#94a3b8' }} /><br />
                           {searchQuery ? 'No matching bills found for the search query.' : 'No bills currently in this stage.'}
                         </td>
@@ -465,6 +480,7 @@ export const LiveReportModal = ({ isOpen, onClose, roleTitle = 'JAO / SUPERINTEN
                         return (
                           <tr key={bill.id || index} className="stage-table-row">
                             <td style={{ textAlign: 'center', fontWeight: '700', color: '#64748b' }}>{index + 1}</td>
+                            <td style={{ fontWeight: '800', color: '#be185d' }}>{getBatchDisplay(bill)}</td>
                             <td style={{ fontWeight: '800', color: '#1e3a8a' }}>
                               {bill.billRegisterNo || `ID-${bill.id}`}
                             </td>

@@ -259,6 +259,7 @@ public class NewBillDetailService {
 
         // 2. Also check Assistant and Approval tables if some bills were only in queue tables
         List<String> queueEntities = List.of("ApprovalBill", "A1", "A2", "A3", "A4", "AssistantBill", "StockOfficerBill");
+        Set<String> savedQueueRegs = new java.util.HashSet<>();
         for (String entity : queueEntities) {
             try {
                 if (!cleanRegSet.isEmpty()) {
@@ -267,11 +268,50 @@ public class NewBillDetailService {
                             .getResultList();
                     for (Object qb : queueBills) {
                         try {
-                            if (targetBills.isEmpty()) {
-                                // Extract and save to DeletedBill
-                                java.lang.reflect.Method getReg = qb.getClass().getMethod("getBillRegisterNo");
-                                String reg = (String) getReg.invoke(qb);
-                                if (reg != null && !reg.isBlank()) affectedRegNos.add(reg.trim());
+                            java.lang.reflect.Method getReg = qb.getClass().getMethod("getBillRegisterNo");
+                            String reg = (String) getReg.invoke(qb);
+                            if (reg != null && !reg.isBlank()) {
+                                affectedRegNos.add(reg.trim());
+                                if (targetBills.isEmpty() && !savedQueueRegs.contains(reg.trim())) {
+                                    savedQueueRegs.add(reg.trim());
+                                    DeletedBill db = new DeletedBill();
+                                    db.setBillRegisterNo(reg.trim());
+
+                                    try {
+                                        java.lang.reflect.Method getComp = qb.getClass().getMethod("getCompanyNameAndAddress");
+                                        db.setCompanyNameAndAddress((String) getComp.invoke(qb));
+                                    } catch (Exception ignored) {}
+
+                                    try {
+                                        java.lang.reflect.Method getInvNo = qb.getClass().getMethod("getInvoiceNo");
+                                        db.setInvoiceNo((String) getInvNo.invoke(qb));
+                                    } catch (Exception ignored) {}
+
+                                    try {
+                                        java.lang.reflect.Method getInvDate = qb.getClass().getMethod("getInvoiceDate");
+                                        db.setInvoiceDate((java.time.LocalDate) getInvDate.invoke(qb));
+                                    } catch (Exception ignored) {}
+
+                                    try {
+                                        java.lang.reflect.Method getAmt = qb.getClass().getMethod("getAmount");
+                                        db.setAmount((Double) getAmt.invoke(qb));
+                                    } catch (Exception ignored) {}
+
+                                    try {
+                                        java.lang.reflect.Method getRecDate = qb.getClass().getMethod("getReceivedDate");
+                                        db.setReceivedDate((java.time.LocalDate) getRecDate.invoke(qb));
+                                    } catch (Exception ignored) {}
+
+                                    db.setOriginalStage(deletedFromStage != null ? deletedFromStage : "WORKFLOW");
+                                    db.setOriginalStatus("PENDING");
+                                    db.setDeletedFromStage(deletedFromStage != null ? deletedFromStage : "WORKFLOW");
+                                    db.setDeletedBy(deletedBy != null ? deletedBy : "User");
+                                    db.setDeleteReason(deleteReason != null ? deleteReason : "Deleted from dashboard");
+                                    db.setDeletedAt(now);
+
+                                    deletedBillRepository.save(db);
+                                    deletedCount++;
+                                }
                             }
                         } catch (Exception ignored) {}
                     }
@@ -279,17 +319,19 @@ public class NewBillDetailService {
             } catch (Exception ignored) {}
         }
 
-        // 3. If targetBills was empty but cleanRegSet has items, save minimal DeletedBill entries to ensure Recycle Bin tracking
+        // 3. If targetBills was empty and not saved from queue entities, save minimal DeletedBill entries to ensure Recycle Bin tracking
         if (deletedCount == 0 && !cleanRegSet.isEmpty()) {
             for (String reg : cleanRegSet) {
-                DeletedBill db = new DeletedBill();
-                db.setBillRegisterNo(reg);
-                db.setDeletedFromStage(deletedFromStage != null ? deletedFromStage : "WORKFLOW");
-                db.setDeletedBy(deletedBy != null ? deletedBy : "User");
-                db.setDeleteReason(deleteReason != null ? deleteReason : "Deleted from dashboard");
-                db.setDeletedAt(now);
-                deletedBillRepository.save(db);
-                deletedCount++;
+                if (!savedQueueRegs.contains(reg)) {
+                    DeletedBill db = new DeletedBill();
+                    db.setBillRegisterNo(reg);
+                    db.setDeletedFromStage(deletedFromStage != null ? deletedFromStage : "WORKFLOW");
+                    db.setDeletedBy(deletedBy != null ? deletedBy : "User");
+                    db.setDeleteReason(deleteReason != null ? deleteReason : "Deleted from dashboard");
+                    db.setDeletedAt(now);
+                    deletedBillRepository.save(db);
+                    deletedCount++;
+                }
             }
         }
 

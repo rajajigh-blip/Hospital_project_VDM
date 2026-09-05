@@ -45,7 +45,6 @@ export default function UnifiedLoginPage() {
           SUPER_ADMIN: '/official-dashboard',
           BILLING: '/bill-dashboard',
           STOCK_OFFICER: '/stock-dashboard',
-          STOCK_RECEIVED: '/stock-received-dashboard',
           ASSISTANT: '/assistant-dashboard',
           BILL_SECTION_OFFICER: '/bill-section-dashboard',
         };
@@ -88,9 +87,6 @@ export default function UnifiedLoginPage() {
         } else if (data.role === 'STOCK_OFFICER') {
            localStorage.setItem('stockOfficerToken', data.token);
            localStorage.setItem('stockOfficerName', data.displayName);
-        } else if (data.role === 'STOCK_RECEIVED') {
-           localStorage.setItem('stockReceivedToken', data.token);
-           localStorage.setItem('stockReceivedName', data.displayName);
         } else if (data.role === 'ASSISTANT') {
            localStorage.setItem('assistantToken', data.token);
            localStorage.setItem('assistantRole', data.assistantRole);

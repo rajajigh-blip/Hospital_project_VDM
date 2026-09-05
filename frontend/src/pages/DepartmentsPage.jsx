@@ -276,17 +276,6 @@ const DepartmentsPage = () => {
                 </div>
                 <div className="dept-item-arrow"><ChevronRight size={16} /></div>
               </div>
-
-              <div className="dept-item-card" onClick={() => navigate('/stock-received-login')}>
-                <div className="dept-item-icon-wrap" style={{ backgroundColor: '#ffedd5', color: '#c2410c' }}>
-                  <Boxes size={22} />
-                </div>
-                <div className="dept-item-info">
-                  <h3 className="dept-item-title">Miscellaneous Stock</h3>
-                  <p className="dept-item-subtitle">Store / Misc Section</p>
-                </div>
-                <div className="dept-item-arrow"><ChevronRight size={16} /></div>
-              </div>
             </div>
           </div>
 

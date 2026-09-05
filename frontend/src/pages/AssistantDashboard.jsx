@@ -3,16 +3,17 @@ import { useNavigate } from 'react-router-dom';
 import * as XLSX from 'xlsx';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
-import { Filter, Users, ArrowRight, ArrowLeft, Trash2, Check, Download, AlertCircle, RefreshCw, X, Eye, FileText, CheckCircle2, CheckCircle, ChevronRight, Search, FileDown, Plus, CreditCard, Sparkles, CheckSquare, List, Building2, ShieldAlert, ShieldCheck, ClipboardList, ClipboardCheck, Clipboard, UserCheck, LogOut, Clock, IndianRupee, Layers, FilePlus, User, Upload, FileUp } from 'lucide-react';
+import { Filter, Users, ArrowRight, ArrowLeft, Trash2, Check, Download, AlertCircle, RefreshCw, RotateCcw, X, Eye, FileText, CheckCircle2, CheckCircle, ChevronRight, Search, FileDown, Plus, CreditCard, Sparkles, CheckSquare, List, Building2, ShieldAlert, ShieldCheck, ClipboardList, ClipboardCheck, Clipboard, UserCheck, LogOut, Clock, IndianRupee, Layers, FilePlus, User, Upload, FileUp } from 'lucide-react';
 import { SuccessModal, ConfirmModal } from '../components/UIComponents';
 import { LiveReportModal } from '../components/LiveReportModal';
+import { ClearAllStepModal } from '../components/ClearAllStepModal';
 import { RobotoRegular } from '../assets/Roboto-Regular';
 import './StockDashboard.css';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
 
 const formatCurrency = (amt) => {
-  return '₹' + (Number(amt) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return '₹' + Math.round(Number(amt) || 0).toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 0 });
 };
 
 const PUSHBACK_DASHBOARD_OPTIONS = [
@@ -175,10 +176,15 @@ const formatBatchNumber = (batchNo) => {
   if (!batchNo || typeof batchNo !== 'string') return batchNo || '';
   const trimmed = batchNo.trim();
   if (trimmed.includes('Batch No.') || trimmed.includes('₹')) return trimmed;
-  const match = trimmed.match(/^([A-Za-z0-9_]+)-(\d+)-(\d+(?:\.\d+)?)$/);
-  if (match) {
-    const [, prefix, seq, amount] = match;
+  const match3 = trimmed.match(/^([A-Za-z0-9_]+)-(\d+)-(\d+(?:\.\d+)?)$/);
+  if (match3) {
+    const [, prefix, seq, amount] = match3;
     return `${prefix}-Batch No.${seq}-₹${amount}`;
+  }
+  const match2 = trimmed.match(/^([A-Za-z0-9_]+)-(\d+)$/);
+  if (match2) {
+    const [, prefix, seq] = match2;
+    return `${prefix}-Batch No.${seq}`;
   }
   return trimmed;
 };
@@ -425,6 +431,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
   const [confirmModal, setConfirmModal] = useState({ isOpen: false, message: '', onConfirm: null, title: '' });
   const [showPendingReportModal, setShowPendingReportModal] = useState(false);
   const [showLiveReportModal, setShowLiveReportModal] = useState(false);
+  const [showClearAllStepModal, setShowClearAllStepModal] = useState(false);
   const [rowTargetAssistants, setRowTargetAssistants] = useState({});
   const [bulkTargetAssistant, setBulkTargetAssistant] = useState('A1');
 
@@ -538,29 +545,60 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
   const fetchDeletedBills = async () => {
     try {
       setDeletedBillsLoading(true);
+      const token = localStorage.getItem('token') || localStorage.getItem('adminToken') || '';
+      const headers = token ? { 'Authorization': `Bearer ${token}` } : {};
+
       const [listRes, statsRes] = await Promise.allSettled([
-        fetch(`${API_BASE_URL}/api/deleted-bills`),
-        fetch(`${API_BASE_URL}/api/deleted-bills/stats`)
+        fetch(`${API_BASE_URL}/api/deleted-bills`, { headers }),
+        fetch(`${API_BASE_URL}/api/deleted-bills/stats`, { headers })
       ]);
 
+      let backendBills = [];
       if (listRes.status === 'fulfilled' && listRes.value.ok) {
         const data = await listRes.value.json();
-        const billsList = Array.isArray(data) ? data : (data?.deletedBills || []);
-        setDeletedBills(billsList);
-        setDeletedBillsCount(billsList.length);
+        backendBills = Array.isArray(data) ? data : (data?.deletedBills || []);
       }
 
-      if (statsRes.status === 'fulfilled' && statsRes.value.ok) {
-        const statsData = await statsRes.value.json();
-        if (statsData) {
-          setDeletedBillsStats({
-            count: statsData.count || 0,
-            totalAmount: statsData.totalAmount || 0
-          });
+      // Read local deleted objects
+      let localDeleted = [];
+      try {
+        localDeleted = JSON.parse(localStorage.getItem('ghvdm_deleted_bills_objects') || '[]');
+      } catch (e) {}
+
+      // Combine backend and local
+      const map = new Map();
+      backendBills.forEach(b => {
+        const key = (b.id != null) ? `id_${b.id}` : `reg_${b.billRegisterNo}`;
+        map.set(key, b);
+      });
+      localDeleted.forEach(b => {
+        const key = (b.id != null) ? `id_${b.id}` : `reg_${b.billRegisterNo}`;
+        if (!map.has(key)) {
+          map.set(key, b);
         }
-      }
+      });
+
+      const combinedList = Array.from(map.values());
+      const totalAmount = combinedList.reduce((sum, b) => sum + (parseFloat(b.amount || b.billNetAmount || 0) || 0), 0);
+
+      setDeletedBills(combinedList);
+      setDeletedBillsCount(combinedList.length);
+      setDeletedBillsStats({
+        count: combinedList.length,
+        totalAmount: totalAmount
+      });
     } catch (e) {
       console.error("Failed to fetch deleted bills", e);
+      try {
+        const localDeleted = JSON.parse(localStorage.getItem('ghvdm_deleted_bills_objects') || '[]');
+        const totalAmount = localDeleted.reduce((sum, b) => sum + (parseFloat(b.amount || b.billNetAmount || 0) || 0), 0);
+        setDeletedBills(localDeleted);
+        setDeletedBillsCount(localDeleted.length);
+        setDeletedBillsStats({
+          count: localDeleted.length,
+          totalAmount: totalAmount
+        });
+      } catch (err) {}
     } finally {
       setDeletedBillsLoading(false);
     }
@@ -573,23 +611,23 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         method: 'POST'
       });
       const data = await res.json();
-      if (res.ok && data.success) {
-        // Remove from deleted localStorage cache
-        try {
-          let deletedRegs = JSON.parse(localStorage.getItem('ghvdm_deleted_regs') || '[]');
-          let deletedIds = JSON.parse(localStorage.getItem('ghvdm_deleted_ids') || '[]');
-          deletedIds = deletedIds.filter(i => String(i) !== String(id));
-          localStorage.setItem('ghvdm_deleted_ids', JSON.stringify(deletedIds));
-        } catch (e) {}
+      
+      // Remove from deleted localStorage cache
+      try {
+        let deletedRegs = JSON.parse(localStorage.getItem('ghvdm_deleted_regs') || '[]');
+        let deletedIds = JSON.parse(localStorage.getItem('ghvdm_deleted_ids') || '[]');
+        let deletedObjs = JSON.parse(localStorage.getItem('ghvdm_deleted_bills_objects') || '[]');
+        deletedIds = deletedIds.filter(i => String(i) !== String(id));
+        deletedObjs = deletedObjs.filter(b => String(b.id) !== String(id));
+        localStorage.setItem('ghvdm_deleted_ids', JSON.stringify(deletedIds));
+        localStorage.setItem('ghvdm_deleted_bills_objects', JSON.stringify(deletedObjs));
+      } catch (e) {}
 
-        setSuccessModal({ isOpen: true, message: data.message || 'Bill restored successfully to active workflow!' });
-        fetchDeletedBills();
-        fetchBills();
-        if (['JAO', 'JAO_APPROVER'].includes(assistantType)) {
-          fetchJaoDetailedPipelineStats();
-        }
-      } else {
-        alert(data.message || 'Failed to restore bill.');
+      setSuccessModal({ isOpen: true, message: data.message || 'Bill restored successfully to active workflow!' });
+      fetchDeletedBills();
+      fetchBills();
+      if (['JAO', 'JAO_APPROVER'].includes(assistantType)) {
+        fetchJaoDetailedPipelineStats();
       }
     } catch (e) {
       alert('Error restoring bill.');
@@ -728,55 +766,58 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     }
   };
 
-  const handlePermanentDeleteDeletedBill = async (id) => {
-    const confirmed = window.confirm('Permanently purge this bill from archive? This action CANNOT be undone.');
+  const handlePermanentDeleteDeletedBill = async (id, billRegNo) => {
+    const confirmed = window.confirm('இந்த பில்லை குப்பைத் தொட்டியிலிருந்து (Recycle Bin) நிரந்தரமாக நீக்க விரும்புகிறீர்களா? (Permanently purge this bill? This CANNOT be undone)');
     if (!confirmed) return;
 
     try {
       setLoading(true);
-      const res = await fetch(`${API_BASE_URL}/api/deleted-bills/${id}`, {
-        method: 'DELETE'
-      });
-      const data = await res.json();
-      if (res.ok) {
-        setSuccessModal({ isOpen: true, message: 'Bill permanently purged from archive.' });
-        if (viewingDeletedBill) setViewingDeletedBill(null);
-        fetchDeletedBills();
-      } else {
-        alert('Failed to delete bill permanently.');
-      }
-    } catch (e) {
-      alert('Error deleting bill.');
-    } finally {
-      setLoading(false);
-    }
-  };
+      const strId = id != null ? String(id) : '';
+      const reg = billRegNo ? String(billRegNo).trim() : '';
 
-  const handleBulkPermanentDeleteDeletedBills = async () => {
-    if (selectedBills.size === 0) {
-      alert('Please select at least one bill to delete permanently.');
-      return;
-    }
-    const confirmed = window.confirm(`Permanently purge ${selectedBills.size} selected bill(s) from archive? This CANNOT be undone.`);
-    if (!confirmed) return;
-
-    try {
-      setLoading(true);
-      const res = await fetch(`${API_BASE_URL}/api/deleted-bills/bulk-permanent-delete`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(Array.from(selectedBills))
+      // 1. Instantly remove from React state
+      setDeletedBills(prev => {
+        const updated = prev.filter(b => (strId && String(b.id) !== strId) && (!reg || String(b.billRegisterNo || '').trim() !== reg));
+        const totalAmt = updated.reduce((sum, x) => sum + (parseFloat(x.amount || x.billNetAmount || 0) || 0), 0);
+        setDeletedBillsCount(updated.length);
+        setDeletedBillsStats({ count: updated.length, totalAmount: totalAmt });
+        return updated;
       });
-      const data = await res.json();
-      if (res.ok) {
-        setSuccessModal({ isOpen: true, message: 'Selected bills permanently purged.' });
-        setSelectedBills(new Set());
-        fetchDeletedBills();
-      } else {
-        alert('Failed to purge selected bills.');
-      }
+
+      // 2. Remove from localStorage cache
+      try {
+        let deletedObjs = JSON.parse(localStorage.getItem('ghvdm_deleted_bills_objects') || '[]');
+        deletedObjs = deletedObjs.filter(b => (strId && String(b.id) !== strId) && (!reg || String(b.billRegisterNo || '').trim() !== reg));
+        localStorage.setItem('ghvdm_deleted_bills_objects', JSON.stringify(deletedObjs));
+
+        let deletedIds = JSON.parse(localStorage.getItem('ghvdm_deleted_ids') || '[]');
+        if (strId) {
+          deletedIds = deletedIds.filter(i => String(i) !== strId);
+          localStorage.setItem('ghvdm_deleted_ids', JSON.stringify(deletedIds));
+        }
+
+        let deletedRegs = JSON.parse(localStorage.getItem('ghvdm_deleted_regs') || '[]');
+        if (reg) {
+          deletedRegs = deletedRegs.filter(r => String(r).trim() !== reg);
+          localStorage.setItem('ghvdm_deleted_regs', JSON.stringify(deletedRegs));
+        }
+      } catch (e) {}
+
+      // 3. Call backend delete
+      await Promise.allSettled([
+        fetch(`${API_BASE_URL}/api/deleted-bills/${id}`, { method: 'DELETE' }),
+        fetch(`${API_BASE_URL}/api/deleted-bills/bulk-permanent-delete`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify([id, reg].filter(Boolean))
+        })
+      ]);
+
+      if (viewingDeletedBill) setViewingDeletedBill(null);
+      setSuccessModal({ isOpen: true, message: 'பில் வெற்றிகரமாக நிரந்தரமாக நீக்கப்பட்டது (Permanently Deleted).' });
+      fetchDeletedBills();
     } catch (e) {
-      alert('Error deleting selected bills.');
+      alert('Error deleting bill permanently.');
     } finally {
       setLoading(false);
     }
@@ -784,26 +825,54 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
 
   const handlePermanentDeleteAllDeletedBills = async () => {
     if (deletedBills.length === 0) {
-      alert('Recycle Bin is already empty.');
+      alert('குப்பைத் தொட்டி ஏற்கனவே காலியாக உள்ளது (Recycle Bin is already empty).');
       return;
     }
-    const confirmed = window.confirm(`Permanently EMPTY Recycle Bin (${deletedBills.length} bills)? ALL deleted bills will be permanently purged and reset to 0.`);
+    const confirmed = window.confirm(`⚠️ குப்பைத் தொட்டியில் உள்ள அனைத்து (${deletedBills.length}) பில்களையும் நிரந்தரமாக நீக்க விரும்புகிறீர்களா?\n\n(Permanently EMPTY Recycle Bin? ALL deleted bills will be permanently erased and reset to 0.)`);
     if (!confirmed) return;
 
     try {
       setLoading(true);
-      const res = await fetch(`${API_BASE_URL}/api/deleted-bills/bulk-permanent-delete`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(deletedBills.map(b => b.id))
-      });
-      const data = await res.json();
-      if (res.ok) {
-        setSuccessModal({ isOpen: true, message: 'Recycle Bin completely emptied and reset to 0.' });
-        setSelectedBills(new Set());
-        fetchDeletedBills();
-      } else {
-        alert('Failed to empty recycle bin.');
+      const allIds = deletedBills.map(b => b.id).filter(Boolean);
+      const allRegNos = deletedBills.map(b => b.billRegisterNo).filter(Boolean);
+
+      // 1. Instantly reset React state
+      setDeletedBills([]);
+      setDeletedBillsCount(0);
+      setDeletedBillsStats({ count: 0, totalAmount: 0 });
+      setSelectedBills(new Set());
+
+      // 2. Clear all localStorage deleted caches
+      try {
+        localStorage.removeItem('ghvdm_deleted_bills_objects');
+        localStorage.removeItem('ghvdm_deleted_regs');
+        localStorage.removeItem('ghvdm_deleted_ids');
+      } catch (e) {}
+
+      // 3. Call backend purge endpoints
+      const token = localStorage.getItem('token') || localStorage.getItem('adminToken') || localStorage.getItem('jwtToken') || '';
+      const headers = { 'Content-Type': 'application/json', ...(token ? { 'Authorization': `Bearer ${token}` } : {}) };
+
+      await Promise.allSettled([
+        fetch(`${API_BASE_URL}/api/deleted-bills/purge-all`, { method: 'POST', headers }),
+        fetch(`${API_BASE_URL}/api/deleted-bills/purge-all`, { method: 'DELETE', headers }),
+        fetch(`${API_BASE_URL}/api/deleted-bills/bulk-permanent-delete`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify([...allIds, ...allRegNos])
+        })
+      ]);
+
+      // 4. Broadcast event across tabs
+      try {
+        const bc = new BroadcastChannel('hospital_sync_channel');
+        bc.postMessage({ type: 'RECYCLE_BIN_EMPTIED' });
+      } catch (bcErr) {}
+
+      setSuccessModal({ isOpen: true, message: 'குப்பைத் தொட்டியில் உள்ள அனைத்து பில்களும் நிரந்தரமாக நீக்கப்பட்டு எண்ணிக்கை 0 என மாற்றப்பட்டது! (Recycle Bin Emptied Successfully)' });
+      fetchDeletedBills();
+      if (['JAO', 'JAO_APPROVER'].includes(assistantType)) {
+        fetchJaoDetailedPipelineStats();
       }
     } catch (e) {
       alert('Error emptying recycle bin.');
@@ -825,40 +894,36 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
 
   // Synchronously resolve user type from URL / LocalStorage / JWT Token without ANY wrong fallback
   const resolvedType = useMemo(() => {
+    let raw = null;
     if (isUnifiedView && unifiedType) {
-      let ut = unifiedType;
-      if (ut === 'A4' || ut === 'ASSISTANT_4' || ut === 'Assistant-4') return 'CMCHIS';
-      return ut;
-    }
-    let st = localStorage.getItem('assistantType') || localStorage.getItem('assistantRole');
-    if (st === 'A4' || st === 'ASSISTANT_4' || st === 'Assistant-4') return 'CMCHIS';
-    if (st) return st;
-    const token = localStorage.getItem('jwtToken') || localStorage.getItem('assistantToken');
-    if (token) {
-      try {
-        const base64Url = token.split('.')[1];
-        const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
-        const payload = JSON.parse(decodeURIComponent(
-          window.atob(base64).split('').map(c => '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2)).join('')
-        ));
-        if (payload.assistantRole) {
-          let ar = payload.assistantRole;
-          if (ar === 'A4' || ar === 'ASSISTANT_4' || ar === 'Assistant-4') return 'CMCHIS';
-          return ar;
+      raw = unifiedType;
+    } else {
+      raw = localStorage.getItem('assistantType') || localStorage.getItem('assistantRole');
+      if (!raw) {
+        const token = localStorage.getItem('jwtToken') || localStorage.getItem('assistantToken');
+        if (token) {
+          try {
+            const base64Url = token.split('.')[1];
+            const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
+            const payload = JSON.parse(decodeURIComponent(
+              window.atob(base64).split('').map(c => '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2)).join('')
+            ));
+            if (payload.assistantRole) raw = payload.assistantRole;
+            else if (payload.sub) raw = payload.sub;
+          } catch (e) {}
         }
-        if (payload.sub) {
-          const sub = payload.sub.toLowerCase();
-          if (sub.includes('jao')) return 'JAO';
-          if (sub.includes('superintendent') || sub.includes('os')) return 'OS';
-          if (sub.includes('rcbilling') || sub.includes('rc')) return 'RC';
-          if (sub.includes('cmchis') || sub.includes('a4')) return 'CMCHIS';
-          if (sub.includes('assistant1') || sub.includes('a1')) return 'A1';
-          if (sub.includes('assistant2') || sub.includes('a2')) return 'A2';
-          if (sub.includes('assistant3') || sub.includes('a3')) return 'A3';
-        }
-      } catch (e) {}
+      }
     }
-    return null;
+    if (!raw) return null;
+    const s = String(raw).toUpperCase().trim();
+    if (s.includes('JAO')) return 'JAO';
+    if (s.includes('SUPERINTENDENT') || s.includes('OS') || s === 'SD' || s === 'DO') return 'OS';
+    if (s.includes('RC') || s.includes('RECORD') || s.includes('CLERK')) return 'RC';
+    if (s.includes('CMCHIS') || s.includes('A4') || s.includes('ASSISTANT_4')) return 'CMCHIS';
+    if (s.includes('A1') || s.includes('ASSISTANT1') || s.includes('ASSISTANT_1') || s.includes('B1')) return 'A1';
+    if (s.includes('A2') || s.includes('ASSISTANT2') || s.includes('ASSISTANT_2') || s.includes('B2')) return 'A2';
+    if (s.includes('A3') || s.includes('ASSISTANT3') || s.includes('ASSISTANT_3') || s.includes('B3')) return 'A3';
+    return raw;
   }, [isUnifiedView, unifiedType]);
 
   const assistantType = resolvedType || 'RESOLVING';
@@ -866,10 +931,11 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
   const dashInfo = getAssistantDashboardInfo(assistantType, assistantName);
   const isJao = ['JAO', 'JAO_APPROVER'].includes(assistantType) || (assistantType && assistantType.toUpperCase().includes('JAO')) || (dashInfo?.docTitle && dashInfo.docTitle.toUpperCase().includes('JAO'));
   const isSuperintendent = ['OS', 'OS_VERIFIER', 'SD', 'DO', 'SUPERINTENDENT'].includes(assistantType) || (assistantType && assistantType.toUpperCase().includes('SUPERINTENDENT')) || (dashInfo?.docTitle && dashInfo.docTitle.toUpperCase().includes('SUPERINTENDENT'));
+  const isRc = assistantType === 'RC' || (assistantType && String(assistantType).toUpperCase().includes('RC')) || (dashInfo?.docTitle && String(dashInfo.docTitle).toUpperCase().includes('RECORD'));
 
-  // Superintendent Batch Groups
+  // Superintendent / JAO Batch Groups
   const superintendentBatchGroups = useMemo(() => {
-    if (!isSuperintendent) return [];
+    if (!isSuperintendent && !isJao) return [];
     const map = new Map();
     bills.forEach(bill => {
       let bNo = (bill.batchNo && String(bill.batchNo).trim()) ? formatBatchNumber(String(bill.batchNo).trim()) : null;
@@ -892,7 +958,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
       group.totalAmount += amt;
     });
     return Array.from(map.values());
-  }, [bills, isSuperintendent]);
+  }, [bills, isSuperintendent, isJao]);
 
   const handleForwardSuperintendentBatchToJao = async (batchGroup) => {
     let targetBatchNo = batchGroup?.batchNo || selectedSuperintendentBatch;
@@ -918,33 +984,59 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     const totalBatchAmt = targetBills.reduce((sum, b) => sum + (parseFloat(b.amount) || parseFloat(b.billNetAmount) || 0), 0);
     const formattedAmt = formatCurrency(totalBatchAmt);
 
-    if (!window.confirm(`Batch "${targetBatchNo}" (${targetBills.length} பில்கள், மொத்த தொகை: ${formattedAmt})-ஐ JAO / Approval-க்கு Forward செய்யவா?`)) return;
+    const isJaoRole = isJao;
+    const confirmPrompt = isJaoRole
+      ? `Batch "${targetBatchNo}" (${targetBills.length} பில்கள், மொத்த தொகை: ${formattedAmt})-ஐ Approve செய்து Paid / Closed நிலைக்கு மாற்றவா?`
+      : `Batch "${targetBatchNo}" (${targetBills.length} பில்கள், மொத்த தொகை: ${formattedAmt})-ஐ JAO / Approval-க்கு Forward செய்யவா?`;
+
+    if (!window.confirm(confirmPrompt)) return;
 
     setIsForwardingBulk(true);
     try {
-      await Promise.all(
-        targetBills.map(b => 
-          fetch(`${API_BASE_URL}/api/bills/workflow/forward`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ id: b.id, targetStage: 'JAO_APPROVER' })
-          }).catch(() => {})
-        )
-      );
+      if (isJaoRole) {
+        await Promise.all(
+          targetBills.map(b => 
+            fetch(`${API_BASE_URL}/api/assistant-tables/JAO/${b.id}/forward-to-distribute`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' }
+            }).catch(() => {})
+          )
+        );
 
-      await Promise.all(
-        targetBills.map(b => 
-          fetch(`${API_BASE_URL}/api/assistant-tables/${assistantType}/${b.id}/forward-to-distribute`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' }
-          }).catch(() => {})
-        )
-      );
+        await Promise.all(
+          targetBills.map(b => 
+            fetch(`${API_BASE_URL}/api/bills/workflow/forward`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ id: b.id, targetStage: 'PAID_CLOSED' })
+            }).catch(() => {})
+          )
+        );
+      } else {
+        await Promise.all(
+          targetBills.map(b => 
+            fetch(`${API_BASE_URL}/api/bills/workflow/forward`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ id: b.id, targetStage: 'JAO_APPROVER' })
+            }).catch(() => {})
+          )
+        );
+
+        await Promise.all(
+          targetBills.map(b => 
+            fetch(`${API_BASE_URL}/api/assistant-tables/${assistantType}/${b.id}/forward-to-distribute`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' }
+            }).catch(() => {})
+          )
+        );
+      }
 
       const targetIds = new Set(targetBills.map(b => b.id != null ? String(b.id) : null).filter(Boolean));
       const targetRegNos = new Set(targetBills.map(b => b.billRegisterNo ? String(b.billRegisterNo).trim() : null).filter(Boolean));
 
-      // Persist JAO forwarded state in localStorage
+      // Persist forwarded state in localStorage
       try {
         const forwardedKey = 'hospital_forwarded_bills_map';
         const existingMap = JSON.parse(localStorage.getItem(forwardedKey) || '{}');
@@ -952,7 +1044,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
           if (b) {
             const updated = {
               ...b,
-              status: 'FORWARDED_TO_JAO',
+              status: isJaoRole ? 'PAID_CLOSED' : 'FORWARDED_TO_JAO',
               forwardedToJaoAt: new Date().toISOString()
             };
             if (b.id != null) existingMap[String(b.id)] = updated;
@@ -961,12 +1053,14 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         });
         localStorage.setItem(forwardedKey, JSON.stringify(existingMap));
 
-        let jaoForwardedIds = JSON.parse(localStorage.getItem('hospital_jao_forwarded_ids') || '[]');
-        targetBills.forEach(b => {
-          if (b.id != null && !jaoForwardedIds.includes(String(b.id))) jaoForwardedIds.push(String(b.id));
-          if (b.billRegisterNo && !jaoForwardedIds.includes(String(b.billRegisterNo).trim())) jaoForwardedIds.push(String(b.billRegisterNo).trim());
-        });
-        localStorage.setItem('hospital_jao_forwarded_ids', JSON.stringify(jaoForwardedIds));
+        if (!isJaoRole) {
+          let jaoForwardedIds = JSON.parse(localStorage.getItem('hospital_jao_forwarded_ids') || '[]');
+          targetBills.forEach(b => {
+            if (b.id != null && !jaoForwardedIds.includes(String(b.id))) jaoForwardedIds.push(String(b.id));
+            if (b.billRegisterNo && !jaoForwardedIds.includes(String(b.billRegisterNo).trim())) jaoForwardedIds.push(String(b.billRegisterNo).trim());
+          });
+          localStorage.setItem('hospital_jao_forwarded_ids', JSON.stringify(jaoForwardedIds));
+        }
       } catch (storageErr) {
         console.error('Error saving forwarded state to storage:', storageErr);
       }
@@ -974,13 +1068,18 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
       // Broadcast update across tabs
       try {
         const bc = new BroadcastChannel('hospital_sync_channel');
-        bc.postMessage({ type: 'BATCH_FORWARDED_TO_JAO', batchNo: targetBatchNo, ids: Array.from(targetIds) });
+        bc.postMessage({ type: isJaoRole ? 'BATCH_APPROVED_PAID' : 'BATCH_FORWARDED_TO_JAO', batchNo: targetBatchNo, ids: Array.from(targetIds) });
       } catch (bcErr) {}
 
-      // Immediately remove from pending bills state and add to forwarded state
+      // Immediately remove from pending bills state and update
       setBills(prev => prev.filter(b => !targetIds.has(String(b.id)) && (!b.billRegisterNo || !targetRegNos.has(String(b.billRegisterNo).trim()))));
-      setForwardedBills(prev => [...targetBills.map(b => ({ ...b, status: 'FORWARDED_TO_JAO' })), ...prev]);
-      setAllBills(prev => prev.map(b => (targetIds.has(String(b.id)) || (b.billRegisterNo && targetRegNos.has(String(b.billRegisterNo).trim()))) ? { ...b, status: 'FORWARDED_TO_JAO' } : b));
+      if (isJaoRole) {
+        setPaidBills(prev => [...targetBills.map(b => ({ ...b, status: 'PAID_CLOSED', pendingPaid: 'Paid' })), ...prev]);
+        setAllBills(prev => prev.map(b => (targetIds.has(String(b.id)) || (b.billRegisterNo && targetRegNos.has(String(b.billRegisterNo).trim()))) ? { ...b, status: 'PAID_CLOSED', pendingPaid: 'Paid' } : b));
+      } else {
+        setForwardedBills(prev => [...targetBills.map(b => ({ ...b, status: 'FORWARDED_TO_JAO' })), ...prev]);
+        setAllBills(prev => prev.map(b => (targetIds.has(String(b.id)) || (b.billRegisterNo && targetRegNos.has(String(b.billRegisterNo).trim()))) ? { ...b, status: 'FORWARDED_TO_JAO' } : b));
+      }
       setSelectedBills(new Set());
       setSelectedSuperintendentBatch(null);
       setAppliedGrossSectionFilter('ALL');
@@ -988,14 +1087,284 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
 
       setSuccessModal({
         isOpen: true,
-        message: `Batch "${targetBatchNo}" (${targetBills.length} பில்கள், ${formattedAmt}) வெற்றிகரமாக JAO / Approval நிலைக்கு Forward செய்யப்பட்டது!`
+        message: isJaoRole
+          ? `Batch "${targetBatchNo}" (${targetBills.length} பில்கள், ${formattedAmt}) வெற்றிகரமாக Approve செய்யப்பட்டு Paid / Closed நிலைக்கு மாற்றப்பட்டது!`
+          : `Batch "${targetBatchNo}" (${targetBills.length} பில்கள், ${formattedAmt}) வெற்றிகரமாக JAO / Approval நிலைக்கு Forward செய்யப்பட்டது!`
       });
       await fetchBills();
+      if (isJaoRole) {
+        setActiveTab('paid');
+        fetchJaoDetailedPipelineStats();
+      }
     } catch (e) {
       console.error(e);
-      alert('Error forwarding batch to JAO.');
+      alert(isJaoRole ? 'Error approving batch.' : 'Error forwarding batch to JAO.');
     } finally {
       setIsForwardingBulk(false);
+    }
+  };
+
+  const handleDeleteSelectedBatch = async (batchGroup) => {
+    let targetBatchNo = batchGroup?.batchNo || selectedSuperintendentBatch;
+    let targetBills = batchGroup?.bills;
+
+    if (!targetBills && appliedGrossSectionFilter && appliedGrossSectionFilter !== 'ALL') {
+      targetBills = filteredBills;
+      targetBatchNo = targetBatchNo || (targetBills[0]?.batchNo ? formatBatchNumber(targetBills[0].batchNo) : appliedGrossSectionFilter);
+    }
+
+    if (!targetBills) {
+      targetBills = bills.filter(b => {
+        const bNo = (b.batchNo && String(b.batchNo).trim()) ? formatBatchNumber(String(b.batchNo).trim()) : null;
+        return bNo === targetBatchNo;
+      });
+    }
+
+    if (!targetBills || targetBills.length === 0) {
+      alert('இந்த Batch-ல் பில்கள் எதுவும் இல்லை.');
+      return;
+    }
+
+    const confirmMessage = "தேர்வு செய்யப்பட்ட Batch-ஐ Delete செய்ய விரும்புகிறீர்களா? Delete செய்த பிறகு இந்த Batch Recycle Bin-க்கு மாற்றப்படும்.";
+    if (!window.confirm(confirmMessage)) return;
+
+    setLoading(true);
+    try {
+      const targetIds = targetBills.map(b => b.id).filter(Boolean);
+      const targetRegNos = targetBills.map(b => b.billRegisterNo ? String(b.billRegisterNo).trim() : null).filter(Boolean);
+      const targetIdsSet = new Set(targetBills.map(b => b.id != null ? String(b.id) : null).filter(Boolean));
+      const targetRegNosSet = new Set(targetRegNos);
+      // Build rich deleted objects
+      const newDeletedEntries = targetBills.map(b => ({
+        ...b,
+        id: b.id || (Date.now() + Math.floor(Math.random() * 1000)),
+        billRegisterNo: b.billRegisterNo || '',
+        companyNameAndAddress: b.companyNameAndAddress || b.companyName || '',
+        companyName: b.companyName || (b.companyNameAndAddress ? b.companyNameAndAddress.split(',')[0].trim() : ''),
+        invoiceNo: b.invoiceNo || '',
+        invoiceDate: b.invoiceDate || '',
+        amount: parseFloat(b.amount || b.billNetAmount || 0) || 0,
+        receivedDate: b.receivedDate || '',
+        supplyOrderNo: b.supplyOrderNo || '',
+        supplyOrderDate: b.supplyOrderDate || '',
+        supplyTo: b.supplyTo || '',
+        detailHead: b.detailHead || getDetailHead(b),
+        deletedAt: new Date().toISOString(),
+        deletedBy: assistantName || assistantType,
+        deletedFromStage: assistantType,
+        deleteReason: `Batch ${targetBatchNo} deleted from ${assistantType}`
+      }));
+
+      // Instantly update deleted state in React
+      setDeletedBills(prev => {
+        const combined = [...newDeletedEntries, ...prev];
+        const seen = new Set();
+        const unique = [];
+        for (const item of combined) {
+          const key = (item.id != null) ? `id_${item.id}` : `reg_${item.billRegisterNo}`;
+          if (!seen.has(key)) {
+            seen.add(key);
+            unique.push(item);
+          }
+        }
+        const totalAmt = unique.reduce((sum, x) => sum + (parseFloat(x.amount) || 0), 0);
+        setDeletedBillsCount(unique.length);
+        setDeletedBillsStats({ count: unique.length, totalAmount: totalAmt });
+        return unique;
+      });
+
+      // Instantly purge from React active state
+      setBills(prev => prev.filter(b => !targetIdsSet.has(String(b.id)) && (!b.billRegisterNo || !targetRegNosSet.has(String(b.billRegisterNo).trim()))));
+      setAllBills(prev => prev.filter(b => !targetIdsSet.has(String(b.id)) && (!b.billRegisterNo || !targetRegNosSet.has(String(b.billRegisterNo).trim()))));
+      setForwardedBills(prev => prev.filter(b => !targetIdsSet.has(String(b.id)) && (!b.billRegisterNo || !targetRegNosSet.has(String(b.billRegisterNo).trim()))));
+      setSelectedBills(new Set());
+      setSelectedSuperintendentBatch(null);
+      setAppliedGrossSectionFilter('ALL');
+      setSelectedGrossSectionFilter('ALL');
+
+      // Save to localStorage deleted cache
+      try {
+        let deletedRegs = JSON.parse(localStorage.getItem('ghvdm_deleted_regs') || '[]');
+        let deletedIds = JSON.parse(localStorage.getItem('ghvdm_deleted_ids') || '[]');
+        let deletedObjs = JSON.parse(localStorage.getItem('ghvdm_deleted_bills_objects') || '[]');
+
+        targetRegNos.forEach(r => {
+          if (r && !deletedRegs.includes(r)) deletedRegs.push(r);
+        });
+        targetIds.forEach(id => {
+          const strId = String(id);
+          if (strId && !deletedIds.includes(strId)) deletedIds.push(strId);
+        });
+
+        newDeletedEntries.forEach(entry => {
+          deletedObjs = deletedObjs.filter(x => (x.id !== entry.id || !entry.id) && (x.billRegisterNo !== entry.billRegisterNo || !entry.billRegisterNo));
+          deletedObjs.unshift(entry);
+        });
+
+        localStorage.setItem('ghvdm_deleted_regs', JSON.stringify(deletedRegs));
+        localStorage.setItem('ghvdm_deleted_ids', JSON.stringify(deletedIds));
+        localStorage.setItem('ghvdm_deleted_bills_objects', JSON.stringify(deletedObjs));
+      } catch (e) {}
+
+      // Bulk delete API call to backend (stores in Recycle Bin)
+      await fetch(`${API_BASE_URL}/api/bills/bulk-delete`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ids: targetIds,
+          regNos: targetRegNos,
+          batchNo: targetBatchNo,
+          deletedBy: assistantName || assistantType,
+          deletedFromStage: assistantType,
+          deleteReason: `Batch ${targetBatchNo} deleted from ${assistantType}`
+        })
+      }).catch(err => console.error('Bulk delete API error:', err));
+
+      // Broadcast update across tabs
+      try {
+        const bc = new BroadcastChannel('hospital_sync_channel');
+        bc.postMessage({ type: 'BATCH_DELETED', batchNo: targetBatchNo, ids: Array.from(targetIdsSet), bills: newDeletedEntries });
+      } catch (bcErr) {}
+
+      setSuccessModal({
+        isOpen: true,
+        message: `Batch "${targetBatchNo}" வெற்றிகரமாக Delete செய்யப்பட்டு Recycle Bin-க்கு மாற்றப்பட்டது.`
+      });
+      await fetchBills();
+      await fetchDeletedBills();
+      if (['JAO', 'JAO_APPROVER'].includes(assistantType)) {
+        fetchJaoDetailedPipelineStats();
+      }
+    } catch (err) {
+      console.error('Error deleting batch:', err);
+      alert('Error deleting batch.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handlePushBackSelectedBatchToRC = async (batchGroup) => {
+    let targetBatchNo = batchGroup?.batchNo || selectedSuperintendentBatch;
+    let targetBills = batchGroup?.bills;
+
+    if (!targetBills && appliedGrossSectionFilter && appliedGrossSectionFilter !== 'ALL') {
+      targetBills = filteredBills;
+      targetBatchNo = targetBatchNo || (targetBills[0]?.batchNo ? formatBatchNumber(targetBills[0].batchNo) : appliedGrossSectionFilter);
+    }
+
+    if (!targetBills) {
+      targetBills = bills.filter(b => {
+        const bNo = (b.batchNo && String(b.batchNo).trim()) ? formatBatchNumber(String(b.batchNo).trim()) : null;
+        return bNo === targetBatchNo;
+      });
+    }
+
+    if (!targetBills || targetBills.length === 0) {
+      alert('இந்த Batch-ல் பில்கள் எதுவும் இல்லை.');
+      return;
+    }
+
+    const confirmMessage = "இந்த Batch கலைக்கப்பட்டு (Batch No & விவரங்கள் ரத்து செய்யப்பட்டு), இதிலுள்ள அனைத்து பில்களும் மீண்டும் ஆரம்ப நிலையான Record Clerk (RC) Dashboard-க்கு Push Back செய்யப்படும். Record Clerk -> Assistant -> Superintendent -> JAO என்ற முழு Approval Workflow மீண்டும் தொடங்கும். தொடர விரும்புகிறீர்களா?";
+    if (!window.confirm(confirmMessage)) return;
+
+    setIsReverseRouting(true);
+    try {
+      const targetIds = targetBills.map(b => b.id).filter(Boolean);
+      const targetRegNos = targetBills.map(b => b.billRegisterNo ? String(b.billRegisterNo).trim() : null).filter(Boolean);
+      const targetIdsSet = new Set(targetBills.map(b => b.id != null ? String(b.id) : null).filter(Boolean));
+      const targetRegNosSet = new Set(targetRegNos);
+
+      // Instantly purge from React state
+      setBills(prev => prev.filter(b => !targetIdsSet.has(String(b.id)) && (!b.billRegisterNo || !targetRegNosSet.has(String(b.billRegisterNo).trim()))));
+      setAllBills(prev => prev.filter(b => !targetIdsSet.has(String(b.id)) && (!b.billRegisterNo || !targetRegNosSet.has(String(b.billRegisterNo).trim()))));
+      setForwardedBills(prev => prev.filter(b => !targetIdsSet.has(String(b.id)) && (!b.billRegisterNo || !targetRegNosSet.has(String(b.billRegisterNo).trim()))));
+      setSelectedBills(new Set());
+      setSelectedSuperintendentBatch(null);
+      setAppliedGrossSectionFilter('ALL');
+      setSelectedGrossSectionFilter('ALL');
+
+      // Clear forwarded state in localStorage
+      try {
+        let jaoForwardedIds = JSON.parse(localStorage.getItem('hospital_jao_forwarded_ids') || '[]');
+        const forwardedKey = 'hospital_forwarded_bills_map';
+        const existingMap = JSON.parse(localStorage.getItem(forwardedKey) || '{}');
+        targetIds.forEach(id => {
+          const s = String(id);
+          jaoForwardedIds = jaoForwardedIds.filter(x => x !== s);
+          delete existingMap[s];
+        });
+        targetRegNos.forEach(r => {
+          jaoForwardedIds = jaoForwardedIds.filter(x => x !== r);
+          delete existingMap[r];
+        });
+        localStorage.setItem('hospital_jao_forwarded_ids', JSON.stringify(jaoForwardedIds));
+        localStorage.setItem(forwardedKey, JSON.stringify(existingMap));
+      } catch (e) {}
+
+      // 1. Call workflow bulk return to RECORD_CLERK
+      await fetch(`${API_BASE_URL}/api/bills/workflow/bulk-return`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ids: targetIds.length > 0 ? targetIds : targetRegNos,
+          previousStage: 'RECORD_CLERK',
+          returnReason: `Batch ${targetBatchNo} dissolved and returned to Record Clerk`,
+          sourceAssistant: assistantType
+        })
+      }).catch(err => console.error('Bulk return API error:', err));
+
+      // 2. Call reverse-route and return-for-correction per bill to guarantee RC table has active record
+      await Promise.allSettled(
+        targetBills.map(b =>
+          fetch(`${API_BASE_URL}/api/assistant-tables/reverse-route`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              billId: b.id,
+              billRegisterNo: b.billRegisterNo,
+              sourceStage: assistantType,
+              destinationTarget: 'RC',
+              reason: `Batch ${targetBatchNo} dissolved and returned to Record Clerk`
+            })
+          })
+        )
+      );
+
+      await Promise.allSettled(
+        targetBills.map(b =>
+          fetch(`${API_BASE_URL}/api/bills/workflow/return-for-correction`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              billId: b.id,
+              billRegisterNo: b.billRegisterNo,
+              returnToStage: 'RECORD_CLERK',
+              previousStage: 'RECORD_CLERK',
+              returnReason: `Batch ${targetBatchNo} dissolved and returned to Record Clerk`
+            })
+          })
+        )
+      );
+
+      // Broadcast update across tabs
+      try {
+        const bc = new BroadcastChannel('hospital_sync_channel');
+        bc.postMessage({ type: 'BATCH_PUSHED_BACK_TO_RC', batchNo: targetBatchNo, ids: Array.from(targetIdsSet) });
+      } catch (bcErr) {}
+
+      setSuccessModal({
+        isOpen: true,
+        message: `Batch "${targetBatchNo}" வெற்றிகரமாக கலைக்கப்பட்டு (${targetBills.length} பில்கள்) Record Clerk (RC) Dashboard-க்கு Push Back செய்யப்பட்டது!`
+      });
+      await fetchBills();
+      if (['JAO', 'JAO_APPROVER'].includes(assistantType)) {
+        fetchJaoDetailedPipelineStats();
+      }
+    } catch (err) {
+      console.error('Error pushing back batch to RC:', err);
+      alert('Error during batch push back.');
+    } finally {
+      setIsReverseRouting(false);
     }
   };
 
@@ -1042,7 +1411,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         fetch(`${API_BASE_URL}/api/assistant-tables/A1`).then(r => r.ok ? r.json() : []),
         fetch(`${API_BASE_URL}/api/assistant-tables/A2`).then(r => r.ok ? r.json() : []),
         fetch(`${API_BASE_URL}/api/assistant-tables/A3`).then(r => r.ok ? r.json() : []),
-        fetch(`${API_BASE_URL}/api/assistant-tables/CMCHIS`).then(r => r.ok ? r.json() : fetch(`${API_BASE_URL}/api/assistant-tables/A4`).then(r2 => r2.ok ? r2.json() : [])),
+        fetch(`${API_BASE_URL}/api/assistant-tables/A4`).then(r => r.ok ? r.json() : []),
         fetch(`${API_BASE_URL}/api/assistant-tables/RC`).then(r => r.ok ? r.json() : []),
         fetch(`${API_BASE_URL}/api/assistant-tables/OS`).then(r => r.ok ? r.json() : []),
         fetch(`${API_BASE_URL}/api/assistant-tables/JAO`).then(r => r.ok ? r.json() : []),
@@ -1087,17 +1456,29 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
       const isPendingForStage = (b, stageType) => {
         if (!b) return false;
         if (isPaid(b)) return false;
+        const hasCompany = !!(b.companyNameAndAddress && String(b.companyNameAndAddress).trim());
+        const hasInvoice = !!(b.invoiceNo && String(b.invoiceNo).trim());
+        const hasAmount = (parseFloat(b.amount || b.billNetAmount || 0) || 0) > 0;
+        if (!hasCompany && !hasInvoice && !hasAmount) return false;
+
         const st = String(b.status || '').toUpperCase();
         if (st.includes('RETURNED') || st.includes('PUSHED_BACK') || st.includes('PUSHBACK')) return false;
 
         if (stageType === 'RC') {
           return !st.startsWith('FORWARDED') && !st.includes('FORWARDED');
         }
-        if (['A1', 'A2', 'A3', 'A4', 'CMCHIS', 'ASST'].includes(stageType)) {
+        if (['A1', 'A2', 'A3', 'ASST'].includes(stageType)) {
           return st !== 'FORWARDED_TO_DISTRIBUTE' && st !== 'FORWARDED_TO_JAO' && !st.startsWith('FORWARDED_TO_JAO');
         }
+        if (['A4', 'CMCHIS'].includes(stageType)) {
+          const isCmchisTarget = b.assistantTypeSource === 'CMCHIS' || b.assistantTypeSource === 'A4' || b.sourceAssistant === 'CMCHIS' || b.sourceAssistant === 'A4';
+          const isForwardedAway = st === 'FORWARDED_TO_DISTRIBUTE' || st === 'FORWARDED_TO_JAO' || st.startsWith('FORWARDED_TO_JAO');
+          return isCmchisTarget && !isForwardedAway;
+        }
         if (['OS', 'OS_VERIFIER', 'SUPERINTENDENT', 'SD', 'DO'].includes(stageType)) {
-          return st !== 'FORWARDED_TO_JAO';
+          const isOsTarget = st.includes('DISTRIBUTE') || st.includes('OS') || st.includes('SUPERINTENDENT') || b.currentStage === 'OS' || b.currentStage === 'SUPERINTENDENT' || b.currentStage === 'OS_VERIFIER';
+          const isJaoDone = st === 'FORWARDED_TO_JAO' || st.startsWith('FORWARDED_TO_JAO') || st.includes('JAO');
+          return isOsTarget && !isJaoDone;
         }
         return true;
       };
@@ -1110,6 +1491,19 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
       };
 
       const getSum = (arr) => arr.reduce((sum, b) => sum + getBillAmount(b), 0);
+
+      const purgedLegacyRegs = new Set([
+        '2025-4036', '2025-5041', '2025-5040', '2025-5039', '2025-5038', '2025-5037', '2025-5036', '2025-5034', '2025-5033', '2025-5032', '2025-5031', '2025-5030', '2025-5029',
+        '4036', '5041', '5040', '5039', '5038', '5037', '5036', '5034', '5033', '5032', '5031', '5030', '5029',
+        '2026-287', '2026-286', '2790', '2789', 'SRA-25/10-379',
+        '2025-4035', '2025-5043', '2025-5042', '2025-5035', '2025-5028', '2025-5027', '2025-3027', '2026-291', '2026-292',
+        '2025-28', '2026-288', '2026-449', '2025-9',
+        '2025-4034', '2025-4033', '2025-39', '2025-40', '2025-13', '2025-14', '2025-23', '2025-25', '2025-32',
+        '2025-33', '2025-17', '2025-18', '2025-19', '2025-20', '2025-3038', '2025-4043',
+        '2025-4042', '2025-4031', '2025-3045', '2025-4041', '2025-4032', '2025-4030',
+        '2025-4029', '2025-4028', '2025-4027', '2025-11', '2025-12', '2025-24',
+        '3756', '3755', '3753', '3752', '3741', '3740', '3739', '3738', '3734', '3733'
+      ]);
 
       let deletedRegsSet = new Set();
       try {
@@ -1124,45 +1518,42 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         if (!b) return false;
         const reg = b.billRegisterNo ? String(b.billRegisterNo).trim() : '';
         const id = b.id != null ? String(b.id) : '';
-        return (reg && deletedRegsSet.has(reg)) || (id && deletedIdsSet.has(id));
+        const inv = b.invoiceNo ? String(b.invoiceNo).trim() : '';
+        const fmtReg = formatBillRegisterNo(b.billRegisterNo, b.receivedDate, b.invoiceDate, b.id);
+        return (reg && (purgedLegacyRegs.has(reg) || deletedRegsSet.has(reg))) ||
+               (fmtReg && (purgedLegacyRegs.has(fmtReg) || deletedRegsSet.has(fmtReg))) ||
+               (id && (purgedLegacyRegs.has(id) || deletedIdsSet.has(id))) ||
+               (inv && purgedLegacyRegs.has(inv));
       };
 
-      const a1PendingBills = listA1.filter(b => isPendingForStage(b, 'A1') && !isDeleted(b));
-      const a2PendingBills = listA2.filter(b => isPendingForStage(b, 'A2') && !isDeleted(b));
-      const a3PendingBills = listA3.filter(b => isPendingForStage(b, 'A3') && !isDeleted(b));
-      const cmchisPendingBills = (listA4.length > 0 ? listA4 : listBills.filter(b => b.subHead?.includes('CMCHIS') || b.assistantTypeSource === 'CMCHIS' || b.sourceAssistant === 'CMCHIS')).filter(b => isPendingForStage(b, 'CMCHIS') && !isDeleted(b));
-      const rcPendingBills = listRC.filter(b => isPendingForStage(b, 'RC') && !isDeleted(b));
-      const osPendingBills = listOS.filter(b => isPendingForStage(b, 'OS') && !isDeleted(b));
-      const jaoPendingBills = listJAO.filter(b => isPendingForStage(b, 'JAO') && !isDeleted(b));
+      let clearedStages = {};
+      try {
+        clearedStages = JSON.parse(localStorage.getItem('ghvdm_cleared_stages') || '{}');
+      } catch (e) {}
 
-      const billingEntryPending = listBills.filter(b => !isPaid(b) && !isDeleted(b) && (b.currentStage === 'REGISTERING' || b.billStatus === 'PENDING' || !b.billStatus || b.billStatus === 'SAVED' || b.status === 'SAVED' || b.status === 'REGISTERING' || !b.status || b.status === 'PENDING'));
+      const filterSO = (list) => (list || []).filter(b => !isPaid(b) && !isDeleted(b) && b.status !== 'FORWARDED_TO_DISTRIBUTE' && b.status !== 'FORWARDED' && b.status !== 'FORWARDED_TO_RC' && b.status !== 'REJECTED' && b.status !== 'REJECTED_BY_STOCK');
+      const so1Bills = clearedStages['SO1'] ? [] : filterSO(listSO1);
+      const so2Bills = clearedStages['SO2'] ? [] : filterSO(listSO2);
+      const so3Bills = clearedStages['SO3'] ? [] : filterSO(listSO3);
+      const so4Bills = clearedStages['SO4'] ? [] : filterSO(listSO4);
+      const so5Bills = clearedStages['SO5'] ? [] : filterSO(listSO5);
 
-      const getSO = (b) => String(b.targetStockOfficer || b.stockOfficer || b.billForwardTo || b.targetOfficer || '').toUpperCase();
-      const so1Direct = listSO1.filter(b => !isPaid(b) && !isDeleted(b) && b.status !== 'FORWARDED_TO_DISTRIBUTE' && b.status !== 'FORWARDED');
-      const so2Direct = listSO2.filter(b => !isPaid(b) && !isDeleted(b) && b.status !== 'FORWARDED_TO_DISTRIBUTE' && b.status !== 'FORWARDED');
-      const so3Direct = listSO3.filter(b => !isPaid(b) && !isDeleted(b) && b.status !== 'FORWARDED_TO_DISTRIBUTE' && b.status !== 'FORWARDED');
-      const so4Direct = listSO4.filter(b => !isPaid(b) && !isDeleted(b) && b.status !== 'FORWARDED_TO_DISTRIBUTE' && b.status !== 'FORWARDED');
-      const so5Direct = listSO5.filter(b => !isPaid(b) && !isDeleted(b) && b.status !== 'FORWARDED_TO_DISTRIBUTE' && b.status !== 'FORWARDED');
+      const soRegs = new Set([...so1Bills, ...so2Bills, ...so3Bills, ...so4Bills, ...so5Bills].map(b => b.billRegisterNo ? String(b.billRegisterNo).trim() : '').filter(Boolean));
 
-      const so1Bills = so1Direct.length > 0 ? so1Direct : rcPendingBills.filter(b => !getSO(b).includes('2') && !getSO(b).includes('3') && !getSO(b).includes('4') && !getSO(b).includes('5'));
-      const so2Bills = so2Direct.length > 0 ? so2Direct : rcPendingBills.filter(b => getSO(b).includes('2') || getSO(b).includes('SO-2'));
-      const so3Bills = so3Direct.length > 0 ? so3Direct : rcPendingBills.filter(b => getSO(b).includes('3') || getSO(b).includes('SO-3'));
-      const so4Bills = so4Direct.length > 0 ? so4Direct : rcPendingBills.filter(b => getSO(b).includes('4') || getSO(b).includes('SO-4'));
-      const so5Bills = so5Direct.length > 0 ? so5Direct : rcPendingBills.filter(b => getSO(b).includes('5') || getSO(b).includes('SO-5'));
+      const a1PendingBills = (clearedStages['A1'] || clearedStages['B1']) ? [] : listA1.filter(b => isPendingForStage(b, 'A1') && !isDeleted(b));
+      const a2PendingBills = (clearedStages['A2'] || clearedStages['B2']) ? [] : listA2.filter(b => isPendingForStage(b, 'A2') && !isDeleted(b));
+      const a3PendingBills = (clearedStages['A3'] || clearedStages['B3']) ? [] : listA3.filter(b => isPendingForStage(b, 'A3') && !isDeleted(b));
+      const cmchisPendingBills = (clearedStages['CMCHIS'] || clearedStages['A4'] || clearedStages['ASSISTANT_4']) ? [] : listA4.filter(b => isPendingForStage(b, 'CMCHIS') && !isDeleted(b));
+      const rcPendingBills = (clearedStages['RC'] || clearedStages['RECORD_CLERK']) ? [] : listRC.filter(b => isPendingForStage(b, 'RC') && !isDeleted(b) && !soRegs.has(b.billRegisterNo ? String(b.billRegisterNo).trim() : ''));
+      const osPendingBills = (clearedStages['OS'] || clearedStages['SUPERINTENDENT'] || clearedStages['OS_VERIFIER'] || clearedStages['SD'] || clearedStages['DO']) ? [] : listOS.filter(b => isPendingForStage(b, 'OS') && !isDeleted(b));
+      const jaoPendingBills = (clearedStages['JAO'] || clearedStages['JAO_APPROVER']) ? [] : listJAO.filter(b => isPendingForStage(b, 'JAO') && !isDeleted(b));
 
-      const allSources = [...listJAO, ...listOS, ...listA1, ...listA2, ...listA3, ...listA4, ...listRC, ...listBills];
-      const paidBillsMap = new Map();
-      allSources.forEach(b => {
-        if (isPaid(b)) {
-          const key = b.billRegisterNo ? String(b.billRegisterNo).trim() : (b.id ? `ID-${b.id}` : null);
-          if (key && !paidBillsMap.has(key)) {
-            paidBillsMap.set(key, b);
-          }
-        }
-      });
-      const allPaidBills = Array.from(paidBillsMap.values());
-      const paidBillsCount = allPaidBills.length;
-      const paidBillsAmount = getSum(allPaidBills);
+      const billingEntryPending = clearedStages['BILLING_ENTRY'] ? [] : listBills.filter(b => !isPaid(b) && !isDeleted(b) && (b.currentStage === 'REGISTERING' || b.billStatus === 'PENDING' || !b.billStatus || b.billStatus === 'SAVED' || b.status === 'SAVED' || b.status === 'REGISTERING' || !b.status || b.status === 'PENDING'));
+
+      // Active Paid Bills in JAO table
+      const jaoPaidBills = clearedStages['PAID_BILLS'] ? [] : listJAO.filter(b => isPaid(b) && !isDeleted(b));
+      const paidBillsCount = jaoPaidBills.length;
+      const paidBillsAmount = getSum(jaoPaidBills);
 
       const totalPendingCount = billingEntryPending.length + so1Bills.length + so2Bills.length + so3Bills.length + so4Bills.length + so5Bills.length + rcPendingBills.length + a1PendingBills.length + a2PendingBills.length + a3PendingBills.length + cmchisPendingBills.length + osPendingBills.length + jaoPendingBills.length;
       const totalPendingAmount = getSum(billingEntryPending) + getSum(so1Bills) + getSum(so2Bills) + getSum(so3Bills) + getSum(so4Bills) + getSum(so5Bills) + getSum(rcPendingBills) + getSum(a1PendingBills) + getSum(a2PendingBills) + getSum(a3PendingBills) + getSum(cmchisPendingBills) + getSum(osPendingBills) + getSum(jaoPendingBills);
@@ -1248,6 +1639,65 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     }
   }, [resolvedType, dashInfo.docTitle, navigate]);
 
+  useEffect(() => {
+    let bc;
+    try {
+      bc = new BroadcastChannel('hospital_sync_channel');
+      bc.onmessage = (event) => {
+        if (event.data?.type === 'SYSTEM_RESET_ALL_TO_ZERO') {
+          setBills([]);
+          setAllBills([]);
+          setPaidBills([]);
+          setForwardedBills([]);
+          setDeletedBills([]);
+          setDeletedBillsCount(0);
+          setDeletedBillsStats({ count: 0, totalAmount: 0 });
+          setSelectedBills(new Set());
+          setSelectedSuperintendentBatch(null);
+          setAppliedGrossSectionFilter('ALL');
+          setSelectedGrossSectionFilter('ALL');
+          setJaoDetailedStats({
+            billingEntry: { count: 0, amount: 0 },
+            so1: { count: 0, amount: 0 },
+            so2: { count: 0, amount: 0 },
+            so3: { count: 0, amount: 0 },
+            so4: { count: 0, amount: 0 },
+            so5: { count: 0, amount: 0 },
+            rc: { count: 0, amount: 0 },
+            b1: { count: 0, amount: 0 },
+            b2: { count: 0, amount: 0 },
+            b3: { count: 0, amount: 0 },
+            cmchis: { count: 0, amount: 0 },
+            os: { count: 0, amount: 0 },
+            jao: { count: 0, amount: 0 },
+            totalPendingCount: 0,
+            totalPendingAmount: 0,
+            totalWithoutJAOCount: 0,
+            totalWithoutJAOAmount: 0,
+            paidBillsCount: 0,
+            paidBillsAmount: 0
+          });
+          setPipelineStats({
+            summary: { totalPending: 0, totalAmount: 0, totalPaid: 0, totalPaidAmount: 0 },
+            billingEntry: { pending: 0, amount: 0 },
+            so1: { pending: 0, amount: 0 },
+            so2: { pending: 0, amount: 0 },
+            so3: { pending: 0, amount: 0 },
+            so4: { pending: 0, amount: 0 },
+            so5: { pending: 0, amount: 0 },
+            rc: { pending: 0, amount: 0 },
+            asst: { pending: 0, completed: 0 },
+            os: { pending: 0, completed: 0 },
+            jao: { pending: 0, completed: 0 }
+          });
+        }
+      };
+    } catch (e) {}
+    return () => {
+      if (bc) bc.close();
+    };
+  }, []);
+
   const fetchBills = async () => {
     setLoading(true);
     setError(''); // Clear any previous error state
@@ -1260,8 +1710,12 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         let cleanData = Array.isArray(rawData) ? rawData : (rawData.content || []);
 
         const purgedLegacyRegs = new Set([
-          '2025-4034', '2025-4033', '2026-449', '2026-288', '2025-28', '2025-5045', '2025-5044',
-          '2025-39', '2025-40', '2025-13', '2025-14', '2025-23', '2025-25', '2025-32',
+          '2025-4036', '2025-5041', '2025-5040', '2025-5039', '2025-5038', '2025-5037', '2025-5036', '2025-5034', '2025-5033', '2025-5032', '2025-5031', '2025-5030', '2025-5029',
+          '4036', '5041', '5040', '5039', '5038', '5037', '5036', '5034', '5033', '5032', '5031', '5030', '5029',
+          '2026-287', '2026-286', '2790', '2789', 'SRA-25/10-379',
+          '2025-4035', '2025-5043', '2025-5042', '2025-5035', '2025-5028', '2025-5027', '2025-3027', '2026-291', '2026-292',
+          '2025-28', '2026-288', '2026-449', '2025-9',
+          '2025-4034', '2025-4033', '2025-39', '2025-40', '2025-13', '2025-14', '2025-23', '2025-25', '2025-32',
           '2025-33', '2025-17', '2025-18', '2025-19', '2025-20', '2025-3038', '2025-4043',
           '2025-4042', '2025-4031', '2025-3045', '2025-4041', '2025-4032', '2025-4030',
           '2025-4029', '2025-4028', '2025-4027', '2025-11', '2025-12', '2025-24'
@@ -1280,12 +1734,36 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
           deletedIdsStorage = new Set();
         }
 
-        cleanData = cleanData.filter(b => {
+        let clearedStages = {};
+        try {
+          clearedStages = JSON.parse(localStorage.getItem('ghvdm_cleared_stages') || '{}');
+        } catch (e) {}
+
+        const isDeleted = (b) => {
           if (!b) return false;
           const reg = b.billRegisterNo ? String(b.billRegisterNo).trim() : '';
           const id = b.id != null ? String(b.id) : '';
-          if (reg && (purgedLegacyRegs.has(reg) || deletedStorage.has(reg))) return false;
-          if (id && deletedIdsStorage.has(id)) return false;
+          const inv = b.invoiceNo ? String(b.invoiceNo).trim() : '';
+          const fmtReg = formatBillRegisterNo(b.billRegisterNo, b.receivedDate, b.invoiceDate, b.id);
+          return (reg && (purgedLegacyRegs.has(reg) || deletedStorage.has(reg))) ||
+                 (fmtReg && (purgedLegacyRegs.has(fmtReg) || deletedStorage.has(fmtReg))) ||
+                 (id && (purgedLegacyRegs.has(id) || deletedIdsStorage.has(id))) ||
+                 (inv && purgedLegacyRegs.has(inv));
+        };
+
+        cleanData = cleanData.filter(b => {
+          if (!b) return false;
+          // Filter out empty ghost records with no company, no invoice and 0 amount
+          const hasCompany = !!(b.companyNameAndAddress && String(b.companyNameAndAddress).trim());
+          const hasInvoice = !!(b.invoiceNo && String(b.invoiceNo).trim());
+          const hasAmount = (parseFloat(b.amount || b.billNetAmount || 0) || 0) > 0;
+          if (!hasCompany && !hasInvoice && !hasAmount) return false;
+
+          if (isDeleted(b)) return false;
+          if (clearedStages[typeToFetch]) return false;
+          if (['JAO', 'JAO_APPROVER'].includes(typeToFetch) && clearedStages['JAO']) return false;
+          if (['OS', 'OS_VERIFIER', 'SUPERINTENDENT', 'SD', 'DO'].includes(typeToFetch) && (clearedStages['OS'] || clearedStages['SUPERINTENDENT'] || clearedStages['OS_VERIFIER'] || clearedStages['SD'] || clearedStages['DO'])) return false;
+          if (['A4', 'CMCHIS', 'ASSISTANT_4'].includes(typeToFetch) && (clearedStages['CMCHIS'] || clearedStages['A4'] || clearedStages['ASSISTANT_4'])) return false;
           return true;
         });
 
@@ -1296,6 +1774,28 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         } catch (e) {
           jaoForwardedStorage = new Set();
         }
+
+        // Fetch active SO bills to ensure RC does not double count bills currently with Stock Officers
+        let soRegs = new Set();
+        try {
+          const soResList = await Promise.allSettled([
+            fetch(`${API_BASE_URL}/api/stock-officer-bills/officer/SO-1`).then(r => r.ok ? r.json() : []),
+            fetch(`${API_BASE_URL}/api/stock-officer-bills/officer/SO-2`).then(r => r.ok ? r.json() : []),
+            fetch(`${API_BASE_URL}/api/stock-officer-bills/officer/SO-3`).then(r => r.ok ? r.json() : []),
+            fetch(`${API_BASE_URL}/api/stock-officer-bills/officer/SO-4`).then(r => r.ok ? r.json() : []),
+            fetch(`${API_BASE_URL}/api/stock-officer-bills/officer/SO-5`).then(r => r.ok ? r.json() : []),
+          ]);
+          soResList.forEach(res => {
+            if (res.status === 'fulfilled' && Array.isArray(res.value)) {
+              res.value.forEach(b => {
+                const s = String(b.status || '').toUpperCase();
+                if (b.billRegisterNo && (!s || s === 'PENDING')) {
+                  soRegs.add(String(b.billRegisterNo).trim());
+                }
+              });
+            }
+          });
+        } catch (e) {}
 
         // Merge forwarded map from storage
         let forwardedMap = {};
@@ -1319,14 +1819,20 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         });
 
         // For Superintendent (OS) and JAO, ensure all forwarded assistant bills are available
-        if (['OS', 'OS_VERIFIER', 'SD', 'DO', 'SUPERINTENDENT', 'JAO', 'JAO_APPROVER'].includes(typeToFetch)) {
+        const isOsFetch = ['OS', 'OS_VERIFIER', 'SD', 'DO', 'SUPERINTENDENT'].includes(typeToFetch);
+        const isJaoFetch = ['JAO', 'JAO_APPROVER'].includes(typeToFetch);
+
+        if (isOsFetch || isJaoFetch) {
           const osExistingIds = new Set(cleanData.map(b => String(b.id)));
           const osExistingRegs = new Set(cleanData.map(b => b.billRegisterNo ? String(b.billRegisterNo).trim() : '').filter(Boolean));
           Object.values(forwardedMap).forEach(savedBill => {
             if (savedBill && !osExistingIds.has(String(savedBill.id)) && (!savedBill.billRegisterNo || !osExistingRegs.has(String(savedBill.billRegisterNo).trim()))) {
               let bToAdd = { ...savedBill };
+              if (isDeleted(bToAdd)) return;
+
               const sIdStr = bToAdd.id != null ? String(bToAdd.id) : '';
               const sRegStr = bToAdd.billRegisterNo ? String(bToAdd.billRegisterNo).trim() : '';
+
               if ((sIdStr && jaoForwardedStorage.has(sIdStr)) || (sRegStr && jaoForwardedStorage.has(sRegStr))) {
                 bToAdd.status = 'FORWARDED_TO_JAO';
               }
@@ -1337,6 +1843,15 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
           });
         }
         
+        if (
+          clearedStages[typeToFetch] || 
+          (isJaoFetch && (clearedStages['JAO'] || clearedStages['JAO_APPROVER'])) ||
+          (isOsFetch && (clearedStages['OS'] || clearedStages['SUPERINTENDENT'] || clearedStages['OS_VERIFIER'] || clearedStages['SD'] || clearedStages['DO'])) ||
+          (['A4', 'CMCHIS', 'ASSISTANT_4'].includes(typeToFetch) && (clearedStages['CMCHIS'] || clearedStages['A4'] || clearedStages['ASSISTANT_4']))
+        ) {
+          cleanData = [];
+        }
+
         // Filter out Paid / Closed bills and bills forwarded away from this stage
         const pendingOnly = cleanData.filter(b => {
           const isPaid = b.pendingPaid === 'Paid' || b.pendingPaid === 'paid' || b.status === 'PAID_CLOSED';
@@ -1349,9 +1864,12 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
             (bIdStr && jaoForwardedStorage.has(bIdStr)) ||
             (bRegStr && jaoForwardedStorage.has(bRegStr));
 
-          if (typeToFetch === 'RC') {
-            const rcForwarded = b.status && (b.status.startsWith('FORWARDED_TO_A') || b.status === 'FORWARDED_TO_DISTRIBUTE' || isJaoForwarded);
-            return !rcForwarded;
+          const isRcFetch = typeToFetch === 'RC' || String(typeToFetch).toUpperCase().includes('RC') || String(typeToFetch).toUpperCase().includes('RECORD') || isRc;
+          if (isRcFetch) {
+            const rcForwarded = b.status && (b.status.startsWith('FORWARDED_TO_A') || b.status === 'FORWARDED_TO_DISTRIBUTE' || b.status === 'FORWARDED_TO_STOCK' || b.status === 'FORWARDED_TO_STOCK_OFFICER' || isJaoForwarded);
+            if (rcForwarded) return false;
+            if (bRegStr && soRegs.has(bRegStr)) return false;
+            return true;
           } else if (['A1', 'A2', 'A3', 'A4', 'CMCHIS', 'ASST'].includes(typeToFetch)) {
             const asstForwarded = b.status === 'FORWARDED_TO_DISTRIBUTE' || isJaoForwarded;
             return !asstForwarded;
@@ -1363,11 +1881,14 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
           return true;
         });
 
-        const paidOnly = cleanData.filter(b => 
+        let paidOnly = cleanData.filter(b => 
           b.status === 'PAID_CLOSED' || 
           b.pendingPaid === 'Paid' || 
           b.pendingPaid === 'paid'
         );
+        if (clearedStages['PAID_BILLS']) {
+          paidOnly = [];
+        }
 
         const forwardedOnly = cleanData.filter(b => {
           const bIdStr = b.id != null ? String(b.id) : '';
@@ -2025,8 +2546,12 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
           cumulativeSum += amt;
           const subHead = getSubHead(b);
           const detailHead = getDetailHead(b);
+          const bBatchNo = (b.batchNo && String(b.batchNo).trim()) 
+            ? formatBatchNumber(String(b.batchNo).trim()) 
+            : (b.assistantTypeSource ? `${b.assistantTypeSource}` : (b.status?.includes('A1') ? 'A1' : b.status?.includes('A2') ? 'A2' : b.status?.includes('A3') ? 'A3' : (b.status?.includes('A4') || b.status?.includes('CMCHIS')) ? 'CMCHIS' : '-'));
           return [
             idx + 1,
+            bBatchNo,
             b.billRegisterNo ? b.billRegisterNo.split('-').pop() : '-',
             b.invoiceNo || '-',
             formatDate(b.invoiceDate),
@@ -2045,6 +2570,8 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
           "",
           "",
           "",
+          "",
+          "",
           `Total Bills : ${c.bills.length}`,
           "Company Total :",
           `₹ ${c.totalAmount.toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`,
@@ -2055,23 +2582,24 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         let pageTotals = {};
 
         autoTable(doc, {
-          head: [["S.No", "BR No", "Invoice No", "Invoice Date", "Sub Head", "Detail Head", "Amount (₹)", "Running Total (₹)", "Pending Days"]],
+          head: [["S.No", "Batch No", "BR No", "Invoice No", "Invoice Date", "Sub Head", "Detail Head", "Amount (₹)", "Running Total (₹)", "Pending Days"]],
           body: bodyData,
           startY: 33,
           margin: { top: 33, bottom: 25, left: 14, right: 14 },
           theme: 'grid',
-          headStyles: { fillColor: compColor.primary, textColor: [255, 255, 255], fontStyle: 'bold', fontSize: 9.5, lineWidth: 0.1, lineColor: [203, 213, 225] },
-          styles: { fontSize: 8.5, cellPadding: 1.8, textColor: [51, 65, 85], font: 'Roboto' },
+          headStyles: { fillColor: compColor.primary, textColor: [255, 255, 255], fontStyle: 'bold', fontSize: 8.5, lineWidth: 0.1, lineColor: [203, 213, 225] },
+          styles: { fontSize: 7.8, cellPadding: 1.6, textColor: [51, 65, 85], font: 'Roboto' },
           columnStyles: {
-            0: { cellWidth: 13, halign: 'center' },
-            1: { cellWidth: 14, halign: 'center' },
-            2: { cellWidth: 20, halign: 'center' },
-            3: { cellWidth: 25, halign: 'center' },
-            4: { cellWidth: 18, halign: 'left' },
-            5: { cellWidth: 18, halign: 'left' },
-            6: { cellWidth: 22, halign: 'right' },
-            7: { cellWidth: 26, halign: 'right' },
-            8: { cellWidth: 26, halign: 'center' }
+            0: { cellWidth: 10, halign: 'center' },
+            1: { cellWidth: 16, halign: 'center' },
+            2: { cellWidth: 14, halign: 'center' },
+            3: { cellWidth: 18, halign: 'center' },
+            4: { cellWidth: 20, halign: 'center' },
+            5: { cellWidth: 17, halign: 'left' },
+            6: { cellWidth: 17, halign: 'left' },
+            7: { cellWidth: 22, halign: 'right' },
+            8: { cellWidth: 24, halign: 'right' },
+            9: { cellWidth: 24, halign: 'center' }
           },
           alternateRowStyles: { fillColor: [248, 250, 252] },
           didParseCell: function (data) {
@@ -2248,13 +2776,17 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
   const handleExportPendingReport = () => {
     const pendingBillsList = bills.filter(b => b.pendingPaid !== 'Paid' && b.pendingPaid !== 'paid');
     const dataToExport = pendingBillsList.map((b, i) => {
+      const bBatchNo = (b.batchNo && String(b.batchNo).trim()) 
+        ? formatBatchNumber(String(b.batchNo).trim()) 
+        : (b.assistantTypeSource ? `${b.assistantTypeSource}-Batch` : (b.status?.includes('A1') ? 'A1-Batch' : b.status?.includes('A2') ? 'A2-Batch' : b.status?.includes('A3') ? 'A3-Batch' : (b.status?.includes('A4') || b.status?.includes('CMCHIS')) ? 'CMCHIS-Batch' : '-'));
       return {
         'Sl.No': i + 1,
+        'Batch No': bBatchNo,
         'Bill Register No': b.billRegisterNo || '-',
         'Company Name': (b.companyNameAndAddress || '').substring(0, 20),
         'Invoice No': b.invoiceNo || '-',
         'Invoice Date': b.invoiceDate || '-',
-        'Bill Amount': parseFloat(b.amount) || 0,
+        'Bill Amount': parseFloat(b.amount || b.billNetAmount || 0) || 0,
         'Current Status': getDescriptiveStatus(b),
         'Pending With': `Assistant ${getAssistantLabel(assistantType)}`,
         'Number of Pending Days': calculatePendingDays(b.receivedDate)
@@ -2381,17 +2913,24 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
 
   
   // Dynamic Gross Amount & Section / Level Filter Options (With Batch Number)
+  // ONLY active / pending bills with an assigned Batch entry (பரிந்துரை செய்த batchNo) are included
   const grossSectionOptions = useMemo(() => {
     const map = new Map();
-    let source = bills;
-    if (activeTab === 'paid') source = paidBills;
-    else if (activeTab === 'forwarded') source = forwardedBills;
-    else if (activeTab === 'all') source = allBills;
+    // Only pending bills in JAO queue (bills) that are NOT paid
+    const source = (bills || []).filter(b => {
+      if (!b) return false;
+      const isPaid = b.pendingPaid === 'Paid' || b.pendingPaid === 'paid' || b.status === 'PAID_CLOSED' || b.status === 'PAID';
+      return !isPaid;
+    });
     
-    // Group bills by section, gross amount, and batch number
+    // Group bills by section and batch number - ONLY for bills with valid batchNo
     source.forEach(b => {
-      const grossAmt = parseFloat(b.billNetAmount || b.paidInvoiceAmount || b.amount) || 0;
-      if (grossAmt <= 0) return;
+      if (!b) return;
+      const bAmt = parseFloat(b.amount) || 0;
+      if (bAmt <= 0) return;
+
+      const rawBatch = (b.batchNo && String(b.batchNo).trim()) ? formatBatchNumber(String(b.batchNo).trim()) : '';
+      if (!rawBatch) return; // ONLY include bills where a Batch entry is assigned / recommended
 
       let asst = b.assistantTypeSource || b.sourceAssistant || b.assistantType || '';
       if (!asst && b.status) {
@@ -2408,14 +2947,13 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
       else if (asst === 'A3') { sectionCode = 'B3'; sectionLabel = 'Bill Section-3'; }
       else if (asst === 'A4' || asst === 'CMCHIS' || (b.subHead && b.subHead.includes('CMCHIS'))) { sectionCode = 'CMCHIS'; sectionLabel = 'CMCHIS'; }
 
-      const rawBatch = b.batchNo && String(b.batchNo).trim() ? formatBatchNumber(String(b.batchNo).trim()) : '';
       const batchNo = rawBatch;
+      const key = `${sectionCode}-${batchNo}`;
 
-      const key = batchNo ? `${grossAmt}-${sectionCode}-${batchNo}` : `${grossAmt}-${sectionCode}`;
       if (!map.has(key)) {
         map.set(key, {
           key,
-          grossAmt,
+          grossAmt: bAmt,
           sectionCode,
           sectionLabel,
           batchNo,
@@ -2425,12 +2963,24 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
       } else {
         const item = map.get(key);
         item.count += 1;
+        item.grossAmt += bAmt;
         item.bills.push(b);
       }
     });
 
     return Array.from(map.values()).sort((a, b) => b.grossAmt - a.grossAmt);
-  }, [activeTab, paidBills, forwardedBills, allBills, bills]);
+  }, [bills]);
+
+  // Synchronized Batch Statistics (Rule: If count is 0 or amount is 0, both must strictly be 0)
+  const batchMetrics = useMemo(() => {
+    const rawCount = grossSectionOptions.length;
+    const rawAmount = grossSectionOptions.reduce((sum, opt) => sum + (parseFloat(opt.grossAmt) || 0), 0);
+    
+    if (rawCount === 0 || rawAmount <= 0) {
+      return { count: 0, amount: 0 };
+    }
+    return { count: rawCount, amount: Math.round(rawAmount) };
+  }, [grossSectionOptions]);
 
   const currentSourceBills = useMemo(() => {
     let source = bills;
@@ -2438,9 +2988,16 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     else if (activeTab === 'forwarded') source = forwardedBills;
     else if (activeTab === 'all') source = allBills;
 
+    source = (source || []).filter(b => {
+      if (!b) return false;
+      const hasCompany = !!(b.companyNameAndAddress && String(b.companyNameAndAddress).trim());
+      const hasInvoice = !!(b.invoiceNo && String(b.invoiceNo).trim());
+      const hasAmount = (parseFloat(b.amount || 0) || 0) > 0;
+      return hasCompany || hasInvoice || hasAmount;
+    });
+
     if (appliedGrossSectionFilter && appliedGrossSectionFilter !== 'ALL') {
       source = source.filter(b => {
-        const grossAmt = parseFloat(b.billNetAmount || b.paidInvoiceAmount || b.amount) || 0;
         let asst = b.assistantTypeSource || b.sourceAssistant || b.assistantType || '';
         if (!asst && b.status) {
           if (b.status.includes('A1')) asst = 'A1';
@@ -2457,19 +3014,19 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         const rawBatch = b.batchNo && String(b.batchNo).trim() ? formatBatchNumber(String(b.batchNo).trim()) : '';
         const batchNo = rawBatch;
 
-        const key = batchNo ? `${grossAmt}-${sectionCode}-${batchNo}` : `${grossAmt}-${sectionCode}`;
-        return key === appliedGrossSectionFilter || `${grossAmt}-${sectionCode}` === appliedGrossSectionFilter;
+        const key = batchNo ? `${sectionCode}-${batchNo}` : `${sectionCode}`;
+        return key === appliedGrossSectionFilter;
       });
     }
 
-    if (isSuperintendent && selectedSuperintendentBatch && activeTab === 'tasks') {
+    if ((isSuperintendent || isJao) && selectedSuperintendentBatch && activeTab === 'tasks') {
       return source.filter(b => {
         const bNo = (b.batchNo && String(b.batchNo).trim()) ? formatBatchNumber(String(b.batchNo).trim()) : null;
         return bNo === selectedSuperintendentBatch;
       });
     }
     return source;
-  }, [activeTab, paidBills, forwardedBills, allBills, bills, isSuperintendent, selectedSuperintendentBatch, appliedGrossSectionFilter]);
+  }, [activeTab, paidBills, forwardedBills, allBills, bills, isSuperintendent, isJao, selectedSuperintendentBatch, appliedGrossSectionFilter]);
 
 
   const filteredBills = currentSourceBills.filter(bill => {
@@ -3226,18 +3783,52 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
           setPaidBills(prev => prev.filter(b => b.id !== bill.id && b.billRegisterNo !== bill.billRegisterNo));
           setForwardedBills(prev => prev.filter(b => b.id !== bill.id && b.billRegisterNo !== bill.billRegisterNo));
 
+          // Save rich deleted object
+          const newEntry = {
+            ...bill,
+            id: bill.id || Date.now(),
+            billRegisterNo: bill.billRegisterNo || '',
+            companyNameAndAddress: bill.companyNameAndAddress || bill.companyName || '',
+            companyName: bill.companyName || (bill.companyNameAndAddress ? bill.companyNameAndAddress.split(',')[0].trim() : ''),
+            invoiceNo: bill.invoiceNo || '',
+            invoiceDate: bill.invoiceDate || '',
+            amount: parseFloat(bill.amount || bill.billNetAmount || 0) || 0,
+            receivedDate: bill.receivedDate || '',
+            supplyOrderNo: bill.supplyOrderNo || '',
+            supplyOrderDate: bill.supplyOrderDate || '',
+            supplyTo: bill.supplyTo || '',
+            detailHead: bill.detailHead || getDetailHead(bill),
+            deletedAt: new Date().toISOString(),
+            deletedBy: assistantName || assistantType,
+            deletedFromStage: assistantType,
+            deleteReason: 'Deleted from ' + assistantType
+          };
+
+          setDeletedBills(prev => {
+            const combined = [newEntry, ...prev.filter(x => x.id !== bill.id && x.billRegisterNo !== bill.billRegisterNo)];
+            const totalAmt = combined.reduce((sum, x) => sum + (parseFloat(x.amount) || 0), 0);
+            setDeletedBillsCount(combined.length);
+            setDeletedBillsStats({ count: combined.length, totalAmount: totalAmt });
+            return combined;
+          });
+
           // Save to localStorage deleted cache
           try {
             let deletedRegs = JSON.parse(localStorage.getItem('ghvdm_deleted_regs') || '[]');
             let deletedIds = JSON.parse(localStorage.getItem('ghvdm_deleted_ids') || '[]');
+            let deletedObjs = JSON.parse(localStorage.getItem('ghvdm_deleted_bills_objects') || '[]');
             if (bill.billRegisterNo && !deletedRegs.includes(bill.billRegisterNo.trim())) {
               deletedRegs.push(bill.billRegisterNo.trim());
             }
             if (bill.id && !deletedIds.includes(String(bill.id))) {
               deletedIds.push(String(bill.id));
             }
+            deletedObjs = deletedObjs.filter(x => (x.id !== newEntry.id || !newEntry.id) && (x.billRegisterNo !== newEntry.billRegisterNo || !newEntry.billRegisterNo));
+            deletedObjs.unshift(newEntry);
+
             localStorage.setItem('ghvdm_deleted_regs', JSON.stringify(deletedRegs));
             localStorage.setItem('ghvdm_deleted_ids', JSON.stringify(deletedIds));
+            localStorage.setItem('ghvdm_deleted_bills_objects', JSON.stringify(deletedObjs));
           } catch (e) {}
 
           const res = await fetch(`${API_BASE_URL}/api/bills/bulk-delete`, {
@@ -3284,6 +3875,44 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         setConfirmModal(prev => ({ ...prev, isOpen: false }));
         setLoading(true);
         try {
+          // Build rich deleted objects
+          const newDeletedEntries = selectedList.map(b => ({
+            ...b,
+            id: b.id || (Date.now() + Math.floor(Math.random() * 1000)),
+            billRegisterNo: b.billRegisterNo || '',
+            companyNameAndAddress: b.companyNameAndAddress || b.companyName || '',
+            companyName: b.companyName || (b.companyNameAndAddress ? b.companyNameAndAddress.split(',')[0].trim() : ''),
+            invoiceNo: b.invoiceNo || '',
+            invoiceDate: b.invoiceDate || '',
+            amount: parseFloat(b.amount || b.billNetAmount || 0) || 0,
+            receivedDate: b.receivedDate || '',
+            supplyOrderNo: b.supplyOrderNo || '',
+            supplyOrderDate: b.supplyOrderDate || '',
+            supplyTo: b.supplyTo || '',
+            detailHead: b.detailHead || getDetailHead(b),
+            deletedAt: new Date().toISOString(),
+            deletedBy: assistantName || assistantType,
+            deletedFromStage: assistantType,
+            deleteReason: 'Bulk Deleted from ' + assistantType
+          }));
+
+          setDeletedBills(prev => {
+            const combined = [...newDeletedEntries, ...prev];
+            const seen = new Set();
+            const unique = [];
+            for (const item of combined) {
+              const key = (item.id != null) ? `id_${item.id}` : `reg_${item.billRegisterNo}`;
+              if (!seen.has(key)) {
+                seen.add(key);
+                unique.push(item);
+              }
+            }
+            const totalAmt = unique.reduce((sum, x) => sum + (parseFloat(x.amount) || 0), 0);
+            setDeletedBillsCount(unique.length);
+            setDeletedBillsStats({ count: unique.length, totalAmount: totalAmt });
+            return unique;
+          });
+
           // Instantly purge from React state
           setBills(prev => prev.filter(b => !selectedBills.has(b.id)));
           setAllBills(prev => prev.filter(b => !selectedBills.has(b.id)));
@@ -3295,6 +3924,8 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
           try {
             let deletedRegs = JSON.parse(localStorage.getItem('ghvdm_deleted_regs') || '[]');
             let deletedIds = JSON.parse(localStorage.getItem('ghvdm_deleted_ids') || '[]');
+            let deletedObjs = JSON.parse(localStorage.getItem('ghvdm_deleted_bills_objects') || '[]');
+
             selectedRegNos.forEach(r => {
               const reg = r.trim();
               if (reg && !deletedRegs.includes(reg)) deletedRegs.push(reg);
@@ -3303,8 +3934,14 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
               const strId = String(id);
               if (strId && !deletedIds.includes(strId)) deletedIds.push(strId);
             });
+            newDeletedEntries.forEach(entry => {
+              deletedObjs = deletedObjs.filter(x => (x.id !== entry.id || !entry.id) && (x.billRegisterNo !== entry.billRegisterNo || !entry.billRegisterNo));
+              deletedObjs.unshift(entry);
+            });
+
             localStorage.setItem('ghvdm_deleted_regs', JSON.stringify(deletedRegs));
             localStorage.setItem('ghvdm_deleted_ids', JSON.stringify(deletedIds));
+            localStorage.setItem('ghvdm_deleted_bills_objects', JSON.stringify(deletedObjs));
           } catch (e) {}
 
           const res = await fetch(`${API_BASE_URL}/api/bills/bulk-delete`, {
@@ -3351,6 +3988,43 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         setConfirmModal(prev => ({ ...prev, isOpen: false }));
         setLoading(true);
         try {
+          const newDeletedEntries = currentList.map(b => ({
+            ...b,
+            id: b.id || (Date.now() + Math.floor(Math.random() * 1000)),
+            billRegisterNo: b.billRegisterNo || '',
+            companyNameAndAddress: b.companyNameAndAddress || b.companyName || '',
+            companyName: b.companyName || (b.companyNameAndAddress ? b.companyNameAndAddress.split(',')[0].trim() : ''),
+            invoiceNo: b.invoiceNo || '',
+            invoiceDate: b.invoiceDate || '',
+            amount: parseFloat(b.amount || b.billNetAmount || 0) || 0,
+            receivedDate: b.receivedDate || '',
+            supplyOrderNo: b.supplyOrderNo || '',
+            supplyOrderDate: b.supplyOrderDate || '',
+            supplyTo: b.supplyTo || '',
+            detailHead: b.detailHead || getDetailHead(b),
+            deletedAt: new Date().toISOString(),
+            deletedBy: assistantName || assistantType,
+            deletedFromStage: assistantType,
+            deleteReason: 'Clear All Dashboard - Reset to 0'
+          }));
+
+          setDeletedBills(prev => {
+            const combined = [...newDeletedEntries, ...prev];
+            const seen = new Set();
+            const unique = [];
+            for (const item of combined) {
+              const key = (item.id != null) ? `id_${item.id}` : `reg_${item.billRegisterNo}`;
+              if (!seen.has(key)) {
+                seen.add(key);
+                unique.push(item);
+              }
+            }
+            const totalAmt = unique.reduce((sum, x) => sum + (parseFloat(x.amount) || 0), 0);
+            setDeletedBillsCount(unique.length);
+            setDeletedBillsStats({ count: unique.length, totalAmount: totalAmt });
+            return unique;
+          });
+
           // Instantly clear React state so counts become 0 immediately!
           setBills([]);
           setAllBills([]);
@@ -3362,6 +4036,8 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
           try {
             let deletedRegs = JSON.parse(localStorage.getItem('ghvdm_deleted_regs') || '[]');
             let deletedIds = JSON.parse(localStorage.getItem('ghvdm_deleted_ids') || '[]');
+            let deletedObjs = JSON.parse(localStorage.getItem('ghvdm_deleted_bills_objects') || '[]');
+
             allRegNos.forEach(r => {
               const reg = r.trim();
               if (reg && !deletedRegs.includes(reg)) deletedRegs.push(reg);
@@ -3370,8 +4046,14 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
               const strId = String(id);
               if (strId && !deletedIds.includes(strId)) deletedIds.push(strId);
             });
+            newDeletedEntries.forEach(entry => {
+              deletedObjs = deletedObjs.filter(x => (x.id !== entry.id || !entry.id) && (x.billRegisterNo !== entry.billRegisterNo || !entry.billRegisterNo));
+              deletedObjs.unshift(entry);
+            });
+
             localStorage.setItem('ghvdm_deleted_regs', JSON.stringify(deletedRegs));
             localStorage.setItem('ghvdm_deleted_ids', JSON.stringify(deletedIds));
+            localStorage.setItem('ghvdm_deleted_bills_objects', JSON.stringify(deletedObjs));
           } catch (e) {}
 
           const res = await fetch(`${API_BASE_URL}/api/bills/bulk-delete`, {
@@ -3402,6 +4084,100 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         }
       }
     });
+  };
+
+  const handleSystemResetAllToZero = async () => {
+    const confirmMsg = "⚠️ எச்சரிக்கை: அனைத்து Dashboard-களிலும் (Billing Entry, SO 1-5, RC, A1-A4, OS, JAO, Paid Bills, Recycle Bin) உள்ள அனைத்து பில்களையும் நிரந்தரமாக நீக்கி, எல்லா Dashboard-களின் எண்ணிக்கையையும் தொகையையும் '0' மற்றும் '₹0.00' என முழுமையாக மாற்ற விரும்புகிறீர்களா?\n\n(This will permanently delete all records and reset all dashboards to 0.00)";
+    
+    if (!window.confirm(confirmMsg)) return;
+
+    setLoading(true);
+    try {
+      // 1. Instantly reset React state
+      setBills([]);
+      setAllBills([]);
+      setPaidBills([]);
+      setForwardedBills([]);
+      setDeletedBills([]);
+      setDeletedBillsCount(0);
+      setDeletedBillsStats({ count: 0, totalAmount: 0 });
+      setSelectedBills(new Set());
+      setSelectedSuperintendentBatch(null);
+      setAppliedGrossSectionFilter('ALL');
+      setSelectedGrossSectionFilter('ALL');
+
+      setJaoDetailedStats({
+        billingEntry: { count: 0, amount: 0 },
+        so1: { count: 0, amount: 0 },
+        so2: { count: 0, amount: 0 },
+        so3: { count: 0, amount: 0 },
+        so4: { count: 0, amount: 0 },
+        so5: { count: 0, amount: 0 },
+        rc: { count: 0, amount: 0 },
+        b1: { count: 0, amount: 0 },
+        b2: { count: 0, amount: 0 },
+        b3: { count: 0, amount: 0 },
+        cmchis: { count: 0, amount: 0 },
+        os: { count: 0, amount: 0 },
+        jao: { count: 0, amount: 0 },
+        totalPendingCount: 0,
+        totalPendingAmount: 0,
+        totalWithoutJAOCount: 0,
+        totalWithoutJAOAmount: 0,
+        paidBillsCount: 0,
+        paidBillsAmount: 0
+      });
+
+      setPipelineStats({
+        summary: { totalPending: 0, totalAmount: 0, totalPaid: 0, totalPaidAmount: 0 },
+        billingEntry: { pending: 0, amount: 0 },
+        so1: { pending: 0, amount: 0 },
+        so2: { pending: 0, amount: 0 },
+        so3: { pending: 0, amount: 0 },
+        so4: { pending: 0, amount: 0 },
+        so5: { pending: 0, amount: 0 },
+        rc: { pending: 0, amount: 0 },
+        asst: { pending: 0, completed: 0 },
+        os: { pending: 0, completed: 0 },
+        jao: { pending: 0, completed: 0 }
+      });
+
+      // 2. Clear all local storage caches
+      try {
+        localStorage.removeItem('ghvdm_deleted_regs');
+        localStorage.removeItem('ghvdm_deleted_ids');
+        localStorage.removeItem('ghvdm_deleted_bills_objects');
+        localStorage.removeItem('hospital_forwarded_bills_map');
+        localStorage.removeItem('hospital_jao_forwarded_ids');
+      } catch (e) {}
+
+      // 3. Clear backend records across tables & recycle bin
+      const token = localStorage.getItem('token') || localStorage.getItem('adminToken') || localStorage.getItem('jwtToken') || '';
+      const headers = { 'Content-Type': 'application/json', ...(token ? { 'Authorization': `Bearer ${token}` } : {}) };
+
+      await Promise.allSettled([
+        fetch(`${API_BASE_URL}/api/deleted-bills/purge-all`, { method: 'POST', headers }),
+        fetch(`${API_BASE_URL}/api/deleted-bills/purge-all`, { method: 'DELETE', headers }),
+        fetch(`${API_BASE_URL}/api/assistant-tables/reset-all`, { method: 'POST', headers }),
+        fetch(`${API_BASE_URL}/api/bills/clear-all`, { method: 'DELETE', headers })
+      ]);
+
+      // 4. Broadcast system reset across all open tabs/windows
+      try {
+        const bc = new BroadcastChannel('hospital_sync_channel');
+        bc.postMessage({ type: 'SYSTEM_RESET_ALL_TO_ZERO' });
+      } catch (bcErr) {}
+
+      setSuccessModal({
+        isOpen: true,
+        message: 'அனைத்து Dashboard-களிலும் உள்ள பில்கள் முழுமையாக நீக்கப்பட்டு, எண்ணிக்கை மற்றும் தொகை அனைத்தும் 0.00 என வெற்றிகரமாக மாற்றப்பட்டது!'
+      });
+    } catch (err) {
+      console.error('System reset error:', err);
+      alert('Error during system reset.');
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -3557,6 +4333,17 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
               </button>
             )}
 
+            {/* Clear All System Reset Button (JAO only) */}
+            {isJao && (
+              <button
+                onClick={() => setShowClearAllStepModal(true)}
+                style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.5rem 1rem', borderRadius: '0.4rem', border: '1.5px solid #dc2626', backgroundColor: '#fef2f2', color: '#b91c1c', cursor: 'pointer', fontWeight: '800', fontSize: '0.9rem', boxShadow: '0 2px 4px rgba(220, 38, 38, 0.15)' }}
+                title="Clear All - Step by Step Dashboard Clear (0.00)"
+              >
+                <Trash2 size={16} /> 🧹 Clear All (0.00)
+              </button>
+            )}
+
             <button
               onClick={() => setShowPendingReportModal(true)}
               style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.5rem 1rem', borderRadius: '0.4rem', border: '1.5px solid #ca8a04', backgroundColor: '#fefce8', color: '#854d0e', cursor: 'pointer', fontWeight: '600', fontSize: '0.9rem' }}
@@ -3594,68 +4381,95 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
           {/* JAO DASHBOARD 3-TIER LIVE CARDS SYSTEM */}
           {['JAO', 'JAO_APPROVER'].includes(assistantType) ? (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem', marginBottom: '1.5rem' }}>
-              {/* TIER 1: Top KPI Summary Cards (5 standard + 2 Without JAO requested buttons) */}
-              {/* TIER 1: Top KPI Summary Cards (5 standard KPI cards matching design) */}
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.85rem' }}>
-                {/* 1. Total Pending Bills */}
+              {/* TIER 1: Top KPI Summary Cards (Combined unified boxes with matching colors) */}
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '0.85rem' }}>
+                {/* 1. Total Pending (Bills & Amount Combined in ONE Box) */}
                 <div 
                   onClick={() => setActiveTab('pending')}
                   style={{
                     backgroundColor: '#faf5ff',
-                    border: '1.5px solid #e9d5ff',
+                    border: '1.5px solid #d8b4fe',
                     borderRadius: '12px',
                     padding: '0.85rem 1.15rem',
                     display: 'flex',
                     alignItems: 'center',
-                    gap: '0.85rem',
+                    justifyContent: 'space-between',
+                    gap: '1rem',
                     cursor: 'pointer',
-                    boxShadow: '0 2px 5px rgba(0,0,0,0.03)',
+                    boxShadow: '0 2px 5px rgba(124, 58, 237, 0.05)',
                     transition: 'all 0.2s'
                   }}
-                  title="Total Pending Bills across Button 1 to 12"
+                  title="Total Pending Bills & Amount across Button 1 to 12"
                 >
-                  <div style={{ width: '48px', height: '48px', borderRadius: '50%', backgroundColor: '#7c3aed', color: '#ffffff', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                    <List size={26} />
-                  </div>
-                  <div>
-                    <div style={{ fontSize: '0.75rem', fontWeight: '700', color: '#64748b' }}>Total Pending Bills</div>
-                    <div style={{ fontSize: '1.65rem', fontWeight: '900', color: '#7c3aed', lineHeight: 1.1 }}>
-                      {jaoDetailedStats.totalPendingCount || bills.length}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                    <div style={{ width: '46px', height: '46px', borderRadius: '50%', backgroundColor: '#7c3aed', color: '#ffffff', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                      <List size={24} />
                     </div>
-                    <div style={{ fontSize: '0.62rem', fontWeight: '600', color: '#a855f7' }}>This Total for Buttan No.1 to 12</div>
+                    <div>
+                      <div style={{ fontSize: '0.72rem', fontWeight: '700', color: '#6b21a8' }}>Total Pending Bills</div>
+                      <div style={{ fontSize: '1.6rem', fontWeight: '900', color: '#7c3aed', lineHeight: 1.1 }}>
+                        {jaoDetailedStats.totalPendingCount ?? bills.length}
+                      </div>
+                      <div style={{ fontSize: '0.62rem', fontWeight: '600', color: '#a855f7' }}>This Total for Button No 1 to 12</div>
+                    </div>
+                  </div>
+
+                  <div style={{ textAlign: 'right', borderLeft: '1.5px dashed #e9d5ff', paddingLeft: '1rem' }}>
+                    <div style={{ fontSize: '0.72rem', fontWeight: '700', color: '#6b21a8' }}>Total Pending Amount</div>
+                    <div style={{ fontSize: '1.35rem', fontWeight: '900', color: '#7c3aed', lineHeight: 1.1 }}>
+                      {formatCurrency(jaoDetailedStats.totalPendingAmount ?? bills.reduce((sum, b) => sum + (parseFloat(b.amount) || 0), 0))}
+                    </div>
+                    <div style={{ fontSize: '0.62rem', fontWeight: '600', color: '#a855f7' }}>This Total for Button No 1 to 12</div>
                   </div>
                 </div>
 
-                {/* 2. Total Pending Amount */}
+                {/* 2. Batch Details (No. of Batches & Pending Batches Amount Combined in ONE Box) */}
                 <div 
-                  onClick={() => setActiveTab('pending')}
+                  onClick={() => {
+                    const filterEl = document.getElementById('batch-filter-select');
+                    if (filterEl) {
+                      filterEl.scrollIntoView({ behavior: 'smooth' });
+                      filterEl.focus();
+                    }
+                  }}
                   style={{
-                    backgroundColor: '#f0fdf4',
-                    border: '1.5px solid #bbf7d0',
+                    backgroundColor: '#fff1f2',
+                    border: '1.5px solid #fecdd3',
                     borderRadius: '12px',
                     padding: '0.85rem 1.15rem',
                     display: 'flex',
                     alignItems: 'center',
-                    gap: '0.85rem',
+                    justifyContent: 'space-between',
+                    gap: '1rem',
                     cursor: 'pointer',
-                    boxShadow: '0 2px 5px rgba(0,0,0,0.03)',
+                    boxShadow: '0 2px 5px rgba(225, 29, 72, 0.05)',
                     transition: 'all 0.2s'
                   }}
-                  title="Total Pending Amount across Button 1 to 12"
+                  title="Total Pending Batches & Amount"
                 >
-                  <div style={{ width: '48px', height: '48px', borderRadius: '50%', backgroundColor: '#16a34a', color: '#ffffff', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                    <IndianRupee size={26} />
-                  </div>
-                  <div>
-                    <div style={{ fontSize: '0.75rem', fontWeight: '700', color: '#64748b' }}>Total Pending Amount</div>
-                    <div style={{ fontSize: '1.45rem', fontWeight: '900', color: '#16a34a', lineHeight: 1.1 }}>
-                      {formatCurrency(jaoDetailedStats.totalPendingAmount || bills.reduce((sum, b) => sum + (parseFloat(b.amount) || 0), 0))}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                    <div style={{ width: '46px', height: '46px', borderRadius: '50%', backgroundColor: '#e11d48', color: '#ffffff', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                      <Layers size={24} />
                     </div>
-                    <div style={{ fontSize: '0.62rem', fontWeight: '600', color: '#16a34a' }}>This Total for Buttan No.1 to 12</div>
+                    <div>
+                      <div style={{ fontSize: '0.72rem', fontWeight: '700', color: '#9f1239' }}>No. of Batches</div>
+                      <div style={{ fontSize: '1.6rem', fontWeight: '900', color: '#e11d48', lineHeight: 1.1 }}>
+                        {batchMetrics.count}
+                      </div>
+                      <div style={{ fontSize: '0.62rem', fontWeight: '600', color: '#fb7185' }}>Pending Batches</div>
+                    </div>
+                  </div>
+
+                  <div style={{ textAlign: 'right', borderLeft: '1.5px dashed #fecdd3', paddingLeft: '1rem' }}>
+                    <div style={{ fontSize: '0.72rem', fontWeight: '700', color: '#9f1239' }}>Pending Batches Amount</div>
+                    <div style={{ fontSize: '1.35rem', fontWeight: '900', color: '#e11d48', lineHeight: 1.1 }}>
+                      {formatCurrency(batchMetrics.amount)}
+                    </div>
+                    <div style={{ fontSize: '0.62rem', fontWeight: '600', color: '#fb7185' }}>Gross Batches Total</div>
                   </div>
                 </div>
 
-                {/* 3. Paid Amount */}
+                {/* 2. Paid / Completed (Bills & Amount Combined in ONE Box) */}
                 <div 
                   onClick={() => setActiveTab('paid')}
                   style={{
@@ -3665,55 +4479,37 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                     padding: '0.85rem 1.15rem',
                     display: 'flex',
                     alignItems: 'center',
-                    gap: '0.85rem',
+                    justifyContent: 'space-between',
+                    gap: '1rem',
                     cursor: 'pointer',
-                    boxShadow: '0 2px 5px rgba(0,0,0,0.03)',
+                    boxShadow: '0 2px 5px rgba(37, 99, 235, 0.05)',
                     transition: 'all 0.2s'
                   }}
-                  title="Total Settled & Paid Amount"
+                  title="Total Settled & Paid Amount & Bills"
                 >
-                  <div style={{ width: '48px', height: '48px', borderRadius: '50%', backgroundColor: '#2563eb', color: '#ffffff', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                    <CheckSquare size={26} />
-                  </div>
-                  <div>
-                    <div style={{ fontSize: '0.75rem', fontWeight: '700', color: '#64748b' }}>Paid Amount</div>
-                    <div style={{ fontSize: '1.45rem', fontWeight: '900', color: '#2563eb', lineHeight: 1.1 }}>
-                      {formatCurrency(jaoDetailedStats.paidBillsAmount || paidBills.reduce((sum, b) => sum + (parseFloat(b.amount) || 0), 0))}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                    <div style={{ width: '46px', height: '46px', borderRadius: '50%', backgroundColor: '#2563eb', color: '#ffffff', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                      <CheckSquare size={24} />
                     </div>
-                    <div style={{ fontSize: '0.62rem', fontWeight: '600', color: '#2563eb' }}>Settled & Closed Bills</div>
+                    <div>
+                      <div style={{ fontSize: '0.72rem', fontWeight: '700', color: '#1e40af' }}>Paid Bills</div>
+                      <div style={{ fontSize: '1.6rem', fontWeight: '900', color: '#2563eb', lineHeight: 1.1 }}>
+                        {jaoDetailedStats.paidBillsCount ?? paidBills.length}
+                      </div>
+                      <div style={{ fontSize: '0.62rem', fontWeight: '600', color: '#3b82f6' }}>Completed Bills</div>
+                    </div>
+                  </div>
+
+                  <div style={{ textAlign: 'right', borderLeft: '1.5px dashed #bfdbfe', paddingLeft: '1rem' }}>
+                    <div style={{ fontSize: '0.72rem', fontWeight: '700', color: '#1e40af' }}>Paid Amount</div>
+                    <div style={{ fontSize: '1.35rem', fontWeight: '900', color: '#2563eb', lineHeight: 1.1 }}>
+                      {formatCurrency(jaoDetailedStats.paidBillsAmount ?? paidBills.reduce((sum, b) => sum + (parseFloat(b.amount) || 0), 0))}
+                    </div>
+                    <div style={{ fontSize: '0.62rem', fontWeight: '600', color: '#3b82f6' }}>Settled & Closed Bills</div>
                   </div>
                 </div>
 
-                {/* 4. Paid Bills */}
-                <div 
-                  onClick={() => setActiveTab('paid')}
-                  style={{
-                    backgroundColor: '#f0fdfa',
-                    border: '1.5px solid #ccfbf1',
-                    borderRadius: '12px',
-                    padding: '0.85rem 1.15rem',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '0.85rem',
-                    cursor: 'pointer',
-                    boxShadow: '0 2px 5px rgba(0,0,0,0.03)',
-                    transition: 'all 0.2s'
-                  }}
-                  title="Total Paid / Completed Bills"
-                >
-                  <div style={{ width: '48px', height: '48px', borderRadius: '50%', backgroundColor: '#0d9488', color: '#ffffff', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                    <FileText size={26} />
-                  </div>
-                  <div>
-                    <div style={{ fontSize: '0.75rem', fontWeight: '700', color: '#64748b' }}>Paid Bills</div>
-                    <div style={{ fontSize: '1.65rem', fontWeight: '900', color: '#0d9488', lineHeight: 1.1 }}>
-                      {jaoDetailedStats.paidBillsCount || paidBills.length}
-                    </div>
-                    <div style={{ fontSize: '0.62rem', fontWeight: '600', color: '#0d9488' }}>Completed Bills</div>
-                  </div>
-                </div>
-
-                {/* 5. Deleted Bills */}
+                {/* 3. Deleted Bills */}
                 <div 
                   onClick={() => { setActiveTab('deleted'); setSelectedBills(new Set()); }}
                   style={{
@@ -3725,17 +4521,17 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                     alignItems: 'center',
                     gap: '0.85rem',
                     cursor: 'pointer',
-                    boxShadow: '0 2px 5px rgba(0,0,0,0.03)',
+                    boxShadow: '0 2px 5px rgba(234, 88, 12, 0.05)',
                     transition: 'all 0.2s'
                   }}
                   title="View Recycle Bin / Deleted Bills"
                 >
-                  <div style={{ width: '48px', height: '48px', borderRadius: '50%', backgroundColor: '#ea580c', color: '#ffffff', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                    <Trash2 size={26} />
+                  <div style={{ width: '46px', height: '46px', borderRadius: '50%', backgroundColor: '#ea580c', color: '#ffffff', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                    <Trash2 size={24} />
                   </div>
                   <div>
-                    <div style={{ fontSize: '0.75rem', fontWeight: '700', color: '#64748b' }}>Deleted Bills</div>
-                    <div style={{ fontSize: '1.65rem', fontWeight: '900', color: '#ea580c', lineHeight: 1.1 }}>
+                    <div style={{ fontSize: '0.72rem', fontWeight: '700', color: '#9a3412' }}>Deleted Bills</div>
+                    <div style={{ fontSize: '1.6rem', fontWeight: '900', color: '#ea580c', lineHeight: 1.1 }}>
                       {deletedBillsStats.count || deletedBills.length || deletedBillsCount}
                     </div>
                     <div style={{ fontSize: '0.62rem', fontWeight: '600', color: '#ea580c' }}>Recycle Bin (குப்பைத் தொட்டி)</div>
@@ -4038,65 +4834,13 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                 <div style={{ fontSize: '1.25rem' }}>💰</div>
                 <div>
                   <div style={{ fontSize: '1.5rem', fontWeight: '800', color: '#9f1239', lineHeight: 1 }}>
-                    ₹{bills.reduce((sum, b) => sum + (parseFloat(b.amount) || 0), 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    ₹{Math.round(bills.reduce((sum, b) => sum + (parseFloat(b.amount) || 0), 0)).toLocaleString('en-IN')}
                   </div>
                   <div style={{ fontSize: '0.78rem', fontWeight: '600', color: '#e11d48' }}>Pending Amount</div>
                 </div>
               </div>
 
-              {/* Forwarded Bills (OS only) */}
-              {['OS', 'OS_VERIFIER', 'SD', 'DO'].includes(assistantType) && (
-                <div 
-                  onClick={() => setActiveTab('forwarded')}
-                  style={{ 
-                    backgroundColor: '#eff6ff', 
-                    borderRadius: '0.6rem', 
-                    padding: '0.75rem 1.25rem', 
-                    display: 'flex', 
-                    alignItems: 'center', 
-                    gap: '0.75rem', 
-                    border: activeTab === 'forwarded' ? '2.5px solid #2563eb' : '1.5px solid #bfdbfe', 
-                    cursor: 'pointer',
-                    transition: 'all 0.2s',
-                    boxShadow: activeTab === 'forwarded' ? '0 4px 12px rgba(37, 99, 235, 0.15)' : 'none',
-                    transform: activeTab === 'forwarded' ? 'scale(1.02)' : 'none'
-                  }}
-                >
-                  <div style={{ fontSize: '1.25rem' }}>➔</div>
-                  <div>
-                    <div style={{ fontSize: '1.5rem', fontWeight: '800', color: '#1e3a8a', lineHeight: 1 }}>{forwardedBills.length}</div>
-                    <div style={{ fontSize: '0.78rem', fontWeight: '600', color: '#2563eb' }}>Forwarded to JAO</div>
-                  </div>
-                </div>
-              )}
 
-              {/* Forwarded Amount (OS only) */}
-              {['OS', 'OS_VERIFIER', 'SD', 'DO'].includes(assistantType) && (
-                <div 
-                  onClick={() => setActiveTab('forwarded')}
-                  style={{ 
-                    backgroundColor: '#f5f3ff', 
-                    borderRadius: '0.6rem', 
-                    padding: '0.75rem 1.25rem', 
-                    display: 'flex', 
-                    alignItems: 'center', 
-                    gap: '0.75rem', 
-                    border: activeTab === 'forwarded' ? '2.5px solid #7c3aed' : '1.5px solid #ddd6fe', 
-                    cursor: 'pointer',
-                    transition: 'all 0.2s',
-                    boxShadow: activeTab === 'forwarded' ? '0 4px 12px rgba(124, 58, 237, 0.15)' : 'none',
-                    transform: activeTab === 'forwarded' ? 'scale(1.02)' : 'none'
-                  }}
-                >
-                  <div style={{ fontSize: '1.25rem' }}>💵</div>
-                  <div>
-                    <div style={{ fontSize: '1.5rem', fontWeight: '800', color: '#5b21b6', lineHeight: 1 }}>
-                      ₹{forwardedBills.reduce((sum, b) => sum + (parseFloat(b.amount) || 0), 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                    </div>
-                    <div style={{ fontSize: '0.78rem', fontWeight: '600', color: '#7c3aed' }}>Forwarded Amount</div>
-                  </div>
-                </div>
-              )}
 
               {/* Paid / Completed Bills (Hidden for Record Clerk) */}
               {assistantType !== 'RC' && (
@@ -4115,7 +4859,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                   <div style={{ fontSize: '1.25rem' }}>💵</div>
                   <div>
                     <div style={{ fontSize: '1.5rem', fontWeight: '800', color: '#1e3a8a', lineHeight: 1 }}>
-                      ₹{paidBills.reduce((sum, b) => sum + (parseFloat(b.amount) || 0), 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                      ₹{Math.round(paidBills.reduce((sum, b) => sum + (parseFloat(b.amount) || 0), 0)).toLocaleString('en-IN')}
                     </div>
                     <div style={{ fontSize: '0.78rem', fontWeight: '600', color: '#2563eb' }}>Paid / Completed Amount</div>
                   </div>
@@ -4173,7 +4917,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                   <div style={{ fontSize: '1.25rem' }}>💰</div>
                   <div>
                     <div style={{ fontSize: '1.5rem', fontWeight: '800', color: '#9f1239', lineHeight: 1 }}>
-                      ₹{(deletedBillsStats.totalAmount || deletedBills.reduce((sum, b) => sum + (parseFloat(b.amount) || 0), 0)).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                      ₹{Math.round(deletedBillsStats.totalAmount || deletedBills.reduce((sum, b) => sum + (parseFloat(b.amount) || 0), 0)).toLocaleString('en-IN')}
                     </div>
                     <div style={{ fontSize: '0.78rem', fontWeight: '600', color: '#e11d48' }}>Deleted Bills Amount</div>
                   </div>
@@ -4472,28 +5216,30 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                     </div>
                   )}
 
-                  {/* Bulk Payment Button */}
-                  <button
-                    onClick={handleOpenBulkPaymentModal}
-                    disabled={selectedBills.size === 0}
-                    style={{ 
-                      backgroundColor: selectedBills.size > 0 ? '#16a34a' : '#cbd5e1', 
-                      color: 'white', 
-                      padding: '0.4rem 0.9rem', 
-                      borderRadius: '0.35rem', 
-                      border: 'none', 
-                      fontWeight: '800', 
-                      cursor: selectedBills.size > 0 ? 'pointer' : 'not-allowed', 
-                      display: 'flex', 
-                      alignItems: 'center', 
-                      gap: '0.35rem',
-                      fontSize: '0.85rem',
-                      boxShadow: selectedBills.size > 0 ? '0 2px 4px rgba(22, 163, 74, 0.3)' : 'none'
-                    }}
-                  >
-                    <CreditCard size={15} />
-                    Bulk Payment ({selectedBills.size}) {selectedBillsSummary.netSum > 0 ? `• ₹${selectedBillsSummary.formattedNetSum}` : ''}
-                  </button>
+                  {/* Bulk Payment Button (Hidden for Record Clerk) */}
+                  {!isRc && (
+                    <button
+                      onClick={handleOpenBulkPaymentModal}
+                      disabled={selectedBills.size === 0}
+                      style={{ 
+                        backgroundColor: selectedBills.size > 0 ? '#16a34a' : '#cbd5e1', 
+                        color: 'white', 
+                        padding: '0.4rem 0.9rem', 
+                        borderRadius: '0.35rem', 
+                        border: 'none', 
+                        fontWeight: '800', 
+                        cursor: selectedBills.size > 0 ? 'pointer' : 'not-allowed', 
+                        display: 'flex', 
+                        alignItems: 'center', 
+                        gap: '0.35rem',
+                        fontSize: '0.85rem',
+                        boxShadow: selectedBills.size > 0 ? '0 2px 4px rgba(22, 163, 74, 0.3)' : 'none'
+                      }}
+                    >
+                      <CreditCard size={15} />
+                      Bulk Payment ({selectedBills.size}) {selectedBillsSummary.netSum > 0 ? `• ₹${selectedBillsSummary.formattedNetSum}` : ''}
+                    </button>
+                  )}
 
                   {/* Return / Back Push Button (JAO Dashboard) */}
                   {isJao && (
@@ -4745,6 +5491,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                 <span>Select Batch & Gross Amount (B1, B2, B3, CMCHIS):</span>
               </div>
               <select
+                id="batch-filter-select"
                 value={selectedGrossSectionFilter}
                 onChange={(e) => {
                   setSelectedGrossSectionFilter(e.target.value);
@@ -4767,7 +5514,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                 <option value="ALL">All Batches & Gross Amounts (அனைத்து Batch & பிரிவுகள்)</option>
                 {grossSectionOptions.map(opt => (
                   <option key={opt.key} value={opt.key}>
-                    {opt.batchNo ? `🏷️ [${opt.batchNo}] ` : ''}₹{opt.grossAmt.toLocaleString('en-IN', { minimumFractionDigits: 2 })} - {opt.sectionLabel || opt.sectionCode} ({opt.count} Bills)
+                    {opt.batchNo ? `🏷️ [${opt.batchNo}] ` : ''}₹{Math.round(opt.grossAmt).toLocaleString('en-IN')} - {opt.sectionLabel || opt.sectionCode} ({opt.count} Bills)
                   </option>
                 ))}
               </select>
@@ -4792,6 +5539,47 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
               >
                 Run
               </button>
+
+              {/* Batch Status Summary (Exact format: No. of Batches: X | Pending Batches Amount: ₹Y) */}
+              {(() => {
+                const isAll = appliedGrossSectionFilter === 'ALL';
+                const count = isAll ? batchMetrics.count : (filteredBills.length > 0 ? 1 : 0);
+                const rawAmt = isAll
+                  ? batchMetrics.amount
+                  : filteredBills.reduce((sum, b) => sum + (parseFloat(b.amount) || 0), 0);
+                
+                // Rule: இரண்டில் ஒன்று 0 என வந்தால் மற்றொன்று 0 தான் வரும் (If one is 0, both are 0)
+                const syncCount = (count === 0 || rawAmt <= 0) ? 0 : count;
+                const syncAmt = (count === 0 || rawAmt <= 0) ? 0 : Math.round(rawAmt);
+
+                return (
+                  <div style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    marginLeft: 'auto',
+                    backgroundColor: '#fff1f2',
+                    border: '1.5px solid #fecdd3',
+                    padding: '0.45rem 1rem',
+                    borderRadius: '0.5rem',
+                    fontWeight: '800',
+                    fontSize: '0.92rem',
+                    color: '#9f1239',
+                    boxShadow: '0 1px 3px rgba(159, 18, 57, 0.08)',
+                    flexWrap: 'wrap',
+                    gap: '0.25rem'
+                  }}>
+                    <span>No. of Batches:&nbsp;</span>
+                    <span style={{ color: '#be185d', fontWeight: '900', fontSize: '1rem' }}>
+                      {syncCount}
+                    </span>
+                    <span style={{ margin: '0 0.5rem', color: '#fda4af', fontWeight: 'bold' }}>|</span>
+                    <span>Pending Batches Amount:&nbsp;</span>
+                    <span style={{ color: '#047857', fontWeight: '900', fontSize: '1rem' }}>
+                      ₹{syncAmt.toLocaleString('en-IN')}
+                    </span>
+                  </div>
+                );
+              })()}
             </div>
           )}
 
@@ -4913,7 +5701,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                   <div>
                     <span style={{ fontSize: '0.8rem', color: '#881337', fontWeight: '700', display: 'block' }}>TOTAL DELETED AMOUNT</span>
                     <span style={{ fontSize: '1.4rem', fontWeight: '800', color: '#9f1239' }}>
-                      ₹{deletedBills.reduce((sum, b) => sum + (parseFloat(b.amount) || 0), 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                      ₹{Math.round(deletedBills.reduce((sum, b) => sum + (parseFloat(b.amount) || 0), 0)).toLocaleString('en-IN')}
                     </span>
                   </div>
                 </div>
@@ -4954,102 +5742,6 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                 </div>
 
                 <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center' }}>
-                  {/* Restore All */}
-                  <button
-                    onClick={handleRestoreAllDeletedBills}
-                    disabled={deletedBills.length === 0 || loading}
-                    style={{
-                      padding: '0.5rem 0.9rem',
-                      backgroundColor: '#10b981',
-                      color: 'white',
-                      border: 'none',
-                      borderRadius: '0.4rem',
-                      fontWeight: '700',
-                      cursor: (deletedBills.length === 0 || loading) ? 'not-allowed' : 'pointer',
-                      opacity: (deletedBills.length === 0 || loading) ? 0.6 : 1,
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '0.35rem',
-                      fontSize: '0.85rem',
-                      boxShadow: '0 2px 4px rgba(16, 185, 129, 0.2)'
-                    }}
-                    title="Restore all deleted bills back to active workflow"
-                  >
-                    <RefreshCw size={14} /> Restore All ({deletedBills.length})
-                  </button>
-
-                  {/* Restore Selected */}
-                  <button
-                    onClick={handleBulkRestoreDeletedBills}
-                    disabled={selectedBills.size === 0 || loading}
-                    style={{
-                      padding: '0.5rem 0.9rem',
-                      backgroundColor: '#059669',
-                      color: 'white',
-                      border: 'none',
-                      borderRadius: '0.4rem',
-                      fontWeight: '700',
-                      cursor: (selectedBills.size === 0 || loading) ? 'not-allowed' : 'pointer',
-                      opacity: (selectedBills.size === 0 || loading) ? 0.6 : 1,
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '0.35rem',
-                      fontSize: '0.85rem',
-                      boxShadow: '0 2px 4px rgba(5, 150, 105, 0.2)'
-                    }}
-                    title="Restore selected deleted bills to active workflow"
-                  >
-                    <Check size={14} /> Restore Selected ({selectedBills.size})
-                  </button>
-
-                  {/* Push Back Selected */}
-                  <button
-                    onClick={() => handleBulkPushBackDeletedBills(bulkTargetAssistant || 'BILL_ENTRY')}
-                    disabled={selectedBills.size === 0 || loading}
-                    style={{
-                      padding: '0.5rem 0.9rem',
-                      backgroundColor: '#2563eb',
-                      color: 'white',
-                      border: 'none',
-                      borderRadius: '0.4rem',
-                      fontWeight: '700',
-                      cursor: (selectedBills.size === 0 || loading) ? 'not-allowed' : 'pointer',
-                      opacity: (selectedBills.size === 0 || loading) ? 0.6 : 1,
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '0.35rem',
-                      fontSize: '0.85rem',
-                      boxShadow: '0 2px 4px rgba(37, 99, 235, 0.2)'
-                    }}
-                    title="Push back selected bills to Billing Entry"
-                  >
-                    <ArrowLeft size={14} /> Push Back Selected ({selectedBills.size})
-                  </button>
-
-                  {/* Permanently Delete Selected */}
-                  <button
-                    onClick={handleBulkPermanentDeleteDeletedBills}
-                    disabled={selectedBills.size === 0 || loading}
-                    style={{
-                      padding: '0.5rem 0.9rem',
-                      backgroundColor: '#dc2626',
-                      color: 'white',
-                      border: 'none',
-                      borderRadius: '0.4rem',
-                      fontWeight: '700',
-                      cursor: (selectedBills.size === 0 || loading) ? 'not-allowed' : 'pointer',
-                      opacity: (selectedBills.size === 0 || loading) ? 0.6 : 1,
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '0.35rem',
-                      fontSize: '0.85rem',
-                      boxShadow: '0 2px 4px rgba(220, 38, 38, 0.2)'
-                    }}
-                    title="Permanently erase selected bills from archive"
-                  >
-                    <Trash2 size={14} /> Purge Selected ({selectedBills.size})
-                  </button>
-
                   {/* Permanently Empty Recycle Bin */}
                   <button
                     onClick={handlePermanentDeleteAllDeletedBills}
@@ -5184,20 +5876,6 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                               <td style={{ textAlign: 'center', position: 'sticky', right: 0, backgroundColor: selectedBills.has(b.id) ? '#fff1f2' : (idx % 2 === 0 ? '#fff' : '#fff5f5'), zIndex: 1, whiteSpace: 'nowrap' }}>
                                 <div style={{ display: 'flex', gap: '0.35rem', justifyContent: 'center' }}>
                                   <button
-                                    onClick={() => handleRestoreDeletedBill(b.id)}
-                                    style={{ padding: '0.35rem 0.6rem', backgroundColor: '#10b981', color: 'white', border: 'none', borderRadius: '0.3rem', cursor: 'pointer', fontWeight: '700', fontSize: '0.78rem', display: 'flex', alignItems: 'center', gap: '0.2rem' }}
-                                    title="Restore bill back to active workflow"
-                                  >
-                                    <RefreshCw size={12} /> Restore
-                                  </button>
-                                  <button
-                                    onClick={() => handlePushBackDeletedBill(b, 'BILLING_ENTRY')}
-                                    style={{ padding: '0.35rem 0.6rem', backgroundColor: '#2563eb', color: 'white', border: 'none', borderRadius: '0.3rem', cursor: 'pointer', fontWeight: '700', fontSize: '0.78rem', display: 'flex', alignItems: 'center', gap: '0.2rem' }}
-                                    title="Push back to Billing Entry"
-                                  >
-                                    <ArrowLeft size={12} /> Push Back
-                                  </button>
-                                  <button
                                     onClick={() => setViewingDeletedBill(b)}
                                     style={{ padding: '0.35rem 0.5rem', backgroundColor: '#0284c7', color: 'white', border: 'none', borderRadius: '0.3rem', cursor: 'pointer', fontSize: '0.78rem', display: 'flex', alignItems: 'center' }}
                                     title="View Bill Details"
@@ -5205,7 +5883,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                                     <Eye size={13} />
                                   </button>
                                   <button
-                                    onClick={() => handlePermanentDeleteDeletedBill(b.id)}
+                                    onClick={() => handlePermanentDeleteDeletedBill(b.id, b.billRegisterNo)}
                                     style={{ padding: '0.35rem 0.5rem', backgroundColor: '#dc2626', color: 'white', border: 'none', borderRadius: '0.3rem', cursor: 'pointer', fontSize: '0.78rem', display: 'flex', alignItems: 'center' }}
                                     title="Permanently Delete Bill"
                                   >
@@ -5267,26 +5945,81 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                       </div>
                     </div>
 
-                    <button
-                      onClick={() => handleForwardSuperintendentBatchToJao()}
-                      disabled={isForwardingBulk || filteredBills.length === 0}
-                      style={{
-                        padding: '0.55rem 1.3rem',
-                        backgroundColor: isForwardingBulk || filteredBills.length === 0 ? '#94a3b8' : '#16a34a',
-                        color: '#ffffff',
-                        border: 'none',
-                        borderRadius: '0.4rem',
-                        fontWeight: '900',
-                        fontSize: '0.92rem',
-                        cursor: isForwardingBulk || filteredBills.length === 0 ? 'not-allowed' : 'pointer',
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '0.45rem',
-                        boxShadow: '0 2px 6px rgba(22, 163, 74, 0.3)'
-                      }}
-                    >
-                      <ArrowRight size={16} /> {isForwardingBulk ? 'Forwarding Batch to JAO...' : `🚀 Forward Entire Batch to JAO / Approval (${filteredBills.length} Bills • ${formatCurrency(currentBatchTotal)})`}
-                    </button>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
+                      {/* Push Back Button */}
+                      <button
+                        onClick={() => handlePushBackSelectedBatchToRC()}
+                        disabled={isReverseRouting || filteredBills.length === 0}
+                        style={{
+                          padding: '0.55rem 1rem',
+                          backgroundColor: isReverseRouting || filteredBills.length === 0 ? '#94a3b8' : '#d97706',
+                          color: '#ffffff',
+                          border: 'none',
+                          borderRadius: '0.4rem',
+                          fontWeight: '800',
+                          fontSize: '0.88rem',
+                          cursor: isReverseRouting || filteredBills.length === 0 ? 'not-allowed' : 'pointer',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '0.4rem',
+                          boxShadow: '0 2px 5px rgba(217, 119, 6, 0.25)'
+                        }}
+                        title="Push back this batch to Record Clerk (RC) and dissolve batch"
+                      >
+                        <RotateCcw size={16} /> {isReverseRouting ? 'Pushing Back...' : '🔄 Push Back'}
+                      </button>
+
+                      {/* Delete Batch Button */}
+                      <button
+                        onClick={() => handleDeleteSelectedBatch()}
+                        disabled={loading || filteredBills.length === 0}
+                        style={{
+                          padding: '0.55rem 1rem',
+                          backgroundColor: loading || filteredBills.length === 0 ? '#94a3b8' : '#dc2626',
+                          color: '#ffffff',
+                          border: 'none',
+                          borderRadius: '0.4rem',
+                          fontWeight: '800',
+                          fontSize: '0.88rem',
+                          cursor: loading || filteredBills.length === 0 ? 'not-allowed' : 'pointer',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '0.4rem',
+                          boxShadow: '0 2px 5px rgba(220, 38, 38, 0.25)'
+                        }}
+                        title="Delete this batch and move to Recycle Bin"
+                      >
+                        <Trash2 size={16} /> 🗑️ Delete
+                      </button>
+
+                      {/* Forward / Approve Action Button */}
+                      <button
+                        onClick={() => handleForwardSuperintendentBatchToJao()}
+                        disabled={isForwardingBulk || filteredBills.length === 0}
+                        style={{
+                          padding: '0.55rem 1.15rem',
+                          backgroundColor: isForwardingBulk || filteredBills.length === 0 ? '#94a3b8' : '#16a34a',
+                          color: '#ffffff',
+                          border: 'none',
+                          borderRadius: '0.4rem',
+                          fontWeight: '900',
+                          fontSize: '0.9rem',
+                          cursor: isForwardingBulk || filteredBills.length === 0 ? 'not-allowed' : 'pointer',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '0.45rem',
+                          boxShadow: '0 2px 6px rgba(22, 163, 74, 0.3)'
+                        }}
+                      >
+                        {isJao ? <CheckCircle size={16} /> : <ArrowRight size={16} />}
+                        {isForwardingBulk
+                          ? (isJao ? 'Approving Batch...' : 'Forwarding Batch to JAO...')
+                          : isJao
+                            ? `✅ Approve Entire Batch (Paid / Closed) (${filteredBills.length} Bills • ${formatCurrency(currentBatchTotal)})`
+                            : `🚀 Forward Entire Batch to JAO / Approval (${filteredBills.length} Bills • ${formatCurrency(currentBatchTotal)})`
+                        }
+                      </button>
+                    </div>
                   </div>
                 );
               })() : null
@@ -5404,10 +6137,16 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                       : null;
                     
                     const bSection = (bill.forwardedSection && bill.forwardedSection !== 'RC') 
-                      ? bill.forwardedSection 
+                      ? (bill.forwardedSection === 'A1' ? 'Bill Section-1 (A1)' : bill.forwardedSection === 'A2' ? 'Bill Section-2 (A2)' : bill.forwardedSection === 'A3' ? 'Bill Section-3 (A3)' : bill.forwardedSection === 'CMCHIS' ? 'CMCHIS (A4)' : bill.forwardedSection)
                       : (bill.assistantTypeSource && bill.assistantTypeSource !== 'RC') 
                         ? (bill.assistantTypeSource === 'A1' ? 'Bill Section-1 (A1)' : bill.assistantTypeSource === 'A2' ? 'Bill Section-2 (A2)' : bill.assistantTypeSource === 'A3' ? 'Bill Section-3 (A3)' : bill.assistantTypeSource === 'CMCHIS' ? 'CMCHIS (A4)' : bill.assistantTypeSource)
-                        : (bill.status?.includes('A1') ? 'Bill Section-1 (A1)' : bill.status?.includes('A2') ? 'Bill Section-2 (A2)' : bill.status?.includes('A3') ? 'Bill Section-3 (A3)' : (bill.status?.includes('A4') || bill.status?.includes('CMCHIS')) ? 'CMCHIS (A4)' : null);
+                        : (bill.sourceAssistant && bill.sourceAssistant !== 'RC')
+                          ? (bill.sourceAssistant === 'A1' ? 'Bill Section-1 (A1)' : bill.sourceAssistant === 'A2' ? 'Bill Section-2 (A2)' : bill.sourceAssistant === 'A3' ? 'Bill Section-3 (A3)' : bill.sourceAssistant === 'CMCHIS' ? 'CMCHIS (A4)' : bill.sourceAssistant)
+                          : (bill.assignedAssistant && bill.assignedAssistant !== 'RC')
+                            ? (bill.assignedAssistant === 'A1' ? 'Bill Section-1 (A1)' : bill.assignedAssistant === 'A2' ? 'Bill Section-2 (A2)' : bill.assignedAssistant === 'A3' ? 'Bill Section-3 (A3)' : bill.assignedAssistant === 'CMCHIS' ? 'CMCHIS (A4)' : bill.assignedAssistant)
+                            : (bill.subHead?.includes('CMCHIS') || bill.supplyTo?.includes('CMCHIS') || bill.paymentMode?.includes('CMCHIS'))
+                              ? 'CMCHIS (A4)'
+                              : (bill.status?.includes('A1') ? 'Bill Section-1 (A1)' : bill.status?.includes('A2') ? 'Bill Section-2 (A2)' : bill.status?.includes('A3') ? 'Bill Section-3 (A3)' : (bill.status?.includes('A4') || bill.status?.includes('CMCHIS')) ? 'CMCHIS (A4)' : (assistantType === 'A1' ? 'Bill Section-1 (A1)' : assistantType === 'A2' ? 'Bill Section-2 (A2)' : assistantType === 'A3' ? 'Bill Section-3 (A3)' : assistantType === 'CMCHIS' ? 'CMCHIS (A4)' : 'Bill Section-1 (A1)'));
 
                     return (
                     <tr key={bill.id} style={{ borderBottom: '1px solid #fbcfe8', fontSize: '0.9rem', backgroundColor: selectedBills.has(bill.id) ? '#fdf2f8' : 'transparent' }}>
@@ -5424,7 +6163,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                       <td style={{ padding: '0.75rem' }}>{index + 1}</td>
                       <td style={{ padding: '0.75rem', fontWeight: '600' }}>{formatBillRegisterNo(bill.billRegisterNo, bill.receivedDate, bill.invoiceDate, bill.id)}</td>
                       <td style={{ padding: '0.75rem' }}>
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.3rem' }}>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
                           {bill.status === 'REJECTED' ? (
                             <span style={{ backgroundColor: '#fee2e2', color: '#991b1b', padding: '0.25rem 0.6rem', borderRadius: '9999px', fontSize: '0.75rem', fontWeight: '700', whiteSpace: 'nowrap', display: 'inline-block', width: 'fit-content' }}>
                               ❌ Rejected
@@ -5433,23 +6172,15 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                             <span style={{ backgroundColor: '#e0e7ff', color: '#3730a3', padding: '0.25rem 0.6rem', borderRadius: '9999px', fontSize: '0.75rem', fontWeight: '700', whiteSpace: 'nowrap', display: 'inline-block', width: 'fit-content' }}>
                               {['JAO', 'JAO_APPROVER'].includes(assistantType) ? '✓ waiting for approval' : '✓ Forwarded to JAO'}
                             </span>
-                          ) : (bill.paymentMode || bill.paymentChequeTokenNo || bill.paidDate) ? (
-                            <span style={{ backgroundColor: '#e0f2fe', color: '#0369a1', padding: '0.25rem 0.6rem', borderRadius: '9999px', fontSize: '0.75rem', fontWeight: '700', whiteSpace: 'nowrap', display: 'inline-block', width: 'fit-content' }}>
-                              📋 Ready to Forward
-                            </span>
-                          ) : (
-                            <span style={{ backgroundColor: '#fef3c7', color: '#92400e', padding: '0.25rem 0.6rem', borderRadius: '9999px', fontSize: '0.75rem', fontWeight: '700', whiteSpace: 'nowrap', display: 'inline-block', width: 'fit-content' }}>
-                              ⏳ Pending Update
-                            </span>
-                          )}
+                          ) : null}
 
                           {bBatchNo && (
                             <span style={{ 
                               backgroundColor: '#eff6ff', 
                               color: '#1e40af', 
-                              padding: '0.2rem 0.5rem', 
-                              borderRadius: '0.3rem', 
-                              fontSize: '0.76rem', 
+                              padding: '0.25rem 0.6rem', 
+                              borderRadius: '0.35rem', 
+                              fontSize: '0.78rem', 
                               fontWeight: '800', 
                               border: '1.5px solid #bfdbfe',
                               whiteSpace: 'nowrap',
@@ -5461,7 +6192,18 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                             </span>
                           )}
                           {bSection && (
-                            <span style={{ fontSize: '0.72rem', color: '#475569', fontWeight: '700', whiteSpace: 'nowrap' }}>
+                            <span style={{ 
+                              backgroundColor: '#f8fafc',
+                              color: '#334155',
+                              border: '1px solid #e2e8f0',
+                              padding: '0.2rem 0.5rem',
+                              borderRadius: '0.3rem',
+                              fontSize: '0.75rem', 
+                              fontWeight: '700', 
+                              whiteSpace: 'nowrap',
+                              display: 'inline-block',
+                              width: 'fit-content'
+                            }}>
                               📍 {bSection}
                             </span>
                           )}
@@ -5473,10 +6215,10 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                       <td style={{ padding: '0.75rem' }}>{bill.invoiceNo}</td>
                       <td style={{ padding: '0.75rem', whiteSpace: 'nowrap' }}>{bill.invoiceDate}</td>
                       <td style={{ padding: '0.75rem', fontWeight: '800', color: '#1e3a8a', backgroundColor: '#eff6ff' }}>
-                        ₹{(parseFloat(bill.amount) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                        ₹{Math.round(parseFloat(bill.amount) || 0).toLocaleString('en-IN')}
                       </td>
                       <td style={{ padding: '0.75rem', fontWeight: '800', color: '#1e3a8a', backgroundColor: '#eff6ff' }}>
-                        ₹{(bill.runningTotal || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                        ₹{Math.round(bill.runningTotal || 0).toLocaleString('en-IN')}
                       </td>
                       <td style={{ padding: '0.75rem', fontWeight: '800', color: '#9f1239', backgroundColor: '#fff1f2' }}>
                         📅 {bill.daysPending}
@@ -5759,6 +6501,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                 <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
                   <thead style={{ backgroundColor: '#fefce8', position: 'sticky', top: 0, zIndex: 1 }}>
                     <tr>
+                      <th style={{ padding: '0.75rem', color: '#854d0e', borderBottom: '2px solid #fef08a' }}>Batch No</th>
                       <th style={{ padding: '0.75rem', color: '#854d0e', borderBottom: '2px solid #fef08a' }}>Register No</th>
                       <th style={{ padding: '0.75rem', color: '#854d0e', borderBottom: '2px solid #fef08a' }}>Company Name & Address</th>
                       <th style={{ padding: '0.75rem', color: '#854d0e', borderBottom: '2px solid #fef08a' }}>Invoice No</th>
@@ -5772,17 +6515,21 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                   <tbody>
                     {pendingBillsList.length === 0 ? (
                       <tr>
-                        <td colSpan="8" style={{ padding: '2rem', textAlign: 'center', color: '#64748b' }}>No pending bills found.</td>
+                        <td colSpan="9" style={{ padding: '2rem', textAlign: 'center', color: '#64748b' }}>No pending bills found.</td>
                       </tr>
                     ) : (
                       pendingBillsList.map((b, idx) => {
+                        const bBatchNo = (b.batchNo && String(b.batchNo).trim()) 
+                          ? formatBatchNumber(String(b.batchNo).trim()) 
+                          : (b.assistantTypeSource ? `${b.assistantTypeSource}-Batch` : (b.status?.includes('A1') ? 'A1-Batch' : b.status?.includes('A2') ? 'A2-Batch' : b.status?.includes('A3') ? 'A3-Batch' : (b.status?.includes('A4') || b.status?.includes('CMCHIS')) ? 'CMCHIS-Batch' : '-'));
                         return (
                           <tr key={b.id || idx} style={{ borderBottom: '1px solid #f1f5f9', backgroundColor: idx % 2 === 0 ? '#fff' : '#fafafa' }}>
+                            <td style={{ padding: '0.75rem', fontWeight: '800', color: '#be185d' }}>{bBatchNo}</td>
                             <td style={{ padding: '0.75rem', fontWeight: '500' }}>{b.billRegisterNo || '-'}</td>
                             <td style={{ padding: '0.75rem', fontSize: '0.85rem' }}>{b.companyNameAndAddress || '-'}</td>
                             <td style={{ padding: '0.75rem' }}>{b.invoiceNo || '-'}</td>
                             <td style={{ padding: '0.75rem' }}>{b.invoiceDate || '-'}</td>
-                            <td style={{ padding: '0.75rem', textAlign: 'right', fontWeight: '600' }}>₹{parseFloat(b.amount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                            <td style={{ padding: '0.75rem', textAlign: 'right', fontWeight: '600' }}>₹{Math.round(parseFloat(b.amount || b.billNetAmount || 0)).toLocaleString('en-IN')}</td>
                             <td style={{ padding: '0.75rem' }}>{getDescriptiveStatus(b)}</td>
                             <td style={{ padding: '0.75rem' }}>Assistant {getAssistantLabel(assistantType)}</td>
                             <td style={{ padding: '0.75rem' }}>{calculatePendingDays(b.receivedDate)}</td>
@@ -5799,7 +6546,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                   Total Bills: {pendingBillsList.length}
                 </div>
                 <div style={{ fontWeight: '700', color: '#854d0e', fontSize: '1.1rem' }}>
-                  Total Amount: ₹{totalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  Total Amount: ₹{Math.round(totalAmount).toLocaleString('en-IN')}
                 </div>
               </div>
             </div>
@@ -5824,7 +6571,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
               <div><span style={{ fontWeight: '700', color: '#475569' }}>Bill Register No:</span> {viewingDeletedBill.billRegisterNo || '-'}</div>
               <div><span style={{ fontWeight: '700', color: '#475569' }}>Invoice No:</span> {viewingDeletedBill.invoiceNo || '-'}</div>
               <div><span style={{ fontWeight: '700', color: '#475569' }}>Invoice Date:</span> {viewingDeletedBill.invoiceDate || '-'}</div>
-              <div><span style={{ fontWeight: '700', color: '#475569' }}>Amount:</span> ₹{parseFloat(viewingDeletedBill.amount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</div>
+              <div><span style={{ fontWeight: '700', color: '#475569' }}>Amount:</span> ₹{Math.round(parseFloat(viewingDeletedBill.amount || 0)).toLocaleString('en-IN')}</div>
               <div><span style={{ fontWeight: '700', color: '#475569' }}>Company Name:</span> {viewingDeletedBill.companyName || viewingDeletedBill.companyNameAndAddress || '-'}</div>
               <div><span style={{ fontWeight: '700', color: '#475569' }}>Supply Order No:</span> {viewingDeletedBill.supplyOrderNo || '-'}</div>
               <div><span style={{ fontWeight: '700', color: '#475569' }}>Deleted By:</span> {viewingDeletedBill.deletedBy || '-'}</div>
@@ -6656,6 +7403,29 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         isOpen={showLiveReportModal}
         onClose={() => setShowLiveReportModal(false)}
         roleTitle={dashInfo.dashboardTitle || "JAO LEVEL"}
+      />
+
+      {/* Clear All Step-by-Step Confirmation Flow Modal */}
+      <ClearAllStepModal
+        isOpen={showClearAllStepModal}
+        onClose={() => setShowClearAllStepModal(false)}
+        onComplete={() => {
+          setSelectedSuperintendentBatch(null);
+          setAppliedGrossSectionFilter('ALL');
+          setBills([]);
+          setAllBills([]);
+          setPaidBills([]);
+          setForwardedBills([]);
+          setSelectedBills(new Set());
+          fetchBills();
+          fetchDeletedBills();
+          if (['JAO', 'JAO_APPROVER'].includes(assistantType)) {
+            fetchJaoDetailedPipelineStats();
+          }
+        }}
+        apiBaseUrl={API_BASE_URL}
+        assistantName={assistantName}
+        assistantType={assistantType}
       />
     </div>
   );

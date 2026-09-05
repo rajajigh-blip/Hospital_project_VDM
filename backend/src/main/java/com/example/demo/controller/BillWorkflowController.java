@@ -537,6 +537,10 @@ public class BillWorkflowController {
             else if ("JAO_APPROVER".equals(targetNorm) || "APPROVER".equals(targetNorm)) targetNorm = "JAO";
             else if ("BILLING_ENTRY".equals(targetNorm) || "ENTRY".equals(targetNorm) || "NEW_BILLS".equals(targetNorm)) targetNorm = "BILLING_ENTRY";
             else if ("RECORD_CLERK".equals(targetNorm) || "RC".equals(targetNorm)) targetNorm = "RC";
+            else if (targetNorm.startsWith("SO-") || targetNorm.startsWith("SO_") || targetNorm.contains("STOCK")) {
+                String soNum = targetNorm.replaceAll("\\D+", "");
+                targetNorm = soNum.isEmpty() ? "SO-1" : ("SO-" + soNum);
+            }
 
             final String finalTarget = targetNorm;
             String statusDisplayName = ("PUSHBACK".equalsIgnoreCase(action) ? "Pushed back to " : "Forwarded to ") + getStageDisplayName(targetNorm);
@@ -601,6 +605,50 @@ public class BillWorkflowController {
                             if (hasIds) q.setParameter("ids", idChunk);
                             if (hasRegs) q.setParameter("regs", regChunk);
                             q.executeUpdate();
+                        } catch (Exception ignored) {}
+                    }
+                } else if (finalTarget.startsWith("SO-")) {
+                    for (String tbl : List.of("A1", "A2", "A3", "A4", "AssistantBill", "ApprovalBill")) {
+                        try {
+                            var q = entityManager.createQuery("DELETE FROM " + tbl + whereSql);
+                            if (hasIds) q.setParameter("ids", idChunk);
+                            if (hasRegs) q.setParameter("regs", regChunk);
+                            q.executeUpdate();
+                        } catch (Exception ignored) {}
+                    }
+                    if (hasRegs) {
+                        try {
+                            String soOfficerName = "Stock Officer-" + finalTarget.replaceAll("\\D+", "");
+                            var soQ = entityManager.createQuery("UPDATE StockOfficerBill SET status = 'PENDING', targetOfficer = :to WHERE billRegisterNo IN :regs");
+                            soQ.setParameter("to", soOfficerName);
+                            soQ.setParameter("regs", regChunk);
+                            int aff = soQ.executeUpdate();
+                            if (aff == 0) {
+                                List<NewBillDetail> masters = entityManager.createQuery("SELECT b FROM NewBillDetail b WHERE b.billRegisterNo IN :regs", NewBillDetail.class)
+                                    .setParameter("regs", regChunk).getResultList();
+                                for (NewBillDetail m : masters) {
+                                    StockOfficerBill sob = new StockOfficerBill();
+                                    sob.setBillRegisterNo(m.getBillRegisterNo());
+                                    sob.setTargetOfficer(soOfficerName);
+                                    sob.setReceivedDate(m.getReceivedDate());
+                                    sob.setCompanyNameAndAddress(m.getCompanyNameAndAddress());
+                                    sob.setInvoiceNo(m.getInvoiceNo());
+                                    sob.setInvoiceDate(m.getInvoiceDate());
+                                    sob.setAmount(m.getAmount());
+                                    sob.setAttachedInvoiceName(m.getAttachedInvoiceName());
+                                    sob.setAttachedInvoiceType(m.getAttachedInvoiceType());
+                                    sob.setAttachedInvoiceData(m.getAttachedInvoiceData());
+                                    sob.setAttachedSupplyOrderName(m.getAttachedSupplyOrderName());
+                                    sob.setAttachedSupplyOrderType(m.getAttachedSupplyOrderType());
+                                    sob.setAttachedSupplyOrderData(m.getAttachedSupplyOrderData());
+                                    sob.setSupplyOrderNo(m.getSupplyOrderNo());
+                                    sob.setSupplyOrderDate(m.getSupplyOrderDate());
+                                    sob.setSupplyTo(m.getSupplyTo());
+                                    sob.setStatus("PENDING");
+                                    sob.setCreatedAt(LocalDateTime.now());
+                                    stockOfficerBillRepository.save(sob);
+                                }
+                            }
                         } catch (Exception ignored) {}
                     }
                 } else if ("RC".equals(finalTarget)) {

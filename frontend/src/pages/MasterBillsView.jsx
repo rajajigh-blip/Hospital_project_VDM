@@ -88,7 +88,7 @@ const formatStatusRdDate = (bill) => {
 
 const formatAmountInRupees = (amt) => {
   if (amt == null) return '';
-  return '₹' + Number(amt).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return '₹' + Math.round(Number(amt) || 0).toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 0 });
 };
 
 const getBillYear = (receivedDate, invoiceDate, regNo) => {

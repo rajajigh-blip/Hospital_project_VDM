@@ -17,9 +17,6 @@ import UnifiedBillDashboard from './pages/UnifiedBillDashboard';
 import StockOfficerLoginPage from './pages/StockOfficerLoginPage';
 import StockOfficerRegisterPage from './pages/StockOfficerRegisterPage';
 import StockOfficerDashboard from './pages/StockOfficerDashboard';
-import StockReceivedLoginPage from './pages/StockReceivedLoginPage';
-import StockReceivedRegisterPage from './pages/StockReceivedRegisterPage';
-import StockReceivedDashboard from './pages/StockReceivedDashboard';
 import AssistantLoginPage from './pages/AssistantLoginPage';
 import AssistantRegisterPage from './pages/AssistantRegisterPage';
 import AssistantDashboard from './pages/AssistantDashboard';
@@ -69,7 +66,6 @@ const getDashboardFromToken = (token) => {
     case 'SUPER_ADMIN':   return '/official-dashboard';
     case 'BILLING':       return '/bill-dashboard';
     case 'STOCK_OFFICER': return '/stock-dashboard';
-    case 'STOCK_RECEIVED':return '/stock-received-dashboard';
     case 'ASSISTANT':     return '/assistant-dashboard';
     case 'BILL_SECTION_OFFICER': return '/bill-section-dashboard';
     default:              return null;
@@ -331,18 +327,6 @@ function AppLayout() {
             <StockOfficerProtectedRoute>
               <StockOfficerDashboard />
             </StockOfficerProtectedRoute>
-          } />
-          
-          <Route path="/stock-received-login" element={
-            <PublicRoute targetRole="STOCK_RECEIVED">
-              <StockReceivedLoginPage />
-            </PublicRoute>
-          } />
-          <Route path="/stock-received-register" element={<StockReceivedRegisterPage />} />
-          <Route path="/stock-received-dashboard" element={
-            <ProtectedRoute allowedRoles={['STOCK_RECEIVED']} redirectTo="/stock-received-login">
-              <StockReceivedDashboard />
-            </ProtectedRoute>
           } />
           
           <Route path="/assistant-login" element={

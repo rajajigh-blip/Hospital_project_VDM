@@ -24,8 +24,6 @@ const OfficialDashboard = () => {
   const [grantedLetters, setGrantedLetters] = useState([]);
   const [pendingAccounts, setPendingAccounts] = useState([]);
   const [grantedAccounts, setGrantedAccounts] = useState([]);
-  const [pendingStockReceived, setPendingStockReceived] = useState([]);
-  const [grantedStockReceived, setGrantedStockReceived] = useState([]);
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -53,9 +51,7 @@ const OfficialDashboard = () => {
         assistantGranted: '/api/assistant-access/granted',
         letterGranted: '/api/letters/granted',
         accountsPending: '/api/accounts-access/pending',
-        accountsGranted: '/api/accounts-access/granted',
-        stockReceivedPending: '/api/stock-received-access/pending',
-        stockReceivedGranted: '/api/stock-received-access/granted'
+        accountsGranted: '/api/accounts-access/granted'
       };
 
       const results = {};
@@ -82,7 +78,6 @@ const OfficialDashboard = () => {
       setPendingAssistants(results.assistantPending || []);
       setPendingLetters(results.letterPending || []);
       setPendingAccounts(results.accountsPending || []);
-      setPendingStockReceived(results.stockReceivedPending || []);
 
       setGrantedAdmins(results.adminGranted || []);
       setGrantedBillAccesses(results.billGranted || []);
@@ -90,7 +85,6 @@ const OfficialDashboard = () => {
       setGrantedAssistants(results.assistantGranted || []);
       setGrantedLetters(results.letterGranted || []);
       setGrantedAccounts(results.accountsGranted || []);
-      setGrantedStockReceived(results.stockReceivedGranted || []);
 
     } catch (err) {
       setError('Failed to fetch pending requests');
@@ -204,37 +198,6 @@ const OfficialDashboard = () => {
       }
     } catch (err) {
       console.error('Failed to reject stock officer', err);
-    }
-  };
-
-  const handleApproveStockReceived = async (id) => {
-    try {
-      const response = await fetch(`${API_BASE_URL}/api/stock-received-access/${id}/status`, { 
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: 'ACTIVE' })
-      });
-      if (response.ok) {
-        setPendingStockReceived(pendingStockReceived.filter(access => access.id !== id));
-      }
-    } catch (err) {
-      console.error('Failed to approve stock received', err);
-    }
-  };
-
-  const handleRejectStockReceived = async (id) => {
-    if (!window.confirm('Are you sure you want to reject this candidate?')) return;
-    try {
-      const response = await fetch(`${API_BASE_URL}/api/stock-received-access/${id}/status`, { 
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: 'REJECTED' })
-      });
-      if (response.ok) {
-        setPendingStockReceived(pendingStockReceived.filter(access => access.id !== id));
-      }
-    } catch (err) {
-      console.error('Failed to reject stock received', err);
     }
   };
 
@@ -591,8 +554,7 @@ const OfficialDashboard = () => {
       ...grantedStockOfficers.map(u => ({ ...u, _section: `Stock Officer - ${u.officerType}`, _toggleEndpoint: '/api/stock-officer-access/toggle-pause', _fetchEndpoint: '/api/stock-officer-access/granted', _setter: setGrantedStockOfficers, _originalData: grantedStockOfficers })),
       ...grantedAssistants.map(u => ({ ...u, _section: `Assistant - ${u.assistantType}`, _toggleEndpoint: '/api/assistant-access/toggle-pause', _fetchEndpoint: '/api/assistant-access/granted', _setter: setGrantedAssistants, _originalData: grantedAssistants })),
       ...grantedLetters.map(u => ({ ...u, name: u.username, _section: `Letters Staff - ${u.role}`, _toggleEndpoint: `/api/letters/toggle-pause`, _fetchEndpoint: '/api/letters/granted', _setter: setGrantedLetters, _originalData: grantedLetters })),
-      ...grantedAccounts.map(u => ({ ...u, _section: 'Accounts Officer', _toggleEndpoint: '/api/accounts-access/toggle-pause', _fetchEndpoint: '/api/accounts-access/granted', _setter: setGrantedAccounts, _originalData: grantedAccounts })),
-      ...grantedStockReceived.map(u => ({ ...u, _section: 'Stock Received', _toggleEndpoint: '/api/stock-received-access/toggle-pause', _fetchEndpoint: '/api/stock-received-access/granted', _setter: setGrantedStockReceived, _originalData: grantedStockReceived }))
+      ...grantedAccounts.map(u => ({ ...u, _section: 'Accounts Officer', _toggleEndpoint: '/api/accounts-access/toggle-pause', _fetchEndpoint: '/api/accounts-access/granted', _setter: setGrantedAccounts, _originalData: grantedAccounts }))
     ];
 
     combinedData.sort((a, b) => {
@@ -603,7 +565,6 @@ const OfficialDashboard = () => {
           'Admission Admin': 1,
           'Billing Staff': 2,
           'Stock Officer': 3,
-          'Stock Received': 3.5,
           'Assistant': 5,
           'Letters Staff': 6,
           'Accounts Officer': 7
@@ -803,12 +764,6 @@ const OfficialDashboard = () => {
             Stock Officers ({pendingStockOfficers.length})
           </button>
           <button 
-            className={`btn ${activeTab === 'stockReceived' ? 'btn-primary' : 'btn-outline'}`}
-            onClick={() => setActiveTab('stockReceived')}
-          >
-            Stock Received ({pendingStockReceived.length})
-          </button>
-          <button 
             className={`btn ${activeTab === 'assistant' ? 'btn-primary' : 'btn-outline'}`}
             onClick={() => setActiveTab('assistant')}
           >
@@ -838,7 +793,7 @@ const OfficialDashboard = () => {
             onClick={() => setActiveTab('granted')}
             style={{ marginLeft: 'auto', backgroundColor: activeTab === 'granted' ? '#10b981' : 'transparent', color: activeTab === 'granted' ? '#fff' : '#10b981', borderColor: '#10b981' }}
           >
-            Granted ({grantedAdmins.length + grantedBillAccesses.length + grantedStockOfficers.length + grantedAssistants.length + grantedLetters.length + grantedAccounts.length + grantedStockReceived.length})
+            Granted ({grantedAdmins.length + grantedBillAccesses.length + grantedStockOfficers.length + grantedAssistants.length + grantedLetters.length + grantedAccounts.length})
           </button>
         </div>
 
@@ -900,8 +855,6 @@ const OfficialDashboard = () => {
               ? renderTable(pendingBillAccesses, handleApproveBillAccess, handleRejectBillAccess)
               : activeTab === 'stock'
               ? renderTable(pendingStockOfficers, handleApproveStockOfficer, handleRejectStockOfficer, 'officerType', 'Officer Type')
-              : activeTab === 'stockReceived'
-              ? renderTable(pendingStockReceived, handleApproveStockReceived, handleRejectStockReceived)
               : activeTab === 'assistant'
               ? renderTable(pendingAssistants, handleApproveAssistant, handleRejectAssistant, 'assistantType', 'Assistant Level')
               : activeTab === 'letters'

@@ -91,7 +91,7 @@ const formatDateDMY = (dateStr) => {
 const formatAmountRupees = (amt) => {
   if (amt == null || amt === '') return '—';
   const num = Number(amt);
-  return isNaN(num) ? String(amt) : '₹' + num.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return isNaN(num) ? String(amt) : '₹' + Math.round(num).toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 0 });
 };
 
 const PaidBillDashboard = () => {

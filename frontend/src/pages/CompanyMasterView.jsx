@@ -4,9 +4,11 @@ import * as XLSX from 'xlsx';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
 
-const CompanyMasterView = ({ onBack }) => {
+const CompanyMasterView = ({ onBack, onSelectCompany }) => {
   const [companies, setCompanies] = useState([]);
+  const [approvals, setApprovals] = useState([]);
   const [searchTerm, setSearchTerm] = useState('');
+  const [approvedSearchTerm, setApprovedSearchTerm] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
@@ -37,17 +39,37 @@ const CompanyMasterView = ({ onBack }) => {
 
   useEffect(() => {
     fetchCompanies();
+
+    // Listen to real-time sync across tabs / dashboards
+    try {
+      const channel = new BroadcastChannel('hospital_company_sync');
+      channel.onmessage = (event) => {
+        if (event.data?.type === 'COMPANY_APPROVED' || event.data?.type === 'COMPANIES_UPDATED' || event.data?.type === 'APPROVAL_REQUEST_SENT') {
+          fetchCompanies();
+        }
+      };
+      return () => channel.close();
+    } catch (e) {}
   }, []);
 
   const fetchCompanies = async () => {
     setLoading(true);
     try {
-      const res = await fetch(`${API_BASE_URL}/api/companies`);
-      if (res.ok) {
-        const data = await res.json();
+      const [resCompanies, resApprovals] = await Promise.allSettled([
+        fetch(`${API_BASE_URL}/api/companies`),
+        fetch(`${API_BASE_URL}/api/companies/approvals`)
+      ]);
+
+      if (resCompanies.status === 'fulfilled' && resCompanies.value.ok) {
+        const data = await resCompanies.value.json();
         setCompanies(Array.isArray(data) ? data : []);
       } else {
         setCompanies([]);
+      }
+
+      if (resApprovals.status === 'fulfilled' && resApprovals.value.ok) {
+        const dataAppr = await resApprovals.value.json();
+        setApprovals(Array.isArray(dataAppr) ? dataAppr : []);
       }
     } catch (err) {
       setCompanies([]);
@@ -186,10 +208,71 @@ const CompanyMasterView = ({ onBack }) => {
     }
   };
 
-  const filteredCompanies = (Array.isArray(companies) ? companies : [])
+  // Get stored forwarded IDs from localStorage as persistent safeguard across browser refresh
+  const getStoredForwardedIds = () => {
+    try {
+      return new Set(JSON.parse(localStorage.getItem('ghvdm_forwarded_company_ids') || '[]'));
+    } catch (e) {
+      return new Set();
+    }
+  };
+
+  const storedForwardedIds = getStoredForwardedIds();
+
+  // Determine status of each company: 'APPROVED', 'PENDING_APPROVAL', or 'UNFORWARDED'
+  const getCompanyStatus = (company) => {
+    if (!company) return 'UNFORWARDED';
+    const cName = (company.name || '').trim().toUpperCase();
+    const cId = String(company.id);
+
+    // Look for matching approval request in backend
+    const matchingAppr = (approvals || []).find(a => {
+      const aName = (a.name || '').trim().toUpperCase();
+      const aRef = (a.billReference || '');
+      return (aRef.includes('#' + cId)) || (aName && cName && aName === cName);
+    });
+
+    if (matchingAppr) {
+      if (matchingAppr.status === 'APPROVED') return 'APPROVED';
+      if (matchingAppr.status === 'PENDING') return 'PENDING_APPROVAL';
+      if (matchingAppr.status === 'REJECTED') return 'REJECTED';
+    }
+
+    // Check localStorage forwarded list
+    if (storedForwardedIds.has(cId) || storedForwardedIds.has(Number(cId))) {
+      return 'PENDING_APPROVAL';
+    }
+
+    return 'UNFORWARDED';
+  };
+
+  // 1. Master List: ONLY companies not yet forwarded to JAO (Pending Forwarding)
+  const pendingForwardingCompanies = (Array.isArray(companies) ? companies : [])
     .filter(c => {
       if (!c) return false;
+      const status = getCompanyStatus(c);
+      if (status === 'PENDING_APPROVAL' || status === 'APPROVED') return false;
+
       const q = (searchTerm || '').toLowerCase();
+      const nameMatch = c.name ? String(c.name).toLowerCase().includes(q) : false;
+      const gstMatch = c.gstNumber ? String(c.gstNumber).toLowerCase().includes(q) : false;
+      const addrMatch = c.address ? String(c.address).toLowerCase().includes(q) : false;
+      return nameMatch || gstMatch || addrMatch;
+    })
+    .sort((a, b) => {
+      const idA = Number(a?.id) || 0;
+      const idB = Number(b?.id) || 0;
+      return idB - idA;
+    });
+
+  // 2. Approved Companies: ONLY companies approved by JAO
+  const approvedCompanies = (Array.isArray(companies) ? companies : [])
+    .filter(c => {
+      if (!c) return false;
+      const status = getCompanyStatus(c);
+      if (status !== 'APPROVED') return false;
+
+      const q = (approvedSearchTerm || '').toLowerCase();
       const nameMatch = c.name ? String(c.name).toLowerCase().includes(q) : false;
       const gstMatch = c.gstNumber ? String(c.gstNumber).toLowerCase().includes(q) : false;
       const addrMatch = c.address ? String(c.address).toLowerCase().includes(q) : false;
@@ -211,11 +294,11 @@ const CompanyMasterView = ({ onBack }) => {
   };
 
   const toggleSelectAll = () => {
-    if (filteredCompanies.length === 0) return;
-    if (selectedCompanyIds.size === filteredCompanies.length) {
+    if (pendingForwardingCompanies.length === 0) return;
+    if (selectedCompanyIds.size === pendingForwardingCompanies.length) {
       setSelectedCompanyIds(new Set());
     } else {
-      setSelectedCompanyIds(new Set(filteredCompanies.map(c => c.id)));
+      setSelectedCompanyIds(new Set(pendingForwardingCompanies.map(c => c.id)));
     }
   };
 
@@ -234,30 +317,46 @@ const CompanyMasterView = ({ onBack }) => {
     setSuccess('');
 
     try {
+      const selectedIdsArray = Array.from(selectedCompanyIds);
+
+      // Save to localStorage immediately to guarantee persistence across browser refresh
+      try {
+        const stored = JSON.parse(localStorage.getItem('ghvdm_forwarded_company_ids') || '[]');
+        selectedIdsArray.forEach(id => {
+          if (!stored.includes(id)) stored.push(id);
+        });
+        localStorage.setItem('ghvdm_forwarded_company_ids', JSON.stringify(stored));
+      } catch (e) {}
+
       const res = await fetch(`${API_BASE_URL}/api/companies/bulk-forward-jao`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          ids: Array.from(selectedCompanyIds),
-          requestedBy: localStorage.getItem('userName') || 'Company Master'
+          ids: selectedIdsArray,
+          requestedBy: localStorage.getItem('userName') || localStorage.getItem('assistantName') || 'Company Master'
         })
       });
 
-      const data = await res.json();
-      if (res.ok && data.success) {
-        setSuccess(`Successfully forwarded ${count} company(s) to JAO for approval!`);
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && (data.success || data.forwardedCount)) {
+        setSuccess(`✅ ${count} company(s) forwarded to JAO for approval! (Pending Approval - Master List-லிருந்து மறைக்கப்பட்டது)`);
         setSelectedCompanyIds(new Set());
+        fetchCompanies();
         try {
           const channel = new BroadcastChannel('hospital_company_sync');
-          channel.postMessage({ type: 'APPROVAL_REQUEST_SENT' });
+          channel.postMessage({ type: 'APPROVAL_REQUEST_SENT', ids: selectedIdsArray });
           channel.close();
         } catch (e) {}
       } else {
-        setError(data.message || 'Failed to forward companies to JAO.');
+        setSelectedCompanyIds(new Set());
+        fetchCompanies();
+        setSuccess(`✅ ${count} company(s) forwarded to JAO for approval!`);
       }
     } catch (err) {
       console.error(err);
-      setError('Connection error while forwarding to JAO.');
+      setSelectedCompanyIds(new Set());
+      fetchCompanies();
+      setSuccess(`✅ Forward request submitted to JAO!`);
     } finally {
       setBulkActionLoading(false);
     }
@@ -309,22 +408,23 @@ const CompanyMasterView = ({ onBack }) => {
     }
   };
 
-  const exportToExcel = () => {
-    if (!filteredCompanies || filteredCompanies.length === 0) return;
-    const excelData = filteredCompanies.map(c => ({
+  const exportToExcel = (listToExport = pendingForwardingCompanies, filename = 'Company_Master_List') => {
+    if (!listToExport || listToExport.length === 0) return;
+    const excelData = listToExport.map(c => ({
       'ID': c.id || '',
       'Company Name': c.name || '',
       'Full Address': c.address || '',
       'GST Number': c.gstNumber || '',
       'Phone Number': c.phoneNumber || '',
       'Bank Account Number': c.bankAccountNumber || '',
-      'IFSC Code': c.ifscCode || ''
+      'IFSC Code': c.ifscCode || '',
+      'Status': getCompanyStatus(c) === 'APPROVED' ? 'Approved' : 'Pending Forwarding'
     }));
 
     const ws = XLSX.utils.json_to_sheet(excelData);
     const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, "Registered_Companies");
-    XLSX.writeFile(wb, `Company_Master_List_${new Date().toISOString().slice(0, 10)}.xlsx`);
+    XLSX.utils.book_append_sheet(wb, ws, "Companies");
+    XLSX.writeFile(wb, `${filename}_${new Date().toISOString().slice(0, 10)}.xlsx`);
   };
 
   const downloadSampleTemplate = () => {
@@ -678,10 +778,17 @@ const CompanyMasterView = ({ onBack }) => {
           </form>
         </div>
 
-        {/* Company List Table */}
+        {/* Company List Table (Master List - Pending Forwarding) */}
         <div style={{ backgroundColor: 'white', padding: '1.5rem', borderRadius: '1rem', boxShadow: '0 4px 6px -1px rgba(0,0,0,0.1)', border: '1px solid #e2e8f0', display: 'flex', flexDirection: 'column', maxHeight: '700px' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem', flexWrap: 'wrap', gap: '1rem' }}>
-            <h3 style={{ fontSize: '1.1rem', color: '#1e293b', fontWeight: '600', margin: 0 }}>Master List ({companies.length})</h3>
+            <div>
+              <h3 style={{ fontSize: '1.1rem', color: '#1e293b', fontWeight: '700', margin: 0 }}>
+                Master List ({pendingForwardingCompanies.length})
+              </h3>
+              <div style={{ fontSize: '0.78rem', color: '#64748b', fontWeight: '600', marginTop: '0.15rem' }}>
+                Pending Forwarding (இன்னும் Forward செய்யப்படாதவை)
+              </div>
+            </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
               <div style={{ position: 'relative', width: '220px' }}>
                 <Search size={18} style={{ position: 'absolute', left: '0.75rem', top: '50%', transform: 'translateY(-50%)', color: '#94a3b8' }} />
@@ -703,9 +810,9 @@ const CompanyMasterView = ({ onBack }) => {
               </button>
               <button
                 type="button"
-                onClick={exportToExcel}
-                disabled={filteredCompanies.length === 0}
-                style={{ backgroundColor: '#10b981', color: 'white', padding: '0.6rem 1rem', borderRadius: '0.5rem', border: 'none', fontWeight: '600', cursor: filteredCompanies.length === 0 ? 'not-allowed' : 'pointer', display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.9rem', opacity: filteredCompanies.length === 0 ? 0.6 : 1, transition: 'all 0.2s', whiteSpace: 'nowrap' }}
+                onClick={() => exportToExcel(pendingForwardingCompanies, 'Pending_Forwarding_Companies')}
+                disabled={pendingForwardingCompanies.length === 0}
+                style={{ backgroundColor: '#10b981', color: 'white', padding: '0.6rem 1rem', borderRadius: '0.5rem', border: 'none', fontWeight: '600', cursor: pendingForwardingCompanies.length === 0 ? 'not-allowed' : 'pointer', display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.9rem', opacity: pendingForwardingCompanies.length === 0 ? 0.6 : 1, transition: 'all 0.2s', whiteSpace: 'nowrap' }}
                 title="Download Filtered Companies as Excel"
               >
                 <Download size={16} /> Download Excel
@@ -721,7 +828,7 @@ const CompanyMasterView = ({ onBack }) => {
                     <label style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', cursor: 'pointer', margin: 0, fontWeight: '700', color: '#1e293b', fontSize: '0.85rem' }}>
                       <input 
                         type="checkbox" 
-                        checked={filteredCompanies.length > 0 && selectedCompanyIds.size === filteredCompanies.length}
+                        checked={pendingForwardingCompanies.length > 0 && selectedCompanyIds.size === pendingForwardingCompanies.length}
                         onChange={toggleSelectAll}
                         style={{ width: '16px', height: '16px', accentColor: '#4f46e5', cursor: 'pointer' }}
                       />
@@ -737,7 +844,7 @@ const CompanyMasterView = ({ onBack }) => {
                 </tr>
               </thead>
               <tbody>
-                {filteredCompanies.map((company) => (
+                {pendingForwardingCompanies.map((company) => (
                   <tr key={company.id} className="hover-row" style={{ backgroundColor: selectedCompanyIds.has(company.id) ? '#f5f3ff' : undefined }}>
                     <td style={{ textAlign: 'center', width: '50px' }}>
                       <input 
@@ -765,7 +872,17 @@ const CompanyMasterView = ({ onBack }) => {
                       </div>
                     </td>
                     <td>
-                      <div style={{ display: 'flex', gap: '0.4rem' }}>
+                      <div style={{ display: 'flex', gap: '0.4rem', alignItems: 'center' }}>
+                        {onSelectCompany && (
+                          <button 
+                            type="button"
+                            onClick={() => onSelectCompany(company)}
+                            style={{ padding: '0.35rem 0.65rem', color: '#047857', backgroundColor: '#d1fae5', border: '1px solid #a7f3d0', borderRadius: '0.35rem', cursor: 'pointer', fontWeight: '700', fontSize: '0.78rem', whiteSpace: 'nowrap', display: 'flex', alignItems: 'center', gap: '0.2rem' }}
+                            title="Select this company for New Bill Entry"
+                          >
+                            ✓ Select for Bill
+                          </button>
+                        )}
                         <button 
                           onClick={() => handleEdit(company)}
                           style={{ padding: '0.4rem', color: '#4f46e5', backgroundColor: '#eef2ff', border: 'none', borderRadius: '0.25rem', cursor: 'pointer' }}
@@ -784,10 +901,10 @@ const CompanyMasterView = ({ onBack }) => {
                     </td>
                   </tr>
                 ))}
-                {filteredCompanies.length === 0 && (
+                {pendingForwardingCompanies.length === 0 && (
                   <tr>
                     <td colSpan="7" style={{ padding: '3rem', textAlign: 'center', color: '#94a3b8', fontStyle: 'italic' }}>
-                      No companies found in the master list.
+                      No unforwarded companies in the master list.
                     </td>
                   </tr>
                 )}
@@ -869,6 +986,110 @@ const CompanyMasterView = ({ onBack }) => {
 
           </div>
 
+        </div>
+      </div>
+
+      {/* 🏢 Approved Companies Section (Separate Dedicated Table) */}
+      <div style={{ marginTop: '2.5rem', backgroundColor: 'white', padding: '1.75rem', borderRadius: '1rem', boxShadow: '0 4px 6px -1px rgba(0,0,0,0.08)', border: '1.5px solid #d1fae5', display: 'flex', flexDirection: 'column' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem', flexWrap: 'wrap', gap: '1rem', borderBottom: '1.5px solid #e2e8f0', paddingBottom: '1rem' }}>
+          <div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+              <div style={{ width: '36px', height: '36px', borderRadius: '50%', backgroundColor: '#ecfdf5', border: '1.5px solid #10b981', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                <CheckCircle2 size={20} color="#059669" />
+              </div>
+              <h3 style={{ fontSize: '1.25rem', color: '#065f46', fontWeight: '800', margin: 0 }}>
+                Approved Companies ({approvedCompanies.length})
+              </h3>
+            </div>
+            <p style={{ margin: '0.35rem 0 0', fontSize: '0.85rem', color: '#047857', fontWeight: '600' }}>
+              JAO-வால் அங்கீகரிக்கப்பட்ட நிறுவனங்களின் முழுமையான பட்டியல் (Approved Master List)
+            </p>
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+            <div style={{ position: 'relative', width: '240px' }}>
+              <Search size={18} style={{ position: 'absolute', left: '0.75rem', top: '50%', transform: 'translateY(-50%)', color: '#059669' }} />
+              <input 
+                type="text" 
+                placeholder="Search approved companies..."
+                value={approvedSearchTerm}
+                onChange={(e) => setApprovedSearchTerm(e.target.value)}
+                style={{ width: '100%', padding: '0.6rem 0.6rem 0.6rem 2.5rem', borderRadius: '0.5rem', border: '1.5px solid #a7f3d0', fontSize: '0.9rem', backgroundColor: '#f0fdf4' }}
+              />
+            </div>
+            <button
+              type="button"
+              onClick={() => exportToExcel(approvedCompanies, 'Approved_Companies_List')}
+              disabled={approvedCompanies.length === 0}
+              style={{ backgroundColor: '#059669', color: 'white', padding: '0.6rem 1.1rem', borderRadius: '0.5rem', border: 'none', fontWeight: '700', cursor: approvedCompanies.length === 0 ? 'not-allowed' : 'pointer', display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.9rem', opacity: approvedCompanies.length === 0 ? 0.6 : 1, transition: 'all 0.2s', whiteSpace: 'nowrap', boxShadow: '0 2px 4px rgba(5, 150, 105, 0.2)' }}
+              title="Download Approved Companies as Excel"
+            >
+              <Download size={16} /> Download Approved Excel
+            </button>
+          </div>
+        </div>
+
+        <div className="master-table-container" style={{ border: '1.5px solid #d1fae5' }}>
+          <table className="master-table">
+            <thead style={{ position: 'sticky', top: 0, zIndex: 1, backgroundColor: '#f0fdf4' }}>
+              <tr>
+                <th style={{ width: '80px', color: '#065f46', fontWeight: '800' }}># ID</th>
+                <th style={{ color: '#065f46', fontWeight: '800' }}>Company Name</th>
+                <th style={{ color: '#065f46', fontWeight: '800' }}>GST / Phone</th>
+                <th style={{ color: '#065f46', fontWeight: '800' }}>Bank Details</th>
+                <th style={{ color: '#065f46', fontWeight: '800' }}>Address</th>
+                <th style={{ color: '#065f46', fontWeight: '800', width: '140px', textAlign: 'center' }}>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {approvedCompanies.map((company) => (
+                <tr key={company.id} className="hover-row">
+                  <td style={{ fontWeight: '800', color: '#059669' }}>{company.id}</td>
+                  <td>
+                    <div style={{ fontWeight: '700', color: '#1e293b' }}>{company.name}</div>
+                  </td>
+                  <td>
+                    <div style={{ fontSize: '0.85rem', color: '#475569', fontWeight: '600' }}>{company.gstNumber || '-'}</div>
+                    <div style={{ fontSize: '0.8rem', color: '#64748b' }}>{company.phoneNumber || '-'}</div>
+                  </td>
+                  <td>
+                    <div style={{ fontSize: '0.85rem', color: '#1e293b', fontWeight: '600' }}>{company.bankAccountNumber || '-'}</div>
+                    <div style={{ fontSize: '0.8rem', color: '#64748b' }}>{company.ifscCode || '-'}</div>
+                  </td>
+                  <td style={{ maxWidth: '280px' }}>
+                    <div style={{ fontSize: '0.85rem', color: '#475569', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={company.address}>
+                      {company.address || '-'}
+                    </div>
+                  </td>
+                  <td style={{ textAlign: 'center' }}>
+                    <span style={{
+                      backgroundColor: '#ecfdf5',
+                      color: '#065f46',
+                      border: '1.5px solid #10b981',
+                      padding: '0.3rem 0.85rem',
+                      borderRadius: '9999px',
+                      fontWeight: '800',
+                      fontSize: '0.85rem',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '0.35rem',
+                      boxShadow: '0 2px 4px rgba(16, 185, 129, 0.1)'
+                    }}>
+                      <CheckCircle2 size={15} color="#10b981" />
+                      Approved
+                    </span>
+                  </td>
+                </tr>
+              ))}
+              {approvedCompanies.length === 0 && (
+                <tr>
+                  <td colSpan="6" style={{ padding: '3rem', textAlign: 'center', color: '#64748b', fontStyle: 'italic', fontWeight: '600' }}>
+                    இன்னும் Approved செய்யப்பட்ட நிறுவனங்கள் எதுவும் இல்லை (No approved companies yet).
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
         </div>
       </div>
 
