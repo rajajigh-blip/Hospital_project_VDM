@@ -3,10 +3,11 @@ import { useNavigate } from 'react-router-dom';
 import * as XLSX from 'xlsx';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
-import { Filter, Users, ArrowRight, ArrowLeft, Trash2, Check, Download, AlertCircle, RefreshCw, RotateCcw, X, Eye, FileText, CheckCircle2, CheckCircle, ChevronRight, Search, FileDown, Plus, CreditCard, Sparkles, CheckSquare, List, Building2, ShieldAlert, ShieldCheck, ClipboardList, ClipboardCheck, Clipboard, UserCheck, LogOut, Clock, IndianRupee, Layers, FilePlus, User, Upload, FileUp } from 'lucide-react';
+import { Filter, Users, ArrowRight, ArrowLeft, Trash2, Check, Download, AlertCircle, RefreshCw, RotateCcw, X, Eye, FileText, CheckCircle2, CheckCircle, ChevronRight, Search, FileDown, Plus, CreditCard, Sparkles, CheckSquare, List, Building2, ShieldAlert, ShieldCheck, ClipboardList, ClipboardCheck, Clipboard, UserCheck, LogOut, Clock, IndianRupee, Layers, FilePlus, User, Upload, FileUp, BookOpen } from 'lucide-react';
 import { SuccessModal, ConfirmModal } from '../components/UIComponents';
 import { LiveReportModal } from '../components/LiveReportModal';
 import { ClearAllStepModal } from '../components/ClearAllStepModal';
+import MasterBillsView from './MasterBillsView';
 import { RobotoRegular } from '../assets/Roboto-Regular';
 import './StockDashboard.css';
 
@@ -4102,76 +4103,139 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
           </div>
 
           <div className="stock-sidebar-nav" style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
-            <button 
-              className={`stock-nav-item ${activeTab === 'tasks' ? 'active' : ''}`}
-              onClick={() => setActiveTab('tasks')}
-            >
-              <ClipboardCheck size={18} />
-              <span>{assistantType === 'JAO' || assistantType === 'JAO_APPROVER' ? 'என் பணிகள்' : 'My Tasks'}</span>
-            </button>
-
-            <button 
-              className={`stock-nav-item ${activeTab === 'pending' ? 'active' : ''}`}
-              onClick={() => setActiveTab('pending')}
-              style={{ color: activeTab === 'pending' ? '#be185d' : '#831843', fontWeight: activeTab === 'pending' ? '700' : '600' }}
-            >
-              <FileText size={18} />
-              <span>Pending list</span>
-            </button>
-
-            {assistantType !== 'RC' && (
-              <button 
-                className={`stock-nav-item ${activeTab === 'paid' ? 'active' : ''}`}
-                onClick={() => setActiveTab('paid')}
-                style={{ color: activeTab === 'paid' ? '#be185d' : '#831843', fontWeight: activeTab === 'paid' ? '700' : '600' }}
-              >
-                <CheckCircle size={18} />
-                <span>Paid/closed bill list</span>
-              </button>
-            )}
-
-            {/* Recycle Bin / Deleted Bills Sidebar Item */}
-            <button 
-              className={`stock-nav-item ${activeTab === 'deleted' ? 'active' : ''}`}
-              onClick={() => { setActiveTab('deleted'); setSelectedBills(new Set()); }}
-              style={{ 
-                color: activeTab === 'deleted' ? '#be185d' : '#831843', 
-                fontWeight: activeTab === 'deleted' ? '700' : '600',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between'
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                <RecycleBinIcon size={18} />
-                <span>Recycle Bin (குப்பைத் தொட்டி)</span>
-              </div>
-              {(deletedBillsStats.count > 0 || deletedBills.length > 0 || deletedBillsCount > 0) && (
-                <span style={{ backgroundColor: '#e11d48', color: 'white', fontSize: '0.72rem', padding: '0.1rem 0.5rem', borderRadius: '9999px', fontWeight: '800' }}>
-                  {deletedBillsStats.count || deletedBills.length || deletedBillsCount}
-                </span>
-              )}
-            </button>
-
-            {['OS', 'OS_VERIFIER', 'SD', 'DO'].includes(assistantType) && (
+            {isJao ? (
               <>
                 <button 
-                  className={`stock-nav-item ${activeTab === 'forwarded' ? 'active' : ''}`}
-                  onClick={() => setActiveTab('forwarded')}
-                  style={{ color: activeTab === 'forwarded' ? '#be185d' : '#831843', fontWeight: activeTab === 'forwarded' ? '700' : '600' }}
+                  className={`stock-nav-item ${activeTab === 'master' ? 'active' : ''}`}
+                  onClick={() => { setActiveTab('master'); setSelectedBills(new Set()); }}
+                  style={{ color: activeTab === 'master' ? '#be185d' : '#831843', fontWeight: activeTab === 'master' ? '700' : '600' }}
                 >
-                  <ArrowRight size={18} />
-                  <span>Forwarded to JAO</span>
+                  <BookOpen size={18} />
+                  <span>MASTER FILE – Permanent Record</span>
                 </button>
 
                 <button 
-                  className={`stock-nav-item ${activeTab === 'all' ? 'active' : ''}`}
-                  onClick={() => setActiveTab('all')}
-                  style={{ color: activeTab === 'all' ? '#be185d' : '#831843', fontWeight: activeTab === 'all' ? '700' : '600' }}
+                  className={`stock-nav-item ${(activeTab === 'pending' || activeTab === 'tasks') ? 'active' : ''}`}
+                  onClick={() => setActiveTab('pending')}
+                  style={{ color: (activeTab === 'pending' || activeTab === 'tasks') ? '#be185d' : '#831843', fontWeight: (activeTab === 'pending' || activeTab === 'tasks') ? '700' : '600' }}
                 >
-                  <List size={18} />
-                  <span>All Bills (அனைத்தும்)</span>
+                  <FileText size={18} />
+                  <span>PROCESS / PENDING BILLS</span>
                 </button>
+
+                <button 
+                  className={`stock-nav-item ${activeTab === 'paid' ? 'active' : ''}`}
+                  onClick={() => setActiveTab('paid')}
+                  style={{ color: activeTab === 'paid' ? '#be185d' : '#831843', fontWeight: activeTab === 'paid' ? '700' : '600' }}
+                >
+                  <CheckCircle size={18} />
+                  <span>PAID / COMPLETED BILLS</span>
+                </button>
+
+                <button 
+                  className={`stock-nav-item ${activeTab === 'deleted' ? 'active' : ''}`}
+                  onClick={() => { setActiveTab('deleted'); setSelectedBills(new Set()); }}
+                  style={{ 
+                    color: activeTab === 'deleted' ? '#be185d' : '#831843', 
+                    fontWeight: activeTab === 'deleted' ? '700' : '600',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between'
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                    <RecycleBinIcon size={18} />
+                    <span>DELETED RECORDS / AUDIT BOX</span>
+                  </div>
+                  {(deletedBillsStats.count > 0 || deletedBills.length > 0 || deletedBillsCount > 0) && (
+                    <span style={{ backgroundColor: '#e11d48', color: 'white', fontSize: '0.72rem', padding: '0.1rem 0.5rem', borderRadius: '9999px', fontWeight: '800' }}>
+                      {deletedBillsStats.count || deletedBills.length || deletedBillsCount}
+                    </span>
+                  )}
+                </button>
+
+                <button 
+                  className={`stock-nav-item ${activeTab === 'workflow_history' ? 'active' : ''}`}
+                  onClick={() => setShowLiveReportModal(true)}
+                  style={{ color: activeTab === 'workflow_history' ? '#be185d' : '#831843', fontWeight: '600' }}
+                >
+                  <Clock size={18} />
+                  <span>WORKFLOW HISTORY / AUDIT TRAIL</span>
+                </button>
+              </>
+            ) : (
+              <>
+                <button 
+                  className={`stock-nav-item ${activeTab === 'tasks' ? 'active' : ''}`}
+                  onClick={() => setActiveTab('tasks')}
+                >
+                  <ClipboardCheck size={18} />
+                  <span>My Tasks</span>
+                </button>
+
+                <button 
+                  className={`stock-nav-item ${activeTab === 'pending' ? 'active' : ''}`}
+                  onClick={() => setActiveTab('pending')}
+                  style={{ color: activeTab === 'pending' ? '#be185d' : '#831843', fontWeight: activeTab === 'pending' ? '700' : '600' }}
+                >
+                  <FileText size={18} />
+                  <span>Pending list</span>
+                </button>
+
+                {assistantType !== 'RC' && (
+                  <button 
+                    className={`stock-nav-item ${activeTab === 'paid' ? 'active' : ''}`}
+                    onClick={() => setActiveTab('paid')}
+                    style={{ color: activeTab === 'paid' ? '#be185d' : '#831843', fontWeight: activeTab === 'paid' ? '700' : '600' }}
+                  >
+                    <CheckCircle size={18} />
+                    <span>Paid/closed bill list</span>
+                  </button>
+                )}
+
+                <button 
+                  className={`stock-nav-item ${activeTab === 'deleted' ? 'active' : ''}`}
+                  onClick={() => { setActiveTab('deleted'); setSelectedBills(new Set()); }}
+                  style={{ 
+                    color: activeTab === 'deleted' ? '#be185d' : '#831843', 
+                    fontWeight: activeTab === 'deleted' ? '700' : '600',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between'
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                    <RecycleBinIcon size={18} />
+                    <span>Recycle Bin (குப்பைத் தொட்டி)</span>
+                  </div>
+                  {(deletedBillsStats.count > 0 || deletedBills.length > 0 || deletedBillsCount > 0) && (
+                    <span style={{ backgroundColor: '#e11d48', color: 'white', fontSize: '0.72rem', padding: '0.1rem 0.5rem', borderRadius: '9999px', fontWeight: '800' }}>
+                      {deletedBillsStats.count || deletedBills.length || deletedBillsCount}
+                    </span>
+                  )}
+                </button>
+
+                {['OS', 'OS_VERIFIER', 'SD', 'DO'].includes(assistantType) && (
+                  <>
+                    <button 
+                      className={`stock-nav-item ${activeTab === 'forwarded' ? 'active' : ''}`}
+                      onClick={() => setActiveTab('forwarded')}
+                      style={{ color: activeTab === 'forwarded' ? '#be185d' : '#831843', fontWeight: activeTab === 'forwarded' ? '700' : '600' }}
+                    >
+                      <ArrowRight size={18} />
+                      <span>Forwarded to JAO</span>
+                    </button>
+
+                    <button 
+                      className={`stock-nav-item ${activeTab === 'all' ? 'active' : ''}`}
+                      onClick={() => setActiveTab('all')}
+                      style={{ color: activeTab === 'all' ? '#be185d' : '#831843', fontWeight: activeTab === 'all' ? '700' : '600' }}
+                    >
+                      <List size={18} />
+                      <span>All Bills (அனைத்தும்)</span>
+                    </button>
+                  </>
+                )}
               </>
             )}
 
@@ -4827,126 +4891,214 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
           )}
 
           {/* Quick Filter Toggle Buttons for JAO / All Portals */}
-          <div style={{ display: 'flex', gap: '1rem', marginBottom: '1.25rem', flexWrap: 'wrap', alignItems: 'center' }}>
-            <button
-              onClick={() => setActiveTab('paid')}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '0.6rem',
-                padding: '0.6rem 1.25rem',
-                borderRadius: '0.5rem',
-                border: activeTab === 'paid' ? '2px solid #10b981' : '1.5px solid #a7f3d0',
-                backgroundColor: activeTab === 'paid' ? '#ecfdf5' : '#ffffff',
-                color: '#065f46',
-                fontWeight: '700',
-                cursor: 'pointer',
-                boxShadow: '0 2px 4px rgba(0,0,0,0.04)',
-                fontSize: '0.9rem'
-              }}
-            >
-              <span style={{ width: '14px', height: '14px', borderRadius: '50%', backgroundColor: '#10b981', display: 'inline-block' }}></span>
-              Paid Bills Amount (செலுத்தப்பட்ட பில்கள் & தொகை)
-            </button>
+          {isJao ? (
+            <div style={{ display: 'flex', gap: '0.75rem', marginBottom: '1.25rem', flexWrap: 'wrap', alignItems: 'center' }}>
+              {/* 1. MASTER FILE – Permanent Record */}
+              <button
+                onClick={() => { setActiveTab('master'); setSelectedBills(new Set()); }}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.5rem',
+                  padding: '0.6rem 1.15rem',
+                  borderRadius: '0.5rem',
+                  border: activeTab === 'master' ? '2.5px solid #4f46e5' : '1.5px solid #c7d2fe',
+                  backgroundColor: activeTab === 'master' ? '#eef2ff' : '#ffffff',
+                  color: '#3730a3',
+                  fontWeight: '800',
+                  cursor: 'pointer',
+                  boxShadow: activeTab === 'master' ? '0 3px 6px rgba(79, 70, 229, 0.18)' : '0 2px 4px rgba(0,0,0,0.04)',
+                  fontSize: '0.88rem'
+                }}
+              >
+                <BookOpen size={16} color="#4f46e5" />
+                MASTER FILE – Permanent Record
+              </button>
 
-            <button
-              onClick={() => setActiveTab('pending')}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '0.6rem',
-                padding: '0.6rem 1.25rem',
-                borderRadius: '0.5rem',
-                border: activeTab === 'pending' || activeTab === 'tasks' ? '2px solid #ef4444' : '1.5px solid #fca5a5',
-                backgroundColor: activeTab === 'pending' || activeTab === 'tasks' ? '#fef2f2' : '#ffffff',
-                color: '#991b1b',
-                fontWeight: '700',
-                cursor: 'pointer',
-                boxShadow: '0 2px 4px rgba(0,0,0,0.04)',
-                fontSize: '0.9rem'
-              }}
-            >
-              <span style={{ width: '14px', height: '14px', borderRadius: '50%', backgroundColor: '#ef4444', display: 'inline-block' }}></span>
-              Pending bills & Amount (நிலுவையில் உள்ள பில்கள் & தொகை)
-            </button>
+              {/* 2. PROCESS / PENDING BILLS */}
+              <button
+                onClick={() => setActiveTab('pending')}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.5rem',
+                  padding: '0.6rem 1.15rem',
+                  borderRadius: '0.5rem',
+                  border: activeTab === 'pending' || activeTab === 'tasks' ? '2.5px solid #ef4444' : '1.5px solid #fca5a5',
+                  backgroundColor: activeTab === 'pending' || activeTab === 'tasks' ? '#fef2f2' : '#ffffff',
+                  color: '#991b1b',
+                  fontWeight: '800',
+                  cursor: 'pointer',
+                  boxShadow: activeTab === 'pending' || activeTab === 'tasks' ? '0 3px 6px rgba(239, 68, 68, 0.18)' : '0 2px 4px rgba(0,0,0,0.04)',
+                  fontSize: '0.88rem'
+                }}
+              >
+                <span style={{ width: '12px', height: '12px', borderRadius: '50%', backgroundColor: '#ef4444', display: 'inline-block' }}></span>
+                PROCESS / PENDING BILLS
+              </button>
 
-            {/* Recycle Bin Button (JAO only) */}
-            {isJao && (
+              {/* 3. PAID / COMPLETED BILLS */}
+              <button
+                onClick={() => setActiveTab('paid')}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.5rem',
+                  padding: '0.6rem 1.15rem',
+                  borderRadius: '0.5rem',
+                  border: activeTab === 'paid' ? '2.5px solid #10b981' : '1.5px solid #a7f3d0',
+                  backgroundColor: activeTab === 'paid' ? '#ecfdf5' : '#ffffff',
+                  color: '#065f46',
+                  fontWeight: '800',
+                  cursor: 'pointer',
+                  boxShadow: activeTab === 'paid' ? '0 3px 6px rgba(16, 185, 129, 0.18)' : '0 2px 4px rgba(0,0,0,0.04)',
+                  fontSize: '0.88rem'
+                }}
+              >
+                <CheckCircle size={16} color="#10b981" />
+                PAID / COMPLETED BILLS
+              </button>
+
+              {/* 4. DELETED RECORDS / AUDIT BOX */}
               <button
                 onClick={() => { setActiveTab('deleted'); setSelectedBills(new Set()); }}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.5rem',
+                  padding: '0.6rem 1.15rem',
+                  borderRadius: '0.5rem',
+                  border: activeTab === 'deleted' ? '2.5px solid #e11d48' : '1.5px solid #fecdd3',
+                  backgroundColor: activeTab === 'deleted' ? '#fff1f2' : '#ffffff',
+                  color: '#9f1239',
+                  fontWeight: '800',
+                  cursor: 'pointer',
+                  boxShadow: activeTab === 'deleted' ? '0 3px 6px rgba(225, 29, 72, 0.18)' : '0 2px 4px rgba(0,0,0,0.04)',
+                  fontSize: '0.88rem'
+                }}
+              >
+                <RecycleBinIcon size={16} />
+                DELETED RECORDS / AUDIT BOX
+                {(deletedBillsStats.count > 0 || deletedBills.length > 0 || deletedBillsCount > 0) && (
+                  <span style={{ backgroundColor: '#e11d48', color: 'white', fontSize: '0.75rem', padding: '0.1rem 0.5rem', borderRadius: '9999px', fontWeight: '800', marginLeft: '0.2rem' }}>
+                    {deletedBillsStats.count || deletedBills.length || deletedBillsCount}
+                  </span>
+                )}
+              </button>
+
+              {/* 5. WORKFLOW HISTORY / AUDIT TRAIL */}
+              <button
+                onClick={() => setShowLiveReportModal(true)}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.5rem',
+                  padding: '0.6rem 1.15rem',
+                  borderRadius: '0.5rem',
+                  border: '1.5px solid #d8b4fe',
+                  backgroundColor: '#faf5ff',
+                  color: '#6b21a8',
+                  fontWeight: '800',
+                  cursor: 'pointer',
+                  boxShadow: '0 2px 4px rgba(0,0,0,0.04)',
+                  fontSize: '0.88rem'
+                }}
+              >
+                <Clock size={16} color="#7c3aed" />
+                WORKFLOW HISTORY / AUDIT TRAIL
+              </button>
+            </div>
+          ) : (
+            <div style={{ display: 'flex', gap: '1rem', marginBottom: '1.25rem', flexWrap: 'wrap', alignItems: 'center' }}>
+              <button
+                onClick={() => setActiveTab('paid')}
                 style={{
                   display: 'flex',
                   alignItems: 'center',
                   gap: '0.6rem',
                   padding: '0.6rem 1.25rem',
                   borderRadius: '0.5rem',
-                  border: activeTab === 'deleted' ? '2px solid #e11d48' : '1.5px solid #fecdd3',
-                  backgroundColor: activeTab === 'deleted' ? '#fff1f2' : '#ffffff',
-                  color: '#9f1239',
+                  border: activeTab === 'paid' ? '2px solid #10b981' : '1.5px solid #a7f3d0',
+                  backgroundColor: activeTab === 'paid' ? '#ecfdf5' : '#ffffff',
+                  color: '#065f46',
                   fontWeight: '700',
                   cursor: 'pointer',
                   boxShadow: '0 2px 4px rgba(0,0,0,0.04)',
                   fontSize: '0.9rem'
                 }}
               >
-                <RecycleBinIcon size={18} />
-                Recycle Bin (குப்பைத் தொட்டி / நீக்கப்பட்டவை)
-                {(deletedBillsStats.count > 0 || deletedBills.length > 0 || deletedBillsCount > 0) && (
-                  <span style={{ backgroundColor: '#e11d48', color: 'white', fontSize: '0.75rem', padding: '0.15rem 0.5rem', borderRadius: '9999px', fontWeight: '800' }}>
-                    {deletedBillsStats.count || deletedBills.length || deletedBillsCount}
-                  </span>
-                )}
+                <span style={{ width: '14px', height: '14px', borderRadius: '50%', backgroundColor: '#10b981', display: 'inline-block' }}></span>
+                Paid Bills Amount (செலுத்தப்பட்ட பில்கள் & தொகை)
               </button>
-            )}
 
+              <button
+                onClick={() => setActiveTab('pending')}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.6rem',
+                  padding: '0.6rem 1.25rem',
+                  borderRadius: '0.5rem',
+                  border: activeTab === 'pending' || activeTab === 'tasks' ? '2px solid #ef4444' : '1.5px solid #fca5a5',
+                  backgroundColor: activeTab === 'pending' || activeTab === 'tasks' ? '#fef2f2' : '#ffffff',
+                  color: '#991b1b',
+                  fontWeight: '700',
+                  cursor: 'pointer',
+                  boxShadow: '0 2px 4px rgba(0,0,0,0.04)',
+                  fontSize: '0.9rem'
+                }}
+              >
+                <span style={{ width: '14px', height: '14px', borderRadius: '50%', backgroundColor: '#ef4444', display: 'inline-block' }}></span>
+                Pending bills & Amount (நிலுவையில் உள்ள பில்கள் & தொகை)
+              </button>
 
+              {['OS', 'OS_VERIFIER', 'SD', 'DO'].includes(assistantType) && (
+                <>
+                  <button
+                    onClick={() => setActiveTab('forwarded')}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '0.6rem',
+                      padding: '0.6rem 1.25rem',
+                      borderRadius: '0.5rem',
+                      border: activeTab === 'forwarded' ? '2px solid #3b82f6' : '1.5px solid #93c5fd',
+                      backgroundColor: activeTab === 'forwarded' ? '#eff6ff' : '#ffffff',
+                      color: '#1e3a8a',
+                      fontWeight: '700',
+                      cursor: 'pointer',
+                      boxShadow: '0 2px 4px rgba(0,0,0,0.04)',
+                      fontSize: '0.9rem'
+                    }}
+                  >
+                    <span style={{ width: '14px', height: '14px', borderRadius: '50%', backgroundColor: '#3b82f6', display: 'inline-block' }}></span>
+                    Forwarded to JAO (JAO-விற்கு அனுப்பப்பட்டவை)
+                  </button>
 
-            {['OS', 'OS_VERIFIER', 'SD', 'DO'].includes(assistantType) && (
-              <>
-                <button
-                  onClick={() => setActiveTab('forwarded')}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '0.6rem',
-                    padding: '0.6rem 1.25rem',
-                    borderRadius: '0.5rem',
-                    border: activeTab === 'forwarded' ? '2px solid #3b82f6' : '1.5px solid #93c5fd',
-                    backgroundColor: activeTab === 'forwarded' ? '#eff6ff' : '#ffffff',
-                    color: '#1e3a8a',
-                    fontWeight: '700',
-                    cursor: 'pointer',
-                    boxShadow: '0 2px 4px rgba(0,0,0,0.04)',
-                    fontSize: '0.9rem'
-                  }}
-                >
-                  <span style={{ width: '14px', height: '14px', borderRadius: '50%', backgroundColor: '#3b82f6', display: 'inline-block' }}></span>
-                  Forwarded to JAO (JAO-விற்கு அனுப்பப்பட்டவை)
-                </button>
-
-                <button
-                  onClick={() => setActiveTab('all')}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '0.6rem',
-                    padding: '0.6rem 1.25rem',
-                    borderRadius: '0.5rem',
-                    border: activeTab === 'all' ? '2px solid #6b7280' : '1.5px solid #d1d5db',
-                    backgroundColor: activeTab === 'all' ? '#f3f4f6' : '#ffffff',
-                    color: '#374151',
-                    fontWeight: '700',
-                    cursor: 'pointer',
-                    boxShadow: '0 2px 4px rgba(0,0,0,0.04)',
-                    fontSize: '0.9rem'
-                  }}
-                >
-                  <span style={{ width: '14px', height: '14px', borderRadius: '50%', backgroundColor: '#6b7280', display: 'inline-block' }}></span>
-                  All Bills (அனைத்தும்)
-                </button>
-              </>
-            )}
-          </div>
+                  <button
+                    onClick={() => setActiveTab('all')}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '0.6rem',
+                      padding: '0.6rem 1.25rem',
+                      borderRadius: '0.5rem',
+                      border: activeTab === 'all' ? '2px solid #6b7280' : '1.5px solid #d1d5db',
+                      backgroundColor: activeTab === 'all' ? '#f3f4f6' : '#ffffff',
+                      color: '#3730a3',
+                      fontWeight: '700',
+                      cursor: 'pointer',
+                      boxShadow: '0 2px 4px rgba(0,0,0,0.04)',
+                      fontSize: '0.9rem'
+                    }}
+                  >
+                    <span style={{ width: '14px', height: '14px', borderRadius: '50%', backgroundColor: '#6b7280', display: 'inline-block' }}></span>
+                    All Bills (அனைத்தும்)
+                  </button>
+                </>
+              )}
+            </div>
+          )}
 
           {error && <div className="error-alert">{error}</div>}
 
@@ -5458,7 +5610,9 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
           )}
 
 
-          {activeTab === 'deleted' ? (
+          {activeTab === 'master' ? (
+            <MasterBillsView onBackToDash={() => setActiveTab('pending')} />
+          ) : activeTab === 'deleted' ? (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem', marginBottom: '2rem' }}>
               {/* Header Banner */}
               <div style={{ backgroundColor: '#fff1f2', padding: '1.25rem 1.5rem', borderRadius: '0.8rem', border: '2px solid #fecdd3', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>

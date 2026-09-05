@@ -490,7 +490,10 @@ const MasterBillsView = ({ onBackToDash }) => {
   };
 
   const handleEditChange = (e) => {
-    const { name, value } = e.target;
+    let { name, value } = e.target;
+    if (name === 'amount') {
+      value = value.replace(/[^\d]/g, '');
+    }
     setEditFormData(prev => {
       const updated = { ...prev, [name]: value };
       
@@ -519,7 +522,7 @@ const MasterBillsView = ({ onBackToDash }) => {
           const rawValue = value.replace(/^\d{4}-/, '').replace(/\D/g, '');
           updated.invoiceNo = `${year}-${rawValue}`;
         } else {
-          updated.invoiceNo = value.replace(/[^\d-]/g, '');
+          updated.invoiceNo = value.replace(/\D/g, '');
         }
       }
       
@@ -1117,13 +1120,71 @@ Please verify the Invoice Number before proceeding.`);
       return bill.pendingPaid === 'Paid';
     } else if (activeStatsFilter === 'process') {
       return bill.pendingPaid === 'Process';
-    } else if (activeStatsFilter === 'pending_pay') {
-      return bill.billStatus !== 'APPROVED';
     }
     return true;
   });
 
-  const displayBills = getFilteredBills();
+  const calculatePendingDays = (bill) => {
+    if (bill.pendingPaid === 'Paid' || bill.status === 'PAID_CLOSED' || bill.paidDate) {
+      return 'Paid';
+    }
+    const dateStr = bill.invoiceDate || bill.receivedDate || bill.createdAt;
+    if (!dateStr) return '0 Days';
+    const d = new Date(dateStr);
+    if (isNaN(d.getTime())) return '0 Days';
+    const now = new Date();
+    const diffDays = Math.max(0, Math.floor((now - d) / (1000 * 60 * 60 * 24)));
+    return `${diffDays} Days`;
+  };
+
+  const getSubNo = (bill) => {
+    if (bill.invoiceSubNo) return bill.invoiceSubNo;
+    if (bill.invoiceNo && typeof bill.invoiceNo === 'string' && bill.invoiceNo.includes('/')) {
+      return bill.invoiceNo.split('/')[0];
+    }
+    return '—';
+  };
+
+  let cumulativeTotal = 0;
+  const displayBillsWithRunning = displayBills.map(b => {
+    const amt = Math.round(parseFloat(b.amount) || 0);
+    cumulativeTotal += amt;
+    return {
+      ...b,
+      runningTotalAmount: cumulativeTotal
+    };
+  });
+
+  const MASTER_28_COLUMNS = [
+    '1: Master Fields (Sl.No)',
+    '2: Bill Reg No. / BR No.',
+    '3: Received Date (DD/MM/YYYY or NIL)',
+    '4: Company Name',
+    '5: Address',
+    '6: Invoice sub No',
+    '7: Invoice No',
+    '8: Invoice Date (DD/MM/YYYY)',
+    '9: Invoice Amount (₹)',
+    '10: Running Total (₹)',
+    '11: Pending Days',
+    '12: Supply Order No.',
+    '13: Supply Order Date (DD/MM/YYYY)',
+    '14: Sub Head',
+    '15: Detail Head',
+    '16: Status-Billing entry (Rd)',
+    '17: Status-Stock officer (Rd)',
+    '18: Status-Record clerk (Rd)',
+    '19: Status-Assistant (Rd)',
+    '20: Status-superintendent (Rd)',
+    '21: Status-JAO (Rd)',
+    '22: Batch No.',
+    '23: Batch Amount ₹',
+    '24: Paid Date (DD/MM/YYYY)',
+    '25: Cheque / Token No.',
+    '26: Stage / Status',
+    '27: Actions',
+    '28: Delete'
+  ];
 
   return (
     <div style={{ padding: '1.5rem', height: '100%', overflowY: 'auto' }}>
@@ -1140,8 +1201,8 @@ Please verify the Invoice Number before proceeding.`);
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
           <BookOpen size={24} style={{ color: '#4f46e5' }} />
           <div>
-            <h1 style={{ margin: 0, fontSize: '1.4rem', fontWeight: '800', color: '#1e293b' }}>Master Bills Register</h1>
-            <p style={{ margin: 0, fontSize: '0.85rem', color: '#64748b' }}>All bills submitted through the Bill Register section</p>
+            <h1 style={{ margin: 0, fontSize: '1.4rem', fontWeight: '800', color: '#1e293b' }}>MASTER FILE – Permanent Record</h1>
+            <p style={{ margin: 0, fontSize: '0.85rem', color: '#64748b' }}>Complete 28-Column Master File Register (Col 1 to 28 • A to AB)</p>
           </div>
         </div>
         <div style={{ marginLeft: 'auto', display: 'flex', gap: '0.5rem' }}>
@@ -1191,7 +1252,7 @@ Please verify the Invoice Number before proceeding.`);
           </div>
         </div>
         <div 
-          onClick={() => setActiveStatsFilter(activeStatsFilter === 'forwarded' ? 'all' : 'forwarded')}
+          onClick={() => setActiveStatsFilter('forwarded')}
           style={{ cursor: 'pointer', transition: 'all 0.2s', backgroundColor: '#f0fdf4', borderRadius: '0.6rem', padding: '0.75rem 1.25rem', display: 'flex', alignItems: 'center', gap: '0.75rem', border: activeStatsFilter === 'forwarded' ? '2.5px solid #16a34a' : '1.5px solid #bbf7d0', boxShadow: activeStatsFilter === 'forwarded' ? '0 4px 12px rgba(22,163,74,0.15)' : 'none' }}
         >
           <div style={{ fontSize: '1.25rem' }}>📤</div>
@@ -1201,7 +1262,7 @@ Please verify the Invoice Number before proceeding.`);
           </div>
         </div>
         <div 
-          onClick={() => setActiveStatsFilter(activeStatsFilter === 'forward_to_stock' ? 'all' : 'forward_to_stock')}
+          onClick={() => setActiveStatsFilter('forward_to_stock')}
           style={{ cursor: 'pointer', transition: 'all 0.2s', backgroundColor: '#f0fdf4', borderRadius: '0.6rem', padding: '0.75rem 1.25rem', display: 'flex', alignItems: 'center', gap: '0.75rem', border: activeStatsFilter === 'forward_to_stock' ? '2.5px solid #16a34a' : '1.5px solid #86efac', boxShadow: activeStatsFilter === 'forward_to_stock' ? '0 4px 12px rgba(22,163,74,0.15)' : 'none' }}
         >
           <div style={{ fontSize: '1.25rem' }}>🟢</div>
@@ -1211,7 +1272,7 @@ Please verify the Invoice Number before proceeding.`);
           </div>
         </div>
         <div 
-          onClick={() => setActiveStatsFilter(activeStatsFilter === 'approved' ? 'all' : 'approved')}
+          onClick={() => setActiveStatsFilter('approved')}
           style={{ cursor: 'pointer', transition: 'all 0.2s', backgroundColor: '#f0fdf4', borderRadius: '0.6rem', padding: '0.75rem 1.25rem', display: 'flex', alignItems: 'center', gap: '0.75rem', border: activeStatsFilter === 'approved' ? '2.5px solid #16a34a' : '1.5px solid #86efac', boxShadow: activeStatsFilter === 'approved' ? '0 4px 12px rgba(22,163,74,0.15)' : 'none' }}
         >
           <div style={{ fontSize: '1.25rem' }}>✅</div>
@@ -1221,7 +1282,7 @@ Please verify the Invoice Number before proceeding.`);
           </div>
         </div>
         <div 
-          onClick={() => setActiveStatsFilter(activeStatsFilter === 'rejected' ? 'all' : 'rejected')}
+          onClick={() => setActiveStatsFilter('rejected')}
           style={{ cursor: 'pointer', transition: 'all 0.2s', backgroundColor: '#fef2f2', borderRadius: '0.6rem', padding: '0.75rem 1.25rem', display: 'flex', alignItems: 'center', gap: '0.75rem', border: activeStatsFilter === 'rejected' ? '2.5px solid #dc2626' : '1.5px solid #fca5a5', boxShadow: activeStatsFilter === 'rejected' ? '0 4px 12px rgba(220,38,38,0.15)' : 'none' }}
         >
           <div style={{ fontSize: '1.25rem' }}>❌</div>
@@ -1231,7 +1292,7 @@ Please verify the Invoice Number before proceeding.`);
           </div>
         </div>
         <div 
-          onClick={() => setActiveStatsFilter(activeStatsFilter === 'paid' ? 'all' : 'paid')}
+          onClick={() => setActiveStatsFilter('paid')}
           style={{ cursor: 'pointer', transition: 'all 0.2s', backgroundColor: '#f0fdf4', borderRadius: '0.6rem', padding: '0.75rem 1.25rem', display: 'flex', alignItems: 'center', gap: '0.75rem', border: activeStatsFilter === 'paid' ? '2.5px solid #16a34a' : '1.5px solid #86efac', boxShadow: activeStatsFilter === 'paid' ? '0 4px 12px rgba(22,163,74,0.15)' : 'none' }}
         >
           <div style={{ fontSize: '1.25rem' }}>💰</div>
@@ -1242,7 +1303,7 @@ Please verify the Invoice Number before proceeding.`);
         </div>
 
         <div 
-          onClick={() => setActiveStatsFilter(activeStatsFilter === 'pending_pay' ? 'all' : 'pending_pay')}
+          onClick={() => setActiveStatsFilter('pending_pay')}
           style={{ cursor: 'pointer', transition: 'all 0.2s', backgroundColor: '#fefce8', borderRadius: '0.6rem', padding: '0.75rem 1.25rem', display: 'flex', alignItems: 'center', gap: '0.75rem', border: activeStatsFilter === 'pending_pay' ? '2.5px solid #ca8a04' : '1.5px solid #fef08a', boxShadow: activeStatsFilter === 'pending_pay' ? '0 4px 12px rgba(202,138,4,0.15)' : 'none' }}
         >
           <div style={{ fontSize: '1.25rem' }}>⏳</div>
@@ -1252,13 +1313,13 @@ Please verify the Invoice Number before proceeding.`);
           </div>
         </div>
         <div 
-          onClick={() => setActiveStatsFilter(activeStatsFilter === 'pending_pay' ? 'all' : 'pending_pay')}
+          onClick={() => setActiveStatsFilter('pending_pay')}
           style={{ cursor: 'pointer', transition: 'all 0.2s', backgroundColor: '#fff1f2', borderRadius: '0.6rem', padding: '0.75rem 1.25rem', display: 'flex', alignItems: 'center', gap: '0.75rem', border: activeStatsFilter === 'pending_pay' ? '2.5px solid #e11d48' : '1.5px solid #fecdd3', boxShadow: activeStatsFilter === 'pending_pay' ? '0 4px 12px rgba(225,29,72,0.15)' : 'none' }}
         >
           <div style={{ fontSize: '1.25rem' }}>💰</div>
           <div>
             <div style={{ fontSize: '1.5rem', fontWeight: '800', color: '#9f1239', lineHeight: 1 }}>
-              ₹{bills.filter(b => b.billStatus !== 'APPROVED').reduce((sum, b) => sum + (parseFloat(b.amount) || 0), 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+              ₹{Math.round(bills.filter(b => b.billStatus !== 'APPROVED').reduce((sum, b) => sum + (parseFloat(b.amount) || 0), 0)).toLocaleString('en-IN')}
             </div>
             <div style={{ fontSize: '0.78rem', fontWeight: '600', color: '#e11d48' }}>Pending Amount</div>
           </div>
@@ -1270,7 +1331,7 @@ Please verify the Invoice Number before proceeding.`);
           <div style={{ fontSize: '1.25rem' }}>💵</div>
           <div>
             <div style={{ fontSize: '1.5rem', fontWeight: '800', color: '#3730a3', lineHeight: 1 }}>
-              ₹{bills.reduce((sum, b) => sum + (parseFloat(b.amount) || 0), 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+              ₹{Math.round(bills.reduce((sum, b) => sum + (parseFloat(b.amount) || 0), 0)).toLocaleString('en-IN')}
             </div>
             <div style={{ fontSize: '0.78rem', fontWeight: '600', color: '#6366f1' }}>Total Bill Amount</div>
           </div>
@@ -1355,7 +1416,7 @@ Please verify the Invoice Number before proceeding.`);
             <RefreshCw size={32} style={{ color: '#6366f1', marginBottom: '0.5rem', animation: 'spin 1s linear infinite' }} />
             <p>Loading master bills...</p>
           </div>
-        ) : displayBills.length === 0 ? (
+        ) : displayBillsWithRunning.length === 0 ? (
           <div style={{ padding: '3rem', textAlign: 'center', color: '#94a3b8' }}>
             <BookOpen size={48} style={{ color: '#c7d2fe', marginBottom: '0.75rem' }} />
             <h3 style={{ color: '#475569' }}>{bills.length === 0 ? 'No Bills Registered Yet' : 'No Results Found'}</h3>
@@ -1369,115 +1430,184 @@ Please verify the Invoice Number before proceeding.`);
                   <input
                     type="checkbox"
                     checked={(() => {
-                      const selectable = displayBills.filter(b => !isBillForwarded(b));
+                      const selectable = displayBillsWithRunning.filter(b => !isBillForwarded(b));
                       return selectable.length > 0 && selectable.every(b => selectedBills.has(b.id));
                     })()}
                     onChange={toggleSelectAll}
                     style={{ width: '16px', height: '16px', cursor: 'pointer', accentColor: '#4f46e5' }}
                   />
                 </th>
-                {['Actions', '#', 'Bill Register No', 'Status-Rd Date', 'Where the Bills In', 'Received Date', 'Company Name', 'Address', 'Invoice No', 'Invoice Date', 'Amount (₹)', 'Supply Order No', 'Supply Order Date', 'Sub Head', 'Detail Head', 'Forwarded To', 'Stock Book', 'Page No', 'Payment Status', 'Payment Mode', 'Paid Inv Amt (₹)', 'Bill Net Amt (₹)', 'Paid Date', 'Cheque/Token', 'Invoice', 'Supply Order', 'Created At'].map(h => (
+                {MASTER_28_COLUMNS.map(h => (
                   <th key={h} style={thStyle({ color: '#3730a3' })}>{h}</th>
                 ))}
               </tr>
             </thead>
             <tbody>
-              {displayBills.map((b, i) => {
+              {displayBillsWithRunning.map((b, i) => {
                 const forwarded = isBillForwarded(b);
                 const isChecked = selectedBills.has(b.id);
                 const displayRegNo = formatBillRegisterNo(b.billRegisterNo, b.receivedDate, b.invoiceDate, b.id);
-                const statusRdDate = formatStatusRdDate(b);
                 const parts = b.companyNameAndAddress ? b.companyNameAndAddress.split(', ') : [''];
                 const companyName = parts[0] || '—';
                 const address = parts.length > 1 ? parts.slice(1).join(', ') : '—';
+                const invoiceSubNo = getSubNo(b);
+                const pendingDays = calculatePendingDays(b);
+
                 return (
                   <tr key={b.id} onClick={() => { if (!forwarded) toggleBillSelect(b.id); }} style={{ borderBottom: '1px solid #e0e7ff', backgroundColor: isChecked ? '#eef2ff' : (i % 2 === 0 ? '#fff' : '#fafafe'), cursor: forwarded ? 'default' : 'pointer', transition: 'background 0.12s', opacity: forwarded ? 0.8 : 1 }}>
+                    {/* Checkbox */}
                     <td style={tdStyle()} onClick={e => e.stopPropagation()}>
                       <input type="checkbox" checked={isChecked} disabled={forwarded} onChange={() => { if (!forwarded) toggleBillSelect(b.id); }} style={{ width: '16px', height: '16px', cursor: forwarded ? 'not-allowed' : 'pointer', accentColor: '#4f46e5', opacity: forwarded ? 0.5 : 1 }} />
                     </td>
-                    <td style={tdStyle({ whiteSpace: 'nowrap' })} onClick={e => e.stopPropagation()}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
-                        <button onClick={(e) => handleEditClick(e, b)} style={{ padding: '0.3rem 0.5rem', backgroundColor: '#e0e7ff', color: '#4f46e5', border: '1px solid #c7d2fe', borderRadius: '0.3rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.3rem', fontSize: '0.75rem', fontWeight: '600' }}>
-                          <Edit2 size={12} /> Edit
-                        </button>
-                        <button onClick={(e) => handleDeleteBill(e, b)} style={{ padding: '0.3rem 0.5rem', backgroundColor: '#fee2e2', color: '#dc2626', border: '1px solid #fca5a5', borderRadius: '0.3rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.3rem', fontSize: '0.75rem', fontWeight: '600' }} title="Delete Bill">
-                          <Trash2 size={12} /> Delete
-                        </button>
-                      </div>
-                    </td>
-                    <td style={tdStyle({ color: '#94a3b8' })}>{(currentPage - 1) * itemsPerPage + i + 1}</td>
+
+                    {/* 1: Master Fields (Sl.No) */}
+                    <td style={tdStyle({ color: '#94a3b8', fontWeight: '700' })}>{(currentPage - 1) * itemsPerPage + i + 1}</td>
+
+                    {/* 2: Bill Reg No. / BR No. */}
                     <td style={tdStyle({ fontWeight: '700', whiteSpace: 'nowrap' })}>
                       <span style={{ backgroundColor: '#e0e7ff', color: '#3730a3', padding: '0.25rem 0.55rem', borderRadius: '0.35rem', fontFamily: 'monospace', fontSize: '0.85rem' }}>{displayRegNo}</span>
                     </td>
-                    <td style={tdStyle()}>
-                      <span style={{ padding: '0.25rem 0.55rem', borderRadius: '0.375rem', fontSize: '0.8rem', fontWeight: '700', backgroundColor: '#eff6ff', color: '#1e40af', border: '1px solid #bfdbfe', whiteSpace: 'nowrap', fontFamily: 'monospace' }}>{statusRdDate}</span>
+
+                    {/* 3: Received Date (DD/MM/YYYY or NIL) */}
+                    <td style={tdStyle({ whiteSpace: 'nowrap' })}>{formatDateToDMY(b.receivedDate) || 'NIL'}</td>
+
+                    {/* 4: Company Name */}
+                    <td style={{ ...tdStyle(), maxWidth: '170px', fontWeight: '600' }}>{companyName}</td>
+
+                    {/* 5: Address */}
+                    <td style={{ ...tdStyle(), maxWidth: '200px', fontSize: '0.82rem', color: '#64748b' }}>{address}</td>
+
+                    {/* 6: Invoice sub No */}
+                    <td style={tdStyle({ textAlign: 'center' })}>{invoiceSubNo}</td>
+
+                    {/* 7: Invoice No */}
+                    <td style={tdStyle({ fontWeight: '600', fontFamily: 'monospace' })}>{b.invoiceNo || '—'}</td>
+
+                    {/* 8: Invoice Date (DD/MM/YYYY) */}
+                    <td style={tdStyle({ whiteSpace: 'nowrap' })}>{formatDateToDMY(b.invoiceDate) || '—'}</td>
+
+                    {/* 9: Invoice Amount (₹) */}
+                    <td style={tdStyle({ fontWeight: '700', color: '#059669', whiteSpace: 'nowrap' })}>
+                      {formatAmountInRupees(b.amount)}
                     </td>
+
+                    {/* 10: Running Total (₹) */}
+                    <td style={tdStyle({ fontWeight: '800', color: '#4338ca', whiteSpace: 'nowrap' })}>
+                      {formatAmountInRupees(b.runningTotalAmount)}
+                    </td>
+
+                    {/* 11: Pending Days */}
+                    <td style={tdStyle({ whiteSpace: 'nowrap' })}>
+                      <span style={{
+                        padding: '0.2rem 0.5rem',
+                        borderRadius: '9999px',
+                        fontSize: '0.75rem',
+                        fontWeight: '700',
+                        backgroundColor: pendingDays === 'Paid' ? '#dcfce7' : (parseInt(pendingDays, 10) > 30 ? '#fee2e2' : '#fef9c3'),
+                        color: pendingDays === 'Paid' ? '#166534' : (parseInt(pendingDays, 10) > 30 ? '#991b1b' : '#854d0e')
+                      }}>
+                        {pendingDays}
+                      </span>
+                    </td>
+
+                    {/* 12: Supply Order No. */}
+                    <td style={tdStyle()}>{b.supplyOrderNo || '—'}</td>
+
+                    {/* 13: Supply Order Date (DD/MM/YYYY) */}
+                    <td style={tdStyle({ whiteSpace: 'nowrap' })}>{formatDateToDMY(b.supplyOrderDate) || '—'}</td>
+
+                    {/* 14: Sub Head */}
+                    <td style={tdStyle()}>{getSubHead(b)}</td>
+
+                    {/* 15: Detail Head */}
+                    <td style={tdStyle()}>{getDetailHead(b)}</td>
+
+                    {/* 16: Status-Billing entry (Rd) */}
+                    <td style={tdStyle({ whiteSpace: 'nowrap' })}>
+                      <span style={{ padding: '0.2rem 0.45rem', borderRadius: '0.3rem', fontSize: '0.75rem', fontWeight: '600', backgroundColor: '#f1f5f9', color: '#334155' }}>
+                        {b.receivedDate ? `${formatDateDot(b.receivedDate)}-NBE` : 'NIL-NBE'}
+                      </span>
+                    </td>
+
+                    {/* 17: Status-Stock officer (Rd) */}
+                    <td style={tdStyle({ whiteSpace: 'nowrap' })}>
+                      <span style={{ padding: '0.2rem 0.45rem', borderRadius: '0.3rem', fontSize: '0.75rem', fontWeight: '600', backgroundColor: '#f0fdf4', color: '#166534' }}>
+                        {b.stockOfficerRdDate ? `${formatDateDot(b.stockOfficerRdDate)}-${b.targetStockOfficer || 'SO'}` : (b.rdDate && /SO/i.test(b.rdFrom || '') ? `${formatDateDot(b.rdDate)}-${b.rdFrom}` : '—')}
+                      </span>
+                    </td>
+
+                    {/* 18: Status-Record clerk (Rd) */}
+                    <td style={tdStyle({ whiteSpace: 'nowrap' })}>
+                      <span style={{ padding: '0.2rem 0.45rem', borderRadius: '0.3rem', fontSize: '0.75rem', fontWeight: '600', backgroundColor: '#ecfeff', color: '#0e7490' }}>
+                        {b.recordClerkRdDate ? `${formatDateDot(b.recordClerkRdDate)}-RC` : (b.rdDate && /RC/i.test(b.rdFrom || '') ? `${formatDateDot(b.rdDate)}-RC` : '—')}
+                      </span>
+                    </td>
+
+                    {/* 19: Status-Assistant (Rd) */}
+                    <td style={tdStyle({ whiteSpace: 'nowrap' })}>
+                      <span style={{ padding: '0.2rem 0.45rem', borderRadius: '0.3rem', fontSize: '0.75rem', fontWeight: '600', backgroundColor: '#faf5ff', color: '#6b21a8' }}>
+                        {b.assistantRdDate ? `${formatDateDot(b.assistantRdDate)}-${b.sourceAssistant || 'A1'}` : (b.rdDate && /A\d|CMCHIS/i.test(b.rdFrom || '') ? `${formatDateDot(b.rdDate)}-${b.rdFrom}` : '—')}
+                      </span>
+                    </td>
+
+                    {/* 20: Status-superintendent (Rd) */}
+                    <td style={tdStyle({ whiteSpace: 'nowrap' })}>
+                      <span style={{ padding: '0.2rem 0.45rem', borderRadius: '0.3rem', fontSize: '0.75rem', fontWeight: '600', backgroundColor: '#fff7ed', color: '#c2410c' }}>
+                        {b.superintendentRdDate ? `${formatDateDot(b.superintendentRdDate)}-OS` : (b.rdDate && /OS/i.test(b.rdFrom || '') ? `${formatDateDot(b.rdDate)}-OS` : '—')}
+                      </span>
+                    </td>
+
+                    {/* 21: Status-JAO (Rd) */}
+                    <td style={tdStyle({ whiteSpace: 'nowrap' })}>
+                      <span style={{ padding: '0.2rem 0.45rem', borderRadius: '0.3rem', fontSize: '0.75rem', fontWeight: '600', backgroundColor: '#fdf2f8', color: '#be185d' }}>
+                        {b.jaoRdDate ? `${formatDateDot(b.jaoRdDate)}-JAO` : (b.rdDate && /JAO/i.test(b.rdFrom || '') ? `${formatDateDot(b.rdDate)}-JAO` : '—')}
+                      </span>
+                    </td>
+
+                    {/* 22: Batch No. */}
+                    <td style={tdStyle({ whiteSpace: 'nowrap', fontWeight: '600' })}>{b.batchNo || b.superintendentBatchNo || '—'}</td>
+
+                    {/* 23: Batch Amount ₹ */}
+                    <td style={tdStyle({ fontWeight: '700', color: '#2563eb', whiteSpace: 'nowrap' })}>
+                      {b.batchAmount ? formatAmountInRupees(b.batchAmount) : (b.superintendentBatchAmount ? formatAmountInRupees(b.superintendentBatchAmount) : (b.batchNo ? formatAmountInRupees(b.amount) : '—'))}
+                    </td>
+
+                    {/* 24: Paid Date (DD/MM/YYYY) */}
+                    <td style={tdStyle({ whiteSpace: 'nowrap' })}>{formatDateToDMY(b.paidDate) || '—'}</td>
+
+                    {/* 25: Cheque / Token No. */}
+                    <td style={tdStyle({ whiteSpace: 'nowrap' })}>{b.paymentChequeTokenNo || '—'}</td>
+
+                    {/* 26: Stage / Status */}
                     <td style={tdStyle()}>
                       {(() => {
                         const s = b.billStatus || 'PENDING';
                         const cfg = {
-                          'REGISTERING':               { bg: '#fef3c7', color: '#92400e', label: '📝 Bill Register Section' },
-                          'PENDING':                   { bg: '#dcfce7', color: '#14532d', label: '🏢 Distribute Section' },
-                          'FORWARDED_TO_STOCK_OFFICER': { bg: '#dbeafe', color: '#1e40af', label: b.billForwardTo ? `📦 Stock Section (${b.billForwardTo})` : '📦 Stock Section' },
-                          'REJECTED_BY_STOCK':         { bg: '#fee2e2', color: '#991b1b', label: '⚠️ Distribute Section (Rejected by Stock)' },
-                          'FORWARDED_TO_DISTRIBUTE':   { bg: '#ede9fe', color: '#5b21b6', label: '🏢 Distribute Section (From Stock)' },
-                          'APPROVED':                  { bg: '#dcfce7', color: '#14532d', label: '✅ Accounts / Completed Section' },
-                          'REJECTED_BY_DISTRIBUTE':    { bg: '#fee2e2', color: '#991b1b', label: '❌ Distribute Section (Rejected by DO)' },
+                          'REGISTERING':               { bg: '#fef3c7', color: '#92400e', label: '📝 Bill Register' },
+                          'PENDING':                   { bg: '#dcfce7', color: '#14532d', label: '🏢 Distribute' },
+                          'FORWARDED_TO_STOCK_OFFICER': { bg: '#dbeafe', color: '#1e40af', label: b.billForwardTo ? `📦 Stock (${b.billForwardTo})` : '📦 Stock' },
+                          'REJECTED_BY_STOCK':         { bg: '#fee2e2', color: '#991b1b', label: '⚠️ Rejected by Stock' },
+                          'FORWARDED_TO_DISTRIBUTE':   { bg: '#ede9fe', color: '#5b21b6', label: '🏢 Distribute' },
+                          'APPROVED':                  { bg: '#dcfce7', color: '#14532d', label: '✅ Accounts / Paid' },
+                          'REJECTED_BY_DISTRIBUTE':    { bg: '#fee2e2', color: '#991b1b', label: '❌ Rejected by DO' },
                         }[s] || { bg: '#f1f5f9', color: '#475569', label: s };
                         return <span style={{ backgroundColor: cfg.bg, color: cfg.color, padding: '0.2rem 0.6rem', borderRadius: '9999px', fontSize: '0.75rem', fontWeight: '700', whiteSpace: 'nowrap' }}>{cfg.label}</span>;
                       })()}
                     </td>
-                    <td style={tdStyle({ whiteSpace: 'nowrap' })}>{b.receivedDate || '—'}</td>
-                    <td style={{ ...tdStyle(), maxWidth: '150px' }}>{companyName}</td>
-                    <td style={{ ...tdStyle(), maxWidth: '200px' }}>{address}</td>
-                    <td style={tdStyle()}>{b.invoiceNo || '—'}</td>
-                    <td style={tdStyle({ whiteSpace: 'nowrap' })}>{b.invoiceDate || '—'}</td>
-                    <td style={tdStyle({ fontWeight: '700', color: '#059669', whiteSpace: 'nowrap' })}>
-                      {b.amount ? '₹' + Number(b.amount).toLocaleString('en-IN', { minimumFractionDigits: 2 }) : '₹0.00'}
+
+                    {/* 27: Actions */}
+                    <td style={tdStyle({ whiteSpace: 'nowrap' })} onClick={e => e.stopPropagation()}>
+                      <button onClick={(e) => handleEditClick(e, b)} style={{ padding: '0.3rem 0.6rem', backgroundColor: '#e0e7ff', color: '#4f46e5', border: '1px solid #c7d2fe', borderRadius: '0.3rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.3rem', fontSize: '0.75rem', fontWeight: '600' }}>
+                        <Edit2 size={12} /> Edit
+                      </button>
                     </td>
-                    <td style={tdStyle()}>{b.supplyOrderNo || '—'}</td>
-                    <td style={tdStyle({ whiteSpace: 'nowrap' })}>{b.supplyOrderDate || '—'}</td>
-                    <td style={tdStyle()}>{getSubHead(b)}</td>
-                    <td style={tdStyle()}>{getDetailHead(b)}</td>
-                    <td style={tdStyle()}>
-                      {b.billForwardTo
-                        ? <span style={{ backgroundColor: '#dbeafe', color: '#1e40af', padding: '0.2rem 0.6rem', borderRadius: '9999px', fontSize: '0.78rem', fontWeight: '600', whiteSpace: 'nowrap' }}>{b.billForwardTo}</span>
-                        : <span style={{ color: '#cbd5e1' }}>—</span>}
+
+                    {/* 28: Delete */}
+                    <td style={tdStyle({ whiteSpace: 'nowrap' })} onClick={e => e.stopPropagation()}>
+                      <button onClick={(e) => handleDeleteBill(e, b)} style={{ padding: '0.3rem 0.6rem', backgroundColor: '#fee2e2', color: '#dc2626', border: '1px solid #fca5a5', borderRadius: '0.3rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.3rem', fontSize: '0.75rem', fontWeight: '600' }} title="Delete Bill">
+                        <Trash2 size={12} /> Delete
+                      </button>
                     </td>
-                    {/* --- Approved Bills Unique Columns --- */}
-                    <td style={tdStyle({ whiteSpace: 'nowrap' })}>{b.stockBookName || <span style={{ color: '#cbd5e1' }}>—</span>}</td>
-                    <td style={tdStyle({ textAlign: 'center' })}>{b.stockBookPageNo || <span style={{ color: '#cbd5e1' }}>—</span>}</td>
-                    <td style={tdStyle()}>
-                      {(() => {
-                        const status = b.pendingPaid || 'Pending';
-                        let bg = '#fef9c3'; let col = '#854d0e';
-                        if (status === 'Paid') { bg = '#dcfce7'; col = '#14532d'; }
-                        else if (status === 'Process') { bg = '#dbeafe'; col = '#1e40af'; }
-                        return <span style={{ backgroundColor: bg, color: col, padding: '0.2rem 0.55rem', borderRadius: '9999px', fontSize: '0.75rem', fontWeight: '700' }}>{status}</span>;
-                      })()}
-                    </td>
-                    <td style={tdStyle()}>{b.paymentMode || <span style={{ color: '#cbd5e1' }}>—</span>}</td>
-                    <td style={tdStyle({ fontWeight: '600', color: '#0369a1', whiteSpace: 'nowrap' })}>
-                      {b.paidInvoiceAmount != null ? '₹' + Number(b.paidInvoiceAmount).toLocaleString('en-IN', { minimumFractionDigits: 2 }) : <span style={{ color: '#cbd5e1' }}>—</span>}
-                    </td>
-                    <td style={tdStyle({ fontWeight: '600', color: '#0369a1', whiteSpace: 'nowrap' })}>
-                      {b.billNetAmount != null ? '₹' + Number(b.billNetAmount).toLocaleString('en-IN', { minimumFractionDigits: 2 }) : <span style={{ color: '#cbd5e1' }}>—</span>}
-                    </td>
-                    <td style={tdStyle({ whiteSpace: 'nowrap' })}>{b.paidDate || <span style={{ color: '#cbd5e1' }}>—</span>}</td>
-                    <td style={tdStyle()}>
-                      {b.paymentChequeTokenNo || <span style={{ color: '#cbd5e1' }}>—</span>}
-                    </td>
-                    <td style={tdStyle()}>
-                      {b.attachedInvoiceName
-                        ? <button onClick={() => window.open(`${API_BASE_URL}/api/bills/${b.id}/download`, '_blank')} style={{ padding: '0.3rem 0.7rem', backgroundColor: '#4f46e5', color: 'white', border: 'none', borderRadius: '0.3rem', cursor: 'pointer', fontSize: '0.78rem', display: 'flex', alignItems: 'center', gap: '0.3rem', whiteSpace: 'nowrap' }}><Download size={12} /> {b.attachedInvoiceName}</button>
-                        : <span style={{ color: '#cbd5e1', fontSize: '0.8rem' }}>No file</span>}
-                    </td>
-                    <td style={tdStyle()}>
-                      {b.attachedSupplyOrderName
-                        ? <button onClick={() => window.open(`${API_BASE_URL}/api/bills/${b.id}/download-supply-order`, '_blank')} style={{ padding: '0.3rem 0.7rem', backgroundColor: '#6366f1', color: 'white', border: 'none', borderRadius: '0.3rem', cursor: 'pointer', fontSize: '0.78rem', display: 'flex', alignItems: 'center', gap: '0.3rem', whiteSpace: 'nowrap' }}><Download size={12} /> {b.attachedSupplyOrderName}</button>
-                        : <span style={{ color: '#cbd5e1', fontSize: '0.8rem' }}>No file</span>}
-                    </td>
-                    <td style={tdStyle({ whiteSpace: 'nowrap', fontSize: '0.78rem', color: '#94a3b8' })}>{b.createdAt ? new Date(b.createdAt).toLocaleString() : '—'}</td>
                   </tr>
                 );
               })}
@@ -1517,8 +1647,8 @@ Please verify the Invoice Number before proceeding.`);
                 <input type="date" name="invoiceDate" value={editFormData.invoiceDate} onChange={handleEditChange} style={{ width: '100%', padding: '0.5rem', border: '1px solid #cbd5e1', borderRadius: '0.3rem' }} />
               </div>
               <div>
-                <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '600', color: '#475569', marginBottom: '0.3rem' }}>Amount</label>
-                <input type="number" step="0.01" name="amount" value={editFormData.amount} onChange={handleEditChange} style={{ width: '100%', padding: '0.5rem', border: '1px solid #cbd5e1', borderRadius: '0.3rem' }} />
+                <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '600', color: '#475569', marginBottom: '0.3rem' }}>Invoice Amount (₹) * (Whole Rupees)</label>
+                <input type="text" inputMode="numeric" name="amount" value={editFormData.amount} onChange={handleEditChange} placeholder="e.g. 2510" style={{ width: '100%', padding: '0.5rem', border: '1px solid #cbd5e1', borderRadius: '0.3rem' }} />
               </div>
               <div style={{ gridColumn: '1 / -1' }}>
                 <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '600', color: '#475569', marginBottom: '0.3rem' }}>Company Name</label>

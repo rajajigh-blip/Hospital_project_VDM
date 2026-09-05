@@ -872,6 +872,18 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
     if (name === 'companyName' || name === 'address') {
       value = value.toUpperCase();
     }
+    if (name === 'amount') {
+      value = value.replace(/[^\d]/g, '');
+    }
+    if (name === 'invoiceNo') {
+      if (/^\d{4}-/.test(value)) {
+        const prefix = value.substring(0, 5);
+        const rest = value.substring(5).replace(/\D/g, '');
+        value = prefix + rest;
+      } else {
+        value = value.replace(/\D/g, '');
+      }
+    }
     setEditFormData(prev => ({
       ...prev,
       [name]: value
@@ -1126,6 +1138,11 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
       value = value.toUpperCase();
     }
 
+    if (name === 'amount') {
+      // Strictly whole rupees only - disallow decimals / paise / non-digits
+      value = value.replace(/[^\d]/g, '');
+    }
+
     if (name === 'companyName') {
       setSearchTerm(value);
       setShowCompanyDropdown(true);
@@ -1176,7 +1193,14 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
   };
 
   const handleInvoiceNoChange = (e) => {
-    const value = e.target.value;
+    let value = e.target.value;
+    if (/^\d{4}-/.test(value)) {
+      const prefix = value.substring(0, 5);
+      const rest = value.substring(5).replace(/\D/g, '');
+      value = prefix + rest;
+    } else {
+      value = value.replace(/\D/g, '');
+    }
     setFormData(prev => ({ ...prev, invoiceNo: value }));
   };
 
@@ -2500,15 +2524,15 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                     </div>
 
                     <div className="bill-form-group">
-                      <label>Amount (&#8377;) *</label>
+                      <label>Invoice Amount (&#8377;) * <span style={{ fontSize: '0.8rem', color: '#64748b', fontWeight: 'normal' }}>(Whole Rupees only - No Paisa)</span></label>
                       <input 
-                        type="number" 
-                        step="0.01"
+                        type="text" 
+                        inputMode="numeric"
                         name="amount" 
                         value={formData.amount} 
                         onChange={handleChange} 
                         required
-                        placeholder="0.00"
+                        placeholder="e.g. 2510 (No decimals/paisa allowed)"
                       />
                     </div>
 
@@ -3390,15 +3414,16 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
                   <div className="bill-form-group">
                     <label style={{ fontWeight: '600', fontSize: '0.85rem', color: '#334155', marginBottom: '0.3rem', display: 'block' }}>
-                      Amount (₹) *
+                      Invoice Amount (₹) * (Whole Rupees only)
                     </label>
                     <input
-                      type="number"
-                      step="any"
+                      type="text"
+                      inputMode="numeric"
                       name="amount"
                       value={editFormData.amount}
                       onChange={handleEditInputChange}
                       required
+                      placeholder="e.g. 2510"
                       style={{ width: '100%', padding: '0.55rem 0.75rem', borderRadius: '0.375rem', border: '1px solid #cbd5e1', fontSize: '0.875rem' }}
                     />
                   </div>
