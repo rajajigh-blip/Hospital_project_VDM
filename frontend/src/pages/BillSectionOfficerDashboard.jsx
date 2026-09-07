@@ -1110,12 +1110,24 @@ const BillSectionOfficerDashboard = () => {
     return billsList.map(b => {
       runningTotal += b.amount || 0;
       
-      const receivedDate = b.receivedDate ? new Date(b.receivedDate) : null;
+      const baseDateStr = b.invoiceDate || b.receivedDate;
+      let baseDate = null;
+      if (baseDateStr) {
+        if (typeof baseDateStr === 'string' && /^\d{2}[-/]\d{2}[-/]\d{4}$/.test(baseDateStr.trim())) {
+          const parts = baseDateStr.trim().split(/[-/]/);
+          baseDate = new Date(`${parts[2]}-${parts[1]}-${parts[0]}`);
+        } else {
+          baseDate = new Date(baseDateStr);
+        }
+        if (isNaN(baseDate.getTime())) baseDate = null;
+      }
       let daysPending = '-';
-      if (receivedDate) {
+      if (baseDate) {
         const endDate = b.status === 'FINAL PAID' && b.paidDate ? new Date(b.paidDate) : new Date();
-        const diffTime = Math.abs(endDate - receivedDate);
-        daysPending = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+        baseDate.setHours(0, 0, 0, 0);
+        endDate.setHours(0, 0, 0, 0);
+        const diffTime = Math.max(0, endDate.getTime() - baseDate.getTime());
+        daysPending = Math.floor(diffTime / (1000 * 60 * 60 * 24));
       }
 
       const parts = b.companyNameAndAddress ? b.companyNameAndAddress.split(',') : [''];

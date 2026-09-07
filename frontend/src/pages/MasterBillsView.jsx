@@ -21,13 +21,17 @@ const formatDateToDMY = (dateStr) => {
 const formatDateDot = (dateStr) => {
   if (!dateStr) return '';
   const str = String(dateStr).trim();
-  if (/^\d{4}-\d{2}-\d{2}/.test(str)) {
+  if (/^\d{4}-\d{1,2}-\d{1,2}/.test(str)) {
     const parts = str.substring(0, 10).split('-');
-    return `${parts[2]}.${parts[1]}.${parts[0]}`;
+    const day = parseInt(parts[2], 10);
+    const month = parseInt(parts[1], 10);
+    return `${day}.${month}.${parts[0]}`;
   }
-  if (/^\d{2}[-/.]\d{2}[-/.]\d{4}/.test(str)) {
+  if (/^\d{1,2}[-/.]\d{1,2}[-/.]\d{4}/.test(str)) {
     const parts = str.substring(0, 10).split(/[-/.]/);
-    return `${parts[0]}.${parts[1]}.${parts[2]}`;
+    const day = parseInt(parts[0], 10);
+    const month = parseInt(parts[1], 10);
+    return `${day}.${month}.${parts[2]}`;
   }
   return str;
 };
@@ -36,6 +40,9 @@ const getDashboardShortName = (bill) => {
   if (!bill) return 'NBE';
   
   const candidate = [
+    bill.sourceStockOfficer,
+    bill.targetStockOfficer,
+    bill.stockOfficerName,
     bill.rdFrom,
     bill.lastReceivedFrom,
     bill.returnedFrom,
@@ -43,7 +50,8 @@ const getDashboardShortName = (bill) => {
     bill.returnFrom,
     bill.sourceAssistant,
     bill.assistantTypeSource,
-    bill.targetStockOfficer,
+    bill.assignedAssistant,
+    bill.forwardedSection,
     bill.billForwardTo,
     bill.currentStage,
     bill.billStatus,
@@ -51,11 +59,11 @@ const getDashboardShortName = (bill) => {
   ].filter(Boolean).map(s => String(s).trim());
 
   for (const raw of candidate) {
-    if (/SO[-_ ]?1|STOCK[-_ ]?OFFICER[-_ ]?1/i.test(raw)) return 'SO-1';
-    if (/SO[-_ ]?2|STOCK[-_ ]?OFFICER[-_ ]?2/i.test(raw)) return 'SO-2';
-    if (/SO[-_ ]?3|STOCK[-_ ]?OFFICER[-_ ]?3/i.test(raw)) return 'SO-3';
-    if (/SO[-_ ]?4|STOCK[-_ ]?OFFICER[-_ ]?4/i.test(raw)) return 'SO-4';
-    if (/SO[-_ ]?5|STOCK[-_ ]?OFFICER[-_ ]?5/i.test(raw)) return 'SO-5';
+    if (/SO[-_ ]?1|STOCK[-_ ]?OFFICER[-_ ]?1/i.test(raw)) return 'SO1';
+    if (/SO[-_ ]?2|STOCK[-_ ]?OFFICER[-_ ]?2/i.test(raw)) return 'SO2';
+    if (/SO[-_ ]?3|STOCK[-_ ]?OFFICER[-_ ]?3/i.test(raw)) return 'SO3';
+    if (/SO[-_ ]?4|STOCK[-_ ]?OFFICER[-_ ]?4/i.test(raw)) return 'SO4';
+    if (/SO[-_ ]?5|STOCK[-_ ]?OFFICER[-_ ]?5/i.test(raw)) return 'SO5';
     if (/RECORD[-_ ]?CLERK|RECORD[-_ ]?CLER|\bRC\b/i.test(raw)) return 'RC';
     if (/\bA[-_ ]?1\b|ASSISTANT[-_ ]?1\b/i.test(raw)) return 'A1';
     if (/\bA[-_ ]?2\b|ASSISTANT[-_ ]?2\b/i.test(raw)) return 'A2';
@@ -71,19 +79,31 @@ const getDashboardShortName = (bill) => {
 
 const formatStatusRdDate = (bill) => {
   if (!bill) return '—';
-  let dateStr = bill.receivedDate || bill.rdDate || bill.lastReceivedDate || (bill.createdAt ? String(bill.createdAt).substring(0, 10) : '') || bill.invoiceDate || '';
-  let formattedDate = '';
-  if (dateStr) {
-    formattedDate = formatDateDot(dateStr);
-  } else {
-    const today = new Date();
-    const dd = String(today.getDate()).padStart(2, '0');
-    const mm = String(today.getMonth() + 1).padStart(2, '0');
-    const yyyy = today.getFullYear();
-    formattedDate = `${dd}.${mm}.${yyyy}`;
+  const candidates = [
+    bill.receivedDate,
+    bill.stockOfficerRdDate,
+    bill.recordClerkRdDate,
+    bill.rdDate,
+    bill.lastReceivedDate,
+    bill.invoiceDate,
+    bill.supplyOrderDate,
+    bill.createdAt ? String(bill.createdAt).substring(0, 10) : null
+  ];
+
+  let dateStr = '';
+  for (const d of candidates) {
+    if (d && typeof d === 'string' && d.trim() !== '' && d.trim().toUpperCase() !== 'NIL' && d.trim().toUpperCase() !== 'NULL') {
+      dateStr = d.trim();
+      break;
+    }
   }
+
   const shortName = getDashboardShortName(bill);
-  return `${formattedDate}-${shortName}`;
+  if (dateStr) {
+    const formattedDate = formatDateDot(dateStr);
+    return `${formattedDate}-${shortName}`;
+  }
+  return `NIL-${shortName}`;
 };
 
 const formatAmountInRupees = (amt) => {
@@ -415,8 +435,81 @@ const getDetailHead = (bill) => {
   return getCleanDetailHead(val);
 };
 
-const MasterBillsView = ({ onBackToDash }) => {
+export const getBillSectionKey = (b) => {
+  if (!b) return 'A1';
+  
+  // 1. Direct explicit section fields
+  const directSources = [
+    b.targetAssistant,
+    b.assignedAssistant,
+    b.assistantTypeSource,
+    b.sourceAssistant,
+    b.assistantType,
+    b.currentStage,
+    b.billSection
+  ].filter(Boolean).map(s => String(s).toUpperCase().trim());
+
+  for (const src of directSources) {
+    if (src === 'CMCHIS' || src === 'A4' || src === 'ASSISTANT 4' || src === 'ASSISTANT_4' || src === 'BILL_CMCHIS') return 'CMCHIS';
+    if (src === 'A3' || src === 'B3' || src === 'ASSISTANT 3' || src === 'ASSISTANT_3' || src === 'BILL_SECTION_3') return 'A3';
+    if (src === 'A2' || src === 'B2' || src === 'ASSISTANT 2' || src === 'ASSISTANT_2' || src === 'BILL_SECTION_2') return 'A2';
+    if (src === 'A1' || src === 'B1' || src === 'ASSISTANT 1' || src === 'ASSISTANT_1' || src === 'BILL_SECTION_1') return 'A1';
+  }
+
+  // 2. Search all textual fields
+  const raw = [
+    b.targetAssistant,
+    b.assignedAssistant,
+    b.assistantTypeSource,
+    b.sourceAssistant,
+    b.assistantType,
+    b.currentStage,
+    b.status,
+    b.billStatus,
+    b.supplyTo,
+    b.subHead,
+    b.detailHead,
+    b.department
+  ].filter(Boolean).map(s => String(s).toUpperCase()).join(' ');
+
+  if (raw.includes('CMCHIS') || raw.includes('A4') || raw.includes('ASSISTANT 4') || raw.includes('ASSISTANT_4') || raw.includes('BILL_CMCHIS')) return 'CMCHIS';
+  if (raw.includes('A3') || raw.includes('B3') || raw.includes('ASSISTANT 3') || raw.includes('ASSISTANT_3') || raw.includes('BILL_SECTION_3')) return 'A3';
+  if (raw.includes('A2') || raw.includes('B2') || raw.includes('ASSISTANT 2') || raw.includes('ASSISTANT_2') || raw.includes('BILL_SECTION_2')) return 'A2';
+  if (raw.includes('A1') || raw.includes('B1') || raw.includes('ASSISTANT 1') || raw.includes('ASSISTANT_1') || raw.includes('BILL_SECTION_1')) return 'A1';
+
+  // 3. Fallback based on SubHead schemes
+  if (b.subHead) {
+    const sh = String(b.subHead).toUpperCase();
+    if (sh.includes('CMCHIS')) return 'CMCHIS';
+    if (sh.includes('SNCU') || sh.includes('NQAS')) return 'A3';
+    if (sh.includes('TAEI') || sh.includes('LAQSHYA')) return 'A2';
+    if (sh.includes('CEMONC') || sh.includes('BIOMEDICAL') || sh.includes('GENERAL')) return 'A1';
+  }
+
+  return 'A1';
+};
+
+export const isBillPaid = (b) => {
+  if (!b) return false;
+  const p = String(b.pendingPaid || '').trim().toUpperCase();
+  const s = String(b.status || '').trim().toUpperCase();
+  const bs = String(b.billStatus || '').trim().toUpperCase();
+  const cs = String(b.currentStage || '').trim().toUpperCase();
+  const pd = String(b.paidDate || '').trim().toUpperCase();
+
+  if (p === 'PAID') return true;
+  if (s === 'PAID_CLOSED' || s === 'PAID' || s === 'APPROVED') return true;
+  if (bs === 'PAID' || bs === 'PAID_CLOSED' || bs === 'APPROVED') return true;
+  if (cs === 'PAID_CLOSED' || cs === 'PAID') return true;
+  if (pd && pd !== '' && pd !== '-' && pd !== 'NULL' && pd !== 'UNDEFINED') return true;
+
+  return false;
+};
+
+const MasterBillsView = ({ onBackToDash, initialSection = 'ALL', isAssistantView = false, userRole = '' }) => {
   const [bills, setBills] = useState([]);
+  const [selectedSection, setSelectedSection] = useState(initialSection || 'ALL');
+  const [activeMasterTab, setActiveMasterTab] = useState('active_master'); // 'active_master' | 'paid_list' | 'audit_history'
   const [totalPages, setTotalPages] = useState(1);
   const [totalElements, setTotalElements] = useState(0);
   const [activeStatsFilter, setActiveStatsFilter] = useState('all');
@@ -425,6 +518,13 @@ const MasterBillsView = ({ onBackToDash }) => {
   const [filters, setFilters] = useState([{ column: 'All Columns', value: '' }]);
   const [currentPage, setCurrentPage] = useState(1);
   const itemsPerPage = 20;
+
+  // Sync selectedSection when initialSection prop changes
+  useEffect(() => {
+    if (initialSection) {
+      setSelectedSection(initialSection);
+    }
+  }, [initialSection]);
 
   // Wait, I should trigger fetchBills when currentPage changes.
   useEffect(() => {
@@ -711,12 +811,77 @@ Please verify the Invoice Number before proceeding.`);
     try {
       const timestamp = new Date().getTime();
       const pageIdx = currentPage - 1;
-      const res = await fetch(`${API_BASE_URL}/api/bills/master?page=${pageIdx}&size=${itemsPerPage}&_t=${timestamp}`, { cache: 'no-store' });
-      if (res.ok) {
-        const data = await res.json();
-        console.log("MASTER BILLS RAW RESPONSE:", data);
-        const arr = extractBills(data);
-        console.log("MASTER BILLS EXTRACTED:", arr);
+      const [res, rRC, rA1, rA2, rA3, rA4, rOS, rJAO] = await Promise.allSettled([
+        fetch(`${API_BASE_URL}/api/bills/master?page=${pageIdx}&size=${itemsPerPage}&_t=${timestamp}`, { cache: 'no-store' }),
+        fetch(`${API_BASE_URL}/api/assistant-tables/RC?_t=${timestamp}`).then(r => r.ok ? r.json() : []),
+        fetch(`${API_BASE_URL}/api/assistant-tables/A1?_t=${timestamp}`).then(r => r.ok ? r.json() : []),
+        fetch(`${API_BASE_URL}/api/assistant-tables/A2?_t=${timestamp}`).then(r => r.ok ? r.json() : []),
+        fetch(`${API_BASE_URL}/api/assistant-tables/A3?_t=${timestamp}`).then(r => r.ok ? r.json() : []),
+        fetch(`${API_BASE_URL}/api/assistant-tables/A4?_t=${timestamp}`).then(r => r.ok ? r.json() : []),
+        fetch(`${API_BASE_URL}/api/assistant-tables/OS?_t=${timestamp}`).then(r => r.ok ? r.json() : []),
+        fetch(`${API_BASE_URL}/api/assistant-tables/JAO?_t=${timestamp}`).then(r => r.ok ? r.json() : [])
+      ]);
+
+      if (res.status === 'fulfilled' && res.value.ok) {
+        let arr = extractBills(data);
+        const PURGED_LEGACY_REGS = new Set([
+          '2023-1', '2023-2', '2026-3', '2023-4', '2023-5', '2023-6',
+          '2023-411', '2023-409', '2023-416', '2023-417', '2023-410', '2023-404'
+        ]);
+        arr = arr.filter(b => {
+          if (!b) return false;
+          const reg = b.billRegisterNo ? String(b.billRegisterNo).trim() : '';
+          const inv = b.invoiceNo ? String(b.invoiceNo).trim() : '';
+          return !PURGED_LEGACY_REGS.has(reg) && !PURGED_LEGACY_REGS.has(inv);
+        });
+
+        const getList = (settled) => {
+          if (!settled || settled.status !== 'fulfilled') return [];
+          const v = settled.value;
+          return Array.isArray(v) ? v : (v?.content || []);
+        };
+
+        const rcList = getList(rRC);
+        const a1List = getList(rA1);
+        const a2List = getList(rA2);
+        const a3List = getList(rA3);
+        const a4List = getList(rA4);
+        const osList = getList(rOS);
+        const jaoList = getList(rJAO);
+
+        const workflowMap = new Map();
+        [...rcList, ...a1List, ...a2List, ...a3List, ...a4List, ...osList, ...jaoList].forEach(wb => {
+          if (!wb) return;
+          const regKey = wb.billRegisterNo ? String(wb.billRegisterNo).trim() : null;
+          const idKey = wb.id != null ? String(wb.id) : null;
+          if (regKey && !workflowMap.has(`reg_${regKey}`)) workflowMap.set(`reg_${regKey}`, wb);
+          if (idKey && !workflowMap.has(`id_${idKey}`)) workflowMap.set(`id_${idKey}`, wb);
+          if (wb.batchNo) {
+            if (regKey) workflowMap.set(`reg_${regKey}`, { ...(workflowMap.get(`reg_${regKey}`) || {}), ...wb });
+            if (idKey) workflowMap.set(`id_${idKey}`, { ...(workflowMap.get(`id_${idKey}`) || {}), ...wb });
+          }
+        });
+
+        arr = arr.map(b => {
+          const regKey = b.billRegisterNo ? String(b.billRegisterNo).trim() : null;
+          const idKey = b.id != null ? String(b.id) : null;
+          const matched = (regKey && workflowMap.get(`reg_${regKey}`)) || (idKey && workflowMap.get(`id_${idKey}`)) || {};
+          return {
+            ...matched,
+            ...b,
+            batchNo: b.batchNo || matched.batchNo || null,
+            batchAmount: b.batchAmount || matched.batchAmount || matched.grossAmount || (b.batchNo ? b.amount : null),
+            subHead: b.subHead || matched.subHead || null,
+            grossAmount: b.grossAmount || matched.grossAmount || null,
+            operatingDate: b.operatingDate || matched.operatingDate || null,
+            paidDate: b.paidDate || matched.paidDate || null,
+            paymentChequeTokenNo: b.paymentChequeTokenNo || matched.paymentChequeTokenNo || matched.paymentRef || null,
+            targetAssistant: b.targetAssistant || matched.targetAssistant || null,
+            sourceAssistant: b.sourceAssistant || matched.sourceAssistant || matched.assistantTypeSource || null,
+            status: matched.status || b.status || b.billStatus || null
+          };
+        });
+
         setBills(arr.sort(compareBillsInOrder));
         setTotalPages(data.totalPages || 1);
         setTotalElements(data.totalElements || 0);
@@ -825,7 +990,8 @@ Please verify the Invoice Number before proceeding.`);
   };
 
   const toggleSelectAll = () => {
-    const selectableBills = displayBills.filter(b => !isBillForwarded(b));
+    const currentDisplay = getFilteredBills();
+    const selectableBills = currentDisplay.filter(b => !isBillForwarded(b));
     const selectableIds = selectableBills.map(b => b.id);
     const allSelected = selectableIds.length > 0 && selectableIds.every(id => selectedBills.has(id));
 
@@ -1034,8 +1200,37 @@ Please verify the Invoice Number before proceeding.`);
     setFilters(next);
   };
 
-  const getFilteredBills = () => bills.filter(bill =>
-    filters.every(filter => {
+  const getFilteredBills = () => bills.filter(bill => {
+    // 1. Section filtering (ALL or Assistant 1, Assistant 2, Assistant 3, CMCHIS)
+    if (selectedSection && selectedSection !== 'ALL') {
+      const bSec = getBillSectionKey(bill);
+      if (bSec !== selectedSection) return false;
+    }
+
+    // 2. Sub-tab filtering (Active Master [Pending] vs Paid List vs Audit History [All])
+    if (activeMasterTab === 'active_master') {
+      if (isBillPaid(bill)) return false;
+    } else if (activeMasterTab === 'paid_list') {
+      if (!isBillPaid(bill)) return false;
+    }
+
+    // 3. Stats quick filter
+    if (activeStatsFilter === 'forwarded') {
+      if (!bill.billForwardTo || ['REJECTED_BY_STOCK','REJECTED_BY_DISTRIBUTE'].includes(bill.billStatus)) return false;
+    } else if (activeStatsFilter === 'forward_to_stock') {
+      if (bill.billForwardTo && !['REJECTED_BY_STOCK','REJECTED_BY_DISTRIBUTE'].includes(bill.billStatus)) return false;
+    } else if (activeStatsFilter === 'approved') {
+      if (bill.billStatus !== 'APPROVED') return false;
+    } else if (activeStatsFilter === 'rejected') {
+      if (!bill.billStatus || !bill.billStatus.startsWith('REJECTED')) return false;
+    } else if (activeStatsFilter === 'paid') {
+      if (!isBillPaid(bill)) return false;
+    } else if (activeStatsFilter === 'process') {
+      if (bill.pendingPaid !== 'Process') return false;
+    }
+
+    // 4. Advanced search filters
+    return filters.every(filter => {
       const q = filter.value ? filter.value.toLowerCase().trim() : '';
       if (!q) return true;
       const m = v => v != null && v.toString().toLowerCase().includes(q);
@@ -1089,7 +1284,7 @@ Please verify the Invoice Number before proceeding.`);
         'Forwarded To': bill.billForwardTo,
         'Stock Book': bill.stockBookName,
         'Page No': bill.stockBookPageNo,
-        'Payment Status': bill.pendingPaid || 'Pending',
+        'Payment Status': bill.pendingPaid || (isBillPaid(bill) ? 'Paid' : 'Pending'),
         'Payment Mode': bill.paymentMode,
         'Cheque/Token': bill.paymentChequeTokenNo,
         'Where the Bills In': (() => {
@@ -1106,26 +1301,11 @@ Please verify the Invoice Number before proceeding.`);
         'Bill Status': bill.billStatus,
       };
       return m(map[filter.column] ?? null);
-    })
-  ).filter(bill => {
-    if (activeStatsFilter === 'forwarded') {
-      return !!bill.billForwardTo && !['REJECTED_BY_STOCK','REJECTED_BY_DISTRIBUTE'].includes(bill.billStatus);
-    } else if (activeStatsFilter === 'forward_to_stock') {
-      return !bill.billForwardTo || ['REJECTED_BY_STOCK','REJECTED_BY_DISTRIBUTE'].includes(bill.billStatus);
-    } else if (activeStatsFilter === 'approved') {
-      return bill.billStatus === 'APPROVED';
-    } else if (activeStatsFilter === 'rejected') {
-      return bill.billStatus && bill.billStatus.startsWith('REJECTED');
-    } else if (activeStatsFilter === 'paid') {
-      return bill.pendingPaid === 'Paid';
-    } else if (activeStatsFilter === 'process') {
-      return bill.pendingPaid === 'Process';
-    }
-    return true;
+    });
   });
 
   const calculatePendingDays = (bill) => {
-    if (bill.pendingPaid === 'Paid' || bill.status === 'PAID_CLOSED' || bill.paidDate) {
+    if (isBillPaid(bill)) {
       return 'Paid';
     }
     const dateStr = bill.invoiceDate || bill.receivedDate || bill.createdAt;
@@ -1144,6 +1324,8 @@ Please verify the Invoice Number before proceeding.`);
     }
     return '—';
   };
+
+  const displayBills = getFilteredBills();
 
   let cumulativeTotal = 0;
   const displayBillsWithRunning = displayBills.map(b => {
@@ -1189,7 +1371,7 @@ Please verify the Invoice Number before proceeding.`);
   return (
     <div style={{ padding: '1.5rem', height: '100%', overflowY: 'auto' }}>
       {/* Header */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', marginBottom: '1.5rem', flexWrap: 'wrap' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', marginBottom: '1.25rem', flexWrap: 'wrap' }}>
         {onBackToDash && (
           <button
             onClick={onBackToDash}
@@ -1201,11 +1383,20 @@ Please verify the Invoice Number before proceeding.`);
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
           <BookOpen size={24} style={{ color: '#4f46e5' }} />
           <div>
-            <h1 style={{ margin: 0, fontSize: '1.4rem', fontWeight: '800', color: '#1e293b' }}>MASTER FILE – Permanent Record</h1>
-            <p style={{ margin: 0, fontSize: '0.85rem', color: '#64748b' }}>Complete 28-Column Master File Register (Col 1 to 28 • A to AB)</p>
+            <h1 style={{ margin: 0, fontSize: '1.4rem', fontWeight: '800', color: '#1e293b' }}>
+              {isAssistantView 
+                ? (selectedSection === 'A1' ? 'ASSISTANT 1 (B1) MASTER FILE' :
+                   selectedSection === 'A2' ? 'ASSISTANT 2 (B2) MASTER FILE' :
+                   selectedSection === 'A3' ? 'ASSISTANT 3 (B3) MASTER FILE' :
+                   selectedSection === 'CMCHIS' ? 'CMCHIS (A4) MASTER FILE' : 'SECTION MASTER FILE')
+                : 'JAO LEVEL MASTER – Permanent Record'}
+            </h1>
+            <p style={{ margin: 0, fontSize: '0.85rem', color: '#64748b' }}>
+              Complete 28-Column Master File Register (Col 1 to 28 • A to AB)
+            </p>
           </div>
         </div>
-        <div style={{ marginLeft: 'auto', display: 'flex', gap: '0.5rem' }}>
+        <div style={{ marginLeft: 'auto', display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
           <button
             onClick={handleClearAll}
             style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.45rem 0.9rem', borderRadius: '0.4rem', border: '1.5px solid #ef4444', backgroundColor: '#fef2f2', color: '#dc2626', cursor: 'pointer', fontWeight: '600', fontSize: '0.85rem' }}
@@ -1237,6 +1428,213 @@ Please verify the Invoice Number before proceeding.`);
             <RefreshCw size={14} /> Refresh
           </button>
         </div>
+      </div>
+
+      {/* SECTION TABS: JAO Central Master vs Assistant 1, 2, 3, CMCHIS */}
+      {!isAssistantView ? (
+        <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '1rem', flexWrap: 'wrap', backgroundColor: '#f8fafc', padding: '0.6rem', borderRadius: '0.6rem', border: '1.5px solid #e2e8f0' }}>
+          <button
+            onClick={() => setSelectedSection('ALL')}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '0.5rem',
+              padding: '0.5rem 1rem',
+              borderRadius: '0.4rem',
+              border: selectedSection === 'ALL' ? '2.5px solid #4f46e5' : '1px solid #cbd5e1',
+              backgroundColor: selectedSection === 'ALL' ? '#4f46e5' : '#ffffff',
+              color: selectedSection === 'ALL' ? '#ffffff' : '#334155',
+              cursor: 'pointer',
+              fontWeight: '700',
+              fontSize: '0.85rem',
+              boxShadow: selectedSection === 'ALL' ? '0 3px 8px rgba(79, 70, 229, 0.25)' : 'none'
+            }}
+          >
+            🏢 JAO Central Master (அனைத்து பிரிவுகளும்)
+            <span style={{ backgroundColor: selectedSection === 'ALL' ? '#ffffff' : '#e0e7ff', color: selectedSection === 'ALL' ? '#4f46e5' : '#3730a3', fontSize: '0.75rem', padding: '0.1rem 0.45rem', borderRadius: '9999px', fontWeight: '800' }}>
+              {bills.length}
+            </span>
+          </button>
+
+          <button
+            onClick={() => setSelectedSection('A1')}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '0.5rem',
+              padding: '0.5rem 1rem',
+              borderRadius: '0.4rem',
+              border: selectedSection === 'A1' ? '2.5px solid #0284c7' : '1px solid #cbd5e1',
+              backgroundColor: selectedSection === 'A1' ? '#0284c7' : '#ffffff',
+              color: selectedSection === 'A1' ? '#ffffff' : '#334155',
+              cursor: 'pointer',
+              fontWeight: '700',
+              fontSize: '0.85rem',
+              boxShadow: selectedSection === 'A1' ? '0 3px 8px rgba(2, 132, 199, 0.25)' : 'none'
+            }}
+          >
+            👤 Assistant 1 (B1) Master
+            <span style={{ backgroundColor: selectedSection === 'A1' ? '#ffffff' : '#e0f2fe', color: selectedSection === 'A1' ? '#0284c7' : '#0369a1', fontSize: '0.75rem', padding: '0.1rem 0.45rem', borderRadius: '9999px', fontWeight: '800' }}>
+              {bills.filter(b => getBillSectionKey(b) === 'A1').length}
+            </span>
+          </button>
+
+          <button
+            onClick={() => setSelectedSection('A2')}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '0.5rem',
+              padding: '0.5rem 1rem',
+              borderRadius: '0.4rem',
+              border: selectedSection === 'A2' ? '2.5px solid #0d9488' : '1px solid #cbd5e1',
+              backgroundColor: selectedSection === 'A2' ? '#0d9488' : '#ffffff',
+              color: selectedSection === 'A2' ? '#ffffff' : '#334155',
+              cursor: 'pointer',
+              fontWeight: '700',
+              fontSize: '0.85rem',
+              boxShadow: selectedSection === 'A2' ? '0 3px 8px rgba(13, 148, 136, 0.25)' : 'none'
+            }}
+          >
+            👤 Assistant 2 (B2) Master
+            <span style={{ backgroundColor: selectedSection === 'A2' ? '#ffffff' : '#ccfbf1', color: selectedSection === 'A2' ? '#0d9488' : '#0f766e', fontSize: '0.75rem', padding: '0.1rem 0.45rem', borderRadius: '9999px', fontWeight: '800' }}>
+              {bills.filter(b => getBillSectionKey(b) === 'A2').length}
+            </span>
+          </button>
+
+          <button
+            onClick={() => setSelectedSection('A3')}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '0.5rem',
+              padding: '0.5rem 1rem',
+              borderRadius: '0.4rem',
+              border: selectedSection === 'A3' ? '2.5px solid #d97706' : '1px solid #cbd5e1',
+              backgroundColor: selectedSection === 'A3' ? '#d97706' : '#ffffff',
+              color: selectedSection === 'A3' ? '#ffffff' : '#334155',
+              cursor: 'pointer',
+              fontWeight: '700',
+              fontSize: '0.85rem',
+              boxShadow: selectedSection === 'A3' ? '0 3px 8px rgba(217, 119, 6, 0.25)' : 'none'
+            }}
+          >
+            👤 Assistant 3 (B3) Master
+            <span style={{ backgroundColor: selectedSection === 'A3' ? '#ffffff' : '#fef3c7', color: selectedSection === 'A3' ? '#d97706' : '#b45309', fontSize: '0.75rem', padding: '0.1rem 0.45rem', borderRadius: '9999px', fontWeight: '800' }}>
+              {bills.filter(b => getBillSectionKey(b) === 'A3').length}
+            </span>
+          </button>
+
+          <button
+            onClick={() => setSelectedSection('CMCHIS')}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '0.5rem',
+              padding: '0.5rem 1rem',
+              borderRadius: '0.4rem',
+              border: selectedSection === 'CMCHIS' ? '2.5px solid #7c3aed' : '1px solid #cbd5e1',
+              backgroundColor: selectedSection === 'CMCHIS' ? '#7c3aed' : '#ffffff',
+              color: selectedSection === 'CMCHIS' ? '#ffffff' : '#334155',
+              cursor: 'pointer',
+              fontWeight: '700',
+              fontSize: '0.85rem',
+              boxShadow: selectedSection === 'CMCHIS' ? '0 3px 8px rgba(124, 58, 237, 0.25)' : 'none'
+            }}
+          >
+            🏥 CMCHIS (A4) Master
+            <span style={{ backgroundColor: selectedSection === 'CMCHIS' ? '#ffffff' : '#ede9fe', color: selectedSection === 'CMCHIS' ? '#7c3aed' : '#6d28d9', fontSize: '0.75rem', padding: '0.1rem 0.45rem', borderRadius: '9999px', fontWeight: '800' }}>
+              {bills.filter(b => getBillSectionKey(b) === 'CMCHIS').length}
+            </span>
+          </button>
+        </div>
+      ) : (
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '1rem', backgroundColor: '#eef2ff', padding: '0.75rem 1.25rem', borderRadius: '0.6rem', border: '1.5px solid #c7d2fe' }}>
+          <BookOpen size={20} color="#4f46e5" />
+          <div>
+            <div style={{ fontWeight: '800', color: '#3730a3', fontSize: '1rem' }}>
+              {selectedSection === 'A1' ? 'Assistant 1 (B1) Master File Register' :
+               selectedSection === 'A2' ? 'Assistant 2 (B2) Master File Register' :
+               selectedSection === 'A3' ? 'Assistant 3 (B3) Master File Register' :
+               selectedSection === 'CMCHIS' ? 'CMCHIS (A4) Master File Register' : 'Section Master File Register'}
+            </div>
+            <div style={{ fontSize: '0.8rem', color: '#6366f1' }}>
+              இந்த பிரிவுக்காக ஒதுக்கப்பட்ட பில்களின் நிரந்தர மாஸ்டர் பதிவு (28 Columns)
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MASTER SUB-TABS: Active Master / Paid List / Audit History */}
+      <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '1.25rem', borderBottom: '2px solid #e2e8f0', paddingBottom: '0.5rem', flexWrap: 'wrap' }}>
+        <button
+          onClick={() => setActiveMasterTab('active_master')}
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '0.45rem',
+            padding: '0.5rem 1.1rem',
+            borderRadius: '0.4rem',
+            border: 'none',
+            backgroundColor: activeMasterTab === 'active_master' ? '#eff6ff' : 'transparent',
+            color: activeMasterTab === 'active_master' ? '#1d4ed8' : '#64748b',
+            borderBottom: activeMasterTab === 'active_master' ? '3px solid #2563eb' : 'none',
+            cursor: 'pointer',
+            fontWeight: '700',
+            fontSize: '0.9rem'
+          }}
+        >
+          📋 Active Master (Pending Bills)
+          <span style={{ backgroundColor: activeMasterTab === 'active_master' ? '#2563eb' : '#e2e8f0', color: activeMasterTab === 'active_master' ? '#ffffff' : '#475569', fontSize: '0.75rem', padding: '0.1rem 0.45rem', borderRadius: '9999px', fontWeight: '800' }}>
+            {bills.filter(b => (selectedSection === 'ALL' || getBillSectionKey(b) === selectedSection) && !isBillPaid(b)).length}
+          </span>
+        </button>
+
+        <button
+          onClick={() => setActiveMasterTab('paid_list')}
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '0.45rem',
+            padding: '0.5rem 1.1rem',
+            borderRadius: '0.4rem',
+            border: 'none',
+            backgroundColor: activeMasterTab === 'paid_list' ? '#f0fdf4' : 'transparent',
+            color: activeMasterTab === 'paid_list' ? '#15803d' : '#64748b',
+            borderBottom: activeMasterTab === 'paid_list' ? '3px solid #16a34a' : 'none',
+            cursor: 'pointer',
+            fontWeight: '700',
+            fontSize: '0.9rem'
+          }}
+        >
+          💰 Paid List (Completed Payment Records)
+          <span style={{ backgroundColor: activeMasterTab === 'paid_list' ? '#16a34a' : '#e2e8f0', color: activeMasterTab === 'paid_list' ? '#ffffff' : '#475569', fontSize: '0.75rem', padding: '0.1rem 0.45rem', borderRadius: '9999px', fontWeight: '800' }}>
+            {bills.filter(b => (selectedSection === 'ALL' || getBillSectionKey(b) === selectedSection) && isBillPaid(b)).length}
+          </span>
+        </button>
+
+        <button
+          onClick={() => setActiveMasterTab('audit_history')}
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '0.45rem',
+            padding: '0.5rem 1.1rem',
+            borderRadius: '0.4rem',
+            border: 'none',
+            backgroundColor: activeMasterTab === 'audit_history' ? '#fdf2f8' : 'transparent',
+            color: activeMasterTab === 'audit_history' ? '#be185d' : '#64748b',
+            borderBottom: activeMasterTab === 'audit_history' ? '3px solid #db2777' : 'none',
+            cursor: 'pointer',
+            fontWeight: '700',
+            fontSize: '0.9rem'
+          }}
+        >
+          🏛️ Permanent Master Record (Audit History)
+          <span style={{ backgroundColor: activeMasterTab === 'audit_history' ? '#db2777' : '#e2e8f0', color: activeMasterTab === 'audit_history' ? '#ffffff' : '#475569', fontSize: '0.75rem', padding: '0.1rem 0.45rem', borderRadius: '9999px', fontWeight: '800' }}>
+            {bills.filter(b => (selectedSection === 'ALL' || getBillSectionKey(b) === selectedSection)).length}
+          </span>
+        </button>
       </div>
 
       {/* Stats bar */}
@@ -1525,73 +1923,144 @@ Please verify the Invoice Number before proceeding.`);
                     {/* 16: Status-Billing entry (Rd) */}
                     <td style={tdStyle({ whiteSpace: 'nowrap' })}>
                       <span style={{ padding: '0.2rem 0.45rem', borderRadius: '0.3rem', fontSize: '0.75rem', fontWeight: '600', backgroundColor: '#f1f5f9', color: '#334155' }}>
-                        {b.receivedDate ? `${formatDateDot(b.receivedDate)}-NBE` : 'NIL-NBE'}
+                        {b.receivedDate ? `${formatDateDot(b.receivedDate)}-NBE` : (b.createdAt ? `${formatDateDot(b.createdAt)}-NBE` : 'NIL-NBE')}
                       </span>
                     </td>
 
                     {/* 17: Status-Stock officer (Rd) */}
                     <td style={tdStyle({ whiteSpace: 'nowrap' })}>
                       <span style={{ padding: '0.2rem 0.45rem', borderRadius: '0.3rem', fontSize: '0.75rem', fontWeight: '600', backgroundColor: '#f0fdf4', color: '#166534' }}>
-                        {b.stockOfficerRdDate ? `${formatDateDot(b.stockOfficerRdDate)}-${b.targetStockOfficer || 'SO'}` : (b.rdDate && /SO/i.test(b.rdFrom || '') ? `${formatDateDot(b.rdDate)}-${b.rdFrom}` : '—')}
+                        {(() => {
+                          const soDate = b.stockOfficerRdDate || b.receivedDate || b.createdAt;
+                          const soTag = (b.targetStockOfficer || b.billForwardTo || (/SO/i.test(b.rdFrom || '') ? b.rdFrom : 'SO1')).replace(/[^a-zA-Z0-9]/g, '');
+                          return soDate ? `${formatDateDot(soDate)}-${soTag}` : `NIL-${soTag}`;
+                        })()}
                       </span>
                     </td>
 
                     {/* 18: Status-Record clerk (Rd) */}
                     <td style={tdStyle({ whiteSpace: 'nowrap' })}>
                       <span style={{ padding: '0.2rem 0.45rem', borderRadius: '0.3rem', fontSize: '0.75rem', fontWeight: '600', backgroundColor: '#ecfeff', color: '#0e7490' }}>
-                        {b.recordClerkRdDate ? `${formatDateDot(b.recordClerkRdDate)}-RC` : (b.rdDate && /RC/i.test(b.rdFrom || '') ? `${formatDateDot(b.rdDate)}-RC` : '—')}
+                        {(() => {
+                          const rcDate = b.recordClerkRdDate || b.receivedDate || b.createdAt;
+                          return rcDate ? `${formatDateDot(rcDate)}-RC` : 'NIL-RC';
+                        })()}
                       </span>
                     </td>
 
                     {/* 19: Status-Assistant (Rd) */}
                     <td style={tdStyle({ whiteSpace: 'nowrap' })}>
                       <span style={{ padding: '0.2rem 0.45rem', borderRadius: '0.3rem', fontSize: '0.75rem', fontWeight: '600', backgroundColor: '#faf5ff', color: '#6b21a8' }}>
-                        {b.assistantRdDate ? `${formatDateDot(b.assistantRdDate)}-${b.sourceAssistant || 'A1'}` : (b.rdDate && /A\d|CMCHIS/i.test(b.rdFrom || '') ? `${formatDateDot(b.rdDate)}-${b.rdFrom}` : '—')}
+                        {(() => {
+                          const st = String(b.billStatus || b.status || '').toUpperCase();
+                          let asstTag = b.assistantTypeSource || b.sourceAssistant || b.targetAssistant;
+                          if (!asstTag) {
+                            if (st.includes('A2') || st.includes('B2')) asstTag = 'B2';
+                            else if (st.includes('A3') || st.includes('B3')) asstTag = 'B3';
+                            else if (st.includes('A4') || st.includes('CMCHIS')) asstTag = 'CMCHIS';
+                            else asstTag = 'B1';
+                          }
+                          if (asstTag === 'A1') asstTag = 'B1';
+                          if (asstTag === 'A2') asstTag = 'B2';
+                          if (asstTag === 'A3') asstTag = 'B3';
+                          if (asstTag === 'A4') asstTag = 'CMCHIS';
+                          const asstDate = b.assistantRdDate || b.receivedDate || b.createdAt;
+                          return asstDate ? `${formatDateDot(asstDate)}-${asstTag}` : `NIL-${asstTag}`;
+                        })()}
                       </span>
                     </td>
 
                     {/* 20: Status-superintendent (Rd) */}
                     <td style={tdStyle({ whiteSpace: 'nowrap' })}>
                       <span style={{ padding: '0.2rem 0.45rem', borderRadius: '0.3rem', fontSize: '0.75rem', fontWeight: '600', backgroundColor: '#fff7ed', color: '#c2410c' }}>
-                        {b.superintendentRdDate ? `${formatDateDot(b.superintendentRdDate)}-OS` : (b.rdDate && /OS/i.test(b.rdFrom || '') ? `${formatDateDot(b.rdDate)}-OS` : '—')}
+                        {(() => {
+                          const st = String(b.billStatus || b.status || '').toUpperCase();
+                          const hasOs = st.includes('OS') || st.includes('SUPERINTENDENT') || st.includes('DISTRIBUTE') || st.includes('JAO') || st.includes('PAID') || b.batchNo || b.superintendentBatchNo;
+                          if (hasOs) {
+                            const osDate = b.superintendentRdDate || b.receivedDate || b.createdAt;
+                            return osDate ? `${formatDateDot(osDate)}-OS` : 'NIL-OS';
+                          }
+                          return '—';
+                        })()}
                       </span>
                     </td>
 
                     {/* 21: Status-JAO (Rd) */}
                     <td style={tdStyle({ whiteSpace: 'nowrap' })}>
                       <span style={{ padding: '0.2rem 0.45rem', borderRadius: '0.3rem', fontSize: '0.75rem', fontWeight: '600', backgroundColor: '#fdf2f8', color: '#be185d' }}>
-                        {b.jaoRdDate ? `${formatDateDot(b.jaoRdDate)}-JAO` : (b.rdDate && /JAO/i.test(b.rdFrom || '') ? `${formatDateDot(b.rdDate)}-JAO` : '—')}
+                        {(() => {
+                          const st = String(b.billStatus || b.status || '').toUpperCase();
+                          const isPaid = b.status === 'PAID_CLOSED' || b.pendingPaid === 'Paid' || b.pendingPaid === 'paid' || st === 'APPROVED' || st === 'PAID' || st === 'PAID_CLOSED';
+                          const hasJao = st.includes('JAO') || isPaid;
+                          if (hasJao) {
+                            const jaoDate = b.jaoRdDate || b.paidDate || b.operatingDate || b.receivedDate || b.createdAt;
+                            return jaoDate ? `${formatDateDot(jaoDate)}-JAO` : 'NIL-JAO';
+                          }
+                          return '—';
+                        })()}
                       </span>
                     </td>
 
                     {/* 22: Batch No. */}
-                    <td style={tdStyle({ whiteSpace: 'nowrap', fontWeight: '600' })}>{b.batchNo || b.superintendentBatchNo || '—'}</td>
+                    <td style={tdStyle({ whiteSpace: 'nowrap', fontWeight: '600' })}>
+                      {b.batchNo ? (
+                        <span style={{ padding: '0.2rem 0.5rem', borderRadius: '0.3rem', backgroundColor: '#fdf2f8', color: '#be185d', fontWeight: '700', fontSize: '0.8rem' }}>
+                          {b.batchNo}
+                        </span>
+                      ) : (b.superintendentBatchNo ? (
+                        <span style={{ padding: '0.2rem 0.5rem', borderRadius: '0.3rem', backgroundColor: '#fdf2f8', color: '#be185d', fontWeight: '700', fontSize: '0.8rem' }}>
+                          {b.superintendentBatchNo}
+                        </span>
+                      ) : '—')}
+                    </td>
 
                     {/* 23: Batch Amount ₹ */}
                     <td style={tdStyle({ fontWeight: '700', color: '#2563eb', whiteSpace: 'nowrap' })}>
-                      {b.batchAmount ? formatAmountInRupees(b.batchAmount) : (b.superintendentBatchAmount ? formatAmountInRupees(b.superintendentBatchAmount) : (b.batchNo ? formatAmountInRupees(b.amount) : '—'))}
+                      {b.batchAmount ? formatAmountInRupees(b.batchAmount) : (b.superintendentBatchAmount ? formatAmountInRupees(b.superintendentBatchAmount) : (b.grossAmount ? formatAmountInRupees(b.grossAmount) : (b.batchNo ? formatAmountInRupees(b.amount) : '—')))}
                     </td>
 
                     {/* 24: Paid Date (DD/MM/YYYY) */}
-                    <td style={tdStyle({ whiteSpace: 'nowrap' })}>{formatDateToDMY(b.paidDate) || '—'}</td>
+                    <td style={tdStyle({ whiteSpace: 'nowrap' })}>
+                      {b.paidDate ? formatDateToDMY(b.paidDate) : ((b.status === 'PAID_CLOSED' || b.pendingPaid === 'Paid') ? (formatDateToDMY(b.operatingDate) || formatDateToDMY(b.updatedAt) || '—') : '—')}
+                    </td>
 
                     {/* 25: Cheque / Token No. */}
-                    <td style={tdStyle({ whiteSpace: 'nowrap' })}>{b.paymentChequeTokenNo || '—'}</td>
+                    <td style={tdStyle({ whiteSpace: 'nowrap' })}>
+                      {b.paymentChequeTokenNo || b.paymentRef || '—'}
+                    </td>
 
                     {/* 26: Stage / Status */}
                     <td style={tdStyle()}>
                       {(() => {
-                        const s = b.billStatus || 'PENDING';
-                        const cfg = {
-                          'REGISTERING':               { bg: '#fef3c7', color: '#92400e', label: '📝 Bill Register' },
-                          'PENDING':                   { bg: '#dcfce7', color: '#14532d', label: '🏢 Distribute' },
-                          'FORWARDED_TO_STOCK_OFFICER': { bg: '#dbeafe', color: '#1e40af', label: b.billForwardTo ? `📦 Stock (${b.billForwardTo})` : '📦 Stock' },
-                          'REJECTED_BY_STOCK':         { bg: '#fee2e2', color: '#991b1b', label: '⚠️ Rejected by Stock' },
-                          'FORWARDED_TO_DISTRIBUTE':   { bg: '#ede9fe', color: '#5b21b6', label: '🏢 Distribute' },
-                          'APPROVED':                  { bg: '#dcfce7', color: '#14532d', label: '✅ Accounts / Paid' },
-                          'REJECTED_BY_DISTRIBUTE':    { bg: '#fee2e2', color: '#991b1b', label: '❌ Rejected by DO' },
-                        }[s] || { bg: '#f1f5f9', color: '#475569', label: s };
-                        return <span style={{ backgroundColor: cfg.bg, color: cfg.color, padding: '0.2rem 0.6rem', borderRadius: '9999px', fontSize: '0.75rem', fontWeight: '700', whiteSpace: 'nowrap' }}>{cfg.label}</span>;
+                        const s = String(b.status || b.billStatus || 'PENDING').toUpperCase();
+                        if (s === 'PAID_CLOSED' || s === 'APPROVED' || s === 'PAID' || b.pendingPaid === 'Paid') {
+                          return <span style={{ backgroundColor: '#dcfce7', color: '#14532d', padding: '0.2rem 0.6rem', borderRadius: '9999px', fontSize: '0.75rem', fontWeight: '700', whiteSpace: 'nowrap' }}>✅ Accounts / Paid</span>;
+                        }
+                        if (s.includes('JAO')) {
+                          return <span style={{ backgroundColor: '#fdf2f8', color: '#be185d', padding: '0.2rem 0.6rem', borderRadius: '9999px', fontSize: '0.75rem', fontWeight: '700', whiteSpace: 'nowrap' }}>⚖️ JAO Approver</span>;
+                        }
+                        if (s.includes('DISTRIBUTE') || s.includes('OS') || s.includes('SUPERINTENDENT')) {
+                          return <span style={{ backgroundColor: '#fff7ed', color: '#c2410c', padding: '0.2rem 0.6rem', borderRadius: '9999px', fontSize: '0.75rem', fontWeight: '700', whiteSpace: 'nowrap' }}>🏛️ Superintendent (OS)</span>;
+                        }
+                        if (s.includes('A1') || s.includes('B1')) {
+                          return <span style={{ backgroundColor: '#faf5ff', color: '#6b21a8', padding: '0.2rem 0.6rem', borderRadius: '9999px', fontSize: '0.75rem', fontWeight: '700', whiteSpace: 'nowrap' }}>📋 Assistant (B1)</span>;
+                        }
+                        if (s.includes('A2') || s.includes('B2')) {
+                          return <span style={{ backgroundColor: '#faf5ff', color: '#6b21a8', padding: '0.2rem 0.6rem', borderRadius: '9999px', fontSize: '0.75rem', fontWeight: '700', whiteSpace: 'nowrap' }}>📋 Assistant (B2)</span>;
+                        }
+                        if (s.includes('A3') || s.includes('B3')) {
+                          return <span style={{ backgroundColor: '#faf5ff', color: '#6b21a8', padding: '0.2rem 0.6rem', borderRadius: '9999px', fontSize: '0.75rem', fontWeight: '700', whiteSpace: 'nowrap' }}>📋 Assistant (B3)</span>;
+                        }
+                        if (s.includes('A4') || s.includes('CMCHIS')) {
+                          return <span style={{ backgroundColor: '#faf5ff', color: '#6b21a8', padding: '0.2rem 0.6rem', borderRadius: '9999px', fontSize: '0.75rem', fontWeight: '700', whiteSpace: 'nowrap' }}>📋 CMCHIS</span>;
+                        }
+                        if (s.includes('STOCK')) {
+                          return <span style={{ backgroundColor: '#dbeafe', color: '#1e40af', padding: '0.2rem 0.6rem', borderRadius: '9999px', fontSize: '0.75rem', fontWeight: '700', whiteSpace: 'nowrap' }}>📦 Stock Officer</span>;
+                        }
+                        if (s.includes('RECORD') || s.includes('RC')) {
+                          return <span style={{ backgroundColor: '#ecfeff', color: '#0e7490', padding: '0.2rem 0.6rem', borderRadius: '9999px', fontSize: '0.75rem', fontWeight: '700', whiteSpace: 'nowrap' }}>🗂️ Record Clerk</span>;
+                        }
+                        return <span style={{ backgroundColor: '#fef3c7', color: '#92400e', padding: '0.2rem 0.6rem', borderRadius: '9999px', fontSize: '0.75rem', fontWeight: '700', whiteSpace: 'nowrap' }}>📝 Bill Register</span>;
                       })()}
                     </td>
 

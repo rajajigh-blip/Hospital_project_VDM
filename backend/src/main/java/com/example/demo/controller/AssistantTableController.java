@@ -58,6 +58,9 @@ public class AssistantTableController {
     @Autowired
     private StockOfficerBillRepository stockOfficerBillRepository;
 
+    @Autowired
+    private com.example.demo.repository.PaidBillRepository paidBillRepository;
+
     @jakarta.persistence.PersistenceContext
     private jakarta.persistence.EntityManager entityManager;
 
@@ -74,7 +77,7 @@ public class AssistantTableController {
                 return ResponseEntity.ok(a2Repository.findAllByOrderByIdDesc());
             } else if ("A3".equalsIgnoreCase(assistantType)) {
                 return ResponseEntity.ok(a3Repository.findAllByOrderByIdDesc());
-            } else if ("A4".equalsIgnoreCase(assistantType)) {
+            } else if ("A4".equalsIgnoreCase(assistantType) || "CMCHIS".equalsIgnoreCase(assistantType)) {
                 return ResponseEntity.ok(a4Repository.findAllByOrderByIdDesc());
             } else if ("RC".equalsIgnoreCase(assistantType) || "ASST".equalsIgnoreCase(assistantType)) {
                 List<AssistantBill> allRc = assistantBillRepository.findAllByOrderByIdDesc().stream()
@@ -361,7 +364,7 @@ public class AssistantTableController {
             String targetTable = "A1";
             if ("A2".equalsIgnoreCase(assistantType)) targetTable = "A2";
             else if ("A3".equalsIgnoreCase(assistantType)) targetTable = "A3";
-            else if ("A4".equalsIgnoreCase(assistantType)) targetTable = "A4";
+            else if ("A4".equalsIgnoreCase(assistantType) || "CMCHIS".equalsIgnoreCase(assistantType)) targetTable = "A4";
             else if ("RC".equalsIgnoreCase(assistantType) || "ASST".equalsIgnoreCase(assistantType)) targetTable = "AssistantBill";
             else if ("JAO".equalsIgnoreCase(assistantType) || "JAO_APPROVER".equalsIgnoreCase(assistantType) || "OS".equalsIgnoreCase(assistantType) || "OS_VERIFIER".equalsIgnoreCase(assistantType)) targetTable = "ApprovalBill";
 
@@ -381,7 +384,12 @@ public class AssistantTableController {
                 if (billNetAmount != null) setClauses.add("billNetAmount = :billNetAmount");
                 if (paidDate != null) setClauses.add("paidDate = :paidDate");
                 if (paymentChequeTokenNo != null) setClauses.add("paymentChequeTokenNo = :paymentChequeTokenNo");
-                if (pendingPaid != null) setClauses.add("pendingPaid = :pendingPaid");
+                if (pendingPaid != null) {
+                    setClauses.add("pendingPaid = :pendingPaid");
+                    if ("Paid".equalsIgnoreCase(pendingPaid)) {
+                        setClauses.add("status = 'PAID_CLOSED'");
+                    }
+                }
 
                 if (!setClauses.isEmpty()) {
                     String whereSql = "";
@@ -400,6 +408,26 @@ public class AssistantTableController {
                     if (hasIds) q.setParameter("ids", idChunk);
                     if (hasRegs) q.setParameter("regs", regChunk);
                     q.executeUpdate();
+
+                    // If marked Paid, sync to all assistant tables and PaidBill
+                    if ("Paid".equalsIgnoreCase(pendingPaid) && hasRegs) {
+                        try {
+                            LocalDate pDate = (paidDate != null && !paidDate.isBlank()) ? LocalDate.parse(paidDate) : LocalDate.now();
+                            Double pAmt = (paidInvoiceAmount != null && !paidInvoiceAmount.isBlank()) ? Double.parseDouble(paidInvoiceAmount) : null;
+                            for (String r : regChunk) {
+                                if (r == null || r.isBlank()) continue;
+                                final String finalRegNo = r.trim();
+                                approvalBillRepository.findByBillRegisterNo(finalRegNo).ifPresent(app -> { app.setStatus("PAID_CLOSED"); app.setPendingPaid("Paid"); if (app.getPaidDate() == null) app.setPaidDate(pDate); approvalBillRepository.save(app); });
+                                assistantBillRepository.findByBillRegisterNo(finalRegNo).forEach(rc -> { rc.setStatus("PAID_CLOSED"); rc.setPendingPaid("Paid"); if (rc.getPaidDate() == null) rc.setPaidDate(pDate); assistantBillRepository.save(rc); });
+                                a1Repository.findByBillRegisterNo(finalRegNo).ifPresent(a -> { a.setStatus("PAID_CLOSED"); a.setPendingPaid("Paid"); if (a.getPaidDate() == null) a.setPaidDate(pDate); a1Repository.save(a); });
+                                a2Repository.findByBillRegisterNo(finalRegNo).ifPresent(a -> { a.setStatus("PAID_CLOSED"); a.setPendingPaid("Paid"); if (a.getPaidDate() == null) a.setPaidDate(pDate); a2Repository.save(a); });
+                                a3Repository.findByBillRegisterNo(finalRegNo).ifPresent(a -> { a.setStatus("PAID_CLOSED"); a.setPendingPaid("Paid"); if (a.getPaidDate() == null) a.setPaidDate(pDate); a3Repository.save(a); });
+                                a4Repository.findByBillRegisterNo(finalRegNo).ifPresent(a -> { a.setStatus("PAID_CLOSED"); a.setPendingPaid("Paid"); if (a.getPaidDate() == null) a.setPaidDate(pDate); a4Repository.save(a); });
+                                
+                                syncToPaidBill(finalRegNo, null, null, null, null, pAmt, pDate, paymentMode, paymentChequeTokenNo, null, null);
+                            }
+                        } catch (Exception ignored) {}
+                    }
 
                     // Sync to NewBillDetail
                     if (hasRegs) {
@@ -453,7 +481,7 @@ public class AssistantTableController {
                     opt.get().setStatus("FORWARDED_TO_DISTRIBUTE");
                     a3Repository.save(opt.get());
                 }
-            } else if ("A4".equalsIgnoreCase(assistantType)) {
+            } else if ("A4".equalsIgnoreCase(assistantType) || "CMCHIS".equalsIgnoreCase(assistantType)) {
                 Optional<A4> opt = a4Repository.findById(id);
                 if (opt.isPresent()) {
                     bill = opt.get();
@@ -492,8 +520,11 @@ public class AssistantTableController {
                     Optional<A3> a3Opt = a3Repository.findById(id);
                     if (a3Opt.isPresent()) regNo = a3Opt.get().getBillRegisterNo();
                 }
+                if (regNo == null) {
+                    Optional<A4> a4Opt = a4Repository.findById(id);
+                    if (a4Opt.isPresent()) regNo = a4Opt.get().getBillRegisterNo();
+                }
 
-                String nowStr = java.time.LocalDate.now().toString();
                 java.time.LocalDate today = java.time.LocalDate.now();
 
                 if (regNo != null) {
@@ -520,6 +551,9 @@ public class AssistantTableController {
                     a1Repository.findByBillRegisterNo(finalRegNo).ifPresent(a -> { a.setStatus("PAID_CLOSED"); a.setPendingPaid("Paid"); if (a.getPaidDate() == null) a.setPaidDate(today); a1Repository.save(a); });
                     a2Repository.findByBillRegisterNo(finalRegNo).ifPresent(a -> { a.setStatus("PAID_CLOSED"); a.setPendingPaid("Paid"); if (a.getPaidDate() == null) a.setPaidDate(today); a2Repository.save(a); });
                     a3Repository.findByBillRegisterNo(finalRegNo).ifPresent(a -> { a.setStatus("PAID_CLOSED"); a.setPendingPaid("Paid"); if (a.getPaidDate() == null) a.setPaidDate(today); a3Repository.save(a); });
+                    a4Repository.findByBillRegisterNo(finalRegNo).ifPresent(a -> { a.setStatus("PAID_CLOSED"); a.setPendingPaid("Paid"); if (a.getPaidDate() == null) a.setPaidDate(today); a4Repository.save(a); });
+                    
+                    syncToPaidBill(finalRegNo, null, null, null, null, null, today, null, null, null, null);
                 }
 
                 // Also update by id directly on primary repos just in case
@@ -774,6 +808,10 @@ public class AssistantTableController {
                 A3 a3 = new A3();
                 copyBaseFields(bill, a3);
                 a3Repository.save(a3);
+            } else if ("A4".equals(targetAssistant) || "CMCHIS".equals(targetAssistant)) {
+                A4 a4 = new A4();
+                copyBaseFields(bill, a4);
+                a4Repository.save(a4);
             }
 
             syncNewBillDetailStatus(bill.getBillRegisterNo(), "FORWARDED_TO_" + targetAssistant);
@@ -821,6 +859,10 @@ public class AssistantTableController {
                         A3 a3 = new A3();
                         copyBaseFields(bill, a3);
                         a3Repository.save(a3);
+                    } else if ("A4".equals(targetAssistant) || "CMCHIS".equals(targetAssistant)) {
+                        A4 a4 = new A4();
+                        copyBaseFields(bill, a4);
+                        a4Repository.save(a4);
                     }
                     syncNewBillDetailStatus(bill.getBillRegisterNo(), "FORWARDED_TO_" + targetAssistant);
                     count++;
@@ -1205,6 +1247,62 @@ public class AssistantTableController {
         } catch (Exception e) {
             e.printStackTrace();
             return ResponseEntity.status(500).body(Map.of("success", false, "message", "Failed to reverse route bill: " + e.getMessage()));
+        }
+    }
+
+    private void syncToPaidBill(String billRegisterNo, String companyName, String invoiceNo, LocalDate invoiceDate, Double amount, Double paidInvoiceAmount, LocalDate paidDate, String paymentMode, String chequeNo, String subHead, String detailHead) {
+        if (billRegisterNo == null || billRegisterNo.isBlank()) return;
+        try {
+            java.util.Optional<com.example.demo.entity.PaidBill> opt = paidBillRepository.findByBillRegisterNo(billRegisterNo.trim());
+            com.example.demo.entity.PaidBill pb = opt.orElseGet(com.example.demo.entity.PaidBill::new);
+            pb.setBillRegisterNo(billRegisterNo.trim());
+            
+            // Enrich details from NewBillDetail or ApprovalBill if missing
+            if (companyName == null || companyName.isBlank()) {
+                newBillDetailRepository.findByBillRegisterNo(billRegisterNo.trim()).ifPresent(nb -> {
+                    if (nb.getCompanyNameAndAddress() != null) pb.setCompanyName(nb.getCompanyNameAndAddress());
+                    if (nb.getInvoiceNo() != null && (pb.getInvoiceNo() == null || pb.getInvoiceNo().isBlank())) pb.setInvoiceNo(nb.getInvoiceNo());
+                    if (nb.getInvoiceDate() != null && pb.getInvoiceDate() == null) pb.setInvoiceDate(nb.getInvoiceDate());
+                    if (nb.getAmount() != null && (pb.getAmount() == null || pb.getAmount() <= 0)) pb.setAmount(nb.getAmount());
+                });
+            } else {
+                pb.setCompanyName(companyName.trim());
+            }
+
+            if (pb.getCompanyName() == null || pb.getCompanyName().isBlank()) {
+                pb.setCompanyName("Hospital Vendor");
+            }
+            
+            if (invoiceNo != null && !invoiceNo.isBlank()) {
+                String cleanInv = invoiceNo.replaceAll("[^0-9]", "");
+                pb.setInvoiceNo(!cleanInv.isEmpty() ? cleanInv : invoiceNo.trim());
+                pb.setFullInvoiceNo(invoiceNo.trim());
+            } else if (pb.getInvoiceNo() == null || pb.getInvoiceNo().isBlank()) {
+                pb.setInvoiceNo("1");
+                pb.setFullInvoiceNo("1");
+            }
+            
+            if (invoiceDate != null) pb.setInvoiceDate(invoiceDate);
+            else if (pb.getInvoiceDate() == null) pb.setInvoiceDate(LocalDate.now());
+            
+            if (paidDate != null) pb.setPaidDate(paidDate);
+            else if (pb.getPaidDate() == null) pb.setPaidDate(LocalDate.now());
+            
+            Double finalAmt = (paidInvoiceAmount != null && paidInvoiceAmount > 0) ? paidInvoiceAmount : (amount != null ? amount : (pb.getAmount() != null ? pb.getAmount() : 0.0));
+            pb.setAmount(finalAmt);
+            pb.setInvoiceAmount(amount != null ? amount : finalAmt);
+            pb.setGrossAmount(finalAmt);
+            
+            if (subHead != null && !subHead.isBlank()) pb.setSubHead(subHead.trim());
+            if (detailHead != null && !detailHead.isBlank()) pb.setDetailHead(detailHead.trim());
+            
+            if (paymentMode != null || chequeNo != null) {
+                String ref = ((paymentMode != null ? paymentMode : "") + " " + (chequeNo != null ? chequeNo : "")).trim();
+                if (!ref.isBlank()) pb.setBankNeftDetails(ref);
+            }
+            paidBillRepository.save(pb);
+        } catch (Exception e) {
+            System.err.println("Error syncing to PaidBill: " + e.getMessage());
         }
     }
 }

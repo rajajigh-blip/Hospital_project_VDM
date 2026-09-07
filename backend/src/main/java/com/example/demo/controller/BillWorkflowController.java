@@ -57,6 +57,9 @@ public class BillWorkflowController {
     private A4Repository a4Repository;
 
     @Autowired
+    private com.example.demo.repository.PaidBillRepository paidBillRepository;
+
+    @Autowired
     private com.example.demo.repository.BillCorrectionAuditTrailRepository auditTrailRepository;
 
     @jakarta.persistence.PersistenceContext
@@ -264,6 +267,38 @@ public class BillWorkflowController {
                     }
                     assistantBillRepository.save(rc);
                 });
+                if ("PAID_CLOSED".equalsIgnoreCase(targetStage)) {
+                    a1Repository.findByBillRegisterNo(finalRegNo).ifPresent(a -> { a.setStatus("PAID_CLOSED"); a.setPendingPaid("Paid"); if (a.getPaidDate() == null) a.setPaidDate(today); a1Repository.save(a); });
+                    a2Repository.findByBillRegisterNo(finalRegNo).ifPresent(a -> { a.setStatus("PAID_CLOSED"); a.setPendingPaid("Paid"); if (a.getPaidDate() == null) a.setPaidDate(today); a2Repository.save(a); });
+                    a3Repository.findByBillRegisterNo(finalRegNo).ifPresent(a -> { a.setStatus("PAID_CLOSED"); a.setPendingPaid("Paid"); if (a.getPaidDate() == null) a.setPaidDate(today); a3Repository.save(a); });
+                    a4Repository.findByBillRegisterNo(finalRegNo).ifPresent(a -> { a.setStatus("PAID_CLOSED"); a.setPendingPaid("Paid"); if (a.getPaidDate() == null) a.setPaidDate(today); a4Repository.save(a); });
+
+                    try {
+                        java.util.Optional<com.example.demo.entity.PaidBill> pbOpt = paidBillRepository.findByBillRegisterNo(finalRegNo.trim());
+                        com.example.demo.entity.PaidBill pb = pbOpt.orElseGet(com.example.demo.entity.PaidBill::new);
+                        pb.setBillRegisterNo(finalRegNo.trim());
+                        repository.findByBillRegisterNo(finalRegNo.trim()).ifPresent(nb -> {
+                            if (nb.getCompanyNameAndAddress() != null) pb.setCompanyName(nb.getCompanyNameAndAddress());
+                            if (nb.getInvoiceNo() != null) {
+                                String cleanInv = nb.getInvoiceNo().replaceAll("[^0-9]", "");
+                                pb.setInvoiceNo(!cleanInv.isEmpty() ? cleanInv : nb.getInvoiceNo());
+                                pb.setFullInvoiceNo(nb.getInvoiceNo());
+                            }
+                            if (nb.getInvoiceDate() != null) pb.setInvoiceDate(nb.getInvoiceDate());
+                            if (nb.getAmount() != null) {
+                                pb.setAmount(nb.getAmount());
+                                pb.setInvoiceAmount(nb.getAmount());
+                                pb.setGrossAmount(nb.getAmount());
+                            }
+                        });
+                        if (pb.getCompanyName() == null || pb.getCompanyName().isBlank()) pb.setCompanyName("Hospital Vendor");
+                        if (pb.getInvoiceNo() == null || pb.getInvoiceNo().isBlank()) { pb.setInvoiceNo("1"); pb.setFullInvoiceNo("1"); }
+                        if (pb.getInvoiceDate() == null) pb.setInvoiceDate(today);
+                        if (pb.getPaidDate() == null) pb.setPaidDate(today);
+                        if (pb.getAmount() == null) pb.setAmount(0.0);
+                        paidBillRepository.save(pb);
+                    } catch (Exception ignored) {}
+                }
             }
 
             return ResponseEntity.ok(Map.of("success", true, "message", "Bill forwarded to " + targetStage));

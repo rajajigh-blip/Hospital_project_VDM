@@ -18,12 +18,8 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="Hospital App" />
     <link rel="apple-touch-icon" href="/new_logo.jpg" />
-  </head>
-  <body>
-    <div id="root"></div>
-    <script type="module" src="/src/main.jsx"></script>
+    <!-- Instantly unregister all service workers and purge all caches to prevent stale bundles -->
     <script>
-      // Instantly unregister all service workers and purge all caches to prevent stale bundles
       if ('serviceWorker' in navigator) {
         navigator.serviceWorker.getRegistrations().then(function(registrations) {
           for (var i = 0; i < registrations.length; i++) {
@@ -39,5 +35,9 @@
         });
       }
     </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>
