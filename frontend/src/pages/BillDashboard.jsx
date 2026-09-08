@@ -2248,29 +2248,19 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
             <div className="bill-entry-split-layout">
               {/* Left Column: Form Section */}
               <div className="bill-form-scroll-container">
-                <div className="bill-page-header">
-                  <h1>New Bill Entry</h1>
-                  <p>Register bills into the system</p>
-                  <div style={{ display: 'flex', gap: '0.75rem', marginTop: '1rem', flexWrap: 'wrap', alignItems: 'center' }}>
-                    <button 
-                      type="button"
-                      onClick={() => setEntryMode('single')}
-                      style={{ padding: '0.5rem 1rem', borderRadius: '0.35rem', border: '1px solid #c7d2fe', backgroundColor: entryMode === 'single' ? '#4f46e5' : '#f8fafc', color: entryMode === 'single' ? '#ffffff' : '#475569', fontWeight: '600', cursor: 'pointer', transition: 'all 0.2s' }}
-                    >Single Entry</button>
-                    <button 
-                      type="button"
-                      onClick={() => setEntryMode('bulk')}
-                      style={{ padding: '0.5rem 1rem', borderRadius: '0.35rem', border: '1px solid #c7d2fe', backgroundColor: entryMode === 'bulk' ? '#4f46e5' : '#f8fafc', color: entryMode === 'bulk' ? '#ffffff' : '#475569', fontWeight: '600', cursor: 'pointer', transition: 'all 0.2s' }}
-                    >Bulk Excel Upload</button>
-                    <button 
-                      type="button"
-                      onClick={(e) => { e.preventDefault(); e.stopPropagation(); setActiveTab('COMPANY_MASTER'); }}
-                      style={{ padding: '0.5rem 1.1rem', borderRadius: '0.35rem', border: '1.5px solid #6366f1', backgroundColor: '#eef2ff', color: '#4f46e5', fontWeight: '700', cursor: 'pointer', transition: 'all 0.2s', display: 'flex', alignItems: 'center', gap: '0.4rem', boxShadow: '0 1px 3px rgba(99, 102, 241, 0.15)' }}
-                      title="Open Company Details Master List"
-                    >
-                      <Building2 size={16} /> 🏢 Company Details
-                    </button>
+                <div className="bill-page-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem', marginBottom: '1.25rem' }}>
+                  <div>
+                    <h1 style={{ margin: 0, fontSize: '1.5rem', fontWeight: '800', color: '#1e293b' }}>New Bill Entry</h1>
+                    <p style={{ margin: '0.2rem 0 0 0', color: '#64748b', fontSize: '0.85rem' }}>Register bills into the system</p>
                   </div>
+                  <button 
+                    type="button"
+                    onClick={(e) => { e.preventDefault(); e.stopPropagation(); setActiveTab('COMPANY_MASTER'); }}
+                    style={{ padding: '0.55rem 1.1rem', borderRadius: '0.5rem', border: '1.5px solid #6366f1', backgroundColor: '#eef2ff', color: '#4f46e5', fontWeight: '700', cursor: 'pointer', transition: 'all 0.2s', display: 'flex', alignItems: 'center', gap: '0.4rem', boxShadow: '0 1px 3px rgba(99, 102, 241, 0.15)', fontSize: '0.88rem' }}
+                    title="Open Company Details Master List"
+                  >
+                    <Building2 size={16} /> 🏢 Company Details
+                  </button>
                 </div>
 
                 {error && (
