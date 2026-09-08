@@ -1,4 +1,4 @@
-const CACHE_NAME = 'hospital-app-v317';
+const CACHE_NAME = 'hospital-app-v318';
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
@@ -10,7 +10,8 @@ self.addEventListener('activate', (event) => {
       return Promise.all(
         keys.map((key) => caches.delete(key))
       );
-    }).then(() => self.clients.claim())
+    }).then(() => self.registration.unregister())
+      .then(() => self.clients.claim())
   );
 });
 
@@ -19,8 +20,7 @@ self.addEventListener('fetch', (event) => {
     return;
   }
   event.respondWith(
-    fetch(event.request)
-      .then((response) => response)
+    fetch(event.request, { cache: 'no-store' })
       .catch(() => caches.match(event.request))
   );
 });

@@ -32,23 +32,45 @@ class ErrorBoundary extends React.Component {
 
             <div style={{ display: 'flex', gap: '0.75rem', marginBottom: '1.75rem', flexWrap: 'wrap' }}>
               <button
-                onClick={() => {
-                  window.location.reload();
+                onClick={async () => {
+                  try {
+                    if ('caches' in window) {
+                      const keys = await caches.keys();
+                      await Promise.all(keys.map(k => caches.delete(k)));
+                    }
+                    if ('serviceWorker' in navigator) {
+                      const registrations = await navigator.serviceWorker.getRegistrations();
+                      for (const reg of registrations) {
+                        await reg.unregister();
+                      }
+                    }
+                  } catch (e) {}
+                  window.location.href = window.location.origin + window.location.pathname + '?_t=' + Date.now();
                 }}
-                style={{ padding: '0.65rem 1.25rem', backgroundColor: '#2563eb', color: '#ffffff', border: 'none', borderRadius: '0.5rem', fontWeight: '700', cursor: 'pointer', fontSize: '0.9rem', display: 'flex', alignItems: 'center', gap: '0.4rem' }}
+                style={{ padding: '0.65rem 1.25rem', backgroundColor: '#2563eb', color: '#ffffff', border: 'none', borderRadius: '0.5rem', fontWeight: '700', cursor: 'pointer', fontSize: '0.9rem', display: 'flex', alignItems: 'center', gap: '0.4rem', boxShadow: '0 2px 6px rgba(37,99,235,0.3)' }}
               >
-                🔄 Reload Page
+                🔄 புதுப்பித்து புதிய பதிவை ஏற்றவும் (Purge Cache & Reload)
               </button>
               <button
-                onClick={() => {
+                onClick={async () => {
                   try {
+                    if ('caches' in window) {
+                      const keys = await caches.keys();
+                      await Promise.all(keys.map(k => caches.delete(k)));
+                    }
+                    if ('serviceWorker' in navigator) {
+                      const registrations = await navigator.serviceWorker.getRegistrations();
+                      for (const reg of registrations) {
+                        await reg.unregister();
+                      }
+                    }
                     localStorage.removeItem('ghvdm_deleted_regs');
                   } catch (e) {}
-                  window.location.href = '/';
+                  window.location.href = window.location.origin + '/?_t=' + Date.now();
                 }}
                 style={{ padding: '0.65rem 1.25rem', backgroundColor: '#f1f5f9', color: '#334155', border: '1px solid #cbd5e1', borderRadius: '0.5rem', fontWeight: '700', cursor: 'pointer', fontSize: '0.9rem' }}
               >
-                🏠 Return to Home
+                🏠 Return to Home (முகப்புக்குச் செல்)
               </button>
             </div>
 
