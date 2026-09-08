@@ -3843,6 +3843,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
       return;
     }
 
+    const attachedProceeding = bulkPaymentForm.proceedingFileName || '';
     const selectedIds = Array.from(selectedBills);
     const selectedList = bills.filter(b => selectedBills.has(b.id));
     const totalNet = selectedList.reduce((sum, b) => sum + (parseFloat(b.amount) || parseFloat(b.billNetAmount) || 0), 0);

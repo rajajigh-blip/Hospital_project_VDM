@@ -568,8 +568,8 @@ public class BillWorkflowController {
             String targetNorm = targetStage.toUpperCase();
             if ("S1".equals(targetNorm) || "B1".equals(targetNorm)) targetNorm = "A1";
             else if ("S2".equals(targetNorm) || "B2".equals(targetNorm)) targetNorm = "A2";
-            else if ("B3".equals(targetNorm) || "CMCHIS".equals(targetNorm) || "CMCHIS-1".equals(targetNorm)) targetNorm = "A3";
-            else if ("ACCOUNTANT".equals(targetNorm)) targetNorm = "A4";
+            else if ("B3".equals(targetNorm) || "S3".equals(targetNorm)) targetNorm = "A3";
+            else if ("A4".equals(targetNorm) || "B4".equals(targetNorm) || "CMCHIS".equals(targetNorm) || "CMCHIS-1".equals(targetNorm) || "ACCOUNTANT".equals(targetNorm)) targetNorm = "A4";
             else if ("OS_VERIFIER".equals(targetNorm) || "SUPERINTENDENT".equals(targetNorm) || "VERIFIER".equals(targetNorm)) targetNorm = "OS";
             else if ("JAO_APPROVER".equals(targetNorm) || "APPROVER".equals(targetNorm)) targetNorm = "JAO";
             else if ("BILLING_ENTRY".equals(targetNorm) || "ENTRY".equals(targetNorm) || "NEW_BILLS".equals(targetNorm)) targetNorm = "BILLING_ENTRY";
@@ -603,6 +603,36 @@ public class BillWorkflowController {
                         regNosList.add(str);
                     }
                 }
+            }
+
+            if (payload.get("regNos") instanceof List) {
+                for (Object rObj : (List<?>) payload.get("regNos")) {
+                    if (rObj != null && !rObj.toString().isBlank()) {
+                        String cleanR = rObj.toString().trim();
+                        if (!regNosList.contains(cleanR)) regNosList.add(cleanR);
+                    }
+                }
+            }
+
+            if (!idsList.isEmpty() && regNosList.size() < idsList.size()) {
+                try {
+                    List<String> foundRegs = entityManager.createQuery(
+                        "SELECT b.billRegisterNo FROM NewBillDetail b WHERE b.id IN :ids AND b.billRegisterNo IS NOT NULL", String.class)
+                        .setParameter("ids", idsList).getResultList();
+                    for (String r : foundRegs) {
+                        if (r != null && !r.isBlank() && !regNosList.contains(r.trim())) {
+                            regNosList.add(r.trim());
+                        }
+                    }
+                    List<String> foundRcRegs = entityManager.createQuery(
+                        "SELECT b.billRegisterNo FROM AssistantBill b WHERE b.id IN :ids AND b.billRegisterNo IS NOT NULL", String.class)
+                        .setParameter("ids", idsList).getResultList();
+                    for (String r : foundRcRegs) {
+                        if (r != null && !r.isBlank() && !regNosList.contains(r.trim())) {
+                            regNosList.add(r.trim());
+                        }
+                    }
+                } catch (Exception ignored) {}
             }
 
             int chunkSize = 400;
@@ -747,15 +777,26 @@ public class BillWorkflowController {
                         var tgtQ = entityManager.createQuery("UPDATE " + finalTarget + " SET status = 'PENDING'" + whereSql);
                         if (hasIds) tgtQ.setParameter("ids", idChunk);
                         if (hasRegs) tgtQ.setParameter("regs", regChunk);
-                        int aff = tgtQ.executeUpdate();
-                        if (aff == 0 && hasRegs) {
+                        tgtQ.executeUpdate();
+
+                        if (hasRegs) {
                             List<NewBillDetail> masters = entityManager.createQuery("SELECT b FROM NewBillDetail b WHERE b.billRegisterNo IN :regs", NewBillDetail.class)
                                 .setParameter("regs", regChunk).getResultList();
                             for (NewBillDetail m : masters) {
-                                if ("A1".equalsIgnoreCase(finalTarget)) { A1 a = new A1(); copyMasterToAssistantBase(m, a); a.setStatus("PENDING"); a1Repository.save(a); }
-                                else if ("A2".equalsIgnoreCase(finalTarget)) { A2 a = new A2(); copyMasterToAssistantBase(m, a); a.setStatus("PENDING"); a2Repository.save(a); }
-                                else if ("A3".equalsIgnoreCase(finalTarget)) { A3 a = new A3(); copyMasterToAssistantBase(m, a); a.setStatus("PENDING"); a3Repository.save(a); }
-                                else if ("A4".equalsIgnoreCase(finalTarget)) { A4 a = new A4(); copyMasterToAssistantBase(m, a); a.setStatus("PENDING"); a4Repository.save(a); }
+                                String cleanReg = m.getBillRegisterNo() != null ? m.getBillRegisterNo().trim() : "";
+                                if ("A1".equalsIgnoreCase(finalTarget)) {
+                                    boolean exists = a1Repository.findAll().stream().anyMatch(a -> cleanReg.equalsIgnoreCase(a.getBillRegisterNo() != null ? a.getBillRegisterNo().trim() : ""));
+                                    if (!exists) { A1 a = new A1(); copyMasterToAssistantBase(m, a); a.setStatus("PENDING"); a1Repository.save(a); }
+                                } else if ("A2".equalsIgnoreCase(finalTarget)) {
+                                    boolean exists = a2Repository.findAll().stream().anyMatch(a -> cleanReg.equalsIgnoreCase(a.getBillRegisterNo() != null ? a.getBillRegisterNo().trim() : ""));
+                                    if (!exists) { A2 a = new A2(); copyMasterToAssistantBase(m, a); a.setStatus("PENDING"); a2Repository.save(a); }
+                                } else if ("A3".equalsIgnoreCase(finalTarget)) {
+                                    boolean exists = a3Repository.findAll().stream().anyMatch(a -> cleanReg.equalsIgnoreCase(a.getBillRegisterNo() != null ? a.getBillRegisterNo().trim() : ""));
+                                    if (!exists) { A3 a = new A3(); copyMasterToAssistantBase(m, a); a.setStatus("PENDING"); a3Repository.save(a); }
+                                } else if ("A4".equalsIgnoreCase(finalTarget)) {
+                                    boolean exists = a4Repository.findAll().stream().anyMatch(a -> cleanReg.equalsIgnoreCase(a.getBillRegisterNo() != null ? a.getBillRegisterNo().trim() : ""));
+                                    if (!exists) { A4 a = new A4(); copyMasterToAssistantBase(m, a); a.setStatus("PENDING"); a4Repository.save(a); }
+                                }
                             }
                         }
                     } catch (Exception ignored) {}

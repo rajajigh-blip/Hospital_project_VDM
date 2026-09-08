@@ -568,6 +568,8 @@ const MasterBillsView = ({ onBackToDash, initialSection = 'ALL', isAssistantView
   const [selectedBills, setSelectedBills] = useState(new Set());
   const [bulkStockOfficer, setBulkStockOfficer] = useState('');
   const [bulkForwarding, setBulkForwarding] = useState(false);
+  const [isRouting, setIsRouting] = useState(false);
+  const [bulkTargetAssistant, setBulkTargetAssistant] = useState('AUTO');
 
   const defaultOfficers = ['Stock officer-1', 'Stock officer-2', 'Stock officer-3', 'Stock officer-4', 'Stock officer-5'];
   const allOfficers = [...new Set([...defaultOfficers, ...bills.map(b => b.billForwardTo).filter(Boolean)])];
@@ -1080,6 +1082,252 @@ Please verify the Invoice Number before proceeding.`);
     }
   };
 
+  const handleAutoSplitAndForward = async (billsToRoute = null) => {
+    let targetBills = billsToRoute;
+    if (!targetBills || targetBills.length === 0) {
+      if (selectedSection !== 'ALL') {
+        targetBills = bills.filter(b => getBillSectionKey(b) === selectedSection && !isBillPaid(b));
+      } else {
+        targetBills = bills.filter(b => !isBillPaid(b));
+      }
+    }
+
+    if (targetBills.length === 0) {
+      alert('அனுப்புவதற்கு பில்கள் எதுவும் இல்லை! (No pending bills to forward)');
+      return;
+    }
+
+    const groups = {
+      A1: [],
+      A2: [],
+      A3: [],
+      CMCHIS: []
+    };
+
+    targetBills.forEach(b => {
+      const sec = getBillSectionKey(b);
+      if (groups[sec]) groups[sec].push(b);
+      else groups.A1.push(b);
+    });
+
+    const countsDesc = [];
+    if (groups.A1.length) countsDesc.push(`• Assistant 1 (B1): ${groups.A1.length} பில்கள்`);
+    if (groups.A2.length) countsDesc.push(`• Assistant 2 (B2): ${groups.A2.length} பில்கள்`);
+    if (groups.A3.length) countsDesc.push(`• Assistant 3 (B3): ${groups.A3.length} பில்கள்`);
+    if (groups.CMCHIS.length) countsDesc.push(`• CMCHIS (A4): ${groups.CMCHIS.length} பில்கள்`);
+
+    if (countsDesc.length === 0) {
+      alert('அனுப்புவதற்கு பில்கள் எதுவும் இல்லை!');
+      return;
+    }
+
+    const confirmMsg = `பில்களை பிரித்து அந்தந்த சம்மந்தப்பட்ட Assistant Dashboards-க்கு அனுப்பவா?\n\n${countsDesc.join('\n')}\n\nமொத்தம்: ${targetBills.length} பில்கள்`;
+    if (!window.confirm(confirmMsg)) return;
+
+    setIsRouting(true);
+    try {
+      const results = [];
+      for (const [sec, secBills] of Object.entries(groups)) {
+        if (secBills.length === 0) continue;
+        const ids = secBills.map(b => b.id).filter(Boolean);
+        const regNos = secBills.map(b => b.billRegisterNo ? String(b.billRegisterNo).trim() : '').filter(Boolean);
+
+        const res = await fetch(`${API_BASE_URL}/api/bills/workflow/move-bills`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            ids,
+            regNos,
+            targetStage: sec === 'CMCHIS' ? 'A4' : sec,
+            action: 'FORWARD',
+            sourceAssistant: 'MASTER',
+            reason: `Auto-split & routed to ${sec} Dashboard from Master View`
+          })
+        });
+        const data = await res.json();
+        if (data && data.success) {
+          results.push(`${sec === 'CMCHIS' ? 'CMCHIS (A4)' : sec}: ${secBills.length}`);
+        }
+      }
+
+      try {
+        const bc = new BroadcastChannel('hospital_sync_channel');
+        bc.postMessage({ type: 'BILLS_ROUTED_TO_ASSISTANTS' });
+      } catch (e) {}
+
+      setSuccessModal({
+        isOpen: true,
+        message: `✅ பில்கள் பிரிக்கப்பட்டு சம்மந்தப்பட்ட Assistant Dashboards-க்கு வெற்றிகரமாக அனுப்பப்பட்டன!\n\n${results.join(', ')}`
+      });
+      setSelectedBills(new Set());
+      await fetchBills();
+    } catch (err) {
+      console.error('Error auto routing bills:', err);
+      setError('பில்களை அனுப்புவதில் பிழை ஏற்பட்டது. (Error routing bills)');
+    } finally {
+      setIsRouting(false);
+    }
+  };
+
+  const handleForwardSection = async (sec) => {
+    const secBills = bills.filter(b => getBillSectionKey(b) === sec && !isBillPaid(b));
+    if (secBills.length === 0) {
+      alert(`இந்த பிரிவில் (${sec}) அனுப்புவதற்கு காத்திருப்பு பில்கள் எதுவும் இல்லை!`);
+      return;
+    }
+
+    const secName = sec === 'A1' ? 'Assistant 1 (B1)' :
+                    sec === 'A2' ? 'Assistant 2 (B2)' :
+                    sec === 'A3' ? 'Assistant 3 (B3)' : 'CMCHIS (A4)';
+
+    if (!window.confirm(`${secBills.length} பில்களை "${secName}" Dashboard-க்கு அனுப்பவா?`)) return;
+
+    setIsRouting(true);
+    try {
+      const ids = secBills.map(b => b.id).filter(Boolean);
+      const regNos = secBills.map(b => b.billRegisterNo ? String(b.billRegisterNo).trim() : '').filter(Boolean);
+
+      const res = await fetch(`${API_BASE_URL}/api/bills/workflow/move-bills`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ids,
+          regNos,
+          targetStage: sec === 'CMCHIS' ? 'A4' : sec,
+          action: 'FORWARD',
+          sourceAssistant: 'MASTER',
+          reason: `Forwarded to ${secName} Dashboard from Master View`
+        })
+      });
+      const data = await res.json();
+      if (data && data.success) {
+        try {
+          const bc = new BroadcastChannel('hospital_sync_channel');
+          bc.postMessage({ type: 'BILLS_ROUTED_TO_ASSISTANTS', targetAssistant: sec });
+        } catch (e) {}
+
+        setSuccessModal({
+          isOpen: true,
+          message: `✅ ${secBills.length} பில்கள் வெற்றிகரமாக ${secName} Dashboard-க்கு அனுப்பப்பட்டன!`
+        });
+        setSelectedBills(new Set());
+        await fetchBills();
+      } else {
+        setError(data.message || 'Failed to forward bills');
+      }
+    } catch (err) {
+      console.error('Error forwarding section bills:', err);
+      setError('Connection error');
+    } finally {
+      setIsRouting(false);
+    }
+  };
+
+  const handleBulkForwardToAssistant = async (targetSec = 'AUTO') => {
+    if (selectedBills.size === 0) {
+      alert('தயவுசெய்து பில்களை தேர்ந்தெடுக்கவும்! (Please select bills)');
+      return;
+    }
+
+    const selectedList = bills.filter(b => selectedBills.has(b.id));
+    if (targetSec === 'AUTO') {
+      await handleAutoSplitAndForward(selectedList);
+      return;
+    }
+
+    const secName = targetSec === 'A1' ? 'Assistant 1 (B1)' :
+                    targetSec === 'A2' ? 'Assistant 2 (B2)' :
+                    targetSec === 'A3' ? 'Assistant 3 (B3)' : 'CMCHIS (A4)';
+
+    if (!window.confirm(`தேர்ந்தெடுக்கப்பட்ட ${selectedList.length} பில்களை "${secName}" Dashboard-க்கு அனுப்பவா?`)) return;
+
+    setIsRouting(true);
+    try {
+      const ids = selectedList.map(b => b.id).filter(Boolean);
+      const regNos = selectedList.map(b => b.billRegisterNo ? String(b.billRegisterNo).trim() : '').filter(Boolean);
+
+      const res = await fetch(`${API_BASE_URL}/api/bills/workflow/move-bills`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ids,
+          regNos,
+          targetStage: targetSec === 'CMCHIS' ? 'A4' : targetSec,
+          action: 'FORWARD',
+          sourceAssistant: 'MASTER',
+          reason: `Bulk forwarded to ${secName} Dashboard`
+        })
+      });
+      const data = await res.json();
+      if (data && data.success) {
+        try {
+          const bc = new BroadcastChannel('hospital_sync_channel');
+          bc.postMessage({ type: 'BILLS_ROUTED_TO_ASSISTANTS', targetAssistant: targetSec });
+        } catch (e) {}
+
+        setSuccessModal({
+          isOpen: true,
+          message: `✅ ${selectedList.length} பில்கள் வெற்றிகரமாக ${secName} Dashboard-க்கு அனுப்பப்பட்டன!`
+        });
+        setSelectedBills(new Set());
+        await fetchBills();
+      } else {
+        setError(data.message || 'Failed to forward bills');
+      }
+    } catch (err) {
+      console.error('Error in bulk forward:', err);
+      setError('Connection error');
+    } finally {
+      setIsRouting(false);
+    }
+  };
+
+  const handleSingleForwardToAssistant = async (bill) => {
+    const sec = getBillSectionKey(bill);
+    const secName = sec === 'A1' ? 'Assistant 1 (B1)' :
+                    sec === 'A2' ? 'Assistant 2 (B2)' :
+                    sec === 'A3' ? 'Assistant 3 (B3)' : 'CMCHIS (A4)';
+
+    const displayNo = formatBillRegisterNo(bill.billRegisterNo, bill.receivedDate, bill.invoiceDate, bill.id);
+    if (!window.confirm(`பில் "${displayNo}" ஐ "${secName}" Dashboard-க்கு அனுப்பவா?`)) return;
+
+    setIsRouting(true);
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/bills/workflow/move-bills`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ids: bill.id ? [bill.id] : [],
+          regNos: bill.billRegisterNo ? [String(bill.billRegisterNo).trim()] : [],
+          targetStage: sec === 'CMCHIS' ? 'A4' : sec,
+          action: 'FORWARD',
+          sourceAssistant: 'MASTER',
+          reason: `Forwarded to ${secName} Dashboard`
+        })
+      });
+      const data = await res.json();
+      if (data && data.success) {
+        try {
+          const bc = new BroadcastChannel('hospital_sync_channel');
+          bc.postMessage({ type: 'BILLS_ROUTED_TO_ASSISTANTS', targetAssistant: sec });
+        } catch (e) {}
+
+        setSuccessModal({
+          isOpen: true,
+          message: `✅ பில் "${displayNo}" வெற்றிகரமாக ${secName} Dashboard-க்கு அனுப்பப்பட்டது!`
+        });
+        await fetchBills();
+      } else {
+        setError(data.message || 'Failed to forward bill');
+      }
+    } catch (err) {
+      console.error('Error forwarding single bill:', err);
+      setError('Connection error');
+    } finally {
+      setIsRouting(false);
+    }
+  };
+
   const exportSpecificBills = (billsList, filename) => {
     // 1. Group bills by company
     const groups = {};
@@ -1473,120 +1721,146 @@ Please verify the Invoice Number before proceeding.`);
 
       {/* SECTION TABS: JAO Central Master vs Assistant 1, 2, 3, CMCHIS */}
       {!isAssistantView ? (
-        <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '1rem', flexWrap: 'wrap', backgroundColor: '#f8fafc', padding: '0.6rem', borderRadius: '0.6rem', border: '1.5px solid #e2e8f0' }}>
-          <button
-            onClick={() => setSelectedSection('ALL')}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '0.5rem',
-              padding: '0.5rem 1rem',
-              borderRadius: '0.4rem',
-              border: selectedSection === 'ALL' ? '2.5px solid #4f46e5' : '1px solid #cbd5e1',
-              backgroundColor: selectedSection === 'ALL' ? '#4f46e5' : '#ffffff',
-              color: selectedSection === 'ALL' ? '#ffffff' : '#334155',
-              cursor: 'pointer',
-              fontWeight: '700',
-              fontSize: '0.85rem',
-              boxShadow: selectedSection === 'ALL' ? '0 3px 8px rgba(79, 70, 229, 0.25)' : 'none'
-            }}
-          >
-            🏢 JAO Central Master (அனைத்து பிரிவுகளும்)
-            <span style={{ backgroundColor: selectedSection === 'ALL' ? '#ffffff' : '#e0e7ff', color: selectedSection === 'ALL' ? '#4f46e5' : '#3730a3', fontSize: '0.75rem', padding: '0.1rem 0.45rem', borderRadius: '9999px', fontWeight: '800' }}>
-              {bills.length}
-            </span>
-          </button>
+        <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '1rem', flexWrap: 'wrap', backgroundColor: '#f8fafc', padding: '0.6rem', borderRadius: '0.6rem', border: '1.5px solid #e2e8f0', alignItems: 'center', justifyContent: 'space-between' }}>
+          <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center' }}>
+            <button
+              onClick={() => setSelectedSection('ALL')}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.5rem',
+                padding: '0.5rem 1rem',
+                borderRadius: '0.4rem',
+                border: selectedSection === 'ALL' ? '2.5px solid #4f46e5' : '1px solid #cbd5e1',
+                backgroundColor: selectedSection === 'ALL' ? '#4f46e5' : '#ffffff',
+                color: selectedSection === 'ALL' ? '#ffffff' : '#334155',
+                cursor: 'pointer',
+                fontWeight: '700',
+                fontSize: '0.85rem',
+                boxShadow: selectedSection === 'ALL' ? '0 3px 8px rgba(79, 70, 229, 0.25)' : 'none'
+              }}
+            >
+              🏢 JAO Central Master (அனைத்து பிரிவுகளும்)
+              <span style={{ backgroundColor: selectedSection === 'ALL' ? '#ffffff' : '#e0e7ff', color: selectedSection === 'ALL' ? '#4f46e5' : '#3730a3', fontSize: '0.75rem', padding: '0.1rem 0.45rem', borderRadius: '9999px', fontWeight: '800' }}>
+                {bills.length}
+              </span>
+            </button>
 
-          <button
-            onClick={() => setSelectedSection('A1')}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '0.5rem',
-              padding: '0.5rem 1rem',
-              borderRadius: '0.4rem',
-              border: selectedSection === 'A1' ? '2.5px solid #0284c7' : '1px solid #cbd5e1',
-              backgroundColor: selectedSection === 'A1' ? '#0284c7' : '#ffffff',
-              color: selectedSection === 'A1' ? '#ffffff' : '#334155',
-              cursor: 'pointer',
-              fontWeight: '700',
-              fontSize: '0.85rem',
-              boxShadow: selectedSection === 'A1' ? '0 3px 8px rgba(2, 132, 199, 0.25)' : 'none'
-            }}
-          >
-            👤 Assistant 1 (B1) Master
-            <span style={{ backgroundColor: selectedSection === 'A1' ? '#ffffff' : '#e0f2fe', color: selectedSection === 'A1' ? '#0284c7' : '#0369a1', fontSize: '0.75rem', padding: '0.1rem 0.45rem', borderRadius: '9999px', fontWeight: '800' }}>
-              {bills.filter(b => getBillSectionKey(b) === 'A1').length}
-            </span>
-          </button>
+            <button
+              onClick={() => setSelectedSection('A1')}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.5rem',
+                padding: '0.5rem 1rem',
+                borderRadius: '0.4rem',
+                border: selectedSection === 'A1' ? '2.5px solid #0284c7' : '1px solid #cbd5e1',
+                backgroundColor: selectedSection === 'A1' ? '#0284c7' : '#ffffff',
+                color: selectedSection === 'A1' ? '#ffffff' : '#334155',
+                cursor: 'pointer',
+                fontWeight: '700',
+                fontSize: '0.85rem',
+                boxShadow: selectedSection === 'A1' ? '0 3px 8px rgba(2, 132, 199, 0.25)' : 'none'
+              }}
+            >
+              👤 Assistant 1 (B1) Master
+              <span style={{ backgroundColor: selectedSection === 'A1' ? '#ffffff' : '#e0f2fe', color: selectedSection === 'A1' ? '#0284c7' : '#0369a1', fontSize: '0.75rem', padding: '0.1rem 0.45rem', borderRadius: '9999px', fontWeight: '800' }}>
+                {bills.filter(b => getBillSectionKey(b) === 'A1').length}
+              </span>
+            </button>
 
-          <button
-            onClick={() => setSelectedSection('A2')}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '0.5rem',
-              padding: '0.5rem 1rem',
-              borderRadius: '0.4rem',
-              border: selectedSection === 'A2' ? '2.5px solid #0d9488' : '1px solid #cbd5e1',
-              backgroundColor: selectedSection === 'A2' ? '#0d9488' : '#ffffff',
-              color: selectedSection === 'A2' ? '#ffffff' : '#334155',
-              cursor: 'pointer',
-              fontWeight: '700',
-              fontSize: '0.85rem',
-              boxShadow: selectedSection === 'A2' ? '0 3px 8px rgba(13, 148, 136, 0.25)' : 'none'
-            }}
-          >
-            👤 Assistant 2 (B2) Master
-            <span style={{ backgroundColor: selectedSection === 'A2' ? '#ffffff' : '#ccfbf1', color: selectedSection === 'A2' ? '#0d9488' : '#0f766e', fontSize: '0.75rem', padding: '0.1rem 0.45rem', borderRadius: '9999px', fontWeight: '800' }}>
-              {bills.filter(b => getBillSectionKey(b) === 'A2').length}
-            </span>
-          </button>
+            <button
+              onClick={() => setSelectedSection('A2')}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.5rem',
+                padding: '0.5rem 1rem',
+                borderRadius: '0.4rem',
+                border: selectedSection === 'A2' ? '2.5px solid #0d9488' : '1px solid #cbd5e1',
+                backgroundColor: selectedSection === 'A2' ? '#0d9488' : '#ffffff',
+                color: selectedSection === 'A2' ? '#ffffff' : '#334155',
+                cursor: 'pointer',
+                fontWeight: '700',
+                fontSize: '0.85rem',
+                boxShadow: selectedSection === 'A2' ? '0 3px 8px rgba(13, 148, 136, 0.25)' : 'none'
+              }}
+            >
+              👤 Assistant 2 (B2) Master
+              <span style={{ backgroundColor: selectedSection === 'A2' ? '#ffffff' : '#ccfbf1', color: selectedSection === 'A2' ? '#0d9488' : '#0f766e', fontSize: '0.75rem', padding: '0.1rem 0.45rem', borderRadius: '9999px', fontWeight: '800' }}>
+                {bills.filter(b => getBillSectionKey(b) === 'A2').length}
+              </span>
+            </button>
 
-          <button
-            onClick={() => setSelectedSection('A3')}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '0.5rem',
-              padding: '0.5rem 1rem',
-              borderRadius: '0.4rem',
-              border: selectedSection === 'A3' ? '2.5px solid #d97706' : '1px solid #cbd5e1',
-              backgroundColor: selectedSection === 'A3' ? '#d97706' : '#ffffff',
-              color: selectedSection === 'A3' ? '#ffffff' : '#334155',
-              cursor: 'pointer',
-              fontWeight: '700',
-              fontSize: '0.85rem',
-              boxShadow: selectedSection === 'A3' ? '0 3px 8px rgba(217, 119, 6, 0.25)' : 'none'
-            }}
-          >
-            👤 Assistant 3 (B3) Master
-            <span style={{ backgroundColor: selectedSection === 'A3' ? '#ffffff' : '#fef3c7', color: selectedSection === 'A3' ? '#d97706' : '#b45309', fontSize: '0.75rem', padding: '0.1rem 0.45rem', borderRadius: '9999px', fontWeight: '800' }}>
-              {bills.filter(b => getBillSectionKey(b) === 'A3').length}
-            </span>
-          </button>
+            <button
+              onClick={() => setSelectedSection('A3')}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.5rem',
+                padding: '0.5rem 1rem',
+                borderRadius: '0.4rem',
+                border: selectedSection === 'A3' ? '2.5px solid #d97706' : '1px solid #cbd5e1',
+                backgroundColor: selectedSection === 'A3' ? '#d97706' : '#ffffff',
+                color: selectedSection === 'A3' ? '#ffffff' : '#334155',
+                cursor: 'pointer',
+                fontWeight: '700',
+                fontSize: '0.85rem',
+                boxShadow: selectedSection === 'A3' ? '0 3px 8px rgba(217, 119, 6, 0.25)' : 'none'
+              }}
+            >
+              👤 Assistant 3 (B3) Master
+              <span style={{ backgroundColor: selectedSection === 'A3' ? '#ffffff' : '#fef3c7', color: selectedSection === 'A3' ? '#d97706' : '#b45309', fontSize: '0.75rem', padding: '0.1rem 0.45rem', borderRadius: '9999px', fontWeight: '800' }}>
+                {bills.filter(b => getBillSectionKey(b) === 'A3').length}
+              </span>
+            </button>
 
+            <button
+              onClick={() => setSelectedSection('CMCHIS')}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.5rem',
+                padding: '0.5rem 1rem',
+                borderRadius: '0.4rem',
+                border: selectedSection === 'CMCHIS' ? '2.5px solid #7c3aed' : '1px solid #cbd5e1',
+                backgroundColor: selectedSection === 'CMCHIS' ? '#7c3aed' : '#ffffff',
+                color: selectedSection === 'CMCHIS' ? '#ffffff' : '#334155',
+                cursor: 'pointer',
+                fontWeight: '700',
+                fontSize: '0.85rem',
+                boxShadow: selectedSection === 'CMCHIS' ? '0 3px 8px rgba(124, 58, 237, 0.25)' : 'none'
+              }}
+            >
+              🏥 CMCHIS (A4) Master
+              <span style={{ backgroundColor: selectedSection === 'CMCHIS' ? '#ffffff' : '#ede9fe', color: selectedSection === 'CMCHIS' ? '#7c3aed' : '#6d28d9', fontSize: '0.75rem', padding: '0.1rem 0.45rem', borderRadius: '9999px', fontWeight: '800' }}>
+                {bills.filter(b => getBillSectionKey(b) === 'CMCHIS').length}
+              </span>
+            </button>
+          </div>
+
+          {/* Master "Auto-Split & Send to Dashboards" Button */}
           <button
-            onClick={() => setSelectedSection('CMCHIS')}
+            onClick={() => handleAutoSplitAndForward()}
+            disabled={isRouting}
             style={{
               display: 'flex',
               alignItems: 'center',
               gap: '0.5rem',
-              padding: '0.5rem 1rem',
-              borderRadius: '0.4rem',
-              border: selectedSection === 'CMCHIS' ? '2.5px solid #7c3aed' : '1px solid #cbd5e1',
-              backgroundColor: selectedSection === 'CMCHIS' ? '#7c3aed' : '#ffffff',
-              color: selectedSection === 'CMCHIS' ? '#ffffff' : '#334155',
-              cursor: 'pointer',
-              fontWeight: '700',
-              fontSize: '0.85rem',
-              boxShadow: selectedSection === 'CMCHIS' ? '0 3px 8px rgba(124, 58, 237, 0.25)' : 'none'
+              padding: '0.55rem 1.15rem',
+              borderRadius: '0.5rem',
+              border: 'none',
+              background: 'linear-gradient(135deg, #059669 0%, #10b981 100%)',
+              color: '#ffffff',
+              cursor: isRouting ? 'wait' : 'pointer',
+              fontWeight: '800',
+              fontSize: '0.88rem',
+              boxShadow: '0 3px 10px rgba(16, 185, 129, 0.35)',
+              whiteSpace: 'nowrap'
             }}
+            title="பில்களை பிரித்து அந்தந்த சம்மந்தப்பட்ட Assistant Dashboard-க்கு அனுப்பவும்"
           >
-            🏥 CMCHIS (A4) Master
-            <span style={{ backgroundColor: selectedSection === 'CMCHIS' ? '#ffffff' : '#ede9fe', color: selectedSection === 'CMCHIS' ? '#7c3aed' : '#6d28d9', fontSize: '0.75rem', padding: '0.1rem 0.45rem', borderRadius: '9999px', fontWeight: '800' }}>
-              {bills.filter(b => getBillSectionKey(b) === 'CMCHIS').length}
-            </span>
+            {isRouting ? '⏳ அனுப்புகிறது...' : '🚀 பிரித்து சம்மந்தப்பட்ட Dashboard-க்கு அனுப்பவும்'}
           </button>
         </div>
       ) : (
@@ -1605,6 +1879,134 @@ Please verify the Invoice Number before proceeding.`);
           </div>
         </div>
       )}
+
+      {/* DEDICATED SECTION ACTION & ROUTING BAR */}
+      <div style={{
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        marginBottom: '1rem',
+        backgroundColor: selectedSection === 'A1' ? '#f0f9ff' :
+                         selectedSection === 'A2' ? '#f0fdfa' :
+                         selectedSection === 'A3' ? '#fffbeb' :
+                         selectedSection === 'CMCHIS' ? '#faf5ff' : '#f8fafc',
+        padding: '0.75rem 1.25rem',
+        borderRadius: '0.6rem',
+        border: `1.5px solid ${
+          selectedSection === 'A1' ? '#bae6fd' :
+          selectedSection === 'A2' ? '#99f6e4' :
+          selectedSection === 'A3' ? '#fde68a' :
+          selectedSection === 'CMCHIS' ? '#e9d5ff' : '#cbd5e1'
+        }`,
+        flexWrap: 'wrap',
+        gap: '0.75rem'
+      }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+          <span style={{ fontSize: '1.25rem' }}>
+            {selectedSection === 'A1' ? '👤' :
+             selectedSection === 'A2' ? '👤' :
+             selectedSection === 'A3' ? '👤' :
+             selectedSection === 'CMCHIS' ? '🏥' : '🏢'}
+          </span>
+          <div>
+            <div style={{ fontWeight: '800', color: '#1e293b', fontSize: '0.95rem' }}>
+              {selectedSection === 'ALL' ? '🏢 JAO Central Master — பில்களை பிரித்து அனுப்பும் பகுதி' :
+               selectedSection === 'A1' ? '👤 Assistant 1 (B1) Master — பில்கள் பதிவு' :
+               selectedSection === 'A2' ? '👤 Assistant 2 (B2) Master — பில்கள் பதிவு' :
+               selectedSection === 'A3' ? '👤 Assistant 3 (B3) Master — பில்கள் பதிவு' :
+               '🏥 CMCHIS (A4) Master — பில்கள் பதிவு'}
+            </div>
+            <div style={{ fontSize: '0.8rem', color: '#64748b' }}>
+              {selectedSection === 'ALL'
+                ? `மொத்தம் ${bills.filter(b => !isBillPaid(b)).length} பில்கள் காத்திருப்பில் உள்ளன. பில்களை பிரித்து அந்தந்த Assistant Dashboard-களுக்கு அனுப்பலாம்.`
+                : `இந்த பிரிவில் ${bills.filter(b => getBillSectionKey(b) === selectedSection && !isBillPaid(b)).length} பில்கள் காத்திருப்பில் உள்ளன.`}
+            </div>
+          </div>
+        </div>
+
+        <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
+          {selectedSection === 'ALL' ? (
+            <>
+              <button
+                onClick={() => handleForwardSection('A1')}
+                disabled={isRouting || bills.filter(b => getBillSectionKey(b) === 'A1' && !isBillPaid(b)).length === 0}
+                style={{ padding: '0.45rem 0.85rem', borderRadius: '0.4rem', border: '1px solid #0284c7', backgroundColor: '#e0f2fe', color: '#0369a1', fontWeight: '700', fontSize: '0.82rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.3rem' }}
+                title="Forward all Assistant 1 bills to B1 Dashboard"
+              >
+                👤 B1 Dashboard ({bills.filter(b => getBillSectionKey(b) === 'A1' && !isBillPaid(b)).length})
+              </button>
+              <button
+                onClick={() => handleForwardSection('A2')}
+                disabled={isRouting || bills.filter(b => getBillSectionKey(b) === 'A2' && !isBillPaid(b)).length === 0}
+                style={{ padding: '0.45rem 0.85rem', borderRadius: '0.4rem', border: '1px solid #0d9488', backgroundColor: '#ccfbf1', color: '#0f766e', fontWeight: '700', fontSize: '0.82rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.3rem' }}
+                title="Forward all Assistant 2 bills to B2 Dashboard"
+              >
+                👤 B2 Dashboard ({bills.filter(b => getBillSectionKey(b) === 'A2' && !isBillPaid(b)).length})
+              </button>
+              <button
+                onClick={() => handleForwardSection('A3')}
+                disabled={isRouting || bills.filter(b => getBillSectionKey(b) === 'A3' && !isBillPaid(b)).length === 0}
+                style={{ padding: '0.45rem 0.85rem', borderRadius: '0.4rem', border: '1px solid #d97706', backgroundColor: '#fef3c7', color: '#b45309', fontWeight: '700', fontSize: '0.82rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.3rem' }}
+                title="Forward all Assistant 3 bills to B3 Dashboard"
+              >
+                👤 B3 Dashboard ({bills.filter(b => getBillSectionKey(b) === 'A3' && !isBillPaid(b)).length})
+              </button>
+              <button
+                onClick={() => handleForwardSection('CMCHIS')}
+                disabled={isRouting || bills.filter(b => getBillSectionKey(b) === 'CMCHIS' && !isBillPaid(b)).length === 0}
+                style={{ padding: '0.45rem 0.85rem', borderRadius: '0.4rem', border: '1px solid #7c3aed', backgroundColor: '#ede9fe', color: '#6d28d9', fontWeight: '700', fontSize: '0.82rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.3rem' }}
+                title="Forward all CMCHIS bills to CMCHIS (A4) Dashboard"
+              >
+                🏥 CMCHIS (A4) Dashboard ({bills.filter(b => getBillSectionKey(b) === 'CMCHIS' && !isBillPaid(b)).length})
+              </button>
+              <button
+                onClick={() => handleAutoSplitAndForward()}
+                disabled={isRouting || bills.filter(b => !isBillPaid(b)).length === 0}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.45rem',
+                  padding: '0.5rem 1.1rem',
+                  borderRadius: '0.45rem',
+                  border: 'none',
+                  backgroundColor: '#059669',
+                  color: '#ffffff',
+                  fontWeight: '800',
+                  fontSize: '0.85rem',
+                  cursor: isRouting ? 'wait' : 'pointer',
+                  boxShadow: '0 2px 6px rgba(5, 150, 105, 0.3)'
+                }}
+              >
+                {isRouting ? '⏳ அனுப்புகிறது...' : '🚀 அனைத்தையும் பிரித்து Dashboard-க்கு அனுப்பவும்'}
+              </button>
+            </>
+          ) : (
+            <button
+              onClick={() => handleForwardSection(selectedSection)}
+              disabled={isRouting || bills.filter(b => getBillSectionKey(b) === selectedSection && !isBillPaid(b)).length === 0}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.45rem',
+                padding: '0.55rem 1.25rem',
+                borderRadius: '0.45rem',
+                border: 'none',
+                backgroundColor: bills.filter(b => getBillSectionKey(b) === selectedSection && !isBillPaid(b)).length === 0 ? '#94a3b8' :
+                  selectedSection === 'A1' ? '#0284c7' :
+                  selectedSection === 'A2' ? '#0d9488' :
+                  selectedSection === 'A3' ? '#d97706' : '#7c3aed',
+                color: '#ffffff',
+                fontWeight: '800',
+                fontSize: '0.88rem',
+                cursor: (isRouting || bills.filter(b => getBillSectionKey(b) === selectedSection && !isBillPaid(b)).length === 0) ? 'not-allowed' : 'pointer',
+                boxShadow: bills.filter(b => getBillSectionKey(b) === selectedSection && !isBillPaid(b)).length === 0 ? 'none' : '0 3px 8px rgba(0,0,0,0.2)'
+              }}
+            >
+              {isRouting ? '⏳ அனுப்புகிறது...' : `📤 ${selectedSection === 'CMCHIS' ? 'CMCHIS (A4)' : selectedSection === 'A1' ? 'Assistant 1 (B1)' : selectedSection === 'A2' ? 'Assistant 2 (B2)' : 'Assistant 3 (B3)'} Dashboard-க்கு அனுப்பவும் (${bills.filter(b => getBillSectionKey(b) === selectedSection && !isBillPaid(b)).length})`}
+            </button>
+          )}
+        </div>
+      </div>
 
       {/* MASTER SUB-TABS: Active Master / Paid List / Audit History */}
       <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '1.25rem', borderBottom: '2px solid #e2e8f0', paddingBottom: '0.5rem', flexWrap: 'wrap' }}>
@@ -1824,6 +2226,54 @@ Please verify the Invoice Number before proceeding.`);
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', padding: '0.85rem 1.25rem', backgroundColor: '#eef2ff', border: '2px solid #6366f1', borderRadius: '0.75rem', marginBottom: '1rem', flexWrap: 'wrap' }}>
           <span style={{ fontWeight: '700', color: '#3730a3', fontSize: '0.9rem' }}>✓ {selectedBills.size} bill{selectedBills.size > 1 ? 's' : ''} selected</span>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', marginLeft: 'auto', flexWrap: 'wrap' }}>
+            {/* Quick Auto-Split to Respective Assistant Dashboards */}
+            <button
+              onClick={() => handleBulkForwardToAssistant('AUTO')}
+              disabled={isRouting}
+              style={{
+                padding: '0.5rem 1.15rem',
+                backgroundColor: '#059669',
+                color: 'white',
+                border: 'none',
+                borderRadius: '0.5rem',
+                fontWeight: '700',
+                fontSize: '0.88rem',
+                cursor: isRouting ? 'wait' : 'pointer',
+                whiteSpace: 'nowrap',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.4rem',
+                boxShadow: '0 2px 6px rgba(5, 150, 105, 0.3)'
+              }}
+              title="தேர்ந்தெடுக்கப்பட்ட பில்களை அவற்றின் பிரிவுக்கேற்ப அந்தந்த Assistant Dashboard-க்கு அனுப்பவும்"
+            >
+              {isRouting ? '⏳ அனுப்புகிறது...' : `🚀 பிரித்து Dashboard-க்கு அனுப்பவும் (${selectedBills.size})`}
+            </button>
+
+            {/* Target Assistant Dropdown */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
+              <select
+                value={bulkTargetAssistant}
+                onChange={e => setBulkTargetAssistant(e.target.value)}
+                style={{ padding: '0.5rem 0.8rem', border: '2px solid #059669', borderRadius: '0.5rem', fontSize: '0.88rem', outline: 'none', backgroundColor: 'white', color: '#065f46', fontWeight: '700', cursor: 'pointer' }}
+              >
+                <option value="AUTO">🎯 Auto (Respective Section)</option>
+                <option value="A1">👤 Assistant 1 (B1)</option>
+                <option value="A2">👤 Assistant 2 (B2)</option>
+                <option value="A3">👤 Assistant 3 (B3)</option>
+                <option value="CMCHIS">🏥 CMCHIS (A4)</option>
+              </select>
+              <button
+                onClick={() => handleBulkForwardToAssistant(bulkTargetAssistant)}
+                disabled={isRouting}
+                style={{ padding: '0.5rem 0.9rem', backgroundColor: '#047857', color: 'white', border: 'none', borderRadius: '0.5rem', fontWeight: '700', fontSize: '0.88rem', cursor: isRouting ? 'wait' : 'pointer', whiteSpace: 'nowrap' }}
+              >
+                {isRouting ? '...' : '➡️ Send'}
+              </button>
+            </div>
+
+            <div style={{ width: '2px', height: '24px', backgroundColor: '#c7d2fe', margin: '0 0.2rem' }} />
+
             <label style={{ fontWeight: '700', color: '#4338ca', fontSize: '0.88rem', whiteSpace: 'nowrap' }}>📤 Forward to Stock Officer:</label>
             <select
               value={bulkStockOfficer}
@@ -2103,9 +2553,21 @@ Please verify the Invoice Number before proceeding.`);
 
                     {/* 27: Actions */}
                     <td style={tdStyle({ whiteSpace: 'nowrap' })} onClick={e => e.stopPropagation()}>
-                      <button onClick={(e) => handleEditClick(e, b)} style={{ padding: '0.3rem 0.6rem', backgroundColor: '#e0e7ff', color: '#4f46e5', border: '1px solid #c7d2fe', borderRadius: '0.3rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.3rem', fontSize: '0.75rem', fontWeight: '600' }}>
-                        <Edit2 size={12} /> Edit
-                      </button>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                        <button onClick={(e) => handleEditClick(e, b)} style={{ padding: '0.3rem 0.55rem', backgroundColor: '#e0e7ff', color: '#4f46e5', border: '1px solid #c7d2fe', borderRadius: '0.3rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.25rem', fontSize: '0.75rem', fontWeight: '600' }}>
+                          <Edit2 size={12} /> Edit
+                        </button>
+                        {!isBillPaid(b) && (
+                          <button
+                            onClick={(e) => { e.stopPropagation(); handleSingleForwardToAssistant(b); }}
+                            disabled={isRouting}
+                            style={{ padding: '0.3rem 0.55rem', backgroundColor: '#ecfdf5', color: '#047857', border: '1px solid #a7f3d0', borderRadius: '0.3rem', cursor: isRouting ? 'wait' : 'pointer', display: 'flex', alignItems: 'center', gap: '0.25rem', fontSize: '0.75rem', fontWeight: '700' }}
+                            title={`Forward to ${getBillSectionKey(b) === 'CMCHIS' ? 'CMCHIS (A4)' : getBillSectionKey(b)} Dashboard`}
+                          >
+                            📤 {getBillSectionKey(b) === 'CMCHIS' ? 'CMCHIS' : getBillSectionKey(b)}
+                          </button>
+                        )}
+                      </div>
                     </td>
 
                     {/* 28: Delete */}
