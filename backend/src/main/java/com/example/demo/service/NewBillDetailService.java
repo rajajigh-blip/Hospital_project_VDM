@@ -1238,6 +1238,8 @@ public class NewBillDetailService {
                 bill.setCompanyNameAndAddress(payload.get("companyNameAndAddress") != null ? payload.get("companyNameAndAddress").toString() : null);
             if (payload.containsKey("invoiceNo"))
                 bill.setInvoiceNo(payload.get("invoiceNo") != null ? payload.get("invoiceNo").toString() : null);
+            if (payload.containsKey("invoiceSubNo"))
+                bill.setInvoiceSubNo(payload.get("invoiceSubNo") != null ? payload.get("invoiceSubNo").toString() : null);
             if (payload.containsKey("invoiceDate") && payload.get("invoiceDate") != null
                     && !payload.get("invoiceDate").toString().isBlank())
                 bill.setInvoiceDate(java.time.LocalDate.parse(payload.get("invoiceDate").toString()));

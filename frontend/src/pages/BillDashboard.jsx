@@ -419,11 +419,33 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
   const supplyOrderInputRef = useRef(null);
   const bulkFileInputRef = useRef(null);
 
+  // Focus Navigation Refs for 1 -> 2 -> 3 -> 4 -> 5 -> 1 Loop
+  const companyInputRef = useRef(null);
+  const invoiceDateInputRef = useRef(null);
+  const invoiceNoInputRef = useRef(null);
+  const amountInputRef = useRef(null);
+  const saveButtonRef = useRef(null);
+
+  // Edit Option Toggle (Default OFF: Only 1-5 shown)
+  const [showAdditionalDetails, setShowAdditionalDetails] = useState(false);
+  // Edit Invoice Sub No. Toggle (Default OFF: Mouse-only)
+  const [showInvoiceSubNo, setShowInvoiceSubNo] = useState(false);
+
   useEffect(() => {
     document.title = 'Billing Entry Dashboard';
   }, []);
 
   const [entryMode, setEntryMode] = useState('single'); // 'single' or 'bulk'
+
+  // Automatic focus to 1. Company Name whenever opening New Bill Entry
+  useEffect(() => {
+    if (activeTab === 'NEW_BILL' && entryMode === 'single') {
+      const timer = setTimeout(() => {
+        companyInputRef.current?.focus();
+      }, 100);
+      return () => clearTimeout(timer);
+    }
+  }, [activeTab, entryMode]);
   const [bulkFile, setBulkFile] = useState(null);
   const [bulkData, setBulkData] = useState([]);
   const [validatedRows, setValidatedRows] = useState([]);
@@ -443,6 +465,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
     companyName: '',
     address: '',
     invoiceNo: '',
+    invoiceSubNo: '',
     invoiceDate: '',
     amount: '',
     supplyOrderNo: '',
@@ -495,6 +518,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
     companyName: '',
     address: '',
     invoiceNo: '',
+    invoiceSubNo: '',
     invoiceDate: '',
     amount: '',
     supplyOrderNo: '',
@@ -894,6 +918,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
       companyName: bill.companyName || parts[0] || '',
       address: parts.length > 1 ? parts.slice(1).join(', ') : '',
       invoiceNo: bill.invoiceNo || '',
+      invoiceSubNo: bill.invoiceSubNo || '',
       invoiceDate: invDate || '',
       amount: bill.amount != null ? String(bill.amount) : '',
       supplyOrderNo: bill.supplyOrderNo || '',
@@ -1211,6 +1236,62 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
     }));
   };
 
+  const getInvoiceYear = () => {
+    if (formData.invoiceDate && formData.invoiceDate.trim()) {
+      const parts = formData.invoiceDate.trim().split(/[-/.]/);
+      if (parts.length === 3 && parts[2] && parts[2].length === 4) {
+        return parts[2];
+      }
+    }
+    return new Date().getFullYear().toString();
+  };
+
+  const handleCompanyKeyDown = (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      if (showCompanyDropdown && filteredCompanies.length > 0) {
+        handleCompanySelect(filteredCompanies[0]);
+      } else {
+        setShowCompanyDropdown(false);
+        invoiceDateInputRef.current?.focus();
+      }
+    }
+  };
+
+  const handleInvoiceDateKeyDown = (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      if (formData.invoiceDate) {
+        handleDateBlur({ target: { name: 'invoiceDate', value: formData.invoiceDate } });
+      }
+      invoiceNoInputRef.current?.focus();
+    }
+  };
+
+  const handleInvoiceNoKeyDown = (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      if (formData.invoiceNo) {
+        checkInvoiceDuplicate(formData.invoiceNo, formData.companyName);
+      }
+      amountInputRef.current?.focus();
+    }
+  };
+
+  const handleAmountKeyDown = (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      saveButtonRef.current?.focus();
+    }
+  };
+
+  const handleSaveKeyDown = (e) => {
+    if (e.key === 'Tab' && !e.shiftKey) {
+      e.preventDefault();
+      companyInputRef.current?.focus();
+    }
+  };
+
   const handleDateBlur = (e) => {
     const { name, value } = e.target;
     if (value) {
@@ -1223,15 +1304,12 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
           const parts = formattedDate.split('-');
           if (parts.length === 3) {
             const year = parts[2];
-            // Update the year prefix in invoiceNo to match the invoiceDate year
+            // Update the year prefix in invoiceNo to match the invoiceDate year using YYYY|
             if (!prev.invoiceNo || prev.invoiceNo.trim() === '') {
-              updated.invoiceNo = `${year}-`;
-            } else if (/^\d{4}-/.test(prev.invoiceNo.trim())) {
-              const suffix = prev.invoiceNo.trim().replace(/^\d{4}-/, '').replace(/\D/g, '');
-              updated.invoiceNo = `${year}-${suffix}`;
+              updated.invoiceNo = '';
             } else {
-              const suffix = prev.invoiceNo.trim().replace(/\D/g, '');
-              updated.invoiceNo = `${year}-${suffix}`;
+              const suffix = prev.invoiceNo.trim().replace(/^\d{4}[|-]/, '').replace(/\D/g, '');
+              updated.invoiceNo = suffix ? `${year}|${suffix}` : '';
             }
           }
         }
@@ -1243,22 +1321,21 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
       if (name === 'invoiceDate') {
         fetchNextId(formattedDate);
         setTimeout(() => {
-          checkInvoiceDuplicate(nextInvoiceNo, currentCompany);
+          if (nextInvoiceNo) {
+            checkInvoiceDuplicate(nextInvoiceNo, currentCompany);
+          }
         }, 50);
       }
     }
   };
 
   const handleInvoiceNoChange = (e) => {
-    let value = e.target.value;
-    if (/^\d{4}-/.test(value)) {
-      const prefix = value.substring(0, 5);
-      const rest = value.substring(5).replace(/\D/g, '');
-      value = prefix + rest;
-    } else {
-      value = value.replace(/\D/g, '');
-    }
-    setFormData(prev => ({ ...prev, invoiceNo: value }));
+    const rawDigits = e.target.value.replace(/\D/g, '');
+    const year = getInvoiceYear();
+    const fullVal = rawDigits ? `${year}|${rawDigits}` : '';
+    setFormData(prev => ({ ...prev, invoiceNo: fullVal }));
+    setInvoiceDuplicateWarning('');
+    setDuplicateInvoiceDetails(null);
   };
 
   useEffect(() => {
@@ -1333,6 +1410,11 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
       if (formData && formData.invoiceNo) {
         checkInvoiceDuplicate(formData.invoiceNo, cName);
       }
+
+      // ⚡ Move focus to 2. Invoice Date
+      setTimeout(() => {
+        invoiceDateInputRef.current?.focus();
+      }, 60);
     } catch (err) {
       console.error("Error selecting company:", err);
     }
@@ -1534,18 +1616,15 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
       return;
     }
     const invYear = invDateParts[2];
-    const expectedPrefix = `${invYear}-`;
-    if (!formData.invoiceNo || !formData.invoiceNo.startsWith(expectedPrefix)) {
-      setError(`Invoice No must start with the invoice year prefix "${expectedPrefix}".`);
+    const expectedPrefix = `${invYear}|`;
+    const invoiceNoPattern = /^[0-9]{4}\|[0-9]+$/;
+    if (!formData.invoiceNo || !invoiceNoPattern.test(formData.invoiceNo) || !formData.invoiceNo.startsWith(expectedPrefix)) {
+      setError(`Invoice No must be in format "${expectedPrefix}NUMBER" (e.g. ${expectedPrefix}123456). Strictly 4-digit year + | + numbers only.`);
       return;
     }
-    const suffix = formData.invoiceNo.substring(expectedPrefix.length);
-    if (!suffix) {
-      setError("Invoice No cannot be empty after the separator.");
-      return;
-    }
-    if (!/^\d+$/.test(suffix)) {
-      setError("Invoice No must contain only numbers after the year separator.");
+
+    if (formData.invoiceSubNo && !/^[0-9a-zA-Z\/\-]+$/.test(formData.invoiceSubNo.trim())) {
+      setError("Invoice Sub No may only contain Numbers, Letters, /, - (e.g. 123456, ABCD, 123456/-ABCD)");
       return;
     }
 
@@ -1653,6 +1732,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
             companyName: '',
             address: '',
             invoiceNo: '',
+            invoiceSubNo: '',
             invoiceDate: '',
             amount: '',
             supplyOrderNo: '',
@@ -1669,8 +1749,14 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
           setSearchTerm('');
           setSelectedSubHead('General');
           setSelectedDetailHead('General');
+          setShowAdditionalDetails(false);
+          setShowInvoiceSubNo(false);
           fetchNextId(); // Refresh the next ID
           fetchBills(); // Refresh the registered bills list
+          // ⚡ Loop back to 1. Company Name for continuous entry
+          setTimeout(() => {
+            companyInputRef.current?.focus();
+          }, 100);
         } else {
           setError(data.message || 'Failed to save bill details.');
         }
@@ -1693,6 +1779,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
       companyName: '',
       address: '',
       invoiceNo: '',
+      invoiceSubNo: '',
       invoiceDate: '',
       amount: '',
       supplyOrderNo: '',
@@ -1709,9 +1796,15 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
     setSearchTerm('');
     setSelectedSubHead('General');
     setSelectedDetailHead('General');
+    setShowAdditionalDetails(false);
+    setShowInvoiceSubNo(false);
     setError(null);
     setSuccessMsg('');
     fetchNextId();
+    // ⚡ Loop back to 1. Company Name
+    setTimeout(() => {
+      companyInputRef.current?.focus();
+    }, 100);
   };
 
   const downloadTemplate = async () => {
@@ -2363,6 +2456,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                             <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer', fontSize: '0.85rem', color: '#64748b', fontWeight: 'normal', backgroundColor: 'transparent', padding: 0, boxShadow: 'none', margin: 0 }}>
                               <input 
                                 type="checkbox" 
+                                tabIndex={-1}
                                 checked={isManualBillNo}
                                 onChange={(e) => setIsManualBillNo(e.target.checked)}
                                 style={{ width: 'auto', padding: 0, margin: 0 }}
@@ -2374,6 +2468,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                       </div>
                       <input 
                         type="text" 
+                        tabIndex={-1}
                         name="billRegisterNo" 
                         value={isManualBillNo ? formData.billRegisterNo : predictedNextId} 
                         onChange={handleChange} 
@@ -2390,6 +2485,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                       </label>
                       <input 
                         type="text" 
+                        tabIndex={-1}
                         name="receivedDate" 
                         value={formData.receivedDate} 
                         onChange={handleChange}
@@ -2402,11 +2498,14 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                       />
                     </div>
 
+                    {/* Field 1: Company Name */}
                     <div className="bill-form-group" ref={dropdownRef} style={{ position: 'relative' }}>
-                      <label style={{ display: 'block', margin: '0 0 0.4rem 0', fontWeight: '700' }}>Company Name *</label>
+                      <label style={{ display: 'block', margin: '0 0 0.4rem 0', fontWeight: '700' }}>1. Company Name *</label>
 
                       <div style={{ position: 'relative' }}>
                         <input 
+                          ref={companyInputRef}
+                          tabIndex={1}
                           type="text"
                           name="companyName"
                           value={searchTerm}
@@ -2414,6 +2513,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                           onPaste={handleCompanyPaste}
                           onFocus={() => setShowCompanyDropdown(true)}
                           onBlur={handleCompanyBlur}
+                          onKeyDown={handleCompanyKeyDown}
                           autoComplete="off"
                           placeholder="▼ Select Company (Type to search Master List)..."
                           required
@@ -2457,6 +2557,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                               <div style={{ color: '#dc2626', fontWeight: '600', marginBottom: '0.4rem' }}>No matching company found in Master List.</div>
                               <button
                                 type="button"
+                                tabIndex={-1}
                                 onClick={() => setActiveTab('COMPANY_MASTER')}
                                 style={{ backgroundColor: '#eff6ff', color: '#1e40af', border: '1px solid #bfdbfe', padding: '0.4rem 0.75rem', borderRadius: '0.35rem', fontSize: '0.8rem', fontWeight: '700', cursor: 'pointer', width: '100%' }}
                               >
@@ -2468,57 +2569,153 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                       )}
                     </div>
 
+                    {/* Field 2: Invoice Date */}
                     <div className="bill-form-group">
-                      <label>Invoice Date *</label>
+                      <label style={{ display: 'block', margin: '0 0 0.4rem 0', fontWeight: '700' }}>2. Invoice Date *</label>
                       <input 
+                        ref={invoiceDateInputRef}
+                        tabIndex={2}
                         type="text" 
                         name="invoiceDate" 
                         value={formData.invoiceDate} 
                         onChange={handleChange}
                         onBlur={handleDateBlur}
+                        onKeyDown={handleInvoiceDateKeyDown}
                         placeholder="DD-MM-YYYY"
                         required
                       />
                     </div>
 
+                    {/* Between 2 and 3: Edit Invoice Sub No. - Mouse click only (tabIndex=-1) */}
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', margin: '-0.25rem 0 0.5rem 0' }}>
+                      <label 
+                        style={{ 
+                          display: 'inline-flex', 
+                          alignItems: 'center', 
+                          gap: '0.4rem', 
+                          cursor: 'pointer', 
+                          fontSize: '0.82rem', 
+                          fontWeight: '600', 
+                          color: showInvoiceSubNo ? '#1d4ed8' : '#64748b',
+                          padding: '0.2rem 0.5rem',
+                          borderRadius: '0.375rem',
+                          backgroundColor: showInvoiceSubNo ? '#eff6ff' : '#f8fafc',
+                          border: showInvoiceSubNo ? '1px solid #bfdbfe' : '1px solid #e2e8f0',
+                          userSelect: 'none'
+                        }}
+                      >
+                        <input 
+                          type="checkbox"
+                          tabIndex={-1}
+                          checked={showInvoiceSubNo}
+                          onChange={(e) => setShowInvoiceSubNo(e.target.checked)}
+                          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === 'Tab') e.preventDefault(); }}
+                          style={{ cursor: 'pointer', width: 'auto', margin: 0 }}
+                        />
+                        <span>Edit Invoice Sub No.</span>
+                      </label>
+                    </div>
+
+                    {showInvoiceSubNo && (
+                      <div className="bill-form-group" style={{ backgroundColor: '#f0f9ff', padding: '0.6rem 0.8rem', borderRadius: '0.5rem', border: '1px solid #bae6fd', marginBottom: '0.75rem' }}>
+                        <label style={{ display: 'block', margin: '0 0 0.35rem 0', fontWeight: '700', fontSize: '0.85rem', color: '#0369a1' }}>
+                          Invoice Sub No. <span style={{ fontSize: '0.75rem', color: '#64748b', fontWeight: 'normal' }}>(Numbers, Letters, /, - allowed)</span>
+                        </label>
+                        <input 
+                          type="text"
+                          tabIndex={-1}
+                          name="invoiceSubNo"
+                          value={formData.invoiceSubNo || ''}
+                          onChange={(e) => {
+                            const val = e.target.value.replace(/[^a-zA-Z0-9\/-]/g, '');
+                            setFormData(prev => ({ ...prev, invoiceSubNo: val }));
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              invoiceNoInputRef.current?.focus();
+                            }
+                          }}
+                          placeholder="e.g. ABCD or 123456/-ABCD/-ABCD/123456"
+                          style={{
+                            width: '100%',
+                            padding: '0.55rem 0.75rem',
+                            borderRadius: '0.375rem',
+                            border: '1.5px solid #7dd3fc',
+                            backgroundColor: '#ffffff',
+                            fontWeight: '700',
+                            color: '#0c4a6e'
+                          }}
+                        />
+                      </div>
+                    )}
+
+                    {/* Field 3: Invoice No (Format: YYYY|NUMBER) */}
                     <div className="bill-form-group">
-                      <label>Invoice No *</label>
-                      <div style={{ display: 'flex' }}>
-                        <div style={{ 
-                          padding: '0.65rem 0.75rem', 
-                          backgroundColor: '#f1f5f9', 
-                          border: '1px solid #cbd5e1', 
-                          borderRight: 'none', 
-                          borderRadius: '0.5rem 0 0 0.5rem', 
-                          color: '#475569', 
-                          fontWeight: '600',
-                          display: 'flex',
-                          alignItems: 'center'
-                        }}>
-                          {formData.invoiceDate && formData.invoiceDate.split('-').length === 3 ? `${formData.invoiceDate.split('-')[2]}-` : 'YYYY-'}
+                      <label style={{ display: 'block', margin: '0 0 0.4rem 0', fontWeight: '700' }}>
+                        3. Invoice No * <span style={{ fontSize: '0.8rem', color: '#64748b', fontWeight: 'normal' }}>(Format: YYYY|NUMBER)</span>
+                      </label>
+                      <div style={{ 
+                        display: 'flex', 
+                        alignItems: 'stretch',
+                        borderRadius: '0.5rem',
+                        boxShadow: duplicateInvoiceDetails ? '0 0 0 3px rgba(239,68,68,0.2)' : 'none',
+                        border: duplicateInvoiceDetails ? '1.5px solid #ef4444' : '1.5px solid #cbd5e1',
+                        overflow: 'hidden'
+                      }}>
+                        <div 
+                          title="Auto-generated year prefix (Read-only)"
+                          style={{ 
+                            padding: '0.65rem 0.85rem', 
+                            backgroundColor: '#f8fafc', 
+                            borderRight: '1.5px solid #cbd5e1', 
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '0.2rem',
+                            userSelect: 'none',
+                            cursor: 'not-allowed'
+                          }}
+                        >
+                          <span style={{ color: '#dc2626', fontWeight: '800', fontSize: '1.05rem', letterSpacing: '0.5px' }}>
+                            {getInvoiceYear()}
+                          </span>
+                          <span style={{ color: '#16a34a', fontWeight: '900', fontSize: '1.2rem', lineHeight: '1' }}>
+                            |
+                          </span>
                         </div>
                         <input 
+                          ref={invoiceNoInputRef}
+                          tabIndex={3}
                           type="text" 
                           name="invoiceNo" 
-                          value={formData.invoiceNo ? formData.invoiceNo.replace(/^\d{4}-/, '') : ''} 
+                          value={formData.invoiceNo ? formData.invoiceNo.replace(/^\d{4}\|/, '').replace(/^\d{4}-/, '') : ''} 
                           onChange={e => { 
-                             const year = formData.invoiceDate && formData.invoiceDate.split('-').length === 3 ? `${formData.invoiceDate.split('-')[2]}-` : '';
-                             const rawValue = e.target.value.replace(/^\d{4}-/, '').replace(/\D/g, '');
-                             const newValue = year ? year + rawValue : rawValue;
-                             handleInvoiceNoChange({ target: { name: 'invoiceNo', value: newValue } });
-                             setInvoiceDuplicateWarning(''); 
-                             setDuplicateInvoiceDetails(null);
-                           }}
-                           onBlur={e => {
-                             checkInvoiceDuplicate(formData.invoiceNo, formData.companyName);
-                           }}
-                           required
-                           placeholder="e.g. 1000"
-                           style={{ 
-                             borderRadius: '0 0.5rem 0.5rem 0',
-                             flex: 1,
-                             ...(duplicateInvoiceDetails ? { borderColor: '#ef4444', boxShadow: '0 0 0 3px rgba(239,68,68,0.2)' } : {})
-                           }}
+                            const year = getInvoiceYear();
+                            const rawValue = e.target.value.replace(/\D/g, '');
+                            const newValue = rawValue ? `${year}|${rawValue}` : '';
+                            setFormData(prev => ({ ...prev, invoiceNo: newValue }));
+                            setInvoiceDuplicateWarning(''); 
+                            setDuplicateInvoiceDetails(null);
+                          }}
+                          onKeyDown={handleInvoiceNoKeyDown}
+                          onBlur={e => {
+                            if (formData.invoiceNo) {
+                              checkInvoiceDuplicate(formData.invoiceNo, formData.companyName);
+                            }
+                          }}
+                          required
+                          placeholder="123456789"
+                          style={{ 
+                            flex: 1,
+                            border: 'none',
+                            outline: 'none',
+                            padding: '0.65rem 0.85rem',
+                            color: '#1e3a8a',
+                            fontWeight: '700',
+                            fontSize: '1.05rem',
+                            letterSpacing: '0.5px',
+                            backgroundColor: '#ffffff'
+                          }}
                         />
                       </div>
                       {duplicateInvoiceDetails && (
@@ -2577,140 +2774,164 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                        )}
                     </div>
 
+                    {/* Field 4: Invoice Amount */}
                     <div className="bill-form-group">
-                      <label>Invoice Amount (&#8377;) * <span style={{ fontSize: '0.8rem', color: '#64748b', fontWeight: 'normal' }}>(Whole Rupees only - No Paisa)</span></label>
+                      <label style={{ display: 'block', margin: '0 0 0.4rem 0', fontWeight: '700' }}>
+                        4. Invoice Amount (₹) * <span style={{ fontSize: '0.8rem', color: '#64748b', fontWeight: 'normal' }}>(Whole Rupees only - No Paisa)</span>
+                      </label>
                       <input 
+                        ref={amountInputRef}
+                        tabIndex={4}
                         type="text" 
                         inputMode="numeric"
                         name="amount" 
                         value={formData.amount} 
                         onChange={handleChange} 
+                        onKeyDown={handleAmountKeyDown}
                         required
                         placeholder="e.g. 2510 (No decimals/paisa allowed)"
                       />
                     </div>
 
-                    <div className="bill-form-group">
-                      <label>Supply Order No</label>
-                      <input 
-                        type="text" 
-                        name="supplyOrderNo" 
-                        value={formData.supplyOrderNo} 
-                        onChange={handleChange} 
-                        placeholder="e.g. SO-994"
-                      />
-                    </div>
-
-                    <div className="bill-form-group">
-                      <label>Supply Order Date</label>
-                      <input 
-                        type="text" 
-                        name="supplyOrderDate" 
-                        value={formData.supplyOrderDate} 
-                        onChange={handleChange}
-                        onBlur={handleDateBlur}
-                        placeholder="DD-MM-YYYY"
-                      />
-                    </div>
-
-                    <div className="bill-form-group">
-                      <label>Expenditure Head</label>
-                      <input 
-                        type="text" 
-                        value="Government Hospital" 
-                        readOnly 
-                        style={{ backgroundColor: '#f1f5f9', cursor: 'not-allowed', color: '#475569', fontWeight: '500' }}
-                      />
-                    </div>
-
-                    <div className="bill-form-group">
-                      <label>Sub Head <span style={{ fontSize: '0.8rem', color: '#64748b', fontWeight: 'normal' }}>(Optional)</span></label>
-                      <select
-                        value={selectedSubHead}
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          setSelectedSubHead(val);
-                          const defDetail = val === 'General' ? 'General' : '';
-                          setSelectedDetailHead(defDetail);
-                          setFormData(prev => ({ ...prev, supplyTo: val ? (defDetail ? `${val} | ${defDetail}` : val) : '' }));
-                        }}
-                      >
-                        <option value="">Select Sub Head...</option>
-                        {SUB_HEADS.map(sh => (
-                          <option key={sh} value={sh}>{sh}</option>
-                        ))}
-                      </select>
-                    </div>
-
-                    <div className="bill-form-group">
-                      <label>Detail Head <span style={{ fontSize: '0.8rem', color: '#64748b', fontWeight: 'normal' }}>(Optional)</span></label>
-                      <select
-                        value={selectedDetailHead}
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          setSelectedDetailHead(val);
-                          setFormData(prev => ({ ...prev, supplyTo: selectedSubHead ? (val ? `${selectedSubHead} | ${val}` : selectedSubHead) : val }));
-                        }}
-                        disabled={!selectedSubHead}
-                      >
-                        <option value="">Select Detail Head...</option>
-                        {selectedSubHead && DETAIL_HEADS_MAP[selectedSubHead]?.map(dh => (
-                          <option key={dh} value={dh}>{dh}</option>
-                        ))}
-                      </select>
-                    </div>
-
-
-                    <div className="bill-form-group">
-                      <label>Invoice (PDF) (Optional)</label>
-                      <div className="bill-file-upload-mini" onClick={triggerInvoiceInput}>
-                        <div className="upload-box">
-                          <UploadCloud size={20} color="#6366f1" />
-                          <span>{invoiceFile ? invoiceFile.name : 'Click to upload PDF file'}</span>
-                        </div>
-                        {invoiceFile && (
-                          <button type="button" className="remove-file-btn" onClick={removeInvoice}>
-                            <X size={14} /> Remove
-                          </button>
-                        )}
+                    {/* Edit Option: Toggle Additional Details (Supply Order, Heads & PDF Uploads) */}
+                    <div style={{ margin: '0.5rem 0 1rem 0', padding: '0.6rem 0.8rem', backgroundColor: '#f8fafc', borderRadius: '0.5rem', border: '1px solid #e2e8f0' }}>
+                      <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer', fontWeight: '700', fontSize: '0.9rem', color: showAdditionalDetails ? '#1e40af' : '#475569', margin: 0 }}>
                         <input 
-                          type="file" 
-                          ref={invoiceInputRef}
-                          onChange={handleInvoiceChange}
-                          accept=".pdf,application/pdf"
-                          style={{ display: 'none' }}
+                          type="checkbox"
+                          tabIndex={-1}
+                          checked={showAdditionalDetails}
+                          onChange={(e) => setShowAdditionalDetails(e.target.checked)}
+                          style={{ cursor: 'pointer', width: 'auto', margin: 0 }}
                         />
-                      </div>
+                        <span>Edit Additional Details (Supply Order, Heads & PDF Uploads)</span>
+                      </label>
                     </div>
 
-                    <div className="bill-form-group">
-                      <label>Supply Order (PDF) (Optional)</label>
-                      <div className="bill-file-upload-mini" onClick={triggerSupplyOrderInput}>
-                        <div className="upload-box">
-                          <UploadCloud size={20} color="#6366f1" />
-                          <span>{supplyOrderFile ? supplyOrderFile.name : 'Click to upload PDF file'}</span>
+                    {showAdditionalDetails && (
+                      <div style={{ backgroundColor: '#f8fafc', padding: '1rem', borderRadius: '0.5rem', border: '1px dashed #cbd5e1', marginBottom: '1.25rem', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+                        <div className="bill-form-group" style={{ margin: 0 }}>
+                          <label>Supply Order No</label>
+                          <input 
+                            tabIndex={-1}
+                            type="text" 
+                            name="supplyOrderNo" 
+                            value={formData.supplyOrderNo} 
+                            onChange={handleChange} 
+                            placeholder="e.g. SO-994"
+                          />
                         </div>
-                        {supplyOrderFile && (
-                          <button type="button" className="remove-file-btn" onClick={removeSupplyOrder}>
-                            <X size={14} /> Remove
-                          </button>
-                        )}
-                        <input 
-                          type="file" 
-                          ref={supplyOrderInputRef}
-                          onChange={handleSupplyOrderChange}
-                          accept=".pdf,application/pdf"
-                          style={{ display: 'none' }}
-                        />
+
+                        <div className="bill-form-group" style={{ margin: 0 }}>
+                          <label>Supply Order Date</label>
+                          <input 
+                            tabIndex={-1}
+                            type="text" 
+                            name="supplyOrderDate" 
+                            value={formData.supplyOrderDate} 
+                            onChange={handleChange} 
+                            onBlur={handleDateBlur}
+                            placeholder="DD-MM-YYYY"
+                          />
+                        </div>
+
+                        <div className="bill-form-group" style={{ margin: 0 }}>
+                          <label>Sub Head <span style={{ fontSize: '0.8rem', color: '#64748b', fontWeight: 'normal' }}>(Optional - Defaults to General)</span></label>
+                          <select
+                            tabIndex={-1}
+                            value={selectedSubHead}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setSelectedSubHead(val);
+                              const defDetail = val === 'General' ? 'General' : '';
+                              setSelectedDetailHead(defDetail);
+                              setFormData(prev => ({ ...prev, supplyTo: val ? (defDetail ? `${val} | ${defDetail}` : val) : '' }));
+                            }}
+                          >
+                            <option value="">Select Sub Head...</option>
+                            {SUB_HEADS.map(sh => (
+                              <option key={sh} value={sh}>{sh}</option>
+                            ))}
+                          </select>
+                        </div>
+
+                        <div className="bill-form-group" style={{ margin: 0 }}>
+                          <label>Detail Head <span style={{ fontSize: '0.8rem', color: '#64748b', fontWeight: 'normal' }}>(Optional - Defaults to General)</span></label>
+                          <select
+                            tabIndex={-1}
+                            value={selectedDetailHead}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setSelectedDetailHead(val);
+                              setFormData(prev => ({ ...prev, supplyTo: selectedSubHead ? (val ? `${selectedSubHead} | ${val}` : selectedSubHead) : val }));
+                            }}
+                            disabled={!selectedSubHead}
+                          >
+                            <option value="">Select Detail Head...</option>
+                            {selectedSubHead && DETAIL_HEADS_MAP[selectedSubHead]?.map(dh => (
+                              <option key={dh} value={dh}>{dh}</option>
+                            ))}
+                          </select>
+                        </div>
+
+                        <div className="bill-form-group" style={{ margin: 0 }}>
+                          <label>Invoice (PDF) (Optional)</label>
+                          <div className="bill-file-upload-mini" onClick={triggerInvoiceInput}>
+                            <div className="upload-box">
+                              <UploadCloud size={20} color="#6366f1" />
+                              <span>{invoiceFile ? invoiceFile.name : 'Click to upload PDF file'}</span>
+                            </div>
+                            {invoiceFile && (
+                              <button type="button" tabIndex={-1} className="remove-file-btn" onClick={removeInvoice}>
+                                <X size={14} /> Remove
+                              </button>
+                            )}
+                            <input 
+                              type="file" 
+                              ref={invoiceInputRef}
+                              onChange={handleInvoiceChange}
+                              accept=".pdf,application/pdf"
+                              style={{ display: 'none' }}
+                            />
+                          </div>
+                        </div>
+
+                        <div className="bill-form-group" style={{ margin: 0 }}>
+                          <label>Supply Order (PDF) (Optional)</label>
+                          <div className="bill-file-upload-mini" onClick={triggerSupplyOrderInput}>
+                            <div className="upload-box">
+                              <UploadCloud size={20} color="#6366f1" />
+                              <span>{supplyOrderFile ? supplyOrderFile.name : 'Click to upload PDF file'}</span>
+                            </div>
+                            {supplyOrderFile && (
+                              <button type="button" tabIndex={-1} className="remove-file-btn" onClick={removeSupplyOrder}>
+                                <X size={14} /> Remove
+                              </button>
+                            )}
+                            <input 
+                              type="file" 
+                              ref={supplyOrderInputRef}
+                              onChange={handleSupplyOrderChange}
+                              accept=".pdf,application/pdf"
+                              style={{ display: 'none' }}
+                            />
+                          </div>
+                        </div>
                       </div>
-                    </div>
+                    )}
                   </div>
 
+                  {/* Field 5: Save Button with 1-5 Loop */}
                   <div className="bill-form-actions">
-                    <button type="submit" className="btn btn-primary btn-large" >
-                      {isSubmitting ? 'Saving...' : 'Save'}
+                    <button 
+                      ref={saveButtonRef}
+                      tabIndex={5}
+                      type="submit" 
+                      className="btn btn-primary btn-large"
+                      onKeyDown={handleSaveKeyDown}
+                    >
+                      {isSubmitting ? 'Saving...' : '5. Save'}
                     </button>
-                     <button type="button" className="btn btn-outline btn-large" onClick={handleReset}>Cancel/new entry</button>
+                    <button type="button" tabIndex={6} className="btn btn-outline btn-large" onClick={handleReset}>Cancel/new entry</button>
                   </div>
                 </form>
                 ) : (

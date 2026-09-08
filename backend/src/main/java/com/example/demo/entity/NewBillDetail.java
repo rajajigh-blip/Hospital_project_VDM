@@ -27,6 +27,9 @@ public class NewBillDetail {
     @Column(name = "invoice_no")
     private String invoiceNo;
 
+    @Column(name = "invoice_sub_no")
+    private String invoiceSubNo;
+
     @Column(name = "invoice_date")
     private LocalDate invoiceDate;
 
@@ -144,6 +147,9 @@ public class NewBillDetail {
 
     public String getInvoiceNo() { return invoiceNo; }
     public void setInvoiceNo(String invoiceNo) { this.invoiceNo = invoiceNo; }
+
+    public String getInvoiceSubNo() { return invoiceSubNo; }
+    public void setInvoiceSubNo(String invoiceSubNo) { this.invoiceSubNo = invoiceSubNo; }
 
     public LocalDate getInvoiceDate() { return invoiceDate; }
     public void setInvoiceDate(LocalDate invoiceDate) { this.invoiceDate = invoiceDate; }

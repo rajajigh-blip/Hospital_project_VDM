@@ -85,6 +85,7 @@ public class NewBillDetailController {
             @RequestParam(value = "receivedDate", required = false) String receivedDate,
             @RequestParam(value = "companyNameAndAddress", required = false) String companyNameAndAddress,
             @RequestParam(value = "invoiceNo", required = false) String invoiceNo,
+            @RequestParam(value = "invoiceSubNo", required = false) String invoiceSubNo,
             @RequestParam(value = "invoiceDate", required = false) String invoiceDate,
             @RequestParam(value = "amount", required = false) String amount,
             @RequestParam(value = "supplyOrderNo", required = false) String supplyOrderNo,
@@ -102,6 +103,7 @@ public class NewBillDetailController {
             if (receivedDate != null && !receivedDate.isEmpty()) bill.setReceivedDate(parseDateSafe(receivedDate));
             bill.setCompanyNameAndAddress(companyNameAndAddress);
             bill.setInvoiceNo(invoiceNo);
+            if (invoiceSubNo != null && !invoiceSubNo.trim().isEmpty()) bill.setInvoiceSubNo(invoiceSubNo.trim());
             if (invoiceDate != null && !invoiceDate.isEmpty()) bill.setInvoiceDate(parseDateSafe(invoiceDate));
             if (amount != null && !amount.isEmpty()) bill.setAmount(parseAmountSafe(amount));
             bill.setSupplyOrderNo(supplyOrderNo);
@@ -134,6 +136,7 @@ public class NewBillDetailController {
                 if (map.get("billRegisterNo") != null) b.setBillRegisterNo(map.get("billRegisterNo").toString().trim());
                 if (map.get("companyNameAndAddress") != null) b.setCompanyNameAndAddress(map.get("companyNameAndAddress").toString().trim());
                 if (map.get("invoiceNo") != null) b.setInvoiceNo(map.get("invoiceNo").toString().trim());
+                if (map.get("invoiceSubNo") != null) b.setInvoiceSubNo(map.get("invoiceSubNo").toString().trim());
                 
                 b.setReceivedDate(parseSafeLocalDate(map.get("receivedDate")));
                 b.setInvoiceDate(parseSafeLocalDate(map.get("invoiceDate")));
