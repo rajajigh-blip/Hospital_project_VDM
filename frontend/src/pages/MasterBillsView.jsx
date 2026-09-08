@@ -827,8 +827,9 @@ Please verify the Invoice Number before proceeding.`);
         let arr = extractBills(data);
 
         const PERMANENT_DELETED_REGS = new Set([
-          '2023-1', '2023-2', '2026-3', '2023-4', '2023-5', '2023-6',
-          '2023-411', '2023-409', '2023-416', '2023-417', '2023-410', '2023-404'
+          '2023-1', '2023-2', '2023-3', '2023-4', '2023-5', '2023-6',
+          '2023-411', '2023-409', '2023-416', '2023-417', '2023-410', '2023-404',
+          '2026-9999', 'TEST HOSPITAL SERVICES'
         ]);
         const PERMANENT_DELETED_IDS = new Set([1, 2, 3, 4, 5, 6, '1', '2', '3', '4', '5', '6']);
 

@@ -1660,8 +1660,9 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
       const getSum = (arr) => arr.reduce((sum, b) => sum + getBillAmount(b), 0);
 
       const purgedLegacyRegs = new Set([
-        '2023-1', '2023-2', '2026-3', '2023-4', '2023-5', '2023-6',
+        '2023-1', '2023-2', '2023-3', '2023-4', '2023-5', '2023-6',
         '2023-411', '2023-409', '2023-416', '2023-417', '2023-410', '2023-404',
+        '2026-9999', 'TEST HOSPITAL SERVICES',
         '2025-4036', '2025-5041', '2025-5040', '2025-5039', '2025-5038', '2025-5037', '2025-5036', '2025-5034', '2025-5033', '2025-5032', '2025-5031', '2025-5030', '2025-5029',
         '4036', '5041', '5040', '5039', '5038', '5037', '5036', '5034', '5033', '5032', '5031', '5030', '5029',
         '2026-287', '2026-286', '2790', '2789', 'SRA-25/10-379',
@@ -2021,8 +2022,9 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         cleanData = Array.from(dedupMap.values());
 
         const purgedLegacyRegs = new Set([
-          '2023-1', '2023-2', '2026-3', '2023-4', '2023-5', '2023-6',
+          '2023-1', '2023-2', '2023-3', '2023-4', '2023-5', '2023-6',
           '2023-411', '2023-409', '2023-416', '2023-417', '2023-410', '2023-404',
+          '2026-9999', 'TEST HOSPITAL SERVICES',
           '2025-4036', '2025-5041', '2025-5040', '2025-5039', '2025-5038', '2025-5037', '2025-5036', '2025-5034', '2025-5033', '2025-5032', '2025-5031', '2025-5030', '2025-5029',
           '4036', '5041', '5040', '5039', '5038', '5037', '5036', '5034', '5033', '5032', '5031', '5030', '5029',
           '2026-287', '2026-286', '2790', '2789', 'SRA-25/10-379',
@@ -2066,6 +2068,17 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         let forwardedMap = {};
         try {
           forwardedMap = JSON.parse(localStorage.getItem('hospital_forwarded_bills_map') || '{}');
+          let modified = false;
+          Object.keys(forwardedMap).forEach(k => {
+            const val = forwardedMap[k];
+            if (k === '2026-9999' || (val && (val.billRegisterNo === '2026-9999' || val.companyNameAndAddress?.includes('TEST HOSPITAL')))) {
+              delete forwardedMap[k];
+              modified = true;
+            }
+          });
+          if (modified) {
+            localStorage.setItem('hospital_forwarded_bills_map', JSON.stringify(forwardedMap));
+          }
         } catch (e) {}
 
         cleanData = cleanData.map(b => {
