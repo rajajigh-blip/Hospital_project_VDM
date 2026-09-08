@@ -35,6 +35,35 @@ const formatDateDot = (dateStr) => {
   return str;
 };
 
+export const PERMANENT_DELETED_REGS = new Set([
+  '2023-1', '2023-2', '2023-3', '2023-4', '2023-5', '2023-6',
+  '2023-411', '2023-409', '2023-416', '2023-417', '2023-410', '2023-404',
+  '2026-9999', 'TEST HOSPITAL SERVICES',
+  '2001-1', '2080-1', '2001-2', '2025-1', '2026-1',
+  '2001|5', '2025-20806', '2026-20018'
+]);
+
+export const PERMANENT_DELETED_IDS = new Set([
+  1, 2, 3, 4, 5, 6, '1', '2', '3', '4', '5', '6',
+  28, 29, 30, '28', '29', '30'
+]);
+
+export const isPurgedBill = (b) => {
+  if (!b) return true;
+  const reg = b.billRegisterNo ? String(b.billRegisterNo).trim().toUpperCase() : '';
+  const inv = b.invoiceNo ? String(b.invoiceNo).trim().toUpperCase() : '';
+  const id = b.id != null ? String(b.id).trim() : '';
+  let localDelRegs = new Set();
+  let localDelIds = new Set();
+  try {
+    localDelRegs = new Set(JSON.parse(localStorage.getItem('ghvdm_deleted_regs') || '[]'));
+    localDelIds = new Set(JSON.parse(localStorage.getItem('ghvdm_deleted_ids') || '[]'));
+  } catch (e) {}
+  return localDelRegs.has(reg) || PERMANENT_DELETED_REGS.has(reg) ||
+         localDelRegs.has(inv) || PERMANENT_DELETED_REGS.has(inv) ||
+         localDelIds.has(id) || PERMANENT_DELETED_IDS.has(id);
+};
+
 const getDashboardShortName = (bill) => {
   if (!bill) return 'NBE';
   
@@ -1642,9 +1671,17 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
       const allSourceBills = [];
       const seenBillKeys = new Set();
       const addUniqueBill = (b) => {
-        if (!b) return;
-        const key = b.id != null ? `id_${b.id}` : `reg_${b.billRegisterNo || b.invoiceNo}`;
-        if (!seenBillKeys.has(key)) {
+        if (!b || isPurgedBill(b)) return;
+        const reg = b.billRegisterNo ? String(b.billRegisterNo).trim().toUpperCase() : '';
+        const inv = b.invoiceNo ? String(b.invoiceNo).trim().toUpperCase() : '';
+        const comp = (b.companyNameAndAddress || b.companyName || '').trim().toUpperCase();
+        let key = null;
+        if (reg && !reg.startsWith('NIL')) key = `REG_${reg}`;
+        else if (inv && comp) key = `INV_${inv}_${comp}`;
+        else if (inv) key = `INV_${inv}`;
+        else if (b.id != null) key = `ID_${b.id}`;
+
+        if (key && !seenBillKeys.has(key)) {
           seenBillKeys.add(key);
           allSourceBills.push(b);
         }
@@ -4877,7 +4914,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '0.85rem' }}>
                 {/* 1. Total Pending (Bills & Amount Combined in ONE Box) */}
                 <div 
-                  onClick={() => setActiveTab('pending')}
+                  onClick={() => { setLiveReportInitialStage('totalAvailable'); setShowLiveReportModal(true); }}
                   style={{
                     backgroundColor: '#faf5ff',
                     border: '1.5px solid #d8b4fe',
@@ -4891,7 +4928,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                     boxShadow: '0 2px 5px rgba(124, 58, 237, 0.05)',
                     transition: 'all 0.2s'
                   }}
-                  title="Total Pending Bills & Amount across Button 1 to 12"
+                  title="Click to view Total Available Bills List across Button 1 to 12"
                 >
                   <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
                     <div style={{ width: '46px', height: '46px', borderRadius: '50%', backgroundColor: '#7c3aed', color: '#ffffff', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>

@@ -57,7 +57,26 @@ const formatHumanStatus = (status, pendingPaid) => {
   return status;
 };
 
-const PURGED_LEGACY_REGS = new Set([]);
+const PURGED_LEGACY_REGS = new Set([
+  '2023-1', '2023-2', '2023-3', '2023-4', '2023-5', '2023-6',
+  '2023-411', '2023-409', '2023-416', '2023-417', '2023-410', '2023-404',
+  '2026-9999', 'TEST HOSPITAL SERVICES',
+  '2001-1', '2080-1', '2001-2', '2025-1', '2026-1',
+  '2001|5', '2025-20806', '2026-20018'
+]);
+
+const PURGED_LEGACY_IDS = new Set([
+  1, 2, 3, 4, 5, 6, '1', '2', '3', '4', '5', '6',
+  28, 29, 30, '28', '29', '30'
+]);
+
+const isPurgedBill = (b) => {
+  if (!b) return true;
+  const reg = b.billRegisterNo ? String(b.billRegisterNo).trim().toUpperCase() : '';
+  const inv = b.invoiceNo ? String(b.invoiceNo).trim().toUpperCase() : '';
+  const id = b.id != null ? String(b.id).trim() : '';
+  return PURGED_LEGACY_REGS.has(reg) || PURGED_LEGACY_REGS.has(inv) || PURGED_LEGACY_IDS.has(id);
+};
 
 export const LiveReportModal = ({ isOpen, onClose, roleTitle = 'JAO / SUPERINTENDENT LEVEL', initialStageKey = null }) => {
   const [stats, setStats] = useState(null);
@@ -146,13 +165,20 @@ export const LiveReportModal = ({ isOpen, onClose, roleTitle = 'JAO / SUPERINTEN
       const jaoPendingBills = [];
       const allPaidBills = [];
 
-      // Combine master list and specific endpoint lists without duplicates
       const allSourceBills = [];
       const seenBillKeys = new Set();
       const addUniqueBill = (b) => {
-        if (!b) return;
-        const key = b.id != null ? `id_${b.id}` : `reg_${b.billRegisterNo || b.invoiceNo}`;
-        if (!seenBillKeys.has(key)) {
+        if (!b || isPurgedBill(b)) return;
+        const reg = b.billRegisterNo ? String(b.billRegisterNo).trim().toUpperCase() : '';
+        const inv = b.invoiceNo ? String(b.invoiceNo).trim().toUpperCase() : '';
+        const comp = (b.companyNameAndAddress || b.companyName || '').trim().toUpperCase();
+        let key = null;
+        if (reg && !reg.startsWith('NIL')) key = `REG_${reg}`;
+        else if (inv && comp) key = `INV_${inv}_${comp}`;
+        else if (inv) key = `INV_${inv}`;
+        else if (b.id != null) key = `ID_${b.id}`;
+
+        if (key && !seenBillKeys.has(key)) {
           seenBillKeys.add(key);
           allSourceBills.push(b);
         }
@@ -250,6 +276,7 @@ export const LiveReportModal = ({ isOpen, onClose, roleTitle = 'JAO / SUPERINTEN
         jao: { name: 'JAO (Junior Accounts Officer)', code: 'JAO', count: jaoPendingBills.length, amount: getSum(jaoPendingBills), bills: jaoPendingBills, color: '#be123c', bg: '#fff1f2', border: '#fecdd3', icon: '⚖️' },
         
         withoutJAO: { name: 'Total Dashboard Bills (Without JAO)', code: 'WITHOUT_JAO', count: totalWithoutJAOCount, amount: totalWithoutJAOAmount, bills: billsWithoutJAO, color: '#d97706', bg: '#fffbeb', border: '#fde68a', icon: '📊' },
+        totalAvailable: { name: 'Total Available Bills (Button 1 to 12)', code: 'TOTAL_AVAILABLE', count: totalWithoutJAOCount, amount: totalWithoutJAOAmount, bills: billsWithoutJAO, color: '#7c3aed', bg: '#faf5ff', border: '#d8b4fe', icon: '📋' },
 
         paid: { name: 'Paid / Completed Bills', code: 'PAID', count: paidBillsCount, amount: paidBillsAmount, bills: allPaidBills, color: '#059669', bg: '#ecfdf5', border: '#a7f3d0', icon: '✅' },
         
