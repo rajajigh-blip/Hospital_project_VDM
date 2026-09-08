@@ -894,14 +894,6 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
                   </div>
                   <button
                     type="button"
-                    onClick={() => setShowBulkModal(true)}
-                    style={{ backgroundColor: '#6366f1', color: 'white', padding: '0.55rem 0.9rem', borderRadius: '0.5rem', border: 'none', fontWeight: '600', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.85rem', whiteSpace: 'nowrap' }}
-                    title="Bulk Upload Companies using Excel"
-                  >
-                    📊 Bulk Upload
-                  </button>
-                  <button
-                    type="button"
                     onClick={() => exportToExcel(filteredCompanies, 'Company_Master_List')}
                     disabled={filteredCompanies.length === 0}
                     style={{ backgroundColor: '#10b981', color: 'white', padding: '0.55rem 0.9rem', borderRadius: '0.5rem', border: 'none', fontWeight: '600', cursor: filteredCompanies.length === 0 ? 'not-allowed' : 'pointer', display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.85rem', opacity: filteredCompanies.length === 0 ? 0.6 : 1, whiteSpace: 'nowrap' }}
