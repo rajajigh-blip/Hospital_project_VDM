@@ -58,7 +58,7 @@ export const PERMANENT_DELETED_REGS = new Set([
 ]);
 
 export const PERMANENT_DELETED_IDS = new Set([
-  1, 2, 3, 4, 5, 6, 8, 9, '1', '2', '3', '4', '5', '6', '8', '9',
+  1, 2, 3, 4, 5, 6, '1', '2', '3', '4', '5', '6',
   28, 29, 30, '28', '29', '30'
 ]);
 

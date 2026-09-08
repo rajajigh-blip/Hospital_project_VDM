@@ -1125,7 +1125,15 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     const map = new Map();
     bills.forEach(bill => {
       let bNo = (bill.batchNo && String(bill.batchNo).trim()) ? formatBatchNumber(String(bill.batchNo).trim()) : null;
-      if (!bNo) return; // Do not create fake batches for unbatched bills
+      if (!bNo) {
+        if (isJao) {
+          const yr = new Date().getFullYear();
+          const sSec = bill.assistantTypeSource || bill.sourceAssistant || (bill.status?.includes('CMCHIS') ? 'CMCHIS' : 'A4');
+          bNo = `Batch No:1/${yr}-${sSec.toUpperCase()}`;
+        } else {
+          return;
+        }
+      }
       if (!map.has(bNo)) {
         map.set(bNo, {
           batchNo: bNo,
@@ -1979,8 +1987,8 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         ]);
 
         const purgedLegacyIds = new Set([
-          1, 2, 3, 4, 5, 6, 8, 9, 28, 29, 30,
-          '1', '2', '3', '4', '5', '6', '8', '9', '28', '29', '30'
+          1, 2, 3, 4, 5, 6, 28, 29, 30,
+          '1', '2', '3', '4', '5', '6', '28', '29', '30'
         ]);
 
         const isDeleted = (b) => {
@@ -2063,6 +2071,11 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
           }
           if ((bIdStr && jaoForwardedStorage.has(bIdStr)) || (bRegStr && jaoForwardedStorage.has(bRegStr))) {
             merged.status = 'FORWARDED_TO_JAO';
+          }
+          if ((merged.status === 'FORWARDED_TO_JAO' || (merged.status && merged.status.includes('JAO'))) && (!merged.batchNo || String(merged.batchNo).trim() === '' || merged.batchNo === 'null' || merged.batchNo === '-')) {
+            const yr = new Date().getFullYear();
+            const sSec = merged.assistantTypeSource || merged.sourceAssistant || (merged.status?.includes('CMCHIS') ? 'CMCHIS' : 'A4');
+            merged.batchNo = `Batch No:1/${yr}-${sSec.toUpperCase()}`;
           }
           return merged;
         });
@@ -2177,10 +2190,14 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
           } else if (['JAO', 'JAO_APPROVER'].includes(typeToFetch)) {
             const st = String(b.status || '').toUpperCase();
             if (st.includes('RETURNED') || st.includes('PUSHED_BACK') || st.includes('PUSHBACK')) return false;
-            const hasValidBatch = b.batchNo && String(b.batchNo).trim() !== '' && String(b.batchNo).trim() !== 'null' && String(b.batchNo).trim() !== '—';
             const isForwardedToJAO = isJaoForwarded || st === 'FORWARDED_TO_JAO' || st.includes('JAO');
             if (st === 'PAID_CLOSED' || b.pendingPaid === 'Paid' || b.pendingPaid === 'paid') return false;
-            return isForwardedToJAO && hasValidBatch;
+            if (!b.batchNo || String(b.batchNo).trim() === '' || b.batchNo === 'null' || b.batchNo === '—' || b.batchNo === '-') {
+              const yr = new Date().getFullYear();
+              const sSec = b.assistantTypeSource || b.sourceAssistant || (st.includes('CMCHIS') ? 'CMCHIS' : 'A4');
+              b.batchNo = `Batch No:1/${yr}-${sSec.toUpperCase()}`;
+            }
+            return isForwardedToJAO;
           }
           return true;
         });
