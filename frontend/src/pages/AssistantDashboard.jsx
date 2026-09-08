@@ -2075,9 +2075,12 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
           const bRegStr = b.billRegisterNo ? String(b.billRegisterNo).trim() : '';
           if (forwardedMap[bIdStr] || (bRegStr && forwardedMap[bRegStr])) {
             const saved = forwardedMap[bIdStr] || forwardedMap[bRegStr];
-            // Only merge if not specifically a newly forwarded bill to RC
+            // Only merge workflow tracking fields, NEVER overwrite official DB company or amount
             if (saved.status !== 'FORWARDED_TO_RECORD_CLERK') {
-              merged = { ...merged, ...saved };
+              if (saved.status) merged.status = saved.status;
+              if (saved.batchNo) merged.batchNo = saved.batchNo;
+              if (saved.forwardedSection) merged.forwardedSection = saved.forwardedSection;
+              if (saved.targetAssistant) merged.targetAssistant = saved.targetAssistant;
             }
           }
           if ((bIdStr && jaoForwardedStorage.has(bIdStr)) || (bRegStr && jaoForwardedStorage.has(bRegStr))) {
