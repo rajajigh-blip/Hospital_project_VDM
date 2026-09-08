@@ -2134,16 +2134,28 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
 
           const isRcFetch = typeToFetch === 'RC' || String(typeToFetch).toUpperCase().includes('RC') || String(typeToFetch).toUpperCase().includes('RECORD') || isRc;
           if (isRcFetch) {
-            const rcForwarded = b.status && (
-              b.status.startsWith('FORWARDED_TO_') ||
-              b.status.includes('FORWARDED_TO_') ||
+            const isAtRc = b.status === 'FORWARDED_TO_RECORD_CLERK' || 
+                           b.status === 'FORWARDED_TO_RC' || 
+                           b.status === 'ACTIVE' || 
+                           b.status === 'PENDING' || 
+                           b.targetAssistant === 'RC' || 
+                           b.assistantTypeSource === 'RC';
+            const isForwardedAwayFromRc = b.status && (
+              b.status === 'FORWARDED_TO_A1' ||
+              b.status === 'FORWARDED_TO_A2' ||
+              b.status === 'FORWARDED_TO_A3' ||
+              b.status === 'FORWARDED_TO_A4' ||
+              b.status === 'FORWARDED_TO_CMCHIS' ||
               b.status === 'FORWARDED_TO_DISTRIBUTE' ||
+              b.status === 'FORWARDED_TO_OS' ||
+              b.status === 'FORWARDED_TO_SUPERINTENDENT' ||
               b.status === 'FORWARDED_TO_JAO' ||
-              b.status === 'FORWARDED' ||
+              b.status.startsWith('FORWARDED_TO_A') ||
+              b.status.startsWith('FORWARDED_TO_OS') ||
+              b.status.startsWith('FORWARDED_TO_JAO') ||
               isJaoForwarded
             );
-            if (rcForwarded) return false;
-            return true;
+            return isAtRc && !isForwardedAwayFromRc;
           } else if (typeToFetch === 'A1') {
             const isTarget = b._isDirectSectionBill || b.status === 'ACTIVE' || b.status === 'FORWARDED_TO_A1' || b.targetAssistant === 'A1' || b.assistantTypeSource === 'A1';
             const isOtherForward = b.status && (b.status.startsWith('FORWARDED_TO_A2') || b.status.startsWith('FORWARDED_TO_A3') || b.status.includes('FORWARDED_TO_CMCHIS') || b.status.startsWith('FORWARDED_TO_A4') || b.status === 'FORWARDED_TO_DISTRIBUTE' || isJaoForwarded);
