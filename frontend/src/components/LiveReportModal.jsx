@@ -57,17 +57,7 @@ const formatHumanStatus = (status, pendingPaid) => {
   return status;
 };
 
-const PURGED_LEGACY_REGS = new Set([
-  '2023-1', '2023-2', '2023-3', '2023-4', '2023-5', '2023-6',
-  '2023-411', '2023-409', '2023-416', '2023-417', '2023-410', '2023-404',
-  '2026-9999', 'TEST HOSPITAL SERVICES',
-  '2025-4034', '2025-4033', '2026-449', '2026-288', '2025-28', '2025-5045', '2025-5044', '5045', '5044',
-  '2025-39', '2025-40', '2025-13', '2025-14', '2025-23', '2025-25', '2025-32',
-  '2025-33', '2025-17', '2025-18', '2025-19', '2025-20', '2025-3038', '2025-4043',
-  '2025-4042', '2025-4031', '2025-3045', '2025-4041', '2025-4032', '2025-4030',
-  '2025-4029', '2025-4028', '2025-4027', '2025-11', '2025-12', '2025-24',
-  '3756', '3755', '3753', '3752', '3741', '3740', '3739', '3738', '3734', '3733'
-]);
+const PURGED_LEGACY_REGS = new Set([]);
 
 export const LiveReportModal = ({ isOpen, onClose, roleTitle = 'JAO / SUPERINTENDENT LEVEL', initialStageKey = null }) => {
   const [stats, setStats] = useState(null);
@@ -75,11 +65,12 @@ export const LiveReportModal = ({ isOpen, onClose, roleTitle = 'JAO / SUPERINTEN
   const [lastUpdated, setLastUpdated] = useState('');
   const [selectedStage, setSelectedStage] = useState(null);
   const [searchQuery, setSearchQuery] = useState('');
+  const [deletingId, setDeletingId] = useState(null);
 
   const fetchStats = async () => {
     setLoading(true);
     try {
-      const [rA1, rA2, rA3, rA4, rRC, rOS, rJAO, rBills, rSO1, rSO2, rSO3, rSO4, rSO5] = await Promise.allSettled([
+      const [rA1, rA2, rA3, rA4, rRC, rOS, rJAO, rMaster, rSO1, rSO2, rSO3, rSO4, rSO5] = await Promise.allSettled([
         fetch(`${API_BASE_URL}/api/assistant-tables/A1`).then(r => r.ok ? r.json() : []),
         fetch(`${API_BASE_URL}/api/assistant-tables/A2`).then(r => r.ok ? r.json() : []),
         fetch(`${API_BASE_URL}/api/assistant-tables/A3`).then(r => r.ok ? r.json() : []),
@@ -87,7 +78,7 @@ export const LiveReportModal = ({ isOpen, onClose, roleTitle = 'JAO / SUPERINTEN
         fetch(`${API_BASE_URL}/api/assistant-tables/RC`).then(r => r.ok ? r.json() : []),
         fetch(`${API_BASE_URL}/api/assistant-tables/OS`).then(r => r.ok ? r.json() : []),
         fetch(`${API_BASE_URL}/api/assistant-tables/JAO`).then(r => r.ok ? r.json() : []),
-        fetch(`${API_BASE_URL}/api/bills/registering?size=10000`).then(r => r.ok ? r.json() : fetch(`${API_BASE_URL}/api/bills/master?size=10000`).then(r2 => r2.ok ? r2.json() : [])),
+        fetch(`${API_BASE_URL}/api/bills/master?size=10000`).then(r => r.ok ? r.json() : []),
         fetch(`${API_BASE_URL}/api/stock-officer-bills/officer/SO-1`).then(r => r.ok ? r.json() : []),
         fetch(`${API_BASE_URL}/api/stock-officer-bills/officer/SO-2`).then(r => r.ok ? r.json() : []),
         fetch(`${API_BASE_URL}/api/stock-officer-bills/officer/SO-3`).then(r => r.ok ? r.json() : []),
@@ -108,6 +99,7 @@ export const LiveReportModal = ({ isOpen, onClose, roleTitle = 'JAO / SUPERINTEN
         return [];
       };
 
+      const masterList = getList(rMaster);
       const listA1 = getList(rA1);
       const listA2 = getList(rA2);
       const listA3 = getList(rA3);
@@ -115,7 +107,6 @@ export const LiveReportModal = ({ isOpen, onClose, roleTitle = 'JAO / SUPERINTEN
       const listRC = getList(rRC);
       const listOS = getList(rOS);
       const listJAO = getList(rJAO);
-      const listBills = getList(rBills);
       const listSO1 = getList(rSO1);
       const listSO2 = getList(rSO2);
       const listSO3 = getList(rSO3);
@@ -130,51 +121,6 @@ export const LiveReportModal = ({ isOpen, onClose, roleTitle = 'JAO / SUPERINTEN
         return p === 'PAID' || s === 'PAID_CLOSED' || s === 'APPROVED' || s === 'PAID' || bs === 'PAID';
       };
 
-      const isPendingForStage = (b, stageType) => {
-        if (!b) return false;
-        if (isPaid(b)) return false;
-        const hasCompany = !!(b.companyNameAndAddress && String(b.companyNameAndAddress).trim());
-        const hasInvoice = !!(b.invoiceNo && String(b.invoiceNo).trim());
-        const hasAmount = (parseFloat(b.amount || b.billNetAmount || 0) || 0) > 0;
-        if (!hasCompany && !hasInvoice && !hasAmount) return false;
-
-        const bReg = b.billRegisterNo ? String(b.billRegisterNo).trim() : null;
-        const bInv = b.invoiceNo ? String(b.invoiceNo).trim() : null;
-        if ((bReg && PURGED_LEGACY_REGS.has(bReg)) || (bInv && PURGED_LEGACY_REGS.has(bInv))) return false;
-
-        const st = String(b.status || '').toUpperCase();
-        if (st.includes('RETURNED') || st.includes('PUSHED_BACK') || st.includes('PUSHBACK')) return false;
-
-        if (stageType === 'RC') {
-          const isForwardedToAssistant = st.startsWith('FORWARDED_TO_A') || st === 'FORWARDED_TO_CMCHIS' || st === 'FORWARDED_TO_A4';
-          const isForwardedToOsOrJao = st === 'FORWARDED_TO_OS' || st === 'FORWARDED_TO_OS_VERIFIER' || st === 'FORWARDED_TO_SUPERINTENDENT' || st === 'FORWARDED_TO_JAO' || st.startsWith('FORWARDED_TO_JAO') || st.includes('JAO');
-          const hasBatch = b.batchNo && String(b.batchNo).trim() !== '' && String(b.batchNo).trim() !== 'null' && String(b.batchNo).trim() !== '—';
-          return !isForwardedToAssistant && !isForwardedToOsOrJao && !hasBatch;
-        }
-        if (['A1', 'A2', 'A3', 'ASST'].includes(stageType)) {
-          const hasBatch = b.batchNo && String(b.batchNo).trim() !== '' && String(b.batchNo).trim() !== 'null' && String(b.batchNo).trim() !== '—';
-          const isOsOrJao = st.includes('OS') || st.includes('SUPERINTENDENT') || st.includes('JAO');
-          return !isOsOrJao && !hasBatch;
-        }
-        if (['A4', 'CMCHIS'].includes(stageType)) {
-          const isCmchisTarget = b.assistantTypeSource === 'CMCHIS' || b.assistantTypeSource === 'A4' || b.sourceAssistant === 'CMCHIS' || b.sourceAssistant === 'A4' || b.subHead?.includes('CMCHIS');
-          const isForwardedAway = st === 'FORWARDED_TO_JAO' || st.startsWith('FORWARDED_TO_JAO') || st.includes('OS') || st.includes('SUPERINTENDENT');
-          const hasBatch = b.batchNo && String(b.batchNo).trim() !== '' && String(b.batchNo).trim() !== 'null' && String(b.batchNo).trim() !== '—';
-          return isCmchisTarget && !isForwardedAway && !hasBatch;
-        }
-        if (['OS', 'OS_VERIFIER', 'SUPERINTENDENT', 'SD', 'DO'].includes(stageType)) {
-          const hasBatch = b.batchNo && String(b.batchNo).trim() !== '' && String(b.batchNo).trim() !== 'null' && String(b.batchNo).trim() !== '—' && String(b.batchNo).trim() !== '-';
-          if (!hasBatch) return false;
-          const isJaoDone = st === 'FORWARDED_TO_JAO' || st.startsWith('FORWARDED_TO_JAO') || st.includes('JAO');
-          return !isJaoDone;
-        }
-        if (stageType === 'JAO') {
-          const isForwardedToJAO = st === 'FORWARDED_TO_JAO' || st.startsWith('FORWARDED_TO_JAO') || st.includes('JAO') || b.currentStage === 'JAO' || b.currentStage === 'JAO_APPROVER';
-          return isForwardedToJAO;
-        }
-        return true;
-      };
-
       const getBillAmount = (b) => {
         if (!b) return 0;
         const raw = b.amount !== undefined ? b.amount : (b.billNetAmount !== undefined ? b.billNetAmount : (b.netAmount || b.totalAmount || 0));
@@ -182,139 +128,94 @@ export const LiveReportModal = ({ isOpen, onClose, roleTitle = 'JAO / SUPERINTEN
         return isNaN(num) ? 0 : num;
       };
 
-      const getSum = (arr) => arr.reduce((sum, b) => sum + getBillAmount(b), 0);
+      const getSum = (arr) => (arr || []).reduce((sum, b) => sum + getBillAmount(b), 0);
 
-      // Stock Officers Pending
-      const filterSO = (list) => (list || []).filter(b => !isPaid(b) && b.status !== 'FORWARDED_TO_DISTRIBUTE' && b.status !== 'FORWARDED' && b.status !== 'FORWARDED_TO_RC');
-      const so1Bills = filterSO(listSO1);
-      const so2Bills = filterSO(listSO2);
-      const so3Bills = filterSO(listSO3);
-      const so4Bills = filterSO(listSO4);
-      const so5Bills = filterSO(listSO5);
+      // Classify master bills accurately
+      const billingEntryPending = [];
+      const so1Bills = [];
+      const so2Bills = [];
+      const so3Bills = [];
+      const so4Bills = [];
+      const so5Bills = [];
+      const rcPendingBills = [];
+      const a1PendingBills = [];
+      const a2PendingBills = [];
+      const a3PendingBills = [];
+      const cmchisPendingBills = [];
+      const osPendingBills = [];
+      const jaoPendingBills = [];
+      const allPaidBills = [];
 
-      const soRegs = new Set([...so1Bills, ...so2Bills, ...so3Bills, ...so4Bills, ...so5Bills].map(b => b.billRegisterNo ? String(b.billRegisterNo).trim() : '').filter(Boolean));
-
-      const getDistinctPendingForAssistant = (specificList, targetTag) => {
-        const list = Array.isArray(specificList) ? specificList : [];
-        const isTagA1 = targetTag === 'A1';
-        const isTagA2 = targetTag === 'A2';
-        const isTagA3 = targetTag === 'A3';
-        const isTagCmchis = targetTag === 'CMCHIS' || targetTag === 'A4';
-
-        const validSpecific = list.filter(b => {
-          if (!b || isPaid(b)) return false;
-          const st = String(b.status || '').toUpperCase();
-          if (st.includes('DISTRIBUTE') || st.includes('OS') || st.includes('SUPERINTENDENT') || st.includes('JAO') || (b.batchNo && b.batchNo !== 'null' && b.batchNo !== '—')) return false;
-
-          const bReg = b.billRegisterNo ? String(b.billRegisterNo).trim() : '';
-          const bId = b.id != null ? String(b.id) : '';
-
-          const jaoMatch = listJAO.find(jb => (bReg && jb.billRegisterNo && String(jb.billRegisterNo).trim() === bReg) || (bId && String(jb.id) === bId));
-          if (jaoMatch) {
-            const jaoSt = String(jaoMatch.status || '').toUpperCase();
-            if (jaoSt === 'FORWARDED_TO_JAO' || jaoSt.includes('JAO') || isPaid(jaoMatch)) return false;
-          }
-
-          const rcMatch = listRC.find(rcb => (bReg && rcb.billRegisterNo && String(rcb.billRegisterNo).trim() === bReg) || (bId && String(rcb.id) === bId));
-
-          if (rcMatch && rcMatch.status) {
-            const rcSt = String(rcMatch.status).toUpperCase();
-            if (rcSt.includes('DISTRIBUTE') || rcSt.includes('OS') || rcSt.includes('SUPERINTENDENT') || rcSt.includes('JAO')) return false;
-            if (isTagA1 && (rcSt.includes('A2') || rcSt.includes('A3') || rcSt.includes('A4') || rcSt.includes('CMCHIS'))) return false;
-            if (isTagA2 && (rcSt.includes('A1') || rcSt.includes('A3') || rcSt.includes('A4') || rcSt.includes('CMCHIS'))) return false;
-            if (isTagA3 && (rcSt.includes('A1') || rcSt.includes('A2') || rcSt.includes('A4') || rcSt.includes('CMCHIS'))) return false;
-            if (isTagCmchis && (rcSt.includes('A1') || rcSt.includes('A2') || rcSt.includes('A3'))) return false;
-          }
-
-          const osMatch = listOS.find(osb => (bReg && osb.billRegisterNo && String(osb.billRegisterNo).trim() === bReg) || (bId && String(osb.id) === bId));
-          if (osMatch) {
-            const osSt = String(osMatch.status || '').toUpperCase();
-            if (osSt.includes('DISTRIBUTE') || osSt.includes('OS') || osSt.includes('SUPERINTENDENT') || osSt.includes('JAO') || (osMatch.batchNo && osMatch.batchNo !== 'null' && osMatch.batchNo !== '—')) {
-              return false;
-            }
-          }
-
-          if (isTagCmchis) {
-            return st.includes('A4') || st.includes('CMCHIS') || b.assistantTypeSource === 'CMCHIS' || b.assistantTypeSource === 'A4' || (st === 'ACTIVE' && !st.includes('A1') && !st.includes('A2') && !st.includes('A3'));
-          }
-          if (isTagA1) {
-            return st === 'FORWARDED_TO_A1' || b.targetAssistant === 'A1' || b.assistantTypeSource === 'A1' || (rcMatch && String(rcMatch.status).toUpperCase().includes('A1')) || st === 'ACTIVE';
-          }
-          if (isTagA2) {
-            return st.includes('A2') || b.targetAssistant === 'A2' || b.assistantTypeSource === 'A2' || (rcMatch && String(rcMatch.status).toUpperCase().includes('A2')) || st === 'ACTIVE';
-          }
-          if (isTagA3) {
-            return st.includes('A3') || b.targetAssistant === 'A3' || b.assistantTypeSource === 'A3' || (rcMatch && String(rcMatch.status).toUpperCase().includes('A3')) || st === 'ACTIVE';
-          }
-          return true;
-        });
-
-        const rcMatches = listRC.filter(b => {
-          if (!b || isPaid(b)) return false;
-          const st = String(b.status || '').toUpperCase();
-          if (st.includes('DISTRIBUTE') || st.includes('OS') || st.includes('SUPERINTENDENT') || st.includes('JAO')) return false;
-
-          const bReg = b.billRegisterNo ? String(b.billRegisterNo).trim() : '';
-          const bId = b.id != null ? String(b.id) : '';
-          const jaoMatch = listJAO.find(jb => (bReg && jb.billRegisterNo && String(jb.billRegisterNo).trim() === bReg) || (bId && String(jb.id) === bId));
-          if (jaoMatch) return false;
-
-          if (isTagCmchis) return st === 'FORWARDED_TO_CMCHIS' || st === 'FORWARDED_TO_A4' || b.targetAssistant === 'CMCHIS' || b.targetAssistant === 'A4';
-          if (isTagA1) return st === 'FORWARDED_TO_A1' || b.targetAssistant === 'A1';
-          if (isTagA2) return st === 'FORWARDED_TO_A2' || b.targetAssistant === 'A2';
-          if (isTagA3) return st === 'FORWARDED_TO_A3' || b.targetAssistant === 'A3';
-          return false;
-        });
-
-        const map = new Map();
-        [...validSpecific, ...rcMatches].forEach(b => {
-          if (!b) return;
-          const key = b.billRegisterNo ? String(b.billRegisterNo).trim() : String(b.id);
-          if (!map.has(key)) map.set(key, b);
-        });
-        return Array.from(map.values());
+      // Combine master list and specific endpoint lists without duplicates
+      const allSourceBills = [];
+      const seenBillKeys = new Set();
+      const addUniqueBill = (b) => {
+        if (!b) return;
+        const key = b.id != null ? `id_${b.id}` : `reg_${b.billRegisterNo || b.invoiceNo}`;
+        if (!seenBillKeys.has(key)) {
+          seenBillKeys.add(key);
+          allSourceBills.push(b);
+        }
       };
 
-      // Filter Pending for Assistants and Higher Authorities
-      const a1PendingBills = getDistinctPendingForAssistant(listA1, 'A1');
-      const a2PendingBills = getDistinctPendingForAssistant(listA2, 'A2');
-      const a3PendingBills = getDistinctPendingForAssistant(listA3, 'A3');
-      const cmchisPendingBills = getDistinctPendingForAssistant(listA4, 'CMCHIS');
-      const rcPendingBills = listRC.filter(b => isPendingForStage(b, 'RC') && !soRegs.has(b.billRegisterNo ? String(b.billRegisterNo).trim() : ''));
-      const osPendingBills = listOS.filter(b => isPendingForStage(b, 'OS'));
-      const jaoPendingBills = listJAO.filter(b => {
-        if (!isPendingForStage(b, 'JAO')) return false;
-        const bReg = b.billRegisterNo ? String(b.billRegisterNo).trim() : '';
-        const osMatch = listOS.find(osb => bReg && osb.billRegisterNo && String(osb.billRegisterNo).trim() === bReg);
-        if (osMatch) {
-          const osSt = String(osMatch.status || '').toUpperCase();
-          if (osSt === 'FORWARDED_TO_OS_VERIFIER' || osSt === 'FORWARDED_TO_OS' || osSt.includes('DISTRIBUTE')) {
-            return false;
-          }
-        }
-        return true;
-      });
+      masterList.forEach(addUniqueBill);
+      listOS.forEach(addUniqueBill);
+      listA4.forEach(addUniqueBill);
+      listRC.forEach(addUniqueBill);
+      listJAO.forEach(addUniqueBill);
+      listA1.forEach(addUniqueBill);
+      listA2.forEach(addUniqueBill);
+      listA3.forEach(addUniqueBill);
+      listSO1.forEach(addUniqueBill);
+      listSO2.forEach(addUniqueBill);
+      listSO3.forEach(addUniqueBill);
+      listSO4.forEach(addUniqueBill);
+      listSO5.forEach(addUniqueBill);
 
-      // Billing Entry Pending
-      const billingEntryPending = listBills.filter(b => {
-        if (!b || isPaid(b)) return false;
+      allSourceBills.forEach(b => {
+        if (isPaid(b)) {
+          allPaidBills.push(b);
+          return;
+        }
         const st = String(b.billStatus || b.status || '').toUpperCase();
         const stage = String(b.currentStage || '').toUpperCase();
-        if (st.includes('FORWARDED_TO_') || st.includes('ROUTED') || st === 'PAID_CLOSED' || st === 'PAID') return false;
-        if (['STOCK_OFFICER', 'RECORD_CLERK', 'RC', 'A1', 'A2', 'A3', 'A4', 'CMCHIS', 'OS', 'JAO'].includes(stage)) return false;
-        return true;
+        const fwd = String(b.billForwardTo || b.targetStockOfficer || b.targetOfficer || '').toUpperCase();
+
+        const hasValidBatch = b.batchNo && String(b.batchNo).trim() !== '' && String(b.batchNo).trim() !== '-' && String(b.batchNo).trim() !== '—' && String(b.batchNo).trim() !== 'null';
+
+        if (stage === 'JAO' || stage === 'JAO_APPROVER' || st.includes('JAO')) {
+          jaoPendingBills.push(b);
+        } else if ((stage === 'OS' || stage === 'OS_VERIFIER' || stage === 'SUPERINTENDENT' || st.includes('OS') || st.includes('DISTRIBUTE') || st.includes('SUPERINTENDENT')) && hasValidBatch) {
+          // Assistant லெவிலிருந்து Batch complete ஆன பிறகுதான் Superintendent லெவலுக்கு செல்ல வேண்டும்
+          osPendingBills.push(b);
+        } else if (stage === 'A4' || stage === 'CMCHIS' || st.includes('CMCHIS') || st.includes('A4') || b.assistantTypeSource === 'CMCHIS' || b.sourceAssistant === 'CMCHIS' || b.subHead?.includes('CMCHIS')) {
+          cmchisPendingBills.push(b);
+        } else if (stage === 'A1' || st.includes('A1') || b.assistantTypeSource === 'A1' || b.sourceAssistant === 'A1') {
+          a1PendingBills.push(b);
+        } else if (stage === 'A2' || st.includes('A2') || b.assistantTypeSource === 'A2' || b.sourceAssistant === 'A2') {
+          a2PendingBills.push(b);
+        } else if (stage === 'A3' || st.includes('A3') || b.assistantTypeSource === 'A3' || b.sourceAssistant === 'A3') {
+          a3PendingBills.push(b);
+        } else if (stage === 'RECORD_CLERK' || stage === 'RC' || st.includes('RECORD_CLERK')) {
+          rcPendingBills.push(b);
+        } else if (stage === 'STOCK_OFFICER' || st.startsWith('FORWARDED_TO_SO') || fwd.includes('SO')) {
+          if (fwd.includes('SO-1') || fwd.includes('SO_1')) so1Bills.push(b);
+          else if (fwd.includes('SO-2') || fwd.includes('SO_2')) so2Bills.push(b);
+          else if (fwd.includes('SO-3') || fwd.includes('SO_3')) so3Bills.push(b);
+          else if (fwd.includes('SO-4') || fwd.includes('SO_4')) so4Bills.push(b);
+          else if (fwd.includes('SO-5') || fwd.includes('SO_5')) so5Bills.push(b);
+          else so1Bills.push(b);
+        } else {
+          billingEntryPending.push(b);
+        }
       });
 
-      // Active Paid Bills in JAO table
-      const allPaidBills = listJAO.filter(b => isPaid(b) && !PURGED_LEGACY_REGS.has(b.billRegisterNo ? String(b.billRegisterNo).trim() : ''));
       const paidBillsCount = allPaidBills.length;
       const paidBillsAmount = getSum(allPaidBills);
 
-      // Total Pending across all active stages (including JAO)
       const totalPendingCount = billingEntryPending.length + so1Bills.length + so2Bills.length + so3Bills.length + so4Bills.length + so5Bills.length + rcPendingBills.length + a1PendingBills.length + a2PendingBills.length + a3PendingBills.length + cmchisPendingBills.length + osPendingBills.length + jaoPendingBills.length;
       const totalPendingAmount = getSum(billingEntryPending) + getSum(so1Bills) + getSum(so2Bills) + getSum(so3Bills) + getSum(so4Bills) + getSum(so5Bills) + getSum(rcPendingBills) + getSum(a1PendingBills) + getSum(a2PendingBills) + getSum(a3PendingBills) + getSum(cmchisPendingBills) + getSum(osPendingBills) + getSum(jaoPendingBills);
 
-      // Total Dashboard Bills Without JAO (Total pending count & amount excluding JAO)
       const billsWithoutJAO = [
         ...billingEntryPending,
         ...so1Bills,
@@ -363,6 +264,10 @@ export const LiveReportModal = ({ isOpen, onClose, roleTitle = 'JAO / SUPERINTEN
       };
 
       setStats(mergedStats);
+      if (selectedStage && mergedStats[selectedStage.code?.toLowerCase()] || (selectedStage && selectedStage.code)) {
+        const found = Object.values(mergedStats).find(s => s.code === selectedStage.code);
+        if (found) setSelectedStage(found);
+      }
       const now = new Date();
       const formattedDate = now.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
       const formattedTime = now.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true });
@@ -439,15 +344,29 @@ export const LiveReportModal = ({ isOpen, onClose, roleTitle = 'JAO / SUPERINTEN
   const tickerItems = [...stageList, ...stageList];
 
   const getBatchDisplay = (b) => {
+    const curYr = new Date().getFullYear();
     if (b.batchNo && String(b.batchNo).trim()) {
       const raw = String(b.batchNo).trim();
-      return raw.toUpperCase().startsWith('BATCH-') ? raw.toUpperCase() : `BATCH-${raw}`;
+      const exactMatch = raw.match(/^Batch No:\s*(\d+)\/(\d{4})-([A-Za-z0-9_]+)/i);
+      if (exactMatch) {
+        return `Batch No:${exactMatch[1]}/${exactMatch[2]}-${exactMatch[3].toUpperCase()}`;
+      }
+      const slashMatch = raw.match(/^(\d+)\/(\d{4})-([A-Za-z0-9_]+)/i);
+      if (slashMatch) {
+        return `Batch No:${slashMatch[1]}/${slashMatch[2]}-${slashMatch[3].toUpperCase()}`;
+      }
+      const legacyMatch = raw.match(/^([A-Za-z0-9_]+)(?:-Batch No\.|\/|-)(\d+)(?:\/(\d{4}))?/i);
+      if (legacyMatch) {
+        const [, rawPfx, seq, yr] = legacyMatch;
+        return `Batch No:${seq}/${yr || curYr}-${rawPfx.toUpperCase()}`;
+      }
+      return raw.startsWith('Batch No:') ? raw : `Batch No:${raw}`;
     }
-    if (b.assistantTypeSource) return `${b.assistantTypeSource}-Batch`;
-    if (b.status?.includes('A1')) return 'A1-Batch';
-    if (b.status?.includes('A2')) return 'A2-Batch';
-    if (b.status?.includes('A3')) return 'A3-Batch';
-    if (b.status?.includes('A4') || b.status?.includes('CMCHIS')) return 'CMCHIS-Batch';
+    if (b.assistantTypeSource) return `Batch No:1/${curYr}-${b.assistantTypeSource.toUpperCase()}`;
+    if (b.status?.includes('A1')) return `Batch No:1/${curYr}-A1`;
+    if (b.status?.includes('A2')) return `Batch No:1/${curYr}-A2`;
+    if (b.status?.includes('A3')) return `Batch No:1/${curYr}-A3`;
+    if (b.status?.includes('A4') || b.status?.includes('CMCHIS')) return `Batch No:1/${curYr}-CMCHIS`;
     return '-';
   };
 
@@ -475,6 +394,51 @@ export const LiveReportModal = ({ isOpen, onClose, roleTitle = 'JAO / SUPERINTEN
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+  };
+
+  const handleDeleteStageBill = async (bill) => {
+    if (!bill) return;
+    const bBatchNo = bill.batchNo && String(bill.batchNo).trim() !== '' && String(bill.batchNo).trim() !== '-' && String(bill.batchNo).trim() !== 'null' && String(bill.batchNo).trim() !== '—' ? String(bill.batchNo).trim() : null;
+    if (bBatchNo) {
+      alert(`🔒 தொகுதி எண் "${bBatchNo}" இல் உள்ள பில்லை நீக்க அனுமதி இல்லை! தொகுதி முழுமையாக மட்டுமே செயல்படுத்தப்பட வேண்டும்.\n(This bill belongs to Batch "${bBatchNo}". Deleting individual bills from an active batch is strictly prohibited!)`);
+      return;
+    }
+    const regNo = bill.billRegisterNo || `ID-${bill.id}`;
+    const confirmed = window.confirm(`⚠️ Bill "${regNo}" (${bill.companyName || bill.companyNameAndAddress || 'Bill'}) - ஐ நீக்க விரும்புகிறீர்களா?\n\n(Are you sure you want to delete this bill? It will be moved to JAO Dashboard Recycle Bin with deleter tracking.)`);
+    if (!confirmed) return;
+
+    const personName = window.prompt("Delete செய்பவர் பெயர் / பதவி (Deleter Name & Designation):", selectedStage?.name || roleTitle);
+    if (personName === null) return;
+
+    const reason = window.prompt("நீக்குவதற்கான காரணம் (Reason for deletion):", `Deleted from ${selectedStage?.name || 'Live Dashboard'}`);
+    if (reason === null) return;
+
+    try {
+      setDeletingId(bill.id || bill.billRegisterNo);
+      const res = await fetch(`${API_BASE_URL}/api/bills/bulk-delete`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ids: [bill.id].filter(Boolean),
+          regNos: [bill.billRegisterNo].filter(Boolean),
+          deletedBy: (personName && personName.trim()) ? personName.trim() : (selectedStage?.name || 'Dashboard User'),
+          deletedFromStage: selectedStage?.name || 'LIVE_REPORT',
+          deleteReason: (reason && reason.trim()) ? reason.trim() : 'Deleted from live report'
+        })
+      });
+
+      if (res.ok) {
+        alert(`✓ Bill "${regNo}" வெற்றிகரமாக நீக்கப்பட்டு JAO Dashboard Recycle Bin-க்கு மாற்றப்பட்டது!`);
+        await fetchStats();
+      } else {
+        alert('Failed to delete bill.');
+      }
+    } catch (err) {
+      console.error('Delete bill error:', err);
+      alert('Error deleting bill: ' + err.message);
+    } finally {
+      setDeletingId(null);
+    }
   };
 
   return (
@@ -633,8 +597,8 @@ export const LiveReportModal = ({ isOpen, onClose, roleTitle = 'JAO / SUPERINTEN
                 <table className="stage-live-table">
                   <thead>
                     <tr>
-                      <th style={{ width: '50px', textAlign: 'center' }}>S.No</th>
-                      <th>Batch No</th>
+                      <th style={{ width: '45px', textAlign: 'center' }}>S.No</th>
+                      <th style={{ whiteSpace: 'nowrap' }}>Batch No (தொகுதி எண்)</th>
                       <th>Bill Register No</th>
                       <th>Received Date</th>
                       <th>Company Name</th>
@@ -642,12 +606,13 @@ export const LiveReportModal = ({ isOpen, onClose, roleTitle = 'JAO / SUPERINTEN
                       <th style={{ textAlign: 'right' }}>Amount</th>
                       <th>Supply Details / Target</th>
                       <th style={{ textAlign: 'center' }}>Status</th>
+                      <th style={{ textAlign: 'center', width: '90px' }}>Action (நீக்கு)</th>
                     </tr>
                   </thead>
                   <tbody>
                     {filteredBills.length === 0 ? (
                       <tr>
-                        <td colSpan={9} style={{ textAlign: 'center', padding: '2.5rem', color: '#64748b' }}>
+                        <td colSpan={10} style={{ textAlign: 'center', padding: '2.5rem', color: '#64748b' }}>
                           <AlertCircle size={24} style={{ display: 'inline', marginBottom: '0.5rem', color: '#94a3b8' }} /><br />
                           {searchQuery ? 'No matching bills found for the search query.' : 'No bills currently in this stage.'}
                         </td>
@@ -655,6 +620,7 @@ export const LiveReportModal = ({ isOpen, onClose, roleTitle = 'JAO / SUPERINTEN
                     ) : (
                       filteredBills.map((bill, index) => {
                         const billAmt = bill.amount !== undefined ? bill.amount : (bill.billNetAmount || bill.netAmount || 0);
+                        const isDeletingThis = deletingId === (bill.id || bill.billRegisterNo);
                         return (
                           <tr key={bill.id || index} className="stage-table-row">
                             <td style={{ textAlign: 'center', fontWeight: '700', color: '#64748b' }}>{index + 1}</td>
@@ -680,6 +646,28 @@ export const LiveReportModal = ({ isOpen, onClose, roleTitle = 'JAO / SUPERINTEN
                               <span className="stage-status-pill" style={{ backgroundColor: selectedStage.bg, color: selectedStage.color, border: `1.5px solid ${selectedStage.border}`, padding: '0.3rem 0.75rem', fontSize: '0.78rem', fontWeight: '800', borderRadius: '9999px' }}>
                                 {formatHumanStatus(bill.status, bill.pendingPaid)}
                               </span>
+                            </td>
+                            <td style={{ textAlign: 'center' }}>
+                              <button
+                                onClick={() => handleDeleteStageBill(bill)}
+                                disabled={isDeletingThis}
+                                style={{
+                                  backgroundColor: '#fee2e2',
+                                  color: '#dc2626',
+                                  border: '1px solid #fca5a5',
+                                  padding: '0.35rem 0.6rem',
+                                  borderRadius: '0.375rem',
+                                  cursor: 'pointer',
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: '0.25rem',
+                                  fontSize: '0.75rem',
+                                  fontWeight: '700'
+                                }}
+                                title="Delete this bill (நீக்கு)"
+                              >
+                                🗑️ {isDeletingThis ? '...' : 'Delete'}
+                              </button>
                             </td>
                           </tr>
                         );

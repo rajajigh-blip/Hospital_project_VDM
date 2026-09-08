@@ -774,21 +774,40 @@ public class NewBillDetailService {
     }
 
     public int extractSeqFromRegNo(String regNo, int targetYear) {
-        if (regNo == null || regNo.trim().isEmpty()) return -1;
+        if (regNo == null || regNo.trim().isEmpty()) return -999999;
         String str = regNo.trim();
-        String[] parts = str.split("[-/\\s]+");
         String yearStr = String.valueOf(targetYear);
-        for (int i = parts.length - 1; i >= 0; i--) {
-            String p = parts[i].replaceAll("\\D", "");
-            if (!p.isEmpty() && !p.equals(yearStr)) {
-                try {
-                    int val = Integer.parseInt(p);
+
+        // If string starts with "2026-" or "YYYY-"
+        if (str.startsWith(yearStr + "-")) {
+            String remainder = str.substring(yearStr.length() + 1).trim();
+            try {
+                int val = Integer.parseInt(remainder);
+                if (val > 1000000) val -= 1000000;
+                return val;
+            } catch (Exception e) {}
+        }
+
+        // Direct integer parse (e.g. "-10", "0", "5")
+        try {
+            int direct = Integer.parseInt(str);
+            if (direct != targetYear) {
+                return direct;
+            }
+        } catch (Exception e) {}
+
+        // Trailing number regex
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("(-?\\d+)$").matcher(str);
+        if (m.find()) {
+            try {
+                int val = Integer.parseInt(m.group(1));
+                if (val != targetYear) {
                     if (val > 1000000) val -= 1000000;
                     return val;
-                } catch (Exception e) {}
-            }
+                }
+            } catch (Exception e) {}
         }
-        return -1;
+        return -999999;
     }
 
     public String generateNextBillRegisterNoForDate(String dateStr) {
@@ -807,17 +826,51 @@ public class NewBillDetailService {
 
     public String generateNextBillRegisterNoForYear(int targetYear) {
         List<NewBillDetail> all = repository.findAll();
-        int max = 0;
+        java.util.Set<Integer> usedSeqs = new java.util.HashSet<>();
+
         for (NewBillDetail b : all) {
             int bYear = extractYearFromBill(b);
             if (bYear == targetYear) {
                 int seq = extractSeqFromRegNo(b.getBillRegisterNo(), targetYear);
-                if (seq > max) {
-                    max = seq;
+                if (seq != -999999 && seq < 9000) {
+                    usedSeqs.add(seq);
                 }
             }
         }
-        return targetYear + "-" + (max + 1);
+
+        // Check test sequences: -10 to 0
+        boolean hasTestSeqs = false;
+        int maxTest = -999999;
+        for (int s : usedSeqs) {
+            if (s >= -10 && s <= 0) {
+                hasTestSeqs = true;
+                if (s > maxTest) {
+                    maxTest = s;
+                }
+            }
+        }
+
+        if (!hasTestSeqs) {
+            // Start test sequence at -10
+            return targetYear + "--10";
+        } else if (maxTest < 0) {
+            // Test sequence in progress (-10 to -1)
+            int nextTest = maxTest + 1;
+            if (nextTest < 0) {
+                return targetYear + "--" + Math.abs(nextTest);
+            } else {
+                return targetYear + "-0";
+            }
+        } else {
+            // Test sequence finished (reached 0), proceed with positive sequences (1, 2, 3...)
+            int maxPositive = 0;
+            for (int s : usedSeqs) {
+                if (s > maxPositive) {
+                    maxPositive = s;
+                }
+            }
+            return targetYear + "-" + (maxPositive + 1);
+        }
     }
 
     public String generateNextBillRegisterNo() {
@@ -839,10 +892,14 @@ public class NewBillDetailService {
         int targetYear = extractYearFromBill(billDetail);
         int seq = extractSeqFromRegNo(billDetail.getBillRegisterNo(), targetYear);
 
-        if (seq <= 0) {
+        if (billDetail.getBillRegisterNo() == null || billDetail.getBillRegisterNo().trim().isEmpty() || seq == -999999) {
             billDetail.setBillRegisterNo(generateNextBillRegisterNoForYear(targetYear));
         } else {
-            billDetail.setBillRegisterNo(targetYear + "-" + seq);
+            if (seq < 0) {
+                billDetail.setBillRegisterNo(targetYear + "--" + Math.abs(seq));
+            } else {
+                billDetail.setBillRegisterNo(targetYear + "-" + seq);
+            }
         }
 
         if (repository.findByBillRegisterNo(billDetail.getBillRegisterNo()).isPresent()) {

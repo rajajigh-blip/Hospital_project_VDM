@@ -74,31 +74,45 @@ const getBillYear = (receivedDate, invoiceDate, regNo) => {
   return String(new Date().getFullYear());
 };
 
+const getNumericSeq = (regNo) => {
+  if (!regNo) return 0;
+  let str = String(regNo).trim();
+  const matchYear = str.match(/^(\d{4})-(.*)$/);
+  if (matchYear) {
+    const rem = matchYear[2].trim();
+    const parsed = parseInt(rem, 10);
+    if (!isNaN(parsed)) {
+      if (parsed > 1000000) return parsed - 1000000;
+      return parsed;
+    }
+  }
+  const matchDirect = str.match(/^(-?\d+)$/);
+  if (matchDirect) {
+    const parsed = parseInt(matchDirect[1], 10);
+    if (!isNaN(parsed)) return parsed;
+  }
+  const matchTrailing = str.match(/(-?\d+)$/);
+  if (matchTrailing) {
+    const parsed = parseInt(matchTrailing[1], 10);
+    if (!isNaN(parsed)) return parsed;
+  }
+  return 0;
+};
+
 const formatBillRegisterNo = (regNo, receivedDate, invoiceDate, fallbackId) => {
+  if (regNo && typeof regNo === 'string' && regNo.trim()) {
+    return regNo.trim();
+  }
   const year = getBillYear(receivedDate, invoiceDate, regNo);
   if (!regNo) {
     return fallbackId != null ? `${year}-${fallbackId}` : '—';
   }
   let str = String(regNo).trim();
-  const parts = str.split(/[-/\s]+/).filter(Boolean);
-  
-  let seq = null;
-  for (let i = parts.length - 1; i >= 0; i--) {
-    const p = parts[i].replace(/\D/g, '');
-    if (p && p !== String(year)) {
-      const val = parseInt(p, 10);
-      if (!isNaN(val)) {
-        seq = val;
-        break;
-      }
-    }
-  }
-  
-  if (seq != null && !isNaN(seq) && seq > 0) {
-    if (seq > 1000000) seq -= 1000000;
+  const seq = getNumericSeq(str);
+  if (seq !== 0 || str.includes('0')) {
+    if (seq < 0) return `${year}--${Math.abs(seq)}`;
     return `${year}-${seq}`;
   }
-  
   if (fallbackId != null) {
     return `${year}-${fallbackId}`;
   }
@@ -316,6 +330,10 @@ const StockOfficerDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => 
         const sortedData = data.sort((a, b) => (b.id || 0) - (a.id || 0));
         allBillsRaw.current = sortedData; // keep full raw list for bulk expand
         for (const bill of sortedData) {
+          if (!bill) continue;
+          if (bill.status && (bill.status.startsWith('FORWARDED') || bill.status === 'REJECTED')) {
+            continue;
+          }
           const inv = bill.invoiceNo ? bill.invoiceNo.trim().toLowerCase() : "";
           const comp = bill.companyNameAndAddress || "";
           const core = getCoreCompanyName(comp);
@@ -710,6 +728,53 @@ const StockOfficerDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => 
     });
   };
 
+  const handleDeleteSingleBill = (bill) => {
+    if (!bill) return;
+    const regNo = bill.billRegisterNo;
+    const deleterName = prompt(`பில்லை நீக்குபவரின் பெயர் மற்றும் பதவி (Name & Role):`, officerName || officerType || 'Stock Officer');
+    if (deleterName === null) return;
+    const reason = prompt(`நீக்குவதற்கான காரணம் (Reason for deletion):`, 'Deleted by Stock Officer');
+    if (reason === null) return;
+
+    setConfirmModal({
+      isOpen: true,
+      title: 'Delete Bill (பில் நீக்குதல்)',
+      message: `Are you sure you want to delete Bill Register No. "${regNo}"? It will be moved to the JAO Deleted Bills section with your identity logged.`,
+      onConfirm: async () => {
+        setConfirmModal(prev => ({ ...prev, isOpen: false }));
+        setLoading(true);
+        try {
+          const dupToken = localStorage.getItem('jwtToken') || localStorage.getItem('stockOfficerToken');
+          const res = await fetch(`${API_BASE_URL}/api/bills/bulk-delete`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              ...(dupToken ? { 'Authorization': `Bearer ${dupToken}` } : {})
+            },
+            body: JSON.stringify({
+              ids: bill.id ? [bill.id] : undefined,
+              regNos: regNo ? [regNo] : undefined,
+              deletedBy: deleterName.trim() || officerName || officerType || 'Stock Officer',
+              deletedFromStage: officerType || 'STOCK_OFFICER',
+              deleteReason: reason.trim() || 'Deleted by Stock Officer'
+            })
+          });
+          const data = await res.json();
+          if (res.ok && data.success) {
+            setSuccessModal({ isOpen: true, message: data.message || `Bill ${regNo} deleted successfully and sent to JAO Deleted Bills archive.` });
+            fetchAssignedBills();
+          } else {
+            setError(data.message || 'Failed to delete bill');
+          }
+        } catch (err) {
+          setError('Error deleting bill');
+        } finally {
+          setLoading(false);
+        }
+      }
+    });
+  };
+
   const addFilter = () => {
     setFilters([...filters, { column: 'All Columns', value: '' }]);
   };
@@ -857,6 +922,46 @@ const StockOfficerDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => 
       else next.add(id);
       return next;
     });
+  };
+
+  const handleDeleteStockBill = async (bill) => {
+    if (!bill) return;
+    const regNo = bill.billRegisterNo || `ID-${bill.id}`;
+    const confirmed = window.confirm(`⚠️ Bill "${regNo}" (${bill.companyNameAndAddress || 'Bill'}) - ஐ நீக்க விரும்புகிறீர்களா?\n\n(Are you sure you want to delete this bill? It will be moved to JAO Dashboard Recycle Bin with deleter tracking.)`);
+    if (!confirmed) return;
+
+    const personName = window.prompt("Delete செய்பவர் பெயர் / பதவி (Enter deleter name/role):", `${officerName || 'Stock Officer'} (${officerType || 'SO'})`);
+    if (personName === null) return;
+
+    const reason = window.prompt("நீக்குவதற்கான காரணம் (Reason for deletion):", `Deleted from Stock Officer (${officerType})`);
+    if (reason === null) return;
+
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/bills/bulk-delete`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ids: [bill.id].filter(Boolean),
+          regNos: [bill.billRegisterNo].filter(Boolean),
+          deletedBy: (personName && personName.trim()) ? personName.trim() : `${officerName || 'Stock Officer'} (${officerType || 'SO'})`,
+          deletedFromStage: officerType || 'STOCK_OFFICER',
+          deleteReason: (reason && reason.trim()) ? reason.trim() : 'Deleted by Stock Officer'
+        })
+      });
+
+      if (res.ok) {
+        setSuccessModal({
+          isOpen: true,
+          message: `✓ Bill "${regNo}" வெற்றிகரமாக நீக்கப்பட்டு JAO Dashboard Recycle Bin-க்கு மாற்றப்பட்டது.`
+        });
+        fetchBills();
+      } else {
+        alert('Failed to delete bill.');
+      }
+    } catch (err) {
+      console.error('Delete error:', err);
+      alert('Error deleting bill: ' + err.message);
+    }
   };
 
   const getHeaderTitle = () => {
@@ -1479,28 +1584,51 @@ const StockOfficerDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => 
                               <td style={{ padding: '1rem' }}>{formatDateDDMMYYYY(bill.supplyOrderDate)}</td>
                               <td style={{ padding: '1rem' }}>{getSubHead(bill)}</td>
                               <td style={{ padding: '1rem' }}>{getDetailHead(bill)}</td>
-                              <td style={{ padding: '1rem', textAlign: 'center' }} onClick={(e) => e.stopPropagation()}>
-                                <button
-                                  type="button"
-                                  onClick={() => setAuditModal({ isOpen: true, billRegisterNo: bill.billRegisterNo, billDetails: bill })}
-                                  style={{
-                                    padding: '0.35rem 0.65rem',
-                                    backgroundColor: '#f1f5f9',
-                                    color: '#475569',
-                                    border: '1px solid #cbd5e1',
-                                    borderRadius: '0.375rem',
-                                    fontSize: '0.78rem',
-                                    fontWeight: '600',
-                                    cursor: 'pointer',
-                                    display: 'inline-flex',
-                                    alignItems: 'center',
-                                    gap: '0.3rem'
-                                  }}
-                                  title="View Correction History / Audit Trail"
-                                >
-                                  <History size={13} color="#4f46e5" />
-                                  Audit Trail
-                                </button>
+                              <td style={{ padding: '1rem', textAlign: 'center', whiteSpace: 'nowrap' }} onClick={(e) => e.stopPropagation()}>
+                                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}>
+                                  <button
+                                    type="button"
+                                    onClick={() => setAuditModal({ isOpen: true, billRegisterNo: bill.billRegisterNo, billDetails: bill })}
+                                    style={{
+                                      padding: '0.35rem 0.65rem',
+                                      backgroundColor: '#f1f5f9',
+                                      color: '#475569',
+                                      border: '1px solid #cbd5e1',
+                                      borderRadius: '0.375rem',
+                                      fontSize: '0.78rem',
+                                      fontWeight: '600',
+                                      cursor: 'pointer',
+                                      display: 'inline-flex',
+                                      alignItems: 'center',
+                                      gap: '0.3rem'
+                                    }}
+                                    title="View Correction History / Audit Trail"
+                                  >
+                                    <History size={13} color="#4f46e5" />
+                                    Audit Trail
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteSingleBill(bill)}
+                                    style={{
+                                      padding: '0.35rem 0.65rem',
+                                      backgroundColor: '#fee2e2',
+                                      color: '#dc2626',
+                                      border: '1px solid #fca5a5',
+                                      borderRadius: '0.375rem',
+                                      fontSize: '0.78rem',
+                                      fontWeight: '700',
+                                      cursor: 'pointer',
+                                      display: 'inline-flex',
+                                      alignItems: 'center',
+                                      gap: '0.3rem'
+                                    }}
+                                    title="Delete Bill & route to JAO Deleted Bills"
+                                  >
+                                    <Trash2 size={13} color="#dc2626" />
+                                    நீக்கு
+                                  </button>
+                                </div>
                               </td>
                             </tr>
                           );

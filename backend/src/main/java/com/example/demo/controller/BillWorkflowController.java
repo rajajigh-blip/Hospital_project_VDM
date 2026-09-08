@@ -267,11 +267,13 @@ public class BillWorkflowController {
                     }
                     assistantBillRepository.save(rc);
                 });
+                final String fStage = "PAID_CLOSED".equalsIgnoreCase(targetStage) ? "PAID_CLOSED" : "FORWARDED_TO_" + targetStage;
+                a1Repository.findByBillRegisterNo(finalRegNo).ifPresent(a -> { a.setStatus(fStage); if ("PAID_CLOSED".equalsIgnoreCase(targetStage)) { a.setPendingPaid("Paid"); if (a.getPaidDate() == null) a.setPaidDate(today); } a1Repository.save(a); });
+                a2Repository.findByBillRegisterNo(finalRegNo).ifPresent(a -> { a.setStatus(fStage); if ("PAID_CLOSED".equalsIgnoreCase(targetStage)) { a.setPendingPaid("Paid"); if (a.getPaidDate() == null) a.setPaidDate(today); } a2Repository.save(a); });
+                a3Repository.findByBillRegisterNo(finalRegNo).ifPresent(a -> { a.setStatus(fStage); if ("PAID_CLOSED".equalsIgnoreCase(targetStage)) { a.setPendingPaid("Paid"); if (a.getPaidDate() == null) a.setPaidDate(today); } a3Repository.save(a); });
+                a4Repository.findByBillRegisterNo(finalRegNo).ifPresent(a -> { a.setStatus(fStage); if ("PAID_CLOSED".equalsIgnoreCase(targetStage)) { a.setPendingPaid("Paid"); if (a.getPaidDate() == null) a.setPaidDate(today); } a4Repository.save(a); });
+
                 if ("PAID_CLOSED".equalsIgnoreCase(targetStage)) {
-                    a1Repository.findByBillRegisterNo(finalRegNo).ifPresent(a -> { a.setStatus("PAID_CLOSED"); a.setPendingPaid("Paid"); if (a.getPaidDate() == null) a.setPaidDate(today); a1Repository.save(a); });
-                    a2Repository.findByBillRegisterNo(finalRegNo).ifPresent(a -> { a.setStatus("PAID_CLOSED"); a.setPendingPaid("Paid"); if (a.getPaidDate() == null) a.setPaidDate(today); a2Repository.save(a); });
-                    a3Repository.findByBillRegisterNo(finalRegNo).ifPresent(a -> { a.setStatus("PAID_CLOSED"); a.setPendingPaid("Paid"); if (a.getPaidDate() == null) a.setPaidDate(today); a3Repository.save(a); });
-                    a4Repository.findByBillRegisterNo(finalRegNo).ifPresent(a -> { a.setStatus("PAID_CLOSED"); a.setPendingPaid("Paid"); if (a.getPaidDate() == null) a.setPaidDate(today); a4Repository.save(a); });
 
                     try {
                         java.util.Optional<com.example.demo.entity.PaidBill> pbOpt = paidBillRepository.findByBillRegisterNo(finalRegNo.trim());

@@ -1811,7 +1811,7 @@ const PaidBillDashboard = () => {
                 <div className="pbd-form-grid-3">
                   <div className="pbd-field">
                     <label>
-                      Gross Batch Auto No <span className="req">*</span>
+                      Gross Batch Auto No (தொகுதி எண்) <span className="req">*</span>
                     </label>
                     <input
                       type="text"
@@ -1881,7 +1881,7 @@ const PaidBillDashboard = () => {
                 >
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '0.5rem' }}>
                     <div style={{ fontSize: '0.9rem', fontWeight: '700', color: isFullyAllocated ? '#15803d' : (isExceeded ? '#b91c1c' : '#0369a1'), display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                      <span>Batch Auto No: <strong style={{ color: '#0f172a', fontFamily: 'monospace' }}>{grossBatchNo}</strong></span>
+                      <span>Batch Auto No (தொகுதி எண்): <strong style={{ color: '#0f172a', fontFamily: 'monospace' }}>{grossBatchNo}</strong></span>
                       {companyName && <span>| Company: <strong>{companyName}</strong></span>}
                     </div>
                     {isFullyAllocated && (

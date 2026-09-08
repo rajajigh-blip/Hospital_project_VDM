@@ -168,18 +168,65 @@ const compareBillsInOrder = (a, b) => {
 const getNumericSeq = (regNo) => {
   if (!regNo) return 0;
   let str = String(regNo).trim();
-  const parts = str.split(/[-/\s]+/).filter(Boolean);
-  for (let i = parts.length - 1; i >= 0; i--) {
-    const p = parts[i].replace(/\D/g, '');
-    if (p && !/^\d{4}$/.test(p)) {
-      let num = parseInt(p, 10);
-      if (!isNaN(num)) {
-        if (num > 1000000) num -= 1000000;
-        return num;
-      }
+  const matchYear = str.match(/^(\d{4})-(.*)$/);
+  if (matchYear) {
+    const rem = matchYear[2].trim();
+    const parsed = parseInt(rem, 10);
+    if (!isNaN(parsed)) {
+      if (parsed > 1000000) return parsed - 1000000;
+      return parsed;
     }
   }
+  const matchDirect = str.match(/^(-?\d+)$/);
+  if (matchDirect) {
+    const parsed = parseInt(matchDirect[1], 10);
+    if (!isNaN(parsed)) return parsed;
+  }
+  const matchTrailing = str.match(/(-?\d+)$/);
+  if (matchTrailing) {
+    const parsed = parseInt(matchTrailing[1], 10);
+    if (!isNaN(parsed)) return parsed;
+  }
   return 0;
+};
+
+const computeNextBillId = (targetYear, existingBills) => {
+  const year = targetYear || new Date().getFullYear();
+  const usedSeqs = new Set();
+  (existingBills || []).forEach(b => {
+    if (!b) return;
+    const bYear = parseInt(getBillYear(b.receivedDate, b.invoiceDate, b.billRegisterNo), 10);
+    if (bYear === year) {
+      const seq = getNumericSeq(b.billRegisterNo);
+      if (seq < 9000 && !isNaN(seq)) {
+        usedSeqs.add(seq);
+      }
+    }
+  });
+
+  // Check test sequences: -10 to 0
+  let hasTestSeqs = false;
+  let maxTest = -999999;
+  for (const s of usedSeqs) {
+    if (s >= -10 && s <= 0) {
+      hasTestSeqs = true;
+      if (s > maxTest) maxTest = s;
+    }
+  }
+
+  if (!hasTestSeqs) {
+    return `${year}--10`;
+  } else if (maxTest < 0) {
+    const nextTest = maxTest + 1;
+    if (nextTest < 0) return `${year}--${Math.abs(nextTest)}`;
+    return `${year}-0`;
+  } else {
+    let maxPositive = 0;
+    for (const s of usedSeqs) {
+      if (s > maxPositive) maxPositive = s;
+    }
+    return `${year}-${maxPositive + 1}`;
+  }
 };
 
 const formatBillRegisterNo = (regNo, receivedDate, invoiceDate, fallbackId) => {
@@ -191,25 +238,11 @@ const formatBillRegisterNo = (regNo, receivedDate, invoiceDate, fallbackId) => {
     return fallbackId != null ? `${year}-${fallbackId}` : '—';
   }
   let str = String(regNo).trim();
-  const parts = str.split(/[-/\s]+/).filter(Boolean);
-  
-  let seq = null;
-  for (let i = parts.length - 1; i >= 0; i--) {
-    const p = parts[i].replace(/\D/g, '');
-    if (p && p !== String(year)) {
-      const val = parseInt(p, 10);
-      if (!isNaN(val)) {
-        seq = val;
-        break;
-      }
-    }
-  }
-  
-  if (seq != null && !isNaN(seq) && seq > 0) {
-    if (seq > 1000000) seq -= 1000000;
+  const seq = getNumericSeq(str);
+  if (seq !== 0 || str.includes('0')) {
+    if (seq < 0) return `${year}--${Math.abs(seq)}`;
     return `${year}-${seq}`;
   }
-  
   if (fallbackId != null) {
     return `${year}-${fallbackId}`;
   }
@@ -289,6 +322,7 @@ const DETAIL_HEADS_MAP = {
     'Biomedical Department'
   ],
   'General': [
+    'General',
     'Office',
     'MRD Section',
     'Male Ward-I',
@@ -400,8 +434,8 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
   const [isManualBillNo, setIsManualBillNo] = useState(false);
   const [predictedNextId, setPredictedNextId] = useState('Loading...');
 
-  const [selectedSubHead, setSelectedSubHead] = useState('');
-  const [selectedDetailHead, setSelectedDetailHead] = useState('');
+  const [selectedSubHead, setSelectedSubHead] = useState('General');
+  const [selectedDetailHead, setSelectedDetailHead] = useState('General');
 
   const [formData, setFormData] = useState({
     billRegisterNo: '',
@@ -413,7 +447,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
     amount: '',
     supplyOrderNo: '',
     supplyOrderDate: '',
-    supplyTo: '',
+    supplyTo: 'General | General',
     billForwardTo: '',
     workflowType: 'WAY_1',
     targetStockOfficer: 'Stock officer-1',
@@ -820,6 +854,8 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
           next.delete(bill.id);
           return next;
         });
+        setBills(prev => prev.filter(b => b.id !== bill.id && (!b.billRegisterNo || b.billRegisterNo !== bill.billRegisterNo)));
+        setAllBills(prev => prev.filter(b => b.id !== bill.id && (!b.billRegisterNo || b.billRegisterNo !== bill.billRegisterNo)));
         fetchBills();
       } else {
         alert(data.message || 'Failed to route bill to Superintendent / JAO');
@@ -1121,18 +1157,29 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
   };
 
   const fetchNextId = async (dateStr) => {
+    const invDate = dateStr || formData.invoiceDate || '';
+    let targetYear = new Date().getFullYear();
+    if (invDate) {
+      const parts = invDate.split(/[-/]/);
+      if (parts.length === 3) {
+        targetYear = parseInt(parts[0].length === 4 ? parts[0] : parts[2], 10) || targetYear;
+      }
+    }
+
     try {
-      const invDate = dateStr || formData.invoiceDate || '';
       const response = await fetch(`${API_BASE_URL}/api/bills/next-id?invoiceDate=${encodeURIComponent(invDate)}&receivedDate=${encodeURIComponent(invDate)}`);
       if (response.ok) {
         const data = await response.text();
-        setPredictedNextId(data);
-      } else {
-        setPredictedNextId('Auto Generated');
+        if (data && data.trim()) {
+          setPredictedNextId(data.trim());
+          return;
+        }
       }
-    } catch (err) {
-      setPredictedNextId('Auto Generated');
-    }
+    } catch (err) {}
+
+    const pool = (allBills && allBills.length > 0) ? allBills : bills;
+    const clientNextId = computeNextBillId(targetYear, pool);
+    setPredictedNextId(clientNextId);
   };
 
   const handleLogout = () => {
@@ -1610,7 +1657,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
             amount: '',
             supplyOrderNo: '',
             supplyOrderDate: '',
-            supplyTo: '',
+            supplyTo: 'General | General',
             billForwardTo: '',
             companyGst: '',
             companyPhone: '',
@@ -1620,8 +1667,8 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
           setInvoiceFile(null);
           setSupplyOrderFile(null);
           setSearchTerm('');
-          setSelectedSubHead('');
-          setSelectedDetailHead('');
+          setSelectedSubHead('General');
+          setSelectedDetailHead('General');
           fetchNextId(); // Refresh the next ID
           fetchBills(); // Refresh the registered bills list
         } else {
@@ -1650,7 +1697,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
       amount: '',
       supplyOrderNo: '',
       supplyOrderDate: '',
-      supplyTo: '',
+      supplyTo: 'General | General',
       billForwardTo: '',
       companyGst: '',
       companyPhone: '',
@@ -1660,8 +1707,8 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
     setInvoiceFile(null);
     setSupplyOrderFile(null);
     setSearchTerm('');
-    setSelectedSubHead('');
-    setSelectedDetailHead('');
+    setSelectedSubHead('General');
+    setSelectedDetailHead('General');
     setError(null);
     setSuccessMsg('');
     fetchNextId();
@@ -2577,16 +2624,16 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                     </div>
 
                     <div className="bill-form-group">
-                      <label>Sub Head *</label>
+                      <label>Sub Head <span style={{ fontSize: '0.8rem', color: '#64748b', fontWeight: 'normal' }}>(Optional)</span></label>
                       <select
                         value={selectedSubHead}
                         onChange={(e) => {
                           const val = e.target.value;
                           setSelectedSubHead(val);
-                          setSelectedDetailHead('');
-                          setFormData(prev => ({ ...prev, supplyTo: val }));
+                          const defDetail = val === 'General' ? 'General' : '';
+                          setSelectedDetailHead(defDetail);
+                          setFormData(prev => ({ ...prev, supplyTo: val ? (defDetail ? `${val} | ${defDetail}` : val) : '' }));
                         }}
-                        required
                       >
                         <option value="">Select Sub Head...</option>
                         {SUB_HEADS.map(sh => (
@@ -2596,15 +2643,14 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                     </div>
 
                     <div className="bill-form-group">
-                      <label>Detail Head *</label>
+                      <label>Detail Head <span style={{ fontSize: '0.8rem', color: '#64748b', fontWeight: 'normal' }}>(Optional)</span></label>
                       <select
                         value={selectedDetailHead}
                         onChange={(e) => {
                           const val = e.target.value;
                           setSelectedDetailHead(val);
-                          setFormData(prev => ({ ...prev, supplyTo: selectedSubHead ? `${selectedSubHead} | ${val}` : val }));
+                          setFormData(prev => ({ ...prev, supplyTo: selectedSubHead ? (val ? `${selectedSubHead} | ${val}` : selectedSubHead) : val }));
                         }}
-                        required
                         disabled={!selectedSubHead}
                       >
                         <option value="">Select Detail Head...</option>

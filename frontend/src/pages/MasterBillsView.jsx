@@ -172,49 +172,68 @@ const compareBillsInOrder = (a, b) => {
 const getNumericSeq = (regNo) => {
   if (!regNo) return 0;
   let str = String(regNo).trim();
-  const parts = str.split(/[-/\s]+/).filter(Boolean);
-  for (let i = parts.length - 1; i >= 0; i--) {
-    const p = parts[i].replace(/\D/g, '');
-    if (p && !/^\d{4}$/.test(p)) {
-      let num = parseInt(p, 10);
-      if (!isNaN(num)) {
-        if (num > 1000000) num -= 1000000;
-        return num;
-      }
+  const matchYear = str.match(/^(\d{4})-(.*)$/);
+  if (matchYear) {
+    const rem = matchYear[2].trim();
+    const parsed = parseInt(rem, 10);
+    if (!isNaN(parsed)) {
+      if (parsed > 1000000) return parsed - 1000000;
+      return parsed;
     }
+  }
+  const matchDirect = str.match(/^(-?\d+)$/);
+  if (matchDirect) {
+    const parsed = parseInt(matchDirect[1], 10);
+    if (!isNaN(parsed)) return parsed;
+  }
+  const matchTrailing = str.match(/(-?\d+)$/);
+  if (matchTrailing) {
+    const parsed = parseInt(matchTrailing[1], 10);
+    if (!isNaN(parsed)) return parsed;
   }
   return 0;
 };
 
 const formatBillRegisterNo = (regNo, receivedDate, invoiceDate, fallbackId) => {
+  if (regNo && typeof regNo === 'string' && regNo.trim()) {
+    return regNo.trim();
+  }
   const year = getBillYear(receivedDate, invoiceDate, regNo);
   if (!regNo) {
     return fallbackId != null ? `${year}-${fallbackId}` : '—';
   }
   let str = String(regNo).trim();
-  const parts = str.split(/[-/\s]+/).filter(Boolean);
-  
-  let seq = null;
-  for (let i = parts.length - 1; i >= 0; i--) {
-    const p = parts[i].replace(/\D/g, '');
-    if (p && p !== String(year)) {
-      const val = parseInt(p, 10);
-      if (!isNaN(val)) {
-        seq = val;
-        break;
-      }
-    }
-  }
-  
-  if (seq != null && !isNaN(seq) && seq > 0) {
-    if (seq > 1000000) seq -= 1000000;
+  const seq = getNumericSeq(str);
+  if (seq !== 0 || str.includes('0')) {
+    if (seq < 0) return `${year}--${Math.abs(seq)}`;
     return `${year}-${seq}`;
   }
-  
   if (fallbackId != null) {
     return `${year}-${fallbackId}`;
   }
   return `${year}-1`;
+};
+
+const formatBatchNumber = (batchNo) => {
+  if (!batchNo || typeof batchNo !== 'string') return batchNo || '';
+  let trimmed = batchNo.trim();
+  if (!trimmed || trimmed === '-' || trimmed === '—' || trimmed === 'null') return '';
+
+  const exactMatch = trimmed.match(/^Batch No:\s*(\d+)\/(\d{4})-([A-Za-z0-9_]+)/i);
+  if (exactMatch) {
+    return `Batch No:${exactMatch[1]}/${exactMatch[2]}-${exactMatch[3].toUpperCase()}`;
+  }
+  const slashMatch = trimmed.match(/^(\d+)\/(\d{4})-([A-Za-z0-9_]+)/i);
+  if (slashMatch) {
+    return `Batch No:${slashMatch[1]}/${slashMatch[2]}-${slashMatch[3].toUpperCase()}`;
+  }
+  const legacyMatch = trimmed.match(/^([A-Za-z0-9_]+)(?:-Batch No\.|\/|-)(\d+)(?:\/(\d{4}))?/i);
+  if (legacyMatch) {
+    const [, rawPrefix, seq, yr] = legacyMatch;
+    const currentYear = yr || new Date().getFullYear();
+    return `Batch No:${seq}/${currentYear}-${rawPrefix.toUpperCase()}`;
+  }
+  return trimmed.startsWith('Batch No:') ? trimmed : `Batch No:${trimmed}`;
 };
 
 const SUB_HEADS = [
@@ -290,6 +309,7 @@ const DETAIL_HEADS_MAP = {
     'Biomedical Department'
   ],
   'General': [
+    'General',
     'Office',
     'MRD Section',
     'Male Ward-I',
@@ -726,6 +746,11 @@ Please verify the Invoice Number before proceeding.`);
 
   const handleDeleteBill = (e, bill) => {
     e.stopPropagation();
+    const bBatchNo = bill.batchNo && String(bill.batchNo).trim() !== '' && String(bill.batchNo).trim() !== '-' && String(bill.batchNo).trim() !== 'null' && String(bill.batchNo).trim() !== '—' ? String(bill.batchNo).trim() : null;
+    if (bBatchNo) {
+      alert(`🔒 தொகுதி எண் "${bBatchNo}" இல் உள்ள பில்லை நீக்க அனுமதி இல்லை! தொகுதி முழுமையாக மட்டுமே செயல்படுத்தப்பட வேண்டும்.\n(This bill belongs to Batch "${bBatchNo}". Deleting individual bills from an active batch is strictly prohibited!)`);
+      return;
+    }
     const displayNo = formatBillRegisterNo(bill.billRegisterNo, bill.receivedDate, bill.invoiceDate, bill.id);
     setConfirmModal({
       isOpen: true,
@@ -768,6 +793,11 @@ Please verify the Invoice Number before proceeding.`);
   const handleBulkDelete = () => {
     if (selectedBills.size === 0) return;
     const selectedList = bills.filter(b => selectedBills.has(b.id));
+    const batchedBill = selectedList.find(b => b.batchNo && String(b.batchNo).trim() !== '' && String(b.batchNo).trim() !== '-' && String(b.batchNo).trim() !== 'null' && String(b.batchNo).trim() !== '—');
+    if (batchedBill) {
+      alert(`🔒 தேர்ந்தெடுக்கப்பட்ட பில்களில் தொகுதி எண் "${batchedBill.batchNo}" உள்ள பில்கள் உள்ளன. தொகுப்பில் உள்ள பில்களை நீக்க அனுமதி இல்லை!\n(Selected bills contain bills from an active Batch "${batchedBill.batchNo}". Deleting individual bills from an active batch is strictly prohibited!)`);
+      return;
+    }
     const selectedRegNos = selectedList.map(b => b.billRegisterNo).filter(Boolean);
 
     setConfirmModal({
@@ -1365,7 +1395,7 @@ Please verify the Invoice Number before proceeding.`);
     '19: Status-Assistant (Rd)',
     '20: Status-superintendent (Rd)',
     '21: Status-JAO (Rd)',
-    '22: Batch No.',
+    '22: Batch No. (தொகுதி எண்)',
     '23: Batch Amount ₹',
     '24: Paid Date (DD/MM/YYYY)',
     '25: Cheque / Token No.',
@@ -2007,17 +2037,13 @@ Please verify the Invoice Number before proceeding.`);
                       </span>
                     </td>
 
-                    {/* 22: Batch No. */}
+                    {/* 22: Batch No. (தொகுதி எண்) */}
                     <td style={tdStyle({ whiteSpace: 'nowrap', fontWeight: '600' })}>
-                      {b.batchNo ? (
-                        <span style={{ padding: '0.2rem 0.5rem', borderRadius: '0.3rem', backgroundColor: '#fdf2f8', color: '#be185d', fontWeight: '700', fontSize: '0.8rem' }}>
-                          {b.batchNo}
+                      {(b.batchNo || b.superintendentBatchNo) ? (
+                        <span style={{ padding: '0.2rem 0.5rem', borderRadius: '0.3rem', backgroundColor: '#eff6ff', color: '#1e40af', fontWeight: '800', fontSize: '0.8rem', border: '1px solid #bfdbfe' }}>
+                          🏷️ {formatBatchNumber(b.batchNo || b.superintendentBatchNo)}
                         </span>
-                      ) : (b.superintendentBatchNo ? (
-                        <span style={{ padding: '0.2rem 0.5rem', borderRadius: '0.3rem', backgroundColor: '#fdf2f8', color: '#be185d', fontWeight: '700', fontSize: '0.8rem' }}>
-                          {b.superintendentBatchNo}
-                        </span>
-                      ) : '—')}
+                      ) : '—'}
                     </td>
 
                     {/* 23: Batch Amount ₹ */}
@@ -2079,9 +2105,15 @@ Please verify the Invoice Number before proceeding.`);
 
                     {/* 28: Delete */}
                     <td style={tdStyle({ whiteSpace: 'nowrap' })} onClick={e => e.stopPropagation()}>
-                      <button onClick={(e) => handleDeleteBill(e, b)} style={{ padding: '0.3rem 0.6rem', backgroundColor: '#fee2e2', color: '#dc2626', border: '1px solid #fca5a5', borderRadius: '0.3rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.3rem', fontSize: '0.75rem', fontWeight: '600' }} title="Delete Bill">
-                        <Trash2 size={12} /> Delete
-                      </button>
+                      {b.batchNo && String(b.batchNo).trim() !== '' && String(b.batchNo).trim() !== '-' && String(b.batchNo).trim() !== 'null' && String(b.batchNo).trim() !== '—' ? (
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem', padding: '0.25rem 0.5rem', backgroundColor: '#f1f5f9', color: '#64748b', borderRadius: '0.3rem', fontSize: '0.75rem', fontWeight: '600', border: '1px solid #cbd5e1' }} title="This bill is locked inside an immutable batch. Cannot be deleted individually.">
+                          🔒 In Batch
+                        </span>
+                      ) : (
+                        <button onClick={(e) => handleDeleteBill(e, b)} style={{ padding: '0.3rem 0.6rem', backgroundColor: '#fee2e2', color: '#dc2626', border: '1px solid #fca5a5', borderRadius: '0.3rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.3rem', fontSize: '0.75rem', fontWeight: '600' }} title="Delete Bill">
+                          <Trash2 size={12} /> Delete
+                        </button>
+                      )}
                     </td>
                   </tr>
                 );
@@ -2147,19 +2179,19 @@ Please verify the Invoice Number before proceeding.`);
               </div>
 
               <div>
-                <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '600', color: '#475569', marginBottom: '0.3rem' }}>Sub Head *</label>
+                <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '600', color: '#475569', marginBottom: '0.3rem' }}>Sub Head (Optional)</label>
                 <select 
                   value={editFormData.selectedSubHead || ''} 
                   onChange={(e) => {
                     const val = e.target.value;
+                    const defDetail = val === 'General' ? 'General' : '';
                     setEditFormData(prev => ({
                       ...prev,
                       selectedSubHead: val,
-                      selectedDetailHead: '',
-                      supplyTo: val
+                      selectedDetailHead: defDetail,
+                      supplyTo: val ? (defDetail ? `${val} | ${defDetail}` : val) : ''
                     }));
                   }} 
-                  required 
                   style={{ width: '100%', padding: '0.5rem', border: '1px solid #cbd5e1', borderRadius: '0.3rem', backgroundColor: 'white' }}
                 >
                   <option value="">Select Sub Head...</option>
@@ -2170,7 +2202,7 @@ Please verify the Invoice Number before proceeding.`);
               </div>
 
               <div>
-                <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '600', color: '#475569', marginBottom: '0.3rem' }}>Detail Head *</label>
+                <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '600', color: '#475569', marginBottom: '0.3rem' }}>Detail Head (Optional)</label>
                 <select 
                   value={editFormData.selectedDetailHead || ''} 
                   onChange={(e) => {
@@ -2178,10 +2210,9 @@ Please verify the Invoice Number before proceeding.`);
                     setEditFormData(prev => ({
                       ...prev,
                       selectedDetailHead: val,
-                      supplyTo: prev.selectedSubHead ? `${prev.selectedSubHead} | ${val}` : val
+                      supplyTo: prev.selectedSubHead ? (val ? `${prev.selectedSubHead} | ${val}` : prev.selectedSubHead) : val
                     }));
                   }} 
-                  required 
                   disabled={!editFormData.selectedSubHead}
                   style={{ width: '100%', padding: '0.5rem', border: '1px solid #cbd5e1', borderRadius: '0.3rem', backgroundColor: 'white' }}
                 >

@@ -72,16 +72,69 @@ public class AssistantTableController {
         try {
             org.springframework.data.domain.Pageable pageable = org.springframework.data.domain.PageRequest.of(page, size);
             if ("A1".equalsIgnoreCase(assistantType)) {
-                return ResponseEntity.ok(a1Repository.findAllByOrderByIdDesc());
+                List<A1> activeA1 = a1Repository.findAllByOrderByIdDesc().stream()
+                    .filter(b -> {
+                        String st = b.getStatus();
+                        if (st == null) return true;
+                        st = st.toUpperCase();
+                        if (st.contains("DISTRIBUTE") || st.contains("OS") || st.contains("SUPERINTENDENT") || st.contains("JAO") || st.equals("PAID_CLOSED") || "Paid".equalsIgnoreCase(b.getPendingPaid())) {
+                            return false;
+                        }
+                        return true;
+                    }).toList();
+                return ResponseEntity.ok(activeA1);
             } else if ("A2".equalsIgnoreCase(assistantType)) {
-                return ResponseEntity.ok(a2Repository.findAllByOrderByIdDesc());
+                List<A2> activeA2 = a2Repository.findAllByOrderByIdDesc().stream()
+                    .filter(b -> {
+                        String st = b.getStatus();
+                        if (st == null) return true;
+                        st = st.toUpperCase();
+                        if (st.contains("DISTRIBUTE") || st.contains("OS") || st.contains("SUPERINTENDENT") || st.contains("JAO") || st.equals("PAID_CLOSED") || "Paid".equalsIgnoreCase(b.getPendingPaid())) {
+                            return false;
+                        }
+                        return true;
+                    }).toList();
+                return ResponseEntity.ok(activeA2);
             } else if ("A3".equalsIgnoreCase(assistantType)) {
-                return ResponseEntity.ok(a3Repository.findAllByOrderByIdDesc());
+                List<A3> activeA3 = a3Repository.findAllByOrderByIdDesc().stream()
+                    .filter(b -> {
+                        String st = b.getStatus();
+                        if (st == null) return true;
+                        st = st.toUpperCase();
+                        if (st.contains("DISTRIBUTE") || st.contains("OS") || st.contains("SUPERINTENDENT") || st.contains("JAO") || st.equals("PAID_CLOSED") || "Paid".equalsIgnoreCase(b.getPendingPaid())) {
+                            return false;
+                        }
+                        return true;
+                    }).toList();
+                return ResponseEntity.ok(activeA3);
             } else if ("A4".equalsIgnoreCase(assistantType) || "CMCHIS".equalsIgnoreCase(assistantType)) {
-                return ResponseEntity.ok(a4Repository.findAllByOrderByIdDesc());
+                List<A4> activeA4 = a4Repository.findAllByOrderByIdDesc().stream()
+                    .filter(b -> {
+                        String st = b.getStatus();
+                        if (st == null) return true;
+                        st = st.toUpperCase();
+                        if (st.contains("DISTRIBUTE") || st.contains("OS") || st.contains("SUPERINTENDENT") || st.contains("JAO") || st.equals("PAID_CLOSED") || "Paid".equalsIgnoreCase(b.getPendingPaid())) {
+                            return false;
+                        }
+                        return true;
+                    }).toList();
+                return ResponseEntity.ok(activeA4);
             } else if ("RC".equalsIgnoreCase(assistantType) || "ASST".equalsIgnoreCase(assistantType)) {
                 List<AssistantBill> allRc = assistantBillRepository.findAllByOrderByIdDesc().stream()
                     .filter(b -> (b.getCompanyNameAndAddress() != null && !b.getCompanyNameAndAddress().isBlank()) || (b.getInvoiceNo() != null && !b.getInvoiceNo().isBlank()) || (b.getAmount() != null && b.getAmount() > 0))
+                    .filter(b -> {
+                        String st = b.getStatus();
+                        if (st == null) return true;
+                        st = st.toUpperCase();
+                        // Strictly remove bills forwarded to Assistants or beyond
+                        if (st.startsWith("FORWARDED_TO_A") || st.startsWith("FORWARDED_TO_CMCHIS") || 
+                            st.contains("DISTRIBUTE") || st.contains("OS") || 
+                            st.contains("SUPERINTENDENT") || st.contains("JAO") || 
+                            st.equals("PAID_CLOSED") || "Paid".equalsIgnoreCase(b.getPendingPaid())) {
+                            return false;
+                        }
+                        return true;
+                    })
                     .toList();
                 return ResponseEntity.ok(allRc);
             } else if ("JAO".equalsIgnoreCase(assistantType) || "JAO_APPROVER".equalsIgnoreCase(assistantType)) {
@@ -143,38 +196,54 @@ public class AssistantTableController {
             } else {
                 List<AssistantBaseTable> verifierList = new java.util.ArrayList<>();
                 
+                // STRICT RULE: Assistant லெவிலிருந்து Batch complete ஆன பிறகுதான் (valid batchNo) Superintendent லெவலுக்கு செல்ல வேண்டும்
+                java.util.function.Predicate<AssistantBaseTable> isBatchCompleteForOS = b -> 
+                    b != null && b.getBatchNo() != null && !b.getBatchNo().trim().isEmpty() && !"-".equals(b.getBatchNo().trim()) && !"null".equalsIgnoreCase(b.getBatchNo().trim()) && !"—".equals(b.getBatchNo().trim());
+
+                // OS Dashboard must ONLY show bills waiting for OS verification (must NOT include bills already forwarded to JAO or Paid)
+                java.util.function.Predicate<AssistantBaseTable> isWaitingForOS = b -> {
+                    if (b == null) return false;
+                    if (!isBatchCompleteForOS.test(b)) return false;
+                    String st = b.getStatus();
+                    if (st == null) return false;
+                    st = st.toUpperCase();
+                    if (st.contains("RETURNED") || st.contains("PUSHBACK")) return false;
+                    if (st.contains("JAO") || st.equals("PAID_CLOSED") || "Paid".equalsIgnoreCase(b.getPendingPaid())) return false;
+                    return st.contains("FORWARD") || st.contains("DISTRIBUTE") || st.contains("OS") || st.contains("SUPERINTENDENT");
+                };
+
                 a1Repository.findAll().stream()
-                    .filter(b -> b.getStatus() != null && !b.getStatus().contains("RETURNED") && (b.getStatus().contains("FORWARD") || b.getStatus().contains("DISTRIBUTE") || b.getStatus().contains("JAO") || b.getStatus().contains("PAID")))
+                    .filter(isWaitingForOS)
                     .forEach(b -> {
                         b.setAssistantTypeSource("A1");
                         verifierList.add(b);
                     });
                 a2Repository.findAll().stream()
-                    .filter(b -> b.getStatus() != null && !b.getStatus().contains("RETURNED") && (b.getStatus().contains("FORWARD") || b.getStatus().contains("DISTRIBUTE") || b.getStatus().contains("JAO") || b.getStatus().contains("PAID")))
+                    .filter(isWaitingForOS)
                     .forEach(b -> {
                         b.setAssistantTypeSource("A2");
                         verifierList.add(b);
                     });
                 a3Repository.findAll().stream()
-                    .filter(b -> b.getStatus() != null && !b.getStatus().contains("RETURNED") && (b.getStatus().contains("FORWARD") || b.getStatus().contains("DISTRIBUTE") || b.getStatus().contains("JAO") || b.getStatus().contains("PAID")))
+                    .filter(isWaitingForOS)
                     .forEach(b -> {
                         b.setAssistantTypeSource("A3");
                         verifierList.add(b);
                     });
                 a4Repository.findAll().stream()
-                    .filter(b -> b.getStatus() != null && !b.getStatus().contains("RETURNED") && (b.getStatus().contains("FORWARD") || b.getStatus().contains("DISTRIBUTE") || b.getStatus().contains("JAO") || b.getStatus().contains("PAID")))
+                    .filter(isWaitingForOS)
                     .forEach(b -> {
                         b.setAssistantTypeSource("A4");
                         verifierList.add(b);
                     });
                 assistantBillRepository.findAll().stream()
-                    .filter(b -> b.getStatus() != null && !b.getStatus().contains("RETURNED") && (b.getStatus().contains("FORWARD") || b.getStatus().contains("DISTRIBUTE") || b.getStatus().contains("JAO") || b.getStatus().contains("PAID")))
+                    .filter(isWaitingForOS)
                     .forEach(b -> {
                         b.setAssistantTypeSource("RC");
                         verifierList.add(b);
                     });
                 approvalBillRepository.findAll().stream()
-                    .filter(b -> b.getStatus() == null || (!b.getStatus().contains("RETURNED") && !"RETURNED".equalsIgnoreCase(b.getApprovalStatus())))
+                    .filter(isWaitingForOS)
                     .forEach(b -> {
                         if (b.getAssistantTypeSource() == null || b.getAssistantTypeSource().isBlank()) {
                             b.setAssistantTypeSource(b.getSourceAssistant() != null ? b.getSourceAssistant() : "A1");
@@ -494,6 +563,67 @@ public class AssistantTableController {
                     bill = opt.get();
                     opt.get().setStatus("FORWARDED_TO_DISTRIBUTE");
                     assistantBillRepository.save(opt.get());
+                }
+            } else if ("OS".equalsIgnoreCase(assistantType) || "SUPERINTENDENT".equalsIgnoreCase(assistantType) || "OS_VERIFIER".equalsIgnoreCase(assistantType)) {
+                String regNo = null;
+                Optional<ApprovalBill> appOpt = approvalBillRepository.findById(id);
+                if (appOpt.isPresent()) regNo = appOpt.get().getBillRegisterNo();
+                if (regNo == null) {
+                    Optional<A1> a1Opt = a1Repository.findById(id);
+                    if (a1Opt.isPresent()) regNo = a1Opt.get().getBillRegisterNo();
+                }
+                if (regNo == null) {
+                    Optional<A2> a2Opt = a2Repository.findById(id);
+                    if (a2Opt.isPresent()) regNo = a2Opt.get().getBillRegisterNo();
+                }
+                if (regNo == null) {
+                    Optional<A3> a3Opt = a3Repository.findById(id);
+                    if (a3Opt.isPresent()) regNo = a3Opt.get().getBillRegisterNo();
+                }
+                if (regNo == null) {
+                    Optional<A4> a4Opt = a4Repository.findById(id);
+                    if (a4Opt.isPresent()) regNo = a4Opt.get().getBillRegisterNo();
+                }
+                if (regNo == null) {
+                    Optional<AssistantBill> rcOpt = assistantBillRepository.findById(id);
+                    if (rcOpt.isPresent()) regNo = rcOpt.get().getBillRegisterNo();
+                }
+                if (regNo == null) {
+                    Optional<NewBillDetail> nbOpt = newBillDetailRepository.findById(id);
+                    if (nbOpt.isPresent()) regNo = nbOpt.get().getBillRegisterNo();
+                }
+
+                if (regNo != null) {
+                    final String finalRegNo = regNo;
+                    approvalBillRepository.findByBillRegisterNo(finalRegNo).ifPresent(app -> {
+                        app.setStatus("FORWARDED_TO_JAO");
+                        approvalBillRepository.save(app);
+                    });
+                    a1Repository.findByBillRegisterNo(finalRegNo).ifPresent(a -> {
+                        a.setStatus("FORWARDED_TO_JAO");
+                        a1Repository.save(a);
+                    });
+                    a2Repository.findByBillRegisterNo(finalRegNo).ifPresent(a -> {
+                        a.setStatus("FORWARDED_TO_JAO");
+                        a2Repository.save(a);
+                    });
+                    a3Repository.findByBillRegisterNo(finalRegNo).ifPresent(a -> {
+                        a.setStatus("FORWARDED_TO_JAO");
+                        a3Repository.save(a);
+                    });
+                    a4Repository.findByBillRegisterNo(finalRegNo).ifPresent(a -> {
+                        a.setStatus("FORWARDED_TO_JAO");
+                        a4Repository.save(a);
+                    });
+                    assistantBillRepository.findByBillRegisterNo(finalRegNo).forEach(rc -> {
+                        rc.setStatus("FORWARDED_TO_JAO");
+                        assistantBillRepository.save(rc);
+                    });
+                    newBillDetailRepository.findByBillRegisterNo(finalRegNo).ifPresent(nb -> {
+                        nb.setCurrentStage("JAO");
+                        nb.setBillStatus("FORWARDED_TO_JAO");
+                        newBillDetailRepository.save(nb);
+                    });
                 }
             } else if ("JAO".equalsIgnoreCase(assistantType) || "JAO_APPROVER".equalsIgnoreCase(assistantType)) {
                 String regNo = null;
@@ -1023,15 +1153,21 @@ public class AssistantTableController {
                 return ResponseEntity.badRequest().body(Map.of("success", false, "message", "No valid bills found matching IDs"));
             }
 
-            // Generate Batch Number: [assistantType]-[BatchSeq]-[RoundedNetAmount] (e.g. A1-24-36)
+            // Generate Batch Number: Batch No:<seq>/<year>-<section> (e.g. Batch No:1/2026-A1)
             String normalizedType = assistantType.toUpperCase();
             if (normalizedType.equals("ASSISTANT_1")) normalizedType = "A1";
             if (normalizedType.equals("ASSISTANT_2")) normalizedType = "A2";
             if (normalizedType.equals("ASSISTANT_3")) normalizedType = "A3";
+            if (normalizedType.equals("ASSISTANT_4")) normalizedType = "CMCHIS";
 
-            int seq = batchSeqMap.computeIfAbsent(normalizedType, k -> new java.util.concurrent.atomic.AtomicInteger(23)).incrementAndGet();
-            long roundedAmt = Math.round(totalNetAmount > 1000 ? (totalNetAmount / 1000.0) : totalNetAmount);
-            String batchNo = String.format("%s-%d-%d", normalizedType, seq, roundedAmt);
+            String batchNo = payload.get("batchNo") != null && !payload.get("batchNo").toString().isBlank()
+                ? payload.get("batchNo").toString().trim()
+                : null;
+            if (batchNo == null) {
+                int year = operatingDate.getYear();
+                int seq = batchSeqMap.computeIfAbsent("GLOBAL", k -> new java.util.concurrent.atomic.AtomicInteger(0)).incrementAndGet();
+                batchNo = String.format("Batch No:%d/%d-%s", seq, year, normalizedType);
+            }
 
             // Update all bills with batch metadata
             for (AssistantBaseTable bill : targetBills) {
@@ -1086,6 +1222,9 @@ public class AssistantTableController {
                 return ResponseEntity.badRequest().body(Map.of("success", false, "message", "No bills provided"));
             }
 
+            boolean isOsForward = "OS".equalsIgnoreCase(assistantType) || "SUPERINTENDENT".equalsIgnoreCase(assistantType) || "OS_VERIFIER".equalsIgnoreCase(assistantType);
+            String targetStatus = isOsForward ? "FORWARDED_TO_JAO" : "FORWARDED_TO_DISTRIBUTE";
+
             int count = 0;
             for (Object objId : rawIds) {
                 Long id = Long.valueOf(objId.toString().trim());
@@ -1095,36 +1234,63 @@ public class AssistantTableController {
                     Optional<A1> opt = a1Repository.findById(id);
                     if (opt.isPresent()) {
                         bill = opt.get();
-                        opt.get().setStatus("FORWARDED_TO_DISTRIBUTE");
+                        opt.get().setStatus(targetStatus);
                         a1Repository.save(opt.get());
                     }
                 } else if ("A2".equalsIgnoreCase(assistantType)) {
                     Optional<A2> opt = a2Repository.findById(id);
                     if (opt.isPresent()) {
                         bill = opt.get();
-                        opt.get().setStatus("FORWARDED_TO_DISTRIBUTE");
+                        opt.get().setStatus(targetStatus);
                         a2Repository.save(opt.get());
                     }
                 } else if ("A3".equalsIgnoreCase(assistantType)) {
                     Optional<A3> opt = a3Repository.findById(id);
                     if (opt.isPresent()) {
                         bill = opt.get();
-                        opt.get().setStatus("FORWARDED_TO_DISTRIBUTE");
+                        opt.get().setStatus(targetStatus);
                         a3Repository.save(opt.get());
                     }
-                } else if ("A4".equalsIgnoreCase(assistantType)) {
+                } else if ("A4".equalsIgnoreCase(assistantType) || "CMCHIS".equalsIgnoreCase(assistantType)) {
                     Optional<A4> opt = a4Repository.findById(id);
                     if (opt.isPresent()) {
                         bill = opt.get();
-                        opt.get().setStatus("FORWARDED_TO_DISTRIBUTE");
+                        opt.get().setStatus(targetStatus);
                         a4Repository.save(opt.get());
                     }
                 } else if ("RC".equalsIgnoreCase(assistantType) || "ASST".equalsIgnoreCase(assistantType)) {
                     Optional<AssistantBill> opt = assistantBillRepository.findById(id);
                     if (opt.isPresent()) {
                         bill = opt.get();
-                        opt.get().setStatus("FORWARDED_TO_DISTRIBUTE");
+                        opt.get().setStatus(targetStatus);
                         assistantBillRepository.save(opt.get());
+                    }
+                } else if (isOsForward) {
+                    Optional<ApprovalBill> appOpt = approvalBillRepository.findById(id);
+                    if (appOpt.isPresent()) {
+                        bill = appOpt.get();
+                        appOpt.get().setStatus("FORWARDED_TO_JAO");
+                        approvalBillRepository.save(appOpt.get());
+                    }
+                    if (bill == null) {
+                        Optional<A1> a1Opt = a1Repository.findById(id);
+                        if (a1Opt.isPresent()) { bill = a1Opt.get(); a1Opt.get().setStatus("FORWARDED_TO_JAO"); a1Repository.save(a1Opt.get()); }
+                    }
+                    if (bill == null) {
+                        Optional<A2> a2Opt = a2Repository.findById(id);
+                        if (a2Opt.isPresent()) { bill = a2Opt.get(); a2Opt.get().setStatus("FORWARDED_TO_JAO"); a2Repository.save(a2Opt.get()); }
+                    }
+                    if (bill == null) {
+                        Optional<A3> a3Opt = a3Repository.findById(id);
+                        if (a3Opt.isPresent()) { bill = a3Opt.get(); a3Opt.get().setStatus("FORWARDED_TO_JAO"); a3Repository.save(a3Opt.get()); }
+                    }
+                    if (bill == null) {
+                        Optional<A4> a4Opt = a4Repository.findById(id);
+                        if (a4Opt.isPresent()) { bill = a4Opt.get(); a4Opt.get().setStatus("FORWARDED_TO_JAO"); a4Repository.save(a4Opt.get()); }
+                    }
+                    if (bill == null) {
+                        Optional<AssistantBill> rcOpt = assistantBillRepository.findById(id);
+                        if (rcOpt.isPresent()) { bill = rcOpt.get(); rcOpt.get().setStatus("FORWARDED_TO_JAO"); assistantBillRepository.save(rcOpt.get()); }
                     }
                 }
 
@@ -1132,17 +1298,32 @@ public class AssistantTableController {
                     if (batchNo != null) bill.setBatchNo(batchNo);
                     syncToApprovalBill(bill);
                     if (bill.getBillRegisterNo() != null) {
-                        syncNewBillDetailStatus(bill.getBillRegisterNo(), "FORWARDED_TO_DISTRIBUTE");
+                        String reg = bill.getBillRegisterNo().trim();
+                        syncNewBillDetailStatus(reg, targetStatus);
+                        // Also synchronize other tables so every repo reflects the forwarded status
+                        final String finalBatch = batchNo;
+                        assistantBillRepository.findByBillRegisterNo(reg).forEach(rc -> {
+                            rc.setStatus(targetStatus);
+                            if (finalBatch != null) rc.setBatchNo(finalBatch);
+                            assistantBillRepository.save(rc);
+                        });
+                        if (isOsForward) {
+                            a1Repository.findByBillRegisterNo(reg).ifPresent(a -> { a.setStatus("FORWARDED_TO_JAO"); a1Repository.save(a); });
+                            a2Repository.findByBillRegisterNo(reg).ifPresent(a -> { a.setStatus("FORWARDED_TO_JAO"); a2Repository.save(a); });
+                            a3Repository.findByBillRegisterNo(reg).ifPresent(a -> { a.setStatus("FORWARDED_TO_JAO"); a3Repository.save(a); });
+                            a4Repository.findByBillRegisterNo(reg).ifPresent(a -> { a.setStatus("FORWARDED_TO_JAO"); a4Repository.save(a); });
+                        }
                     }
                     count++;
                 }
             }
 
+            String targetName = isOsForward ? "JAO" : "Verifier / Superintendent";
             return ResponseEntity.ok(Map.of(
                 "success", true,
                 "forwardedCount", count,
                 "batchNo", batchNo != null ? batchNo : "",
-                "message", "Successfully forwarded " + count + " bill(s) in batch " + (batchNo != null ? batchNo : "") + " to Verifier / Superintendent."
+                "message", "Successfully forwarded " + count + " bill(s) in batch " + (batchNo != null ? batchNo : "") + " to " + targetName + "."
             ));
         } catch (Exception e) {
             e.printStackTrace();
