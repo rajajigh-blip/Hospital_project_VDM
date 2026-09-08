@@ -1621,7 +1621,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
         }
       } else {
         const errorData = await response.json().catch(() => ({}));
-        setError(errorData.message || 'Failed to save bill details.');
+        setError(errorData.message || errorData.error || `Failed to save bill details (HTTP ${response.status})`);
       }
     } catch (err) {
       setError('Could not connect to the server.');

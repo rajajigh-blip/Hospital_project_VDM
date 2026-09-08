@@ -76,23 +76,23 @@ public class CompanyController {
             return ResponseEntity.badRequest().body(Map.of("message", "Company name is required"));
         }
 
-        List<Company> allCompanies = companyRepository.findAll();
-        Company conflict = findSharedWordsConflict(company.getName(), allCompanies, company.getId());
-        if (conflict != null) {
-            return ResponseEntity.badRequest().body(Map.of(
-                "message", "Company name cannot be registered because it shares two or more core words with existing company: '" + conflict.getName() + "'"
-            ));
-        }
-
-        Company existing = companyRepository.findByName(company.getName());
-        if (existing != null) {
-            if (company.getAddress() != null) existing.setAddress(company.getAddress());
-            if (company.getGstNumber() != null) existing.setGstNumber(company.getGstNumber());
-            if (company.getPhoneNumber() != null) existing.setPhoneNumber(company.getPhoneNumber());
-            if (company.getBankAccountNumber() != null) existing.setBankAccountNumber(company.getBankAccountNumber());
-            if (company.getIfscCode() != null) existing.setIfscCode(company.getIfscCode());
+        String trimmedName = company.getName().trim();
+        Company existing = companyRepository.findByNameIgnoreCase(trimmedName);
+        if (existing != null && (company.getId() == null || !existing.getId().equals(company.getId()))) {
+            if (company.getAddress() != null) existing.setAddress(company.getAddress().trim().toUpperCase());
+            if (company.getGstNumber() != null) existing.setGstNumber(company.getGstNumber().trim().toUpperCase());
+            if (company.getPhoneNumber() != null) existing.setPhoneNumber(company.getPhoneNumber().trim());
+            if (company.getBankAccountNumber() != null) existing.setBankAccountNumber(company.getBankAccountNumber().trim());
+            if (company.getIfscCode() != null) existing.setIfscCode(company.getIfscCode().trim().toUpperCase());
             return ResponseEntity.ok(companyRepository.save(existing));
         }
+
+        company.setName(trimmedName.toUpperCase());
+        if (company.getAddress() != null) company.setAddress(company.getAddress().trim().toUpperCase());
+        if (company.getGstNumber() != null) company.setGstNumber(company.getGstNumber().trim().toUpperCase());
+        if (company.getPhoneNumber() != null) company.setPhoneNumber(company.getPhoneNumber().trim());
+        if (company.getBankAccountNumber() != null) company.setBankAccountNumber(company.getBankAccountNumber().trim());
+        if (company.getIfscCode() != null) company.setIfscCode(company.getIfscCode().trim().toUpperCase());
         return ResponseEntity.ok(companyRepository.save(company));
     }
 

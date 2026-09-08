@@ -47,6 +47,38 @@ public class NewBillDetailController {
         return ResponseEntity.ok(service.generateNextBillRegisterNoForDate(dateToUse));
     }
 
+    private LocalDate parseDateSafe(String dateStr) {
+        if (dateStr == null || dateStr.isBlank() || dateStr.equalsIgnoreCase("NIL") || dateStr.equalsIgnoreCase("null")) {
+            return null;
+        }
+        String clean = dateStr.trim();
+        try {
+            if (clean.matches("^\\d{4}-\\d{1,2}-\\d{1,2}.*")) {
+                return LocalDate.parse(clean.substring(0, 10));
+            }
+            if (clean.matches("^\\d{1,2}[-/.]\\d{1,2}[-/.]\\d{4}")) {
+                String[] parts = clean.split("[-/.]");
+                int d = Integer.parseInt(parts[0]);
+                int m = Integer.parseInt(parts[1]);
+                int y = Integer.parseInt(parts[2]);
+                return LocalDate.of(y, m, d);
+            }
+            return LocalDate.parse(clean);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private Double parseAmountSafe(String amountStr) {
+        if (amountStr == null || amountStr.isBlank()) return 0.0;
+        try {
+            String clean = amountStr.replaceAll("[^0-9.]", "");
+            return clean.isEmpty() ? 0.0 : Double.parseDouble(clean);
+        } catch (Exception e) {
+            return 0.0;
+        }
+    }
+
     @PostMapping(value = "/create", consumes = {MediaType.MULTIPART_FORM_DATA_VALUE})
     public ResponseEntity<?> createBillDetail(
             @RequestParam("billRegisterNo") String billRegisterNo,
@@ -67,13 +99,13 @@ public class NewBillDetailController {
         try {
             NewBillDetail bill = new NewBillDetail();
             bill.setBillRegisterNo(billRegisterNo);
-            if (receivedDate != null && !receivedDate.isEmpty()) bill.setReceivedDate(LocalDate.parse(receivedDate));
+            if (receivedDate != null && !receivedDate.isEmpty()) bill.setReceivedDate(parseDateSafe(receivedDate));
             bill.setCompanyNameAndAddress(companyNameAndAddress);
             bill.setInvoiceNo(invoiceNo);
-            if (invoiceDate != null && !invoiceDate.isEmpty()) bill.setInvoiceDate(LocalDate.parse(invoiceDate));
-            if (amount != null && !amount.isEmpty()) bill.setAmount(Double.parseDouble(amount));
+            if (invoiceDate != null && !invoiceDate.isEmpty()) bill.setInvoiceDate(parseDateSafe(invoiceDate));
+            if (amount != null && !amount.isEmpty()) bill.setAmount(parseAmountSafe(amount));
             bill.setSupplyOrderNo(supplyOrderNo);
-            if (supplyOrderDate != null && !supplyOrderDate.isEmpty()) bill.setSupplyOrderDate(LocalDate.parse(supplyOrderDate));
+            if (supplyOrderDate != null && !supplyOrderDate.isEmpty()) bill.setSupplyOrderDate(parseDateSafe(supplyOrderDate));
             bill.setSupplyTo(supplyTo);
             bill.setBillForwardTo(billForwardTo);
             bill.setWorkflowType(workflowType);
@@ -85,7 +117,7 @@ public class NewBillDetailController {
                     .body(Map.of("message", "Bill detail created successfully", "success", true));
         } catch (Exception e) {
             return ResponseEntity.status(HttpStatus.BAD_REQUEST)
-                    .body(Map.of("message", e.getMessage(), "success", false));
+                    .body(Map.of("message", e.getMessage() != null ? e.getMessage() : "Failed to save bill details", "success", false));
         }
     }
 
