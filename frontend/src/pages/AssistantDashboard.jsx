@@ -43,10 +43,7 @@ export const PERMANENT_DELETED_REGS = new Set([
   '2001|5', '2025-20806', '2026-20018'
 ]);
 
-export const PERMANENT_DELETED_IDS = new Set([
-  1, 2, 3, 4, 5, 6, '1', '2', '3', '4', '5', '6',
-  28, 29, 30, '28', '29', '30'
-]);
+export const PERMANENT_DELETED_IDS = new Set();
 
 export const isPurgedBill = (b) => {
   if (!b) return true;
@@ -57,7 +54,8 @@ export const isPurgedBill = (b) => {
   let localDelIds = new Set();
   try {
     localDelRegs = new Set(JSON.parse(localStorage.getItem('ghvdm_deleted_regs') || '[]'));
-    localDelIds = new Set(JSON.parse(localStorage.getItem('ghvdm_deleted_ids') || '[]'));
+    const rawIds = JSON.parse(localStorage.getItem('ghvdm_deleted_ids') || '[]');
+    localDelIds = new Set(rawIds.filter(x => isNaN(Number(x)) || Number(x) > 30));
   } catch (e) {}
   return localDelRegs.has(reg) || PERMANENT_DELETED_REGS.has(reg) ||
          localDelRegs.has(inv) || PERMANENT_DELETED_REGS.has(inv) ||
@@ -1986,10 +1984,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
           '2025-4029', '2025-4028', '2025-4027', '2025-11', '2025-12', '2025-24'
         ]);
 
-        const purgedLegacyIds = new Set([
-          1, 2, 3, 4, 5, 6, 28, 29, 30,
-          '1', '2', '3', '4', '5', '6', '28', '29', '30'
-        ]);
+        const purgedLegacyIds = new Set();
 
         const isDeleted = (b) => {
           if (!b) return false;
@@ -2027,6 +2022,15 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         } catch (e) {
           jaoForwardedStorage = new Set();
         }
+
+        // Cleanup local storage deleted IDs if they contain small table-local IDs
+        try {
+          const rawDelIds = JSON.parse(localStorage.getItem('ghvdm_deleted_ids') || '[]');
+          const cleanedDelIds = rawDelIds.filter(id => isNaN(Number(id)) || Number(id) > 30);
+          if (cleanedDelIds.length !== rawDelIds.length) {
+            localStorage.setItem('ghvdm_deleted_ids', JSON.stringify(cleanedDelIds));
+          }
+        } catch (e) {}
 
         // Merge forwarded map from storage
         let forwardedMap = {};

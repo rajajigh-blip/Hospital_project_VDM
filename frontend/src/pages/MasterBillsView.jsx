@@ -865,10 +865,7 @@ Please verify the Invoice Number before proceeding.`);
           '2001-1', '2080-1', '2001-2', '2025-1', '2026-1',
           '2001|5', '2025-20806', '2026-20018'
         ]);
-        const PERMANENT_DELETED_IDS = new Set([
-          1, 2, 3, 4, 5, 6, '1', '2', '3', '4', '5', '6',
-          28, 29, 30, '28', '29', '30'
-        ]);
+        const PERMANENT_DELETED_IDS = new Set();
 
         arr = arr.filter(b => {
           if (!b) return false;

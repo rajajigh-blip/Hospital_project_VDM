@@ -57,10 +57,7 @@ export const PERMANENT_DELETED_REGS = new Set([
   '2001|5', '2025-20806', '2026-20018'
 ]);
 
-export const PERMANENT_DELETED_IDS = new Set([
-  1, 2, 3, 4, 5, 6, '1', '2', '3', '4', '5', '6',
-  28, 29, 30, '28', '29', '30'
-]);
+export const PERMANENT_DELETED_IDS = new Set();
 
 export const isGloballyDeletedBill = (b) => {
   if (!b) return true;
@@ -72,7 +69,8 @@ export const isGloballyDeletedBill = (b) => {
   let localDelIds = new Set();
   try {
     localDelRegs = new Set(JSON.parse(localStorage.getItem('ghvdm_deleted_regs') || '[]'));
-    localDelIds = new Set(JSON.parse(localStorage.getItem('ghvdm_deleted_ids') || '[]'));
+    const rawIds = JSON.parse(localStorage.getItem('ghvdm_deleted_ids') || '[]');
+    localDelIds = new Set(rawIds.filter(x => isNaN(Number(x)) || Number(x) > 30));
   } catch (e) {}
 
   return (reg && (localDelRegs.has(reg) || PERMANENT_DELETED_REGS.has(reg))) ||

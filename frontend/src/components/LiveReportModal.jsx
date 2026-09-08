@@ -65,10 +65,7 @@ const PURGED_LEGACY_REGS = new Set([
   '2001|5', '2025-20806', '2026-20018'
 ]);
 
-const PURGED_LEGACY_IDS = new Set([
-  1, 2, 3, 4, 5, 6, '1', '2', '3', '4', '5', '6',
-  28, 29, 30, '28', '29', '30'
-]);
+const PURGED_LEGACY_IDS = new Set();
 
 const isPurgedBill = (b) => {
   if (!b) return true;
@@ -121,13 +118,13 @@ export const LiveReportModal = ({ isOpen, onClose, roleTitle = 'JAO / SUPERINTEN
       };
 
       const masterList = getList(rMaster);
-      const listA1 = getList(rA1);
-      const listA2 = getList(rA2);
-      const listA3 = getList(rA3);
-      const listA4 = getList(rA4);
-      const listRC = getList(rRC);
-      const listOS = getList(rOS);
-      const listJAO = getList(rJAO);
+      const listA1 = getList(rA1).map(b => ({ ...b, assistantTypeSource: b.assistantTypeSource || 'A1', currentStage: b.currentStage || 'A1' }));
+      const listA2 = getList(rA2).map(b => ({ ...b, assistantTypeSource: b.assistantTypeSource || 'A2', currentStage: b.currentStage || 'A2' }));
+      const listA3 = getList(rA3).map(b => ({ ...b, assistantTypeSource: b.assistantTypeSource || 'A3', currentStage: b.currentStage || 'A3' }));
+      const listA4 = getList(rA4).map(b => ({ ...b, assistantTypeSource: b.assistantTypeSource || 'CMCHIS', currentStage: b.currentStage || 'CMCHIS' }));
+      const listRC = getList(rRC).map(b => ({ ...b, assistantTypeSource: b.assistantTypeSource || 'RC', currentStage: b.currentStage || 'RC' }));
+      const listOS = getList(rOS).map(b => ({ ...b, assistantTypeSource: b.assistantTypeSource || 'OS', currentStage: b.currentStage || 'OS' }));
+      const listJAO = getList(rJAO).map(b => ({ ...b, assistantTypeSource: b.assistantTypeSource || 'JAO', currentStage: b.currentStage || 'JAO' }));
       const listSO1 = getList(rSO1);
       const listSO2 = getList(rSO2);
       const listSO3 = getList(rSO3);
@@ -186,19 +183,19 @@ export const LiveReportModal = ({ isOpen, onClose, roleTitle = 'JAO / SUPERINTEN
         }
       };
 
-      masterList.forEach(addUniqueBill);
+      listJAO.forEach(addUniqueBill);
       listOS.forEach(addUniqueBill);
       listA4.forEach(addUniqueBill);
-      listRC.forEach(addUniqueBill);
-      listJAO.forEach(addUniqueBill);
-      listA1.forEach(addUniqueBill);
-      listA2.forEach(addUniqueBill);
       listA3.forEach(addUniqueBill);
+      listA2.forEach(addUniqueBill);
+      listA1.forEach(addUniqueBill);
+      listRC.forEach(addUniqueBill);
       listSO1.forEach(addUniqueBill);
       listSO2.forEach(addUniqueBill);
       listSO3.forEach(addUniqueBill);
       listSO4.forEach(addUniqueBill);
       listSO5.forEach(addUniqueBill);
+      masterList.forEach(addUniqueBill);
 
       allSourceBills.forEach(b => {
         if (isPaid(b)) {

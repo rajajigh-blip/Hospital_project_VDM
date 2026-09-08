@@ -211,7 +211,6 @@ public class AssistantTableController {
                     if (reg != null && ("2026-1".equals(reg) || "2025-1".equals(reg) || "2001-1".equals(reg) || "2080-1".equals(reg) || "2001-2".equals(reg))) return false;
                     if (inv != null && ("2026-20018".equals(inv) || "2025-20806".equals(inv) || "2001|5".equals(inv))) return false;
                     if (batch != null && (batch.contains("CMCHIS-25-10") || batch.contains("25/2026-CMCHIS"))) return false;
-                    if (bId != null && (bId == 28L || bId == 29L || bId == 30L)) return false;
                     String st = b.getStatus();
                     if (st == null) return false;
                     st = st.toUpperCase();
