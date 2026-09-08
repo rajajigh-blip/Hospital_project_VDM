@@ -5535,6 +5535,33 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                 <Clock size={16} color="#7c3aed" />
                 WORKFLOW HISTORY / AUDIT TRAIL
               </button>
+
+              {/* 6. PENDING / APPROVED COMPANIES */}
+              <button
+                onClick={() => { setActiveTab('company_approvals'); fetchCompanyApprovals(); setSelectedBills(new Set()); }}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.5rem',
+                  padding: '0.6rem 1.15rem',
+                  borderRadius: '0.5rem',
+                  border: activeTab === 'company_approvals' ? '2.5px solid #be185d' : '1.5px solid #fbcfe8',
+                  backgroundColor: activeTab === 'company_approvals' ? '#fdf2f8' : '#ffffff',
+                  color: '#831843',
+                  fontWeight: '800',
+                  cursor: 'pointer',
+                  boxShadow: activeTab === 'company_approvals' ? '0 3px 6px rgba(190, 24, 93, 0.2)' : '0 2px 4px rgba(0,0,0,0.04)',
+                  fontSize: '0.88rem'
+                }}
+              >
+                <Building size={16} color="#be185d" />
+                PENDING / APPROVED COMPANIES (நிறுவன ஒப்புதல்)
+                {companyApprovals.filter(r => r.status === 'PENDING').length > 0 && (
+                  <span style={{ backgroundColor: '#f59e0b', color: 'white', fontSize: '0.75rem', padding: '0.1rem 0.5rem', borderRadius: '9999px', fontWeight: '800', marginLeft: '0.2rem' }}>
+                    {companyApprovals.filter(r => r.status === 'PENDING').length}
+                  </span>
+                )}
+              </button>
             </div>
           ) : (
             <div style={{ display: 'flex', gap: '1rem', marginBottom: '1.25rem', flexWrap: 'wrap', alignItems: 'center' }}>
