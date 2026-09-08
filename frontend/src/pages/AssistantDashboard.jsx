@@ -1148,6 +1148,58 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
 
     if (!window.confirm(confirmPrompt)) return;
 
+    const targetIds = new Set(targetBills.map(b => b.id != null ? String(b.id) : null).filter(Boolean));
+    const targetRegNos = new Set(targetBills.map(b => b.billRegisterNo ? String(b.billRegisterNo).trim() : null).filter(Boolean));
+
+    // ⚡ INSTANT OPTIMISTIC REMOVAL (< 10ms response time)
+    setBills(prev => prev.filter(b => !targetIds.has(String(b.id)) && (!b.billRegisterNo || !targetRegNos.has(String(b.billRegisterNo).trim()))));
+    if (isJaoRole) {
+      setPaidBills(prev => [...targetBills.map(b => ({ ...b, status: 'PAID_CLOSED', pendingPaid: 'Paid' })), ...prev]);
+      setAllBills(prev => prev.map(b => (targetIds.has(String(b.id)) || (b.billRegisterNo && targetRegNos.has(String(b.billRegisterNo).trim()))) ? { ...b, status: 'PAID_CLOSED', pendingPaid: 'Paid' } : b));
+    } else {
+      setForwardedBills(prev => [...targetBills.map(b => ({ ...b, status: 'FORWARDED_TO_JAO' })), ...prev]);
+      setAllBills(prev => prev.map(b => (targetIds.has(String(b.id)) || (b.billRegisterNo && targetRegNos.has(String(b.billRegisterNo).trim()))) ? { ...b, status: 'FORWARDED_TO_JAO' } : b));
+    }
+    setSelectedBills(new Set());
+    setSelectedSuperintendentBatch(null);
+    setAppliedGrossSectionFilter('ALL');
+    setSelectedGrossSectionFilter('ALL');
+
+    // Persist forwarded state in localStorage immediately
+    try {
+      const forwardedKey = 'hospital_forwarded_bills_map';
+      const existingMap = JSON.parse(localStorage.getItem(forwardedKey) || '{}');
+      targetBills.forEach(b => {
+        if (b) {
+          const updated = {
+            ...b,
+            status: isJaoRole ? 'PAID_CLOSED' : 'FORWARDED_TO_JAO',
+            forwardedToJaoAt: new Date().toISOString()
+          };
+          if (b.id != null) existingMap[String(b.id)] = updated;
+          if (b.billRegisterNo) existingMap[String(b.billRegisterNo).trim()] = updated;
+        }
+      });
+      localStorage.setItem(forwardedKey, JSON.stringify(existingMap));
+
+      if (!isJaoRole) {
+        let jaoForwardedIds = JSON.parse(localStorage.getItem('hospital_jao_forwarded_ids') || '[]');
+        targetBills.forEach(b => {
+          if (b.id != null && !jaoForwardedIds.includes(String(b.id))) jaoForwardedIds.push(String(b.id));
+          if (b.billRegisterNo && !jaoForwardedIds.includes(String(b.billRegisterNo).trim())) jaoForwardedIds.push(String(b.billRegisterNo).trim());
+        });
+        localStorage.setItem('hospital_jao_forwarded_ids', JSON.stringify(jaoForwardedIds));
+      }
+    } catch (storageErr) {
+      console.error('Error saving forwarded state to storage:', storageErr);
+    }
+
+    // Broadcast update across tabs immediately
+    try {
+      const bc = new BroadcastChannel('hospital_sync_channel');
+      bc.postMessage({ type: isJaoRole ? 'BATCH_APPROVED_PAID' : 'BATCH_FORWARDED_TO_JAO', batchNo: targetBatchNo, ids: Array.from(targetIds) });
+    } catch (bcErr) {}
+
     setIsForwardingBulk(true);
     try {
       if (isJaoRole) {
@@ -1189,58 +1241,6 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
           )
         );
       }
-
-      const targetIds = new Set(targetBills.map(b => b.id != null ? String(b.id) : null).filter(Boolean));
-      const targetRegNos = new Set(targetBills.map(b => b.billRegisterNo ? String(b.billRegisterNo).trim() : null).filter(Boolean));
-
-      // Persist forwarded state in localStorage
-      try {
-        const forwardedKey = 'hospital_forwarded_bills_map';
-        const existingMap = JSON.parse(localStorage.getItem(forwardedKey) || '{}');
-        targetBills.forEach(b => {
-          if (b) {
-            const updated = {
-              ...b,
-              status: isJaoRole ? 'PAID_CLOSED' : 'FORWARDED_TO_JAO',
-              forwardedToJaoAt: new Date().toISOString()
-            };
-            if (b.id != null) existingMap[String(b.id)] = updated;
-            if (b.billRegisterNo) existingMap[String(b.billRegisterNo).trim()] = updated;
-          }
-        });
-        localStorage.setItem(forwardedKey, JSON.stringify(existingMap));
-
-        if (!isJaoRole) {
-          let jaoForwardedIds = JSON.parse(localStorage.getItem('hospital_jao_forwarded_ids') || '[]');
-          targetBills.forEach(b => {
-            if (b.id != null && !jaoForwardedIds.includes(String(b.id))) jaoForwardedIds.push(String(b.id));
-            if (b.billRegisterNo && !jaoForwardedIds.includes(String(b.billRegisterNo).trim())) jaoForwardedIds.push(String(b.billRegisterNo).trim());
-          });
-          localStorage.setItem('hospital_jao_forwarded_ids', JSON.stringify(jaoForwardedIds));
-        }
-      } catch (storageErr) {
-        console.error('Error saving forwarded state to storage:', storageErr);
-      }
-
-      // Broadcast update across tabs
-      try {
-        const bc = new BroadcastChannel('hospital_sync_channel');
-        bc.postMessage({ type: isJaoRole ? 'BATCH_APPROVED_PAID' : 'BATCH_FORWARDED_TO_JAO', batchNo: targetBatchNo, ids: Array.from(targetIds) });
-      } catch (bcErr) {}
-
-      // Immediately remove from pending bills state and update
-      setBills(prev => prev.filter(b => !targetIds.has(String(b.id)) && (!b.billRegisterNo || !targetRegNos.has(String(b.billRegisterNo).trim()))));
-      if (isJaoRole) {
-        setPaidBills(prev => [...targetBills.map(b => ({ ...b, status: 'PAID_CLOSED', pendingPaid: 'Paid' })), ...prev]);
-        setAllBills(prev => prev.map(b => (targetIds.has(String(b.id)) || (b.billRegisterNo && targetRegNos.has(String(b.billRegisterNo).trim()))) ? { ...b, status: 'PAID_CLOSED', pendingPaid: 'Paid' } : b));
-      } else {
-        setForwardedBills(prev => [...targetBills.map(b => ({ ...b, status: 'FORWARDED_TO_JAO' })), ...prev]);
-        setAllBills(prev => prev.map(b => (targetIds.has(String(b.id)) || (b.billRegisterNo && targetRegNos.has(String(b.billRegisterNo).trim()))) ? { ...b, status: 'FORWARDED_TO_JAO' } : b));
-      }
-      setSelectedBills(new Set());
-      setSelectedSuperintendentBatch(null);
-      setAppliedGrossSectionFilter('ALL');
-      setSelectedGrossSectionFilter('ALL');
 
       setSuccessModal({
         isOpen: true,
@@ -1782,13 +1782,17 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     if (['JAO', 'JAO_APPROVER'].includes(assistantType)) {
       fetchJaoDetailedPipelineStats();
       fetchCompanyApprovals();
-      const interval = setInterval(() => {
+    }
+    // High-speed auto-sync interval for all portals (8 seconds)
+    const interval = setInterval(() => {
+      fetchBills();
+      if (['JAO', 'JAO_APPROVER'].includes(assistantType)) {
         fetchJaoDetailedPipelineStats();
         fetchCompanyApprovals();
-      }, 15000);
-      return () => clearInterval(interval);
-    }
-  }, [resolvedType, dashInfo.docTitle, navigate]);
+      }
+    }, 8000);
+    return () => clearInterval(interval);
+  }, [resolvedType, dashInfo.docTitle, navigate, assistantType]);
 
   useEffect(() => {
     try {
@@ -1807,6 +1811,15 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     try {
       bc = new BroadcastChannel('hospital_sync_channel');
       bc.onmessage = (event) => {
+        const msgType = event.data?.type;
+        if (msgType === 'BATCH_FORWARDED' || msgType === 'BATCH_FORWARDED_TO_JAO' || msgType === 'BILL_FORWARDED' || msgType === 'BATCH_APPROVED_PAID' || msgType === 'REVERSE_ROUTE') {
+          // Instant refresh across open tabs for rapid pipeline movement
+          fetchBills();
+          if (['JAO', 'JAO_APPROVER'].includes(assistantType)) {
+            fetchJaoDetailedPipelineStats();
+          }
+          return;
+        }
         if (event.data?.type === 'SYSTEM_RESET_ALL_TO_ZERO') {
           setBills([]);
           setAllBills([]);
@@ -1859,7 +1872,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     return () => {
       if (bc) bc.close();
     };
-  }, []);
+  }, [assistantType]);
 
   const fetchBills = async () => {
     setLoading(true);
@@ -3102,6 +3115,18 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
       return;
     }
     if (window.confirm(`Forward bill ${bill.billRegisterNo} to Distribute Officer for approval?`)) {
+      // ⚡ INSTANT OPTIMISTIC REMOVAL (< 10ms)
+      setBills(prev => prev.filter(b => b.id !== bill.id));
+      if (selectedBills.has(bill.id)) {
+        const newSelected = new Set(selectedBills);
+        newSelected.delete(bill.id);
+        setSelectedBills(newSelected);
+      }
+      try {
+        const bc = new BroadcastChannel('hospital_sync_channel');
+        bc.postMessage({ type: 'BILL_FORWARDED', id: bill.id, targetStage: 'DISTRIBUTE' });
+      } catch (e) {}
+
       try {
         const response = await fetch(
           `${API_BASE_URL}/api/assistant-tables/${assistantType}/${bill.id}/forward-to-distribute`,
@@ -3109,15 +3134,10 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         );
         const data = await response.json();
         if (data.success) {
-          alert('Bill forwarded to Distribute Officer for approval!');
           fetchBills();
-          if (selectedBills.has(bill.id)) {
-            const newSelected = new Set(selectedBills);
-            newSelected.delete(bill.id);
-            setSelectedBills(newSelected);
-          }
         } else {
           alert(data.message || 'Failed to forward bill');
+          fetchBills();
         }
       } catch (err) {
         alert('Connection error');
@@ -3403,6 +3423,14 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
 
       if (!skipConfirm && !window.confirm(`Forward bill ${bill.billRegisterNo || bill.id} to ${targetName}?`)) return;
 
+      // ⚡ INSTANT OPTIMISTIC REMOVAL (< 10ms)
+      setBills(prev => prev.filter(b => b.id !== bill.id));
+      setSelectedBills(prev => { const n = new Set(prev); n.delete(bill.id); return n; });
+      try {
+        const bc = new BroadcastChannel('hospital_sync_channel');
+        bc.postMessage({ type: 'BILL_FORWARDED', id: bill.id, targetAssistant });
+      } catch (e) {}
+
       try {
         const res = await fetch(`${API_BASE_URL}/api/assistant-tables/RC/${bill.id}/forward-to-assistant`, {
           method: 'POST',
@@ -3411,12 +3439,11 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         });
         const data = await res.json();
         if (res.ok && data.success) {
-          setBills(prev => prev.filter(b => b.id !== bill.id));
-          setSelectedBills(prev => { const n = new Set(prev); n.delete(bill.id); return n; });
           setSuccessModal({ isOpen: true, message: data.message || `Forwarded to ${targetName} successfully!` });
           fetchBills();
         } else {
           setError(data.message || 'Failed to forward bill to Assistant');
+          fetchBills();
         }
       } catch (e) {
         setError('Connection error forwarding bill');
@@ -3433,6 +3460,15 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
       : `Forward bill ${bill.billRegisterNo || bill.id} to ${targetStageName}?`;
 
     if (!skipConfirm && !window.confirm(confirmMsg)) return;
+
+    // ⚡ INSTANT OPTIMISTIC REMOVAL (< 10ms)
+    setBills(prev => prev.filter(b => b.id !== bill.id && String(b.id) !== String(bill.id)));
+    setAllBills(prev => prev.filter(b => b.id !== bill.id && String(b.id) !== String(bill.id)));
+    setSelectedBills(prev => { const n = new Set(prev); n.delete(bill.id); return n; });
+    try {
+      const bc = new BroadcastChannel('hospital_sync_channel');
+      bc.postMessage({ type: 'BILL_FORWARDED', id: bill.id, targetStage: targetStageName });
+    } catch (e) {}
 
     try {
       const res = await fetch(`${API_BASE_URL}/api/assistant-tables/${assistantType}/${bill.id}/forward-to-distribute`, {
@@ -3463,8 +3499,6 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
       }
       const data = await res.json();
       if (res.ok && (data.success || data.message)) {
-        setBills(prev => prev.filter(b => b.id !== bill.id && String(b.id) !== String(bill.id)));
-        setAllBills(prev => prev.filter(b => b.id !== bill.id && String(b.id) !== String(bill.id)));
         setSuccessModal({ isOpen: true, message: data.message || (isJaoRole ? 'Bill approved and moved to Paid/Closed list successfully!' : `Bill successfully forwarded to ${targetStageName}!`) });
         await fetchBills();
         if (isJaoRole) {
@@ -3472,6 +3506,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         }
       } else {
         setError(data.message || 'Failed to process bill');
+        fetchBills();
       }
     } catch (e) {
       setError('Connection error processing bill');
@@ -3579,23 +3614,30 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
 
       if (!skipConfirm && !window.confirm(`Forward ${selectedBills.size} selected bill(s) to ${targetName}?`)) return;
 
+      const forwardedIds = new Set(Array.from(selectedBills));
+      // ⚡ INSTANT OPTIMISTIC REMOVAL (< 10ms)
+      setBills(prev => prev.filter(b => !forwardedIds.has(b.id)));
+      setIsBulkEditing(false);
+      setSelectedBills(new Set());
+      try {
+        const bc = new BroadcastChannel('hospital_sync_channel');
+        bc.postMessage({ type: 'BILL_FORWARDED', ids: Array.from(forwardedIds), targetAssistant: bulkTargetAssistant });
+      } catch (e) {}
+
       setIsForwardingBulk(true);
       try {
         const response = await fetch(`${API_BASE_URL}/api/assistant-tables/RC/bulk-forward-to-assistant`, {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ ids: Array.from(selectedBills), targetAssistant: bulkTargetAssistant === 'A4' ? 'CMCHIS' : bulkTargetAssistant })
+          body: JSON.stringify({ ids: Array.from(forwardedIds), targetAssistant: bulkTargetAssistant === 'A4' ? 'CMCHIS' : bulkTargetAssistant })
         });
         const data = await response.json();
         if (response.ok && data.success) {
-          const forwardedIds = new Set(Array.from(selectedBills));
-          setBills(prev => prev.filter(b => !forwardedIds.has(b.id)));
-          setIsBulkEditing(false);
-          setSelectedBills(new Set());
           setSuccessModal({ isOpen: true, message: data.message || `Forwarded to ${targetName} successfully!` });
           fetchBills();
         } else {
           setError(data.message || 'Failed to bulk forward bills');
+          fetchBills();
         }
       } catch (error) {
         setError('Error during bulk forward');
@@ -3615,11 +3657,25 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
 
     if (!skipConfirm && !window.confirm(confirmMsg)) return;
 
+    const fwdIds = new Set(Array.from(selectedBills).map(String));
+    const targetRegs = new Set((bills || []).filter(b => fwdIds.has(String(b.id))).map(b => b.billRegisterNo ? String(b.billRegisterNo).trim() : '').filter(Boolean));
+
+    // ⚡ INSTANT OPTIMISTIC REMOVAL (< 10ms)
+    setBills(prev => prev.filter(b => !fwdIds.has(String(b.id)) && (!b.billRegisterNo || !targetRegs.has(String(b.billRegisterNo).trim()))));
+    setAllBills(prev => prev.filter(b => !fwdIds.has(String(b.id)) && (!b.billRegisterNo || !targetRegs.has(String(b.billRegisterNo).trim()))));
+    setIsBulkEditing(false);
+    setSelectedBills(new Set());
+
+    try {
+      const bc = new BroadcastChannel('hospital_sync_channel');
+      bc.postMessage({ type: isJaoRole ? 'BATCH_APPROVED_PAID' : 'BILL_FORWARDED', ids: Array.from(fwdIds) });
+    } catch (e) {}
+
     setIsForwardingBulk(true);
     try {
       if (isDistributeOfficer) {
         await Promise.all(
-          Array.from(selectedBills).map(id => 
+          Array.from(fwdIds).map(id => 
             fetch(`${API_BASE_URL}/api/bills/workflow/forward`, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
@@ -3631,7 +3687,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
           let jaoForwardedIds = JSON.parse(localStorage.getItem('hospital_jao_forwarded_ids') || '[]');
           const forwardedKey = 'hospital_forwarded_bills_map';
           const existingMap = JSON.parse(localStorage.getItem(forwardedKey) || '{}');
-          selectedBills.forEach(id => {
+          fwdIds.forEach(id => {
             const idStr = String(id);
             if (!jaoForwardedIds.includes(idStr)) jaoForwardedIds.push(idStr);
             if (existingMap[idStr]) existingMap[idStr].status = 'FORWARDED_TO_JAO';
@@ -3639,47 +3695,33 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
           localStorage.setItem('hospital_jao_forwarded_ids', JSON.stringify(jaoForwardedIds));
           localStorage.setItem(forwardedKey, JSON.stringify(existingMap));
         } catch (e) {}
-        const fwdIds = new Set(Array.from(selectedBills).map(String));
-        setBills(prev => prev.filter(b => !fwdIds.has(String(b.id))));
-        setAllBills(prev => prev.filter(b => !fwdIds.has(String(b.id))));
-        setIsBulkEditing(false);
-        setSelectedBills(new Set());
-        setSuccessModal({ isOpen: true, message: `${selectedBills.size} bill(s) forwarded to JAO successfully!` });
+        setSuccessModal({ isOpen: true, message: `${fwdIds.size} bill(s) forwarded to JAO successfully!` });
         await fetchBills();
       } else if (isJaoRole) {
         await Promise.all(
-          Array.from(selectedBills).map(id => 
+          Array.from(fwdIds).map(id => 
             fetch(`${API_BASE_URL}/api/assistant-tables/JAO/${id}/forward-to-distribute`, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' }
             })
           )
         );
-        const paidIds = new Set(Array.from(selectedBills).map(String));
-        setBills(prev => prev.filter(b => !paidIds.has(String(b.id))));
-        setAllBills(prev => prev.filter(b => !paidIds.has(String(b.id))));
-        setIsBulkEditing(false);
-        setSelectedBills(new Set());
-        setSuccessModal({ isOpen: true, message: `${selectedBills.size} bill(s) approved and moved to Paid/Closed list successfully!` });
+        setSuccessModal({ isOpen: true, message: `${fwdIds.size} bill(s) approved and moved to Paid/Closed list successfully!` });
         await fetchBills();
         setActiveTab('paid');
       } else {
         const response = await fetch(`${API_BASE_URL}/api/assistant-tables/${assistantType}/bulk-forward`, {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ ids: Array.from(selectedBills) })
+          body: JSON.stringify({ ids: Array.from(fwdIds) })
         });
         const data = await response.json();
         if (response.ok) {
-          const fwdIds = new Set(Array.from(selectedBills).map(String));
-          setBills(prev => prev.filter(b => !fwdIds.has(String(b.id))));
-          setAllBills(prev => prev.filter(b => !fwdIds.has(String(b.id))));
-          setIsBulkEditing(false);
-          setSelectedBills(new Set());
-          setSuccessModal({ isOpen: true, message: `${selectedBills.size} bill(s) successfully forwarded for Verifier -> Approval!` });
+          setSuccessModal({ isOpen: true, message: `${fwdIds.size} bill(s) successfully forwarded for Verifier -> Approval!` });
           fetchBills();
         } else {
           setError('Failed to bulk forward bills');
+          fetchBills();
         }
       }
     } catch (error) {
@@ -4018,6 +4060,9 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
       });
     };
 
+    // ⚡ INSTANT OPTIMISTIC FORWARD & REMOVAL (< 10ms response time)
+    applyLocalForward();
+
     try {
       await Promise.all([
         fetch(`${API_BASE_URL}/api/assistant-tables/${assistantType || 'A1'}/forward-batch`, {
@@ -4048,9 +4093,8 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         )
       ]);
     } catch (err) {
-      console.warn("Backend forward-batch failed, applying local forward:", err);
+      console.warn("Backend forward-batch sync failed:", err);
     } finally {
-      applyLocalForward();
       fetchBills();
       setIsForwardingBulk(false);
     }
