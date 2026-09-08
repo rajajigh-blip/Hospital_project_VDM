@@ -1,4 +1,4 @@
-// SW cache bypass - v289
+// SW cache bypass - v292
 self.addEventListener('install', (event) => {
   self.skipWaiting();
 });

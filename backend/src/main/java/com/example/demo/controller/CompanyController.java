@@ -192,6 +192,45 @@ public class CompanyController {
         return approvalRequestRepository.findAllByOrderByCreatedAtDesc();
     }
 
+    // ── Update / Edit Company Approval Request (Typo Corrections) ─────────────
+    @PutMapping("/approvals/{id}")
+    public ResponseEntity<?> updateCompanyApprovalRequest(@PathVariable Long id, @RequestBody Map<String, String> body) {
+        Optional<CompanyApprovalRequest> opt = approvalRequestRepository.findById(id);
+        if (opt.isEmpty()) {
+            return ResponseEntity.status(404).body(Map.of("success", false, "message", "Approval request not found"));
+        }
+
+        CompanyApprovalRequest req = opt.get();
+        if (body.containsKey("name") && body.get("name") != null && !body.get("name").trim().isEmpty()) {
+            req.setName(body.get("name").trim().toUpperCase());
+        }
+        if (body.containsKey("address")) req.setAddress(body.get("address") != null ? body.get("address").trim().toUpperCase() : "");
+        if (body.containsKey("gstNumber")) req.setGstNumber(body.get("gstNumber") != null ? body.get("gstNumber").trim().toUpperCase() : "");
+        if (body.containsKey("phoneNumber")) req.setPhoneNumber(body.get("phoneNumber") != null ? body.get("phoneNumber").trim() : "");
+        if (body.containsKey("bankAccountNumber")) req.setBankAccountNumber(body.get("bankAccountNumber") != null ? body.get("bankAccountNumber").trim() : "");
+        if (body.containsKey("ifscCode")) req.setIfscCode(body.get("ifscCode") != null ? body.get("ifscCode").trim().toUpperCase() : "");
+
+        CompanyApprovalRequest updated = approvalRequestRepository.save(req);
+        return ResponseEntity.ok(Map.of(
+            "success", true,
+            "message", "Approval request details updated successfully",
+            "request", updated
+        ));
+    }
+
+    // ── Delete Company Approval Request ────────────────────────────────────────
+    @DeleteMapping("/approvals/{id}")
+    public ResponseEntity<?> deleteCompanyApprovalRequest(@PathVariable Long id) {
+        if (!approvalRequestRepository.existsById(id)) {
+            return ResponseEntity.status(404).body(Map.of("success", false, "message", "Approval request not found"));
+        }
+        approvalRequestRepository.deleteById(id);
+        return ResponseEntity.ok(Map.of(
+            "success", true,
+            "message", "Approval request deleted successfully"
+        ));
+    }
+
     // ── JAO Approves Company Request ───────────────────────────────────────────
     @PostMapping("/approvals/{id}/approve")
     public ResponseEntity<?> approveCompanyRequest(@PathVariable Long id, @RequestBody(required = false) Map<String, String> body) {
@@ -201,12 +240,23 @@ public class CompanyController {
         }
 
         CompanyApprovalRequest req = opt.get();
+        if (body != null) {
+            if (body.containsKey("name") && body.get("name") != null && !body.get("name").trim().isEmpty()) {
+                req.setName(body.get("name").trim().toUpperCase());
+            }
+            if (body.containsKey("address") && body.get("address") != null) req.setAddress(body.get("address").trim().toUpperCase());
+            if (body.containsKey("gstNumber") && body.get("gstNumber") != null) req.setGstNumber(body.get("gstNumber").trim().toUpperCase());
+            if (body.containsKey("phoneNumber") && body.get("phoneNumber") != null) req.setPhoneNumber(body.get("phoneNumber").trim());
+            if (body.containsKey("bankAccountNumber") && body.get("bankAccountNumber") != null) req.setBankAccountNumber(body.get("bankAccountNumber").trim());
+            if (body.containsKey("ifscCode") && body.get("ifscCode") != null) req.setIfscCode(body.get("ifscCode").trim().toUpperCase());
+            if (body.containsKey("remarks") && body.get("remarks") != null) req.setReviewRemarks(body.get("remarks"));
+            req.setReviewedBy(body.containsKey("reviewedBy") && body.get("reviewedBy") != null ? body.get("reviewedBy") : "JAO");
+        } else {
+            req.setReviewedBy("JAO");
+        }
+
         req.setStatus("APPROVED");
         req.setReviewedAt(LocalDateTime.now());
-        req.setReviewedBy(body != null && body.containsKey("reviewedBy") ? body.get("reviewedBy") : "JAO");
-        if (body != null && body.containsKey("remarks")) {
-            req.setReviewRemarks(body.get("remarks"));
-        }
         approvalRequestRepository.save(req);
 
         // Add or update Company Master

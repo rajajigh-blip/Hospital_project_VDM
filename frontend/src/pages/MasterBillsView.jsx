@@ -823,16 +823,21 @@ Please verify the Invoice Number before proceeding.`);
       ]);
 
       if (res.status === 'fulfilled' && res.value.ok) {
+        const data = await res.value.json();
         let arr = extractBills(data);
-        const PURGED_LEGACY_REGS = new Set([
+
+        const PERMANENT_DELETED_REGS = new Set([
           '2023-1', '2023-2', '2026-3', '2023-4', '2023-5', '2023-6',
           '2023-411', '2023-409', '2023-416', '2023-417', '2023-410', '2023-404'
         ]);
+        const PERMANENT_DELETED_IDS = new Set([1, 2, 3, 4, 5, 6, '1', '2', '3', '4', '5', '6']);
+
         arr = arr.filter(b => {
           if (!b) return false;
           const reg = b.billRegisterNo ? String(b.billRegisterNo).trim() : '';
           const inv = b.invoiceNo ? String(b.invoiceNo).trim() : '';
-          return !PURGED_LEGACY_REGS.has(reg) && !PURGED_LEGACY_REGS.has(inv);
+          const id = b.id != null ? b.id : '';
+          return !PERMANENT_DELETED_REGS.has(reg) && !PERMANENT_DELETED_REGS.has(inv) && !PERMANENT_DELETED_IDS.has(id);
         });
 
         const getList = (settled) => {

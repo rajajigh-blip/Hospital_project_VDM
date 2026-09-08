@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import * as XLSX from 'xlsx';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
-import { Filter, Users, ArrowRight, ArrowLeft, Trash2, Check, Download, AlertCircle, RefreshCw, RotateCcw, X, Eye, FileText, CheckCircle2, CheckCircle, ChevronRight, Search, FileDown, Plus, CreditCard, Sparkles, CheckSquare, List, Building2, ShieldAlert, ShieldCheck, ClipboardList, ClipboardCheck, Clipboard, UserCheck, LogOut, Clock, IndianRupee, Layers, FilePlus, User, Upload, FileUp, BookOpen } from 'lucide-react';
+import { Filter, Users, ArrowRight, ArrowLeft, Trash2, Check, Download, AlertCircle, RefreshCw, RotateCcw, X, Eye, FileText, CheckCircle2, CheckCircle, ChevronRight, Search, FileDown, Plus, CreditCard, Sparkles, CheckSquare, List, Building, Building2, ShieldAlert, ShieldCheck, ClipboardList, ClipboardCheck, Clipboard, UserCheck, LogOut, Clock, IndianRupee, Layers, FilePlus, User, Upload, FileUp, BookOpen } from 'lucide-react';
 import { SuccessModal, ConfirmModal } from '../components/UIComponents';
 import { LiveReportModal } from '../components/LiveReportModal';
 import { ClearAllStepModal } from '../components/ClearAllStepModal';
@@ -571,6 +571,13 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
   const [reverseRouteReason, setReverseRouteReason] = useState('');
   const [isReverseRouting, setIsReverseRouting] = useState(false);
 
+  // JAO Company Name Approval State
+  const [companyApprovals, setCompanyApprovals] = useState([]);
+  const [companyApprovalFilter, setCompanyApprovalFilter] = useState('PENDING');
+  const [companyApprovalLoading, setCompanyApprovalLoading] = useState(false);
+  const [editingCompanyReq, setEditingCompanyReq] = useState(null);
+  const [editReqForm, setEditReqForm] = useState({ name: '', address: '', gstNumber: '', phoneNumber: '', bankAccountNumber: '', ifscCode: '', remarks: '' });
+
   // Recycle Bin / Deleted Bills State & Handlers
   const [deletedBills, setDeletedBills] = useState([]);
   const [deletedBillsLoading, setDeletedBillsLoading] = useState(false);
@@ -925,6 +932,113 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     isSubmitting: false,
     error: ''
   });
+
+  const fetchCompanyApprovals = async () => {
+    setCompanyApprovalLoading(true);
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/companies/approvals`);
+      if (res.ok) {
+        const data = await res.json();
+        setCompanyApprovals(Array.isArray(data) ? data : []);
+      }
+    } catch (err) {
+      console.error('Failed to load company approvals', err);
+    } finally {
+      setCompanyApprovalLoading(false);
+    }
+  };
+
+  const handleApproveCompany = async (req, correctedData = null) => {
+    try {
+      const payload = correctedData ? { ...correctedData, reviewedBy: 'JAO (Approver)' } : {
+        name: req.name,
+        address: req.address,
+        gstNumber: req.gstNumber,
+        phoneNumber: req.phoneNumber,
+        bankAccountNumber: req.bankAccountNumber,
+        ifscCode: req.ifscCode,
+        remarks: 'Approved by JAO',
+        reviewedBy: 'JAO (Approver)'
+      };
+
+      const res = await fetch(`${API_BASE_URL}/api/companies/approvals/${req.id}/approve`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setSuccessModal({ isOpen: true, message: `✅ Company "${data.companyName}" successfully approved and added to Company Master! (நிறுவனம் வெற்றிகரமாக அங்கீகரிக்கப்பட்டது)` });
+        setEditingCompanyReq(null);
+        fetchCompanyApprovals();
+        try {
+          const channel = new BroadcastChannel('hospital_company_sync');
+          channel.postMessage({ type: 'COMPANY_APPROVED', companyName: data.companyName });
+          channel.close();
+        } catch (e) {}
+      } else {
+        alert(data.message || 'Failed to approve company');
+      }
+    } catch (err) {
+      alert('Server error during approval');
+    }
+  };
+
+  const handleRejectCompany = async (req) => {
+    const remarks = window.prompt('Enter rejection reason / remarks (நிராகரிப்பதற்கான காரணம்):', 'Spelling incorrect / Unverified');
+    if (remarks === null) return;
+
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/companies/approvals/${req.id}/reject`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ remarks: remarks || 'Rejected by JAO', reviewedBy: 'JAO (Approver)' })
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setSuccessModal({ isOpen: true, message: `Company request "${data.companyName}" rejected.` });
+        fetchCompanyApprovals();
+        try {
+          const channel = new BroadcastChannel('hospital_company_sync');
+          channel.postMessage({ type: 'COMPANY_REJECTED', companyName: data.companyName });
+          channel.close();
+        } catch (e) {}
+      }
+    } catch (e) {
+      alert('Server error during rejection');
+    }
+  };
+
+  const handleStartEditCompanyReq = (req) => {
+    setEditingCompanyReq(req);
+    setEditReqForm({
+      name: req.name || '',
+      address: req.address || '',
+      gstNumber: req.gstNumber || '',
+      phoneNumber: req.phoneNumber || '',
+      bankAccountNumber: req.bankAccountNumber || '',
+      ifscCode: req.ifscCode || '',
+      remarks: req.reviewRemarks || 'Corrected and approved by JAO'
+    });
+  };
+
+  const handleSaveAndApproveEditedReq = async (e) => {
+    if (e) e.preventDefault();
+    if (!editReqForm.name || !editReqForm.name.trim()) {
+      alert('Company Name is required.');
+      return;
+    }
+    await handleApproveCompany(editingCompanyReq, {
+      name: editReqForm.name.trim().toUpperCase(),
+      address: (editReqForm.address || '').trim().toUpperCase(),
+      gstNumber: (editReqForm.gstNumber || '').trim().toUpperCase(),
+      phoneNumber: (editReqForm.phoneNumber || '').trim(),
+      bankAccountNumber: (editReqForm.bankAccountNumber || '').trim(),
+      ifscCode: (editReqForm.ifscCode || '').trim().toUpperCase(),
+      remarks: editReqForm.remarks || 'Corrected and approved by JAO'
+    });
+  };
 
   const navigate = useNavigate();
 
@@ -1769,10 +1883,26 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     fetchBills();
     if (['JAO', 'JAO_APPROVER'].includes(assistantType)) {
       fetchJaoDetailedPipelineStats();
-      const interval = setInterval(fetchJaoDetailedPipelineStats, 15000);
+      fetchCompanyApprovals();
+      const interval = setInterval(() => {
+        fetchJaoDetailedPipelineStats();
+        fetchCompanyApprovals();
+      }, 15000);
       return () => clearInterval(interval);
     }
   }, [resolvedType, dashInfo.docTitle, navigate]);
+
+  useEffect(() => {
+    try {
+      const compChannel = new BroadcastChannel('hospital_company_sync');
+      compChannel.onmessage = (e) => {
+        if (['JAO', 'JAO_APPROVER'].includes(assistantType)) {
+          fetchCompanyApprovals();
+        }
+      };
+      return () => compChannel.close();
+    } catch (e) {}
+  }, [assistantType]);
 
   useEffect(() => {
     let bc;
@@ -4495,6 +4625,30 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                 </button>
 
                 <button 
+                  className={`stock-nav-item ${activeTab === 'company_approvals' ? 'active' : ''}`}
+                  onClick={() => { setActiveTab('company_approvals'); fetchCompanyApprovals(); setSelectedBills(new Set()); }}
+                  style={{ 
+                    color: activeTab === 'company_approvals' ? '#be185d' : '#831843', 
+                    fontWeight: activeTab === 'company_approvals' ? '700' : '600',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    backgroundColor: activeTab === 'company_approvals' ? '#fdf2f8' : 'transparent',
+                    borderLeft: activeTab === 'company_approvals' ? '4px solid #be185d' : '4px solid transparent'
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                    <Building size={18} />
+                    <span>COMPANY APPROVALS (நிறுவன பெயர் ஒப்புதல்)</span>
+                  </div>
+                  {companyApprovals.filter(r => r.status === 'PENDING').length > 0 && (
+                    <span style={{ backgroundColor: '#f59e0b', color: 'white', fontSize: '0.72rem', padding: '0.1rem 0.5rem', borderRadius: '9999px', fontWeight: '800' }}>
+                      {companyApprovals.filter(r => r.status === 'PENDING').length}
+                    </span>
+                  )}
+                </button>
+
+                <button 
                   className={`stock-nav-item ${activeTab === 'workflow_history' ? 'active' : ''}`}
                   onClick={() => setShowLiveReportModal(true)}
                   style={{ color: activeTab === 'workflow_history' ? '#be185d' : '#831843', fontWeight: '600' }}
@@ -6007,7 +6161,269 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
           )}
 
 
-          {activeTab === 'master' ? (
+          {activeTab === 'company_approvals' ? (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem', marginBottom: '2rem' }}>
+              {/* Header Banner */}
+              <div style={{ backgroundColor: '#fdf2f8', padding: '1.25rem 1.5rem', borderRadius: '0.8rem', border: '2px solid #fbcfe8', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                  <div style={{ backgroundColor: '#be185d', color: 'white', padding: '0.6rem', borderRadius: '0.5rem', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                    <Building size={28} />
+                  </div>
+                  <div>
+                    <h2 style={{ margin: 0, color: '#831843', fontSize: '1.35rem', fontWeight: '800', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                      🏢 நிறுவன பெயர் ஒப்புதல் பணிப்பாய்வு (Company Name Approvals)
+                      <span style={{ backgroundColor: '#be185d', color: 'white', fontSize: '0.82rem', padding: '0.2rem 0.6rem', borderRadius: '9999px', fontWeight: '800' }}>
+                        {companyApprovals.filter(r => r.status === 'PENDING').length} Pending
+                      </span>
+                    </h2>
+                    <span style={{ fontSize: '0.85rem', color: '#9d174d', fontWeight: '600' }}>
+                      பில் பதிவின் போது எழுத்துப்பிழைகள் மற்றும் தட்டச்சு தவறுகளைத் தடுக்க புதிய நிறுவனங்களைச் சரிபார்த்து, திருத்தம் செய்து ஒப்புதல் (Approve) அளிக்கவும்.
+                    </span>
+                  </div>
+                </div>
+                <div style={{ textAlign: 'right', display: 'flex', alignItems: 'center', gap: '1rem' }}>
+                  <button
+                    onClick={fetchCompanyApprovals}
+                    style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', padding: '0.5rem 0.9rem', backgroundColor: '#ffffff', color: '#831843', border: '1.5px solid #fbcfe8', borderRadius: '0.4rem', cursor: 'pointer', fontWeight: '700', fontSize: '0.85rem' }}
+                  >
+                    <RefreshCw size={14} /> Refresh
+                  </button>
+                </div>
+              </div>
+
+              {/* Filter Tabs & Toolbar */}
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem', backgroundColor: 'white', padding: '0.85rem 1.25rem', borderRadius: '0.6rem', boxShadow: '0 2px 4px rgba(0,0,0,0.05)', border: '1px solid #fbcfe8' }}>
+                <div style={{ display: 'flex', gap: '0.5rem' }}>
+                  {['PENDING', 'APPROVED', 'REJECTED', 'ALL'].map((st) => (
+                    <button
+                      key={st}
+                      type="button"
+                      onClick={() => setCompanyApprovalFilter(st)}
+                      style={{
+                        padding: '0.45rem 1rem',
+                        borderRadius: '0.375rem',
+                        border: '1px solid #cbd5e1',
+                        backgroundColor: companyApprovalFilter === st ? '#be185d' : '#f8fafc',
+                        color: companyApprovalFilter === st ? 'white' : '#475569',
+                        fontWeight: '700',
+                        fontSize: '0.85rem',
+                        cursor: 'pointer'
+                      }}
+                    >
+                      {st === 'PENDING' ? '⏳ PENDING' : st === 'APPROVED' ? '✅ APPROVED' : st === 'REJECTED' ? '❌ REJECTED' : '📋 ALL'} ({companyApprovals.filter(r => st === 'ALL' || r.status === st).length})
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Table */}
+              <div className="master-table-container" style={{ backgroundColor: 'white', borderRadius: '0.75rem', border: '1px solid #e2e8f0', overflowX: 'auto', boxShadow: '0 4px 6px -1px rgba(0,0,0,0.05)' }}>
+                <table className="master-table" style={{ width: '100%', borderCollapse: 'collapse' }}>
+                  <thead>
+                    <tr style={{ backgroundColor: '#fdf2f8', borderBottom: '2px solid #fbcfe8' }}>
+                      <th style={{ padding: '0.85rem 1rem', textAlign: 'left', color: '#831843', fontWeight: '800' }}># ID</th>
+                      <th style={{ padding: '0.85rem 1rem', textAlign: 'left', color: '#831843', fontWeight: '800' }}>Company Name (நிறுவன பெயர்)</th>
+                      <th style={{ padding: '0.85rem 1rem', textAlign: 'left', color: '#831843', fontWeight: '800' }}>GST / Phone</th>
+                      <th style={{ padding: '0.85rem 1rem', textAlign: 'left', color: '#831843', fontWeight: '800' }}>Bank & IFSC</th>
+                      <th style={{ padding: '0.85rem 1rem', textAlign: 'left', color: '#831843', fontWeight: '800' }}>Submitted Info</th>
+                      <th style={{ padding: '0.85rem 1rem', textAlign: 'left', color: '#831843', fontWeight: '800' }}>Status</th>
+                      <th style={{ padding: '0.85rem 1rem', textAlign: 'center', color: '#831843', fontWeight: '800' }}>JAO Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {companyApprovals
+                      .filter(r => companyApprovalFilter === 'ALL' || r.status === companyApprovalFilter)
+                      .map((req) => (
+                        <tr key={req.id} className="hover-row" style={{ borderBottom: '1px solid #f1f5f9' }}>
+                          <td style={{ padding: '0.85rem 1rem', fontWeight: '700', color: '#be185d' }}>{req.id}</td>
+                          <td style={{ padding: '0.85rem 1rem' }}>
+                            <div style={{ fontWeight: '800', color: '#1e293b', fontSize: '1rem' }}>{req.name}</div>
+                            {req.address && <div style={{ fontSize: '0.8rem', color: '#64748b', marginTop: '0.2rem' }}>📍 {req.address}</div>}
+                          </td>
+                          <td style={{ padding: '0.85rem 1rem' }}>
+                            <div style={{ fontSize: '0.85rem', fontWeight: '600', color: '#334155' }}>GST: {req.gstNumber || '-'}</div>
+                            <div style={{ fontSize: '0.8rem', color: '#64748b' }}>Ph: {req.phoneNumber || '-'}</div>
+                          </td>
+                          <td style={{ padding: '0.85rem 1rem' }}>
+                            <div style={{ fontSize: '0.85rem', fontWeight: '600', color: '#1e293b' }}>A/C: {req.bankAccountNumber || '-'}</div>
+                            <div style={{ fontSize: '0.8rem', color: '#64748b' }}>IFSC: {req.ifscCode || '-'}</div>
+                          </td>
+                          <td style={{ padding: '0.85rem 1rem' }}>
+                            <div style={{ fontSize: '0.82rem', fontWeight: '700', color: '#475569' }}>👤 {req.requestedBy || 'Operator'}</div>
+                            <div style={{ fontSize: '0.78rem', color: '#94a3b8' }}>📅 {req.requestDate || '-'}</div>
+                          </td>
+                          <td style={{ padding: '0.85rem 1rem' }}>
+                            <span style={{
+                              padding: '0.3rem 0.75rem',
+                              borderRadius: '9999px',
+                              fontSize: '0.78rem',
+                              fontWeight: '800',
+                              backgroundColor: req.status === 'APPROVED' ? '#dcfce7' : (req.status === 'PENDING' ? '#fef3c7' : '#fee2e2'),
+                              color: req.status === 'APPROVED' ? '#15803d' : (req.status === 'PENDING' ? '#b45309' : '#b91c1c')
+                            }}>
+                              {req.status === 'APPROVED' ? '✅ APPROVED' : (req.status === 'PENDING' ? '⏳ PENDING' : '❌ REJECTED')}
+                            </span>
+                            {req.reviewRemarks && (
+                              <div style={{ fontSize: '0.75rem', color: '#64748b', marginTop: '0.3rem' }}>
+                                💬 {req.reviewRemarks}
+                              </div>
+                            )}
+                          </td>
+                          <td style={{ padding: '0.85rem 1rem', textAlign: 'center' }}>
+                            {req.status === 'PENDING' ? (
+                              <div style={{ display: 'flex', gap: '0.4rem', justifyContent: 'center', alignItems: 'center', flexWrap: 'wrap' }}>
+                                <button
+                                  type="button"
+                                  onClick={() => handleStartEditCompanyReq(req)}
+                                  style={{ backgroundColor: '#eff6ff', color: '#1d4ed8', border: '1px solid #bfdbfe', padding: '0.4rem 0.65rem', borderRadius: '0.375rem', fontWeight: '700', fontSize: '0.8rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.25rem' }}
+                                  title="Correct Spelling / Edit before approving"
+                                >
+                                  <Edit2 size={14} /> திருத்து (Edit)
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleApproveCompany(req)}
+                                  style={{ backgroundColor: '#10b981', color: 'white', border: 'none', padding: '0.4rem 0.75rem', borderRadius: '0.375rem', fontWeight: '700', fontSize: '0.8rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.25rem', boxShadow: '0 2px 4px rgba(16, 185, 129, 0.2)' }}
+                                  title="Approve & Insert into Company Master"
+                                >
+                                  <CheckCircle size={14} /> ஒப்புதல் (Approve)
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleRejectCompany(req)}
+                                  style={{ backgroundColor: '#ef4444', color: 'white', border: 'none', padding: '0.4rem 0.65rem', borderRadius: '0.375rem', fontWeight: '700', fontSize: '0.8rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.25rem' }}
+                                  title="Reject with remarks"
+                                >
+                                  <Trash2 size={14} /> நிராகரி (Reject)
+                                </button>
+                              </div>
+                            ) : (
+                              <span style={{ fontSize: '0.8rem', color: '#64748b', fontStyle: 'italic' }}>
+                                Reviewed by {req.reviewedBy || 'JAO'}
+                              </span>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    {companyApprovals.filter(r => companyApprovalFilter === 'ALL' || r.status === companyApprovalFilter).length === 0 && (
+                      <tr>
+                        <td colSpan="7" style={{ padding: '3.5rem', textAlign: 'center', color: '#94a3b8', fontStyle: 'italic' }}>
+                          No company approval requests in this category.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Edit / Typo Correction Modal for JAO */}
+              {editingCompanyReq && (
+                <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.5)', zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem' }}>
+                  <div style={{ backgroundColor: 'white', borderRadius: '0.75rem', width: '100%', maxWidth: '550px', padding: '1.5rem', boxShadow: '0 20px 25px -5px rgba(0,0,0,0.2)' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem', borderBottom: '1px solid #e2e8f0', paddingBottom: '0.75rem' }}>
+                      <h3 style={{ margin: 0, color: '#831843', fontSize: '1.15rem', fontWeight: '800' }}>
+                        ✏️ எழுத்துப் பிழை திருத்தி ஒப்புதல் அளித்தல் (Review & Correct Spelling)
+                      </h3>
+                      <button onClick={() => setEditingCompanyReq(null)} style={{ background: 'none', border: 'none', fontSize: '1.3rem', cursor: 'pointer', color: '#94a3b8' }}>✕</button>
+                    </div>
+
+                    <form onSubmit={handleSaveAndApproveEditedReq}>
+                      <div style={{ marginBottom: '1rem' }}>
+                        <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '700', color: '#334155', marginBottom: '0.35rem' }}>Company Name *</label>
+                        <input
+                          type="text"
+                          value={editReqForm.name}
+                          onChange={(e) => setEditReqForm({ ...editReqForm, name: (e.target.value || '').toUpperCase() })}
+                          style={{ width: '100%', padding: '0.65rem', borderRadius: '0.375rem', border: '1.5px solid #cbd5e1', fontWeight: '700' }}
+                          required
+                        />
+                      </div>
+
+                      <div style={{ marginBottom: '1rem' }}>
+                        <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '700', color: '#334155', marginBottom: '0.35rem' }}>Full Address</label>
+                        <input
+                          type="text"
+                          value={editReqForm.address}
+                          onChange={(e) => setEditReqForm({ ...editReqForm, address: (e.target.value || '').toUpperCase() })}
+                          style={{ width: '100%', padding: '0.65rem', borderRadius: '0.375rem', border: '1px solid #cbd5e1' }}
+                        />
+                      </div>
+
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginBottom: '1rem' }}>
+                        <div>
+                          <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '700', color: '#334155', marginBottom: '0.35rem' }}>GST Number</label>
+                          <input
+                            type="text"
+                            value={editReqForm.gstNumber}
+                            onChange={(e) => setEditReqForm({ ...editReqForm, gstNumber: (e.target.value || '').toUpperCase() })}
+                            style={{ width: '100%', padding: '0.65rem', borderRadius: '0.375rem', border: '1px solid #cbd5e1' }}
+                          />
+                        </div>
+                        <div>
+                          <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '700', color: '#334155', marginBottom: '0.35rem' }}>Phone Number</label>
+                          <input
+                            type="text"
+                            value={editReqForm.phoneNumber}
+                            onChange={(e) => setEditReqForm({ ...editReqForm, phoneNumber: e.target.value })}
+                            style={{ width: '100%', padding: '0.65rem', borderRadius: '0.375rem', border: '1px solid #cbd5e1' }}
+                          />
+                        </div>
+                      </div>
+
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginBottom: '1rem' }}>
+                        <div>
+                          <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '700', color: '#334155', marginBottom: '0.35rem' }}>Bank Account No</label>
+                          <input
+                            type="text"
+                            value={editReqForm.bankAccountNumber}
+                            onChange={(e) => setEditReqForm({ ...editReqForm, bankAccountNumber: e.target.value })}
+                            style={{ width: '100%', padding: '0.65rem', borderRadius: '0.375rem', border: '1px solid #cbd5e1' }}
+                          />
+                        </div>
+                        <div>
+                          <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '700', color: '#334155', marginBottom: '0.35rem' }}>IFSC Code</label>
+                          <input
+                            type="text"
+                            value={editReqForm.ifscCode}
+                            onChange={(e) => setEditReqForm({ ...editReqForm, ifscCode: (e.target.value || '').toUpperCase() })}
+                            style={{ width: '100%', padding: '0.65rem', borderRadius: '0.375rem', border: '1px solid #cbd5e1' }}
+                          />
+                        </div>
+                      </div>
+
+                      <div style={{ marginBottom: '1.5rem' }}>
+                        <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '700', color: '#334155', marginBottom: '0.35rem' }}>JAO Remarks / குறிப்பு</label>
+                        <input
+                          type="text"
+                          value={editReqForm.remarks}
+                          onChange={(e) => setEditReqForm({ ...editReqForm, remarks: e.target.value })}
+                          placeholder="e.g. Corrected spelling and approved"
+                          style={{ width: '100%', padding: '0.65rem', borderRadius: '0.375rem', border: '1px solid #cbd5e1' }}
+                        />
+                      </div>
+
+                      <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem' }}>
+                        <button
+                          type="button"
+                          onClick={() => setEditingCompanyReq(null)}
+                          style={{ padding: '0.6rem 1.25rem', backgroundColor: '#f1f5f9', color: '#475569', border: '1px solid #cbd5e1', borderRadius: '0.375rem', fontWeight: '700', cursor: 'pointer' }}
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="submit"
+                          style={{ padding: '0.6rem 1.5rem', backgroundColor: '#10b981', color: 'white', border: 'none', borderRadius: '0.375rem', fontWeight: '700', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.4rem', boxShadow: '0 2px 4px rgba(16, 185, 129, 0.3)' }}
+                        >
+                          <CheckCircle size={16} /> Save & Approve to Master
+                        </button>
+                      </div>
+                    </form>
+                  </div>
+                </div>
+              )}
+
+            </div>
+          ) : activeTab === 'master' ? (
             <MasterBillsView 
               initialSection={isJao ? 'ALL' : (['A4', 'CMCHIS'].includes(assistantType) ? 'CMCHIS' : (['A1', 'A2', 'A3'].includes(assistantType) ? assistantType : 'ALL'))} 
               isAssistantView={!isJao} 

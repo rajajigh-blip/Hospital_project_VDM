@@ -23,6 +23,11 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
 
   const [isEditing, setIsEditing] = useState(false);
 
+  const [viewTab, setViewTab] = useState('MASTER'); // 'MASTER' | 'APPROVALS'
+  const [approvalRequests, setApprovalRequests] = useState([]);
+  const [approvalFilter, setApprovalFilter] = useState('ALL'); // 'ALL' | 'PENDING' | 'APPROVED' | 'REJECTED'
+  const [approvalLoading, setApprovalLoading] = useState(false);
+
   // Bulk Selection State
   const [selectedCompanyIds, setSelectedCompanyIds] = useState(new Set());
   const [bulkActionLoading, setBulkActionLoading] = useState(false);
@@ -37,13 +42,15 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
 
   useEffect(() => {
     fetchCompanies();
+    fetchApprovals();
 
     // Listen to real-time sync across tabs / dashboards
     try {
       const channel = new BroadcastChannel('hospital_company_sync');
       channel.onmessage = (event) => {
-        if (event.data?.type === 'COMPANIES_UPDATED' || event.data?.type === 'COMPANY_APPROVED') {
+        if (event.data?.type === 'COMPANIES_UPDATED' || event.data?.type === 'COMPANY_APPROVED' || event.data?.type === 'APPROVAL_REQUESTED') {
           fetchCompanies();
+          fetchApprovals();
         }
       };
       return () => channel.close();
@@ -66,6 +73,21 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
       setError("Failed to load companies.");
     } finally {
       setLoading(false);
+    }
+  };
+
+  const fetchApprovals = async () => {
+    setApprovalLoading(true);
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/companies/approvals`);
+      if (res.ok) {
+        const data = await res.json();
+        setApprovalRequests(Array.isArray(data) ? data : []);
+      }
+    } catch (err) {
+      console.error("Failed to load approvals", err);
+    } finally {
+      setApprovalLoading(false);
     }
   };
 
@@ -137,7 +159,7 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
       });
 
       if (res.ok) {
-        setSuccess(isEditing ? "Company updated successfully!" : "Company added successfully!");
+        setSuccess(isEditing ? "Company updated successfully!" : "Company added directly to Master!");
         resetForm();
         fetchCompanies();
         try {
@@ -153,6 +175,119 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
       setError("Server error occurred.");
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleSubmitForJaoApproval = async (e) => {
+    if (e) e.preventDefault();
+    if (!formData.name || !formData.name.trim()) {
+      setError("Company Name is required.");
+      return;
+    }
+
+    setLoading(true);
+    setError('');
+    setSuccess('');
+
+    try {
+      const payload = {
+        name: formData.name.trim().toUpperCase(),
+        address: (formData.address || '').trim().toUpperCase(),
+        gstNumber: (formData.gstNumber || '').trim().toUpperCase(),
+        phoneNumber: (formData.phoneNumber || '').trim(),
+        bankAccountNumber: (formData.bankAccountNumber || '').trim(),
+        ifscCode: (formData.ifscCode || '').trim().toUpperCase(),
+        requestedBy: 'Billing Entry / Master'
+      };
+
+      const res = await fetch(`${API_BASE_URL}/api/companies/request-approval`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setSuccess("✅ Company approval request submitted to JAO successfully! (JAO அனுமதிக்கு அனுப்பப்பட்டது)");
+        resetForm();
+        fetchApprovals();
+        setViewTab('APPROVALS');
+        try {
+          const channel = new BroadcastChannel('hospital_company_sync');
+          channel.postMessage({ type: 'APPROVAL_REQUESTED' });
+          channel.close();
+        } catch (e) {}
+      } else {
+        setError(data.message || "Failed to submit company request to JAO.");
+      }
+    } catch (err) {
+      console.error(err);
+      setError("Server error occurred while submitting to JAO.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleBulkForwardToJao = async () => {
+    if (selectedCompanyIds.size === 0) {
+      alert("Please select at least one company to forward to JAO.");
+      return;
+    }
+
+    const count = selectedCompanyIds.size;
+    const confirmed = window.confirm(`Forward ${count} selected company(s) to JAO for approval?`);
+    if (!confirmed) return;
+
+    setBulkActionLoading(true);
+    setError('');
+    setSuccess('');
+
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/companies/bulk-forward-jao`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ids: Array.from(selectedCompanyIds),
+          requestedBy: 'Company Master Bulk Forward'
+        })
+      });
+
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setSuccess(`✅ Successfully forwarded ${count} company(s) to JAO for approval!`);
+        setSelectedCompanyIds(new Set());
+        fetchApprovals();
+        setViewTab('APPROVALS');
+        try {
+          const channel = new BroadcastChannel('hospital_company_sync');
+          channel.postMessage({ type: 'APPROVAL_REQUESTED' });
+          channel.close();
+        } catch (e) {}
+      } else {
+        setError(data.message || "Failed to forward companies to JAO.");
+      }
+    } catch (err) {
+      console.error(err);
+      setError("Server error while forwarding to JAO.");
+    } finally {
+      setBulkActionLoading(false);
+    }
+  };
+
+  const handleDeleteApproval = async (id) => {
+    if (!window.confirm("Are you sure you want to delete this approval request?")) return;
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/companies/approvals/${id}`, {
+        method: 'DELETE'
+      });
+      if (res.ok) {
+        setSuccess("Approval request deleted successfully.");
+        fetchApprovals();
+      } else {
+        setError("Failed to delete approval request.");
+      }
+    } catch (e) {
+      setError("Error deleting approval request.");
     }
   };
 
@@ -627,206 +762,430 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
             {error && <div style={{ color: '#dc2626', backgroundColor: '#fef2f2', padding: '0.75rem', borderRadius: '0.5rem', fontSize: '0.85rem', marginBottom: '1rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}><AlertCircle size={16} />{error}</div>}
             {success && <div style={{ color: '#059669', backgroundColor: '#f0fdf4', padding: '0.75rem', borderRadius: '0.5rem', fontSize: '0.85rem', marginBottom: '1rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}><CheckCircle2 size={16} />{success}</div>}
 
-            <div style={{ display: 'flex', gap: '1rem' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
               <button 
-                type="submit" 
-                style={{ flex: 1, backgroundColor: '#4f46e5', color: 'white', padding: '0.75rem', borderRadius: '0.5rem', border: 'none', fontWeight: '600', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem' }}
+                type="button"
+                onClick={handleSubmitForJaoApproval}
+                disabled={loading}
+                style={{ 
+                  width: '100%', 
+                  backgroundColor: '#4f46e5', 
+                  color: 'white', 
+                  padding: '0.85rem', 
+                  borderRadius: '0.5rem', 
+                  border: 'none', 
+                  fontWeight: '700', 
+                  fontSize: '0.95rem',
+                  cursor: loading ? 'not-allowed' : 'pointer', 
+                  display: 'flex', 
+                  alignItems: 'center', 
+                  justifyContent: 'center', 
+                  gap: '0.5rem',
+                  boxShadow: '0 4px 6px -1px rgba(79, 70, 229, 0.3)'
+                }}
               >
-                <Save size={18} /> {loading ? 'Saving...' : (isEditing ? 'Update' : 'Register')}
+                📩 {loading ? 'Submitting...' : 'Submit to JAO for Approval (JAO அனுமதிக்கு அனுப்புக)'}
               </button>
-              {isEditing && (
+
+              <div style={{ display: 'flex', gap: '0.5rem' }}>
                 <button 
-                  type="button" 
-                  onClick={resetForm}
-                  style={{ backgroundColor: '#f1f5f9', color: '#64748b', padding: '0.75rem', borderRadius: '0.5rem', border: 'none', fontWeight: '600', cursor: 'pointer' }}
+                  type="submit" 
+                  disabled={loading}
+                  style={{ 
+                    flex: 1, 
+                    backgroundColor: '#f8fafc', 
+                    color: '#334155', 
+                    padding: '0.65rem', 
+                    borderRadius: '0.5rem', 
+                    border: '1.5px solid #cbd5e1', 
+                    fontWeight: '600', 
+                    fontSize: '0.85rem',
+                    cursor: loading ? 'not-allowed' : 'pointer', 
+                    display: 'flex', 
+                    alignItems: 'center', 
+                    justifyContent: 'center', 
+                    gap: '0.4rem' 
+                  }}
+                  title="Direct Save without waiting for approval (Admins only)"
                 >
-                  Cancel
+                  <Save size={15} /> {isEditing ? 'Direct Update' : 'Direct Save to Master'}
                 </button>
-              )}
+                {isEditing && (
+                  <button 
+                    type="button" 
+                    onClick={resetForm}
+                    style={{ backgroundColor: '#f1f5f9', color: '#64748b', padding: '0.65rem 1rem', borderRadius: '0.5rem', border: '1px solid #cbd5e1', fontWeight: '600', cursor: 'pointer', fontSize: '0.85rem' }}
+                  >
+                    Cancel
+                  </button>
+                )}
+              </div>
             </div>
           </form>
         </div>
 
-        {/* Company List Table */}
-        <div style={{ backgroundColor: 'white', padding: '1.5rem', borderRadius: '1rem', boxShadow: '0 4px 6px -1px rgba(0,0,0,0.1)', border: '1px solid #e2e8f0', display: 'flex', flexDirection: 'column', maxHeight: '700px' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem', flexWrap: 'wrap', gap: '1rem' }}>
-            <div>
-              <h3 style={{ fontSize: '1.1rem', color: '#1e293b', fontWeight: '700', margin: 0 }}>
-                Company Master List ({filteredCompanies.length})
-              </h3>
-              <div style={{ fontSize: '0.78rem', color: '#64748b', fontWeight: '600', marginTop: '0.15rem' }}>
-                All Registered Companies
+        {/* Right Pane: Tabs for Registered Master vs JAO Approvals */}
+        <div style={{ backgroundColor: 'white', padding: '1.5rem', borderRadius: '1rem', boxShadow: '0 4px 6px -1px rgba(0,0,0,0.1)', border: '1px solid #e2e8f0', display: 'flex', flexDirection: 'column', minHeight: '600px', maxHeight: '780px' }}>
+          
+          {/* Top Tabs */}
+          <div style={{ display: 'flex', borderBottom: '2px solid #e2e8f0', marginBottom: '1.25rem', gap: '0.5rem' }}>
+            <button
+              type="button"
+              onClick={() => setViewTab('MASTER')}
+              style={{
+                padding: '0.65rem 1.25rem',
+                border: 'none',
+                borderBottom: viewTab === 'MASTER' ? '3px solid #4f46e5' : '3px solid transparent',
+                backgroundColor: 'transparent',
+                color: viewTab === 'MASTER' ? '#4f46e5' : '#64748b',
+                fontWeight: viewTab === 'MASTER' ? '700' : '600',
+                fontSize: '0.95rem',
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.5rem'
+              }}
+            >
+              🏢 Approved Companies Master ({companies.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => { setViewTab('APPROVALS'); fetchApprovals(); }}
+              style={{
+                padding: '0.65rem 1.25rem',
+                border: 'none',
+                borderBottom: viewTab === 'APPROVALS' ? '3px solid #4f46e5' : '3px solid transparent',
+                backgroundColor: 'transparent',
+                color: viewTab === 'APPROVALS' ? '#4f46e5' : '#64748b',
+                fontWeight: viewTab === 'APPROVALS' ? '700' : '600',
+                fontSize: '0.95rem',
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.5rem'
+              }}
+            >
+              ⏳ Pending JAO Approvals ({approvalRequests.filter(r => r.status === 'PENDING').length})
+              {approvalRequests.filter(r => r.status === 'PENDING').length > 0 && (
+                <span style={{ backgroundColor: '#f59e0b', color: 'white', fontSize: '0.72rem', padding: '0.1rem 0.45rem', borderRadius: '9999px', fontWeight: '800' }}>
+                  {approvalRequests.filter(r => r.status === 'PENDING').length}
+                </span>
+              )}
+            </button>
+          </div>
+
+          {viewTab === 'MASTER' ? (
+            <>
+              {/* Master List Header Actions */}
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', flexWrap: 'wrap', gap: '0.75rem' }}>
+                <div style={{ fontSize: '0.85rem', color: '#64748b', fontWeight: '600' }}>
+                  Showing {filteredCompanies.length} registered companies
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+                  <div style={{ position: 'relative', width: '220px' }}>
+                    <Search size={16} style={{ position: 'absolute', left: '0.75rem', top: '50%', transform: 'translateY(-50%)', color: '#94a3b8' }} />
+                    <input 
+                      type="text" 
+                      placeholder="Search name or GST..."
+                      value={searchTerm}
+                      onChange={(e) => setSearchTerm(e.target.value)}
+                      style={{ width: '100%', padding: '0.55rem 0.55rem 0.55rem 2.3rem', borderRadius: '0.5rem', border: '1px solid #cbd5e1', fontSize: '0.88rem' }}
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowBulkModal(true)}
+                    style={{ backgroundColor: '#6366f1', color: 'white', padding: '0.55rem 0.9rem', borderRadius: '0.5rem', border: 'none', fontWeight: '600', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.85rem', whiteSpace: 'nowrap' }}
+                    title="Bulk Upload Companies using Excel"
+                  >
+                    📊 Bulk Upload
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => exportToExcel(filteredCompanies, 'Company_Master_List')}
+                    disabled={filteredCompanies.length === 0}
+                    style={{ backgroundColor: '#10b981', color: 'white', padding: '0.55rem 0.9rem', borderRadius: '0.5rem', border: 'none', fontWeight: '600', cursor: filteredCompanies.length === 0 ? 'not-allowed' : 'pointer', display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.85rem', opacity: filteredCompanies.length === 0 ? 0.6 : 1, whiteSpace: 'nowrap' }}
+                    title="Download Filtered Companies as Excel"
+                  >
+                    <Download size={15} /> Download Excel
+                  </button>
+                </div>
+              </div>
+
+              {/* Master Table */}
+              <div className="master-table-container" style={{ flex: 1, overflowY: 'auto' }}>
+                <table className="master-table">
+                  <thead style={{ position: 'sticky', top: 0, zIndex: 1 }}>
+                    <tr>
+                      <th style={{ width: '110px', padding: '0.75rem 1rem', verticalAlign: 'middle' }}>
+                        <label style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', cursor: 'pointer', margin: 0, fontWeight: '700', color: '#1e293b', fontSize: '0.85rem' }}>
+                          <input 
+                            type="checkbox" 
+                            checked={filteredCompanies.length > 0 && selectedCompanyIds.size === filteredCompanies.length}
+                            onChange={toggleSelectAll}
+                            style={{ width: '16px', height: '16px', accentColor: '#4f46e5', cursor: 'pointer' }}
+                          />
+                          Select all
+                        </label>
+                      </th>
+                      <th># ID</th>
+                      <th>Company Name</th>
+                      <th>GST / Phone</th>
+                      <th>Bank Details</th>
+                      <th>Address</th>
+                      <th>Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredCompanies.map((company) => (
+                      <tr key={company.id} className="hover-row" style={{ backgroundColor: selectedCompanyIds.has(company.id) ? '#f5f3ff' : undefined }}>
+                        <td style={{ textAlign: 'center', width: '50px' }}>
+                          <input 
+                            type="checkbox" 
+                            checked={selectedCompanyIds.has(company.id)}
+                            onChange={() => toggleSelectCompany(company.id)}
+                            style={{ width: '16px', height: '16px', accentColor: '#4f46e5', cursor: 'pointer' }}
+                          />
+                        </td>
+                        <td style={{ fontWeight: '700', color: '#4f46e5' }}>{company.id}</td>
+                        <td>
+                          <div style={{ fontWeight: '600', color: '#1e293b' }}>{company.name}</div>
+                        </td>
+                        <td>
+                          <div style={{ fontSize: '0.85rem', color: '#475569' }}>{company.gstNumber || '-'}</div>
+                          <div style={{ fontSize: '0.8rem', color: '#94a3b8' }}>{company.phoneNumber || '-'}</div>
+                        </td>
+                        <td>
+                          <div style={{ fontSize: '0.85rem', color: '#1e293b', fontWeight: '500' }}>{company.bankAccountNumber || '-'}</div>
+                          <div style={{ fontSize: '0.8rem', color: '#64748b' }}>{company.ifscCode || '-'}</div>
+                        </td>
+                        <td style={{ maxWidth: '250px' }}>
+                          <div style={{ fontSize: '0.85rem', color: '#64748b', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={company.address}>
+                            {company.address || '-'}
+                          </div>
+                        </td>
+                        <td>
+                          <div style={{ display: 'flex', gap: '0.4rem', alignItems: 'center' }}>
+                            {onSelectCompany && (
+                              <button 
+                                type="button"
+                                onClick={() => onSelectCompany(company)}
+                                style={{ padding: '0.35rem 0.65rem', color: '#047857', backgroundColor: '#d1fae5', border: '1px solid #a7f3d0', borderRadius: '0.35rem', cursor: 'pointer', fontWeight: '700', fontSize: '0.78rem', whiteSpace: 'nowrap', display: 'flex', alignItems: 'center', gap: '0.2rem' }}
+                                title="Select this company for New Bill Entry"
+                              >
+                                ✓ Select for Bill
+                              </button>
+                            )}
+                            <button 
+                              onClick={() => handleEdit(company)}
+                              style={{ padding: '0.4rem', color: '#4f46e5', backgroundColor: '#eef2ff', border: 'none', borderRadius: '0.25rem', cursor: 'pointer' }}
+                              title="Edit Company"
+                            >
+                              <Edit2 size={16} />
+                            </button>
+                            <button 
+                              onClick={() => handleDelete(company.id)}
+                              style={{ padding: '0.4rem', color: '#ef4444', backgroundColor: '#fee2e2', border: 'none', borderRadius: '0.25rem', cursor: 'pointer' }}
+                              title="Delete Company"
+                            >
+                              <Trash2 size={16} />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                    {filteredCompanies.length === 0 && (
+                      <tr>
+                        <td colSpan="7" style={{ padding: '3rem', textAlign: 'center', color: '#94a3b8', fontStyle: 'italic' }}>
+                          No companies found in the master list.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Bottom Action Bar */}
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '1.25rem', padding: '0.75rem 0', flexWrap: 'wrap', gap: '1rem', borderTop: '1px solid #f1f5f9' }}>
+                <div style={{ fontSize: '0.85rem', color: '#64748b' }}>
+                  {selectedCompanyIds.size > 0 ? `${selectedCompanyIds.size} company(s) selected` : 'Select companies for bulk actions'}
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                  <button
+                    type="button"
+                    onClick={handleCancelSelection}
+                    disabled={selectedCompanyIds.size === 0}
+                    style={{
+                      backgroundColor: '#f1f5f9',
+                      color: '#475569',
+                      padding: '0.55rem 1.25rem',
+                      borderRadius: '0.5rem',
+                      border: '1.5px solid #cbd5e1',
+                      fontWeight: '700',
+                      fontSize: '0.9rem',
+                      cursor: selectedCompanyIds.size === 0 ? 'not-allowed' : 'pointer',
+                      opacity: selectedCompanyIds.size === 0 ? 0.6 : 1
+                    }}
+                  >
+                    Cancel
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleBulkForwardToJao}
+                    disabled={bulkActionLoading || selectedCompanyIds.size === 0}
+                    style={{
+                      backgroundColor: '#6366f1',
+                      color: 'white',
+                      padding: '0.55rem 1.25rem',
+                      borderRadius: '0.5rem',
+                      border: 'none',
+                      fontWeight: '700',
+                      fontSize: '0.9rem',
+                      cursor: (bulkActionLoading || selectedCompanyIds.size === 0) ? 'not-allowed' : 'pointer',
+                      opacity: (bulkActionLoading || selectedCompanyIds.size === 0) ? 0.6 : 1,
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '0.4rem',
+                      boxShadow: '0 2px 4px rgba(99, 102, 241, 0.3)'
+                    }}
+                  >
+                    📩 Forward to JAO {selectedCompanyIds.size > 0 && `(${selectedCompanyIds.size})`}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleBulkDelete}
+                    disabled={bulkActionLoading || selectedCompanyIds.size === 0}
+                    style={{
+                      backgroundColor: '#dc2626',
+                      color: 'white',
+                      padding: '0.55rem 1.25rem',
+                      borderRadius: '0.5rem',
+                      border: 'none',
+                      fontWeight: '700',
+                      fontSize: '0.9rem',
+                      cursor: (bulkActionLoading || selectedCompanyIds.size === 0) ? 'not-allowed' : 'pointer',
+                      opacity: (bulkActionLoading || selectedCompanyIds.size === 0) ? 0.6 : 1,
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '0.4rem',
+                      boxShadow: '0 2px 4px rgba(220, 38, 38, 0.3)'
+                    }}
+                  >
+                    <Trash2 size={15} /> Delete {selectedCompanyIds.size > 0 && `(${selectedCompanyIds.size})`}
+                  </button>
+                </div>
+              </div>
+            </>
+          ) : (
+            /* JAO Approvals List View */
+            <div style={{ display: 'flex', flexDirection: 'column', flex: 1 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', flexWrap: 'wrap', gap: '0.75rem' }}>
+                <div style={{ display: 'flex', gap: '0.5rem' }}>
+                  {['ALL', 'PENDING', 'APPROVED', 'REJECTED'].map((st) => (
+                    <button
+                      key={st}
+                      type="button"
+                      onClick={() => setApprovalFilter(st)}
+                      style={{
+                        padding: '0.4rem 0.85rem',
+                        borderRadius: '0.375rem',
+                        border: '1px solid #cbd5e1',
+                        backgroundColor: approvalFilter === st ? '#4f46e5' : '#f8fafc',
+                        color: approvalFilter === st ? 'white' : '#475569',
+                        fontWeight: '700',
+                        fontSize: '0.8rem',
+                        cursor: 'pointer'
+                      }}
+                    >
+                      {st} ({approvalRequests.filter(r => st === 'ALL' || r.status === st).length})
+                    </button>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  onClick={fetchApprovals}
+                  style={{ backgroundColor: '#f1f5f9', color: '#475569', padding: '0.4rem 0.8rem', borderRadius: '0.375rem', border: '1px solid #cbd5e1', fontWeight: '600', fontSize: '0.8rem', cursor: 'pointer' }}
+                >
+                  🔄 Refresh Approvals
+                </button>
+              </div>
+
+              <div className="master-table-container" style={{ flex: 1, maxHeight: '550px', overflowY: 'auto' }}>
+                <table className="master-table">
+                  <thead style={{ position: 'sticky', top: 0, zIndex: 1 }}>
+                    <tr>
+                      <th># ID</th>
+                      <th>Requested Company Name</th>
+                      <th>GST / Phone</th>
+                      <th>Bank & IFSC</th>
+                      <th>Submitted Details</th>
+                      <th>Status</th>
+                      <th>Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {approvalRequests
+                      .filter(r => approvalFilter === 'ALL' || r.status === approvalFilter)
+                      .map((req) => (
+                        <tr key={req.id} className="hover-row">
+                          <td style={{ fontWeight: '700', color: '#4f46e5' }}>{req.id}</td>
+                          <td>
+                            <div style={{ fontWeight: '700', color: '#1e293b' }}>{req.name}</div>
+                            {req.address && <div style={{ fontSize: '0.75rem', color: '#64748b' }}>{req.address}</div>}
+                          </td>
+                          <td>
+                            <div style={{ fontSize: '0.82rem', color: '#475569' }}>{req.gstNumber || '-'}</div>
+                            <div style={{ fontSize: '0.78rem', color: '#94a3b8' }}>{req.phoneNumber || '-'}</div>
+                          </td>
+                          <td>
+                            <div style={{ fontSize: '0.82rem', color: '#1e293b' }}>{req.bankAccountNumber || '-'}</div>
+                            <div style={{ fontSize: '0.78rem', color: '#64748b' }}>{req.ifscCode || '-'}</div>
+                          </td>
+                          <td>
+                            <div style={{ fontSize: '0.8rem', fontWeight: '600', color: '#334155' }}>By: {req.requestedBy || 'Operator'}</div>
+                            <div style={{ fontSize: '0.75rem', color: '#94a3b8' }}>{req.requestDate || '-'}</div>
+                          </td>
+                          <td>
+                            <span style={{
+                              padding: '0.25rem 0.65rem',
+                              borderRadius: '9999px',
+                              fontSize: '0.75rem',
+                              fontWeight: '700',
+                              backgroundColor: req.status === 'APPROVED' ? '#dcfce7' : (req.status === 'PENDING' ? '#fef3c7' : '#fee2e2'),
+                              color: req.status === 'APPROVED' ? '#15803d' : (req.status === 'PENDING' ? '#b45309' : '#b91c1c')
+                            }}>
+                              {req.status === 'APPROVED' ? '✅ APPROVED' : (req.status === 'PENDING' ? '⏳ PENDING JAO' : '❌ REJECTED')}
+                            </span>
+                            {req.reviewRemarks && (
+                              <div style={{ fontSize: '0.72rem', color: '#64748b', marginTop: '0.2rem' }}>Remarks: {req.reviewRemarks}</div>
+                            )}
+                          </td>
+                          <td>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteApproval(req.id)}
+                              style={{ padding: '0.35rem', color: '#ef4444', backgroundColor: '#fee2e2', border: 'none', borderRadius: '0.25rem', cursor: 'pointer' }}
+                              title="Delete Record"
+                            >
+                              <Trash2 size={15} />
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    {approvalRequests.filter(r => approvalFilter === 'ALL' || r.status === approvalFilter).length === 0 && (
+                      <tr>
+                        <td colSpan="7" style={{ padding: '3rem', textAlign: 'center', color: '#94a3b8', fontStyle: 'italic' }}>
+                          No approval requests found in this category.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
               </div>
             </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
-              <div style={{ position: 'relative', width: '220px' }}>
-                <Search size={18} style={{ position: 'absolute', left: '0.75rem', top: '50%', transform: 'translateY(-50%)', color: '#94a3b8' }} />
-                <input 
-                  type="text" 
-                  placeholder="Search by name or GST..."
-                  value={searchTerm}
-                  onChange={(e) => setSearchTerm(e.target.value)}
-                  style={{ width: '100%', padding: '0.6rem 0.6rem 0.6rem 2.5rem', borderRadius: '0.5rem', border: '1px solid #cbd5e1', fontSize: '0.9rem' }}
-                />
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowBulkModal(true)}
-                style={{ backgroundColor: '#6366f1', color: 'white', padding: '0.6rem 1rem', borderRadius: '0.5rem', border: 'none', fontWeight: '600', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.9rem', whiteSpace: 'nowrap', boxShadow: '0 2px 4px rgba(99, 102, 241, 0.2)' }}
-                title="Bulk Upload Companies using Excel"
-              >
-                📊 Bulk Excel Upload
-              </button>
-              <button
-                type="button"
-                onClick={() => exportToExcel(filteredCompanies, 'Company_Master_List')}
-                disabled={filteredCompanies.length === 0}
-                style={{ backgroundColor: '#10b981', color: 'white', padding: '0.6rem 1rem', borderRadius: '0.5rem', border: 'none', fontWeight: '600', cursor: filteredCompanies.length === 0 ? 'not-allowed' : 'pointer', display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.9rem', opacity: filteredCompanies.length === 0 ? 0.6 : 1, transition: 'all 0.2s', whiteSpace: 'nowrap' }}
-                title="Download Filtered Companies as Excel"
-              >
-                <Download size={16} /> Download Excel
-              </button>
-            </div>
-          </div>
-
-          <div className="master-table-container">
-            <table className="master-table">
-              <thead style={{ position: 'sticky', top: 0, zIndex: 1 }}>
-                <tr>
-                  <th style={{ width: '120px', padding: '0.75rem 1rem', verticalAlign: 'middle' }}>
-                    <label style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', cursor: 'pointer', margin: 0, fontWeight: '700', color: '#1e293b', fontSize: '0.85rem' }}>
-                      <input 
-                        type="checkbox" 
-                        checked={filteredCompanies.length > 0 && selectedCompanyIds.size === filteredCompanies.length}
-                        onChange={toggleSelectAll}
-                        style={{ width: '16px', height: '16px', accentColor: '#4f46e5', cursor: 'pointer' }}
-                      />
-                      Select all
-                    </label>
-                  </th>
-                  <th># ID</th>
-                  <th>Company Name</th>
-                  <th>GST / Phone</th>
-                  <th>Bank Details</th>
-                  <th>Address</th>
-                  <th>Action</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredCompanies.map((company) => (
-                  <tr key={company.id} className="hover-row" style={{ backgroundColor: selectedCompanyIds.has(company.id) ? '#f5f3ff' : undefined }}>
-                    <td style={{ textAlign: 'center', width: '50px' }}>
-                      <input 
-                        type="checkbox" 
-                        checked={selectedCompanyIds.has(company.id)}
-                        onChange={() => toggleSelectCompany(company.id)}
-                        style={{ width: '16px', height: '16px', accentColor: '#4f46e5', cursor: 'pointer' }}
-                      />
-                    </td>
-                    <td style={{ fontWeight: '700', color: '#4f46e5' }}>{company.id}</td>
-                    <td>
-                      <div style={{ fontWeight: '600', color: '#1e293b' }}>{company.name}</div>
-                    </td>
-                    <td>
-                      <div style={{ fontSize: '0.85rem', color: '#475569' }}>{company.gstNumber || '-'}</div>
-                      <div style={{ fontSize: '0.8rem', color: '#94a3b8' }}>{company.phoneNumber || '-'}</div>
-                    </td>
-                    <td>
-                      <div style={{ fontSize: '0.85rem', color: '#1e293b', fontWeight: '500' }}>{company.bankAccountNumber || '-'}</div>
-                      <div style={{ fontSize: '0.8rem', color: '#64748b' }}>{company.ifscCode || '-'}</div>
-                    </td>
-                    <td style={{ maxWidth: '250px' }}>
-                      <div style={{ fontSize: '0.85rem', color: '#64748b', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={company.address}>
-                        {company.address || '-'}
-                      </div>
-                    </td>
-                    <td>
-                      <div style={{ display: 'flex', gap: '0.4rem', alignItems: 'center' }}>
-                        {onSelectCompany && (
-                          <button 
-                            type="button"
-                            onClick={() => onSelectCompany(company)}
-                            style={{ padding: '0.35rem 0.65rem', color: '#047857', backgroundColor: '#d1fae5', border: '1px solid #a7f3d0', borderRadius: '0.35rem', cursor: 'pointer', fontWeight: '700', fontSize: '0.78rem', whiteSpace: 'nowrap', display: 'flex', alignItems: 'center', gap: '0.2rem' }}
-                            title="Select this company for New Bill Entry"
-                          >
-                            ✓ Select for Bill
-                          </button>
-                        )}
-                        <button 
-                          onClick={() => handleEdit(company)}
-                          style={{ padding: '0.4rem', color: '#4f46e5', backgroundColor: '#eef2ff', border: 'none', borderRadius: '0.25rem', cursor: 'pointer' }}
-                          title="Edit Company"
-                        >
-                          <Edit2 size={16} />
-                        </button>
-                        <button 
-                          onClick={() => handleDelete(company.id)}
-                          style={{ padding: '0.4rem', color: '#ef4444', backgroundColor: '#fee2e2', border: 'none', borderRadius: '0.25rem', cursor: 'pointer' }}
-                          title="Delete Company"
-                        >
-                          <Trash2 size={16} />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-                {filteredCompanies.length === 0 && (
-                  <tr>
-                    <td colSpan="7" style={{ padding: '3rem', textAlign: 'center', color: '#94a3b8', fontStyle: 'italic' }}>
-                      No companies found in the master list.
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-
-          {/* Bottom Action Bar */}
-          <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', marginTop: '1.25rem', padding: '0.75rem 0', flexWrap: 'wrap', gap: '1rem', borderTop: '1px solid #f1f5f9' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
-              <button
-                type="button"
-                onClick={handleCancelSelection}
-                disabled={selectedCompanyIds.size === 0}
-                style={{
-                  backgroundColor: '#f1f5f9',
-                  color: '#475569',
-                  padding: '0.65rem 1.75rem',
-                  borderRadius: '0.5rem',
-                  border: '1.5px solid #cbd5e1',
-                  fontWeight: '700',
-                  fontSize: '0.95rem',
-                  cursor: selectedCompanyIds.size === 0 ? 'not-allowed' : 'pointer',
-                  opacity: selectedCompanyIds.size === 0 ? 0.6 : 1
-                }}
-              >
-                Cancel
-              </button>
-
-              <button
-                type="button"
-                onClick={handleBulkDelete}
-                disabled={bulkActionLoading || selectedCompanyIds.size === 0}
-                style={{
-                  backgroundColor: '#dc2626',
-                  color: 'white',
-                  padding: '0.65rem 1.75rem',
-                  borderRadius: '0.5rem',
-                  border: 'none',
-                  fontWeight: '700',
-                  fontSize: '0.95rem',
-                  cursor: (bulkActionLoading || selectedCompanyIds.size === 0) ? 'not-allowed' : 'pointer',
-                  opacity: (bulkActionLoading || selectedCompanyIds.size === 0) ? 0.6 : 1,
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '0.5rem',
-                  boxShadow: '0 2px 4px rgba(220, 38, 38, 0.3)'
-                }}
-              >
-                <Trash2 size={16} /> Delete Selected {selectedCompanyIds.size > 0 && `(${selectedCompanyIds.size})`}
-              </button>
-            </div>
-          </div>
+          )}
 
         </div>
       </div>

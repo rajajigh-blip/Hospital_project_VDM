@@ -1015,19 +1015,20 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
         deletedIds = new Set(JSON.parse(localStorage.getItem('ghvdm_deleted_ids') || '[]'));
       } catch (e) {}
 
-      const PURGED_LEGACY_REGS = new Set([
+      const PERMANENT_DELETED_REGS = new Set([
         '2023-1', '2023-2', '2026-3', '2023-4', '2023-5', '2023-6',
         '2023-411', '2023-409', '2023-416', '2023-417', '2023-410', '2023-404'
       ]);
+      const PERMANENT_DELETED_IDS = new Set([1, 2, 3, 4, 5, 6, '1', '2', '3', '4', '5', '6']);
 
       const isDeleted = (b) => {
         if (!b) return true;
         const reg = b.billRegisterNo ? String(b.billRegisterNo).trim() : '';
         const id = b.id != null ? String(b.id) : '';
         const inv = b.invoiceNo ? String(b.invoiceNo).trim() : '';
-        return (reg && (deletedRegs.has(reg) || PURGED_LEGACY_REGS.has(reg))) ||
-               (id && deletedIds.has(id)) ||
-               (inv && PURGED_LEGACY_REGS.has(inv));
+        return (reg && (deletedRegs.has(reg) || PERMANENT_DELETED_REGS.has(reg))) ||
+               (id && (deletedIds.has(id) || PERMANENT_DELETED_IDS.has(id))) ||
+               (inv && PERMANENT_DELETED_REGS.has(inv));
       };
 
       const regRes = await fetch(`${API_BASE_URL}/api/bills/registering?size=10000&_t=${timestamp}`, { cache: 'no-store' });
