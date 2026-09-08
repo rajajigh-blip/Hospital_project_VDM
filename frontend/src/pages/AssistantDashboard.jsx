@@ -1822,7 +1822,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     }
     // High-speed auto-sync interval for all portals (8 seconds)
     const interval = setInterval(() => {
-      fetchBills();
+      fetchBills(true);
       if (['JAO', 'JAO_APPROVER'].includes(assistantType)) {
         fetchJaoDetailedPipelineStats();
         fetchCompanyApprovals();
@@ -1851,7 +1851,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         const msgType = event.data?.type;
         if (msgType === 'BATCH_FORWARDED' || msgType === 'BATCH_FORWARDED_TO_JAO' || msgType === 'BILL_FORWARDED' || msgType === 'BATCH_APPROVED_PAID' || msgType === 'REVERSE_ROUTE') {
           // Instant refresh across open tabs for rapid pipeline movement
-          fetchBills();
+          fetchBills(true);
           if (['JAO', 'JAO_APPROVER'].includes(assistantType)) {
             fetchJaoDetailedPipelineStats();
           }
@@ -1911,8 +1911,10 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     };
   }, [assistantType]);
 
-  const fetchBills = async () => {
-    setLoading(true);
+  const fetchBills = async (isBackground = false) => {
+    if (!isBackground && bills.length === 0) {
+      setLoading(true);
+    }
     setError(''); // Clear any previous error state
     try {
       const typeToFetch = (assistantType && assistantType !== 'RESOLVING') ? assistantType : (resolvedType || localStorage.getItem('assistantType') || localStorage.getItem('assistantRole') || 'RC');
@@ -1959,6 +1961,9 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         cleanData = Array.from(dedupMap.values());
 
         const purgedLegacyRegs = new Set([
+          '2026-1', '2025-1', '2001-1', '2080-1', '2001-2',
+          '2026-20018', '2025-20806', '2001|5',
+          'CMCHIS-25-10', '25/2026-CMCHIS', 'Batch No:25/2026-CMCHIS',
           '2023-1', '2023-2', '2023-3', '2023-4', '2023-5', '2023-6',
           '2023-411', '2023-409', '2023-416', '2023-417', '2023-410', '2023-404',
           '2026-9999', 'TEST HOSPITAL SERVICES',
@@ -1973,12 +1978,21 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
           '2025-4029', '2025-4028', '2025-4027', '2025-11', '2025-12', '2025-24'
         ]);
 
+        const purgedLegacyIds = new Set([
+          1, 2, 3, 4, 5, 6, 8, 9, 28, 29, 30,
+          '1', '2', '3', '4', '5', '6', '8', '9', '28', '29', '30'
+        ]);
+
         const isDeleted = (b) => {
           if (!b) return false;
           const reg = b.billRegisterNo ? String(b.billRegisterNo).trim() : '';
           const inv = b.invoiceNo ? String(b.invoiceNo).trim() : '';
+          const bId = b.id != null ? String(b.id).trim() : '';
+          const batch = b.batchNo ? String(b.batchNo).trim() : '';
           return (reg && purgedLegacyRegs.has(reg)) ||
-                 (inv && purgedLegacyRegs.has(inv));
+                 (inv && purgedLegacyRegs.has(inv)) ||
+                 (bId && (purgedLegacyIds.has(bId) || purgedLegacyIds.has(Number(bId)))) ||
+                 (batch && (purgedLegacyRegs.has(batch) || batch.includes('CMCHIS-25-10') || batch.includes('25/2026-CMCHIS')));
         };
 
         cleanData = cleanData.filter(b => {
@@ -1996,7 +2010,12 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         // Retrieve jaoForwarded IDs from storage
         let jaoForwardedStorage = new Set();
         try {
-          jaoForwardedStorage = new Set(JSON.parse(localStorage.getItem('hospital_jao_forwarded_ids') || '[]'));
+          let rawJaoList = JSON.parse(localStorage.getItem('hospital_jao_forwarded_ids') || '[]');
+          let filteredJaoList = rawJaoList.filter(id => !purgedLegacyRegs.has(String(id).trim()) && !purgedLegacyIds.has(String(id).trim()) && !purgedLegacyIds.has(Number(id)));
+          if (filteredJaoList.length !== rawJaoList.length) {
+            localStorage.setItem('hospital_jao_forwarded_ids', JSON.stringify(filteredJaoList));
+          }
+          jaoForwardedStorage = new Set(filteredJaoList);
         } catch (e) {
           jaoForwardedStorage = new Set();
         }
@@ -2008,7 +2027,16 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
           let modified = false;
           Object.keys(forwardedMap).forEach(k => {
             const val = forwardedMap[k];
-            if (k === '2026-9999' || (val && (val.billRegisterNo === '2026-9999' || val.companyNameAndAddress?.includes('TEST HOSPITAL')))) {
+            if (
+              purgedLegacyRegs.has(k) ||
+              purgedLegacyIds.has(k) ||
+              k.includes('CMCHIS-25-10') ||
+              k.includes('25/2026-CMCHIS') ||
+              (val && (
+                isDeleted(val) ||
+                val.companyNameAndAddress?.includes('TEST HOSPITAL')
+              ))
+            ) {
               delete forwardedMap[k];
               modified = true;
             }
@@ -6894,7 +6922,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
             )}
 
           <div className="table-responsive" style={{ backgroundColor: 'white', borderRadius: '0.5rem', boxShadow: '0 4px 6px rgba(0,0,0,0.05)', overflowX: 'auto', paddingBottom: '1rem' }}>
-            {loading ? (
+            {loading && (activeTab === 'paid' ? paidBills : bills).length === 0 ? (
               <div className="loading-state" style={{ padding: '2rem', textAlign: 'center' }}>Loading your tasks...</div>
             ) : (activeTab === 'paid' ? paidBills : bills).length === 0 ? (
               <div className="empty-state" style={{ padding: '3rem', textAlign: 'center' }}>

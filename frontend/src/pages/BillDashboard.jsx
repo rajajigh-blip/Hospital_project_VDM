@@ -58,7 +58,7 @@ export const PERMANENT_DELETED_REGS = new Set([
 ]);
 
 export const PERMANENT_DELETED_IDS = new Set([
-  1, 2, 3, 4, 5, 6, '1', '2', '3', '4', '5', '6',
+  1, 2, 3, 4, 5, 6, 8, 9, '1', '2', '3', '4', '5', '6', '8', '9',
   28, 29, 30, '28', '29', '30'
 ]);
 
@@ -67,6 +67,7 @@ export const isGloballyDeletedBill = (b) => {
   const reg = b.billRegisterNo ? String(b.billRegisterNo).trim() : '';
   const id = b.id != null ? String(b.id).trim() : '';
   const inv = b.invoiceNo ? String(b.invoiceNo).trim() : '';
+  const batch = b.batchNo ? String(b.batchNo).trim() : '';
   let localDelRegs = new Set();
   let localDelIds = new Set();
   try {
@@ -76,7 +77,8 @@ export const isGloballyDeletedBill = (b) => {
 
   return (reg && (localDelRegs.has(reg) || PERMANENT_DELETED_REGS.has(reg))) ||
          (id && (localDelIds.has(id) || PERMANENT_DELETED_IDS.has(id) || PERMANENT_DELETED_IDS.has(Number(id)))) ||
-         (inv && PERMANENT_DELETED_REGS.has(inv));
+         (inv && PERMANENT_DELETED_REGS.has(inv)) ||
+         (batch && (batch.includes('CMCHIS-25-10') || batch.includes('25/2026-CMCHIS')));
 };
 
 export const getDashboardShortName = (bill) => {

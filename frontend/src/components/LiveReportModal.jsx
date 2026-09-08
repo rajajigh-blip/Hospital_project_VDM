@@ -66,7 +66,7 @@ const PURGED_LEGACY_REGS = new Set([
 ]);
 
 const PURGED_LEGACY_IDS = new Set([
-  1, 2, 3, 4, 5, 6, '1', '2', '3', '4', '5', '6',
+  1, 2, 3, 4, 5, 6, 8, 9, '1', '2', '3', '4', '5', '6', '8', '9',
   28, 29, 30, '28', '29', '30'
 ]);
 
@@ -75,7 +75,9 @@ const isPurgedBill = (b) => {
   const reg = b.billRegisterNo ? String(b.billRegisterNo).trim().toUpperCase() : '';
   const inv = b.invoiceNo ? String(b.invoiceNo).trim().toUpperCase() : '';
   const id = b.id != null ? String(b.id).trim() : '';
-  return PURGED_LEGACY_REGS.has(reg) || PURGED_LEGACY_REGS.has(inv) || PURGED_LEGACY_IDS.has(id);
+  const batch = b.batchNo ? String(b.batchNo).trim().toUpperCase() : '';
+  return PURGED_LEGACY_REGS.has(reg) || PURGED_LEGACY_REGS.has(inv) || PURGED_LEGACY_IDS.has(id) ||
+         batch.includes('CMCHIS-25-10') || batch.includes('25/2026-CMCHIS');
 };
 
 export const LiveReportModal = ({ isOpen, onClose, roleTitle = 'JAO / SUPERINTENDENT LEVEL', initialStageKey = null }) => {

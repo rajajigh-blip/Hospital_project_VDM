@@ -866,7 +866,7 @@ Please verify the Invoice Number before proceeding.`);
           '2001|5', '2025-20806', '2026-20018'
         ]);
         const PERMANENT_DELETED_IDS = new Set([
-          1, 2, 3, 4, 5, 6, '1', '2', '3', '4', '5', '6',
+          1, 2, 3, 4, 5, 6, 8, 9, '1', '2', '3', '4', '5', '6', '8', '9',
           28, 29, 30, '28', '29', '30'
         ]);
 
@@ -875,6 +875,8 @@ Please verify the Invoice Number before proceeding.`);
           const reg = b.billRegisterNo ? String(b.billRegisterNo).trim() : '';
           const inv = b.invoiceNo ? String(b.invoiceNo).trim() : '';
           const id = b.id != null ? b.id : '';
+          const batch = b.batchNo ? String(b.batchNo).trim() : '';
+          if (batch && (batch.includes('CMCHIS-25-10') || batch.includes('25/2026-CMCHIS'))) return false;
           return !PERMANENT_DELETED_REGS.has(reg) && !PERMANENT_DELETED_REGS.has(inv) && !PERMANENT_DELETED_IDS.has(id);
         });
 
