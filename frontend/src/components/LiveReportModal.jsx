@@ -163,12 +163,10 @@ export const LiveReportModal = ({ isOpen, onClose, roleTitle = 'JAO / SUPERINTEN
           return isCmchisTarget && !isForwardedAway && !hasBatch;
         }
         if (['OS', 'OS_VERIFIER', 'SUPERINTENDENT', 'SD', 'DO'].includes(stageType)) {
-          const hasBatch = b.batchNo && String(b.batchNo).trim() !== '' && String(b.batchNo).trim() !== 'null' && String(b.batchNo).trim() !== '—';
-          const isUnbatchedAssistant = (st.startsWith('FORWARDED_TO_A') || st === 'FORWARDED_TO_CMCHIS' || st === 'FORWARDED_TO_A4' || st === 'ACTIVE') && !hasBatch;
-          if (isUnbatchedAssistant) return false;
-          const isOsTarget = st === 'FORWARDED_TO_OS' || st === 'FORWARDED_TO_OS_VERIFIER' || st === 'FORWARDED_TO_SUPERINTENDENT' || b.currentStage === 'OS' || b.currentStage === 'SUPERINTENDENT' || b.currentStage === 'OS_VERIFIER';
+          const hasBatch = b.batchNo && String(b.batchNo).trim() !== '' && String(b.batchNo).trim() !== 'null' && String(b.batchNo).trim() !== '—' && String(b.batchNo).trim() !== '-';
+          if (!hasBatch) return false;
           const isJaoDone = st === 'FORWARDED_TO_JAO' || st.startsWith('FORWARDED_TO_JAO') || st.includes('JAO');
-          return (isOsTarget || hasBatch) && !isJaoDone;
+          return !isJaoDone;
         }
         if (stageType === 'JAO') {
           const isForwardedToJAO = st === 'FORWARDED_TO_JAO' || st.startsWith('FORWARDED_TO_JAO') || st.includes('JAO') || b.currentStage === 'JAO' || b.currentStage === 'JAO_APPROVER';

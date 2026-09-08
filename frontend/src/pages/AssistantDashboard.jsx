@@ -2204,14 +2204,10 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
           } else if (['OS', 'OS_VERIFIER', 'SD', 'DO', 'SUPERINTENDENT'].includes(typeToFetch)) {
             const st = String(b.status || '').toUpperCase();
             if (st.includes('RETURNED') || st.includes('PUSHED_BACK') || st.includes('PUSHBACK')) return false;
-            const hasValidBatch = b.batchNo && String(b.batchNo).trim() !== '' && String(b.batchNo).trim() !== 'null' && String(b.batchNo).trim() !== '—';
-            const isExplicitlyForwardedToOS = st === 'FORWARDED_TO_DISTRIBUTE' || st === 'FORWARDED_TO_OS' || st === 'FORWARDED_TO_OS_VERIFIER' || st === 'FORWARDED_TO_SUPERINTENDENT' || st.includes('DISTRIBUTE');
+            const hasValidBatch = b.batchNo && String(b.batchNo).trim() !== '' && String(b.batchNo).trim() !== 'null' && String(b.batchNo).trim() !== '—' && String(b.batchNo).trim() !== '-';
             
-            // If the bill is an unbatched assistant bill (with RC or Assistant), do NOT show in Superintendent
-            if (!hasValidBatch && !isExplicitlyForwardedToOS) {
-              return false;
-            }
-            if (st.startsWith('FORWARDED_TO_A') && !hasValidBatch) {
+            // STRICT RULE: Superintendent Dashboard ONLY displays bills that have an assigned Batch entry
+            if (!hasValidBatch) {
               return false;
             }
             return !isJaoForwarded;
@@ -3350,6 +3346,13 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
       const hasAmount = (parseFloat(b.amount || 0) || 0) > 0;
       return hasCompany || hasInvoice || hasAmount;
     });
+
+    if (isSuperintendent) {
+      source = source.filter(b => {
+        const hasValidBatch = b.batchNo && String(b.batchNo).trim() !== '' && String(b.batchNo).trim() !== 'null' && String(b.batchNo).trim() !== '—' && String(b.batchNo).trim() !== '-';
+        return !!hasValidBatch;
+      });
+    }
 
     if (appliedGrossSectionFilter && appliedGrossSectionFilter !== 'ALL') {
       source = source.filter(b => {
