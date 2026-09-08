@@ -859,9 +859,14 @@ Please verify the Invoice Number before proceeding.`);
         const PERMANENT_DELETED_REGS = new Set([
           '2023-1', '2023-2', '2023-3', '2023-4', '2023-5', '2023-6',
           '2023-411', '2023-409', '2023-416', '2023-417', '2023-410', '2023-404',
-          '2026-9999', 'TEST HOSPITAL SERVICES'
+          '2026-9999', 'TEST HOSPITAL SERVICES',
+          '2001-1', '2080-1', '2001-2', '2025-1', '2026-1',
+          '2001|5', '2025-20806', '2026-20018'
         ]);
-        const PERMANENT_DELETED_IDS = new Set([1, 2, 3, 4, 5, 6, '1', '2', '3', '4', '5', '6']);
+        const PERMANENT_DELETED_IDS = new Set([
+          1, 2, 3, 4, 5, 6, '1', '2', '3', '4', '5', '6',
+          28, 29, 30, '28', '29', '30'
+        ]);
 
         arr = arr.filter(b => {
           if (!b) return false;
