@@ -1560,8 +1560,15 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
         submitData.append('supplyOrderFile', supplyOrderFile);
       }
 
+      const token = localStorage.getItem('token') || localStorage.getItem('jwtToken') || localStorage.getItem('billToken') || sessionStorage.getItem('token');
+      const authHeaders = {};
+      if (token) {
+        authHeaders['Authorization'] = `Bearer ${token}`;
+      }
+
       const response = await fetch(`${API_BASE_URL}/api/bills/create`, {
         method: 'POST',
+        headers: authHeaders,
         body: submitData
       });
 
