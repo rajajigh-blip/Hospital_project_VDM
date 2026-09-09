@@ -308,3 +308,8 @@ button:active::after {
     print-color-adjust: exact !important;
   }
 }
+
+/* UI-only hide utility class (preserves DOM and JS logic) */
+.jao-dashboard-hide {
+  display: none !important;
+}

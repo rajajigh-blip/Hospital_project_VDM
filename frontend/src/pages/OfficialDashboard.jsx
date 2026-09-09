@@ -709,6 +709,8 @@ const OfficialDashboard = () => {
           <span>Higher Official Dashboard</span>
         </div>
         <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
+          {/* Live Pipeline Report Button — hidden via jao-dashboard-hide */}
+          <div className="jao-dashboard-hide" style={{ display: 'none' }}>
           <button 
             onClick={() => setShowLiveReportModal(true)} 
             style={{
@@ -730,6 +732,7 @@ const OfficialDashboard = () => {
             <span style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: '#22c55e', display: 'inline-block', boxShadow: '0 0 6px #22c55e' }}></span>
             LIVE REPORT
           </button>
+          </div>
           <button onClick={handleLogout} className="btn-logout">
             <LogOut size={18} /> Logout
           </button>

@@ -4999,7 +4999,8 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                 <Download size={16} /> Export Excel
               </button>
             )}
-            {/* Live Pipeline Report Button */}
+            {/* Live Pipeline Report Button — hidden via jao-dashboard-hide */}
+            <div className="jao-dashboard-hide" style={{ display: 'none' }}>
             <button
               onClick={() => setShowLiveReportModal(true)}
               style={{
@@ -5021,6 +5022,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
               <span style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: '#22c55e', display: 'inline-block', boxShadow: '0 0 6px #22c55e' }}></span>
               LIVE REPORT
             </button>
+            </div>
 
             <button
               onClick={handleLogout}
@@ -5825,7 +5827,8 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                 </>
               )}
 
-              {/* Live Report Button for RC / Assistants */}
+              {/* Live Report Button for RC / Assistants — hidden via jao-dashboard-hide */}
+              <div className="jao-dashboard-hide" style={{ display: 'none' }}>
               <button
                 onClick={() => setShowLiveReportModal(true)}
                 style={{
@@ -5847,6 +5850,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                 <Clock size={16} color="#7c3aed" />
                 LIVE REPORT (நேரலை அறிக்கை)
               </button>
+              </div>
             </div>
           )}
 

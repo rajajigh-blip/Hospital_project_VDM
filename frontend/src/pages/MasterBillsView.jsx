@@ -1746,7 +1746,8 @@ Please verify the Invoice Number before proceeding.`);
             </button>
           </div>
 
-          {/* Master "Auto-Split & Send to Dashboards" Button */}
+          {/* Master "Auto-Split & Send to Dashboards" Button — hidden via jao-dashboard-hide */}
+          <div className="jao-dashboard-hide" style={{ display: 'none' }}>
           <button
             onClick={() => handleAutoSplitAndForward()}
             disabled={isRouting}
@@ -1769,6 +1770,7 @@ Please verify the Invoice Number before proceeding.`);
           >
             {isRouting ? '⏳ அனுப்புகிறது...' : '🚀 பிரித்து சம்மந்தப்பட்ட Dashboard-க்கு அனுப்பவும்'}
           </button>
+          </div>
         </div>
       ) : (
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '1rem', backgroundColor: '#eef2ff', padding: '0.75rem 1.25rem', borderRadius: '0.6rem', border: '1.5px solid #c7d2fe' }}>
@@ -1787,7 +1789,8 @@ Please verify the Invoice Number before proceeding.`);
         </div>
       )}
 
-      {/* DEDICATED SECTION ACTION & ROUTING BAR */}
+      {/* DEDICATED SECTION ACTION & ROUTING BAR — hidden via jao-dashboard-hide */}
+      <div className="jao-dashboard-hide" style={{ display: 'none' }}>
       <div style={{
         display: 'flex',
         alignItems: 'center',
@@ -1913,6 +1916,7 @@ Please verify the Invoice Number before proceeding.`);
             </button>
           )}
         </div>
+      </div>
       </div>
 
       {/* MASTER SUB-TABS: Active Master / Paid List / Audit History */}

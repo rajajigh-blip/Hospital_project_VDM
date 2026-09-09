@@ -1253,7 +1253,8 @@ const BillSectionOfficerDashboard = () => {
               🗑️ {activeTab === 'deleted' ? `Permanently Delete (${selectedBills.size})` : `Delete (${selectedBills.size})`}
             </button>
 
-            {/* Live Pipeline Report Button */}
+            {/* Live Pipeline Report Button — hidden via jao-dashboard-hide */}
+            <div className="jao-dashboard-hide" style={{ display: 'none' }}>
             <button
               onClick={() => setShowLiveReportModal(true)}
               style={{
@@ -1275,6 +1276,7 @@ const BillSectionOfficerDashboard = () => {
               <span style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: '#22c55e', display: 'inline-block', boxShadow: '0 0 6px #22c55e' }}></span>
               LIVE REPORT
             </button>
+            </div>
 
           </div>
         </div>
