@@ -2084,29 +2084,16 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
           return merged;
         });
 
-        // For Superintendent (OS) and JAO, ensure all forwarded assistant bills are available
+        // For Superintendent (OS) and JAO, ensure state sync
         const isOsFetch = ['OS', 'OS_VERIFIER', 'SD', 'DO', 'SUPERINTENDENT'].includes(typeToFetch);
         const isJaoFetch = ['JAO', 'JAO_APPROVER'].includes(typeToFetch);
 
-        if (isOsFetch || isJaoFetch) {
-          const osExistingIds = new Set(cleanData.map(b => String(b.id)));
-          const osExistingRegs = new Set(cleanData.map(b => b.billRegisterNo ? String(b.billRegisterNo).trim() : '').filter(Boolean));
-          Object.values(forwardedMap).forEach(savedBill => {
-            if (savedBill && !osExistingIds.has(String(savedBill.id)) && (!savedBill.billRegisterNo || !osExistingRegs.has(String(savedBill.billRegisterNo).trim()))) {
-              let bToAdd = { ...savedBill };
-              if (isDeleted(bToAdd)) return;
-
-              const sIdStr = bToAdd.id != null ? String(bToAdd.id) : '';
-              const sRegStr = bToAdd.billRegisterNo ? String(bToAdd.billRegisterNo).trim() : '';
-
-              if ((sIdStr && jaoForwardedStorage.has(sIdStr)) || (sRegStr && jaoForwardedStorage.has(sRegStr))) {
-                bToAdd.status = 'FORWARDED_TO_JAO';
-              }
-              cleanData.push(bToAdd);
-              if (sIdStr) osExistingIds.add(sIdStr);
-              if (sRegStr) osExistingRegs.add(sRegStr);
-            }
-          });
+        // If backend database is empty, clear any obsolete local storage caches
+        if (cleanData.length === 0) {
+          try {
+            localStorage.removeItem('hospital_forwarded_bills_map');
+            localStorage.removeItem('hospital_jao_forwarded_ids');
+          } catch (e) {}
         }
         
         if (
