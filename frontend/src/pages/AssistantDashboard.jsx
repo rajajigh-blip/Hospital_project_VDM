@@ -293,7 +293,17 @@ const getAutoOperatingDate = (fallbackBill = null) => {
   return `${year}-${month}-${day}`;
 };
 
-const formatBatchNumber = (batchNo) => {
+export const normalizeSectionTag = (sec) => {
+  const s = (sec || '').replace(/[^a-zA-Z0-9_]/g, '').trim().toUpperCase();
+  if (s === 'A4' || s === 'ASSISTANT_4' || s === 'ASSISTANT4') return 'CMCHIS';
+  if (s === 'A1' || s === 'ASSISTANT_1' || s === 'ASSISTANT1') return 'A1';
+  if (s === 'A2' || s === 'ASSISTANT_2' || s === 'ASSISTANT2') return 'A2';
+  if (s === 'A3' || s === 'ASSISTANT_3' || s === 'ASSISTANT3') return 'A3';
+  if (s === 'OS' || s === 'SUPERINTENDENT') return 'OS';
+  return s || 'A1';
+};
+
+export const formatBatchNumber = (batchNo) => {
   if (!batchNo || typeof batchNo !== 'string') return batchNo || '';
   let trimmed = batchNo.trim();
   if (!trimmed || trimmed === '-' || trimmed === '—' || trimmed === 'null') return '';
@@ -301,13 +311,13 @@ const formatBatchNumber = (batchNo) => {
   // 1. Exact user format: "Batch No:1/2026-A1" or "Batch No: 1/2026-A1"
   const exactMatch = trimmed.match(/^Batch No:\s*(\d+)\/(\d{4})-([A-Za-z0-9_]+)/i);
   if (exactMatch) {
-    return `Batch No:${exactMatch[1]}/${exactMatch[2]}-${exactMatch[3].toUpperCase()}`;
+    return `Batch No:${exactMatch[1]}/${exactMatch[2]}-${normalizeSectionTag(exactMatch[3])}`;
   }
 
   // 2. Format without "Batch No:" like "1/2026-A1"
   const slashMatch = trimmed.match(/^(\d+)\/(\d{4})-([A-Za-z0-9_]+)/i);
   if (slashMatch) {
-    return `Batch No:${slashMatch[1]}/${slashMatch[2]}-${slashMatch[3].toUpperCase()}`;
+    return `Batch No:${slashMatch[1]}/${slashMatch[2]}-${normalizeSectionTag(slashMatch[3])}`;
   }
 
   // 3. Legacy format: "A1-Batch No.1-₹..." or "A1-1-..." or "A1-Batch No.1" or "OS-Batch No.1"
@@ -315,7 +325,7 @@ const formatBatchNumber = (batchNo) => {
   if (legacyMatch) {
     const [, rawPrefix, seq, yr] = legacyMatch;
     const currentYear = yr || new Date().getFullYear();
-    const prefix = rawPrefix.toUpperCase();
+    const prefix = normalizeSectionTag(rawPrefix);
     return `Batch No:${seq}/${currentYear}-${prefix}`;
   }
 
@@ -328,6 +338,85 @@ const formatBatchNumber = (batchNo) => {
   }
 
   return trimmed;
+};
+
+// Global continuous Batch Sequence fetcher across the entire hospital
+export const fetchGlobalBatchSequence = async (asstPrefix, localBills = []) => {
+  const normalizedSection = normalizeSectionTag(asstPrefix);
+  const currentYear = new Date().getFullYear();
+
+  // 1. First attempt: Dedicated Backend Single-Source-of-Truth Endpoint
+  try {
+    const res = await fetch(`${API_BASE_URL}/api/assistant-tables/next-batch-no?section=${normalizedSection}`, {
+      cache: 'no-store'
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (data && data.batchNo) {
+        return data.batchNo;
+      }
+    }
+  } catch (err) {
+    console.warn('Backend next-batch-no endpoint unreachable, running cross-table scan fallback:', err);
+  }
+
+  // 2. Fallback: Concurrently scan all assistant & approval tables to calculate global max sequence
+  let maxSeq = 0;
+  const parseBatchString = (bNo) => {
+    if (!bNo || typeof bNo !== 'string') return;
+    const str = bNo.trim();
+    const m1 = str.match(/Batch\s*No:?\s*(\d+)\/\d{4}/i) || str.match(/^(\d+)\/\d{4}/i);
+    if (m1) {
+      const num = parseInt(m1[1], 10);
+      if (!isNaN(num) && num > maxSeq && num < 1000000) maxSeq = num;
+      return;
+    }
+    const m2 = str.match(/Batch\s*No\.?\s*(\d+)/i) || str.match(/-(\d+)-/i);
+    if (m2) {
+      const num = parseInt(m2[1], 10);
+      if (!isNaN(num) && num > maxSeq && num < 1000000) maxSeq = num;
+    }
+  };
+
+  // Check local in-memory bills first
+  if (Array.isArray(localBills)) {
+    localBills.forEach(b => {
+      if (b && b.batchNo) parseBatchString(b.batchNo);
+    });
+  }
+
+  try {
+    const endpoints = [
+      `${API_BASE_URL}/api/assistant-tables/A1?size=200`,
+      `${API_BASE_URL}/api/assistant-tables/A2?size=200`,
+      `${API_BASE_URL}/api/assistant-tables/A3?size=200`,
+      `${API_BASE_URL}/api/assistant-tables/A4?size=200`,
+      `${API_BASE_URL}/api/assistant-tables/OS?size=200`,
+      `${API_BASE_URL}/api/assistant-tables/JAO?size=200`,
+      `${API_BASE_URL}/api/bills/master`
+    ];
+
+    const results = await Promise.allSettled(
+      endpoints.map(url => fetch(url, { cache: 'no-store' }).then(r => r.json()))
+    );
+
+    results.forEach(res => {
+      if (res.status === 'fulfilled' && res.value) {
+        const payload = res.value;
+        const list = Array.isArray(payload) 
+          ? payload 
+          : (Array.isArray(payload.content) ? payload.content : (Array.isArray(payload.bills) ? payload.bills : []));
+        list.forEach(b => {
+          if (b && b.batchNo) parseBatchString(b.batchNo);
+        });
+      }
+    });
+  } catch (e) {
+    console.warn('Cross-table scan error:', e);
+  }
+
+  const nextSeq = maxSeq + 1;
+  return `Batch No:${nextSeq}/${currentYear}-${normalizedSection}`;
 };
 
 const FILTER_COLUMNS = [
@@ -3813,7 +3902,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     setSelectedBills(newSet);
   };
 
-  const handleOpenBulkPaymentModal = () => {
+  const handleOpenBulkPaymentModal = async () => {
     if (selectedBills.size === 0) {
       alert('தயவுசெய்து கட்டணம் செலுத்த குறைந்தபட்சம் ஒரு பில்லைத் தேர்ந்தெடுக்கவும். (Please select at least one bill)');
       return;
@@ -3821,29 +3910,17 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     const selectedList = bills.filter(b => selectedBills.has(b.id));
     const totalNet = selectedList.reduce((sum, b) => sum + (parseFloat(b.amount) || parseFloat(b.billNetAmount) || 0), 0);
     const firstBill = selectedList[0] || {};
-    const asstPrefix = (assistantType || 'A1').replace(/[^a-zA-Z0-9]/g, '').toUpperCase() || 'A1';
-    const currentYear = new Date().getFullYear();
+    const asstPrefix = normalizeSectionTag(assistantType || 'A1');
     const allKnownBills = [...(bills || []), ...(forwardedBills || []), ...(paidBills || []), ...(allBills || [])];
-    let maxSeq = 0;
-    allKnownBills.forEach(b => {
-      if (b && b.batchNo && String(b.batchNo).trim()) {
-        const str = String(b.batchNo).trim();
-        const m1 = str.match(/Batch No:?\s*(\d+)/i) || str.match(/^(\d+)\/\d{4}/i);
-        if (m1) {
-          const num = parseInt(m1[1], 10);
-          if (!isNaN(num) && num > maxSeq && num < 100000) maxSeq = num;
-        } else {
-          const m2 = str.match(/Batch No\.(\d+)|-(\d+)-/i);
-          if (m2) {
-            const num = parseInt(m2[1] || m2[2], 10);
-            if (!isNaN(num) && num > maxSeq && num < 100000) maxSeq = num;
-          }
-        }
-      }
-    });
-    const curSeq = maxSeq + 1;
-    const computedNewBatchNo = `Batch No:${curSeq}/${currentYear}-${asstPrefix}`;
-    const existingBatchNo = firstBill.batchNo ? formatBatchNumber(firstBill.batchNo) : computedNewBatchNo;
+
+    // Determine batch number: use existing if already batched, otherwise fetch global continuous sequence
+    let assignedBatchNo = '';
+    if (firstBill.batchNo && String(firstBill.batchNo).trim() && String(firstBill.batchNo).trim() !== '-' && String(firstBill.batchNo).trim() !== '—') {
+      assignedBatchNo = formatBatchNumber(firstBill.batchNo);
+    } else {
+      assignedBatchNo = await fetchGlobalBatchSequence(asstPrefix, allKnownBills);
+    }
+
     const existingPaymentMode = firstBill.paymentMode || 'IFHRMS';
     const existingSubHead = firstBill.subHead || 'General';
     const existingPaymentRef = firstBill.paymentRef || firstBill.paymentChequeTokenNo || '';
@@ -3853,7 +3930,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     
     setBulkPaymentForm(prev => ({
       ...prev,
-      batchNo: existingBatchNo,
+      batchNo: assignedBatchNo,
       paymentMode: existingPaymentMode,
       subHead: existingSubHead,
       paymentRef: existingPaymentRef,
@@ -3884,29 +3961,13 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     const selectedList = bills.filter(b => selectedBills.has(b.id));
     const totalNet = selectedList.reduce((sum, b) => sum + (parseFloat(b.amount) || parseFloat(b.billNetAmount) || 0), 0);
     const effectiveGross = parseFloat(bulkPaymentForm.grossAmount) || totalNet;
-    const asstPrefix = (assistantType || 'A1').replace(/[^a-zA-Z0-9]/g, '').toUpperCase() || 'A1';
-    const currentYear = new Date().getFullYear();
+    const asstPrefix = normalizeSectionTag(assistantType || 'A1');
     const allKnownBills = [...(bills || []), ...(forwardedBills || []), ...(paidBills || []), ...(allBills || [])];
-    let maxSeq = 0;
-    allKnownBills.forEach(b => {
-      if (b && b.batchNo && String(b.batchNo).trim()) {
-        const str = String(b.batchNo).trim();
-        const m1 = str.match(/Batch No:?\s*(\d+)/i) || str.match(/^(\d+)\/\d{4}/i);
-        if (m1) {
-          const num = parseInt(m1[1], 10);
-          if (!isNaN(num) && num > maxSeq && num < 100000) maxSeq = num;
-        } else {
-          const m2 = str.match(/Batch No\.(\d+)|-(\d+)-/i);
-          if (m2) {
-            const num = parseInt(m2[1] || m2[2], 10);
-            if (!isNaN(num) && num > maxSeq && num < 100000) maxSeq = num;
-          }
-        }
-      }
-    });
-    const curSeq = maxSeq + 1;
-    const computedNewBatchNo = `Batch No:${curSeq}/${currentYear}-${asstPrefix}`;
-    const targetBatchNo = bulkPaymentForm.batchNo ? formatBatchNumber(bulkPaymentForm.batchNo) : computedNewBatchNo;
+    
+    let targetBatchNo = bulkPaymentForm.batchNo ? formatBatchNumber(bulkPaymentForm.batchNo) : '';
+    if (!targetBatchNo) {
+      targetBatchNo = await fetchGlobalBatchSequence(asstPrefix, allKnownBills);
+    }
 
     // If Superintendent, forward directly to Approval (JAO)
     if (isSuperintendent) {
@@ -7567,7 +7628,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                     Selected: <span style={{ backgroundColor: '#ffffff', color: '#1e3a8a', padding: '0.15rem 0.55rem', borderRadius: '9999px', fontWeight: '800' }}>{selectedBills.size} Bills</span>
                   </span>
                   <span style={{ backgroundColor: 'rgba(255,255,255,0.2)', color: '#fef08a', padding: '0.15rem 0.6rem', borderRadius: '0.35rem', fontWeight: '800', fontSize: '0.85rem', border: '1px solid rgba(255,255,255,0.3)' }}>
-                    🏷️ Batch No (தொகுதி எண்): {bulkPaymentForm.batchNo ? formatBatchNumber(bulkPaymentForm.batchNo) : `Batch No:1/${new Date().getFullYear()}-${(assistantType || 'A1').replace(/[^a-zA-Z0-9]/g, '').toUpperCase() || 'A1'}`}
+                    🏷️ Batch No (தொகுதி எண்): {bulkPaymentForm.batchNo ? formatBatchNumber(bulkPaymentForm.batchNo) : `Batch No:1/${new Date().getFullYear()}-${normalizeSectionTag(assistantType)}`}
                   </span>
                 </div>
               </div>
@@ -7587,7 +7648,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                   🏷️ Batch Number (தொகுதி எண்)
                 </div>
                 <div style={{ fontSize: '1.15rem', fontWeight: '900', color: '#166534', marginTop: '0.25rem', fontFamily: 'monospace' }}>
-                  {bulkPaymentForm.batchNo ? formatBatchNumber(bulkPaymentForm.batchNo) : `Batch No:1/${new Date().getFullYear()}-${(assistantType || 'A1').replace(/[^a-zA-Z0-9]/g, '').toUpperCase() || 'A1'}`}
+                  {bulkPaymentForm.batchNo ? formatBatchNumber(bulkPaymentForm.batchNo) : `Batch No:1/${new Date().getFullYear()}-${normalizeSectionTag(assistantType)}`}
                 </div>
               </div>
 

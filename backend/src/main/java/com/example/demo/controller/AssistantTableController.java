@@ -64,6 +64,74 @@ public class AssistantTableController {
     @jakarta.persistence.PersistenceContext
     private jakarta.persistence.EntityManager entityManager;
 
+    private int findMaxBatchSequence(int targetYear) {
+        final int[] maxHolder = new int[]{0};
+        java.util.regex.Pattern p1 = java.util.regex.Pattern.compile("(?i)Batch\\s*No:?\\s*(\\d+)/" + targetYear);
+        java.util.regex.Pattern p2 = java.util.regex.Pattern.compile("(?i)^(\\d+)/" + targetYear);
+        java.util.regex.Pattern p3 = java.util.regex.Pattern.compile("(?i)(?:Batch\\s*No\\.?|\\b)(\\d+)(?:/" + targetYear + "|-" + targetYear + ")");
+
+        java.util.function.Consumer<String> check = bNo -> {
+            if (bNo == null || bNo.isBlank()) return;
+            String trimmed = bNo.trim();
+            java.util.regex.Matcher m = p1.matcher(trimmed);
+            if (m.find()) {
+                try {
+                    int seq = Integer.parseInt(m.group(1));
+                    if (seq > maxHolder[0] && seq < 1000000) maxHolder[0] = seq;
+                } catch (Exception ignored) {}
+                return;
+            }
+            java.util.regex.Matcher m2 = p2.matcher(trimmed);
+            if (m2.find()) {
+                try {
+                    int seq = Integer.parseInt(m2.group(1));
+                    if (seq > maxHolder[0] && seq < 1000000) maxHolder[0] = seq;
+                } catch (Exception ignored) {}
+                return;
+            }
+            java.util.regex.Matcher m3 = p3.matcher(trimmed);
+            if (m3.find()) {
+                try {
+                    int seq = Integer.parseInt(m3.group(1));
+                    if (seq > maxHolder[0] && seq < 1000000) maxHolder[0] = seq;
+                } catch (Exception ignored) {}
+            }
+        };
+
+        if (a1Repository != null) a1Repository.findAll().forEach(b -> check.accept(b.getBatchNo()));
+        if (a2Repository != null) a2Repository.findAll().forEach(b -> check.accept(b.getBatchNo()));
+        if (a3Repository != null) a3Repository.findAll().forEach(b -> check.accept(b.getBatchNo()));
+        if (a4Repository != null) a4Repository.findAll().forEach(b -> check.accept(b.getBatchNo()));
+        if (assistantBillRepository != null) assistantBillRepository.findAll().forEach(b -> check.accept(b.getBatchNo()));
+        if (approvalBillRepository != null) approvalBillRepository.findAll().forEach(b -> check.accept(b.getBatchNo()));
+        if (paidBillRepository != null) paidBillRepository.findAll().forEach(b -> check.accept(b.getGrossBatchNo()));
+
+        return maxHolder[0];
+    }
+
+    @GetMapping("/next-batch-no")
+    public ResponseEntity<?> getNextBatchNo(@RequestParam(value = "section", defaultValue = "A1") String section) {
+        int currentYear = LocalDate.now().getYear();
+        String raw = (section != null) ? section.toUpperCase().trim() : "A1";
+        String normalizedSection = raw;
+        if (raw.equals("ASSISTANT_1") || raw.equals("A1")) normalizedSection = "A1";
+        else if (raw.equals("ASSISTANT_2") || raw.equals("A2")) normalizedSection = "A2";
+        else if (raw.equals("ASSISTANT_3") || raw.equals("A3")) normalizedSection = "A3";
+        else if (raw.equals("ASSISTANT_4") || raw.equals("A4") || raw.equals("CMCHIS")) normalizedSection = "CMCHIS";
+        else if (raw.equals("OS") || raw.equals("SUPERINTENDENT")) normalizedSection = "OS";
+
+        int maxSeq = findMaxBatchSequence(currentYear);
+        int nextSeq = maxSeq + 1;
+        String batchNo = String.format("Batch No:%d/%d-%s", nextSeq, currentYear, normalizedSection);
+
+        return ResponseEntity.ok(Map.of(
+            "nextSeq", nextSeq,
+            "currentYear", currentYear,
+            "section", normalizedSection,
+            "batchNo", batchNo
+        ));
+    }
+
     @GetMapping("/{assistantType}")
     public ResponseEntity<?> getTableData(
             @PathVariable String assistantType,
@@ -1161,19 +1229,21 @@ public class AssistantTableController {
             }
 
             // Generate Batch Number: Batch No:<seq>/<year>-<section> (e.g. Batch No:1/2026-A1)
-            String normalizedType = assistantType.toUpperCase();
-            if (normalizedType.equals("ASSISTANT_1")) normalizedType = "A1";
-            if (normalizedType.equals("ASSISTANT_2")) normalizedType = "A2";
-            if (normalizedType.equals("ASSISTANT_3")) normalizedType = "A3";
-            if (normalizedType.equals("ASSISTANT_4")) normalizedType = "CMCHIS";
+            String rawType = assistantType != null ? assistantType.toUpperCase().trim() : "A1";
+            String normalizedType = rawType;
+            if (rawType.equals("ASSISTANT_1") || rawType.equals("A1")) normalizedType = "A1";
+            else if (rawType.equals("ASSISTANT_2") || rawType.equals("A2")) normalizedType = "A2";
+            else if (rawType.equals("ASSISTANT_3") || rawType.equals("A3")) normalizedType = "A3";
+            else if (rawType.equals("ASSISTANT_4") || rawType.equals("A4") || rawType.equals("CMCHIS")) normalizedType = "CMCHIS";
+            else if (rawType.equals("OS") || rawType.equals("SUPERINTENDENT")) normalizedType = "OS";
 
             String batchNo = payload.get("batchNo") != null && !payload.get("batchNo").toString().isBlank()
                 ? payload.get("batchNo").toString().trim()
                 : null;
             if (batchNo == null) {
                 int year = operatingDate.getYear();
-                int seq = batchSeqMap.computeIfAbsent("GLOBAL", k -> new java.util.concurrent.atomic.AtomicInteger(0)).incrementAndGet();
-                batchNo = String.format("Batch No:%d/%d-%s", seq, year, normalizedType);
+                int nextSeq = findMaxBatchSequence(year) + 1;
+                batchNo = String.format("Batch No:%d/%d-%s", nextSeq, year, normalizedType);
             }
 
             // Update all bills with batch metadata
