@@ -53,7 +53,7 @@ export const PERMANENT_DELETED_REGS = new Set([
   '2023-1', '2023-2', '2023-3', '2023-4', '2023-5', '2023-6',
   '2023-411', '2023-409', '2023-416', '2023-417', '2023-410', '2023-404',
   '2026-9999', 'TEST HOSPITAL SERVICES',
-  '2001-1', '2080-1', '2001-2', '2025-1', '2026-1',
+  '2001-1', '2080-1', '2001-2',
   '2001|5', '2025-20806', '2026-20018'
 ]);
 
@@ -68,7 +68,12 @@ export const isGloballyDeletedBill = (b) => {
   let localDelRegs = new Set();
   let localDelIds = new Set();
   try {
-    localDelRegs = new Set(JSON.parse(localStorage.getItem('ghvdm_deleted_regs') || '[]'));
+    const rawRegs = JSON.parse(localStorage.getItem('ghvdm_deleted_regs') || '[]');
+    const cleanedRegs = rawRegs.filter(r => r !== '2026-1' && r !== '2025-1');
+    if (cleanedRegs.length !== rawRegs.length) {
+      localStorage.setItem('ghvdm_deleted_regs', JSON.stringify(cleanedRegs));
+    }
+    localDelRegs = new Set(cleanedRegs);
     const rawIds = JSON.parse(localStorage.getItem('ghvdm_deleted_ids') || '[]');
     localDelIds = new Set(rawIds.filter(x => isNaN(Number(x)) || Number(x) > 30));
   } catch (e) {}
@@ -663,7 +668,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
   useEffect(() => {
     try {
       const delRegs = JSON.parse(localStorage.getItem('ghvdm_deleted_regs') || '[]');
-      const toAddRegs = ['2001-1', '2080-1', '2001-2', '2025-1', '2026-1', '2001|5', '2025-20806', '2026-20018'];
+      const toAddRegs = ['2001-1', '2080-1', '2001-2', '2001|5', '2025-20806', '2026-20018'];
       let regUpdated = false;
       toAddRegs.forEach(r => {
         if (!delRegs.includes(r)) { delRegs.push(r); regUpdated = true; }
