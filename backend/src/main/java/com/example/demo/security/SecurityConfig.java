@@ -39,6 +39,7 @@ public class SecurityConfig {
             .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(auth -> auth
                 .requestMatchers("/api/bills/clear-all", "/api/bills/clear-all/**").hasRole("SUPER_ADMIN")
+                .requestMatchers("/api/accounts/admin/purge-all-transactions").hasRole("SUPER_ADMIN")
                 .requestMatchers(
                     "/api/auth/**",
                     "/api/*/login",
