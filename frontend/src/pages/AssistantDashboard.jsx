@@ -1133,6 +1133,38 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     }
   };
 
+  const handleRejectDuplicateCompany = async (req) => {
+    const defaultReason = `Duplicate candidate of "${req.duplicateCandidate || 'existing company'}"`;
+    const reason = window.prompt(
+      `Duplicate என நிராகரிக்க விரும்புகிறீர்களா?\nகாரணம் (Reason):`,
+      defaultReason
+    );
+    if (reason === null) return;
+
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/companies/approvals/${req.id}/reject`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          remarks: `JAO Verified: Duplicate என நிராகரிக்கப்பட்டது (${reason})`,
+          reviewedBy: 'JAO (Approver)'
+        })
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setSuccessModal({ isOpen: true, message: `Company request "${data.companyName}" Duplicate என நிராகரிக்கப்பட்டது.` });
+        fetchCompanyApprovals();
+        try {
+          const channel = new BroadcastChannel('hospital_company_sync');
+          channel.postMessage({ type: 'COMPANY_REJECTED', companyName: data.companyName });
+          channel.close();
+        } catch (e) {}
+      }
+    } catch (e) {
+      alert('Server error during rejection');
+    }
+  };
+
   const handleStartEditCompanyReq = (req) => {
     setEditingCompanyReq(req);
     setEditReqForm({
@@ -6401,6 +6433,24 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                           <td style={{ padding: '0.85rem 1rem' }}>
                             <div style={{ fontWeight: '800', color: '#1e293b', fontSize: '1rem' }}>{req.name}</div>
                             {req.address && <div style={{ fontSize: '0.8rem', color: '#64748b', marginTop: '0.2rem' }}>📍 {req.address}</div>}
+                            {req.duplicateCandidate && (
+                              <div style={{
+                                marginTop: '0.45rem',
+                                padding: '0.45rem 0.65rem',
+                                borderRadius: '0.4rem',
+                                backgroundColor: (req.matchPercentage || 0) >= 85 ? '#fef2f2' : '#fffbeb',
+                                border: `1.5px solid ${(req.matchPercentage || 0) >= 85 ? '#fca5a5' : '#fde68a'}`,
+                                fontSize: '0.78rem'
+                              }}>
+                                <div style={{ fontWeight: '800', color: (req.matchPercentage || 0) >= 85 ? '#b91c1c' : '#b45309', display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
+                                  <span>{(req.matchPercentage || 0) >= 85 ? '🔴' : '🟠'}</span>
+                                  <span>{(req.matchPercentage || 0) >= 95 ? 'Strong Duplicate Candidate' : ((req.matchPercentage || 0) >= 85 ? 'High Duplicate Candidate' : 'Possible Duplicate Candidate')} ({req.matchPercentage || 0}%)</span>
+                                </div>
+                                <div style={{ marginTop: '0.2rem', color: '#334155' }}>
+                                  <span style={{ color: '#64748b' }}>Existing Company:</span> <strong>{req.duplicateCandidate}</strong>
+                                </div>
+                              </div>
+                            )}
                           </td>
                           <td style={{ padding: '0.85rem 1rem' }}>
                             <div style={{ fontSize: '0.85rem', fontWeight: '600', color: '#334155' }}>GST: {req.gstNumber || '-'}</div>
@@ -6442,22 +6492,54 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                                 >
                                   <Edit2 size={14} /> திருத்து (Edit)
                                 </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleApproveCompany(req)}
-                                  style={{ backgroundColor: '#10b981', color: 'white', border: 'none', padding: '0.4rem 0.75rem', borderRadius: '0.375rem', fontWeight: '700', fontSize: '0.8rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.25rem', boxShadow: '0 2px 4px rgba(16, 185, 129, 0.2)' }}
-                                  title="Approve & Insert into Company Master"
-                                >
-                                  <CheckCircle size={14} /> ஒப்புதல் (Approve)
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleRejectCompany(req)}
-                                  style={{ backgroundColor: '#ef4444', color: 'white', border: 'none', padding: '0.4rem 0.65rem', borderRadius: '0.375rem', fontWeight: '700', fontSize: '0.8rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.25rem' }}
-                                  title="Reject with remarks"
-                                >
-                                  <Trash2 size={14} /> நிராகரி (Reject)
-                                </button>
+                                {req.duplicateCandidate || (req.matchPercentage || 0) >= 70 ? (
+                                  <>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleApproveCompany(req, {
+                                        name: req.name,
+                                        address: req.address,
+                                        gstNumber: req.gstNumber,
+                                        phoneNumber: req.phoneNumber,
+                                        bankAccountNumber: req.bankAccountNumber,
+                                        ifscCode: req.ifscCode,
+                                        remarks: `JAO Verified: Duplicate அல்ல / புதிய நிறுவனம் என உறுதிப்படுத்தப்பட்டது (Not duplicate of ${req.duplicateCandidate || 'existing'})`,
+                                        reviewedBy: 'JAO (Approver)'
+                                      })}
+                                      style={{ backgroundColor: '#10b981', color: 'white', border: 'none', padding: '0.4rem 0.75rem', borderRadius: '0.375rem', fontWeight: '800', fontSize: '0.8rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.25rem', boxShadow: '0 2px 4px rgba(16, 185, 129, 0.2)' }}
+                                      title="Duplicate அல்ல / புதிய நிறுவனம் என உறுதிப்படுத்து"
+                                    >
+                                      <CheckCircle size={14} /> ✅ Duplicate அல்ல / புதிய நிறுவனம் (Approve)
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleRejectDuplicateCompany(req)}
+                                      style={{ backgroundColor: '#ef4444', color: 'white', border: 'none', padding: '0.4rem 0.65rem', borderRadius: '0.375rem', fontWeight: '800', fontSize: '0.8rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.25rem' }}
+                                      title="Duplicate என நிராகரி"
+                                    >
+                                      <Trash2 size={14} /> ❌ Duplicate என நிராகரி (Reject)
+                                    </button>
+                                  </>
+                                ) : (
+                                  <>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleApproveCompany(req)}
+                                      style={{ backgroundColor: '#10b981', color: 'white', border: 'none', padding: '0.4rem 0.75rem', borderRadius: '0.375rem', fontWeight: '700', fontSize: '0.8rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.25rem', boxShadow: '0 2px 4px rgba(16, 185, 129, 0.2)' }}
+                                      title="Approve & Insert into Company Master"
+                                    >
+                                      <CheckCircle size={14} /> ஒப்புதல் (Approve)
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleRejectCompany(req)}
+                                      style={{ backgroundColor: '#ef4444', color: 'white', border: 'none', padding: '0.4rem 0.65rem', borderRadius: '0.375rem', fontWeight: '700', fontSize: '0.8rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.25rem' }}
+                                      title="Reject with remarks"
+                                    >
+                                      <Trash2 size={14} /> நிராகரி (Reject)
+                                    </button>
+                                  </>
+                                )}
                               </div>
                             ) : (
                               <span style={{ fontSize: '0.8rem', color: '#64748b', fontStyle: 'italic' }}>

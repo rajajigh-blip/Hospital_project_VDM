@@ -38,6 +38,39 @@ public class CompanyApprovalRequest {
 
     private LocalDateTime createdAt = LocalDateTime.now();
 
+    @Column(name = "duplicate_candidate")
+    private String duplicateCandidate;
+
+    @Column(name = "match_percentage")
+    private Integer matchPercentage;
+
+    @Column(name = "duplicate_level")
+    private String duplicateLevel; // STRONG, HIGH, POSSIBLE, NONE
+
+    public String getDuplicateCandidate() {
+        return duplicateCandidate;
+    }
+
+    public void setDuplicateCandidate(String duplicateCandidate) {
+        this.duplicateCandidate = duplicateCandidate;
+    }
+
+    public Integer getMatchPercentage() {
+        return matchPercentage;
+    }
+
+    public void setMatchPercentage(Integer matchPercentage) {
+        this.matchPercentage = matchPercentage;
+    }
+
+    public String getDuplicateLevel() {
+        return duplicateLevel;
+    }
+
+    public void setDuplicateLevel(String duplicateLevel) {
+        this.duplicateLevel = duplicateLevel;
+    }
+
     public CompanyApprovalRequest() {
     }
 

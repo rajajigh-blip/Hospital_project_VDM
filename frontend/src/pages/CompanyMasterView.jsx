@@ -1,8 +1,126 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { Search, Plus, Save, Trash2, Edit2, Building2, MapPin, Hash, Phone, CreditCard, CheckCircle2, AlertCircle, Download, ArrowLeft } from 'lucide-react';
 import * as XLSX from 'xlsx';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
+
+// ── Company Name Normalization & Duplicate Detection Engine ─────────────────
+const LEGAL_SUFFIXES = [
+  'PRIVATE LIMITED', 'PVT LTD', 'PVT. LTD', 'PVT.LTD', 'PVT', 'LIMITED', 'LTD', 'LTD.',
+  'CO-OP SOCIETY LTD', 'CO-OP SOCIETY', 'CO OP SOCIETY', 'CO-OPERATIVE SOCIETY LTD', 'COOPERATIVE SOCIETY LTD',
+  'COMPANY', 'CORP', 'CORPORATION', 'ENTERPRISE', 'ENTERPRISES', 'AGENCY', 'AGENCIES', 'LLP', 'CO'
+];
+
+const LOCATION_WORDS = [
+  'CHENNAI', 'VRIDHACHALAM', 'VIRUDHACHALAM', 'NEYVELI', 'CUDDALORE', 'SALEM',
+  'PONDICHERRY', 'PUDUCHERRY', 'TRICHY', 'TIRUCHIRAPPALLI', 'COIMBATORE', 'ELAMANGALAM'
+];
+
+const GENERIC_STOPWORDS = new Set([
+  'private', 'limited', 'pvt', 'ltd', 'co', 'company', 'corp', 'corporation',
+  'agency', 'agencies', 'enterprise', 'enterprises', 'and', 'or', 'the', 'of', 'in'
+]);
+
+function normalizeNameCore(name) {
+  if (!name) return '';
+  let str = name.toUpperCase().trim().replace(/&/g, ' AND ');
+  for (const loc of LOCATION_WORDS) {
+    str = str.replace(new RegExp(`\\b${loc}\\b`, 'gi'), ' ');
+  }
+  for (const suf of LEGAL_SUFFIXES) {
+    const escaped = suf.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    str = str.replace(new RegExp(`\\b${escaped}\\b`, 'gi'), ' ');
+  }
+  return str.replace(/[.,\-\/()[\]{}'"`:#]/g, ' ').replace(/\s+/g, '');
+}
+
+function getNameTokens(name) {
+  if (!name) return [];
+  let str = name.toUpperCase().trim().replace(/&/g, ' AND ');
+  for (const loc of LOCATION_WORDS) {
+    str = str.replace(new RegExp(`\\b${loc}\\b`, 'gi'), ' ');
+  }
+  for (const suf of LEGAL_SUFFIXES) {
+    const escaped = suf.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    str = str.replace(new RegExp(`\\b${escaped}\\b`, 'gi'), ' ');
+  }
+  const parts = str.replace(/[.,\-\/()[\]{}'"`:#]/g, ' ').trim().split(/\s+/);
+  return parts.filter(p => p.length >= 2 && !GENERIC_STOPWORDS.has(p.toLowerCase()));
+}
+
+function computeLevenshtein(a, b) {
+  const m = a.length, n = b.length;
+  const dp = Array.from({ length: m + 1 }, () => new Array(n + 1).fill(0));
+  for (let i = 0; i <= m; i++) dp[i][0] = i;
+  for (let j = 0; j <= n; j++) dp[0][j] = j;
+  for (let i = 1; i <= m; i++) {
+    for (let j = 1; j <= n; j++) {
+      if (a[i - 1] === b[j - 1]) dp[i][j] = dp[i - 1][j - 1];
+      else dp[i][j] = 1 + Math.min(dp[i - 1][j - 1], Math.min(dp[i - 1][j], dp[i][j - 1]));
+    }
+  }
+  return dp[m][n];
+}
+
+function checkCompanyDuplicateClient(newName, existingCompanies, excludeId) {
+  if (!newName || !newName.trim()) return { score: 0, level: 'NONE', matchedCompany: null, reason: 'No Duplicate' };
+  const trimmedNew = newName.trim();
+  const coreNew = normalizeNameCore(trimmedNew);
+  const tokensNew = getNameTokens(trimmedNew);
+
+  let best = { score: 0, level: 'NONE', matchedCompany: null, reason: 'No Duplicate' };
+
+  for (const c of existingCompanies) {
+    if (!c || (excludeId && c.id === excludeId) || !c.name) continue;
+    const existingName = c.name.trim();
+
+    // 1. Exact match (100%)
+    if (trimmedNew.toUpperCase() === existingName.toUpperCase()) {
+      return { score: 100, level: 'STRONG', matchedCompany: existingName, reason: 'Exact Name Match (100%)' };
+    }
+
+    // 2. Core Match without spaces/punct/suffix/location (98%)
+    const coreExisting = normalizeNameCore(existingName);
+    if (coreNew && coreNew === coreExisting) {
+      return { score: 98, level: 'STRONG', matchedCompany: existingName, reason: 'Exact Core Match (98%)' };
+    }
+
+    // 3. Acronym Match (90%)
+    const tokensExisting = getNameTokens(existingName);
+    const acrNew = tokensNew.map(w => w[0]).join('');
+    const acrExisting = tokensExisting.map(w => w[0]).join('');
+    if ((tokensNew.length === 1 && tokensNew[0].toUpperCase() === acrExisting && tokensExisting.length >= 2) ||
+        (tokensExisting.length === 1 && tokensExisting[0].toUpperCase() === acrNew && tokensNew.length >= 2)) {
+      if (90 > best.score) {
+        best = { score: 90, level: 'HIGH', matchedCompany: existingName, reason: 'Acronym Match (90%)' };
+      }
+      continue;
+    }
+
+    // 4. Token Jaccard + Levenshtein
+    const setA = new Set(tokensNew.map(t => t.toUpperCase()));
+    const setB = new Set(tokensExisting.map(t => t.toUpperCase()));
+    const union = new Set([...setA, ...setB]);
+    let intersect = 0;
+    for (const s of setA) if (setB.has(s)) intersect++;
+    const jaccard = union.size > 0 ? (intersect / union.size) : 0;
+
+    const maxLen = Math.max(coreNew.length, coreExisting.length);
+    const levDist = computeLevenshtein(coreNew, coreExisting);
+    const levScore = maxLen > 0 ? ((maxLen - levDist) / maxLen) : 0;
+
+    const combined = Math.round((jaccard * 0.45 + levScore * 0.55) * 100);
+    if (combined > best.score) {
+      let level = 'NONE';
+      if (combined >= 95) level = 'STRONG';
+      else if (combined >= 85) level = 'HIGH';
+      else if (combined >= 70) level = 'POSSIBLE';
+      best = { score: combined, level, matchedCompany: existingName, reason: `${level} Duplicate (${combined}%)` };
+    }
+  }
+
+  return best;
+}
 
 const CompanyMasterView = ({ onBack, onSelectCompany }) => {
   const [companies, setCompanies] = useState([]);
@@ -109,42 +227,16 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
     setIsEditing(false);
   };
 
+  const dupResult = useMemo(() => {
+    if (!formData.name || formData.name.trim().length < 2) return null;
+    return checkCompanyDuplicateClient(formData.name, companies, formData.id);
+  }, [formData.name, companies, formData.id]);
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!formData.name || !formData.name.trim()) {
       setError("Company Name is required.");
       return;
-    }
-
-    // Local check for two-words duplicate name conflict
-    const GENERIC_WORDS = new Set([
-      'private', 'limited', 'pvt', 'ltd', 'co', 'company', 'corp', 'corporation',
-      'agency', 'agencies', 'enterprise', 'enterprises', 'and', 'or', 'the', 'of', 'in'
-    ]);
-    const getCleanWords = (name) => {
-      if (!name) return [];
-      return String(name).toLowerCase()
-        .replace(/[^a-z0-9\s]/g, ' ')
-        .split(/\s+/)
-        .filter(word => word.length >= 2 && !GENERIC_WORDS.has(word));
-    };
-    const newWords = getCleanWords(formData.name);
-    const safeCompanies = Array.isArray(companies) ? companies : [];
-    if (newWords.length >= 2) {
-      for (const c of safeCompanies) {
-        if (!c || !c.name) continue;
-        if (isEditing && c.id === formData.id) continue;
-        if (c.name.trim().toLowerCase() === formData.name.trim().toLowerCase()) {
-          setError(`Company with this name already exists: "${c.name}"`);
-          return;
-        }
-        const existingWords = getCleanWords(c.name);
-        const intersection = newWords.filter(word => existingWords.includes(word));
-        if (intersection.length >= 2) {
-          setError(`Company name cannot be registered because it shares core words ("${intersection.join(', ')}") with existing company: "${c.name}"`);
-          return;
-        }
-      }
     }
 
     setLoading(true);
@@ -158,18 +250,27 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
         body: JSON.stringify(formData)
       });
 
+      const data = await res.json().catch(() => ({}));
+
       if (res.ok) {
-        setSuccess(isEditing ? "Company updated successfully!" : "Company added directly to Master!");
-        resetForm();
-        fetchCompanies();
+        if (data.routedToJao) {
+          setSuccess(data.message || `🔴 Duplicate Candidate Detected (${data.score}% match with '${data.matchedCompany}')! Forwarded to JAO for verification.`);
+          resetForm();
+          fetchCompanies();
+          fetchApprovals();
+          setViewTab('APPROVALS');
+        } else {
+          setSuccess(isEditing ? "Company updated successfully!" : "Company added directly to Master!");
+          resetForm();
+          fetchCompanies();
+        }
         try {
           const channel = new BroadcastChannel('hospital_company_sync');
           channel.postMessage({ type: 'COMPANIES_UPDATED' });
           channel.close();
         } catch (e) {}
       } else {
-        const errorData = await res.json().catch(() => ({}));
-        setError(errorData.message || "Failed to save company details.");
+        setError(data.message || "Failed to save company details.");
       }
     } catch (err) {
       setError("Server error occurred.");
@@ -490,18 +591,6 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
 
         const existingNames = new Set(companies.map(c => (c.name || '').trim().toUpperCase()));
         
-        const GENERIC_WORDS = new Set([
-          'private', 'limited', 'pvt', 'ltd', 'co', 'company', 'corp', 'corporation',
-          'agency', 'agencies', 'enterprise', 'enterprises', 'and', 'or', 'the', 'of', 'in'
-        ]);
-        const getCleanWords = (name) => {
-          if (!name) return [];
-          return name.toLowerCase()
-            .replace(/[^a-z0-9\s]/g, ' ')
-            .split(/\s+/)
-            .filter(word => word.length >= 2 && !GENERIC_WORDS.has(word));
-        };
-
         const parsed = rawData.map((row, idx) => {
           const name = String(
             row['Company Name'] || row['company_name'] || row['Name'] || row['CompanyName'] || ''
@@ -537,18 +626,13 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
             status = 'EXISTS';
             statusText = `${name} – Already Exists`;
           } else {
-            // Check conflict
-            const newWords = getCleanWords(name);
-            if (newWords.length >= 2) {
-              for (const c of companies) {
-                const existingWords = getCleanWords(c.name);
-                const intersection = newWords.filter(w => existingWords.includes(w));
-                if (intersection.length >= 2) {
-                  status = 'CONFLICT';
-                  statusText = `Conflict with "${c.name}"`;
-                  break;
-                }
-              }
+            const dup = checkCompanyDuplicateClient(name, companies, null);
+            if (dup.score >= 95) {
+              status = 'CONFLICT';
+              statusText = `🔴 Duplicate Candidate: "${dup.matchedCompany}" (${dup.score}%)`;
+            } else if (dup.score >= 70) {
+              status = 'REVIEW';
+              statusText = `🟠 Possible Duplicate: "${dup.matchedCompany}" (${dup.score}%)`;
             }
           }
 
@@ -682,6 +766,34 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
                   required
                 />
               </div>
+
+              {/* Real-time Duplicate Candidate Detection Badge */}
+              {dupResult && formData.name && formData.name.trim().length >= 2 && (
+                <div style={{
+                  marginTop: '0.5rem',
+                  padding: '0.55rem 0.8rem',
+                  borderRadius: '0.5rem',
+                  fontSize: '0.82rem',
+                  backgroundColor: dupResult.score >= 85 ? '#fef2f2' : (dupResult.score >= 70 ? '#fffbeb' : '#f0fdf4'),
+                  border: `1.5px solid ${dupResult.score >= 85 ? '#fca5a5' : (dupResult.score >= 70 ? '#fde68a' : '#bbf7d0')}`,
+                  color: dupResult.score >= 85 ? '#991b1b' : (dupResult.score >= 70 ? '#92400e' : '#166534')
+                }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', fontWeight: '800' }}>
+                    <span>{dupResult.score >= 85 ? '🔴' : (dupResult.score >= 70 ? '🟠' : '🟢')}</span>
+                    <span>
+                      {dupResult.score >= 95 && `Strong Duplicate Candidate (${dupResult.score}%) – JAO Verification Required`}
+                      {dupResult.score >= 85 && dupResult.score < 95 && `High Duplicate Candidate (${dupResult.score}%) – JAO Verification Required`}
+                      {dupResult.score >= 70 && dupResult.score < 85 && `Possible Duplicate Candidate (${dupResult.score}%) – JAO Review Required`}
+                      {dupResult.score < 70 && `No Duplicate Indication (< 70%) – Will Add Directly to Master`}
+                    </span>
+                  </div>
+                  {dupResult.matchedCompany && dupResult.score >= 70 && (
+                    <div style={{ marginTop: '0.3rem', fontSize: '0.8rem', color: '#334155' }}>
+                      <span style={{ color: '#64748b' }}>Existing Company:</span> <strong>{dupResult.matchedCompany}</strong>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
 
             <div style={{ marginBottom: '1.25rem' }}>
@@ -1126,6 +1238,23 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
                           <td>
                             <div style={{ fontWeight: '700', color: '#1e293b' }}>{req.name}</div>
                             {req.address && <div style={{ fontSize: '0.75rem', color: '#64748b' }}>{req.address}</div>}
+                            {req.duplicateCandidate && (
+                              <div style={{
+                                marginTop: '0.35rem',
+                                padding: '0.35rem 0.55rem',
+                                borderRadius: '0.375rem',
+                                backgroundColor: (req.matchPercentage || 0) >= 85 ? '#fef2f2' : '#fffbeb',
+                                border: `1px solid ${(req.matchPercentage || 0) >= 85 ? '#fca5a5' : '#fde68a'}`,
+                                fontSize: '0.75rem'
+                              }}>
+                                <div style={{ fontWeight: '800', color: (req.matchPercentage || 0) >= 85 ? '#b91c1c' : '#b45309' }}>
+                                  {(req.matchPercentage || 0) >= 85 ? '🔴' : '🟠'} Duplicate Candidate ({req.matchPercentage || 0}%)
+                                </div>
+                                <div style={{ color: '#475569', marginTop: '0.15rem' }}>
+                                  Existing: <strong>{req.duplicateCandidate}</strong>
+                                </div>
+                              </div>
+                            )}
                           </td>
                           <td>
                             <div style={{ fontSize: '0.82rem', color: '#475569' }}>{req.gstNumber || '-'}</div>

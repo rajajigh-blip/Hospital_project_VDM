@@ -47,27 +47,154 @@ public class CompanyController {
         return list;
     }
 
-    private Company findSharedWordsConflict(String newName, List<Company> existingCompanies, Long excludeId) {
-        java.util.List<String> newWords = getCleanWords(newName);
-        if (newWords.size() < 2) return null;
+    public static class DuplicateCheckResult {
+        public int score = 0;
+        public String level = "NONE"; // STRONG (95-100), HIGH (85-94), POSSIBLE (70-84), NONE (<70)
+        public String matchedCompanyName = null;
+        public String reason = "No Duplicate Indication";
 
-        for (Company c : existingCompanies) {
-            if (excludeId != null && c.getId().equals(excludeId)) continue;
-            if (c.getName().trim().equalsIgnoreCase(newName.trim())) {
-                return c;
-            }
-            java.util.List<String> existingWords = getCleanWords(c.getName());
-            int sharedCount = 0;
-            for (String w : newWords) {
-                if (existingWords.contains(w)) {
-                    sharedCount++;
-                }
-            }
-            if (sharedCount >= 2) {
-                return c;
+        public DuplicateCheckResult() {}
+        public DuplicateCheckResult(int score, String level, String matchedCompanyName, String reason) {
+            this.score = score;
+            this.level = level;
+            this.matchedCompanyName = matchedCompanyName;
+            this.reason = reason;
+        }
+    }
+
+    private static final java.util.List<String> LEGAL_SUFFIXES = java.util.List.of(
+        "PRIVATE LIMITED", "PVT LTD", "PVT. LTD", "PVT.LTD", "PVT", "LIMITED", "LTD", "LTD.",
+        "CO-OP SOCIETY LTD", "CO-OP SOCIETY", "CO OP SOCIETY", "CO-OPERATIVE SOCIETY LTD", "COOPERATIVE SOCIETY LTD",
+        "COMPANY", "CORP", "CORPORATION", "ENTERPRISE", "ENTERPRISES", "AGENCY", "AGENCIES", "LLP", "CO"
+    );
+
+    private static final java.util.List<String> LOCATION_WORDS = java.util.List.of(
+        "CHENNAI", "VRIDHACHALAM", "VIRUDHACHALAM", "NEYVELI", "CUDDALORE", "SALEM",
+        "PONDICHERRY", "PUDUCHERRY", "TRICHY", "TIRUCHIRAPPALLI", "COIMBATORE", "ELAMANGALAM"
+    );
+
+    private static String normalizeNameCore(String name) {
+        if (name == null) return "";
+        String str = name.toUpperCase().trim();
+        str = str.replace("&", " AND ");
+        for (String loc : LOCATION_WORDS) {
+            str = str.replaceAll("(?i)\\b" + loc + "\\b", " ");
+        }
+        for (String suf : LEGAL_SUFFIXES) {
+            str = str.replaceAll("(?i)\\b" + java.util.regex.Pattern.quote(suf) + "\\b", " ");
+        }
+        return str.replaceAll("[.,\\-\\/()\\[\\]{}'\"`:#]", " ").replaceAll("\\s+", "");
+    }
+
+    private static java.util.List<String> getNameTokens(String name) {
+        if (name == null) return java.util.Collections.emptyList();
+        String str = name.toUpperCase().trim().replace("&", " AND ");
+        for (String loc : LOCATION_WORDS) {
+            str = str.replaceAll("(?i)\\b" + loc + "\\b", " ");
+        }
+        for (String suf : LEGAL_SUFFIXES) {
+            str = str.replaceAll("(?i)\\b" + java.util.regex.Pattern.quote(suf) + "\\b", " ");
+        }
+        String[] parts = str.replaceAll("[.,\\-\\/()\\[\\]{}'\"`:#]", " ").trim().split("\\s+");
+        java.util.List<String> tokens = new java.util.ArrayList<>();
+        for (String p : parts) {
+            if (p.length() >= 2 && !GENERIC_WORDS.contains(p.toLowerCase())) {
+                tokens.add(p);
             }
         }
-        return null;
+        return tokens;
+    }
+
+    private static int computeLevenshtein(String a, String b) {
+        int m = a.length(), n = b.length();
+        int[][] dp = new int[m + 1][n + 1];
+        for (int i = 0; i <= m; i++) dp[i][0] = i;
+        for (int j = 0; j <= n; j++) dp[0][j] = j;
+        for (int i = 1; i <= m; i++) {
+            for (int j = 1; j <= n; j++) {
+                if (a.charAt(i - 1) == b.charAt(j - 1)) dp[i][j] = dp[i - 1][j - 1];
+                else dp[i][j] = 1 + Math.min(dp[i - 1][j - 1], Math.min(dp[i - 1][j], dp[i][j - 1]));
+            }
+        }
+        return dp[m][n];
+    }
+
+    public DuplicateCheckResult checkCompanyDuplicate(String newName, List<Company> existingCompanies, Long excludeId) {
+        if (newName == null || newName.isBlank()) return new DuplicateCheckResult();
+        String trimmedNew = newName.trim();
+        String coreNew = normalizeNameCore(trimmedNew);
+        java.util.List<String> tokensNew = getNameTokens(trimmedNew);
+
+        DuplicateCheckResult best = new DuplicateCheckResult();
+
+        for (Company c : existingCompanies) {
+            if (c == null || (excludeId != null && c.getId() != null && c.getId().equals(excludeId)) || c.getName() == null) continue;
+            String existingName = c.getName().trim();
+
+            // 1. Exact Name match (100%)
+            if (trimmedNew.equalsIgnoreCase(existingName)) {
+                return new DuplicateCheckResult(100, "STRONG", existingName, "Exact Match (100%)");
+            }
+
+            // 2. Core Match without spaces/punct/suffix/location (98%)
+            String coreExisting = normalizeNameCore(existingName);
+            if (!coreNew.isEmpty() && coreNew.equalsIgnoreCase(coreExisting)) {
+                return new DuplicateCheckResult(98, "STRONG", existingName, "Exact Core Match after normalization (98%)");
+            }
+
+            // 3. Acronym Match (e.g. NLC vs N.L.C or TNCSC vs TAMIL NADU CIVIL SUPPLIES)
+            java.util.List<String> tokensExisting = getNameTokens(existingName);
+            String acrNew = tokensNew.stream().map(w -> String.valueOf(w.charAt(0))).collect(java.util.stream.Collectors.joining());
+            String acrExisting = tokensExisting.stream().map(w -> String.valueOf(w.charAt(0))).collect(java.util.stream.Collectors.joining());
+
+            if ((tokensNew.size() == 1 && tokensNew.get(0).equalsIgnoreCase(acrExisting) && tokensExisting.size() >= 2) ||
+                (tokensExisting.size() == 1 && tokensExisting.get(0).equalsIgnoreCase(acrNew) && tokensNew.size() >= 2)) {
+                int score = 90;
+                if (score > best.score) {
+                    best = new DuplicateCheckResult(score, "HIGH", existingName, "Abbreviation / Acronym Match (90%)");
+                }
+                continue;
+            }
+
+            // 4. Token Jaccard + Levenshtein
+            java.util.Set<String> setA = new java.util.HashSet<>(tokensNew);
+            java.util.Set<String> setB = new java.util.HashSet<>(tokensExisting);
+            java.util.Set<String> union = new java.util.HashSet<>(setA);
+            union.addAll(setB);
+            int intersectCount = 0;
+            for (String s : setA) if (setB.contains(s)) intersectCount++;
+            double jaccard = union.isEmpty() ? 0 : ((double) intersectCount / union.size());
+
+            int maxLen = Math.max(coreNew.length(), coreExisting.length());
+            int levDist = computeLevenshtein(coreNew, coreExisting);
+            double levScore = maxLen > 0 ? ((double) (maxLen - levDist) / maxLen) : 0;
+
+            int combined = (int) Math.round((jaccard * 0.45 + levScore * 0.55) * 100);
+            if (combined > best.score) {
+                String level = "NONE";
+                if (combined >= 95) level = "STRONG";
+                else if (combined >= 85) level = "HIGH";
+                else if (combined >= 70) level = "POSSIBLE";
+
+                best = new DuplicateCheckResult(combined, level, existingName, level + " Duplicate Candidate (" + combined + "% match)");
+            }
+        }
+
+        return best;
+    }
+
+    @PostMapping("/check-duplicate")
+    public ResponseEntity<?> checkDuplicateEndpoint(@RequestBody Map<String, String> body) {
+        String name = body.get("name");
+        List<Company> all = companyRepository.findAll();
+        DuplicateCheckResult res = checkCompanyDuplicate(name, all, null);
+        return ResponseEntity.ok(Map.of(
+            "score", res.score,
+            "level", res.level,
+            "matchedCompany", res.matchedCompanyName != null ? res.matchedCompanyName : "",
+            "reason", res.reason,
+            "isDuplicateCandidate", res.score >= 70
+        ));
     }
 
     @PostMapping
@@ -76,24 +203,73 @@ public class CompanyController {
             return ResponseEntity.badRequest().body(Map.of("message", "Company name is required"));
         }
 
-        String trimmedName = company.getName().trim();
-        Company existing = companyRepository.findByNameIgnoreCase(trimmedName);
-        if (existing != null && (company.getId() == null || !existing.getId().equals(company.getId()))) {
-            if (company.getAddress() != null) existing.setAddress(company.getAddress().trim().toUpperCase());
-            if (company.getGstNumber() != null) existing.setGstNumber(company.getGstNumber().trim().toUpperCase());
-            if (company.getPhoneNumber() != null) existing.setPhoneNumber(company.getPhoneNumber().trim());
-            if (company.getBankAccountNumber() != null) existing.setBankAccountNumber(company.getBankAccountNumber().trim());
-            if (company.getIfscCode() != null) existing.setIfscCode(company.getIfscCode().trim().toUpperCase());
-            return ResponseEntity.ok(companyRepository.save(existing));
+        String trimmedName = company.getName().trim().toUpperCase();
+        List<Company> allCompanies = companyRepository.findAll();
+
+        // If editing an existing company (id is present)
+        if (company.getId() != null) {
+            Optional<Company> opt = companyRepository.findById(company.getId());
+            if (opt.isPresent()) {
+                Company existing = opt.get();
+                existing.setName(trimmedName);
+                if (company.getAddress() != null) existing.setAddress(company.getAddress().trim().toUpperCase());
+                if (company.getGstNumber() != null) existing.setGstNumber(company.getGstNumber().trim().toUpperCase());
+                if (company.getPhoneNumber() != null) existing.setPhoneNumber(company.getPhoneNumber().trim());
+                if (company.getBankAccountNumber() != null) existing.setBankAccountNumber(company.getBankAccountNumber().trim());
+                if (company.getIfscCode() != null) existing.setIfscCode(company.getIfscCode().trim().toUpperCase());
+                return ResponseEntity.ok(Map.of("success", true, "message", "Company updated successfully!", "company", companyRepository.save(existing)));
+            }
         }
 
-        company.setName(trimmedName.toUpperCase());
+        // Check for duplicate candidate across all existing companies
+        DuplicateCheckResult dup = checkCompanyDuplicate(trimmedName, allCompanies, company.getId());
+
+        // Rule: 70%+ -> Forward to JAO for Verification with clear indication
+        if (dup.score >= 70) {
+            CompanyApprovalRequest req = new CompanyApprovalRequest();
+            req.setName(trimmedName);
+            req.setAddress(company.getAddress() != null ? company.getAddress().trim().toUpperCase() : "");
+            req.setGstNumber(company.getGstNumber() != null ? company.getGstNumber().trim().toUpperCase() : "");
+            req.setPhoneNumber(company.getPhoneNumber() != null ? company.getPhoneNumber().trim() : "");
+            req.setBankAccountNumber(company.getBankAccountNumber() != null ? company.getBankAccountNumber().trim() : "");
+            req.setIfscCode(company.getIfscCode() != null ? company.getIfscCode().trim().toUpperCase() : "");
+            req.setRequestedBy("Billing Entry / Master");
+            req.setRequestDate(LocalDate.now());
+            req.setStatus("PENDING");
+            req.setDuplicateCandidate(dup.matchedCompanyName);
+            req.setMatchPercentage(dup.score);
+            req.setDuplicateLevel(dup.level);
+            req.setReviewRemarks(String.format("Duplicate Candidate (%d%% match with '%s') - JAO Verification Required", dup.score, dup.matchedCompanyName));
+            req.setCreatedAt(LocalDateTime.now());
+
+            CompanyApprovalRequest savedReq = approvalRequestRepository.save(req);
+
+            return ResponseEntity.ok(Map.of(
+                "success", true,
+                "routedToJao", true,
+                "score", dup.score,
+                "level", dup.level,
+                "matchedCompany", dup.matchedCompanyName,
+                "message", String.format("🔴 Duplicate Candidate Detected (%d%% match with '%s')! Forwarded to JAO for verification.", dup.score, dup.matchedCompanyName),
+                "approvalRequest", savedReq
+            ));
+        }
+
+        // Rule: < 70% -> Directly add to Company Master!
+        company.setName(trimmedName);
         if (company.getAddress() != null) company.setAddress(company.getAddress().trim().toUpperCase());
         if (company.getGstNumber() != null) company.setGstNumber(company.getGstNumber().trim().toUpperCase());
         if (company.getPhoneNumber() != null) company.setPhoneNumber(company.getPhoneNumber().trim());
         if (company.getBankAccountNumber() != null) company.setBankAccountNumber(company.getBankAccountNumber().trim());
         if (company.getIfscCode() != null) company.setIfscCode(company.getIfscCode().trim().toUpperCase());
-        return ResponseEntity.ok(companyRepository.save(company));
+
+        Company savedCompany = companyRepository.save(company);
+        return ResponseEntity.ok(Map.of(
+            "success", true,
+            "routedToJao", false,
+            "message", "Company added directly to Master!",
+            "company", savedCompany
+        ));
     }
 
     @DeleteMapping("/{id}")
@@ -342,10 +518,10 @@ public class CompanyController {
                 continue;
             }
 
-            Company conflict = findSharedWordsConflict(name, allExisting, null);
-            if (conflict != null) {
+            DuplicateCheckResult dup = checkCompanyDuplicate(name, allExisting, null);
+            if (dup.score >= 95) {
                 skippedCount++;
-                skippedNames.add(name + " (Conflict with: " + conflict.getName() + ")");
+                skippedNames.add(name + " (Duplicate of: " + dup.matchedCompanyName + " [" + dup.score + "%])");
                 continue;
             }
 
@@ -374,6 +550,61 @@ public class CompanyController {
             "skippedCount", skippedCount,
             "skippedNames", skippedNames,
             "message", String.format("Successfully imported %d company(s). %d skipped.", importedCount, skippedCount)
+        ));
+    }
+
+    // ── Seed Canonical Deduplicated Companies into Master ───────────────────────
+    @PostMapping("/seed-canonical")
+    public ResponseEntity<?> seedCanonicalCompanies(@RequestBody(required = false) List<Map<String, String>> customList) {
+        if (customList == null || customList.isEmpty()) {
+            return ResponseEntity.badRequest().body(Map.of("success", false, "message", "No company list provided to seed"));
+        }
+
+        List<Company> allExisting = companyRepository.findAll();
+        java.util.Set<String> existingNormalized = new java.util.HashSet<>();
+        for (Company c : allExisting) {
+            if (c.getName() != null) {
+                existingNormalized.add(normalizeNameCore(c.getName()));
+            }
+        }
+
+        int addedCount = 0;
+        int skippedCount = 0;
+        List<Company> toSave = new java.util.ArrayList<>();
+
+        for (Map<String, String> item : customList) {
+            String name = item.get("name") != null ? item.get("name").trim().toUpperCase() : "";
+            if (name.isEmpty()) continue;
+
+            String core = normalizeNameCore(name);
+            if (existingNormalized.contains(core)) {
+                skippedCount++;
+                continue;
+            }
+
+            Company c = new Company(
+                name,
+                item.get("address") != null ? item.get("address").trim().toUpperCase() : "",
+                item.get("gstNumber") != null ? item.get("gstNumber").trim().toUpperCase() : "",
+                item.get("phoneNumber") != null ? item.get("phoneNumber").trim() : "",
+                item.get("bankAccountNumber") != null ? item.get("bankAccountNumber").trim() : "",
+                item.get("ifscCode") != null ? item.get("ifscCode").trim().toUpperCase() : ""
+            );
+            toSave.add(c);
+            existingNormalized.add(core);
+            addedCount++;
+        }
+
+        if (!toSave.isEmpty()) {
+            companyRepository.saveAll(toSave);
+        }
+
+        return ResponseEntity.ok(Map.of(
+            "success", true,
+            "addedCount", addedCount,
+            "skippedCount", skippedCount,
+            "totalApprovedInMaster", companyRepository.count(),
+            "message", String.format("Successfully seeded %d canonical companies into Master (%d skipped as existing). Total in Master: %d", addedCount, skippedCount, companyRepository.count())
         ));
     }
 }
