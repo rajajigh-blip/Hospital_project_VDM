@@ -33,6 +33,53 @@ const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org
 // Default initial data exactly replicating user screenshots 1 and 2
 const INITIAL_DUE_SHEETS = [
   {
+    id: 4,
+    dueSheetNo: 'DS-0004',
+    receivedPayment: 'Payment',
+    invoiceStatus: 'Pending',
+    entryDate: '2026-09-01',
+    referenceType: 'Cheque',
+    referenceNumber: '456123',
+    details: 'sangubalan',
+    transferMode: 'BANK',
+    expenditureAmount: 60000,
+    employeeName: 'sangubalan',
+    employeeCode: 'EMP-1042',
+    designation: 'Staff',
+    department: 'Printing / Store',
+    invoices: [
+      {
+        id: 'inv-41',
+        companyName: 'Printing machine',
+        invoiceDate: '2026-09-02',
+        invoiceNo: '12',
+        invoiceAmount: 10000,
+        balance: 50000
+      },
+      {
+        id: 'inv-42',
+        companyName: 'jothi paper store virudhachalam',
+        invoiceDate: '2026-09-03',
+        invoiceNo: '13',
+        invoiceAmount: 20000,
+        balance: 30000
+      },
+      {
+        id: 'inv-43',
+        companyName: 'jothi paper store virudhachalam',
+        invoiceDate: '2026-09-03',
+        invoiceNo: '14',
+        invoiceAmount: 30000,
+        balance: 0
+      }
+    ],
+    adjustedDate: '2026-09-01',
+    amountReceivedFrom: 60000,
+    referenceScheme: 'CMCHIS',
+    remarks: 'Payment advance recorded',
+    finalStatus: 'Pending'
+  },
+  {
     id: 1,
     dueSheetNo: 'DS-0001',
     receivedPayment: 'Payment',
@@ -122,7 +169,7 @@ const INITIAL_DUE_SHEETS = [
         id: 'inv-4',
         companyName: 'Senthil paper store virudhachalam',
         invoiceDate: 'PENDING',
-        invoiceNo: '####',
+        invoiceNo: '145',
         invoiceAmount: 10000,
         balance: 10000
       }
@@ -156,7 +203,7 @@ const formatCurrency = (val) => {
   return num.toLocaleString('en-IN');
 };
 
-const LOCAL_STORAGE_KEY = 'petty_cash_temporary_advance_data';
+const LOCAL_STORAGE_KEY = 'petty_cash_temporary_advance_data_v3';
 
 const ManagerDueSheetRegister = () => {
   const navigate = useNavigate();
@@ -834,6 +881,9 @@ const ManagerDueSheetRegister = () => {
     return dueSheets.reduce((sum, ds) => sum + (parseFloat(ds.expenditureAmount) || 0), 0);
   }, [dueSheets]);
 
+    const totalSettledAmount = useMemo(() => {
+    return dueSheets.reduce((sum, ds) => sum + (parseFloat(ds.amountReceivedFrom) || 0), 0);
+  }, [dueSheets]);
   const totalAdjustedAmount = useMemo(() => {
     return dueSheets.reduce((sum, ds) => {
       const invAdj = ds.invoices?.reduce((isum, inv) => isum + (parseFloat(inv.invoiceAmount || inv.adjustedAmount) || 0), 0) || 0;
@@ -1045,9 +1095,9 @@ const ManagerDueSheetRegister = () => {
               <thead>
                 {/* Super Header Row */}
                 <tr className="super-header-row">
-                  <th colSpan="10" className="super-header-1st">1st day</th>
-                  <th colSpan="5" className="super-header-2nd">2nd days</th>
-                  <th colSpan="3" className="super-header-settlement">Settlement day</th>
+                  <th colSpan="10" className="super-header-1st" style={{ color: '#0f4c81', fontSize: '1.05rem', letterSpacing: '0.5px' }}>Payment</th>
+                  <th colSpan="5" className="super-header-2nd" style={{ color: '#0369a1', fontSize: '1.05rem', letterSpacing: '0.5px' }}>Invoice Received</th>
+                  <th colSpan="3" className="super-header-settlement" style={{ color: '#b45309', fontSize: '1.05rem', letterSpacing: '0.5px' }}>Settlement day</th>
                 </tr>
                 {/* Column Headers Row */}
                 <tr className="col-header-row">
@@ -1116,6 +1166,16 @@ const ManagerDueSheetRegister = () => {
                               >
                                 Form
                               </button>
+                              <button 
+                                style={{ background: '#0f766e', color: 'white', border: 'none', padding: '3px 6px', borderRadius: '4px', fontSize: '0.72rem', cursor: 'pointer' }}
+                                onClick={() => {
+                                  setSelectedDsForStage3(ds.dueSheetNo);
+                                  setActiveView('inputs');
+                                }}
+                                title="Go to Settlement (Stage 3)"
+                              >
+                                Settle
+                              </button>
                             </div>
                           ) : (
                             <div className="table-action-group">
@@ -1152,7 +1212,7 @@ const ManagerDueSheetRegister = () => {
                         </td>
                         <td className="text-center">{idx === 0 ? ds.transferMode : '====>'}</td>
                         <td className="text-right currency-exp">
-                          {idx === 0 ? (parseFloat(ds.expenditureAmount) || 0).toLocaleString('en-IN') : '====>'}
+                          {idx === 0 ? formatCurrency(ds.expenditureAmount) : '====>'}
                         </td>
 
                         {/* 2nd Days Data (Multi-Row) */}
@@ -1160,20 +1220,30 @@ const ManagerDueSheetRegister = () => {
                           {inv.companyName || 'PENDING'}
                         </td>
                         <td className="text-center">{inv.invoiceDate || 'PENDING'}</td>
-                        <td className="text-center">{inv.invoiceNo || '####'}</td>
+                        <td className="text-center">{inv.invoiceNo && inv.invoiceNo !== '####' ? inv.invoiceNo : '-'}</td>
                         <td className="text-right" style={{ fontWeight: '600' }}>
-                          {inv.invoiceAmount ? (parseFloat(inv.invoiceAmount) || 0).toLocaleString('en-IN') : '0'}
+                          {formatCurrency(inv.invoiceAmount)}
                         </td>
                         <td className="text-right currency-bal" style={{ backgroundColor: '#f0fdf4', color: '#166534', fontWeight: 'bold' }}>
-                          {inv.balance === 0 || inv.balance === '0.00' ? 'NIL' : (inv.balance ? (parseFloat(inv.balance) || 0).toLocaleString('en-IN') : '0')}
+                          {inv.balance === 0 || inv.balance === '0' || inv.balance === '0.00' ? 'NIL' : formatCurrency(inv.balance)}
                         </td>
 
                         {/* Settlement Day Data */}
                         <td className="text-center">
                           {idx === 0 ? (ds.adjustedDate || 'PENDING') : '====>'}
                         </td>
-                        <td className="text-right currency-adj">
-                          {idx === 0 ? (ds.amountReceivedFrom ? (parseFloat(ds.amountReceivedFrom) || 0).toLocaleString('en-IN') : '0') : '====>'}
+                        <td 
+                          className="text-right currency-adj" 
+                          style={{ cursor: idx === 0 ? 'pointer' : 'default', fontWeight: 'bold' }}
+                          onClick={() => {
+                            if (idx === 0) {
+                              setSelectedDsForStage3(ds.dueSheetNo);
+                              setActiveView('inputs');
+                            }
+                          }}
+                          title={idx === 0 ? "Click to Edit / Update Settlement in Stage 3" : ""}
+                        >
+                          {idx === 0 ? (ds.amountReceivedFrom ? formatCurrency(ds.amountReceivedFrom) : '0') : '====>'}
                         </td>
                         <td className="text-center" style={{ fontWeight: '600' }}>
                           {idx === 0 ? ds.referenceScheme : '====>'}
@@ -1188,13 +1258,17 @@ const ManagerDueSheetRegister = () => {
                   <tr>
                     <td colSpan="9" style={{ textAlign: 'right', padding: '12px' }}>GRAND TOTAL:</td>
                     <td className="text-right currency-exp" style={{ padding: '12px' }}>
-                      ₹ {totalPaymentExpenditure.toLocaleString('en-IN')}
+                      ₹ {formatCurrency(totalPaymentExpenditure)}
                     </td>
                     <td colSpan="3" style={{ textAlign: 'right', padding: '12px' }}>TOTAL INVOICED:</td>
                     <td className="text-right currency-adj" style={{ padding: '12px' }}>
-                      ₹ {totalAdjustedAmount.toLocaleString('en-IN')}
+                      ₹ {formatCurrency(totalAdjustedAmount)}
                     </td>
-                    <td colSpan="4"></td>
+                    <td style={{ textAlign: 'right', padding: '12px' }}>TOTAL RECEIVED:</td>
+                    <td className="text-right" style={{ padding: '12px', color: '#15803d', fontWeight: 'bold' }}>
+                      ₹ {formatCurrency(totalSettledAmount)}
+                    </td>
+                    <td></td>
                   </tr>
                 </tfoot>
               )}
