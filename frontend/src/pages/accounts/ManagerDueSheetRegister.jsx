@@ -1,3 +1,5 @@
+import jsPDF from 'jspdf';
+import autoTable from 'jspdf-autotable';
 import React, { useState, useEffect, useMemo } from 'react';
 import { 
   FileSpreadsheet, 
@@ -210,6 +212,7 @@ const ManagerDueSheetRegister = () => {
 
   // Navigation View: 'register' (Screenshot 1) | 'inputs' (Screenshot 2) | 'planMap'
   const [activeView, setActiveView] = useState('register');
+  const [reportModalOpen, setReportModalOpen] = useState(false);
   const [dueSheets, setDueSheets] = useState([]);
   const [loading, setLoading] = useState(false);
   const [successMsg, setSuccessMsg] = useState('');
@@ -892,6 +895,325 @@ const ManagerDueSheetRegister = () => {
   }, [dueSheets]);
 
   const netPendingBalance = Math.max(0, totalPaymentExpenditure - totalAdjustedAmount);
+
+  // =========================================================================
+  // 1. PENDING (NON-SETTLEMENT) & 2. SETTLEMENT LIST REPORT GENERATORS (PDF & EXCEL)
+  // =========================================================================
+  const getPendingDueSheets = () => {
+    return dueSheets.filter(ds => {
+      const exp = parseFloat(ds.expenditureAmount || 0);
+      const rec = parseFloat(ds.amountReceivedFrom || 0);
+      const netBal = Math.max(0, exp - rec);
+      return ds.finalStatus !== 'Closed' || netBal > 0;
+    });
+  };
+
+  const getSettledDueSheets = () => {
+    return dueSheets.filter(ds => {
+      const rec = parseFloat(ds.amountReceivedFrom || 0);
+      return ds.finalStatus === 'Closed' || rec > 0;
+    });
+  };
+
+  // 1. Download Pending (Non-Settlement) PDF
+  const handleDownloadPendingPDF = () => {
+    try {
+      const list = getPendingDueSheets();
+      const doc = new jsPDF('l', 'mm', 'a4');
+      
+      doc.setFontSize(15);
+      doc.setTextColor(15, 76, 129);
+      doc.text("Government Hospital Virudhachalam", 14, 12);
+      
+      doc.setFontSize(11);
+      doc.setTextColor(185, 28, 28);
+      doc.text("1. PETTY CASH TEMPORARY ADVANCE - PENDING (NON-SETTLEMENT) REPORT", 14, 18);
+      
+      doc.setFontSize(8.5);
+      doc.setTextColor(100, 116, 139);
+      doc.text(`தற்காலிக முன்பணம் - நிலுவைப் பட்டியல் (செட்டில் ஆகாதவை) | Date: ${new Date().toLocaleDateString('en-GB')} | Total Records: ${list.length}`, 14, 23);
+
+      const tableRows = [];
+      let totExp = 0;
+      let totInvoiced = 0;
+      let totSettled = 0;
+      let totNetBal = 0;
+
+      list.forEach((ds, idx) => {
+        const exp = Math.round(parseFloat(ds.expenditureAmount || 0));
+        const invSum = ds.invoices?.reduce((s, inv) => s + Math.round(parseFloat(inv.invoiceAmount || 0)), 0) || 0;
+        const rec = Math.round(parseFloat(ds.amountReceivedFrom || 0));
+        const netBal = Math.max(0, exp - rec);
+        const voucherBal = Math.max(0, exp - invSum);
+
+        totExp += exp;
+        totInvoiced += invSum;
+        totSettled += rec;
+        totNetBal += netBal;
+
+        tableRows.push([
+          idx + 1,
+          ds.dueSheetNo,
+          ds.entryDate || '-',
+          ds.employeeName || ds.details || '-',
+          ds.transferMode || 'BANK',
+          `Rs. ${formatCurrency(exp)}`,
+          `Rs. ${formatCurrency(invSum)}`,
+          voucherBal === 0 ? 'NIL' : `Rs. ${formatCurrency(voucherBal)}`,
+          `Rs. ${formatCurrency(rec)}`,
+          `Rs. ${formatCurrency(netBal)}`,
+          ds.referenceScheme || '-',
+          ds.finalStatus || 'Pending'
+        ]);
+      });
+
+      autoTable(doc, {
+        startY: 26,
+        head: [['S.No', 'Due Sheet No', 'Date', 'Employee / Details', 'Mode', 'Advance Given', 'Total Invoiced', 'Voucher Balance', 'Amount Settled', 'Net Pending Balance', 'Scheme', 'Status']],
+        body: tableRows,
+        foot: [[
+          'TOTAL', '', '', `${list.length} Records`, '', 
+          `Rs. ${formatCurrency(totExp)}`, 
+          `Rs. ${formatCurrency(totInvoiced)}`, 
+          '', 
+          `Rs. ${formatCurrency(totSettled)}`, 
+          `Rs. ${formatCurrency(totNetBal)}`, 
+          '', ''
+        ]],
+        theme: 'grid',
+        headStyles: { fillColor: [185, 28, 28], textColor: 255, fontStyle: 'bold', fontSize: 8 },
+        footStyles: { fillColor: [248, 250, 252], textColor: [185, 28, 28], fontStyle: 'bold', fontSize: 8.5 },
+        styles: { fontSize: 7.5, cellPadding: 2.2 },
+        alternateRowStyles: { fillColor: [254, 242, 242] }
+      });
+
+      doc.save(`Petty_Cash_Pending_Non_Settlement_Report_${new Date().toISOString().split('T')[0]}.pdf`);
+      showNotification('Pending (Non-Settlement) PDF downloaded successfully!');
+    } catch (err) {
+      console.error('PDF error', err);
+      showNotification('Error generating Pending PDF report', true);
+    }
+  };
+
+  // 1. Download Pending (Non-Settlement) Excel / CSV
+  const handleDownloadPendingExcel = () => {
+    const list = getPendingDueSheets();
+    const headers = [
+      'S.No', 'Due Sheet No', 'Date', 'Employee / Particulars', 'Transfer Mode', 'Advance Given (Rs)',
+      'Total Invoiced (Rs)', 'Voucher Balance (Rs)', 'Amount Settled (Rs)', 'Net Pending Balance (Rs)', 'Scheme Reference', 'Remarks', 'Status'
+    ];
+
+    const rows = list.map((ds, idx) => {
+      const exp = Math.round(parseFloat(ds.expenditureAmount || 0));
+      const invSum = ds.invoices?.reduce((s, inv) => s + Math.round(parseFloat(inv.invoiceAmount || 0)), 0) || 0;
+      const rec = Math.round(parseFloat(ds.amountReceivedFrom || 0));
+      const netBal = Math.max(0, exp - rec);
+      const voucherBal = Math.max(0, exp - invSum);
+      return [
+        idx + 1,
+        ds.dueSheetNo,
+        ds.entryDate || '',
+        `"${(ds.employeeName || ds.details || '').replace(/"/g, '""')}"`,
+        ds.transferMode || 'BANK',
+        exp,
+        invSum,
+        voucherBal,
+        rec,
+        netBal,
+        ds.referenceScheme || '',
+        `"${(ds.remarks || '').replace(/"/g, '""')}"`,
+        ds.finalStatus || 'Pending'
+      ];
+    });
+
+    const csvContent = '\uFEFF' + [headers.join(','), ...rows.map(e => e.join(','))].join('\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `Petty_Cash_Pending_Non_Settlement_Report_${new Date().toISOString().split('T')[0]}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+    showNotification('Pending (Non-Settlement) Excel downloaded successfully!');
+  };
+
+  // 2. Download Settlement List PDF
+  const handleDownloadSettlementPDF = () => {
+    try {
+      const list = getSettledDueSheets();
+      const doc = new jsPDF('l', 'mm', 'a4');
+      
+      doc.setFontSize(15);
+      doc.setTextColor(15, 76, 129);
+      doc.text("Government Hospital Virudhachalam", 14, 12);
+      
+      doc.setFontSize(11);
+      doc.setTextColor(21, 128, 61);
+      doc.text("2. PETTY CASH TEMPORARY ADVANCE - SETTLEMENT LIST REPORT", 14, 18);
+      
+      doc.setFontSize(8.5);
+      doc.setTextColor(100, 116, 139);
+      doc.text(`தற்காலிக முன்பணம் - முடிக்கப்பட்ட தீர்வு பட்டியல் (Settled Due Sheets) | Date: ${new Date().toLocaleDateString('en-GB')} | Total Records: ${list.length}`, 14, 23);
+
+      const tableRows = [];
+      let totExp = 0;
+      let totSettled = 0;
+
+      list.forEach((ds, idx) => {
+        const exp = Math.round(parseFloat(ds.expenditureAmount || 0));
+        const rec = Math.round(parseFloat(ds.amountReceivedFrom || 0));
+        totExp += exp;
+        totSettled += rec;
+
+        const vendorSummary = ds.invoices && ds.invoices.length > 0 
+          ? ds.invoices.map(i => `${i.companyName || 'Vendor'} (No: ${i.invoiceNo || '-'}, Rs.${formatCurrency(i.invoiceAmount)})`).join('; ')
+          : '-';
+
+        tableRows.push([
+          idx + 1,
+          ds.dueSheetNo,
+          ds.entryDate || '-',
+          ds.employeeName || ds.details || '-',
+          `Rs. ${formatCurrency(exp)}`,
+          vendorSummary,
+          ds.adjustedDate || '-',
+          `Rs. ${formatCurrency(rec)}`,
+          ds.referenceScheme || 'CMCHIS',
+          ds.remarks || 'Settled',
+          ds.finalStatus || 'Closed'
+        ]);
+      });
+
+      autoTable(doc, {
+        startY: 26,
+        head: [['S.No', 'Due Sheet No', 'Advance Date', 'Employee / Details', 'Advance Disbursed', 'Vendor Invoices Breakdown', 'Settled Date', 'Amount Settled', 'Scheme Reference', 'Remarks', 'Status']],
+        body: tableRows,
+        foot: [[
+          'TOTAL', '', '', `${list.length} Records`, 
+          `Rs. ${formatCurrency(totExp)}`, 
+          '', '', 
+          `Rs. ${formatCurrency(totSettled)}`, 
+          '', '', ''
+        ]],
+        theme: 'grid',
+        headStyles: { fillColor: [21, 128, 61], textColor: 255, fontStyle: 'bold', fontSize: 8 },
+        footStyles: { fillColor: [248, 250, 252], textColor: [21, 128, 61], fontStyle: 'bold', fontSize: 8.5 },
+        styles: { fontSize: 7.5, cellPadding: 2.2 },
+        alternateRowStyles: { fillColor: [240, 253, 244] }
+      });
+
+      doc.save(`Petty_Cash_Settlement_List_Report_${new Date().toISOString().split('T')[0]}.pdf`);
+      showNotification('Settlement List PDF downloaded successfully!');
+    } catch (err) {
+      console.error('PDF error', err);
+      showNotification('Error generating Settlement List PDF', true);
+    }
+  };
+
+  // 2. Download Settlement List Excel / CSV
+  const handleDownloadSettlementExcel = () => {
+    const list = getSettledDueSheets();
+    const headers = [
+      'S.No', 'Due Sheet No', 'Advance Date', 'Employee / Particulars', 'Transfer Mode', 'Advance Given (Rs)',
+      'Vendor Invoices Breakdown', 'Settled Date', 'Amount Settled / Received (Rs)', 'Scheme Reference', 'Remarks', 'Final Status'
+    ];
+
+    const rows = list.map((ds, idx) => {
+      const exp = Math.round(parseFloat(ds.expenditureAmount || 0));
+      const rec = Math.round(parseFloat(ds.amountReceivedFrom || 0));
+      const vendorSummary = ds.invoices && ds.invoices.length > 0 
+        ? ds.invoices.map(i => `${i.companyName || 'Vendor'} (No: ${i.invoiceNo || '-'}, Rs.${formatCurrency(i.invoiceAmount)})`).join('; ')
+        : '-';
+
+      return [
+        idx + 1,
+        ds.dueSheetNo,
+        ds.entryDate || '',
+        `"${(ds.employeeName || ds.details || '').replace(/"/g, '""')}"`,
+        ds.transferMode || 'BANK',
+        exp,
+        `"${vendorSummary.replace(/"/g, '""')}"`,
+        ds.adjustedDate || '',
+        rec,
+        ds.referenceScheme || '',
+        `"${(ds.remarks || '').replace(/"/g, '""')}"`,
+        ds.finalStatus || 'Closed'
+      ];
+    });
+
+    const csvContent = '\uFEFF' + [headers.join(','), ...rows.map(e => e.join(','))].join('\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `Petty_Cash_Settlement_List_Report_${new Date().toISOString().split('T')[0]}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+    showNotification('Settlement List Excel downloaded successfully!');
+  };
+
+  // 3. Download Full Master Register PDF
+  const handleDownloadMasterPDF = () => {
+    try {
+      const doc = new jsPDF('l', 'mm', 'a4');
+      doc.setFontSize(15);
+      doc.setTextColor(15, 76, 129);
+      doc.text("Government Hospital Virudhachalam", 14, 12);
+      doc.setFontSize(11);
+      doc.setTextColor(15, 23, 42);
+      doc.text("PETTY CASH TEMPORARY ADVANCE - DUE SHEET MASTER REGISTER", 14, 18);
+      doc.setFontSize(8.5);
+      doc.setTextColor(100, 116, 139);
+      doc.text(`முழு பதிவேடு | Generated: ${new Date().toLocaleDateString('en-GB')} | Total Records: ${filteredDueSheets.length}`, 14, 23);
+
+      const tableRows = [];
+      filteredDueSheets.forEach(ds => {
+        const invList = ds.invoices && ds.invoices.length > 0 ? ds.invoices : [{ companyName: '-', invoiceDate: '-', invoiceNo: '-', invoiceAmount: 0, balance: 0 }];
+        invList.forEach((inv, idx) => {
+          tableRows.push([
+            idx === 0 ? ds.dueSheetNo : '====>',
+            idx === 0 ? ds.entryDate : '====>',
+            idx === 0 ? ds.details : '====>',
+            idx === 0 ? `Rs. ${formatCurrency(ds.expenditureAmount)}` : '====>',
+            inv.companyName || '-',
+            inv.invoiceDate || '-',
+            inv.invoiceNo && inv.invoiceNo !== '####' ? inv.invoiceNo : '-',
+            `Rs. ${formatCurrency(inv.invoiceAmount)}`,
+            inv.balance === 0 || inv.balance === '0' ? 'NIL' : `Rs. ${formatCurrency(inv.balance)}`,
+            idx === 0 ? (ds.adjustedDate || '-') : '====>',
+            idx === 0 ? `Rs. ${formatCurrency(ds.amountReceivedFrom)}` : '====>',
+            idx === 0 ? ds.referenceScheme : '====>',
+            idx === 0 ? ds.finalStatus : '====>'
+          ]);
+        });
+      });
+
+      autoTable(doc, {
+        startY: 26,
+        head: [['Due Sheet No', 'Date', 'Details', 'Payment', 'Company Name', 'Inv Date', 'Inv No', 'Inv Amt', 'Balance', 'Adjusted Date', 'Settled Amt', 'Scheme', 'Status']],
+        body: tableRows,
+        foot: [[
+          'TOTAL', '', '', `Rs. ${formatCurrency(totalPaymentExpenditure)}`, 
+          '', '', '', `Rs. ${formatCurrency(totalAdjustedAmount)}`, '', '', 
+          `Rs. ${formatCurrency(totalSettledAmount)}`, '', ''
+        ]],
+        theme: 'grid',
+        headStyles: { fillColor: [15, 76, 129], textColor: 255, fontStyle: 'bold', fontSize: 7.5 },
+        footStyles: { fillColor: [248, 250, 252], textColor: [15, 76, 129], fontStyle: 'bold', fontSize: 8 },
+        styles: { fontSize: 7, cellPadding: 2 }
+      });
+
+      doc.save(`Petty_Cash_Master_Register_${new Date().toISOString().split('T')[0]}.pdf`);
+      showNotification('Master Register PDF downloaded successfully!');
+    } catch (err) {
+      console.error('PDF error', err);
+      showNotification('Error generating Master Register PDF', true);
+    }
+  };
 
   // Print & Export Handlers
   const handlePrint = () => {

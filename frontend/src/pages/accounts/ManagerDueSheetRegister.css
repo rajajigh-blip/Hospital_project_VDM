@@ -851,3 +851,236 @@
     border: none !important;
   }
 }
+
+/* Report Buttons & Download Center Modal */
+.btn-group-report {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  padding: 2px 6px;
+  border-radius: 6px;
+}
+
+.btn-group-label {
+  font-size: 0.8rem;
+  margin-right: 2px;
+}
+
+.action-mini-btn {
+  border: none;
+  border-radius: 4px;
+  padding: 4px 8px;
+  font-size: 0.76rem;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  transition: all 0.15s ease;
+}
+
+.btn-pdf-red {
+  background-color: #fee2e2;
+  color: #b91c1c;
+}
+.btn-pdf-red:hover {
+  background-color: #dc2626;
+  color: #ffffff;
+}
+
+.btn-pdf-green {
+  background-color: #dcfce7;
+  color: #15803d;
+}
+.btn-pdf-green:hover {
+  background-color: #16a34a;
+  color: #ffffff;
+}
+
+.btn-excel-green {
+  background-color: #f0fdf4;
+  color: #166534;
+  border: 1px solid #86efac;
+}
+.btn-excel-green:hover {
+  background-color: #15803d;
+  color: #ffffff;
+}
+
+/* Modal Overlay & Dialog */
+.report-modal-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background-color: rgba(15, 23, 42, 0.65);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 9999;
+  padding: 16px;
+  backdrop-filter: blur(3px);
+}
+
+.report-modal-dialog {
+  background: #ffffff;
+  border-radius: 12px;
+  max-width: 680px;
+  width: 100%;
+  box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.2);
+  overflow: hidden;
+  animation: modalFadeIn 0.2s ease-out;
+}
+
+@keyframes modalFadeIn {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.report-modal-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 16px 20px;
+  background: #f8fafc;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.report-modal-body {
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.report-card-item {
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 16px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  transition: all 0.2s ease;
+}
+
+.report-card-item:hover {
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.05);
+}
+
+.report-card-item.pending-card {
+  border-left: 5px solid #dc2626;
+  background-color: #fffafb;
+}
+
+.report-card-item.settlement-card {
+  border-left: 5px solid #16a34a;
+  background-color: #fbfdfb;
+}
+
+.report-card-item.master-card {
+  border-left: 5px solid #0f4c81;
+  background-color: #f8fafc;
+}
+
+.report-card-info {
+  flex: 1 1 300px;
+}
+
+.report-badge-red, .report-badge-green, .report-badge-blue {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  color: white;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.8rem;
+  font-weight: bold;
+}
+
+.report-badge-red { background-color: #dc2626; }
+.report-badge-green { background-color: #16a34a; }
+.report-badge-blue { background-color: #0f4c81; }
+
+.report-stats-pill {
+  margin-top: 8px;
+  display: inline-block;
+  font-size: 0.8rem;
+  font-weight: 700;
+  padding: 3px 10px;
+  border-radius: 12px;
+}
+
+.report-stats-pill.red {
+  background-color: #fee2e2;
+  color: #991b1b;
+}
+
+.report-stats-pill.green {
+  background-color: #dcfce7;
+  color: #166534;
+}
+
+.report-stats-pill.blue {
+  background-color: #e0f2fe;
+  color: #0369a1;
+}
+
+.report-card-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.btn-download-pdf {
+  border: none;
+  padding: 8px 14px;
+  border-radius: 6px;
+  color: white;
+  font-weight: 700;
+  font-size: 0.84rem;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: opacity 0.15s;
+}
+
+.btn-download-pdf.red { background-color: #dc2626; }
+.btn-download-pdf.green { background-color: #16a34a; }
+.btn-download-pdf.blue { background-color: #0f4c81; }
+.btn-download-pdf:hover { opacity: 0.9; }
+
+.btn-download-excel {
+  background-color: #ffffff;
+  border: 1px solid #16a34a;
+  color: #166534;
+  padding: 8px 14px;
+  border-radius: 6px;
+  font-weight: 700;
+  font-size: 0.84rem;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: all 0.15s;
+}
+
+.btn-download-excel:hover {
+  background-color: #16a34a;
+  color: #ffffff;
+}
+
+.report-modal-footer {
+  padding: 12px 20px;
+  background: #f8fafc;
+  border-top: 1px solid #e2e8f0;
+  display: flex;
+  justify-content: flex-end;
+}
+
