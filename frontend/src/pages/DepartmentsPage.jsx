@@ -276,6 +276,17 @@ const DepartmentsPage = () => {
                 </div>
                 <div className="dept-item-arrow"><ChevronRight size={16} /></div>
               </div>
+
+              <div className="dept-item-card" onClick={() => navigate('/petty-cash-dashboard')}>
+                <div className="dept-item-icon-wrap" style={{ backgroundColor: '#fef2f2', color: '#dc2626' }}>
+                  <Receipt size={22} />
+                </div>
+                <div className="dept-item-info">
+                  <h3 className="dept-item-title">Petty Cash (Due sheet)</h3>
+                  <p className="dept-item-subtitle">Petty Cash Temporary Advance</p>
+                </div>
+                <div className="dept-item-arrow"><ChevronRight size={16} /></div>
+              </div>
             </div>
           </div>
 

@@ -70,19 +70,62 @@ public class AccountController {
     
     @PostMapping("/duesheet")
     public ResponseEntity<DueSheet> addDueSheet(@RequestBody DueSheet dueSheet) {
+        if (dueSheet.getExpenditureAmount() == null) {
+            dueSheet.setExpenditureAmount(java.math.BigDecimal.ZERO);
+        }
+        if (dueSheet.getAdjustedAmount() == null) {
+            dueSheet.setAdjustedAmount(java.math.BigDecimal.ZERO);
+        }
         if (dueSheet.getBalance() == null) {
-            dueSheet.setBalance(dueSheet.getExpenditureAmount().subtract(
-                    dueSheet.getAdjustedAmount() != null ? dueSheet.getAdjustedAmount() : java.math.BigDecimal.ZERO
-            ));
+            dueSheet.setBalance(dueSheet.getExpenditureAmount().subtract(dueSheet.getAdjustedAmount()));
         }
         return ResponseEntity.ok(dueSheetRepository.save(dueSheet));
+    }
+
+    @PutMapping("/duesheet/{id}")
+    public ResponseEntity<DueSheet> updateDueSheet(@PathVariable Long id, @RequestBody DueSheet incoming) {
+        return dueSheetRepository.findById(id).map(existing -> {
+            if (incoming.getDueSheetNo() != null) existing.setDueSheetNo(incoming.getDueSheetNo());
+            if (incoming.getReceivedPayment() != null) existing.setReceivedPayment(incoming.getReceivedPayment());
+            if (incoming.getInvoiceStatus() != null) existing.setInvoiceStatus(incoming.getInvoiceStatus());
+            if (incoming.getEntryDate() != null) existing.setEntryDate(incoming.getEntryDate());
+            if (incoming.getReferenceType() != null) existing.setReferenceType(incoming.getReferenceType());
+            if (incoming.getReferenceNumber() != null) existing.setReferenceNumber(incoming.getReferenceNumber());
+            if (incoming.getDetails() != null) existing.setDetails(incoming.getDetails());
+            if (incoming.getTransferMode() != null) existing.setTransferMode(incoming.getTransferMode());
+            if (incoming.getExpenditureAmount() != null) existing.setExpenditureAmount(incoming.getExpenditureAmount());
+            if (incoming.getChequeNo() != null) existing.setChequeNo(incoming.getChequeNo());
+            if (incoming.getChequeDate() != null) existing.setChequeDate(incoming.getChequeDate());
+            if (incoming.getAdjustedDate() != null) existing.setAdjustedDate(incoming.getAdjustedDate());
+            if (incoming.getAmountReceivedFrom() != null) existing.setAmountReceivedFrom(incoming.getAmountReceivedFrom());
+            if (incoming.getReferenceScheme() != null) existing.setReferenceScheme(incoming.getReferenceScheme());
+            if (incoming.getRemarks() != null) existing.setRemarks(incoming.getRemarks());
+            if (incoming.getInvoicesJson() != null) existing.setInvoicesJson(incoming.getInvoicesJson());
+            if (incoming.getFinalStatus() != null) existing.setFinalStatus(incoming.getFinalStatus());
+            if (incoming.getStatus() != null) existing.setStatus(incoming.getStatus());
+            if (incoming.getAdjustedAmount() != null) existing.setAdjustedAmount(incoming.getAdjustedAmount());
+            if (incoming.getBalance() != null) existing.setBalance(incoming.getBalance());
+            return ResponseEntity.ok(dueSheetRepository.save(existing));
+        }).orElse(ResponseEntity.notFound().build());
+    }
+
+    @DeleteMapping("/duesheet/{id}")
+    public ResponseEntity<?> deleteDueSheet(@PathVariable Long id) {
+        if (dueSheetRepository.existsById(id)) {
+            dueSheetRepository.deleteById(id);
+            return ResponseEntity.ok().build();
+        }
+        return ResponseEntity.notFound().build();
     }
     
     @GetMapping("/duesheet")
     public ResponseEntity<List<DueSheet>> getDueSheets(
-            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
-            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate) {
-        return ResponseEntity.ok(dueSheetRepository.findByEntryDateBetweenOrderByEntryDateAsc(startDate, endDate));
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate) {
+        if (startDate != null && endDate != null) {
+            return ResponseEntity.ok(dueSheetRepository.findByEntryDateBetweenOrderByEntryDateAsc(startDate, endDate));
+        }
+        return ResponseEntity.ok(dueSheetRepository.findAll());
     }
 
     /**

@@ -34,6 +34,7 @@ import UnifiedLoginPage from './pages/UnifiedLoginPage';
 import PaidBillLoginPage from './pages/PaidBillLoginPage';
 import PaidBillRegisterPage from './pages/PaidBillRegisterPage';
 import PaidBillDashboard from './pages/PaidBillDashboard';
+import ManagerDueSheetRegister from './pages/accounts/ManagerDueSheetRegister';
 
 
 import { useAutoLogout } from './hooks/useAutoLogout';
@@ -318,6 +319,12 @@ function AppLayout() {
               <ErrorBoundary><AccountsDashboard /></ErrorBoundary>
             </AccountsProtectedRoute>
           } />
+
+          {/* Petty Cash Temporary Advance (Due Sheet Register) */}
+          <Route path="/petty-cash-dashboard" element={<ManagerDueSheetRegister />} />
+          <Route path="/petty-cash" element={<Navigate to="/petty-cash-dashboard" replace />} />
+          <Route path="/manager" element={<Navigate to="/petty-cash-dashboard" replace />} />
+          <Route path="/manager-dashboard" element={<Navigate to="/petty-cash-dashboard" replace />} />
 
           <Route path="/discharge" element={
             <ProtectedRoute allowedRoles={['ADMIN']} redirectTo="/login">

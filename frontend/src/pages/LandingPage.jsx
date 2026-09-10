@@ -80,6 +80,7 @@ const LandingPage = () => {
                   <Link to="/letters-login" className="dropdown-item">📨 Letters</Link>
                   <Link to="/record-room-login" className="dropdown-item">📁 Record Room</Link>
                   <Link to="/accounts-login" className="dropdown-item">💼 Accounts</Link>
+                  <Link to="/petty-cash-dashboard" className="dropdown-item" style={{ color: '#dc2626', fontWeight: 'bold' }}>💵 Petty Cash (Due sheet)</Link>
                 </div>
               )}
             </div>

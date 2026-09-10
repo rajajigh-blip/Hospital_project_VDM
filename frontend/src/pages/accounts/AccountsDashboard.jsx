@@ -83,6 +83,7 @@ const AccountsDashboard = () => {
       case 'Bank Reconciliation':
         return <BankReconciliation />;
       case 'Due Sheet':
+      case 'Petty Cash':
         return <DueSheetView />;
       case 'Ledger Register':
         return <div className="placeholder-view"><h2>Ledger Register</h2><p>View all ledger entries and filter by date.</p></div>;
@@ -160,6 +161,10 @@ const AccountsDashboard = () => {
 
           <a href="#" className={`nav-item ${activeTab === 'Bank Reconciliation' ? 'active' : ''}`} onClick={(e) => { e.preventDefault(); setActiveTab('Bank Reconciliation'); }}>
             <LayoutDashboard size={20} /> Bank Reconciliation
+          </a>
+
+          <a href="#" className={`nav-item ${['Due Sheet', 'Petty Cash'].includes(activeTab) ? 'active' : ''}`} onClick={(e) => { e.preventDefault(); setActiveTab('Petty Cash'); }}>
+            <ClipboardList size={20} /> Petty Cash (Due sheet)
           </a>
 
           {/* Reports Group */}
