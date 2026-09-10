@@ -622,19 +622,41 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
 
       {/* New Entry Modal */}
       {showEntryModal && (
-        <div className="modal-overlay" style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.5)', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-          <div className="modal-content" style={{ backgroundColor: 'white', borderRadius: '12px', width: '90%', maxWidth: '900px', maxHeight: '90vh', overflowY: 'auto', padding: '25px' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid #e2e8f0', paddingBottom: '15px', marginBottom: '20px' }}>
-              <h3 style={{ margin: 0, color: '#1e293b' }}>{editingTx ? 'Edit Entry' : 'New Cash Book Entry'}</h3>
-              <button onClick={() => { setShowEntryModal(false); setEditingTx(null); }} className="btn btn-sm btn-outline-danger" style={{ border: 'none', fontSize: '1.2rem' }}>&times;</button>
-            </div>
+        <div 
+          className="cb-modal-backdrop" 
+          style={{ 
+            position: 'fixed', 
+            top: 0, 
+            left: 0, 
+            right: 0, 
+            bottom: 0, 
+            backgroundColor: 'rgba(15, 23, 42, 0.65)', 
+            backdropFilter: 'blur(3px)',
+            WebkitBackdropFilter: 'blur(3px)',
+            zIndex: 1000, 
+            display: 'flex', 
+            alignItems: 'center', 
+            justifyContent: 'center',
+            padding: '16px',
+            overflowY: 'auto'
+          }}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) {
+              setShowEntryModal(false);
+              setEditingTx(null);
+            }
+          }}
+        >
+          <div style={{ width: '100%', maxWidth: '820px', maxHeight: '96vh', overflowY: 'auto', borderRadius: '18px' }}>
             <CashBookEntryForm 
               ledgers={ledgers} 
               defaultLedger={ledgerFilter}
               editTransaction={editingTx}
-              onSuccess={(savedDate) => {
+              onClose={() => {
                 setShowEntryModal(false);
                 setEditingTx(null);
+              }}
+              onSuccess={(savedDate) => {
                 if (savedDate) {
                   if (savedDate < startDate) setStartDate(savedDate);
                   if (savedDate > endDate) setEndDate(savedDate);
