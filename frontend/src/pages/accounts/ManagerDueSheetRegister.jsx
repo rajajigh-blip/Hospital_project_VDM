@@ -1400,13 +1400,37 @@ const ManagerDueSheetRegister = () => {
               <button className="action-outline-btn" onClick={() => handleOpenCashAdvanceForm(null)}>
                 <Receipt size={15} /> Cash Advance Voucher
               </button>
-              <button className="action-outline-btn" onClick={handleExportCSV}>
-                <Download size={15} /> Export Excel
+
+              {/* 1. Pending Non-Settlement Download Group */}
+              <div className="btn-group-report">
+                <span className="btn-group-label" style={{ color: "#b91c1c", fontWeight: "bold" }}>1. Pending:</span>
+                <button className="action-mini-btn btn-pdf-red" onClick={handleDownloadPendingPDF} title="Download 1. Pending (Non-Settlement) PDF">
+                  <FileText size={13} /> PDF
+                </button>
+                <button className="action-mini-btn btn-excel-green" onClick={handleDownloadPendingExcel} title="Download 1. Pending (Non-Settlement) Excel">
+                  <Download size={13} /> Excel
+                </button>
+              </div>
+
+              {/* 2. Settlement List Download Group */}
+              <div className="btn-group-report">
+                <span className="btn-group-label" style={{ color: "#15803d", fontWeight: "bold" }}>2. Settled:</span>
+                <button className="action-mini-btn btn-pdf-green" onClick={handleDownloadSettlementPDF} title="Download 2. Settlement List PDF">
+                  <FileText size={13} /> PDF
+                </button>
+                <button className="action-mini-btn btn-excel-green" onClick={handleDownloadSettlementExcel} title="Download 2. Settlement List Excel">
+                  <Download size={13} /> Excel
+                </button>
+              </div>
+
+              <button className="action-outline-btn" style={{ backgroundColor: "#0f4c81", color: "#ffffff", borderColor: "#0f4c81" }} onClick={() => setReportModalOpen(true)} title="Open Full Reports Download Center">
+                <Download size={15} /> All Reports
               </button>
+
               <button className="action-outline-btn" onClick={handlePrint}>
                 <Printer size={15} /> Print Register
               </button>
-              <button className="action-outline-btn" onClick={() => setActiveView('inputs')}>
+              <button className="action-outline-btn" onClick={() => setActiveView("inputs")}>
                 <Plus size={15} /> New Entry
               </button>
             </div>
