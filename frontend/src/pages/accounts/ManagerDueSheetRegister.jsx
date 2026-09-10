@@ -152,7 +152,7 @@ const calculateRunningVoucherBalance = (invoiceList, advanceAmount) => {
 // Format Indian currency as whole integer (No decimals allowed: 60000 instead of 60000.06)
 const formatCurrency = (val) => {
   if (val === undefined || val === null || val === '') return '0';
-  const num = Math.round(Math.round(parseFloat(val) || 0));
+  const num = Math.round(parseFloat(val) || 0);
   return num.toLocaleString('en-IN');
 };
 
@@ -217,6 +217,7 @@ const ManagerDueSheetRegister = () => {
 
   // 3rd Input State (Settlement)
   const [selectedDsForStage3, setSelectedDsForStage3] = useState('');
+  const [stage3Invoices, setStage3Invoices] = useState([]);
   const [stage3Form, setStage3Form] = useState({
     adjustedDate: new Date().toISOString().split('T')[0],
     amountReceivedFrom: '',
@@ -476,7 +477,7 @@ const ManagerDueSheetRegister = () => {
   const getStage2RowBalance = (rowIdx) => {
     let rem = selectedDsAdvance;
     for (let i = 0; i <= rowIdx; i++) {
-      const amt = Math.round(parseFloat(stage2Invoices[i]?.invoiceAmount) || 0);
+      const amt = parseFloat(stage2Invoices[i]?.invoiceAmount) || 0;
       rem = Math.max(0, rem - amt);
     }
     return rem;
@@ -486,7 +487,7 @@ const ManagerDueSheetRegister = () => {
   const handleAddInvoiceRow = () => {
     let rem = selectedDsAdvance;
     for (let i = 0; i < stage2Invoices.length; i++) {
-      const amt = Math.round(parseFloat(stage2Invoices[i]?.invoiceAmount) || 0);
+      const amt = parseFloat(stage2Invoices[i]?.invoiceAmount) || 0;
       rem = Math.max(0, rem - amt);
     }
 
@@ -509,7 +510,7 @@ const ManagerDueSheetRegister = () => {
     const updated = stage2Invoices.filter((_, i) => i !== index);
     let rem = selectedDsAdvance;
     for (let i = 0; i < updated.length; i++) {
-      const amt = Math.round(parseFloat(updated[i]?.invoiceAmount) || 0);
+      const amt = parseFloat(updated[i]?.invoiceAmount) || 0;
       rem = Math.max(0, rem - amt);
       updated[i].balance = rem;
     }
@@ -517,72 +518,20 @@ const ManagerDueSheetRegister = () => {
   };
 
   const handleInvoiceChange = (index, field, value) => {
-    const sanitizedVal = field === 'invoiceAmount' ? value.replace(/[^0-9]/g, '') : value;
     const updated = [...stage2Invoices];
     updated[index] = {
       ...updated[index],
-      [field]: sanitizedVal
+      [field]: value
     };
 
-    // When Invoice Amount (input 3, 4, 5) is entered, auto-fill Adjusted & Balance
-    if (field === 'invoiceAmount') {
-      const numAmt = Math.round(parseFloat(sanitizedVal) || 0);
-      updated[index].adjustedAmount = numAmt; // Auto-filled Adjusted
-      updated[index].balance = numAmt;        // Auto-filled Balance as per screenshot
+    // Recalculate running வவுச்சர் நிலுவை for every row instantly
+    let rem = selectedDsAdvance;
+    for (let i = 0; i < updated.length; i++) {
+      const amt = parseFloat(updated[i]?.invoiceAmount) || 0;
+      rem = Math.max(0, rem - amt);
+      updated[i].balance = rem;
     }
-
     setStage2Invoices(updated);
-
-    // Auto-update Amount Received From (sum of invoices or advance amount)
-    const totalInv = updated.reduce((s, inv) => s + (Math.round(parseFloat(inv.invoiceAmount) || 0)), 0);
-    setStage3Form(prev => ({
-      ...prev,
-      amountReceivedFrom: totalInv > 0 ? totalInv : selectedDsAdvance,
-      finalStatus: (totalInv >= selectedDsAdvance && selectedDsAdvance > 0) ? 'Closed' : 'Pending'
-    }));
-  };
-
-  const handleSelectDueSheet = (dsNo) => {
-    setSelectedDsForStage2(dsNo);
-    setSelectedDsForStage3(dsNo);
-    const target = dueSheets.find(d => d.dueSheetNo === dsNo);
-    if (target) {
-      const adv = Math.round(parseFloat(target.expenditureAmount) || 0);
-      setStage3Form(prev => ({
-        ...prev,
-        amountReceivedFrom: adv,
-        adjustedDate: target.adjustedDate || new Date().toISOString().split('T')[0],
-        remarks: target.remarks || 'Payment advance recorded',
-        referenceScheme: target.referenceScheme || 'CMCHIS'
-      }));
-
-      // If no invoices, auto-create prefilled row
-      if (!target.invoices || target.invoices.length === 0) {
-        setStage2Invoices([{
-          id: `inv-${Date.now()}`,
-          dueSheetNo: dsNo,
-          companyName: target.details || 'Printing machine',
-          invoiceDate: target.entryDate || new Date().toISOString().split('T')[0],
-          invoiceNo: '12',
-          invoiceAmount: '',
-          adjustedAmount: 0,
-          balance: 0,
-          referenceScheme: 'CMCHIS',
-          remarks: 'Payment advance recorded',
-          finalStatus: 'Pending'
-        }]);
-      } else {
-        setStage2Invoices(target.invoices.map((inv, idx) => ({
-          ...inv,
-          dueSheetNo: dsNo,
-          adjustedAmount: inv.adjustedAmount || Math.round(parseFloat(inv.invoiceAmount) || 0),
-          balance: inv.balance || Math.round(parseFloat(inv.invoiceAmount) || 0),
-          referenceScheme: inv.referenceScheme || target.referenceScheme || 'CMCHIS',
-          remarks: inv.remarks || 'Payment advance recorded',
-          finalStatus: inv.finalStatus || 'Pending'
-        })));
-      }
-    }
   };
 
   const handleSaveStage2Invoices = async () => {
@@ -594,7 +543,7 @@ const ManagerDueSheetRegister = () => {
     const advanceAmt = selectedDsAdvance;
     let rem = advanceAmt;
     const finalizedInvoices = stage2Invoices.map(inv => {
-      const amt = Math.round(parseFloat(inv.invoiceAmount) || 0);
+      const amt = parseFloat(inv.invoiceAmount) || 0;
       rem = Math.max(0, rem - amt);
       return {
         ...inv,
@@ -602,7 +551,7 @@ const ManagerDueSheetRegister = () => {
       };
     });
 
-    const totalInvoiced = finalizedInvoices.reduce((sum, inv) => sum + (Math.round(parseFloat(inv.invoiceAmount) || 0)), 0);
+    const totalInvoiced = finalizedInvoices.reduce((sum, inv) => sum + (parseFloat(inv.invoiceAmount) || 0), 0);
     const netBal = Math.max(0, advanceAmt - totalInvoiced);
     const newStatus = netBal === 0 ? 'Closed' : (totalInvoiced > 0 ? 'Partially Adjusted' : 'Pending');
 
@@ -649,7 +598,7 @@ const ManagerDueSheetRegister = () => {
 
     const updatedSheets = dueSheets.map(ds => {
       if (ds.dueSheetNo === selectedDsForStage3) {
-        const received = Math.round(parseFloat(stage3Form.amountReceivedFrom) || 0);
+        const received = parseFloat(stage3Form.amountReceivedFrom) || 0;
         const netBal = Math.max(0, ds.expenditureAmount - received);
         const calcStatus = netBal <= 0 ? 'Closed' : 'Partially Adjusted';
 
@@ -694,7 +643,7 @@ const ManagerDueSheetRegister = () => {
     let rem = adv;
     const invs = activeModalDueSheet?.invoices || [];
     for (let i = 0; i <= rowIdx; i++) {
-      const amt = Math.round(parseFloat(invs[i]?.invoiceAmount) || 0);
+      const amt = parseFloat(invs[i]?.invoiceAmount) || 0;
       rem = Math.max(0, rem - amt);
     }
     return rem;
@@ -704,7 +653,7 @@ const ManagerDueSheetRegister = () => {
     const adv = parseFloat(dueSheet?.expenditureAmount || 0);
     let rem = adv;
     const computedInvs = (dueSheet.invoices || []).map(inv => {
-      const amt = Math.round(parseFloat(inv.invoiceAmount) || 0);
+      const amt = parseFloat(inv.invoiceAmount) || 0;
       rem = Math.max(0, rem - amt);
       return { ...inv, balance: rem };
     });
@@ -721,7 +670,7 @@ const ManagerDueSheetRegister = () => {
     const adv = parseFloat(activeModalDueSheet.expenditureAmount || 0);
     let rem = adv;
     for (let i = 0; i < (activeModalDueSheet.invoices || []).length; i++) {
-      const amt = Math.round(parseFloat(activeModalDueSheet.invoices[i]?.invoiceAmount) || 0);
+      const amt = parseFloat(activeModalDueSheet.invoices[i]?.invoiceAmount) || 0;
       rem = Math.max(0, rem - amt);
     }
     const newRow = {
@@ -747,7 +696,7 @@ const ManagerDueSheetRegister = () => {
     const adv = parseFloat(activeModalDueSheet.expenditureAmount || 0);
     let rem = adv;
     const updatedInvs = filtered.map(inv => {
-      const amt = Math.round(parseFloat(inv.invoiceAmount) || 0);
+      const amt = parseFloat(inv.invoiceAmount) || 0;
       rem = Math.max(0, rem - amt);
       return { ...inv, balance: rem };
     });
@@ -769,7 +718,7 @@ const ManagerDueSheetRegister = () => {
     const adv = parseFloat(activeModalDueSheet.expenditureAmount || 0);
     let rem = adv;
     for (let i = 0; i < updatedInvs.length; i++) {
-      const amt = Math.round(parseFloat(updatedInvs[i]?.invoiceAmount) || 0);
+      const amt = parseFloat(updatedInvs[i]?.invoiceAmount) || 0;
       rem = Math.max(0, rem - amt);
       updatedInvs[i].balance = rem;
     }
@@ -785,12 +734,12 @@ const ManagerDueSheetRegister = () => {
     const adv = parseFloat(activeModalDueSheet.expenditureAmount || 0);
     let rem = adv;
     const finalizedInvs = activeModalDueSheet.invoices.map(inv => {
-      const amt = Math.round(parseFloat(inv.invoiceAmount) || 0);
+      const amt = parseFloat(inv.invoiceAmount) || 0;
       rem = Math.max(0, rem - amt);
       return { ...inv, balance: rem };
     });
 
-    const totalInvoiced = finalizedInvs.reduce((sum, inv) => sum + (Math.round(parseFloat(inv.invoiceAmount) || 0)), 0);
+    const totalInvoiced = finalizedInvs.reduce((sum, inv) => sum + (parseFloat(inv.invoiceAmount) || 0), 0);
     const netBal = Math.max(0, adv - totalInvoiced);
     const newStatus = netBal === 0 ? 'Closed' : (totalInvoiced > 0 ? 'Partially Adjusted' : 'Pending');
 
@@ -882,12 +831,12 @@ const ManagerDueSheetRegister = () => {
 
   // KPI Calculations
   const totalPaymentExpenditure = useMemo(() => {
-    return dueSheets.reduce((sum, ds) => sum + (Math.round(parseFloat(ds.expenditureAmount) || 0)), 0);
+    return dueSheets.reduce((sum, ds) => sum + (parseFloat(ds.expenditureAmount) || 0), 0);
   }, [dueSheets]);
 
   const totalAdjustedAmount = useMemo(() => {
     return dueSheets.reduce((sum, ds) => {
-      const invAdj = ds.invoices?.reduce((isum, inv) => isum + (Math.round(parseFloat(inv.invoiceAmount || inv.adjustedAmount) || 0)), 0) || 0;
+      const invAdj = ds.invoices?.reduce((isum, inv) => isum + (parseFloat(inv.invoiceAmount || inv.adjustedAmount) || 0), 0) || 0;
       return sum + (ds.amountReceivedFrom ? Math.max(invAdj, parseFloat(ds.amountReceivedFrom)) : invAdj);
     }, 0);
   }, [dueSheets]);
@@ -1203,7 +1152,7 @@ const ManagerDueSheetRegister = () => {
                         </td>
                         <td className="text-center">{idx === 0 ? ds.transferMode : '====>'}</td>
                         <td className="text-right currency-exp">
-                          {idx === 0 ? (Math.round(parseFloat(ds.expenditureAmount) || 0)).toLocaleString('en-IN') : '====>'}
+                          {idx === 0 ? (parseFloat(ds.expenditureAmount) || 0).toLocaleString('en-IN') : '====>'}
                         </td>
 
                         {/* 2nd Days Data (Multi-Row) */}
@@ -1213,10 +1162,10 @@ const ManagerDueSheetRegister = () => {
                         <td className="text-center">{inv.invoiceDate || 'PENDING'}</td>
                         <td className="text-center">{inv.invoiceNo || '####'}</td>
                         <td className="text-right" style={{ fontWeight: '600' }}>
-                          {inv.invoiceAmount ? (Math.round(parseFloat(inv.invoiceAmount) || 0)).toLocaleString('en-IN') : '0'}
+                          {inv.invoiceAmount ? (parseFloat(inv.invoiceAmount) || 0).toLocaleString('en-IN') : '0'}
                         </td>
                         <td className="text-right currency-bal" style={{ backgroundColor: '#f0fdf4', color: '#166534', fontWeight: 'bold' }}>
-                          {inv.balance === 0 || inv.balance === '0.00' ? 'NIL' : (inv.balance ? (Math.round(parseFloat(inv.balance) || 0)).toLocaleString('en-IN') : '0')}
+                          {inv.balance === 0 || inv.balance === '0.00' ? 'NIL' : (inv.balance ? (parseFloat(inv.balance) || 0).toLocaleString('en-IN') : '0')}
                         </td>
 
                         {/* Settlement Day Data */}
@@ -1224,7 +1173,7 @@ const ManagerDueSheetRegister = () => {
                           {idx === 0 ? (ds.adjustedDate || 'PENDING') : '====>'}
                         </td>
                         <td className="text-right currency-adj">
-                          {idx === 0 ? (ds.amountReceivedFrom ? (Math.round(parseFloat(ds.amountReceivedFrom) || 0)).toLocaleString('en-IN') : '0') : '====>'}
+                          {idx === 0 ? (ds.amountReceivedFrom ? (parseFloat(ds.amountReceivedFrom) || 0).toLocaleString('en-IN') : '0') : '====>'}
                         </td>
                         <td className="text-center" style={{ fontWeight: '600' }}>
                           {idx === 0 ? ds.referenceScheme : '====>'}
@@ -1408,9 +1357,9 @@ const ManagerDueSheetRegister = () => {
                       type="number" 
                       step="1"
                       min="0"
-                      placeholder="0"
+                      placeholder="0.00"
                       value={stage1Form.paymentAmount}
-                      onChange={(e) => setStage1Form({ ...stage1Form, paymentAmount: e.target.value.replace(/[^0-9]/g, '') })}
+                      onChange={(e) => setStage1Form({ ...stage1Form, paymentAmount: e.target.value })}
                       required
                       style={{ fontWeight: 'bold', color: '#dc2626' }}
                     />
@@ -1469,7 +1418,7 @@ const ManagerDueSheetRegister = () => {
                           <td>{ds.details}</td>
                           <td className="text-center">{ds.transferMode}</td>
                           <td className="text-right currency-exp">
-                            {(Math.round(parseFloat(ds.expenditureAmount) || 0)).toLocaleString('en-IN')}
+                            {(parseFloat(ds.expenditureAmount) || 0).toLocaleString('en-IN')}
                           </td>
                         </tr>
                       ))}
@@ -1486,318 +1435,157 @@ const ManagerDueSheetRegister = () => {
             <ArrowDown size={30} />
           </div>
 
-          {/* Unified Master Input View matching screenshot: Input only 1, 2, 3, 4, 5 (Except these, all fields auto filled) */}
-          <section className="input-stage-card" style={{ border: '2px solid #0284c7' }}>
-            <div className="stage-header-banner stage-2" style={{ background: 'linear-gradient(135deg, #0369a1 0%, #0f4c81 100%)' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '1.1rem', fontWeight: 'bold' }}>
-                <span className="stage-badge-number">2 & 3</span>
-                Master Settlement & Invoice Management
+          {/* 2. 2nd Input - Invoice / Voucher Details */}
+          <section className="input-stage-card">
+            <div className="stage-header-banner stage-2">
+              <div>
+                <span className="stage-badge-number">2</span>
+                2nd Input - Invoice / Voucher Details
               </div>
-              <div className="stage-sub-indicator" style={{ color: '#fed7aa', fontWeight: 'bold' }}>
-                ⭐ Input ONLY [1], [2], [3], [4], [5] — Except these, all other fields are AUTO FILLED!
+              <div className="stage-sub-indicator">
+                Due Sheet No. will be selected from 1st Input (Add Row / Delete Row)
               </div>
             </div>
 
-            <div className="input-card-body" style={{ padding: '20px' }}>
-              
-              {/* Top Controls Bar matching Screenshot 1 & 2 */}
-              <div style={{ display: 'flex', alignItems: 'flex-start', gap: '20px', marginBottom: '20px', flexWrap: 'wrap', backgroundColor: '#f8fafc', padding: '16px', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
-                
-                {/* 1. Selected Due Sheet Number */}
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
-                  <label style={{ fontWeight: '700', fontSize: '0.88rem', color: '#0369a1', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    <span style={{ backgroundColor: '#dc2626', color: 'white', borderRadius: '50%', width: '20px', height: '20px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.78rem', fontWeight: 'bold' }}>1</span>
-                    Selected Due Sheet Number:
-                  </label>
-                  <select 
-                    value={selectedDsForStage2} 
-                    onChange={(e) => handleSelectDueSheet(e.target.value)}
-                    style={{ padding: '8px 14px', fontSize: '0.95rem', fontWeight: 'bold', border: '2px solid #0284c7', borderRadius: '6px', minWidth: '300px', backgroundColor: '#ffffff' }}
-                  >
-                    {dueSheets.map(ds => (
-                      <option key={ds.dueSheetNo} value={ds.dueSheetNo}>
-                        {ds.dueSheetNo} — {ds.employeeName || ds.details} (₹ {formatCurrency(ds.expenditureAmount)})
-                      </option>
-                    ))}
-                  </select>
-                </div>
+            <div className="input-card-body">
+              <div style={{ display: 'flex', alignItems: 'center', gap: '16px', marginBottom: '16px', flexWrap: 'wrap' }}>
+                <label style={{ fontWeight: '700', fontSize: '0.9rem', color: '#0369a1' }}>
+                  Selected Due Sheet Number:
+                </label>
+                <select 
+                  value={selectedDsForStage2} 
+                  onChange={(e) => setSelectedDsForStage2(e.target.value)}
+                  style={{ padding: '8px 14px', fontSize: '0.9rem', fontWeight: 'bold', border: '2px solid #0284c7', borderRadius: '6px' }}
+                >
+                  {dueSheets.map(ds => (
+                    <option key={ds.dueSheetNo} value={ds.dueSheetNo}>
+                      {ds.dueSheetNo} — {ds.details} (₹ {parseFloat(ds.expenditureAmount || 0).toLocaleString()})
+                    </option>
+                  ))}
+                </select>
 
-                {/* 2. Adjusted Date */}
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
-                  <label style={{ fontWeight: '700', fontSize: '0.88rem', color: '#1e293b', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    <span style={{ backgroundColor: '#dc2626', color: 'white', borderRadius: '50%', width: '20px', height: '20px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.78rem', fontWeight: 'bold' }}>2</span>
-                    Adjusted Date *
-                  </label>
-                  <input 
-                    type="date" 
-                    value={stage3Form.adjustedDate}
-                    onChange={(e) => {
-                      const newD = e.target.value;
-                      setStage3Form({ ...stage3Form, adjustedDate: newD });
-                      // Auto update invoice dates on rows
-                      setStage2Invoices(stage2Invoices.map(inv => ({ ...inv, invoiceDate: newD })));
-                    }}
-                    style={{ padding: '8px 12px', fontSize: '0.92rem', border: '2px solid #94a3b8', borderRadius: '6px', fontWeight: 'bold' }}
-                    required
-                  />
-                </div>
+                <button className="btn-add-row" onClick={handleAddInvoiceRow}>
+                  <Plus size={15} /> Add Row
+                </button>
 
-                {/* Amount Received From (₹) - Auto filled, no decimals */}
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
-                  <label style={{ fontWeight: '700', fontSize: '0.88rem', color: '#15803d', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    <span>Amount Received From (₹) *</span>
-                    <span style={{ fontSize: '0.7rem', backgroundColor: '#dcfce7', color: '#166534', padding: '1px 6px', borderRadius: '4px', border: '1px solid #86efac' }}>AUTO FILLED</span>
-                  </label>
-                  <input 
-                    type="text" 
-                    value={formatCurrency(stage3Form.amountReceivedFrom || selectedDsAdvance)}
-                    readOnly
-                    style={{ 
-                      padding: '8px 14px', 
-                      fontSize: '1rem', 
-                      border: '2px solid #86efac', 
-                      borderRadius: '6px', 
-                      fontWeight: '800', 
-                      backgroundColor: '#f0fdf4', 
-                      color: '#166534', 
-                      width: '150px',
-                      cursor: 'not-allowed'
-                    }}
-                    title="Auto filled as whole integer (No decimals allowed)"
-                  />
-                </div>
-
-                {/* Add Row Button */}
-                <div style={{ alignSelf: 'flex-end', marginLeft: 'auto' }}>
-                  <button className="btn-add-row" onClick={handleAddInvoiceRow} style={{ padding: '9px 16px', fontSize: '0.92rem' }}>
-                    <Plus size={16} /> + Add Row
-                  </button>
+                {/* Live Real-time Status Badge */}
+                <div style={{ marginLeft: 'auto', display: 'flex', gap: '12px', alignItems: 'center', backgroundColor: '#f8fafc', padding: '6px 14px', borderRadius: '6px', border: '1px solid #e2e8f0' }}>
+                  <span style={{ fontSize: '0.85rem', color: '#475569' }}>
+                    வழங்கப்பட்ட முன்பணம்: <strong style={{ color: '#0369a1' }}>₹ {selectedDsAdvance.toLocaleString('en-IN')}</strong>
+                  </span>
+                  <span style={{ fontSize: '0.85rem', color: '#475569' }}>|</span>
+                  <span style={{ fontSize: '0.85rem', color: '#475569' }}>
+                    மொத்த பில்: <strong style={{ color: '#dc2626' }}>₹ {stage2Invoices.reduce((s, inv) => s + (parseFloat(inv.invoiceAmount) || 0), 0).toLocaleString('en-IN')}</strong>
+                  </span>
+                  <span style={{ fontSize: '0.85rem', color: '#475569' }}>|</span>
+                  <span style={{ 
+                    backgroundColor: '#dcfce7', 
+                    color: '#166534', 
+                    padding: '3px 10px', 
+                    borderRadius: '4px', 
+                    fontWeight: 'bold', 
+                    fontSize: '0.9rem',
+                    border: '1px solid #86efac' 
+                  }}>
+                    வவுச்சர் நிலுவை: ₹ {Math.max(0, selectedDsAdvance - stage2Invoices.reduce((s, inv) => s + (parseFloat(inv.invoiceAmount) || 0), 0)).toLocaleString('en-IN')}
+                  </span>
                 </div>
               </div>
 
-              {/* Banner note matching screenshot text */}
-              <div style={{ backgroundColor: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: '6px', padding: '8px 14px', marginBottom: '16px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <span style={{ color: '#dc2626', fontWeight: 'bold', fontSize: '0.92rem' }}>📌 Rule:</span>
-                <span style={{ color: '#1e40af', fontSize: '0.88rem', fontWeight: '600' }}>
-                  Input only [1] Due Sheet No, [2] Adjusted Date, and [3], [4], [5] Invoice Amount. Except these, all fields are auto filled with zero decimals!
-                </span>
-              </div>
-
-              {/* Master Multi-Column Table exactly matching screenshot media_1789027320398.png */}
-              <div className="stage-table-wrapper" style={{ overflowX: 'auto' }}>
-                <table className="stage-input-table" style={{ fontSize: '0.85rem' }}>
+              <div className="stage-table-wrapper">
+                <table className="stage-input-table">
                   <thead>
                     <tr>
-                      <th style={{ minWidth: '100px' }}>Due Sheet No.</th>
-                      <th style={{ minWidth: '180px' }}>Company Name</th>
-                      <th style={{ minWidth: '130px' }}>Invoice Date</th>
-                      <th style={{ minWidth: '90px' }}>Invoice No.</th>
-                      
-                      {/* Inputs 3, 4, 5 Header */}
-                      <th style={{ minWidth: '150px', backgroundColor: '#fef2f2', borderBottom: '3px solid #dc2626' }}>
-                        <div style={{ color: '#dc2626', fontWeight: '800', fontSize: '0.95rem' }}>Invoice Amount (₹)</div>
-                        <div style={{ fontSize: '0.74rem', color: '#991b1b', fontWeight: 'bold' }}>[INPUT 3, 4, 5] (No Decimals)</div>
+                      <th style={{ width: '120px' }}>Due Sheet No.</th>
+                      <th>Company Name</th>
+                      <th style={{ width: '130px' }}>Invoice Date</th>
+                      <th style={{ width: '100px' }}>Invoice No.</th>
+                      <th style={{ width: '150px' }}>Invoice Amount (₹)</th>
+                      <th style={{ width: '170px' }}>
+                        <div>வவுச்சர் நிலுவை</div>
+                        <div style={{ fontSize: '0.72rem', fontWeight: 'normal', opacity: 0.9 }}>Voucher Balance (₹)</div>
                       </th>
-
-                      {/* Auto filled Adjusted */}
-                      <th style={{ minWidth: '110px', color: '#dc2626', backgroundColor: '#f8fafc' }}>
-                        <div>Adjusted</div>
-                        <div style={{ fontSize: '0.7rem', color: '#64748b' }}>AUTO FILLED</div>
-                      </th>
-
-                      {/* Auto filled Balance */}
-                      <th style={{ minWidth: '110px', color: '#dc2626', backgroundColor: '#f8fafc' }}>
-                        <div>Balance</div>
-                        <div style={{ fontSize: '0.7rem', color: '#64748b' }}>AUTO FILLED</div>
-                      </th>
-
-                      <th style={{ minWidth: '150px' }}>IFHRMS / CMCHIS / NQAS Reference</th>
-                      <th style={{ minWidth: '170px' }}>Remarks</th>
-                      <th style={{ minWidth: '110px' }}>Final Status</th>
-                      <th style={{ minWidth: '190px' }}>Action</th>
+                      <th style={{ width: '160px' }}>Action</th>
                     </tr>
                   </thead>
                   <tbody>
                     {stage2Invoices.length === 0 ? (
                       <tr>
-                        <td colSpan="11" style={{ textAlign: 'center', padding: '24px', color: '#64748b' }}>
-                          No rows available. Click <strong>+ Add Row</strong> to begin.
+                        <td colSpan="7" style={{ textAlign: 'center', padding: '20px', color: '#64748b' }}>
+                          No invoice rows. Click <strong>Add Row</strong> to add company invoices.
                         </td>
                       </tr>
                     ) : (
-                      stage2Invoices.map((inv, idx) => {
-                        const inputBadgeNum = idx + 3; // Row 0 -> 3, Row 1 -> 4, Row 2 -> 5
-                        return (
-                          <tr key={inv.id || idx}>
-                            {/* Auto filled Due Sheet No */}
-                            <td className="text-center" style={{ fontWeight: 'bold', color: '#0369a1', backgroundColor: '#f8fafc' }}>
-                              {selectedDsForStage2}
-                            </td>
-
-                            {/* Auto filled Company Name */}
-                            <td>
-                              <input 
-                                type="text" 
-                                value={inv.companyName}
-                                onChange={(e) => handleInvoiceChange(idx, 'companyName', e.target.value)}
-                                style={{ width: '100%', fontSize: '0.85rem' }}
-                                placeholder="Company Name"
-                              />
-                            </td>
-
-                            {/* Auto filled Invoice Date */}
-                            <td>
-                              <input 
-                                type="date" 
-                                value={inv.invoiceDate || stage3Form.adjustedDate}
-                                onChange={(e) => handleInvoiceChange(idx, 'invoiceDate', e.target.value)}
-                                style={{ width: '100%', fontSize: '0.85rem' }}
-                              />
-                            </td>
-
-                            {/* Auto filled Invoice No */}
-                            <td>
-                              <input 
-                                type="text" 
-                                value={inv.invoiceNo}
-                                onChange={(e) => handleInvoiceChange(idx, 'invoiceNo', e.target.value)}
-                                style={{ width: '100%', fontSize: '0.85rem' }}
-                                placeholder="e.g. 142"
-                              />
-                            </td>
-
-                            {/* User Input: Invoice Amount (3, 4, 5...) */}
-                            <td style={{ backgroundColor: '#fff1f2', position: 'relative' }}>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                                <span style={{ 
-                                  backgroundColor: '#dc2626', 
-                                  color: 'white', 
-                                  borderRadius: '50%', 
-                                  width: '18px', 
-                                  height: '18px', 
-                                  display: 'inline-flex', 
-                                  alignItems: 'center', 
-                                  justifyContent: 'center', 
-                                  fontSize: '0.72rem', 
-                                  fontWeight: 'bold',
-                                  flexShrink: 0
-                                }}>
-                                  {inputBadgeNum}
-                                </span>
-                                <input 
-                                  type="text" 
-                                  placeholder="0"
-                                  value={inv.invoiceAmount}
-                                  onChange={(e) => handleInvoiceChange(idx, 'invoiceAmount', e.target.value)}
-                                  style={{ 
-                                    width: '100%', 
-                                    textAlign: 'right', 
-                                    fontWeight: '800', 
-                                    fontSize: '0.98rem', 
-                                    color: '#b91c1c', 
-                                    border: '2px solid #f87171',
-                                    borderRadius: '4px',
-                                    padding: '4px 6px'
-                                  }}
-                                />
-                              </div>
-                            </td>
-
-                            {/* Auto filled Adjusted Amount */}
-                            <td className="text-right" style={{ fontWeight: 'bold', color: '#dc2626', backgroundColor: '#f8fafc', fontSize: '0.92rem' }}>
-                              {inv.invoiceAmount ? formatCurrency(inv.invoiceAmount) : '0'}
-                            </td>
-
-                            {/* Auto filled Balance */}
-                            <td className="text-right" style={{ fontWeight: 'bold', color: '#166534', backgroundColor: '#f0fdf4', fontSize: '0.92rem' }}>
-                              {inv.invoiceAmount ? formatCurrency(inv.invoiceAmount) : '0'}
-                            </td>
-
-                            {/* Auto filled Scheme Reference */}
-                            <td>
-                              <select 
-                                value={inv.referenceScheme || 'CMCHIS'} 
-                                onChange={(e) => handleInvoiceChange(idx, 'referenceScheme', e.target.value)}
-                                style={{ width: '100%', fontSize: '0.85rem' }}
-                              >
-                                <option value="CMCHIS">CMCHIS</option>
-                                <option value="IFHRMS">IFHRMS</option>
-                                <option value="NQAS">NQAS</option>
-                                <option value="Others">Others</option>
-                              </select>
-                            </td>
-
-                            {/* Auto filled Remarks */}
-                            <td>
-                              <input 
-                                type="text" 
-                                value={inv.remarks || 'Payment advance recorded'}
-                                onChange={(e) => handleInvoiceChange(idx, 'remarks', e.target.value)}
-                                style={{ width: '100%', fontSize: '0.85rem' }}
-                              />
-                            </td>
-
-                            {/* Auto filled Final Status */}
-                            <td>
-                              <select 
-                                value={inv.finalStatus || 'Pending'} 
-                                onChange={(e) => handleInvoiceChange(idx, 'finalStatus', e.target.value)}
-                                style={{ width: '100%', fontSize: '0.82rem', fontWeight: 'bold' }}
-                              >
-                                <option value="Pending">Pending</option>
-                                <option value="Partially Adjusted">Partially Adjusted</option>
-                                <option value="Closed">Closed</option>
-                              </select>
-                            </td>
-
-                            {/* Actions: Save Settlement & Finalize */}
-                            <td className="text-center">
-                              <div style={{ display: 'flex', gap: '4px', justifyContent: 'center' }}>
-                                <button 
-                                  className="btn-save-stage" 
-                                  style={{ padding: '4px 10px', fontSize: '0.78rem', backgroundColor: '#0f4c81' }}
-                                  onClick={handleSaveStage2Invoices}
-                                  title="Save Settlement & Finalize"
-                                >
-                                  <Save size={12} /> Save Settlement & Finalize
-                                </button>
-                                <button 
-                                  className="btn-delete-row" 
-                                  style={{ padding: '4px 8px', fontSize: '0.78rem' }}
-                                  onClick={() => handleDeleteInvoiceRow(idx)}
-                                  title="Delete this row"
-                                >
-                                  <Trash2 size={12} />
-                                </button>
-                              </div>
-                            </td>
-                          </tr>
-                        );
-                      })
+                      stage2Invoices.map((inv, idx) => (
+                        <tr key={inv.id || idx}>
+                          <td className="text-center" style={{ fontWeight: 'bold', color: '#0369a1' }}>
+                            {selectedDsForStage2}
+                          </td>
+                          <td>
+                            <input 
+                              type="text" 
+                              placeholder="e.g. Venkateshwara Murudhachalam"
+                              value={inv.companyName}
+                              onChange={(e) => handleInvoiceChange(idx, 'companyName', e.target.value)}
+                            />
+                          </td>
+                          <td>
+                            <input 
+                              type="date" 
+                              value={inv.invoiceDate}
+                              onChange={(e) => handleInvoiceChange(idx, 'invoiceDate', e.target.value)}
+                            />
+                          </td>
+                          <td>
+                            <input 
+                              type="text" 
+                              placeholder="e.g. 142"
+                              value={inv.invoiceNo}
+                              onChange={(e) => handleInvoiceChange(idx, 'invoiceNo', e.target.value)}
+                            />
+                          </td>
+                          <td>
+                            <input 
+                              type="number" 
+                              step="1"
+                              placeholder="0.00"
+                              value={inv.invoiceAmount}
+                              onChange={(e) => handleInvoiceChange(idx, 'invoiceAmount', e.target.value)}
+                              style={{ textAlign: 'right', fontWeight: 'bold', fontSize: '0.95rem' }}
+                            />
+                          </td>
+                          <td className="text-right currency-bal" style={{ backgroundColor: '#f0fdf4', color: '#166534', fontWeight: 'bold', fontSize: '1.05rem', letterSpacing: '0.3px' }}>
+                            ₹ {getStage2RowBalance(idx).toLocaleString('en-IN')}
+                          </td>
+                          <td className="text-center">
+                            <div style={{ display: 'flex', gap: '6px', justifyContent: 'center' }}>
+                              <button className="btn-add-row" onClick={handleAddInvoiceRow} title="Add another invoice row">
+                                <Plus size={13} /> Add Row
+                              </button>
+                              <button className="btn-delete-row" onClick={() => handleDeleteInvoiceRow(idx)} title="Delete this invoice row">
+                                <Trash2 size={13} /> Delete Row
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))
                     )}
                   </tbody>
                 </table>
               </div>
 
-              {/* Master Save Button at Bottom */}
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '20px', borderTop: '1px solid #cbd5e1', paddingTop: '16px' }}>
-                <div style={{ fontSize: '0.9rem', color: '#475569' }}>
-                  Total Invoiced: <strong style={{ color: '#dc2626' }}>₹ {formatCurrency(stage2Invoices.reduce((s, inv) => s + (Math.round(parseFloat(inv.invoiceAmount) || 0)), 0))}</strong>
-                  &nbsp; | &nbsp;
-                  Remaining Advance: <strong style={{ color: '#15803d' }}>₹ {formatCurrency(Math.max(0, selectedDsAdvance - stage2Invoices.reduce((s, inv) => s + (Math.round(parseFloat(inv.invoiceAmount) || 0)), 0)))}</strong>
-                </div>
-
-                <button 
-                  className="btn-save-stage" 
-                  onClick={handleSaveStage2Invoices}
-                  style={{ padding: '10px 22px', fontSize: '0.95rem', backgroundColor: '#0f4c81' }}
-                >
-                  <Save size={16} /> Save Master Settlement & Finalize
+              <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                <button className="btn-save-stage" onClick={handleSaveStage2Invoices}>
+                  <Save size={16} /> Save 2nd Input Invoices
                 </button>
               </div>
-
             </div>
           </section>
+
+          {/* Red Down Arrow Indicator */}
+          <div className="stage-down-arrow">
+            <ArrowDown size={30} />
+          </div>
 
           {/* 3. Settlement Input - Final Adjustment / Receipt */}
           <section className="input-stage-card">
@@ -1847,7 +1635,7 @@ const ManagerDueSheetRegister = () => {
                       min="0"
                       placeholder="0.00"
                       value={stage3Form.amountReceivedFrom}
-                      onChange={(e) => setStage3Form({ ...stage3Form, amountReceivedFrom: e.target.value.replace(/[^0-9]/g, '') })}
+                      onChange={(e) => setStage3Form({ ...stage3Form, amountReceivedFrom: e.target.value })}
                       required
                       style={{ fontWeight: 'bold', color: '#16a34a' }}
                     />
@@ -2047,7 +1835,7 @@ const ManagerDueSheetRegister = () => {
                               step="1"
                               placeholder="0.00"
                               value={inv.invoiceAmount}
-                              onChange={(e) => handleModalInvoiceChange(idx, 'invoiceAmount', e.target.value.replace(/[^0-9]/g, '') )}
+                              onChange={(e) => handleModalInvoiceChange(idx, 'invoiceAmount', e.target.value)}
                               style={{ textAlign: 'right', fontWeight: 'bold' }}
                             />
                           </td>
