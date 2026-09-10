@@ -210,8 +210,8 @@ const LOCAL_STORAGE_KEY = 'petty_cash_temporary_advance_data_v3';
 const ManagerDueSheetRegister = () => {
   const navigate = useNavigate();
 
-  // Navigation View: 'register' (Screenshot 1) | 'inputs' (Screenshot 2) | 'planMap'
-  const [activeView, setActiveView] = useState('register');
+  // Navigation View: 'inputs' (Screenshot 2) | 'planMap'
+  const [activeView, setActiveView] = useState('inputs');
   const [reportModalOpen, setReportModalOpen] = useState(false);
   const [dueSheets, setDueSheets] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -1290,12 +1290,6 @@ const ManagerDueSheetRegister = () => {
 
         <nav className="manager-mode-nav">
           <button 
-            className={`manager-mode-btn ${activeView === 'register' ? 'active' : ''}`}
-            onClick={() => setActiveView('register')}
-          >
-            <FileSpreadsheet size={17} /> Register View (பதிவேடு)
-          </button>
-          <button 
             className={`manager-mode-btn ${activeView === 'inputs' ? 'active' : ''}`}
             onClick={() => setActiveView('inputs')}
           >
@@ -1306,6 +1300,14 @@ const ManagerDueSheetRegister = () => {
             onClick={() => setActiveView('planMap')}
           >
             <MapPin size={17} /> Plan Map (வரைபடம்)
+          </button>
+          <button 
+            className="manager-mode-btn"
+            style={{ backgroundColor: '#0f4c81', color: '#ffffff' }}
+            onClick={() => setReportModalOpen(true)}
+            title="Download Reports (PDF / Excel)"
+          >
+            <Download size={17} /> All Reports (அறிக்கைகள்)
           </button>
           <button 
             className="manager-mode-btn"
@@ -1353,275 +1355,7 @@ const ManagerDueSheetRegister = () => {
         </div>
       </section>
 
-      {/* =========================================================================
-          VIEW 1: REGISTER VIEW (Screenshot 1: DUE SHEET ENTRY REGISTER)
-          ========================================================================= */}
-      {activeView === 'register' && (
-        <main className="register-card">
-          <div className="register-title-banner">
-            <h2>DUE SHEET ENTRY REGISTER (EXPENDITURE / ADJUSTMENT RECEIPT)</h2>
-          </div>
 
-          <div className="register-controls-bar">
-            <div className="controls-filter-group">
-              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                <Search size={16} color="#64748b" />
-                <input 
-                  type="text" 
-                  placeholder="Search Due Sheet No, Details, Company..." 
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  style={{ width: '240px' }}
-                />
-              </div>
-
-              <span>From:</span>
-              <input 
-                type="date" 
-                value={startDate} 
-                onChange={(e) => setStartDate(e.target.value)} 
-              />
-              <span>To:</span>
-              <input 
-                type="date" 
-                value={endDate} 
-                onChange={(e) => setEndDate(e.target.value)} 
-              />
-
-              <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
-                <option value="ALL">All Statuses</option>
-                <option value="PENDING">Pending Only</option>
-                <option value="PARTIAL">Partially Adjusted</option>
-                <option value="CLOSED">Closed (Settled)</option>
-              </select>
-            </div>
-
-            <div className="controls-actions-group">
-              <button className="action-outline-btn" onClick={() => handleOpenCashAdvanceForm(null)}>
-                <Receipt size={15} /> Cash Advance Voucher
-              </button>
-
-              {/* 1. Pending Non-Settlement Download Group */}
-              <div className="btn-group-report">
-                <span className="btn-group-label" style={{ color: "#b91c1c", fontWeight: "bold" }}>1. Pending:</span>
-                <button className="action-mini-btn btn-pdf-red" onClick={handleDownloadPendingPDF} title="Download 1. Pending (Non-Settlement) PDF">
-                  <FileText size={13} /> PDF
-                </button>
-                <button className="action-mini-btn btn-excel-green" onClick={handleDownloadPendingExcel} title="Download 1. Pending (Non-Settlement) Excel">
-                  <Download size={13} /> Excel
-                </button>
-              </div>
-
-              {/* 2. Settlement List Download Group */}
-              <div className="btn-group-report">
-                <span className="btn-group-label" style={{ color: "#15803d", fontWeight: "bold" }}>2. Settled:</span>
-                <button className="action-mini-btn btn-pdf-green" onClick={handleDownloadSettlementPDF} title="Download 2. Settlement List PDF">
-                  <FileText size={13} /> PDF
-                </button>
-                <button className="action-mini-btn btn-excel-green" onClick={handleDownloadSettlementExcel} title="Download 2. Settlement List Excel">
-                  <Download size={13} /> Excel
-                </button>
-              </div>
-
-              <button className="action-outline-btn" style={{ backgroundColor: "#0f4c81", color: "#ffffff", borderColor: "#0f4c81" }} onClick={() => setReportModalOpen(true)} title="Open Full Reports Download Center">
-                <Download size={15} /> All Reports
-              </button>
-
-              <button className="action-outline-btn" onClick={handlePrint}>
-                <Printer size={15} /> Print Register
-              </button>
-              <button className="action-outline-btn" onClick={() => setActiveView("inputs")}>
-                <Plus size={15} /> New Entry
-              </button>
-            </div>
-          </div>
-
-          <div className="register-table-wrapper">
-            <table className="due-sheet-register-table">
-              <thead>
-                {/* Super Header Row */}
-                <tr className="super-header-row">
-                  <th colSpan="10" className="super-header-1st" style={{ color: '#0f4c81', fontSize: '1.05rem', letterSpacing: '0.5px' }}>Payment</th>
-                  <th colSpan="5" className="super-header-2nd" style={{ color: '#0369a1', fontSize: '1.05rem', letterSpacing: '0.5px' }}>Invoice Received</th>
-                  <th colSpan="3" className="super-header-settlement" style={{ color: '#b45309', fontSize: '1.05rem', letterSpacing: '0.5px' }}>Settlement day</th>
-                </tr>
-                {/* Column Headers Row */}
-                <tr className="col-header-row">
-                  {/* 1st day columns (10) */}
-                  <th>Due sheet No.</th>
-                  <th>Map Button</th>
-                  <th>Received / Payment</th>
-                  <th>Invoice Status</th>
-                  <th>Date *</th>
-                  <th>Reference Type</th>
-                  <th>Reference Number</th>
-                  <th>Details *</th>
-                  <th>Transfer Mode</th>
-                  <th>Payment (₹)</th>
-
-                  {/* 2nd days columns (5) */}
-                  <th>company name</th>
-                  <th>Invoice date</th>
-                  <th>Invoice no.</th>
-                  <th>invoice amount (₹)</th>
-                  <th>
-                    <div>வவுச்சர் நிலுவை</div>
-                    <div style={{ fontSize: '0.72rem', fontWeight: 'normal', color: '#64748b' }}>Voucher Balance (₹)</div>
-                  </th>
-
-                  {/* Settlement day columns (3) */}
-                  <th>Adjusted date</th>
-                  <th>amount received From</th>
-                  <th>Reference IFHRMS/CMCHIS/NQAS</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredDueSheets.length === 0 ? (
-                  <tr>
-                    <td colSpan="18" style={{ padding: '30px', textAlign: 'center', color: '#64748b' }}>
-                      No Petty Cash Due Sheet records match the selected filter.
-                    </td>
-                  </tr>
-                ) : (
-                  filteredDueSheets.map((ds) => {
-                    const invList = ds.invoices && ds.invoices.length > 0 ? ds.invoices : [
-                      { companyName: '-', invoiceDate: '-', invoiceNo: '-', invoiceAmount: 0, balance: 0 }
-                    ];
-
-                    return invList.map((inv, idx) => (
-                      <tr key={`${ds.dueSheetNo}-${idx}`} className={idx === 0 ? 'row-merged' : 'row-subsequent'}>
-                        
-                        {/* 1st Day Data */}
-                        <td className="text-center" style={{ fontWeight: idx === 0 ? '700' : 'normal', color: idx === 0 ? '#0f4c81' : '#94a3b8' }}>
-                          {idx === 0 ? ds.dueSheetNo : '====>'}
-                        </td>
-                        <td className="text-center">
-                          {idx === 0 ? (
-                            <div style={{ display: 'flex', gap: '4px', justifyContent: 'center' }}>
-                              <button 
-                                className="map-pill-btn" 
-                                onClick={() => handleOpenMapModal(ds)}
-                                title="Click open invoice map"
-                              >
-                                <MapPin size={12} /> Map
-                              </button>
-                              <button 
-                                style={{ background: '#f59e0b', color: 'white', border: 'none', padding: '3px 6px', borderRadius: '4px', fontSize: '0.72rem', cursor: 'pointer' }}
-                                onClick={() => handleOpenCashAdvanceForm(ds)}
-                                title="Print Cash Advance Voucher"
-                              >
-                                Form
-                              </button>
-                              <button 
-                                style={{ background: '#0f766e', color: 'white', border: 'none', padding: '3px 6px', borderRadius: '4px', fontSize: '0.72rem', cursor: 'pointer' }}
-                                onClick={() => {
-                                  setSelectedDsForStage3(ds.dueSheetNo);
-                                  setActiveView('inputs');
-                                }}
-                                title="Go to Settlement (Stage 3)"
-                              >
-                                Settle
-                              </button>
-                            </div>
-                          ) : (
-                            <div className="table-action-group">
-                              <button 
-                                className="btn-add-row-mini"
-                                onClick={() => handleOpenMapModal(ds)}
-                                title="Add/Edit Invoices"
-                              >
-                                ADD Row
-                              </button>
-                              <button 
-                                className="btn-del-row-mini"
-                                onClick={() => handleOpenMapModal(ds)}
-                                title="Manage Rows"
-                              >
-                                Delete
-                              </button>
-                            </div>
-                          )}
-                        </td>
-                        <td className="text-center">{idx === 0 ? ds.receivedPayment : '====>'}</td>
-                        <td className="text-center">
-                          {idx === 0 ? (
-                            <span className={`status-badge ${(ds.invoiceStatus || '').toLowerCase().replace(/\s+/g, '-')}`}>
-                              {ds.invoiceStatus}
-                            </span>
-                          ) : '====>'}
-                        </td>
-                        <td className="text-center">{idx === 0 ? ds.entryDate : '====>'}</td>
-                        <td className="text-center">{idx === 0 ? ds.referenceType : '====>'}</td>
-                        <td className="text-center">{idx === 0 ? ds.referenceNumber : '====>'}</td>
-                        <td className="text-left" style={{ maxWidth: '160px', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                          {idx === 0 ? ds.details : '====>'}
-                        </td>
-                        <td className="text-center">{idx === 0 ? ds.transferMode : '====>'}</td>
-                        <td className="text-right currency-exp">
-                          {idx === 0 ? formatCurrency(ds.expenditureAmount) : '====>'}
-                        </td>
-
-                        {/* 2nd Days Data (Multi-Row) */}
-                        <td className="text-left" style={{ fontWeight: '500' }}>
-                          {inv.companyName || 'PENDING'}
-                        </td>
-                        <td className="text-center">{inv.invoiceDate || 'PENDING'}</td>
-                        <td className="text-center">{inv.invoiceNo && inv.invoiceNo !== '####' ? inv.invoiceNo : '-'}</td>
-                        <td className="text-right" style={{ fontWeight: '600' }}>
-                          {formatCurrency(inv.invoiceAmount)}
-                        </td>
-                        <td className="text-right currency-bal" style={{ backgroundColor: '#f0fdf4', color: '#166534', fontWeight: 'bold' }}>
-                          {inv.balance === 0 || inv.balance === '0' || inv.balance === '0.00' ? 'NIL' : formatCurrency(inv.balance)}
-                        </td>
-
-                        {/* Settlement Day Data */}
-                        <td className="text-center">
-                          {idx === 0 ? (ds.adjustedDate || 'PENDING') : '====>'}
-                        </td>
-                        <td 
-                          className="text-right currency-adj" 
-                          style={{ cursor: idx === 0 ? 'pointer' : 'default', fontWeight: 'bold' }}
-                          onClick={() => {
-                            if (idx === 0) {
-                              setSelectedDsForStage3(ds.dueSheetNo);
-                              setActiveView('inputs');
-                            }
-                          }}
-                          title={idx === 0 ? "Click to Edit / Update Settlement in Stage 3" : ""}
-                        >
-                          {idx === 0 ? (ds.amountReceivedFrom ? formatCurrency(ds.amountReceivedFrom) : '0') : '====>'}
-                        </td>
-                        <td className="text-center" style={{ fontWeight: '600' }}>
-                          {idx === 0 ? ds.referenceScheme : '====>'}
-                        </td>
-                      </tr>
-                    ));
-                  })
-                )}
-              </tbody>
-              {filteredDueSheets.length > 0 && (
-                <tfoot style={{ backgroundColor: '#f8fafc', borderTop: '2px solid #64748b', fontWeight: 'bold' }}>
-                  <tr>
-                    <td colSpan="9" style={{ textAlign: 'right', padding: '12px' }}>GRAND TOTAL:</td>
-                    <td className="text-right currency-exp" style={{ padding: '12px' }}>
-                      ₹ {formatCurrency(totalPaymentExpenditure)}
-                    </td>
-                    <td colSpan="3" style={{ textAlign: 'right', padding: '12px' }}>TOTAL INVOICED:</td>
-                    <td className="text-right currency-adj" style={{ padding: '12px' }}>
-                      ₹ {formatCurrency(totalAdjustedAmount)}
-                    </td>
-                    <td style={{ textAlign: 'right', padding: '12px' }}>TOTAL RECEIVED:</td>
-                    <td className="text-right" style={{ padding: '12px', color: '#15803d', fontWeight: 'bold' }}>
-                      ₹ {formatCurrency(totalSettledAmount)}
-                    </td>
-                    <td></td>
-                  </tr>
-                </tfoot>
-              )}
-            </table>
-          </div>
-        </main>
-      )}
 
       {/* =========================================================================
           VIEW 2: INPUT SCREENS (Screenshot 2: MASTER FILE 3-INPUT SCREENS)
@@ -1642,28 +1376,12 @@ const ManagerDueSheetRegister = () => {
             </div>
 
             <div className="input-card-body">
-              <form onSubmit={handleStage1Submit}>
-                <div className="form-row-grid">
+              <form onSubmit={handleStage1Submit} className="stage1-horizontal-form">
+                <div className="stage1-fields-row">
                   
-                  {/* Due Sheet No. (Primary Key) - Auto Generated and Non-Editable (No Edit) */}
-                  <div className="form-field">
-                    <label style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <span style={{ fontWeight: '700', color: '#1e293b' }}>Due Sheet No. (Primary Key)</span>
-                      <span style={{ 
-                        backgroundColor: '#eff6ff', 
-                        color: '#0284c7', 
-                        fontSize: '0.72rem', 
-                        fontWeight: '700',
-                        padding: '3px 8px',
-                        borderRadius: '4px',
-                        border: '1px solid #bae6fd',
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '4px'
-                      }}>
-                        <Lock size={12} /> AUTO NUMBER (NO EDIT)
-                      </span>
-                    </label>
+                  {/* 1. Due Sheet No. (Primary Key) */}
+                  <div className="stage1-field-col" style={{ width: '115px' }}>
+                    <label>Due Sheet No.</label>
                     <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
                       <input 
                         type="text" 
@@ -1675,24 +1393,21 @@ const ManagerDueSheetRegister = () => {
                           backgroundColor: '#f8fafc', 
                           color: '#0369a1', 
                           fontWeight: '800', 
-                          fontSize: '1.05rem',
+                          fontSize: '0.92rem',
                           cursor: 'not-allowed',
-                          border: '2px solid #94a3b8',
+                          border: '1px solid #cbd5e1',
                           width: '100%',
-                          paddingRight: '36px',
-                          userSelect: 'none',
-                          letterSpacing: '0.5px'
+                          paddingRight: '28px',
+                          letterSpacing: '0.3px'
                         }}
-                        title="Auto-generated Primary Key - System Protected (No Edit)"
+                        title="Auto-generated Primary Key - System Protected"
                       />
-                      <Lock size={16} color="#64748b" style={{ position: 'absolute', right: '12px', pointerEvents: 'none' }} />
+                      <Lock size={14} color="#64748b" style={{ position: 'absolute', right: '8px', pointerEvents: 'none' }} />
                     </div>
-                    <span style={{ fontSize: '0.74rem', color: '#64748b', marginTop: '4px', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                      🔒 தானாக உருவாகும் முதன்மை எண் (Auto generated - Cannot be edited manually)
-                    </span>
                   </div>
 
-                  <div className="form-field">
+                  {/* 2. Received / Payment * */}
+                  <div className="stage1-field-col" style={{ width: '125px' }}>
                     <label>Received / Payment *</label>
                     <select 
                       value={stage1Form.receivedPayment} 
@@ -1703,7 +1418,8 @@ const ManagerDueSheetRegister = () => {
                     </select>
                   </div>
 
-                  <div className="form-field">
+                  {/* 3. Invoice Status * */}
+                  <div className="stage1-field-col" style={{ width: '140px' }}>
                     <label>Invoice Status *</label>
                     <select 
                       value={stage1Form.invoiceStatus} 
@@ -1715,7 +1431,8 @@ const ManagerDueSheetRegister = () => {
                     </select>
                   </div>
 
-                  <div className="form-field">
+                  {/* 4. Date * */}
+                  <div className="stage1-field-col" style={{ width: '135px' }}>
                     <label>Date *</label>
                     <input 
                       type="date" 
@@ -1725,7 +1442,8 @@ const ManagerDueSheetRegister = () => {
                     />
                   </div>
 
-                  <div className="form-field">
+                  {/* 5. Reference Type */}
+                  <div className="stage1-field-col" style={{ width: '115px' }}>
                     <label>Reference Type</label>
                     <select 
                       value={stage1Form.referenceType} 
@@ -1738,7 +1456,8 @@ const ManagerDueSheetRegister = () => {
                     </select>
                   </div>
 
-                  <div className="form-field">
+                  {/* 6. Reference Number */}
+                  <div className="stage1-field-col" style={{ width: '140px' }}>
                     <label>Reference Number</label>
                     <input 
                       type="text" 
@@ -1748,18 +1467,21 @@ const ManagerDueSheetRegister = () => {
                     />
                   </div>
 
-                  <div className="form-field" style={{ gridColumn: 'span 2' }}>
+                  {/* 7. Details / Reasons * */}
+                  <div className="stage1-field-col" style={{ flex: '1 1 200px', minWidth: '180px' }}>
                     <label>Details / Reasons *</label>
                     <input 
                       type="text" 
-                      placeholder="e.g. Printing machine / Computer purchase / Stationery advance"
+                      placeholder="e.g. Printing machine / Computer purchase / Stationery"
                       value={stage1Form.details}
                       onChange={(e) => setStage1Form({ ...stage1Form, details: e.target.value })}
                       required
+                      style={{ width: '100%' }}
                     />
                   </div>
 
-                  <div className="form-field">
+                  {/* 8. Transfer Mode */}
+                  <div className="stage1-field-col" style={{ width: '105px' }}>
                     <label>Transfer Mode</label>
                     <select 
                       value={stage1Form.transferMode} 
@@ -1771,7 +1493,8 @@ const ManagerDueSheetRegister = () => {
                     </select>
                   </div>
 
-                  <div className="form-field">
+                  {/* 9. Payment (₹) * */}
+                  <div className="stage1-field-col" style={{ width: '100px' }}>
                     <label>Payment (₹) *</label>
                     <input 
                       type="number" 
@@ -1781,15 +1504,17 @@ const ManagerDueSheetRegister = () => {
                       value={stage1Form.paymentAmount}
                       onChange={(e) => setStage1Form({ ...stage1Form, paymentAmount: e.target.value })}
                       required
-                      style={{ fontWeight: 'bold', color: '#dc2626' }}
+                      style={{ fontWeight: 'bold', color: '#1e293b' }}
                     />
                   </div>
-                </div>
 
-                <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '10px' }}>
-                  <button type="submit" className="btn-save-stage">
-                    <Save size={16} /> Save 1st Input Entry ({nextDueSheetNo})
-                  </button>
+                  {/* 10. Inline Save Button */}
+                  <div className="stage1-field-col" style={{ flexShrink: 0 }}>
+                    <button type="submit" className="btn-save-stage1-inline">
+                      <Save size={15} /> Save 1st Input Entry ({nextDueSheetNo})
+                    </button>
+                  </div>
+
                 </div>
               </form>
 
