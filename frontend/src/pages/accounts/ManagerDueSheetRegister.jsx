@@ -2175,6 +2175,109 @@ const ManagerDueSheetRegister = () => {
       )}
 
       {/* =========================================================================
+          REPORT DOWNLOAD CENTER MODAL (1. Pending Non-Settlement | 2. Settlement List)
+          ========================================================================= */}
+      {reportModalOpen && (
+        <div className="report-modal-overlay">
+          <div className="report-modal-dialog">
+            <div className="report-modal-header">
+              <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                <Download size={22} color="#0f4c81" />
+                <h3 style={{ margin: 0, color: "#0f4c81", fontSize: "1.25rem" }}>
+                  Petty Cash Reports & Downloads (அறிக்கைகள் பதிவிறக்கம்)
+                </h3>
+              </div>
+              <button className="btn-close-modal" onClick={() => setReportModalOpen(false)} style={{ background: "transparent", border: "none", cursor: "pointer", color: "#64748b" }}>
+                <X size={20} />
+              </button>
+            </div>
+
+            <div className="report-modal-body">
+              
+              {/* Report 1 Card: Pending Non-Settlement */}
+              <div className="report-card-item pending-card">
+                <div className="report-card-info">
+                  <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                    <span className="report-badge-red">1</span>
+                    <h4 style={{ margin: 0, color: "#b91c1c" }}>1. Pending (Non-Settlement) Report</h4>
+                  </div>
+                  <p style={{ margin: "4px 0 0 0", fontSize: "0.85rem", color: "#64748b" }}>
+                    நிலுவை பட்டியல் — Voucher சமர்ப்பிக்கப்படாத அல்லது தீர்வு செய்யப்படாத Due Sheet விபரங்கள்
+                  </p>
+                  <div className="report-stats-pill red">
+                    {getPendingDueSheets().length} Records &nbsp;|&nbsp; Net Pending: ₹ {formatCurrency(getPendingDueSheets().reduce((s, ds) => s + Math.max(0, parseFloat(ds.expenditureAmount || 0) - parseFloat(ds.amountReceivedFrom || 0)), 0))}
+                  </div>
+                </div>
+                <div className="report-card-actions">
+                  <button className="btn-download-pdf red" onClick={handleDownloadPendingPDF}>
+                    <FileText size={15} /> Download PDF
+                  </button>
+                  <button className="btn-download-excel" onClick={handleDownloadPendingExcel}>
+                    <Download size={15} /> Download Excel
+                  </button>
+                </div>
+              </div>
+
+              {/* Report 2 Card: Settlement List */}
+              <div className="report-card-item settlement-card">
+                <div className="report-card-info">
+                  <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                    <span className="report-badge-green">2</span>
+                    <h4 style={{ margin: 0, color: "#15803d" }}>2. Settlement List Report</h4>
+                  </div>
+                  <p style={{ margin: "4px 0 0 0", fontSize: "0.85rem", color: "#64748b" }}>
+                    முடிக்கப்பட்ட தீர்வு பட்டியல் — IFHRMS / CMCHIS / NQAS மூலம் தொகை பெறப்பட்டு முடிக்கப்பட்டவை
+                  </p>
+                  <div className="report-stats-pill green">
+                    {getSettledDueSheets().length} Records &nbsp;|&nbsp; Total Settled: ₹ {formatCurrency(getSettledDueSheets().reduce((s, ds) => s + parseFloat(ds.amountReceivedFrom || 0), 0))}
+                  </div>
+                </div>
+                <div className="report-card-actions">
+                  <button className="btn-download-pdf green" onClick={handleDownloadSettlementPDF}>
+                    <FileText size={15} /> Download PDF
+                  </button>
+                  <button className="btn-download-excel" onClick={handleDownloadSettlementExcel}>
+                    <Download size={15} /> Download Excel
+                  </button>
+                </div>
+              </div>
+
+              {/* Report 3 Card: Master Register */}
+              <div className="report-card-item master-card">
+                <div className="report-card-info">
+                  <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                    <span className="report-badge-blue">3</span>
+                    <h4 style={{ margin: 0, color: "#0f4c81" }}>3. Complete Due Sheet Master Register</h4>
+                  </div>
+                  <p style={{ margin: "4px 0 0 0", fontSize: "0.85rem", color: "#64748b" }}>
+                    முழு பதிவேடு — Payment, Invoices & Settlement அடங்கிய அனைத்து பதிவுகளின் விரிவான அறிக்கை
+                  </p>
+                  <div className="report-stats-pill blue">
+                    {filteredDueSheets.length} Records &nbsp;|&nbsp; Grand Total: ₹ {formatCurrency(totalPaymentExpenditure)}
+                  </div>
+                </div>
+                <div className="report-card-actions">
+                  <button className="btn-download-pdf blue" onClick={handleDownloadMasterPDF}>
+                    <FileText size={15} /> Master PDF
+                  </button>
+                  <button className="btn-download-excel" onClick={handleExportCSV}>
+                    <Download size={15} /> Master Excel
+                  </button>
+                </div>
+              </div>
+
+            </div>
+
+            <div className="report-modal-footer">
+              <button className="action-outline-btn" onClick={() => setReportModalOpen(false)}>
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* =========================================================================
           MODAL 1: INVOICE MAP (Opened by Map button from Register or 1st Input)
           ========================================================================= */}
       {mapModalOpen && activeModalDueSheet && (
