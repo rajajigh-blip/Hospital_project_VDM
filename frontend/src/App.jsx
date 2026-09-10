@@ -35,6 +35,9 @@ import PaidBillLoginPage from './pages/PaidBillLoginPage';
 import PaidBillRegisterPage from './pages/PaidBillRegisterPage';
 import PaidBillDashboard from './pages/PaidBillDashboard';
 import ManagerDueSheetRegister from './pages/accounts/ManagerDueSheetRegister';
+import PettyCashLoginPage from './pages/accounts/PettyCashLoginPage';
+import PettyCashRegisterPage from './pages/accounts/PettyCashRegisterPage';
+import PettyCashPasswordResetPage from './pages/accounts/PettyCashPasswordResetPage';
 
 
 import { useAutoLogout } from './hooks/useAutoLogout';
@@ -321,10 +324,13 @@ function AppLayout() {
           } />
 
           {/* Petty Cash Temporary Advance (Due Sheet Register) */}
+          <Route path="/petty-cash-login" element={<PettyCashLoginPage />} />
+          <Route path="/petty-cash-register" element={<PettyCashRegisterPage />} />
+          <Route path="/petty-cash-reset-password" element={<PettyCashPasswordResetPage />} />
           <Route path="/petty-cash-dashboard" element={<ManagerDueSheetRegister />} />
-          <Route path="/petty-cash" element={<Navigate to="/petty-cash-dashboard" replace />} />
-          <Route path="/manager" element={<Navigate to="/petty-cash-dashboard" replace />} />
-          <Route path="/manager-dashboard" element={<Navigate to="/petty-cash-dashboard" replace />} />
+          <Route path="/petty-cash" element={<Navigate to="/petty-cash-login" replace />} />
+          <Route path="/manager" element={<Navigate to="/petty-cash-login" replace />} />
+          <Route path="/manager-dashboard" element={<Navigate to="/petty-cash-login" replace />} />
 
           <Route path="/discharge" element={
             <ProtectedRoute allowedRoles={['ADMIN']} redirectTo="/login">

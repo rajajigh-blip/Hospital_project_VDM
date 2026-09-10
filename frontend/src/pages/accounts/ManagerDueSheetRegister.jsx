@@ -1,5 +1,6 @@
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
+import * as XLSX from 'xlsx';
 import React, { useState, useEffect, useMemo } from 'react';
 import { 
   FileSpreadsheet, 
@@ -27,164 +28,19 @@ import {
   ArrowLeft,
   Lock,
   Zap,
-  ArrowRight
+  ArrowRight,
+  LogOut,
+  ShieldCheck,
+  ShieldAlert,
+  KeyRound
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import './ManagerDueSheetRegister.css';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
 
-// Default initial data exactly replicating user screenshots 1 and 2
-const INITIAL_DUE_SHEETS = [
-  {
-    id: 4,
-    dueSheetNo: 'DS-0004',
-    receivedPayment: 'Payment',
-    invoiceStatus: 'Pending',
-    entryDate: '2026-09-01',
-    referenceType: 'Cheque',
-    referenceNumber: '456123',
-    details: 'sangubalan',
-    transferMode: 'BANK',
-    expenditureAmount: 60000,
-    employeeName: 'sangubalan',
-    employeeCode: 'EMP-1042',
-    designation: 'Staff',
-    department: 'Printing / Store',
-    invoices: [
-      {
-        id: 'inv-41',
-        companyName: 'Printing machine',
-        invoiceDate: '2026-09-02',
-        invoiceNo: '12',
-        invoiceAmount: 10000,
-        balance: 50000
-      },
-      {
-        id: 'inv-42',
-        companyName: 'jothi paper store virudhachalam',
-        invoiceDate: '2026-09-03',
-        invoiceNo: '13',
-        invoiceAmount: 20000,
-        balance: 30000
-      },
-      {
-        id: 'inv-43',
-        companyName: 'jothi paper store virudhachalam',
-        invoiceDate: '2026-09-03',
-        invoiceNo: '14',
-        invoiceAmount: 30000,
-        balance: 0
-      }
-    ],
-    adjustedDate: '2026-09-01',
-    amountReceivedFrom: 60000,
-    referenceScheme: 'CMCHIS',
-    remarks: 'Payment advance recorded',
-    finalStatus: 'Pending'
-  },
-  {
-    id: 1,
-    dueSheetNo: 'DS-0001',
-    receivedPayment: 'Payment',
-    invoiceStatus: 'changed invoice',
-    entryDate: '2026-01-01',
-    referenceType: 'Cheque',
-    referenceNumber: '456123',
-    details: 'Printing machine',
-    transferMode: 'BANK',
-    expenditureAmount: 50000,
-    employeeName: 'Sangu balan',
-    employeeCode: 'EMP-1042',
-    designation: 'Staff',
-    department: 'Printing / Store',
-    invoices: [
-      {
-        id: 'inv-1',
-        companyName: 'Printer care Virudhachalam',
-        invoiceDate: '2026-08-01',
-        invoiceNo: '142',
-        invoiceAmount: 15000,
-        balance: 20000
-      },
-      {
-        id: 'inv-2',
-        companyName: 'Velan Computer',
-        invoiceDate: '2026-08-01',
-        invoiceNo: '143',
-        invoiceAmount: 10000,
-        balance: 0
-      }
-    ],
-    adjustedDate: '2026-09-01',
-    amountReceivedFrom: 35000,
-    referenceScheme: 'CMCHIS',
-    remarks: 'Received from CMCHIS',
-    finalStatus: 'Partially Adjusted'
-  },
-  {
-    id: 2,
-    dueSheetNo: 'DS-0002',
-    receivedPayment: 'Payment',
-    invoiceStatus: 'Invoice received',
-    entryDate: '2026-01-05',
-    referenceType: 'Cash',
-    referenceNumber: '-',
-    details: 'Computer purchase',
-    transferMode: 'CASH',
-    expenditureAmount: 35000,
-    employeeName: 'Ramesh Kumar',
-    employeeCode: 'EMP-1088',
-    designation: 'Assistant',
-    department: 'IT / Computer',
-    invoices: [
-      {
-        id: 'inv-3',
-        companyName: 'Welan computer virudhachalam',
-        invoiceDate: '2026-08-01',
-        invoiceNo: '143',
-        invoiceAmount: 25000,
-        balance: 0
-      }
-    ],
-    adjustedDate: '2026-09-10',
-    amountReceivedFrom: 35000,
-    referenceScheme: 'IFHRMS',
-    remarks: 'Received from IFHRMS',
-    finalStatus: 'Closed'
-  },
-  {
-    id: 3,
-    dueSheetNo: 'DS-0003',
-    receivedPayment: 'Payment',
-    invoiceStatus: 'Pending',
-    entryDate: '2026-01-10',
-    referenceType: 'Transfer',
-    referenceNumber: 'TRF789',
-    details: 'Stationery advance',
-    transferMode: 'ONLINE',
-    expenditureAmount: 25000,
-    employeeName: 'Murugan K',
-    employeeCode: 'EMP-1102',
-    designation: 'Store Keeper',
-    department: 'General Store',
-    invoices: [
-      {
-        id: 'inv-4',
-        companyName: 'Senthil paper store virudhachalam',
-        invoiceDate: 'PENDING',
-        invoiceNo: '145',
-        invoiceAmount: 10000,
-        balance: 10000
-      }
-    ],
-    adjustedDate: '2026-09-15',
-    amountReceivedFrom: 10000,
-    referenceScheme: 'NQAS',
-    remarks: 'Received from NQAS',
-    finalStatus: 'Partially Adjusted'
-  }
-];
+// Default initial data: Empty by default (Petty Cash Temporary Advance records removed)
+const INITIAL_DUE_SHEETS = [];
 
 // Calculate running voucher balance (வவுச்சர் நிலுவை) for an array of invoice rows given advance amount
 const calculateRunningVoucherBalance = (invoiceList, advanceAmount) => {
@@ -207,7 +63,12 @@ const formatCurrency = (val) => {
   return num.toLocaleString('en-IN');
 };
 
-const LOCAL_STORAGE_KEY = 'petty_cash_temporary_advance_data_v3';
+// Purge previous cached mock/demo data from browser storage
+['petty_cash_temporary_advance_data_v1', 'petty_cash_temporary_advance_data_v2', 'petty_cash_temporary_advance_data_v3'].forEach(k => {
+  try { localStorage.removeItem(k); } catch (e) {}
+});
+
+const LOCAL_STORAGE_KEY = 'petty_cash_temporary_advance_data_v4';
 
 const ManagerDueSheetRegister = () => {
   const navigate = useNavigate();
@@ -215,10 +76,30 @@ const ManagerDueSheetRegister = () => {
   // Navigation View: 'inputs' (Screenshot 2) | 'planMap'
   const [activeView, setActiveView] = useState('inputs');
   const [reportModalOpen, setReportModalOpen] = useState(false);
+  const [totalDueSheetModalOpen, setTotalDueSheetModalOpen] = useState(false);
+  const [totalModalSearch, setTotalModalSearch] = useState('');
+  const [totalModalStatus, setTotalModalStatus] = useState('ALL');
+  const [expandedDueSheetNo, setExpandedDueSheetNo] = useState(null);
   const [dueSheets, setDueSheets] = useState([]);
   const [loading, setLoading] = useState(false);
   const [successMsg, setSuccessMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
+  const [toast, setToast] = useState(null);
+  const toastTimerRef = React.useRef(null);
+
+  // Authenticated User & Higher Official / Admin Permission State
+  const [currentUser, setCurrentUser] = useState(() => {
+    try {
+      const stored = localStorage.getItem('pettyCashUser');
+      return stored ? JSON.parse(stored) : { name: 'Hospital Staff', role: 'ADMIN_OFFICIAL', identifier: 'admin' };
+    } catch (e) {
+      return { name: 'Hospital Staff', role: 'ADMIN_OFFICIAL', identifier: 'admin' };
+    }
+  });
+  const [officialModalOpen, setOfficialModalOpen] = useState(false);
+  const [adminPin, setAdminPin] = useState('');
+  const [adminPinError, setAdminPinError] = useState('');
+  const [pendingAdminAction, setPendingAdminAction] = useState(null);
 
   // Filters
   const [searchQuery, setSearchQuery] = useState('');
@@ -380,12 +261,35 @@ const ManagerDueSheetRegister = () => {
     localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(data));
   };
 
+  const showToast = (type, message, title = '') => {
+    if (toastTimerRef.current) {
+      clearTimeout(toastTimerRef.current);
+    }
+    const defaultTitles = {
+      save: 'Saved Successfully!',
+      delete: 'Deleted Successfully!',
+      complete: 'Completed!',
+      error: 'Error / Warning',
+      info: 'Notification'
+    };
+    setToast({
+      type,
+      title: title || defaultTitles[type] || 'Notification',
+      message
+    });
+    toastTimerRef.current = setTimeout(() => {
+      setToast(null);
+    }, 4500);
+  };
+
   const showNotification = (msg, isError = false) => {
     if (isError) {
       setErrorMsg(msg);
+      showToast('error', msg, 'Action Failed');
       setTimeout(() => setErrorMsg(''), 4000);
     } else {
       setSuccessMsg(msg);
+      showToast('save', msg, 'Success');
       setTimeout(() => setSuccessMsg(''), 4000);
     }
   };
@@ -465,7 +369,7 @@ const ManagerDueSheetRegister = () => {
     const updated = [newEntry, ...dueSheets];
     setDueSheets(updated);
     saveToLocalStorage(updated);
-    showNotification(`Petty Cash Advance ${newEntry.dueSheetNo} created successfully!`);
+    showToast('save', `1st Input Record ${newEntry.dueSheetNo} saved successfully!`, 'Saved Successfully!');
 
     // Reset Form
     setStage1Form({
@@ -494,11 +398,16 @@ const ManagerDueSheetRegister = () => {
       if (target) {
         const advanceAmt = parseFloat(target.expenditureAmount || 0);
         setStage2Invoices(calculateRunningVoucherBalance(target.invoices || [], advanceAmt));
+      } else {
+        setStage2Invoices([]);
       }
     } else if (dueSheets.length > 0) {
       setSelectedDsForStage2(dueSheets[0].dueSheetNo);
       const advanceAmt = parseFloat(dueSheets[0].expenditureAmount || 0);
       setStage2Invoices(calculateRunningVoucherBalance(dueSheets[0].invoices || [], advanceAmt));
+    } else {
+      setSelectedDsForStage2('');
+      setStage2Invoices([]);
     }
   }, [selectedDsForStage2, dueSheets]);
 
@@ -531,9 +440,14 @@ const ManagerDueSheetRegister = () => {
           remarks: target.remarks || 'Received from CMCHIS',
           finalStatus: target.finalStatus || 'Partially Adjusted'
         });
+      } else {
+        setStage3Invoices([]);
       }
     } else if (dueSheets.length > 0) {
       setSelectedDsForStage3(dueSheets[0].dueSheetNo);
+    } else {
+      setSelectedDsForStage3('');
+      setStage3Invoices([]);
     }
   }, [selectedDsForStage3, dueSheets]);
 
@@ -589,7 +503,7 @@ const ManagerDueSheetRegister = () => {
 
   const handleDeleteInvoiceRow = (index) => {
     if (stage2Invoices.length <= 1) {
-      showNotification('At least one invoice row is required.', true);
+      showToast('error', 'At least one invoice row is required.', 'Cannot Delete');
       return;
     }
     const updated = stage2Invoices.filter((_, i) => i !== index);
@@ -600,6 +514,57 @@ const ManagerDueSheetRegister = () => {
       updated[i].balance = rem;
     }
     setStage2Invoices(updated);
+    showToast('delete', 'Sub-voucher invoice row deleted successfully!', 'Deleted Successfully!');
+  };
+
+  // Logout Handler (media_1789055217957.png)
+  const handleLogout = () => {
+    localStorage.removeItem('pettyCashToken');
+    localStorage.removeItem('pettyCashUser');
+    showToast('info', 'Logged out successfully from Petty Cash system.', 'Session Ended');
+    setTimeout(() => {
+      navigate('/petty-cash-login');
+    }, 300);
+  };
+
+  // Higher Official / Admin Permission Check for Sensitive Actions
+  const executeWithAdminPermission = (actionDescription, callback) => {
+    if (currentUser?.role === 'ADMIN_OFFICIAL') {
+      callback();
+      return;
+    }
+    setPendingAdminAction({ description: actionDescription, callback });
+    setAdminPin('');
+    setAdminPinError('');
+    setOfficialModalOpen(true);
+  };
+
+  const handleVerifyAdminPin = (e) => {
+    e.preventDefault();
+    const pin = (adminPin || '').trim();
+    const isValid = pin === '123456' || pin === 'admin123' || pin === 'Rajaji@132134' || pin === 'superintendent' || pin === 'jao123';
+    
+    if (isValid) {
+      setOfficialModalOpen(false);
+      showToast('save', 'Higher Official / Admin permission verified!', 'Authorized');
+      if (pendingAdminAction && pendingAdminAction.callback) {
+        pendingAdminAction.callback();
+      }
+      setPendingAdminAction(null);
+    } else {
+      setAdminPinError('Invalid Higher Official / Admin PIN or Password. Please try again.');
+    }
+  };
+
+  const handleDeleteDueSheet = (dueSheetNo) => {
+    executeWithAdminPermission(`Delete Due Sheet ${dueSheetNo}`, () => {
+      if (window.confirm(`Are you sure you want to delete Due Sheet ${dueSheetNo}?`)) {
+        const updated = dueSheets.filter(d => d.dueSheetNo !== dueSheetNo);
+        setDueSheets(updated);
+        saveToLocalStorage(updated);
+        showToast('delete', `Due Sheet ${dueSheetNo} deleted successfully!`, 'Deleted Successfully!');
+      }
+    });
   };
 
   const handleInvoiceChange = (index, field, value) => {
@@ -609,7 +574,7 @@ const ManagerDueSheetRegister = () => {
       [field]: value
     };
 
-    // Recalculate running வவுச்சர் நிலுவை for every row instantly
+    // Recalculate running voucher balance for every row instantly
     let rem = selectedDsAdvance;
     for (let i = 0; i < updated.length; i++) {
       const amt = parseFloat(updated[i]?.invoiceAmount) || 0;
@@ -621,7 +586,7 @@ const ManagerDueSheetRegister = () => {
 
   const handleSaveStage2Invoices = async () => {
     if (!selectedDsForStage2) {
-      showNotification('Please select a Due Sheet No.', true);
+      showToast('error', 'Please select a Due Sheet No.', 'Validation Error');
       return;
     }
 
@@ -670,7 +635,7 @@ const ManagerDueSheetRegister = () => {
 
     setDueSheets(updatedSheets);
     saveToLocalStorage(updatedSheets);
-    showNotification(`Invoices for ${selectedDsForStage2} saved successfully! வவுச்சர் நிலுவை: ₹ ${netBal.toLocaleString('en-IN')}`);
+    showToast('save', `2nd Input Invoices for ${selectedDsForStage2} saved! Voucher Balance: ₹ ${netBal.toLocaleString('en-IN')}`, 'Saved Successfully!');
   };
 
   // Stage 3 Sub-Voucher Bill-by-Bill Handlers
@@ -701,13 +666,13 @@ const ManagerDueSheetRegister = () => {
       };
     });
     setStage3Invoices(updated);
-    showNotification('All bills set to 100% full adjustment amount!');
+    showToast('complete', 'All sub-voucher bills auto-adjusted to 100%! Ready to save & complete.', 'Bills Adjusted!');
   };
 
   const handleSaveStage3Settlement = async (e) => {
     if (e && e.preventDefault) e.preventDefault();
     if (!selectedDsForStage3) {
-      showNotification('Please select a Due Sheet No.', true);
+      showToast('error', 'Please select a Due Sheet No.', 'Validation Error');
       return;
     }
 
@@ -759,7 +724,20 @@ const ManagerDueSheetRegister = () => {
 
     setDueSheets(updatedSheets);
     saveToLocalStorage(updatedSheets);
-    showNotification(`Sub-voucher settlement for ${selectedDsForStage3} updated! Total Settled: ₹ ${totalAdjusted.toLocaleString('en-IN')}`);
+
+    if (calcStatus === 'Closed') {
+      showToast(
+        'complete',
+        `Due Sheet ${selectedDsForStage3} Settlement Completed! — Total Settled: ₹ ${totalAdjusted.toLocaleString('en-IN')}, Balance: NIL (₹ 0). Status: Closed ✓`,
+        'Completed!'
+      );
+    } else {
+      showToast(
+        'save',
+        `Sub-voucher settlement for ${selectedDsForStage3} saved successfully! — Settled: ₹ ${totalAdjusted.toLocaleString('en-IN')}, Balance: ₹ ${netBal.toLocaleString('en-IN')}`,
+        'Saved Successfully!'
+      );
+    }
   };
 
   // Modal Map actions
@@ -814,7 +792,7 @@ const ManagerDueSheetRegister = () => {
 
   const handleModalDeleteRow = (index) => {
     if (!activeModalDueSheet || activeModalDueSheet.invoices.length <= 1) {
-      showNotification('At least one invoice row is required.', true);
+      showToast('error', 'At least one invoice row is required.', 'Cannot Delete');
       return;
     }
     const filtered = activeModalDueSheet.invoices.filter((_, i) => i !== index);
@@ -830,6 +808,7 @@ const ManagerDueSheetRegister = () => {
       ...activeModalDueSheet,
       invoices: updatedInvs
     });
+    showToast('delete', 'Invoice row deleted from map!', 'Deleted Successfully!');
   };
 
   const handleModalInvoiceChange = (index, field, value) => {
@@ -899,7 +878,7 @@ const ManagerDueSheetRegister = () => {
     setDueSheets(updatedSheets);
     saveToLocalStorage(updatedSheets);
     setMapModalOpen(false);
-    showNotification(`Invoices updated for ${activeModalDueSheet.dueSheetNo}! வவுச்சர் நிலுவை: ₹ ${netBal.toLocaleString('en-IN')}`);
+    showToast('save', `Invoice Map for ${activeModalDueSheet.dueSheetNo} saved! Voucher Balance: ₹ ${netBal.toLocaleString('en-IN')}`, 'Saved Successfully!');
   };
 
   // Cash Advance Form (Voucher) Open
@@ -971,6 +950,34 @@ const ManagerDueSheetRegister = () => {
 
   const netPendingBalance = Math.max(0, totalPaymentExpenditure - totalAdjustedAmount);
 
+  // Total Due Sheet Modal Filtered List (with Auto Sl. No support)
+  const modalFilteredDueSheets = useMemo(() => {
+    return dueSheets.filter((ds, idx) => {
+      const q = (totalModalSearch || '').toLowerCase().trim();
+      const slNo = String(idx + 1);
+      const matchesSearch = !q || (
+        slNo === q ||
+        (ds.dueSheetNo && ds.dueSheetNo.toLowerCase().includes(q)) ||
+        (ds.details && ds.details.toLowerCase().includes(q)) ||
+        (ds.employeeName && ds.employeeName.toLowerCase().includes(q)) ||
+        (ds.referenceNumber && ds.referenceNumber.toLowerCase().includes(q)) ||
+        (ds.transferMode && ds.transferMode.toLowerCase().includes(q)) ||
+        (ds.invoices && ds.invoices.some(inv => 
+          (inv.companyName && inv.companyName.toLowerCase().includes(q)) || 
+          (inv.invoiceNo && inv.invoiceNo.toLowerCase().includes(q))
+        ))
+      );
+
+      const matchesStatus = totalModalStatus === 'ALL' || (
+        totalModalStatus === 'Closed' ? ds.finalStatus === 'Closed' :
+        totalModalStatus === 'Pending' ? (ds.finalStatus === 'Pending' || ds.finalStatus === 'Invoice Pending') :
+        totalModalStatus === 'Partially Adjusted' ? ds.finalStatus === 'Partially Adjusted' : true
+      );
+
+      return matchesSearch && matchesStatus;
+    });
+  }, [dueSheets, totalModalSearch, totalModalStatus]);
+
   // =========================================================================
   // 1. PENDING (NON-SETTLEMENT) & 2. SETTLEMENT LIST REPORT GENERATORS (PDF & EXCEL)
   // =========================================================================
@@ -1006,7 +1013,7 @@ const ManagerDueSheetRegister = () => {
       
       doc.setFontSize(8.5);
       doc.setTextColor(100, 116, 139);
-      doc.text(`தற்காலிக முன்பணம் - நிலுவைப் பட்டியல் (செட்டில் ஆகாதவை) | Date: ${new Date().toLocaleDateString('en-GB')} | Total Records: ${list.length}`, 14, 23);
+      doc.text(`Temporary Advance - Pending (Non-Settlement) Report | Date: ${new Date().toLocaleDateString('en-GB')} | Total Records: ${list.length}`, 14, 23);
 
       const tableRows = [];
       let totExp = 0;
@@ -1130,7 +1137,7 @@ const ManagerDueSheetRegister = () => {
       
       doc.setFontSize(8.5);
       doc.setTextColor(100, 116, 139);
-      doc.text(`தற்காலிக முன்பணம் - முடிக்கப்பட்ட தீர்வு பட்டியல் (Settled Due Sheets) | Date: ${new Date().toLocaleDateString('en-GB')} | Total Records: ${list.length}`, 14, 23);
+      doc.text(`Temporary Advance - Settlement List Report (Settled Due Sheets) | Date: ${new Date().toLocaleDateString('en-GB')} | Total Records: ${list.length}`, 14, 23);
 
       const tableRows = [];
       let totExp = 0;
@@ -1243,7 +1250,7 @@ const ManagerDueSheetRegister = () => {
       doc.text("PETTY CASH TEMPORARY ADVANCE - DUE SHEET MASTER REGISTER", 14, 18);
       doc.setFontSize(8.5);
       doc.setTextColor(100, 116, 139);
-      doc.text(`முழு பதிவேடு | Generated: ${new Date().toLocaleDateString('en-GB')} | Total Records: ${filteredDueSheets.length}`, 14, 23);
+      doc.text(`Master Register | Generated: ${new Date().toLocaleDateString('en-GB')} | Total Records: ${filteredDueSheets.length}`, 14, 23);
 
       const tableRows = [];
       filteredDueSheets.forEach(ds => {
@@ -1340,6 +1347,551 @@ const ManagerDueSheetRegister = () => {
     document.body.removeChild(link);
   };
 
+  // ==========================================
+  // STAGE 1, 2, 3 PDF & EXCEL REPORT HANDLERS
+  // Matching user's exact spreadsheet formats
+  // ==========================================
+
+  // 1. Stage 1 Reports (Picture 1: Due Sheet No, Reference Number, Details *, Resons, Payment)
+  const handleDownloadStage1Excel = () => {
+    try {
+      const rows = dueSheets.map((ds, idx) => {
+        const dsNum = ds.dueSheetNo ? ds.dueSheetNo.replace(/^DS-0*/i, '') || ds.dueSheetNo : (idx + 1);
+        const amt = parseFloat(ds.expenditureAmount) || 0;
+        return {
+          'Due Sheet No': isNaN(Number(dsNum)) ? dsNum : Number(dsNum),
+          'Reference Number': ds.referenceNumber && ds.referenceNumber !== '-' ? ds.referenceNumber : '',
+          'Details *': ds.employeeName || ds.details || '',
+          'Resons': ds.details || '',
+          'Payment (₹)': amt > 0 ? amt : ''
+        };
+      });
+
+      const totalPayment = dueSheets.reduce((sum, ds) => sum + (parseFloat(ds.expenditureAmount) || 0), 0);
+      rows.push({
+        'Due Sheet No': 'Total',
+        'Reference Number': '',
+        'Details *': '',
+        'Resons': '',
+        'Payment (₹)': totalPayment
+      });
+
+      const wb = XLSX.utils.book_new();
+      const ws = XLSX.utils.json_to_sheet(rows);
+      ws['!cols'] = [{ wch: 14 }, { wch: 18 }, { wch: 25 }, { wch: 25 }, { wch: 16 }];
+      XLSX.utils.book_append_sheet(wb, ws, "Stage 1 Payment Report");
+      XLSX.writeFile(wb, `Stage1_Payment_Report_${new Date().toISOString().split('T')[0]}.xlsx`);
+      showToast('complete', 'Stage 1 Excel report downloaded successfully!', 'Excel Downloaded');
+    } catch (err) {
+      console.error('Stage 1 Excel Error', err);
+      showToast('error', 'Failed to generate Stage 1 Excel report', 'Export Error');
+    }
+  };
+
+  const handleDownloadStage1PDF = () => {
+    try {
+      const doc = new jsPDF('p', 'mm', 'a4');
+      doc.setFontSize(14);
+      doc.setTextColor(30, 58, 138);
+      doc.text("Government Hospital Virudhachalam", 14, 14);
+      doc.setFontSize(10.5);
+      doc.setTextColor(71, 85, 105);
+      doc.text("Stage 1 - Payment / Due Sheet Register Report", 14, 21);
+
+      const tableRows = dueSheets.map((ds, idx) => {
+        const dsNum = ds.dueSheetNo ? ds.dueSheetNo.replace(/^DS-0*/i, '') || ds.dueSheetNo : (idx + 1);
+        const amt = parseFloat(ds.expenditureAmount) || 0;
+        return [
+          dsNum,
+          ds.referenceNumber && ds.referenceNumber !== '-' ? ds.referenceNumber : '-',
+          ds.employeeName || ds.details || '-',
+          ds.details || '-',
+          amt > 0 ? `Rs. ${formatCurrency(amt)}` : '-'
+        ];
+      });
+
+      const totalPayment = dueSheets.reduce((sum, ds) => sum + (parseFloat(ds.expenditureAmount) || 0), 0);
+
+      autoTable(doc, {
+        startY: 26,
+        head: [['Due Sheet No', 'Reference Number', 'Details *', 'Resons', 'Payment (Rs.)']],
+        body: tableRows,
+        foot: [['Total', '', '', '', `Rs. ${formatCurrency(totalPayment)}`]],
+        theme: 'grid',
+        headStyles: { fillColor: [41, 98, 255], textColor: 255, fontStyle: 'bold', halign: 'center' },
+        footStyles: { fillColor: [241, 245, 249], textColor: [30, 58, 138], fontStyle: 'bold' },
+        styles: { fontSize: 8.5, cellPadding: 2.8 },
+        columnStyles: {
+          0: { halign: 'center', cellWidth: 26 },
+          1: { halign: 'center', cellWidth: 34 },
+          2: { cellWidth: 46 },
+          3: { cellWidth: 46 },
+          4: { halign: 'right', cellWidth: 32 }
+        }
+      });
+
+      doc.save(`Stage1_Payment_Report_${new Date().toISOString().split('T')[0]}.pdf`);
+      showToast('complete', 'Stage 1 PDF report downloaded successfully!', 'PDF Downloaded');
+    } catch (err) {
+      console.error('Stage 1 PDF Error', err);
+      showToast('error', 'Failed to generate Stage 1 PDF report', 'Export Error');
+    }
+  };
+
+  // 2. Stage 2 Reports (Picture 2: Due Sheet No, Payment (₹), Target: "bb+sub vouchers")
+  const handleDownloadStage2Excel = () => {
+    try {
+      const summaryRows = dueSheets.map((ds, idx) => {
+        const dsNum = ds.dueSheetNo ? ds.dueSheetNo.replace(/^DS-0*/i, '') || ds.dueSheetNo : (idx + 1);
+        const amt = parseFloat(ds.expenditureAmount) || 0;
+        return {
+          'Due Sheet No': isNaN(Number(dsNum)) ? dsNum : Number(dsNum),
+          'Payment (₹)': amt > 0 ? amt : '',
+          'Target': 'bb+sub vouchers'
+        };
+      });
+
+      const totalPayment = dueSheets.reduce((sum, ds) => sum + (parseFloat(ds.expenditureAmount) || 0), 0);
+      summaryRows.push({
+        'Due Sheet No': 'Total',
+        'Payment (₹)': totalPayment,
+        'Target': ''
+      });
+
+      const detailedRows = [];
+      dueSheets.forEach((ds, idx) => {
+        const dsNum = ds.dueSheetNo ? ds.dueSheetNo.replace(/^DS-0*/i, '') || ds.dueSheetNo : (idx + 1);
+        const invList = ds.invoices && ds.invoices.length > 0 ? ds.invoices : [{ companyName: '-', invoiceDate: '-', invoiceNo: '-', invoiceAmount: 0, balance: 0 }];
+        invList.forEach(inv => {
+          detailedRows.push({
+            'Due Sheet No': isNaN(Number(dsNum)) ? dsNum : Number(dsNum),
+            'Due Sheet Code': ds.dueSheetNo,
+            'Payment (₹)': parseFloat(ds.expenditureAmount) || 0,
+            'Target': 'bb+sub vouchers',
+            'Company Name': inv.companyName || '-',
+            'Invoice Date': inv.invoiceDate || '-',
+            'Invoice No': inv.invoiceNo || '-',
+            'Invoice Amount (₹)': parseFloat(inv.invoiceAmount) || 0,
+            'Voucher Balance (₹)': parseFloat(inv.balance) || 0
+          });
+        });
+      });
+
+      const wb = XLSX.utils.book_new();
+      const ws1 = XLSX.utils.json_to_sheet(summaryRows);
+      ws1['!cols'] = [{ wch: 15 }, { wch: 18 }, { wch: 25 }];
+      XLSX.utils.book_append_sheet(wb, ws1, "Stage 2 - Target Summary");
+
+      const ws2 = XLSX.utils.json_to_sheet(detailedRows);
+      ws2['!cols'] = [{ wch: 14 }, { wch: 16 }, { wch: 15 }, { wch: 20 }, { wch: 28 }, { wch: 14 }, { wch: 12 }, { wch: 18 }, { wch: 18 }];
+      XLSX.utils.book_append_sheet(wb, ws2, "Sub-Vouchers Breakdown");
+
+      XLSX.writeFile(wb, `Stage2_Sub_Vouchers_Report_${new Date().toISOString().split('T')[0]}.xlsx`);
+      showToast('complete', 'Stage 2 Excel report downloaded successfully!', 'Excel Downloaded');
+    } catch (err) {
+      console.error('Stage 2 Excel Error', err);
+      showToast('error', 'Failed to generate Stage 2 Excel report', 'Export Error');
+    }
+  };
+
+  const handleDownloadStage2PDF = () => {
+    try {
+      const doc = new jsPDF('p', 'mm', 'a4');
+      doc.setFontSize(14);
+      doc.setTextColor(3, 105, 161);
+      doc.text("Government Hospital Virudhachalam", 14, 14);
+      doc.setFontSize(10.5);
+      doc.setTextColor(71, 85, 105);
+      doc.text("Stage 2 - Sub-Vouchers Target Report (bb+sub vouchers)", 14, 21);
+
+      const totalPayment = dueSheets.reduce((sum, ds) => sum + (parseFloat(ds.expenditureAmount) || 0), 0);
+      const summaryBody = dueSheets.map((ds, idx) => {
+        const dsNum = ds.dueSheetNo ? ds.dueSheetNo.replace(/^DS-0*/i, '') || ds.dueSheetNo : (idx + 1);
+        const amt = parseFloat(ds.expenditureAmount) || 0;
+        return [
+          dsNum,
+          amt > 0 ? `Rs. ${formatCurrency(amt)}` : '-',
+          'bb+sub vouchers'
+        ];
+      });
+
+      autoTable(doc, {
+        startY: 26,
+        head: [['Due Sheet No', 'Payment (Rs.)', 'Target']],
+        body: summaryBody,
+        foot: [['Total', `Rs. ${formatCurrency(totalPayment)}`, '']],
+        theme: 'grid',
+        headStyles: { fillColor: [2, 132, 199], textColor: 255, fontStyle: 'bold', halign: 'center' },
+        footStyles: { fillColor: [240, 249, 255], textColor: [3, 105, 161], fontStyle: 'bold' },
+        styles: { fontSize: 9, cellPadding: 2.8 },
+        columnStyles: {
+          0: { halign: 'center', cellWidth: 40 },
+          1: { halign: 'right', cellWidth: 60 },
+          2: { halign: 'center', cellWidth: 80 }
+        }
+      });
+
+      // Sub-Vouchers Detailed Section
+      const finalY = doc.lastAutoTable ? doc.lastAutoTable.finalY : 120;
+      if (finalY < 210) {
+        doc.setFontSize(11);
+        doc.setTextColor(3, 105, 161);
+        doc.text("Sub-Vouchers Detailed Breakdown", 14, finalY + 10);
+      } else {
+        doc.addPage();
+        doc.setFontSize(11);
+        doc.setTextColor(3, 105, 161);
+        doc.text("Sub-Vouchers Detailed Breakdown", 14, 16);
+      }
+
+      const detailedBody = [];
+      let totalInvAmt = 0;
+      let totalVoucherBal = 0;
+
+      dueSheets.forEach((ds, idx) => {
+        const dsNum = ds.dueSheetNo ? ds.dueSheetNo.replace(/^DS-0*/i, '') || ds.dueSheetNo : (idx + 1);
+        const invList = ds.invoices && ds.invoices.length > 0 ? ds.invoices : [];
+        invList.forEach(inv => {
+          const invAmt = parseFloat(inv.invoiceAmount) || 0;
+          const bal = parseFloat(inv.balance) || 0;
+          totalInvAmt += invAmt;
+          totalVoucherBal += bal;
+          detailedBody.push([
+            dsNum,
+            inv.companyName || '-',
+            inv.invoiceDate || '-',
+            inv.invoiceNo || '-',
+            `Rs. ${formatCurrency(invAmt)}`,
+            bal === 0 ? 'NIL' : `Rs. ${formatCurrency(bal)}`
+          ]);
+        });
+      });
+
+      autoTable(doc, {
+        startY: finalY < 210 ? finalY + 14 : 22,
+        head: [['DS No', 'Company Name', 'Inv Date', 'Inv No', 'Invoice Amount', 'Voucher Balance']],
+        body: detailedBody,
+        foot: [['Total', '', '', '', `Rs. ${formatCurrency(totalInvAmt)}`, `Rs. ${formatCurrency(totalVoucherBal)}`]],
+        theme: 'grid',
+        headStyles: { fillColor: [14, 116, 144], textColor: 255, fontStyle: 'bold', fontSize: 8 },
+        footStyles: { fillColor: [240, 249, 255], textColor: [14, 116, 144], fontStyle: 'bold', fontSize: 8 },
+        styles: { fontSize: 7.8, cellPadding: 2 },
+        columnStyles: {
+          0: { halign: 'center', cellWidth: 20 },
+          2: { halign: 'center', cellWidth: 25 },
+          3: { halign: 'center', cellWidth: 25 },
+          4: { halign: 'right', cellWidth: 30 },
+          5: { halign: 'right', cellWidth: 30 }
+        }
+      });
+
+      doc.save(`Stage2_Sub_Vouchers_Report_${new Date().toISOString().split('T')[0]}.pdf`);
+      showToast('complete', 'Stage 2 PDF report downloaded successfully!', 'PDF Downloaded');
+    } catch (err) {
+      console.error('Stage 2 PDF Error', err);
+      showToast('error', 'Failed to generate Stage 2 PDF report', 'Export Error');
+    }
+  };
+
+  // 3. Stage 3 Reports (Picture 3: Due Sheet No, Payment (₹), Target: "bb+sub vouchers+settelment details")
+  const handleDownloadStage3Excel = () => {
+    try {
+      const summaryRows = dueSheets.map((ds, idx) => {
+        const dsNum = ds.dueSheetNo ? ds.dueSheetNo.replace(/^DS-0*/i, '') || ds.dueSheetNo : (idx + 1);
+        const amt = parseFloat(ds.expenditureAmount) || 0;
+        return {
+          'Due Sheet No': isNaN(Number(dsNum)) ? dsNum : Number(dsNum),
+          'Payment (₹)': amt > 0 ? amt : '',
+          'Target': 'bb+sub vouchers+settelment details'
+        };
+      });
+
+      const totalPayment = dueSheets.reduce((sum, ds) => sum + (parseFloat(ds.expenditureAmount) || 0), 0);
+      summaryRows.push({
+        'Due Sheet No': 'Total',
+        'Payment (₹)': totalPayment,
+        'Target': ''
+      });
+
+      const detailedRows = [];
+      dueSheets.forEach((ds, idx) => {
+        const dsNum = ds.dueSheetNo ? ds.dueSheetNo.replace(/^DS-0*/i, '') || ds.dueSheetNo : (idx + 1);
+        const invList = ds.invoices && ds.invoices.length > 0 ? ds.invoices : [{ companyName: '-', invoiceDate: '-', invoiceNo: '-', invoiceAmount: 0, balance: 0 }];
+        invList.forEach(inv => {
+          const billAmt = parseFloat(inv.invoiceAmount) || 0;
+          const adjAmt = parseFloat(inv.adjustedAmount !== undefined ? inv.adjustedAmount : billAmt) || 0;
+          const bal = Math.max(0, billAmt - adjAmt);
+          const isSettled = adjAmt >= billAmt && billAmt > 0;
+          detailedRows.push({
+            'Due Sheet No': isNaN(Number(dsNum)) ? dsNum : Number(dsNum),
+            'Due Sheet Code': ds.dueSheetNo,
+            'Payment (₹)': parseFloat(ds.expenditureAmount) || 0,
+            'Target': 'bb+sub vouchers+settelment details',
+            'Sub-Voucher / Company': inv.companyName || '-',
+            'Invoice Date': inv.invoiceDate || '-',
+            'Invoice No': inv.invoiceNo || '-',
+            'Bill Amount (₹)': billAmt,
+            'Adjusted Amount (₹)': adjAmt,
+            'Adjusted Date': inv.adjustedDate || ds.adjustedDate || '-',
+            'Scheme': inv.referenceScheme || ds.referenceScheme || 'CMCHIS',
+            'Ref / Token #': inv.remarks || ds.referenceNumber || '-',
+            'Bill Balance (₹)': bal,
+            'Status': isSettled ? 'Settled' : (adjAmt > 0 ? 'Partially Adjusted' : 'Pending')
+          });
+        });
+      });
+
+      const wb = XLSX.utils.book_new();
+      const ws1 = XLSX.utils.json_to_sheet(summaryRows);
+      ws1['!cols'] = [{ wch: 15 }, { wch: 18 }, { wch: 36 }];
+      XLSX.utils.book_append_sheet(wb, ws1, "Stage 3 - Target Summary");
+
+      const ws2 = XLSX.utils.json_to_sheet(detailedRows);
+      ws2['!cols'] = [{ wch: 12 }, { wch: 16 }, { wch: 14 }, { wch: 32 }, { wch: 28 }, { wch: 14 }, { wch: 12 }, { wch: 16 }, { wch: 18 }, { wch: 14 }, { wch: 14 }, { wch: 14 }, { wch: 16 }, { wch: 16 }];
+      XLSX.utils.book_append_sheet(wb, ws2, "Settlement Details");
+
+      XLSX.writeFile(wb, `Stage3_Settlement_Report_${new Date().toISOString().split('T')[0]}.xlsx`);
+      showToast('complete', 'Stage 3 Excel report downloaded successfully!', 'Excel Downloaded');
+    } catch (err) {
+      console.error('Stage 3 Excel Error', err);
+      showToast('error', 'Failed to generate Stage 3 Excel report', 'Export Error');
+    }
+  };
+
+  const handleDownloadStage3PDF = () => {
+    try {
+      const doc = new jsPDF('l', 'mm', 'a4');
+      doc.setFontSize(14);
+      doc.setTextColor(180, 83, 9);
+      doc.text("Government Hospital Virudhachalam", 14, 14);
+      doc.setFontSize(10.5);
+      doc.setTextColor(71, 85, 105);
+      doc.text("Stage 3 - Settlement Target Report (bb+sub vouchers+settelment details)", 14, 21);
+
+      const totalPayment = dueSheets.reduce((sum, ds) => sum + (parseFloat(ds.expenditureAmount) || 0), 0);
+      const summaryBody = dueSheets.map((ds, idx) => {
+        const dsNum = ds.dueSheetNo ? ds.dueSheetNo.replace(/^DS-0*/i, '') || ds.dueSheetNo : (idx + 1);
+        const amt = parseFloat(ds.expenditureAmount) || 0;
+        return [
+          dsNum,
+          amt > 0 ? `Rs. ${formatCurrency(amt)}` : '-',
+          'bb+sub vouchers+settelment details'
+        ];
+      });
+
+      autoTable(doc, {
+        startY: 26,
+        head: [['Due Sheet No', 'Payment (Rs.)', 'Target']],
+        body: summaryBody,
+        foot: [['Total', `Rs. ${formatCurrency(totalPayment)}`, '']],
+        theme: 'grid',
+        headStyles: { fillColor: [180, 83, 9], textColor: 255, fontStyle: 'bold', halign: 'center' },
+        footStyles: { fillColor: [254, 243, 199], textColor: [180, 83, 9], fontStyle: 'bold' },
+        styles: { fontSize: 8.5, cellPadding: 2.5 },
+        columnStyles: {
+          0: { halign: 'center', cellWidth: 35 },
+          1: { halign: 'right', cellWidth: 55 },
+          2: { halign: 'center', cellWidth: 120 }
+        }
+      });
+
+      // Detailed Bill-by-Bill Settlements Page
+      doc.addPage();
+      doc.setFontSize(13);
+      doc.setTextColor(180, 83, 9);
+      doc.text("Sub-Vouchers Bill-by-Bill Settlement Details", 14, 14);
+
+      const detailedBody = [];
+      let totalBillAmt = 0;
+      let totalAdjAmt = 0;
+      let totalBalAmt = 0;
+
+      dueSheets.forEach((ds, idx) => {
+        const dsNum = ds.dueSheetNo ? ds.dueSheetNo.replace(/^DS-0*/i, '') || ds.dueSheetNo : (idx + 1);
+        const invList = ds.invoices && ds.invoices.length > 0 ? ds.invoices : [];
+        invList.forEach(inv => {
+          const billAmt = parseFloat(inv.invoiceAmount) || 0;
+          const adjAmt = parseFloat(inv.adjustedAmount !== undefined ? inv.adjustedAmount : billAmt) || 0;
+          const bal = Math.max(0, billAmt - adjAmt);
+          const isSettled = adjAmt >= billAmt && billAmt > 0;
+          totalBillAmt += billAmt;
+          totalAdjAmt += adjAmt;
+          totalBalAmt += bal;
+
+          detailedBody.push([
+            dsNum,
+            inv.companyName || '-',
+            inv.invoiceDate || '-',
+            inv.invoiceNo || '-',
+            `Rs. ${formatCurrency(billAmt)}`,
+            `Rs. ${formatCurrency(adjAmt)}`,
+            inv.adjustedDate || ds.adjustedDate || '-',
+            inv.referenceScheme || ds.referenceScheme || 'CMCHIS',
+            inv.remarks || ds.referenceNumber || '-',
+            bal === 0 ? 'NIL' : `Rs. ${formatCurrency(bal)}`,
+            isSettled ? 'Settled' : (adjAmt > 0 ? 'Partially Adjusted' : 'Pending')
+          ]);
+        });
+      });
+
+      autoTable(doc, {
+        startY: 20,
+        head: [['DS No', 'Company / Sub-Voucher', 'Inv Date', 'Inv No', 'Bill Amt', 'Settled Amt', 'Settled Date', 'Scheme', 'Token / Ref', 'Balance', 'Status']],
+        body: detailedBody,
+        foot: [['Total', '', '', '', `Rs. ${formatCurrency(totalBillAmt)}`, `Rs. ${formatCurrency(totalAdjAmt)}`, '', '', '', `Rs. ${formatCurrency(totalBalAmt)}`, '']],
+        theme: 'grid',
+        headStyles: { fillColor: [180, 83, 9], textColor: 255, fontStyle: 'bold', fontSize: 7.5 },
+        footStyles: { fillColor: [254, 243, 199], textColor: [180, 83, 9], fontStyle: 'bold', fontSize: 7.5 },
+        styles: { fontSize: 7, cellPadding: 2 },
+        columnStyles: {
+          0: { halign: 'center', cellWidth: 16 },
+          2: { halign: 'center', cellWidth: 20 },
+          3: { halign: 'center', cellWidth: 16 },
+          4: { halign: 'right', cellWidth: 24 },
+          5: { halign: 'right', cellWidth: 24 },
+          6: { halign: 'center', cellWidth: 22 },
+          7: { halign: 'center', cellWidth: 20 },
+          8: { halign: 'center', cellWidth: 24 },
+          9: { halign: 'right', cellWidth: 22 },
+          10: { halign: 'center', cellWidth: 24 }
+        }
+      });
+
+      doc.save(`Stage3_Settlement_Report_${new Date().toISOString().split('T')[0]}.pdf`);
+      showToast('complete', 'Stage 3 PDF report downloaded successfully!', 'PDF Downloaded');
+    } catch (err) {
+      console.error('Stage 3 PDF Error', err);
+      showToast('error', 'Failed to generate Stage 3 PDF report', 'Export Error');
+    }
+  };
+
+  // 4. Total Due Sheet Report (Grand Total & Auto-generated Sl. No.)
+  const handleDownloadTotalDueSheetExcel = () => {
+    try {
+      const rows = modalFilteredDueSheets.map((ds, idx) => {
+        const exp = parseFloat(ds.expenditureAmount || 0);
+        const invSum = ds.invoices?.reduce((s, inv) => s + (parseFloat(inv.invoiceAmount || 0)), 0) || 0;
+        const settled = parseFloat(ds.amountReceivedFrom || 0);
+        const bal = Math.max(0, exp - settled);
+
+        return {
+          'Sl. No.': idx + 1,
+          'Due Sheet No': ds.dueSheetNo,
+          'Date': ds.entryDate || '',
+          'Reference Number': ds.referenceNumber && ds.referenceNumber !== '-' ? ds.referenceNumber : '',
+          'Details / Particulars': ds.details || '',
+          'Staff / Employee': ds.employeeName || ds.details || '',
+          'Transfer Mode': ds.transferMode || 'BANK',
+          'Total Amount (₹)': exp > 0 ? exp : '',
+          'Invoiced Bills (₹)': invSum,
+          'Settled Amount (₹)': settled,
+          'Balance Outstanding (₹)': bal,
+          'Scheme Reference': ds.referenceScheme || 'CMCHIS',
+          'Status': ds.finalStatus || 'Pending'
+        };
+      });
+
+      const totalAmt = modalFilteredDueSheets.reduce((s, d) => s + (parseFloat(d.expenditureAmount) || 0), 0);
+      const totalInv = modalFilteredDueSheets.reduce((s, d) => s + (d.invoices?.reduce((is, i) => is + (parseFloat(i.invoiceAmount) || 0), 0) || 0), 0);
+      const totalSet = modalFilteredDueSheets.reduce((s, d) => s + (parseFloat(d.amountReceivedFrom) || 0), 0);
+      const totalBal = Math.max(0, totalAmt - totalSet);
+
+      rows.push({
+        'Sl. No.': 'TOTAL',
+        'Due Sheet No': `${modalFilteredDueSheets.length} Due Sheets`,
+        'Date': '',
+        'Reference Number': '',
+        'Details / Particulars': '',
+        'Staff / Employee': '',
+        'Transfer Mode': '',
+        'Total Amount (₹)': totalAmt,
+        'Invoiced Bills (₹)': totalInv,
+        'Settled Amount (₹)': totalSet,
+        'Balance Outstanding (₹)': totalBal,
+        'Scheme Reference': '',
+        'Status': ''
+      });
+
+      const wb = XLSX.utils.book_new();
+      const ws = XLSX.utils.json_to_sheet(rows);
+      ws['!cols'] = [{ wch: 8 }, { wch: 15 }, { wch: 12 }, { wch: 18 }, { wch: 28 }, { wch: 20 }, { wch: 14 }, { wch: 16 }, { wch: 16 }, { wch: 16 }, { wch: 16 }, { wch: 18 }, { wch: 16 }];
+      XLSX.utils.book_append_sheet(wb, ws, "Total Due Sheet Report");
+      XLSX.writeFile(wb, `Total_Due_Sheet_Report_${new Date().toISOString().split('T')[0]}.xlsx`);
+      showToast('complete', 'Total Due Sheet Excel report downloaded successfully!', 'Excel Downloaded');
+    } catch (err) {
+      console.error('Total Due Sheet Excel Error', err);
+      showToast('error', 'Failed to generate Total Due Sheet Excel report', 'Export Error');
+    }
+  };
+
+  const handleDownloadTotalDueSheetPDF = () => {
+    try {
+      const doc = new jsPDF('l', 'mm', 'a4');
+      doc.setFontSize(14);
+      doc.setTextColor(15, 76, 129);
+      doc.text("Government Hospital Virudhachalam", 14, 13);
+      doc.setFontSize(10.5);
+      doc.setTextColor(71, 85, 105);
+      doc.text(`Total Due Sheet Detailed Report | Total Due Sheets: ${modalFilteredDueSheets.length} | Total Amount: Rs. ${formatCurrency(totalPaymentExpenditure)}`, 14, 19);
+
+      const tableRows = modalFilteredDueSheets.map((ds, idx) => {
+        const exp = parseFloat(ds.expenditureAmount || 0);
+        const invSum = ds.invoices?.reduce((s, inv) => s + (parseFloat(inv.invoiceAmount || 0)), 0) || 0;
+        const settled = parseFloat(ds.amountReceivedFrom || 0);
+        const bal = Math.max(0, exp - settled);
+
+        return [
+          idx + 1,
+          ds.dueSheetNo,
+          ds.entryDate || '-',
+          ds.referenceNumber && ds.referenceNumber !== '-' ? ds.referenceNumber : '-',
+          ds.details || '-',
+          ds.transferMode || 'BANK',
+          `Rs. ${formatCurrency(exp)}`,
+          `Rs. ${formatCurrency(invSum)}`,
+          `Rs. ${formatCurrency(settled)}`,
+          bal === 0 ? 'NIL' : `Rs. ${formatCurrency(bal)}`,
+          ds.finalStatus || 'Pending'
+        ];
+      });
+
+      const totalAmt = modalFilteredDueSheets.reduce((s, d) => s + (parseFloat(d.expenditureAmount) || 0), 0);
+      const totalInv = modalFilteredDueSheets.reduce((s, d) => s + (d.invoices?.reduce((is, i) => is + (parseFloat(i.invoiceAmount) || 0), 0) || 0), 0);
+      const totalSet = modalFilteredDueSheets.reduce((s, d) => s + (parseFloat(d.amountReceivedFrom) || 0), 0);
+      const totalBal = Math.max(0, totalAmt - totalSet);
+
+      autoTable(doc, {
+        startY: 24,
+        head: [['Sl.No', 'Due Sheet No', 'Date', 'Ref Number', 'Details / Particulars', 'Mode', 'Total Amt', 'Invoiced', 'Settled', 'Balance', 'Status']],
+        body: tableRows,
+        foot: [['TOTAL', `${modalFilteredDueSheets.length} DS`, '', '', '', '', `Rs. ${formatCurrency(totalAmt)}`, `Rs. ${formatCurrency(totalInv)}`, `Rs. ${formatCurrency(totalSet)}`, `Rs. ${formatCurrency(totalBal)}`, '']],
+        theme: 'grid',
+        headStyles: { fillColor: [15, 76, 129], textColor: 255, fontStyle: 'bold', fontSize: 7.5 },
+        footStyles: { fillColor: [241, 245, 249], textColor: [15, 76, 129], fontStyle: 'bold', fontSize: 8 },
+        styles: { fontSize: 7, cellPadding: 2 },
+        columnStyles: {
+          0: { halign: 'center', cellWidth: 12 },
+          1: { halign: 'center', cellWidth: 20 },
+          2: { halign: 'center', cellWidth: 18 },
+          3: { halign: 'center', cellWidth: 20 },
+          4: { cellWidth: 50 },
+          5: { halign: 'center', cellWidth: 16 },
+          6: { halign: 'right', cellWidth: 24 },
+          7: { halign: 'right', cellWidth: 24 },
+          8: { halign: 'right', cellWidth: 24 },
+          9: { halign: 'right', cellWidth: 24 },
+          10: { halign: 'center', cellWidth: 22 }
+        }
+      });
+
+      doc.save(`Total_Due_Sheet_Report_${new Date().toISOString().split('T')[0]}.pdf`);
+      showToast('complete', 'Total Due Sheet PDF report downloaded successfully!', 'PDF Downloaded');
+    } catch (err) {
+      console.error('Total Due Sheet PDF Error', err);
+      showToast('error', 'Failed to generate Total Due Sheet PDF report', 'Export Error');
+    }
+  };
+
   return (
     <div className="manager-duesheet-container">
       
@@ -1368,13 +1920,13 @@ const ManagerDueSheetRegister = () => {
             className={`manager-mode-btn ${activeView === 'inputs' ? 'active' : ''}`}
             onClick={() => setActiveView('inputs')}
           >
-            <Layers size={17} /> 3 Input Screens (உள்ளீட்டுப் படிவம்)
+            <Layers size={17} /> 3 Input Screens
           </button>
           <button 
             className={`manager-mode-btn ${activeView === 'planMap' ? 'active' : ''}`}
             onClick={() => setActiveView('planMap')}
           >
-            <MapPin size={17} /> Plan Map (வரைபடம்)
+            <MapPin size={17} /> Plan Map
           </button>
           <button 
             className="manager-mode-btn"
@@ -1382,51 +1934,202 @@ const ManagerDueSheetRegister = () => {
             onClick={() => setReportModalOpen(true)}
             title="Download Reports (PDF / Excel)"
           >
-            <Download size={17} /> All Reports (அறிக்கைகள்)
+            <Download size={17} /> All Reports
           </button>
           <button 
             className="manager-mode-btn"
             style={{ backgroundColor: '#dc2626', color: '#ffffff' }}
             onClick={() => handleOpenCashAdvanceForm(null)}
           >
-            <FileText size={17} /> Cash Advance Form (படிவம்)
+            <FileText size={17} /> Cash Advance Form
+          </button>
+
+          {/* User Badge */}
+          <div 
+            style={{ 
+              display: 'inline-flex', 
+              alignItems: 'center', 
+              gap: '6px', 
+              backgroundColor: 'rgba(255, 255, 255, 0.18)', 
+              padding: '6px 12px', 
+              borderRadius: '8px', 
+              color: '#ffffff', 
+              fontSize: '0.82rem',
+              fontWeight: '600'
+            }}
+            title={`Logged in as ${currentUser.name} (${currentUser.role})`}
+          >
+            <ShieldCheck size={16} color={currentUser.role === 'ADMIN_OFFICIAL' ? '#4ade80' : '#fde047'} />
+            <span>{currentUser.name}</span>
+          </div>
+
+          {/* Logout Button strictly matching screenshot media_1789055217957.png */}
+          <button
+            className="petty-cash-logout-btn"
+            onClick={handleLogout}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px',
+              padding: '6px 14px',
+              backgroundColor: '#ffffff',
+              color: '#dc2626',
+              border: '1.5px solid #ef4444',
+              borderRadius: '8px',
+              fontWeight: '700',
+              fontSize: '0.88rem',
+              cursor: 'pointer',
+              boxShadow: '0 2px 6px rgba(239, 68, 68, 0.15)',
+              transition: 'all 0.2s ease'
+            }}
+            title="Logout from Petty Cash"
+          >
+            <LogOut size={16} color="#dc2626" />
+            <span>Logout</span>
           </button>
         </nav>
       </header>
 
-      {/* Toast Notification */}
-      {successMsg && (
-        <div style={{ backgroundColor: '#dcfce7', color: '#166534', padding: '12px 18px', borderRadius: '6px', marginBottom: '16px', display: 'flex', alignItems: 'center', gap: '8px', border: '1px solid #86efac' }}>
-          <CheckCircle size={20} /> {successMsg}
-        </div>
-      )}
-      {errorMsg && (
-        <div style={{ backgroundColor: '#fee2e2', color: '#991b1b', padding: '12px 18px', borderRadius: '6px', marginBottom: '16px', display: 'flex', alignItems: 'center', gap: '8px', border: '1px solid #fca5a5' }}>
-          <AlertCircle size={20} /> {errorMsg}
+      {/* Floating Toast Notification (Save, Delete, Completed, Error) */}
+      {toast && (
+        <div className={`floating-toast-alert toast-${toast.type}`} role="alert">
+          <div className="toast-icon-wrap">
+            {toast.type === 'save' && <CheckCircle size={24} />}
+            {toast.type === 'delete' && <Trash2 size={24} />}
+            {toast.type === 'complete' && <CheckSquare size={24} />}
+            {toast.type === 'error' && <AlertCircle size={24} />}
+            {toast.type === 'info' && <CheckCircle size={24} />}
+          </div>
+          <div className="toast-content-wrap">
+            <div className="toast-header-title">{toast.title}</div>
+            <div className="toast-body-msg">{toast.message}</div>
+          </div>
+          <button 
+            type="button" 
+            className="toast-close-btn" 
+            onClick={() => setToast(null)}
+            title="Dismiss"
+          >
+            <X size={18} />
+          </button>
         </div>
       )}
 
       {/* KPI Summary Cards */}
       <section className="manager-kpi-grid">
-        <div className="kpi-card blue">
-          <span className="kpi-label">Total Due Sheets / Advance</span>
-          <span className="kpi-value">{dueSheets.length} Records</span>
-          <span className="kpi-subtext">Primary Keys (DS-0001 ...)</span>
+        <div 
+          className="kpi-card blue interactive-kpi-card"
+          onClick={() => {
+            setTotalModalStatus('ALL');
+            setTotalModalSearch('');
+            setTotalDueSheetModalOpen(true);
+          }}
+          role="button"
+          tabIndex={0}
+          title="Touch / Click to open complete Total Due Sheet report"
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
+            <span className="kpi-label" style={{ margin: 0 }}>TOTAL DUE SHEETS REPORT</span>
+            <span className="kpi-open-tag">
+              <ExternalLink size={12} /> Touch to Open
+            </span>
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
+            <div className="kpi-value-item">
+              Total Due Sheets: <strong style={{ color: '#0369a1', fontSize: '1.25rem' }}>{dueSheets.length}</strong>
+            </div>
+            <div className="kpi-value-item">
+              Total Amount: <strong style={{ color: '#0f766e', fontSize: '1.25rem' }}>₹ {totalPaymentExpenditure.toLocaleString('en-IN')}</strong>
+            </div>
+          </div>
+          <span className="kpi-subtext" style={{ marginTop: '8px', color: '#0284c7', fontWeight: '700', display: 'flex', alignItems: 'center', gap: '4px' }}>
+            👆 Touch / Click to open complete Due Sheet details
+          </span>
         </div>
-        <div className="kpi-card orange">
-          <span className="kpi-label">Total Payment Given (1st Day)</span>
+
+        <div 
+          className="kpi-card orange interactive-kpi-card"
+          onClick={() => {
+            setTotalModalStatus('ALL');
+            setTotalDueSheetModalOpen(true);
+          }}
+          role="button"
+          tabIndex={0}
+          title="Touch / Click to view payment breakdown"
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span className="kpi-label">TOTAL PAYMENT GIVEN (1ST DAY)</span>
+            <ExternalLink size={14} color="#ea580c" />
+          </div>
           <span className="kpi-value">₹ {totalPaymentExpenditure.toLocaleString('en-IN')}</span>
-          <span className="kpi-subtext">Petty cash advance disbursed</span>
+          <span className="kpi-subtext">Petty cash advance disbursed (Touch to view)</span>
         </div>
-        <div className="kpi-card green">
-          <span className="kpi-label">Total Settled / Adjusted</span>
+
+        <div 
+          className="kpi-card green interactive-kpi-card"
+          onClick={() => {
+            setTotalModalStatus('Closed');
+            setTotalDueSheetModalOpen(true);
+          }}
+          role="button"
+          tabIndex={0}
+          title="Touch / Click to view settled records"
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span className="kpi-label">TOTAL SETTLED / ADJUSTED</span>
+            <ExternalLink size={14} color="#16a34a" />
+          </div>
           <span className="kpi-value">₹ {totalAdjustedAmount.toLocaleString('en-IN')}</span>
-          <span className="kpi-subtext">Vouchers, Invoices & Schemes</span>
+          <span className="kpi-subtext">Vouchers, Invoices & Schemes (Touch to view)</span>
         </div>
-        <div className="kpi-card purple">
-          <span className="kpi-label">Net Balance Outstanding</span>
+
+        <div 
+          className="kpi-card purple interactive-kpi-card"
+          onClick={() => {
+            setTotalModalStatus('Pending');
+            setTotalDueSheetModalOpen(true);
+          }}
+          role="button"
+          tabIndex={0}
+          title="Touch / Click to view pending settlement records"
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span className="kpi-label">NET BALANCE OUTSTANDING</span>
+            <ExternalLink size={14} color="#7c3aed" />
+          </div>
           <span className="kpi-value">₹ {netPendingBalance.toLocaleString('en-IN')}</span>
-          <span className="kpi-subtext">Pending bill / receipt settlement</span>
+          <span className="kpi-subtext">Pending bill / receipt settlement (Touch to view)</span>
+        </div>
+
+        {/* 5. Not Settlement / Pending Due Sheets Card (User Requirement) */}
+        <div 
+          className="kpi-card red interactive-kpi-card"
+          onClick={() => {
+            setTotalModalStatus('Pending');
+            setTotalModalSearch('');
+            setTotalDueSheetModalOpen(true);
+          }}
+          role="button"
+          tabIndex={0}
+          title="Touch / Click to view Not Settlement (Pending) Due Sheets"
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
+            <span className="kpi-label" style={{ margin: 0, color: '#b91c1c' }}>NOT SETTLEMENT</span>
+            <span className="kpi-open-tag" style={{ backgroundColor: '#dc2626', color: '#ffffff' }}>
+              <ExternalLink size={12} /> Touch to Open
+            </span>
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
+            <div className="kpi-value-item">
+              Total No. of Pending Due Sheets: <strong style={{ color: '#dc2626', fontSize: '1.25rem' }}>{getPendingDueSheets().length}</strong>
+            </div>
+            <div className="kpi-value-item">
+              Total Amount: <strong style={{ color: '#b91c1c', fontSize: '1.25rem' }}>₹ {netPendingBalance.toLocaleString('en-IN')}</strong>
+            </div>
+          </div>
+          <span className="kpi-subtext" style={{ marginTop: '8px', color: '#dc2626', fontWeight: '700', display: 'flex', alignItems: 'center', gap: '4px' }}>
+            👆 [Touch/Click to View Details]
+          </span>
         </div>
       </section>
 
@@ -1590,11 +2293,31 @@ const ManagerDueSheetRegister = () => {
                     </button>
                   </div>
 
+                  {/* Stage 1 PDF & Excel Download Buttons (Form Row) */}
+                  <div className="stage1-field-col stage-download-btn-group" style={{ flexShrink: 0 }}>
+                    <button type="button" className="btn-stage-pdf" onClick={handleDownloadStage1PDF} title="Download Stage 1 Report as PDF">
+                      <Download size={14} /> PDF-Downlode
+                    </button>
+                    <button type="button" className="btn-stage-excel" onClick={handleDownloadStage1Excel} title="Download Stage 1 Report as Excel">
+                      <FileSpreadsheet size={14} /> Excel-Downlode
+                    </button>
+                  </div>
+
                 </div>
               </form>
 
               <div style={{ marginTop: '20px' }}>
-                <h4 style={{ margin: '0 0 10px 0', fontSize: '0.9rem', color: '#475569' }}>Registered 1st Input Records:</h4>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px', flexWrap: 'wrap', gap: '8px' }}>
+                  <h4 style={{ margin: 0, fontSize: '0.9rem', color: '#475569' }}>Registered 1st Input Records:</h4>
+                  <div className="stage-download-btn-group">
+                    <button type="button" className="btn-stage-pdf" onClick={handleDownloadStage1PDF} title="Download Stage 1 Report as PDF">
+                      <Download size={14} /> PDF-Downlode
+                    </button>
+                    <button type="button" className="btn-stage-excel" onClick={handleDownloadStage1Excel} title="Download Stage 1 Report as Excel">
+                      <FileSpreadsheet size={14} /> Excel-Downlode
+                    </button>
+                  </div>
+                </div>
                 <div className="stage-table-wrapper">
                   <table className="stage-input-table">
                     <thead>
@@ -1609,6 +2332,7 @@ const ManagerDueSheetRegister = () => {
                         <th>Details / Reasons</th>
                         <th>Transfer Mode</th>
                         <th>Payment (₹)</th>
+                        <th style={{ width: '80px' }}>Action</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -1620,7 +2344,7 @@ const ManagerDueSheetRegister = () => {
                               className="map-pill-btn" 
                               onClick={() => {
                                 setSelectedDsForStage2(ds.dueSheetNo);
-                                showNotification(`Switched to 2nd Input for ${ds.dueSheetNo}`);
+                                showToast('info', `Switched to 2nd Input for ${ds.dueSheetNo}`, 'Selection Changed');
                               }}
                             >
                               <MapPin size={12} /> Map
@@ -1639,6 +2363,16 @@ const ManagerDueSheetRegister = () => {
                           <td className="text-center">{ds.transferMode}</td>
                           <td className="text-right currency-exp">
                             {(parseFloat(ds.expenditureAmount) || 0).toLocaleString('en-IN')}
+                          </td>
+                          <td className="text-center">
+                            <button 
+                              className="btn-delete-row" 
+                              onClick={() => handleDeleteDueSheet(ds.dueSheetNo)}
+                              title={`Delete Due Sheet ${ds.dueSheetNo}`}
+                              style={{ padding: '4px 8px', fontSize: '0.75rem' }}
+                            >
+                              <Trash2 size={12} /> Delete
+                            </button>
                           </td>
                         </tr>
                       ))}
@@ -1688,14 +2422,24 @@ const ManagerDueSheetRegister = () => {
                   <Plus size={15} /> Add Row
                 </button>
 
+                {/* Stage 2 PDF & Excel Download Buttons */}
+                <div className="stage-download-btn-group">
+                  <button type="button" className="btn-stage-pdf" onClick={handleDownloadStage2PDF} title="Download Stage 2 Report as PDF">
+                    <Download size={14} /> PDF-Downlode
+                  </button>
+                  <button type="button" className="btn-stage-excel" onClick={handleDownloadStage2Excel} title="Download Stage 2 Report as Excel">
+                    <FileSpreadsheet size={14} /> Excel-Downlode
+                  </button>
+                </div>
+
                 {/* Live Real-time Status Badge */}
                 <div style={{ marginLeft: 'auto', display: 'flex', gap: '12px', alignItems: 'center', backgroundColor: '#f8fafc', padding: '6px 14px', borderRadius: '6px', border: '1px solid #e2e8f0' }}>
                   <span style={{ fontSize: '0.85rem', color: '#475569' }}>
-                    வழங்கப்பட்ட முன்பணம்: <strong style={{ color: '#0369a1' }}>₹ {selectedDsAdvance.toLocaleString('en-IN')}</strong>
+                    Advance Given: <strong style={{ color: '#0369a1' }}>₹ {selectedDsAdvance.toLocaleString('en-IN')}</strong>
                   </span>
                   <span style={{ fontSize: '0.85rem', color: '#475569' }}>|</span>
                   <span style={{ fontSize: '0.85rem', color: '#475569' }}>
-                    மொத்த பில்: <strong style={{ color: '#dc2626' }}>₹ {stage2Invoices.reduce((s, inv) => s + (parseFloat(inv.invoiceAmount) || 0), 0).toLocaleString('en-IN')}</strong>
+                    Total Invoiced: <strong style={{ color: '#dc2626' }}>₹ {stage2Invoices.reduce((s, inv) => s + (parseFloat(inv.invoiceAmount) || 0), 0).toLocaleString('en-IN')}</strong>
                   </span>
                   <span style={{ fontSize: '0.85rem', color: '#475569' }}>|</span>
                   <span style={{ 
@@ -1704,10 +2448,10 @@ const ManagerDueSheetRegister = () => {
                     padding: '3px 10px', 
                     borderRadius: '4px', 
                     fontWeight: 'bold', 
-                    fontSize: '0.9rem',
+                    fontSize: '0.9rem', 
                     border: '1px solid #86efac' 
                   }}>
-                    வவுச்சர் நிலுவை: ₹ {Math.max(0, selectedDsAdvance - stage2Invoices.reduce((s, inv) => s + (parseFloat(inv.invoiceAmount) || 0), 0)).toLocaleString('en-IN')}
+                    Voucher Balance: ₹ {Math.max(0, selectedDsAdvance - stage2Invoices.reduce((s, inv) => s + (parseFloat(inv.invoiceAmount) || 0), 0)).toLocaleString('en-IN')}
                   </span>
                 </div>
               </div>
@@ -1722,8 +2466,7 @@ const ManagerDueSheetRegister = () => {
                       <th style={{ width: '100px' }}>Invoice No.</th>
                       <th style={{ width: '150px' }}>Invoice Amount (₹)</th>
                       <th style={{ width: '170px' }}>
-                        <div>வவுச்சர் நிலுவை</div>
-                        <div style={{ fontSize: '0.72rem', fontWeight: 'normal', opacity: 0.9 }}>Voucher Balance (₹)</div>
+                        <div>Voucher Balance (₹)</div>
                       </th>
                       <th style={{ width: '160px' }}>Action</th>
                     </tr>
@@ -1845,7 +2588,7 @@ const ManagerDueSheetRegister = () => {
                     onClick={handleAutoFillStage3AllBills}
                     title="Auto-fill 100% full adjustment for all bills"
                   >
-                    <Zap size={15} /> Auto-Fill All Bills (முழுத் தீர்வு)
+                    <Zap size={15} /> Auto-Fill All Bills (Full Settlement)
                   </button>
 
                   <button 
@@ -1858,32 +2601,42 @@ const ManagerDueSheetRegister = () => {
                     }}
                     title="Open Plan Map for this Due Sheet"
                   >
-                    <MapPin size={15} /> Plan Map (வரைபடம்)
+                    <MapPin size={15} /> Plan Map
                   </button>
+
+                  {/* Stage 3 PDF & Excel Download Buttons */}
+                  <div className="stage-download-btn-group" style={{ marginLeft: '4px' }}>
+                    <button type="button" className="btn-stage-pdf" onClick={handleDownloadStage3PDF} title="Download Stage 3 Report as PDF">
+                      <Download size={14} /> PDF-Downlode
+                    </button>
+                    <button type="button" className="btn-stage-excel" onClick={handleDownloadStage3Excel} title="Download Stage 3 Report as Excel">
+                      <FileSpreadsheet size={14} /> Excel-Downlode
+                    </button>
+                  </div>
                 </div>
 
                 {/* Real-time Summary Badges */}
                 <div className="stage3-live-stats">
                   <div className="stage3-stat-item">
-                    <span>முன்பணம்:</span>
+                    <span>Advance Given:</span>
                     <strong style={{ color: '#0369a1' }}>₹ {advanceStage3.toLocaleString('en-IN')}</strong>
                   </div>
                   <div className="stage3-stat-item">
-                    <span>மொத்த பில்கள்:</span>
+                    <span>Total Bills:</span>
                     <strong style={{ color: '#dc2626' }}>₹ {totalBillsStage3.toLocaleString('en-IN')}</strong>
                   </div>
                   <div className="stage3-stat-item">
-                    <span>தீர்வு தொகை:</span>
+                    <span>Settled Amount:</span>
                     <strong style={{ color: '#15803d' }}>₹ {totalAdjustedStage3.toLocaleString('en-IN')}</strong>
                   </div>
                   <div className="stage3-stat-item">
-                    <span>நிலுவை:</span>
+                    <span>Net Balance:</span>
                     <strong style={{ color: netBalStage3 > 0 ? '#b91c1c' : '#15803d' }}>
                       {netBalStage3 === 0 ? 'NIL' : `₹ ${netBalStage3.toLocaleString('en-IN')}`}
                     </strong>
                   </div>
                   <span className={`status-badge ${calcStatusStage3.toLowerCase().replace(/\s+/g, '-')}`} style={{ fontSize: '0.82rem', padding: '4px 10px' }}>
-                    {calcStatusStage3 === 'Closed' ? '✓ Closed (முழு தீர்வு)' : calcStatusStage3}
+                    {calcStatusStage3 === 'Closed' ? '✓ Closed (Fully Settled)' : calcStatusStage3}
                   </span>
                 </div>
               </div>
@@ -1894,19 +2647,19 @@ const ManagerDueSheetRegister = () => {
                   <thead>
                     <tr style={{ backgroundColor: '#fef3c7' }}>
                       <th style={{ width: '45px' }}>#</th>
-                      <th>Sub-Voucher / Company Name (நிறுவன பெயர்)</th>
+                      <th>Sub-Voucher / Company Name</th>
                       <th style={{ width: '110px' }}>Invoice Date</th>
                       <th style={{ width: '90px' }}>Invoice No.</th>
                       <th style={{ width: '130px' }}>Bill Amount (₹)</th>
                       <th style={{ width: '140px', backgroundColor: '#fed7aa', color: '#9a3412' }}>
                         Adjusted Amount (₹) *
-                        <div style={{ fontSize: '0.7rem', fontWeight: 'normal' }}>தீர்வு தொகை</div>
+                        <div style={{ fontSize: '0.7rem', fontWeight: 'normal' }}>Settled Amount</div>
                       </th>
                       <th style={{ width: '130px' }}>Adjusted Date</th>
-                      <th style={{ width: '120px' }}>Scheme (திட்டம்)</th>
+                      <th style={{ width: '120px' }}>Scheme</th>
                       <th style={{ width: '130px' }}>Ref / Token #</th>
                       <th style={{ width: '110px' }}>Bill Balance (₹)</th>
-                      <th style={{ width: '110px' }}>Status (நிலை)</th>
+                      <th style={{ width: '110px' }}>Status</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -2013,14 +2766,14 @@ const ManagerDueSheetRegister = () => {
                   {stage3Invoices.length > 0 && (
                     <tfoot style={{ backgroundColor: '#fffbeb', fontWeight: 'bold', borderTop: '2px solid #b45309' }}>
                       <tr>
-                        <td colSpan="4" style={{ textAlign: 'right', padding: '10px' }}>மொத்த பில்கள் கூடுதல் (Total Invoiced):</td>
+                        <td colSpan="4" style={{ textAlign: 'right', padding: '10px' }}>Total Invoiced Bills:</td>
                         <td className="text-right" style={{ color: '#0369a1', padding: '10px' }}>
                           ₹ {totalBillsStage3.toLocaleString('en-IN')}
                         </td>
                         <td className="text-right" style={{ color: '#15803d', padding: '10px' }}>
                           ₹ {totalAdjustedStage3.toLocaleString('en-IN')}
                         </td>
-                        <td colSpan="3" style={{ textAlign: 'right', padding: '10px' }}>மொத்த மீத நிலுவை (Total Balance):</td>
+                        <td colSpan="3" style={{ textAlign: 'right', padding: '10px' }}>Total Outstanding Balance:</td>
                         <td className="text-right" style={{ color: netBalStage3 > 0 ? '#dc2626' : '#15803d', padding: '10px' }}>
                           {netBalStage3 === 0 ? 'NIL' : `₹ ${netBalStage3.toLocaleString('en-IN')}`}
                         </td>
@@ -2035,7 +2788,7 @@ const ManagerDueSheetRegister = () => {
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '18px', gap: '16px', flexWrap: 'wrap' }}>
                 <div style={{ flex: '1 1 300px', display: 'flex', alignItems: 'center', gap: '8px' }}>
                   <label style={{ fontSize: '0.85rem', fontWeight: '600', color: '#475569', whiteSpace: 'nowrap' }}>
-                    General Remarks / குறிப்பு:
+                    General Remarks:
                   </label>
                   <input 
                     type="text" 
@@ -2091,10 +2844,10 @@ const ManagerDueSheetRegister = () => {
               <div>
                 <h2>
                   <MapPin size={24} style={{ verticalAlign: 'middle', marginRight: '8px', color: '#0f4c81' }} />
-                  Petty Cash Temporary Advance — Interactive System Plan Map (திட்ட வரைபடம்)
+                  Petty Cash Temporary Advance — Interactive System Plan Map
                 </h2>
                 <p style={{ color: '#64748b', margin: '6px 0 0 0', fontSize: '0.9rem' }}>
-                  ஒற்றை முதன்மை கோப்பு (Single Master File) ➔ துணை வவுச்சர்கள் (Sub-Vouchers) ➔ பில்-வாரியான தீர்வு (Bill-by-Bill Settlement) முழு வரைபடம்
+                  Single Master File ➔ Sub-Vouchers ➔ Bill-by-Bill Settlement Lifecycle & Architecture Map
                 </p>
               </div>
 
@@ -2136,7 +2889,7 @@ const ManagerDueSheetRegister = () => {
                 ))}
               </select>
               <span style={{ fontSize: '0.85rem', color: '#64748b', marginLeft: 'auto' }}>
-                கீழே இந்த Due Sheet-ன் முழு வாழ்க்கை சுழற்சி (Lifecycle) நேரலையாக காட்டப்பட்டுள்ளது
+                Full lifecycle and flow analysis for this Due Sheet shown below
               </span>
             </div>
           </div>
@@ -2161,7 +2914,7 @@ const ManagerDueSheetRegister = () => {
                     <span className="node-step-circle">1</span>
                     <div>
                       <h4 style={{ margin: 0 }}>1st Input: Payment Advance</h4>
-                      <small>முன்பணம் வழங்கல்</small>
+                      <small>Advance Disbursement</small>
                     </div>
                   </div>
                   <div className="flow-node-body">
@@ -2205,7 +2958,7 @@ const ManagerDueSheetRegister = () => {
                     <span className="node-step-circle">2</span>
                     <div>
                       <h4 style={{ margin: 0 }}>2nd Input: Sub-Vouchers</h4>
-                      <small>துணை வவுச்சர்கள் ({invList.length} Bills)</small>
+                      <small>Sub-Vouchers ({invList.length} Bills)</small>
                     </div>
                   </div>
                   <div className="flow-node-body">
@@ -2250,7 +3003,7 @@ const ManagerDueSheetRegister = () => {
                     <span className="node-step-circle">3</span>
                     <div>
                       <h4 style={{ margin: 0 }}>3rd Input: Bill Settlement</h4>
-                      <small>பில்-வாரியான தீர்வு</small>
+                      <small>Bill-by-Bill Settlement</small>
                     </div>
                   </div>
                   <div className="flow-node-body">
@@ -2304,7 +3057,7 @@ const ManagerDueSheetRegister = () => {
                     <span className="node-step-circle">4</span>
                     <div>
                       <h4 style={{ margin: 0 }}>Final Reconciliation</h4>
-                      <small>இறுதி கணக்கு நிலை</small>
+                      <small>Settlement Status</small>
                     </div>
                   </div>
                   <div className="flow-node-body">
@@ -2322,8 +3075,14 @@ const ManagerDueSheetRegister = () => {
                         {netBal === 0 ? 'NIL (₹ 0)' : `₹ ${netBal.toLocaleString('en-IN')}`}
                       </strong>
                     </div>
-                    <div className="flow-highlight-amount" style={{ backgroundColor: status === 'Closed' ? '#dcfce7' : '#fef3c7', color: status === 'Closed' ? '#166534' : '#92400e' }}>
-                      Status: {status === 'Closed' ? '✓ CLOSED / SETTLED' : status}
+                    <div className="flow-field-item">
+                      <span>Final Status:</span>
+                      <span className={`status-badge ${status.toLowerCase().replace(/\s+/g, '-')}`}>
+                        {status}
+                      </span>
+                    </div>
+                    <div className={`flow-highlight-amount ${status === 'Closed' ? 'green' : 'orange'}`}>
+                      Reconciliation: {status === 'Closed' ? 'Fully Closed' : 'Pending Adjustment'}
                     </div>
                     <button 
                       className="flow-jump-btn"
@@ -2344,27 +3103,27 @@ const ManagerDueSheetRegister = () => {
             <div className="plan-map-box" style={{ borderTop: '4px solid #15803d' }}>
               <h3><CreditCard size={18} color="#15803d" /> 1. 1st Input: Payment Entry (Master File)</h3>
               <ul>
-                <li><strong>Due Sheet No. (Primary Key)</strong>: தனித்துவமான முதன்மை எண் (Auto Number - No Edit).</li>
-                <li><strong>முன்பணம்</strong>: மருத்துவமனை தேவைகளுக்காக ஊழியர்களுக்கு முன்கூட்டியே வழங்கப்படும் தொகை.</li>
-                <li><strong>வவுச்சர் ரசீது</strong>: Cash Advance படிவம் தானாக உருவாக்கப்பட்டு அச்சிடப்படலாம்.</li>
+                <li><strong>Due Sheet No. (Primary Key)</strong>: Unique primary key (Auto Number - No Edit).</li>
+                <li><strong>Advance Disbursed</strong>: Advance amount provided to staff for hospital procurement.</li>
+                <li><strong>Cash Advance Form</strong>: Official voucher auto-generated for print and signature.</li>
               </ul>
             </div>
 
             <div className="plan-map-box" style={{ borderTop: '4px solid #0369a1' }}>
               <h3><Building size={18} color="#0369a1" /> 2. 2nd Input: Sub-Vouchers (Multi-Row Invoices)</h3>
               <ul>
-                <li><strong>துணை வவுச்சர்கள் (Sub-Vouchers)</strong>: ஒரு Due Sheet-ன் கீழ் ஒன்றுக்கு மேற்பட்ட பில்களை பதிவு செய்தல்.</li>
-                <li><strong>Add / Delete Row</strong>: பில்களை எளிதாகச் சேர்த்தல் மற்றும் நீக்குதல்.</li>
-                <li><strong>வவுச்சர் நிலுவை</strong>: <code>வவுச்சர் நிலுவை = முன்பணம் - பதிவு செய்யப்பட்ட பில்கள்</code>.</li>
+                <li><strong>Sub-Vouchers</strong>: Multiple vendor invoice rows registered under a single Due Sheet.</li>
+                <li><strong>Add / Delete Row</strong>: Easily add and remove vendor invoice bills.</li>
+                <li><strong>Voucher Balance</strong>: <code>Voucher Balance = Advance - Total Invoiced Bills</code>.</li>
               </ul>
             </div>
 
             <div className="plan-map-box" style={{ borderTop: '4px solid #b45309' }}>
               <h3><CheckCircle size={18} color="#b45309" /> 3. 3rd Input: Sub-Voucher Individual Settlement</h3>
               <ul>
-                <li><strong>ஒவ்வொரு பில்லாக தீர்வு செய்தல்</strong>: Sub-Voucher வாரியாக Adjusted Amount பதிவு செய்யப்படுகிறது.</li>
-                <li><strong>திட்டங்கள் (Schemes)</strong>: IFHRMS, CMCHIS, NQAS திட்டங்களின் கீழ் தொகை பெறப்படுகிறது.</li>
-                <li><strong>Bill Balance & Status</strong>: ஒவ்வொரு பில்லுக்கும் தனித்தனி நிலுவை கணக்கிடப்பட்டு Closed ஆக மாறும்.</li>
+                <li><strong>Individual Bill Settlement</strong>: Adjusted amount recorded per sub-voucher bill.</li>
+                <li><strong>Schemes</strong>: Settled against reimbursement schemes (IFHRMS, CMCHIS, NQAS).</li>
+                <li><strong>Bill Balance & Status</strong>: Individual bill balance tracked until status becomes Closed.</li>
               </ul>
             </div>
           </div>
@@ -2381,7 +3140,7 @@ const ManagerDueSheetRegister = () => {
               <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
                 <Download size={22} color="#0f4c81" />
                 <h3 style={{ margin: 0, color: "#0f4c81", fontSize: "1.25rem" }}>
-                  Petty Cash Reports & Downloads (அறிக்கைகள் பதிவிறக்கம்)
+                  Petty Cash Reports & Downloads
                 </h3>
               </div>
               <button className="btn-close-modal" onClick={() => setReportModalOpen(false)} style={{ background: "transparent", border: "none", cursor: "pointer", color: "#64748b" }}>
@@ -2399,7 +3158,7 @@ const ManagerDueSheetRegister = () => {
                     <h4 style={{ margin: 0, color: "#b91c1c" }}>1. Pending (Non-Settlement) Report</h4>
                   </div>
                   <p style={{ margin: "4px 0 0 0", fontSize: "0.85rem", color: "#64748b" }}>
-                    நிலுவை பட்டியல் — Voucher சமர்ப்பிக்கப்படாத அல்லது தீர்வு செய்யப்படாத Due Sheet விபரங்கள்
+                    Pending List — Due sheets with pending vouchers or unadjusted advances
                   </p>
                   <div className="report-stats-pill red">
                     {getPendingDueSheets().length} Records &nbsp;|&nbsp; Net Pending: ₹ {formatCurrency(getPendingDueSheets().reduce((s, ds) => s + Math.max(0, parseFloat(ds.expenditureAmount || 0) - parseFloat(ds.amountReceivedFrom || 0)), 0))}
@@ -2423,7 +3182,7 @@ const ManagerDueSheetRegister = () => {
                     <h4 style={{ margin: 0, color: "#15803d" }}>2. Settlement List Report</h4>
                   </div>
                   <p style={{ margin: "4px 0 0 0", fontSize: "0.85rem", color: "#64748b" }}>
-                    முடிக்கப்பட்ட தீர்வு பட்டியல் — IFHRMS / CMCHIS / NQAS மூலம் தொகை பெறப்பட்டு முடிக்கப்பட்டவை
+                    Settled List — Advances reimbursed and settled via IFHRMS / CMCHIS / NQAS
                   </p>
                   <div className="report-stats-pill green">
                     {getSettledDueSheets().length} Records &nbsp;|&nbsp; Total Settled: ₹ {formatCurrency(getSettledDueSheets().reduce((s, ds) => s + parseFloat(ds.amountReceivedFrom || 0), 0))}
@@ -2447,7 +3206,7 @@ const ManagerDueSheetRegister = () => {
                     <h4 style={{ margin: 0, color: "#0f4c81" }}>3. Complete Due Sheet Master Register</h4>
                   </div>
                   <p style={{ margin: "4px 0 0 0", fontSize: "0.85rem", color: "#64748b" }}>
-                    முழு பதிவேடு — Payment, Invoices & Settlement அடங்கிய அனைத்து பதிவுகளின் விரிவான அறிக்கை
+                    Complete Master Register — Comprehensive report with Payment, Invoices & Settlement details
                   </p>
                   <div className="report-stats-pill blue">
                     {filteredDueSheets.length} Records &nbsp;|&nbsp; Grand Total: ₹ {formatCurrency(totalPaymentExpenditure)}
@@ -2470,6 +3229,275 @@ const ManagerDueSheetRegister = () => {
                 Close
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* =========================================================================
+          TOTAL DUE SHEET DETAILED REPORT MODAL (Auto-generated Sl.No & Complete Details)
+          ========================================================================= */}
+      {totalDueSheetModalOpen && (
+        <div className="report-modal-overlay">
+          <div className="total-report-modal-dialog">
+            
+            {/* Modal Header */}
+            <div className="report-modal-header" style={{ background: '#0f4c81', color: '#ffffff' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                <Receipt size={24} color="#ffffff" />
+                <div>
+                  <h3 style={{ margin: 0, color: '#ffffff', fontSize: '1.2rem', fontWeight: '700' }}>
+                    Total Due Sheet Detailed Report
+                  </h3>
+                  <small style={{ color: '#bae6fd', fontSize: '0.8rem' }}>
+                    Auto-generated Sl. No. • All Due Sheets • Grand Total Amount • Sub-Vouchers & Settlement
+                  </small>
+                </div>
+              </div>
+              <button 
+                onClick={() => setTotalDueSheetModalOpen(false)} 
+                style={{ background: 'rgba(255,255,255,0.2)', border: 'none', cursor: 'pointer', color: '#ffffff', borderRadius: '6px', padding: '6px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                title="Close Report"
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            {/* Summary Top Banner */}
+            <div className="total-report-summary-bar">
+              <div className="total-report-stat-box" style={{ borderLeftColor: '#0284c7' }}>
+                <span className="total-report-stat-label">Total Due Sheets</span>
+                <span className="total-report-stat-val" style={{ color: '#0369a1' }}>
+                  {dueSheets.length} Records
+                </span>
+              </div>
+              <div className="total-report-stat-box" style={{ borderLeftColor: '#0f766e' }}>
+                <span className="total-report-stat-label">Total Grand Amount</span>
+                <span className="total-report-stat-val" style={{ color: '#0f766e' }}>
+                  ₹ {totalPaymentExpenditure.toLocaleString('en-IN')}
+                </span>
+              </div>
+              <div className="total-report-stat-box green">
+                <span className="total-report-stat-label">Total Settled / Adjusted</span>
+                <span className="total-report-stat-val" style={{ color: '#16a34a' }}>
+                  ₹ {totalAdjustedAmount.toLocaleString('en-IN')}
+                </span>
+              </div>
+              <div className="total-report-stat-box orange">
+                <span className="total-report-stat-label">Net Balance Outstanding</span>
+                <span className="total-report-stat-val" style={{ color: '#ea580c' }}>
+                  ₹ {netPendingBalance.toLocaleString('en-IN')}
+                </span>
+              </div>
+            </div>
+
+            {/* Filter & Export Toolbar */}
+            <div className="total-report-toolbar">
+              <div className="total-report-search-wrap">
+                <Search size={16} color="#64748b" style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)' }} />
+                <input 
+                  type="text" 
+                  placeholder="Search Sl. No, Due Sheet No, Details, Cheque, Vendor..." 
+                  value={totalModalSearch}
+                  onChange={(e) => setTotalModalSearch(e.target.value)}
+                />
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                <label style={{ fontSize: '0.82rem', fontWeight: '700', color: '#475569' }}>Status:</label>
+                <select 
+                  value={totalModalStatus} 
+                  onChange={(e) => setTotalModalStatus(e.target.value)}
+                  style={{ padding: '6px 12px', borderRadius: '6px', border: '1.5px solid #cbd5e1', fontSize: '0.84rem', fontWeight: '600' }}
+                >
+                  <option value="ALL">All Status ({dueSheets.length})</option>
+                  <option value="Closed">Closed / Settled ({getSettledDueSheets().length})</option>
+                  <option value="Partially Adjusted">Partially Adjusted</option>
+                  <option value="Pending">Pending / Non-Settlement ({getPendingDueSheets().length})</option>
+                </select>
+
+                <button 
+                  type="button" 
+                  className="btn-stage-pdf" 
+                  onClick={handleDownloadTotalDueSheetPDF}
+                  title="Download Total Due Sheet Report as PDF"
+                >
+                  <Download size={14} /> PDF-Downlode
+                </button>
+                <button 
+                  type="button" 
+                  className="btn-stage-excel" 
+                  onClick={handleDownloadTotalDueSheetExcel}
+                  title="Download Total Due Sheet Report as Excel"
+                >
+                  <FileSpreadsheet size={14} /> Excel-Downlode
+                </button>
+              </div>
+            </div>
+
+            {/* Scrollable Detailed Table */}
+            <div className="total-report-table-scroll">
+              <table className="total-report-table">
+                <thead>
+                  <tr>
+                    <th style={{ width: '60px', textAlign: 'center' }}>Sl. No.</th>
+                    <th style={{ width: '110px' }}>Due Sheet No</th>
+                    <th style={{ width: '100px' }}>Date</th>
+                    <th style={{ width: '130px' }}>Ref / Cheque #</th>
+                    <th>Details / Particulars</th>
+                    <th style={{ width: '90px', textAlign: 'center' }}>Mode</th>
+                    <th style={{ width: '130px', textAlign: 'right' }}>Total Amount (₹)</th>
+                    <th style={{ width: '120px', textAlign: 'right' }}>Invoiced Bills (₹)</th>
+                    <th style={{ width: '120px', textAlign: 'right' }}>Settled (₹)</th>
+                    <th style={{ width: '120px', textAlign: 'right' }}>Balance (₹)</th>
+                    <th style={{ width: '110px', textAlign: 'center' }}>Status</th>
+                    <th style={{ width: '110px', textAlign: 'center' }}>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {modalFilteredDueSheets.length === 0 ? (
+                    <tr>
+                      <td colSpan="12" style={{ textAlign: 'center', padding: '30px', color: '#64748b' }}>
+                        No Due Sheet records match the selected search criteria.
+                      </td>
+                    </tr>
+                  ) : (
+                    modalFilteredDueSheets.map((ds, index) => {
+                      const exp = parseFloat(ds.expenditureAmount || 0);
+                      const invSum = ds.invoices?.reduce((s, inv) => s + (parseFloat(inv.invoiceAmount || 0)), 0) || 0;
+                      const settled = parseFloat(ds.amountReceivedFrom || 0);
+                      const bal = Math.max(0, exp - settled);
+                      const isExpanded = expandedDueSheetNo === ds.dueSheetNo;
+
+                      return (
+                        <React.Fragment key={ds.dueSheetNo || index}>
+                          <tr style={{ cursor: 'pointer', backgroundColor: isExpanded ? '#f0f9ff' : undefined }} onClick={() => setExpandedDueSheetNo(isExpanded ? null : ds.dueSheetNo)}>
+                            <td style={{ textAlign: 'center', fontWeight: '700', color: '#0369a1' }}>
+                              {index + 1}
+                            </td>
+                            <td style={{ fontWeight: '700', color: '#0f4c81' }}>
+                              {ds.dueSheetNo}
+                            </td>
+                            <td>{ds.entryDate}</td>
+                            <td>{ds.referenceNumber || '-'}</td>
+                            <td>
+                              <div style={{ fontWeight: '600' }}>{ds.details}</div>
+                              {ds.employeeName && ds.employeeName !== ds.details && (
+                                <small style={{ color: '#64748b' }}>Staff: {ds.employeeName}</small>
+                              )}
+                            </td>
+                            <td style={{ textAlign: 'center' }}>
+                              <span style={{ fontSize: '0.75rem', padding: '2px 6px', background: '#f1f5f9', borderRadius: '4px', fontWeight: '600' }}>
+                                {ds.transferMode || 'BANK'}
+                              </span>
+                            </td>
+                            <td style={{ textAlign: 'right', fontWeight: '700', color: '#0f172a' }}>
+                              ₹ {exp.toLocaleString('en-IN')}
+                            </td>
+                            <td style={{ textAlign: 'right', color: '#0284c7' }}>
+                              ₹ {invSum.toLocaleString('en-IN')}
+                              <div style={{ fontSize: '0.72rem', color: '#64748b' }}>({ds.invoices?.length || 0} bills)</div>
+                            </td>
+                            <td style={{ textAlign: 'right', fontWeight: '700', color: '#16a34a' }}>
+                              ₹ {settled.toLocaleString('en-IN')}
+                            </td>
+                            <td style={{ textAlign: 'right', fontWeight: '700', color: bal > 0 ? '#dc2626' : '#16a34a' }}>
+                              {bal === 0 ? 'NIL' : `₹ ${bal.toLocaleString('en-IN')}`}
+                            </td>
+                            <td style={{ textAlign: 'center' }}>
+                              <span className={`status-badge ${(ds.finalStatus || '').toLowerCase().replace(/\s+/g, '-')}`}>
+                                {ds.finalStatus || 'Pending'}
+                              </span>
+                            </td>
+                            <td style={{ textAlign: 'center' }} onClick={(e) => e.stopPropagation()}>
+                              <button 
+                                className="map-pill-btn"
+                                onClick={() => {
+                                  setSelectedDsForStage2(ds.dueSheetNo);
+                                  setSelectedDsForStage3(ds.dueSheetNo);
+                                  setPlanMapSelectedDs(ds.dueSheetNo);
+                                  setTotalDueSheetModalOpen(false);
+                                  setActiveView('inputs');
+                                  showToast('info', `Opened details for ${ds.dueSheetNo}`, 'Due Sheet Selected');
+                                }}
+                                title="Open this Due Sheet in Input Screens"
+                                style={{ padding: '3px 8px', fontSize: '0.74rem' }}
+                              >
+                                Open ➔
+                              </button>
+                            </td>
+                          </tr>
+
+                          {/* Expanded sub-vouchers row */}
+                          {isExpanded && (
+                            <tr>
+                              <td colSpan="12" style={{ backgroundColor: '#f8fafc', padding: '12px 16px', borderBottom: '2px solid #cbd5e1' }}>
+                                <div style={{ fontSize: '0.85rem', fontWeight: '700', color: '#0369a1', marginBottom: '8px' }}>
+                                  Sub-Voucher Bills Breakdown for {ds.dueSheetNo}:
+                                </div>
+                                {(!ds.invoices || ds.invoices.length === 0) ? (
+                                  <div style={{ color: '#64748b', fontSize: '0.82rem' }}>No sub-voucher bills registered yet.</div>
+                                ) : (
+                                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: '8px' }}>
+                                    {ds.invoices.map((inv, invIdx) => (
+                                      <div key={inv.id || invIdx} style={{ background: '#ffffff', padding: '8px 12px', borderRadius: '6px', border: '1px solid #e2e8f0', fontSize: '0.8rem' }}>
+                                        <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: '700' }}>
+                                          <span>#{invIdx + 1} {inv.companyName || 'Vendor'}</span>
+                                          <span style={{ color: '#0369a1' }}>₹ {(parseFloat(inv.invoiceAmount) || 0).toLocaleString('en-IN')}</span>
+                                        </div>
+                                        <div style={{ display: 'flex', justifyContent: 'space-between', color: '#64748b', marginTop: '4px' }}>
+                                          <span>Inv: {inv.invoiceNo || '-'} ({inv.invoiceDate || '-'})</span>
+                                          <span>Bal: ₹ {(parseFloat(inv.balance) || 0).toLocaleString('en-IN')}</span>
+                                        </div>
+                                      </div>
+                                    ))}
+                                  </div>
+                                )}
+                              </td>
+                            </tr>
+                          )}
+                        </React.Fragment>
+                      );
+                    })
+                  )}
+                </tbody>
+                <tfoot>
+                  <tr>
+                    <th style={{ textAlign: 'center' }}>TOTAL</th>
+                    <th colSpan="5">
+                      Total Due Sheets: {modalFilteredDueSheets.length} Records
+                    </th>
+                    <th style={{ textAlign: 'right', color: '#0f766e', fontSize: '0.95rem' }}>
+                      ₹ {modalFilteredDueSheets.reduce((s, d) => s + (parseFloat(d.expenditureAmount) || 0), 0).toLocaleString('en-IN')}
+                    </th>
+                    <th style={{ textAlign: 'right', color: '#0284c7' }}>
+                      ₹ {modalFilteredDueSheets.reduce((s, d) => s + (d.invoices?.reduce((is, i) => is + (parseFloat(i.invoiceAmount) || 0), 0) || 0), 0).toLocaleString('en-IN')}
+                    </th>
+                    <th style={{ textAlign: 'right', color: '#16a34a' }}>
+                      ₹ {modalFilteredDueSheets.reduce((s, d) => s + (parseFloat(d.amountReceivedFrom) || 0), 0).toLocaleString('en-IN')}
+                    </th>
+                    <th style={{ textAlign: 'right', color: '#ea580c' }}>
+                      ₹ {modalFilteredDueSheets.reduce((s, d) => s + Math.max(0, (parseFloat(d.expenditureAmount) || 0) - (parseFloat(d.amountReceivedFrom) || 0)), 0).toLocaleString('en-IN')}
+                    </th>
+                    <th colSpan="2"></th>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+
+            {/* Modal Footer */}
+            <div className="report-modal-footer" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div style={{ fontSize: '0.85rem', color: '#64748b' }}>
+                Showing <strong>{modalFilteredDueSheets.length}</strong> of <strong>{dueSheets.length}</strong> Total Due Sheets | Grand Total: <strong>₹ {totalPaymentExpenditure.toLocaleString('en-IN')}</strong>
+              </div>
+              <button 
+                className="action-outline-btn" 
+                onClick={() => setTotalDueSheetModalOpen(false)}
+                style={{ padding: '7px 18px', fontWeight: '700' }}
+              >
+                Close
+              </button>
+            </div>
+
           </div>
         </div>
       )}
@@ -2509,8 +3537,7 @@ const ManagerDueSheetRegister = () => {
                       <th>Invoice No.</th>
                       <th>Invoice Amount (₹)</th>
                       <th>
-                        <div>வவுச்சர் நிலுவை</div>
-                        <div style={{ fontSize: '0.72rem', fontWeight: 'normal', opacity: 0.9 }}>Voucher Balance (₹)</div>
+                        <div>Voucher Balance (₹)</div>
                       </th>
                       <th>Action</th>
                     </tr>
@@ -2680,7 +3707,7 @@ const ManagerDueSheetRegister = () => {
                 </div>
 
                 <div className="advance-form-declaration">
-                  "வழங்கப்பட்ட தற்காலிக முன்பணத்திற்கு (Temporary Advance) உரிய Voucher / Receipt-களை முன்பணம் வழங்கப்பட்ட நாளிலிருந்து 10 நாட்களுக்குள் கட்டாயமாக சமர்ப்பிக்க வேண்டும்."
+                  "Vouchers and receipts for this Temporary Advance must be submitted within 10 days of disbursement as per hospital regulations."
                 </div>
 
                 <div className="advance-form-row" style={{ marginTop: '20px' }}>
@@ -2771,6 +3798,92 @@ const ManagerDueSheetRegister = () => {
                 <Printer size={15} /> Print Voucher
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Higher Official / Admin Permission Modal for Sensitive Operations */}
+      {officialModalOpen && (
+        <div className="invoice-map-modal-overlay" style={{ zIndex: 1100 }}>
+          <div className="invoice-map-modal-card" style={{ maxWidth: '440px', borderRadius: '16px' }}>
+            <div className="invoice-modal-header" style={{ backgroundColor: '#7f1d1d', color: '#ffffff' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <ShieldAlert size={22} color="#f87171" />
+                <h3 style={{ margin: 0, fontSize: '1.1rem' }}>Higher Official / Admin Permission</h3>
+              </div>
+              <button 
+                className="modal-close-icon-btn" 
+                onClick={() => {
+                  setOfficialModalOpen(false);
+                  setPendingAdminAction(null);
+                }}
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            <form onSubmit={handleVerifyAdminPin} style={{ padding: '24px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '16px', backgroundColor: '#fef2f2', padding: '12px', borderRadius: '10px', border: '1px solid #fecaca' }}>
+                <KeyRound size={24} color="#dc2626" />
+                <div style={{ fontSize: '0.88rem', color: '#991b1b', lineHeight: 1.4 }}>
+                  <strong>Admin Authorization Required:</strong><br />
+                  {pendingAdminAction?.description || 'This operation requires approval.'}
+                </div>
+              </div>
+
+              {adminPinError && (
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#b91c1c', backgroundColor: '#fee2e2', padding: '8px 12px', borderRadius: '8px', marginBottom: '14px', fontSize: '0.85rem' }}>
+                  <AlertCircle size={16} />
+                  <span>{adminPinError}</span>
+                </div>
+              )}
+
+              <div style={{ marginBottom: '18px' }}>
+                <label style={{ display: 'block', fontSize: '0.88rem', fontWeight: '700', marginBottom: '6px', color: '#334155' }}>
+                  Enter Higher Official / Admin PIN or Password:
+                </label>
+                <input 
+                  type="password" 
+                  value={adminPin} 
+                  onChange={(e) => setAdminPin(e.target.value)}
+                  placeholder="Enter PIN / Master Password"
+                  style={{
+                    width: '100%',
+                    padding: '10px 14px',
+                    borderRadius: '8px',
+                    border: '1.5px solid #cbd5e1',
+                    fontSize: '1rem',
+                    outline: 'none',
+                    boxSizing: 'border-box'
+                  }}
+                  autoFocus
+                  required
+                />
+                <span style={{ fontSize: '0.75rem', color: '#64748b', marginTop: '4px', display: 'block' }}>
+                  Enter Superintendent, JAO, or Admin credentials to authorize.
+                </span>
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
+                <button 
+                  type="button" 
+                  className="action-outline-btn"
+                  onClick={() => {
+                    setOfficialModalOpen(false);
+                    setPendingAdminAction(null);
+                  }}
+                >
+                  Cancel
+                </button>
+                <button 
+                  type="submit" 
+                  className="btn-save-stage"
+                  style={{ backgroundColor: '#dc2626' }}
+                >
+                  <ShieldCheck size={16} /> Authorize & Proceed
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

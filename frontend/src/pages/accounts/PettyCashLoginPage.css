@@ -1,0 +1,281 @@
+.petty-login-wrapper {
+  min-height: 100vh;
+  background: linear-gradient(135deg, #f8fafc 0%, #f1f5f9 100%);
+  display: flex;
+  flex-direction: column;
+  padding: 24px 16px;
+  box-sizing: border-box;
+  font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+}
+
+.petty-login-top-bar {
+  max-width: 440px;
+  margin: 0 auto 16px auto;
+  width: 100%;
+}
+
+.petty-back-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: #ffffff;
+  color: #475569;
+  border: 1px solid #cbd5e1;
+  padding: 8px 14px;
+  border-radius: 8px;
+  font-size: 0.9rem;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+  transition: all 0.2s ease;
+}
+
+.petty-back-btn:hover {
+  background: #f8fafc;
+  color: #0f172a;
+}
+
+.petty-login-container {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  flex: 1;
+}
+
+.petty-login-card {
+  width: 100%;
+  max-width: 430px;
+  background: #ffffff;
+  border-radius: 20px;
+  padding: 36px 32px 30px 32px;
+  box-shadow: 0 10px 35px -5px rgba(0, 0, 0, 0.08), 0 0 1px rgba(0, 0, 0, 0.1);
+  box-sizing: border-box;
+  border: 1px solid #f1f5f9;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Top Ribbon Badge from Screenshot */
+.petty-ribbon-badge-wrap {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 20px;
+}
+
+.petty-ribbon-badge {
+  width: 58px;
+  height: 58px;
+  border-radius: 18px;
+  background-color: #fdf2f8;
+  color: #be185d;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 4px 14px rgba(190, 24, 93, 0.12);
+  border: 1px solid #fce7f3;
+}
+
+.petty-card-divider {
+  height: 1px;
+  background-color: #f1f5f9;
+  margin: 4px 0 20px 0;
+  width: 100%;
+}
+
+/* Department Item Card Preview */
+.petty-dept-preview-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  background: #ffffff;
+  border: 1px solid #f1f5f9;
+  border-radius: 12px;
+  padding: 12px 14px;
+  margin-bottom: 24px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.02);
+}
+
+.petty-dept-icon-box {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background-color: #fef2f2;
+  color: #dc2626;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.petty-dept-text-box {
+  display: flex;
+  flex-direction: column;
+  text-align: left;
+}
+
+.petty-dept-card-title {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.petty-dept-card-subtitle {
+  margin: 2px 0 0 0;
+  font-size: 0.85rem;
+  color: #64748b;
+}
+
+.petty-login-error {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: #fef2f2;
+  color: #b91c1c;
+  padding: 10px 14px;
+  border-radius: 10px;
+  font-size: 0.88rem;
+  margin-bottom: 18px;
+  border: 1px solid #fecaca;
+}
+
+/* Form Styles matching Screenshot */
+.petty-login-form {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.petty-input-group {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  border-radius: 12px;
+  transition: all 0.2s ease;
+  box-sizing: border-box;
+}
+
+.petty-input-group.active-identifier {
+  background: #ffffff;
+  border: 2px solid #e11d48; /* Magenta / pinkish-red active border from screenshot */
+  box-shadow: 0 0 0 3px rgba(225, 29, 72, 0.12);
+}
+
+.petty-input-group.password-group {
+  background: #eff6ff; /* Soft blue-gray tint from screenshot */
+  border: 1px solid #dbeafe;
+}
+
+.petty-input-group.password-group:focus-within {
+  background: #ffffff;
+  border: 2px solid #2563eb;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+}
+
+.petty-input-icon {
+  color: #94a3b8;
+  flex-shrink: 0;
+}
+
+.petty-input-group input {
+  border: none;
+  background: transparent;
+  outline: none;
+  font-size: 0.98rem;
+  color: #1e293b;
+  width: 100%;
+  letter-spacing: 0.02em;
+}
+
+.petty-input-group input::placeholder {
+  color: #94a3b8;
+  font-size: 0.95rem;
+}
+
+.petty-submit-btn {
+  margin-top: 6px;
+  background-color: #2563eb;
+  color: #ffffff;
+  border: none;
+  border-radius: 12px;
+  padding: 14px 20px;
+  font-size: 1.05rem;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(37, 99, 235, 0.35);
+  transition: all 0.2s ease;
+}
+
+.petty-submit-btn:hover:not(:disabled) {
+  background-color: #1d4ed8;
+  transform: translateY(-1px);
+  box-shadow: 0 6px 18px rgba(37, 99, 235, 0.45);
+}
+
+.petty-submit-btn:active:not(:disabled) {
+  transform: translateY(0);
+}
+
+.petty-submit-btn:disabled {
+  opacity: 0.7;
+  cursor: not-allowed;
+}
+
+/* Footer Links */
+.petty-login-footer {
+  margin-top: 18px;
+  text-align: center;
+}
+
+.petty-register-prompt {
+  margin: 0 0 8px 0;
+  font-size: 0.95rem;
+  color: #475569;
+}
+
+.petty-register-link {
+  color: #be185d;
+  font-weight: 700;
+  text-decoration: none;
+  transition: color 0.2s ease;
+}
+
+.petty-register-link:hover {
+  text-decoration: underline;
+  color: #9d174d;
+}
+
+.petty-forgot-prompt {
+  margin: 0;
+  font-size: 0.86rem;
+  color: #64748b;
+}
+
+.petty-forgot-link {
+  color: #0284c7;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.petty-forgot-link:hover {
+  text-decoration: underline;
+}
+
+.petty-admin-hint-box {
+  margin-top: 22px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background-color: #f0fdf4;
+  border: 1px solid #bbf7d0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.82rem;
+  color: #166534;
+  line-height: 1.35;
+}

@@ -117,6 +117,18 @@ public class AccountController {
         }
         return ResponseEntity.notFound().build();
     }
+
+    @DeleteMapping("/duesheet/petty-cash-temporary-advance")
+    public ResponseEntity<Map<String, Object>> deletePettyCashTemporaryAdvanceRecords() {
+        long count = dueSheetRepository.count();
+        dueSheetRepository.deleteAll();
+        Map<String, Object> res = new HashMap<>();
+        res.put("status", "SUCCESS");
+        res.put("deleted_records_count", count);
+        res.put("table", "due_sheet");
+        res.put("message", "All Petty Cash Temporary Advance records deleted from due_sheet table.");
+        return ResponseEntity.ok(res);
+    }
     
     @GetMapping("/duesheet")
     public ResponseEntity<List<DueSheet>> getDueSheets(
