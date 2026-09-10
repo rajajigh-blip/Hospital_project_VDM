@@ -232,6 +232,15 @@ function AccountsProtectedRoute({ children }) {
   return children;
 }
 
+// ✅ Dedicated guard for Petty Cash (Due Sheet) section
+function PettyCashProtectedRoute({ children }) {
+  const token = localStorage.getItem('pettyCashToken');
+  if (!token) {
+    return <Navigate to="/petty-cash-login" replace />;
+  }
+  return children;
+}
+
 // ✅ Dedicated guard for Standalone Paid Bills section
 function PaidBillProtectedRoute({ children }) {
   const token = localStorage.getItem('paidBillToken');
@@ -327,7 +336,11 @@ function AppLayout() {
           <Route path="/petty-cash-login" element={<PettyCashLoginPage />} />
           <Route path="/petty-cash-register" element={<PettyCashRegisterPage />} />
           <Route path="/petty-cash-reset-password" element={<PettyCashPasswordResetPage />} />
-          <Route path="/petty-cash-dashboard" element={<ManagerDueSheetRegister />} />
+          <Route path="/petty-cash-dashboard" element={
+            <PettyCashProtectedRoute>
+              <ManagerDueSheetRegister />
+            </PettyCashProtectedRoute>
+          } />
           <Route path="/petty-cash" element={<Navigate to="/petty-cash-login" replace />} />
           <Route path="/manager" element={<Navigate to="/petty-cash-login" replace />} />
           <Route path="/manager-dashboard" element={<Navigate to="/petty-cash-login" replace />} />

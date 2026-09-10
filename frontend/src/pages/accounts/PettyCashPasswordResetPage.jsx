@@ -35,12 +35,27 @@ const PettyCashPasswordResetPage = () => {
 
     setIsLoading(true);
 
-    // Update password locally / notify
+    // Update password in local registered users store
+    const localUsers = JSON.parse(localStorage.getItem('petty_cash_registered_users') || '[]');
+    const cleanId = (identifier || '').trim().toLowerCase();
+    const updatedUsers = localUsers.map(u => {
+      if (
+        (u.identifier && u.identifier.toLowerCase() === cleanId) ||
+        (u.email && u.email.toLowerCase() === cleanId) ||
+        (u.phoneNumber && u.phoneNumber === cleanId) ||
+        (u.employeeCode && u.employeeCode.toLowerCase() === cleanId)
+      ) {
+        return { ...u, password: newPassword };
+      }
+      return u;
+    });
+    localStorage.setItem('petty_cash_registered_users', JSON.stringify(updatedUsers));
+
     setTimeout(() => {
       setIsLoading(false);
       setSuccess('Password updated successfully! Redirecting to login...');
       setTimeout(() => navigate('/petty-cash-login'), 1800);
-    }, 600);
+    }, 500);
   };
 
   return (

@@ -25,12 +25,15 @@ const PettyCashLoginPage = () => {
   const handleLogin = async (e) => {
     e.preventDefault();
     setError('');
+
+    if (!password || password.trim() === '') {
+      setError('Password is required! (கடவுச்சொல் கட்டாயம் உள்ளிட வேண்டும்).');
+      return;
+    }
+
     setIsLoading(true);
 
     const cleanUser = (identifier || '').trim().toLowerCase();
-    const isMasterPass = password === '123456' || password === 'Rajaji@132134' || password === 'asd123' || password === 'admin123';
-
-    // Determine role: Higher Official / Admin vs Assistant / Staff
     const isHigherOfficial = 
       cleanUser.includes('admin') || 
       cleanUser.includes('official') || 
@@ -44,8 +47,76 @@ const PettyCashLoginPage = () => {
       : (cleanUser.includes('jao') ? 'Junior Accounts Officer (JAO)' 
       : (cleanUser.includes('admin') ? 'Accounts Admin / Higher Official' : (identifier || 'Staff / Assistant')));
 
+    // 1. Check registered users in local storage
+    const localUsers = JSON.parse(localStorage.getItem('petty_cash_registered_users') || '[]');
+    const matchedUser = localUsers.find(u => 
+      (u.identifier && u.identifier.toLowerCase() === cleanUser) ||
+      (u.email && u.email.toLowerCase() === cleanUser) ||
+      (u.phoneNumber && u.phoneNumber === cleanUser) ||
+      (u.employeeCode && u.employeeCode.toLowerCase() === cleanUser)
+    );
+
+    if (matchedUser) {
+      if (matchedUser.password && matchedUser.password === password) {
+        const dummyToken = `petty_cash_jwt_${btoa(cleanUser)}_${Date.now()}`;
+        localStorage.setItem('pettyCashToken', dummyToken);
+        localStorage.setItem('pettyCashUser', JSON.stringify({
+          name: matchedUser.name,
+          role: (matchedUser.designation === 'Superintendent' || matchedUser.designation === 'Accounts Officer') ? 'ADMIN_OFFICIAL' : 'ASSISTANT',
+          identifier: matchedUser.identifier
+        }));
+        navigate('/petty-cash-dashboard', { replace: true });
+        return;
+      } else {
+        setError('Incorrect Password! (தவறான கடவுச்சொல்). Please enter the correct password.');
+        setIsLoading(false);
+        return;
+      }
+    }
+
+    // 2. Strict Predefined Hospital / Official Credentials
+    const isMasterOfficialPass = password === '123456' || password === 'admin123' || password === 'Rajaji@132134';
+    const isOfficialUser = cleanUser === 'admin' || cleanUser.includes('superintendent') || cleanUser === 'os' || cleanUser.includes('jao');
+    const isStaffUser = cleanUser === 'assistant' || cleanUser === 'staff' || cleanUser.includes('sangubalan') || cleanUser === 'manager';
+
+    if (isOfficialUser) {
+      if (isMasterOfficialPass) {
+        const dummyToken = `petty_cash_jwt_${btoa(cleanUser)}_${Date.now()}`;
+        localStorage.setItem('pettyCashToken', dummyToken);
+        localStorage.setItem('pettyCashUser', JSON.stringify({
+          name: displayName,
+          role: 'ADMIN_OFFICIAL',
+          identifier: identifier
+        }));
+        navigate('/petty-cash-dashboard', { replace: true });
+        return;
+      } else {
+        setError('Incorrect Password! (தவறான கடவுச்சொல்). Access denied for Higher Official / Admin.');
+        setIsLoading(false);
+        return;
+      }
+    }
+
+    if (isStaffUser) {
+      if (password === '123456') {
+        const dummyToken = `petty_cash_jwt_${btoa(cleanUser)}_${Date.now()}`;
+        localStorage.setItem('pettyCashToken', dummyToken);
+        localStorage.setItem('pettyCashUser', JSON.stringify({
+          name: displayName,
+          role: 'ASSISTANT',
+          identifier: identifier
+        }));
+        navigate('/petty-cash-dashboard', { replace: true });
+        return;
+      } else {
+        setError('Incorrect Password! (தவறான கடவுச்சொல்). Access denied for Assistant / Staff.');
+        setIsLoading(false);
+        return;
+      }
+    }
+
+    // 3. Attempt API login via accounts-access endpoint
     try {
-      // 1. Attempt API login via accounts-access endpoint
       const response = await fetch(`${API_BASE_URL}/api/accounts-access/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -65,34 +136,9 @@ const PettyCashLoginPage = () => {
         return;
       }
 
-      // 2. If master credential or standard pass
-      if (isMasterPass || password.length >= 4) {
-        const dummyToken = `petty_cash_jwt_${btoa(cleanUser)}_${Date.now()}`;
-        localStorage.setItem('pettyCashToken', dummyToken);
-        localStorage.setItem('pettyCashUser', JSON.stringify({
-          name: displayName,
-          role: userRole,
-          identifier: identifier
-        }));
-        navigate('/petty-cash-dashboard', { replace: true });
-        return;
-      }
-
-      setError(data?.message || 'Invalid Email / Phone or Password. Please verify your credentials.');
+      setError(data?.message || 'Incorrect Password or User! (தவறான கடவுச்சொல்). Access denied.');
     } catch (err) {
-      // Offline / network fallback with valid password
-      if (isMasterPass || password.length >= 4) {
-        const dummyToken = `petty_cash_jwt_${btoa(cleanUser)}_${Date.now()}`;
-        localStorage.setItem('pettyCashToken', dummyToken);
-        localStorage.setItem('pettyCashUser', JSON.stringify({
-          name: displayName,
-          role: userRole,
-          identifier: identifier
-        }));
-        navigate('/petty-cash-dashboard', { replace: true });
-        return;
-      }
-      setError('Connection error. Please try again or use standard credentials.');
+      setError('Incorrect Password! (தவறான கடவுச்சொல்). Please enter a valid password.');
     } finally {
       setIsLoading(false);
     }

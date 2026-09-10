@@ -76,7 +76,8 @@ const PettyCashRegisterPage = () => {
         identifier: formData.identifier,
         designation: formData.designation,
         department: formData.department,
-        employeeCode: formData.employeeCode
+        employeeCode: formData.employeeCode,
+        password: formData.password
       });
       localStorage.setItem('petty_cash_registered_users', JSON.stringify(localUsers));
 
@@ -90,7 +91,8 @@ const PettyCashRegisterPage = () => {
         identifier: formData.identifier,
         designation: formData.designation,
         department: formData.department,
-        employeeCode: formData.employeeCode
+        employeeCode: formData.employeeCode,
+        password: formData.password
       });
       localStorage.setItem('petty_cash_registered_users', JSON.stringify(localUsers));
 

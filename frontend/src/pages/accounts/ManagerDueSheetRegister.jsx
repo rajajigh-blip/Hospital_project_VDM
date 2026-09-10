@@ -177,9 +177,15 @@ const ManagerDueSheetRegister = () => {
   }, [dueSheets]);
 
   // Load Initial Data
+  // Enforce Authentication Guard on Mount
   useEffect(() => {
+    const token = localStorage.getItem('pettyCashToken');
+    if (!token) {
+      navigate('/petty-cash-login', { replace: true });
+      return;
+    }
     loadDueSheets();
-  }, []);
+  }, [navigate]);
 
   const loadDueSheets = async () => {
     setLoading(true);
