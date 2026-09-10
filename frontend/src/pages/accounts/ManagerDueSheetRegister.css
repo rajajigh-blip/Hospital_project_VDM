@@ -740,6 +740,221 @@
   line-height: 1.6;
 }
 
+/* Stage 3 Sub-Voucher Settlement Styles */
+.stage3-top-controls {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 14px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.stage3-live-stats {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  background-color: #f8fafc;
+  padding: 6px 14px;
+  border-radius: 6px;
+  border: 1px solid #e2e8f0;
+}
+
+.stage3-stat-item {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.84rem;
+  color: #475569;
+}
+
+.stage3-subvoucher-table th {
+  padding: 8px 10px;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.stage3-subvoucher-table td {
+  padding: 6px 8px;
+  vertical-align: middle;
+}
+
+/* Plan Map Interactive Visual Flow */
+.plan-map-visual-flow {
+  display: flex;
+  align-items: stretch;
+  gap: 10px;
+  overflow-x: auto;
+  padding: 16px 4px;
+  margin-top: 10px;
+}
+
+.flow-step-node {
+  flex: 1 1 240px;
+  min-width: 230px;
+  background: #ffffff;
+  border-radius: 8px;
+  border: 1px solid #cbd5e1;
+  box-shadow: 0 2px 6px rgba(0,0,0,0.05);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.flow-node-header {
+  padding: 10px 14px;
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.stage-1-bg { background: linear-gradient(90deg, #15803d, #166534); }
+.stage-2-bg { background: linear-gradient(90deg, #0284c7, #0369a1); }
+.stage-3-bg { background: linear-gradient(90deg, #d97706, #b45309); }
+.stage-4-bg { background: linear-gradient(90deg, #475569, #1e293b); }
+
+.node-step-circle {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #ffffff;
+  color: #0f172a;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.85rem;
+  flex-shrink: 0;
+}
+
+.flow-node-body {
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1;
+}
+
+.flow-field-item {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.82rem;
+  border-bottom: 1px dashed #e2e8f0;
+  padding-bottom: 4px;
+}
+
+.flow-field-item span {
+  color: #64748b;
+}
+
+.flow-highlight-amount {
+  margin-top: auto;
+  padding: 8px;
+  border-radius: 6px;
+  font-size: 0.85rem;
+  font-weight: 800;
+  text-align: center;
+}
+
+.flow-highlight-amount.green { background: #dcfce7; color: #166534; }
+.flow-highlight-amount.blue { background: #e0f2fe; color: #0369a1; }
+.flow-highlight-amount.orange { background: #fef3c7; color: #92400e; }
+
+.flow-jump-btn {
+  background: #f1f5f9;
+  border: 1px solid #cbd5e1;
+  border-radius: 4px;
+  padding: 5px;
+  font-size: 0.76rem;
+  font-weight: 700;
+  cursor: pointer;
+  color: #334155;
+  margin-top: 6px;
+  transition: all 0.15s;
+}
+
+.flow-jump-btn:hover {
+  background: #e2e8f0;
+}
+
+.flow-connector {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  color: #94a3b8;
+  font-size: 0.72rem;
+  font-weight: 700;
+  min-width: 40px;
+  flex-shrink: 0;
+}
+
+.flow-arrow-icon {
+  color: #0f4c81;
+}
+
+.flow-subvouchers-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-height: 140px;
+  overflow-y: auto;
+}
+
+.flow-subvoucher-chip,
+.flow-settle-chip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 4px;
+  padding: 4px 6px;
+  font-size: 0.75rem;
+}
+
+.subv-num {
+  font-weight: 800;
+  color: #0369a1;
+  font-size: 0.72rem;
+}
+
+.subv-company {
+  max-width: 90px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: #1e293b;
+}
+
+.subv-inv {
+  color: #64748b;
+  font-size: 0.7rem;
+}
+
+.subv-amt {
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+.subv-scheme {
+  font-weight: 700;
+  color: #0284c7;
+  font-size: 0.72rem;
+}
+
+.subv-status-pill {
+  margin-left: auto;
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-size: 0.68rem;
+  font-weight: 700;
+}
+
 /* Modal for Invoice Mapping */
 .invoice-modal-overlay {
   position: fixed;

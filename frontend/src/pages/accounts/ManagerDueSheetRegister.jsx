@@ -25,7 +25,9 @@ import {
   CheckSquare,
   Receipt,
   ArrowLeft,
-  Lock
+  Lock,
+  Zap,
+  ArrowRight
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import './ManagerDueSheetRegister.css';
@@ -275,6 +277,7 @@ const ManagerDueSheetRegister = () => {
     remarks: 'Received from CMCHIS',
     finalStatus: 'Partially Adjusted'
   });
+  const [planMapSelectedDs, setPlanMapSelectedDs] = useState('');
 
   // Auto-calculated Next Due Sheet Number (e.g. DS-0004)
   const nextDueSheetNo = useMemo(() => {
@@ -499,11 +502,28 @@ const ManagerDueSheetRegister = () => {
     }
   }, [selectedDsForStage2, dueSheets]);
 
-  // 3rd Input Selection
+  // 3rd Input Selection (Sub-voucher bill-by-bill)
   useEffect(() => {
     if (selectedDsForStage3) {
       const target = dueSheets.find(d => d.dueSheetNo === selectedDsForStage3);
       if (target) {
+        const invs = (target.invoices || []).map(inv => {
+          const invAmt = parseFloat(inv.invoiceAmount || 0);
+          const adjAmt = inv.adjustedAmount !== undefined 
+            ? parseFloat(inv.adjustedAmount || 0) 
+            : (target.finalStatus === 'Closed' ? invAmt : 0);
+          return {
+            ...inv,
+            adjustedAmount: adjAmt,
+            adjustedDate: inv.adjustedDate || target.adjustedDate || new Date().toISOString().split('T')[0],
+            referenceScheme: inv.referenceScheme || target.referenceScheme || 'CMCHIS',
+            schemeRefNo: inv.schemeRefNo || '',
+            remarks: inv.remarks || '',
+            billBalance: Math.max(0, invAmt - adjAmt),
+            billStatus: adjAmt >= invAmt && invAmt > 0 ? 'Settled' : (adjAmt > 0 ? 'Partially Adjusted' : 'Pending')
+          };
+        });
+        setStage3Invoices(invs);
         setStage3Form({
           adjustedDate: target.adjustedDate || new Date().toISOString().split('T')[0],
           amountReceivedFrom: target.amountReceivedFrom || target.expenditureAmount || '',
@@ -522,6 +542,21 @@ const ManagerDueSheetRegister = () => {
     const target = dueSheets.find(d => d.dueSheetNo === selectedDsForStage2);
     return parseFloat(target?.expenditureAmount || 0);
   }, [selectedDsForStage2, dueSheets]);
+
+  // Stage 3 Live Derived Values for UI
+  const targetDsStage3 = useMemo(() => {
+    return dueSheets.find(d => d.dueSheetNo === selectedDsForStage3) || dueSheets[0] || {};
+  }, [selectedDsForStage3, dueSheets]);
+
+  const advanceStage3 = parseFloat(targetDsStage3?.expenditureAmount || 0);
+  const totalBillsStage3 = useMemo(() => {
+    return stage3Invoices.reduce((s, inv) => s + (parseFloat(inv.invoiceAmount) || 0), 0);
+  }, [stage3Invoices]);
+  const totalAdjustedStage3 = useMemo(() => {
+    return stage3Invoices.reduce((s, inv) => s + (parseFloat(inv.adjustedAmount) || 0), 0);
+  }, [stage3Invoices]);
+  const netBalStage3 = Math.max(0, advanceStage3 - totalAdjustedStage3);
+  const calcStatusStage3 = totalAdjustedStage3 >= advanceStage3 && advanceStage3 > 0 ? 'Closed' : (totalAdjustedStage3 > 0 ? 'Partially Adjusted' : 'Pending');
 
   // Instant calculation of Voucher Balance (வவுச்சர் நிலுவை) for row index
   const getStage2RowBalance = (rowIdx) => {
@@ -638,27 +673,66 @@ const ManagerDueSheetRegister = () => {
     showNotification(`Invoices for ${selectedDsForStage2} saved successfully! வவுச்சர் நிலுவை: ₹ ${netBal.toLocaleString('en-IN')}`);
   };
 
-  // Stage 3 Settlement Save
+  // Stage 3 Sub-Voucher Bill-by-Bill Handlers
+  const handleStage3InvoiceChange = (index, field, value) => {
+    const updated = [...stage3Invoices];
+    const curr = { ...updated[index], [field]: value };
+    if (field === 'adjustedAmount') {
+      const invAmt = parseFloat(curr.invoiceAmount || 0);
+      const adjAmt = parseFloat(value || 0);
+      curr.billBalance = Math.max(0, invAmt - adjAmt);
+      curr.billStatus = adjAmt >= invAmt && invAmt > 0 ? 'Settled' : (adjAmt > 0 ? 'Partially Adjusted' : 'Pending');
+    }
+    updated[index] = curr;
+    setStage3Invoices(updated);
+  };
+
+  const handleAutoFillStage3AllBills = () => {
+    const today = new Date().toISOString().split('T')[0];
+    const updated = stage3Invoices.map(inv => {
+      const invAmt = parseFloat(inv.invoiceAmount || 0);
+      return {
+        ...inv,
+        adjustedAmount: invAmt,
+        adjustedDate: inv.adjustedDate || today,
+        referenceScheme: inv.referenceScheme || stage3Form.referenceScheme || 'CMCHIS',
+        billBalance: 0,
+        billStatus: 'Settled'
+      };
+    });
+    setStage3Invoices(updated);
+    showNotification('All bills set to 100% full adjustment amount!');
+  };
+
   const handleSaveStage3Settlement = async (e) => {
-    e.preventDefault();
+    if (e && e.preventDefault) e.preventDefault();
     if (!selectedDsForStage3) {
       showNotification('Please select a Due Sheet No.', true);
       return;
     }
 
+    const target = dueSheets.find(d => d.dueSheetNo === selectedDsForStage3);
+    const expAmt = parseFloat(target?.expenditureAmount || 0);
+    const totalAdjusted = stage3Invoices.reduce((s, inv) => s + (parseFloat(inv.adjustedAmount) || 0), 0);
+    const netBal = Math.max(0, expAmt - totalAdjusted);
+    const calcStatus = totalAdjusted >= expAmt && expAmt > 0 ? 'Closed' : (totalAdjusted > 0 ? 'Partially Adjusted' : 'Pending');
+
     const updatedSheets = dueSheets.map(ds => {
       if (ds.dueSheetNo === selectedDsForStage3) {
-        const received = parseFloat(stage3Form.amountReceivedFrom) || 0;
-        const netBal = Math.max(0, ds.expenditureAmount - received);
-        const calcStatus = netBal <= 0 ? 'Closed' : 'Partially Adjusted';
+        const updatedInvs = stage3Invoices.map(inv => ({
+          ...inv,
+          adjustedAmount: parseFloat(inv.adjustedAmount || 0),
+          balance: Math.max(0, (parseFloat(inv.invoiceAmount) || 0) - (parseFloat(inv.adjustedAmount) || 0))
+        }));
 
         const updatedDs = {
           ...ds,
-          adjustedDate: stage3Form.adjustedDate,
-          amountReceivedFrom: received,
-          referenceScheme: stage3Form.referenceScheme,
+          invoices: updatedInvs,
+          adjustedDate: stage3Invoices[0]?.adjustedDate || stage3Form.adjustedDate || new Date().toISOString().split('T')[0],
+          amountReceivedFrom: totalAdjusted,
+          referenceScheme: stage3Invoices[0]?.referenceScheme || stage3Form.referenceScheme || 'CMCHIS',
           remarks: stage3Form.remarks,
-          finalStatus: stage3Form.finalStatus || calcStatus
+          finalStatus: calcStatus
         };
 
         if (ds.id) {
@@ -666,13 +740,14 @@ const ManagerDueSheetRegister = () => {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
-              adjustedDate: stage3Form.adjustedDate,
-              amountReceivedFrom: received,
-              referenceScheme: stage3Form.referenceScheme,
-              remarks: stage3Form.remarks,
-              finalStatus: stage3Form.finalStatus || calcStatus,
-              adjustedAmount: received,
-              balance: netBal
+              adjustedDate: updatedDs.adjustedDate,
+              amountReceivedFrom: totalAdjusted,
+              referenceScheme: updatedDs.referenceScheme,
+              remarks: updatedDs.remarks,
+              finalStatus: calcStatus,
+              adjustedAmount: totalAdjusted,
+              balance: netBal,
+              invoicesJson: JSON.stringify(updatedInvs)
             })
           }).catch(err => console.warn('Backend settlement sync error', err));
         }
@@ -684,7 +759,7 @@ const ManagerDueSheetRegister = () => {
 
     setDueSheets(updatedSheets);
     saveToLocalStorage(updatedSheets);
-    showNotification(`Settlement for ${selectedDsForStage3} updated successfully!`);
+    showNotification(`Sub-voucher settlement for ${selectedDsForStage3} updated! Total Settled: ₹ ${totalAdjusted.toLocaleString('en-IN')}`);
   };
 
   // Modal Map actions
@@ -1740,95 +1815,248 @@ const ManagerDueSheetRegister = () => {
                 Settlement Input - Final Adjustment / Receipt
               </div>
               <div className="stage-sub-indicator">
-                Due Sheet No. will be selected (Auto Fetch Details)
+                Sub-Voucher Bill-by-Bill Settlement | Scheme Adjustment (CMCHIS / IFHRMS / NQAS)
               </div>
             </div>
 
             <div className="input-card-body">
-              <form onSubmit={handleSaveStage3Settlement}>
-                <div className="form-row-grid">
-                  <div className="form-field">
-                    <label>Select Due Sheet No. (Auto Fetch)</label>
-                    <select 
-                      value={selectedDsForStage3} 
-                      onChange={(e) => setSelectedDsForStage3(e.target.value)}
-                      style={{ fontWeight: 'bold' }}
-                    >
-                      {dueSheets.map(ds => (
-                        <option key={ds.dueSheetNo} value={ds.dueSheetNo}>
-                          {ds.dueSheetNo} — {ds.details} (₹ {parseFloat(ds.expenditureAmount || 0).toLocaleString()})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
+              {/* Top Controls: Due Sheet Selector & Live Summary Chips */}
+              <div className="stage3-top-controls">
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                  <label style={{ fontWeight: '700', fontSize: '0.9rem', color: '#b45309' }}>
+                    Select Due Sheet:
+                  </label>
+                  <select 
+                    value={selectedDsForStage3} 
+                    onChange={(e) => setSelectedDsForStage3(e.target.value)}
+                    style={{ padding: '7px 14px', fontSize: '0.9rem', fontWeight: 'bold', border: '2px solid #b45309', borderRadius: '6px' }}
+                  >
+                    {dueSheets.map(ds => (
+                      <option key={ds.dueSheetNo} value={ds.dueSheetNo}>
+                        {ds.dueSheetNo} — {ds.details} (Advance: ₹ {parseFloat(ds.expenditureAmount || 0).toLocaleString('en-IN')})
+                      </option>
+                    ))}
+                  </select>
 
-                  <div className="form-field">
-                    <label>Adjusted Date *</label>
-                    <input 
-                      type="date" 
-                      value={stage3Form.adjustedDate}
-                      onChange={(e) => setStage3Form({ ...stage3Form, adjustedDate: e.target.value })}
-                      required
-                    />
-                  </div>
+                  <button 
+                    type="button" 
+                    className="action-outline-btn"
+                    style={{ backgroundColor: '#fffbeb', borderColor: '#fde68a', color: '#b45309', fontWeight: 'bold' }}
+                    onClick={handleAutoFillStage3AllBills}
+                    title="Auto-fill 100% full adjustment for all bills"
+                  >
+                    <Zap size={15} /> Auto-Fill All Bills (முழுத் தீர்வு)
+                  </button>
 
-                  <div className="form-field">
-                    <label>Amount Received From (₹) *</label>
-                    <input 
-                      type="number" 
-                      step="1"
-                      min="0"
-                      placeholder="0.00"
-                      value={stage3Form.amountReceivedFrom}
-                      onChange={(e) => setStage3Form({ ...stage3Form, amountReceivedFrom: e.target.value })}
-                      required
-                      style={{ fontWeight: 'bold', color: '#16a34a' }}
-                    />
-                  </div>
-
-                  <div className="form-field">
-                    <label>IFHRMS / CMCHIS / NQAS Reference</label>
-                    <select 
-                      value={stage3Form.referenceScheme}
-                      onChange={(e) => setStage3Form({ ...stage3Form, referenceScheme: e.target.value })}
-                    >
-                      <option value="CMCHIS">CMCHIS</option>
-                      <option value="IFHRMS">IFHRMS</option>
-                      <option value="NQAS">NQAS</option>
-                      <option value="Others">Others</option>
-                    </select>
-                  </div>
-
-                  <div className="form-field" style={{ gridColumn: 'span 2' }}>
-                    <label>Remarks</label>
-                    <input 
-                      type="text" 
-                      placeholder="e.g. Received from CMCHIS"
-                      value={stage3Form.remarks}
-                      onChange={(e) => setStage3Form({ ...stage3Form, remarks: e.target.value })}
-                    />
-                  </div>
-
-                  <div className="form-field">
-                    <label>Final Status</label>
-                    <select 
-                      value={stage3Form.finalStatus}
-                      onChange={(e) => setStage3Form({ ...stage3Form, finalStatus: e.target.value })}
-                      style={{ fontWeight: 'bold' }}
-                    >
-                      <option value="Partially Adjusted">Partially Adjusted</option>
-                      <option value="Closed">Closed</option>
-                      <option value="Pending">Pending</option>
-                    </select>
-                  </div>
-                </div>
-
-                <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '10px' }}>
-                  <button type="submit" className="btn-save-stage">
-                    <CheckSquare size={16} /> Save Settlement & Finalize
+                  <button 
+                    type="button" 
+                    className="action-outline-btn"
+                    style={{ backgroundColor: '#eff6ff', borderColor: '#bfdbfe', color: '#1d4ed8', fontWeight: 'bold' }}
+                    onClick={() => {
+                      setPlanMapSelectedDs(selectedDsForStage3);
+                      setActiveView('planMap');
+                    }}
+                    title="Open Plan Map for this Due Sheet"
+                  >
+                    <MapPin size={15} /> Plan Map (வரைபடம்)
                   </button>
                 </div>
-              </form>
+
+                {/* Real-time Summary Badges */}
+                <div className="stage3-live-stats">
+                  <div className="stage3-stat-item">
+                    <span>முன்பணம்:</span>
+                    <strong style={{ color: '#0369a1' }}>₹ {advanceStage3.toLocaleString('en-IN')}</strong>
+                  </div>
+                  <div className="stage3-stat-item">
+                    <span>மொத்த பில்கள்:</span>
+                    <strong style={{ color: '#dc2626' }}>₹ {totalBillsStage3.toLocaleString('en-IN')}</strong>
+                  </div>
+                  <div className="stage3-stat-item">
+                    <span>தீர்வு தொகை:</span>
+                    <strong style={{ color: '#15803d' }}>₹ {totalAdjustedStage3.toLocaleString('en-IN')}</strong>
+                  </div>
+                  <div className="stage3-stat-item">
+                    <span>நிலுவை:</span>
+                    <strong style={{ color: netBalStage3 > 0 ? '#b91c1c' : '#15803d' }}>
+                      {netBalStage3 === 0 ? 'NIL' : `₹ ${netBalStage3.toLocaleString('en-IN')}`}
+                    </strong>
+                  </div>
+                  <span className={`status-badge ${calcStatusStage3.toLowerCase().replace(/\s+/g, '-')}`} style={{ fontSize: '0.82rem', padding: '4px 10px' }}>
+                    {calcStatusStage3 === 'Closed' ? '✓ Closed (முழு தீர்வு)' : calcStatusStage3}
+                  </span>
+                </div>
+              </div>
+
+              {/* Sub-Voucher Bill-by-Bill Adjustment Table */}
+              <div className="stage-table-wrapper" style={{ marginTop: '16px' }}>
+                <table className="stage-input-table stage3-subvoucher-table">
+                  <thead>
+                    <tr style={{ backgroundColor: '#fef3c7' }}>
+                      <th style={{ width: '45px' }}>#</th>
+                      <th>Sub-Voucher / Company Name (நிறுவன பெயர்)</th>
+                      <th style={{ width: '110px' }}>Invoice Date</th>
+                      <th style={{ width: '90px' }}>Invoice No.</th>
+                      <th style={{ width: '130px' }}>Bill Amount (₹)</th>
+                      <th style={{ width: '140px', backgroundColor: '#fed7aa', color: '#9a3412' }}>
+                        Adjusted Amount (₹) *
+                        <div style={{ fontSize: '0.7rem', fontWeight: 'normal' }}>தீர்வு தொகை</div>
+                      </th>
+                      <th style={{ width: '130px' }}>Adjusted Date</th>
+                      <th style={{ width: '120px' }}>Scheme (திட்டம்)</th>
+                      <th style={{ width: '130px' }}>Ref / Token #</th>
+                      <th style={{ width: '110px' }}>Bill Balance (₹)</th>
+                      <th style={{ width: '110px' }}>Status (நிலை)</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {stage3Invoices.length === 0 ? (
+                      <tr>
+                        <td colSpan="11" style={{ textAlign: 'center', padding: '24px', color: '#64748b' }}>
+                          No sub-voucher bills registered for {selectedDsForStage3}. Go to <strong>2nd Input</strong> to add bills.
+                        </td>
+                      </tr>
+                    ) : (
+                      stage3Invoices.map((inv, idx) => {
+                        const invAmt = parseFloat(inv.invoiceAmount || 0);
+                        const adjAmt = parseFloat(inv.adjustedAmount || 0);
+                        const bal = Math.max(0, invAmt - adjAmt);
+                        const isSettled = adjAmt >= invAmt && invAmt > 0;
+                        const isPartial = adjAmt > 0 && adjAmt < invAmt;
+
+                        return (
+                          <tr key={inv.id || idx} style={{ backgroundColor: isSettled ? '#f0fdf4' : (isPartial ? '#fffbeb' : '#ffffff') }}>
+                            <td className="text-center" style={{ fontWeight: 'bold' }}>{idx + 1}</td>
+                            <td style={{ fontWeight: '600', color: '#1e293b' }}>
+                              {inv.companyName || '-'}
+                            </td>
+                            <td className="text-center">{inv.invoiceDate || '-'}</td>
+                            <td className="text-center" style={{ fontWeight: 'bold', color: '#0369a1' }}>
+                              {inv.invoiceNo || '-'}
+                            </td>
+                            <td className="text-right" style={{ fontWeight: 'bold' }}>
+                              ₹ {invAmt.toLocaleString('en-IN')}
+                            </td>
+                            <td>
+                              <input 
+                                type="number" 
+                                step="1" 
+                                min="0"
+                                max={invAmt}
+                                value={inv.adjustedAmount !== undefined ? inv.adjustedAmount : ''}
+                                onChange={(e) => handleStage3InvoiceChange(idx, 'adjustedAmount', e.target.value)}
+                                style={{ 
+                                  textAlign: 'right', 
+                                  fontWeight: 'bold', 
+                                  color: '#15803d', 
+                                  backgroundColor: '#ffffff',
+                                  border: '2px solid #86efac',
+                                  width: '100%',
+                                  height: '32px',
+                                  borderRadius: '4px',
+                                  padding: '4px 8px'
+                                }}
+                              />
+                            </td>
+                            <td>
+                              <input 
+                                type="date" 
+                                value={inv.adjustedDate || ''}
+                                onChange={(e) => handleStage3InvoiceChange(idx, 'adjustedDate', e.target.value)}
+                                style={{ width: '100%', height: '32px', fontSize: '0.8rem' }}
+                              />
+                            </td>
+                            <td>
+                              <select 
+                                value={inv.referenceScheme || 'CMCHIS'}
+                                onChange={(e) => handleStage3InvoiceChange(idx, 'referenceScheme', e.target.value)}
+                                style={{ width: '100%', height: '32px', fontSize: '0.82rem', fontWeight: '600' }}
+                              >
+                                <option value="CMCHIS">CMCHIS</option>
+                                <option value="IFHRMS">IFHRMS</option>
+                                <option value="NQAS">NQAS</option>
+                                <option value="Others">Others</option>
+                              </select>
+                            </td>
+                            <td>
+                              <input 
+                                type="text" 
+                                placeholder="Token / Ref #"
+                                value={inv.schemeRefNo || ''}
+                                onChange={(e) => handleStage3InvoiceChange(idx, 'schemeRefNo', e.target.value)}
+                                style={{ width: '100%', height: '32px', fontSize: '0.82rem' }}
+                              />
+                            </td>
+                            <td className="text-right" style={{ fontWeight: 'bold', color: bal > 0 ? '#dc2626' : '#15803d' }}>
+                              {bal === 0 ? 'NIL' : `₹ ${bal.toLocaleString('en-IN')}`}
+                            </td>
+                            <td className="text-center">
+                              {isSettled ? (
+                                <span style={{ backgroundColor: '#dcfce7', color: '#166534', padding: '3px 8px', borderRadius: '4px', fontSize: '0.74rem', fontWeight: 'bold', display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
+                                  ✓ Settled
+                                </span>
+                              ) : isPartial ? (
+                                <span style={{ backgroundColor: '#fef3c7', color: '#92400e', padding: '3px 8px', borderRadius: '4px', fontSize: '0.74rem', fontWeight: 'bold' }}>
+                                  Partial
+                                </span>
+                              ) : (
+                                <span style={{ backgroundColor: '#fee2e2', color: '#991b1b', padding: '3px 8px', borderRadius: '4px', fontSize: '0.74rem', fontWeight: 'bold' }}>
+                                  Pending
+                                </span>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                  {stage3Invoices.length > 0 && (
+                    <tfoot style={{ backgroundColor: '#fffbeb', fontWeight: 'bold', borderTop: '2px solid #b45309' }}>
+                      <tr>
+                        <td colSpan="4" style={{ textAlign: 'right', padding: '10px' }}>மொத்த பில்கள் கூடுதல் (Total Invoiced):</td>
+                        <td className="text-right" style={{ color: '#0369a1', padding: '10px' }}>
+                          ₹ {totalBillsStage3.toLocaleString('en-IN')}
+                        </td>
+                        <td className="text-right" style={{ color: '#15803d', padding: '10px' }}>
+                          ₹ {totalAdjustedStage3.toLocaleString('en-IN')}
+                        </td>
+                        <td colSpan="3" style={{ textAlign: 'right', padding: '10px' }}>மொத்த மீத நிலுவை (Total Balance):</td>
+                        <td className="text-right" style={{ color: netBalStage3 > 0 ? '#dc2626' : '#15803d', padding: '10px' }}>
+                          {netBalStage3 === 0 ? 'NIL' : `₹ ${netBalStage3.toLocaleString('en-IN')}`}
+                        </td>
+                        <td></td>
+                      </tr>
+                    </tfoot>
+                  )}
+                </table>
+              </div>
+
+              {/* Remarks and Save Bar */}
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '18px', gap: '16px', flexWrap: 'wrap' }}>
+                <div style={{ flex: '1 1 300px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <label style={{ fontSize: '0.85rem', fontWeight: '600', color: '#475569', whiteSpace: 'nowrap' }}>
+                    General Remarks / குறிப்பு:
+                  </label>
+                  <input 
+                    type="text" 
+                    placeholder="e.g. Received from CMCHIS / IFHRMS voucher passed"
+                    value={stage3Form.remarks}
+                    onChange={(e) => setStage3Form({ ...stage3Form, remarks: e.target.value })}
+                    style={{ flex: 1, padding: '7px 12px', border: '1px solid #cbd5e1', borderRadius: '6px', fontSize: '0.85rem' }}
+                  />
+                </div>
+
+                <div style={{ display: 'flex', gap: '10px' }}>
+                  <button 
+                    type="button" 
+                    className="btn-save-stage"
+                    style={{ backgroundColor: '#b45309' }}
+                    onClick={handleSaveStage3Settlement}
+                  >
+                    <CheckSquare size={16} /> Save Sub-Voucher Settlements & Finalize ({selectedDsForStage3})
+                  </button>
+                </div>
+              </div>
             </div>
           </section>
 
@@ -1854,45 +2082,289 @@ const ManagerDueSheetRegister = () => {
       )}
 
       {/* =========================================================================
-          VIEW 3: PLAN MAP (Interactive Architecture)
+          VIEW 3: PLAN MAP (Interactive System Architecture & Sub-Voucher Flow)
           ========================================================================= */}
       {activeView === 'planMap' && (
         <main className="plan-map-view-card">
           <div className="plan-map-header">
-            <h2>Petty Cash Temporary Advance — System Plan Map</h2>
-            <p style={{ color: '#64748b', margin: '4px 0 0 0' }}>
-              அரசு மருத்துவமனை கணக்கு பராமரிப்பு - Petty Cash (Due Sheet) முழு திட்ட வரைபடம்
-            </p>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '12px' }}>
+              <div>
+                <h2>
+                  <MapPin size={24} style={{ verticalAlign: 'middle', marginRight: '8px', color: '#0f4c81' }} />
+                  Petty Cash Temporary Advance — Interactive System Plan Map (திட்ட வரைபடம்)
+                </h2>
+                <p style={{ color: '#64748b', margin: '6px 0 0 0', fontSize: '0.9rem' }}>
+                  ஒற்றை முதன்மை கோப்பு (Single Master File) ➔ துணை வவுச்சர்கள் (Sub-Vouchers) ➔ பில்-வாரியான தீர்வு (Bill-by-Bill Settlement) முழு வரைபடம்
+                </p>
+              </div>
+
+              {/* Quick Jump Buttons */}
+              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                <button 
+                  className="action-outline-btn"
+                  onClick={() => setActiveView('inputs')}
+                  title="Go to 3 Input Screens"
+                  style={{ backgroundColor: '#0f4c81', color: '#ffffff', borderColor: '#0f4c81' }}
+                >
+                  <Layers size={15} /> 3 Input Screens
+                </button>
+                <button 
+                  className="action-outline-btn"
+                  onClick={() => setReportModalOpen(true)}
+                  title="Open Reports Center"
+                  style={{ backgroundColor: '#15803d', color: '#ffffff', borderColor: '#15803d' }}
+                >
+                  <Download size={15} /> Reports Center
+                </button>
+              </div>
+            </div>
+
+            {/* Selector for live flow inspection */}
+            <div className="plan-map-selector-bar" style={{ marginTop: '16px', display: 'flex', alignItems: 'center', gap: '12px', backgroundColor: '#f8fafc', padding: '10px 16px', borderRadius: '8px', border: '1px solid #e2e8f0', flexWrap: 'wrap' }}>
+              <span style={{ fontWeight: '700', fontSize: '0.9rem', color: '#0f4c81' }}>
+                🔍 Inspect Flow for Due Sheet:
+              </span>
+              <select 
+                value={planMapSelectedDs || (dueSheets[0]?.dueSheetNo || '')} 
+                onChange={(e) => setPlanMapSelectedDs(e.target.value)}
+                style={{ padding: '6px 14px', fontWeight: 'bold', fontSize: '0.9rem', borderRadius: '6px', border: '2px solid #0f4c81' }}
+              >
+                {dueSheets.map(ds => (
+                  <option key={ds.dueSheetNo} value={ds.dueSheetNo}>
+                    {ds.dueSheetNo} — {ds.details} (₹ {parseFloat(ds.expenditureAmount || 0).toLocaleString('en-IN')})
+                  </option>
+                ))}
+              </select>
+              <span style={{ fontSize: '0.85rem', color: '#64748b', marginLeft: 'auto' }}>
+                கீழே இந்த Due Sheet-ன் முழு வாழ்க்கை சுழற்சி (Lifecycle) நேரலையாக காட்டப்பட்டுள்ளது
+              </span>
+            </div>
           </div>
 
-          <div className="plan-map-grid">
+          {/* Interactive 4-Node Visual Flow Diagram */}
+          {(() => {
+            const currentDsNo = planMapSelectedDs || (dueSheets[0]?.dueSheetNo || '');
+            const inspectDs = dueSheets.find(d => d.dueSheetNo === currentDsNo) || dueSheets[0] || {};
+            const invList = inspectDs.invoices || [];
+            const expAmt = parseFloat(inspectDs.expenditureAmount || 0);
+            const totalInvoiced = invList.reduce((s, inv) => s + (parseFloat(inv.invoiceAmount) || 0), 0);
+            const totalAdjusted = invList.reduce((s, inv) => s + (parseFloat(inv.adjustedAmount) || 0), 0);
+            const netBal = Math.max(0, expAmt - totalAdjusted);
+            const status = totalAdjusted >= expAmt && expAmt > 0 ? 'Closed' : (totalAdjusted > 0 ? 'Partially Adjusted' : 'Pending');
+
+            return (
+              <div className="plan-map-visual-flow">
+                
+                {/* Node 1: Payment Entry */}
+                <div className="flow-step-node node-stage-1">
+                  <div className="flow-node-header stage-1-bg">
+                    <span className="node-step-circle">1</span>
+                    <div>
+                      <h4 style={{ margin: 0 }}>1st Input: Payment Advance</h4>
+                      <small>முன்பணம் வழங்கல்</small>
+                    </div>
+                  </div>
+                  <div className="flow-node-body">
+                    <div className="flow-field-item">
+                      <span>Primary Key:</span>
+                      <strong style={{ color: '#0369a1' }}>{inspectDs.dueSheetNo}</strong>
+                    </div>
+                    <div className="flow-field-item">
+                      <span>Date Disbursed:</span>
+                      <strong>{inspectDs.entryDate || '-'}</strong>
+                    </div>
+                    <div className="flow-field-item">
+                      <span>Staff Name:</span>
+                      <strong>{inspectDs.employeeName || inspectDs.details || '-'}</strong>
+                    </div>
+                    <div className="flow-field-item">
+                      <span>Payment Mode:</span>
+                      <strong>{inspectDs.transferMode || 'BANK'} ({inspectDs.referenceType || 'Cheque'})</strong>
+                    </div>
+                    <div className="flow-highlight-amount green">
+                      Advance Disbursed: ₹ {expAmt.toLocaleString('en-IN')}
+                    </div>
+                    <button 
+                      className="flow-jump-btn"
+                      onClick={() => setActiveView('inputs')}
+                    >
+                      View 1st Input
+                    </button>
+                  </div>
+                </div>
+
+                {/* Arrow Connector */}
+                <div className="flow-connector">
+                  <ArrowRight size={24} className="flow-arrow-icon" />
+                  <span>Disbursed</span>
+                </div>
+
+                {/* Node 2: Sub-Vouchers Invoices */}
+                <div className="flow-step-node node-stage-2">
+                  <div className="flow-node-header stage-2-bg">
+                    <span className="node-step-circle">2</span>
+                    <div>
+                      <h4 style={{ margin: 0 }}>2nd Input: Sub-Vouchers</h4>
+                      <small>துணை வவுச்சர்கள் ({invList.length} Bills)</small>
+                    </div>
+                  </div>
+                  <div className="flow-node-body">
+                    <div className="flow-subvouchers-preview">
+                      {invList.length === 0 ? (
+                        <div style={{ fontSize: '0.8rem', color: '#94a3b8', fontStyle: 'italic' }}>No sub-vouchers yet</div>
+                      ) : (
+                        invList.map((inv, i) => (
+                          <div key={inv.id || i} className="flow-subvoucher-chip">
+                            <span className="subv-num">#{i + 1}</span>
+                            <span className="subv-company" title={inv.companyName}>{inv.companyName || 'Vendor'}</span>
+                            <span className="subv-inv">Inv: {inv.invoiceNo || '-'}</span>
+                            <strong className="subv-amt">₹ {(parseFloat(inv.invoiceAmount) || 0).toLocaleString('en-IN')}</strong>
+                          </div>
+                        ))
+                      )}
+                    </div>
+                    <div className="flow-highlight-amount blue">
+                      Total Invoiced: ₹ {totalInvoiced.toLocaleString('en-IN')}
+                    </div>
+                    <button 
+                      className="flow-jump-btn"
+                      onClick={() => {
+                        setSelectedDsForStage2(inspectDs.dueSheetNo);
+                        setActiveView('inputs');
+                      }}
+                    >
+                      Manage Bills
+                    </button>
+                  </div>
+                </div>
+
+                {/* Arrow Connector */}
+                <div className="flow-connector">
+                  <ArrowRight size={24} className="flow-arrow-icon" />
+                  <span>Adjust Bills</span>
+                </div>
+
+                {/* Node 3: Bill-by-Bill Settlement */}
+                <div className="flow-step-node node-stage-3">
+                  <div className="flow-node-header stage-3-bg">
+                    <span className="node-step-circle">3</span>
+                    <div>
+                      <h4 style={{ margin: 0 }}>3rd Input: Bill Settlement</h4>
+                      <small>பில்-வாரியான தீர்வு</small>
+                    </div>
+                  </div>
+                  <div className="flow-node-body">
+                    <div className="flow-subvouchers-preview">
+                      {invList.length === 0 ? (
+                        <div style={{ fontSize: '0.8rem', color: '#94a3b8', fontStyle: 'italic' }}>No bills to settle</div>
+                      ) : (
+                        invList.map((inv, i) => {
+                          const invAmt = parseFloat(inv.invoiceAmount || 0);
+                          const adjAmt = parseFloat(inv.adjustedAmount || 0);
+                          const isDone = adjAmt >= invAmt && invAmt > 0;
+                          return (
+                            <div key={inv.id || i} className="flow-settle-chip" style={{ borderColor: isDone ? '#86efac' : '#fde68a' }}>
+                              <span className="subv-num">#{i + 1}</span>
+                              <span className="subv-scheme">{inv.referenceScheme || inspectDs.referenceScheme || 'CMCHIS'}</span>
+                              <strong className="subv-amt" style={{ color: isDone ? '#15803d' : '#b45309' }}>
+                                Adj: ₹ {adjAmt.toLocaleString('en-IN')}
+                              </strong>
+                              <span className="subv-status-pill" style={{ backgroundColor: isDone ? '#dcfce7' : '#fef3c7', color: isDone ? '#166534' : '#92400e' }}>
+                                {isDone ? '✓ Settled' : (adjAmt > 0 ? 'Partial' : 'Pending')}
+                              </span>
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
+                    <div className="flow-highlight-amount orange">
+                      Total Settled: ₹ {totalAdjusted.toLocaleString('en-IN')}
+                    </div>
+                    <button 
+                      className="flow-jump-btn"
+                      onClick={() => {
+                        setSelectedDsForStage3(inspectDs.dueSheetNo);
+                        setActiveView('inputs');
+                      }}
+                    >
+                      Settle Bills
+                    </button>
+                  </div>
+                </div>
+
+                {/* Arrow Connector */}
+                <div className="flow-connector">
+                  <ArrowRight size={24} className="flow-arrow-icon" />
+                  <span>Reconciled</span>
+                </div>
+
+                {/* Node 4: Final Summary */}
+                <div className="flow-step-node node-stage-4">
+                  <div className="flow-node-header stage-4-bg">
+                    <span className="node-step-circle">4</span>
+                    <div>
+                      <h4 style={{ margin: 0 }}>Final Reconciliation</h4>
+                      <small>இறுதி கணக்கு நிலை</small>
+                    </div>
+                  </div>
+                  <div className="flow-node-body">
+                    <div className="flow-field-item">
+                      <span>Total Advance:</span>
+                      <strong>₹ {expAmt.toLocaleString('en-IN')}</strong>
+                    </div>
+                    <div className="flow-field-item">
+                      <span>Total Adjusted:</span>
+                      <strong style={{ color: '#15803d' }}>₹ {totalAdjusted.toLocaleString('en-IN')}</strong>
+                    </div>
+                    <div className="flow-field-item">
+                      <span>Outstanding Balance:</span>
+                      <strong style={{ color: netBal > 0 ? '#dc2626' : '#15803d' }}>
+                        {netBal === 0 ? 'NIL (₹ 0)' : `₹ ${netBal.toLocaleString('en-IN')}`}
+                      </strong>
+                    </div>
+                    <div className="flow-highlight-amount" style={{ backgroundColor: status === 'Closed' ? '#dcfce7' : '#fef3c7', color: status === 'Closed' ? '#166534' : '#92400e' }}>
+                      Status: {status === 'Closed' ? '✓ CLOSED / SETTLED' : status}
+                    </div>
+                    <button 
+                      className="flow-jump-btn"
+                      style={{ backgroundColor: '#0f4c81', color: '#fff' }}
+                      onClick={() => setReportModalOpen(true)}
+                    >
+                      Download Reports
+                    </button>
+                  </div>
+                </div>
+
+              </div>
+            );
+          })()}
+
+          {/* Architecture Rules Grid */}
+          <div className="plan-map-grid" style={{ marginTop: '24px' }}>
             <div className="plan-map-box" style={{ borderTop: '4px solid #15803d' }}>
-              <h3><CreditCard size={18} color="#15803d" /> 1. 1st Day: Payment Entry (Master File)</h3>
+              <h3><CreditCard size={18} color="#15803d" /> 1. 1st Input: Payment Entry (Master File)</h3>
               <ul>
-                <li><strong>Due Sheet No. (Primary Key)</strong>: தனித்துவமான எண் (Auto Number - No Edit / கைமுறையாக மாற்ற இயலாது)</li>
-                <li><strong>Map Button</strong>: 2nd Input-ஐ நேரடியாக இணைக்கும் சாவி</li>
-                <li><strong>Received / Payment</strong>: முன்கூட்டியே வழங்கப்படும் செலவு</li>
-                <li><strong>Invoice Status</strong>: Pending / Invoice received / Changed invoice</li>
-                <li><strong>Payment Amount (₹)</strong>: வழங்கப்பட்ட மொத்த முன்பணம்</li>
+                <li><strong>Due Sheet No. (Primary Key)</strong>: தனித்துவமான முதன்மை எண் (Auto Number - No Edit).</li>
+                <li><strong>முன்பணம்</strong>: மருத்துவமனை தேவைகளுக்காக ஊழியர்களுக்கு முன்கூட்டியே வழங்கப்படும் தொகை.</li>
+                <li><strong>வவுச்சர் ரசீது</strong>: Cash Advance படிவம் தானாக உருவாக்கப்பட்டு அச்சிடப்படலாம்.</li>
               </ul>
             </div>
 
             <div className="plan-map-box" style={{ borderTop: '4px solid #0369a1' }}>
-              <h3><Building size={18} color="#0369a1" /> 2. 2nd Days: Invoices (1:N Multi-Row)</h3>
+              <h3><Building size={18} color="#0369a1" /> 2. 2nd Input: Sub-Vouchers (Multi-Row Invoices)</h3>
               <ul>
-                <li><strong>Add Row / Delete Row</strong>: ஒரே Due Sheet No.-க்கு கீழ் பல நிறுவன பில்களைச் சேர்த்தல்</li>
-                <li><strong>Company Name</strong>: பொருட்களை வழங்கிய நிறுவனத்தின் பெயர்</li>
-                <li><strong>Invoice No. & Date</strong>: பில் எண் மற்றும் தேதி</li>
-                <li><strong>வவுச்சர் நிலுவை (Voucher Balance)</strong>: <code>வவுச்சர் நிலுவை = முன்பணம் - பில்களின் கூடுதல் தொகை</code></li>
+                <li><strong>துணை வவுச்சர்கள் (Sub-Vouchers)</strong>: ஒரு Due Sheet-ன் கீழ் ஒன்றுக்கு மேற்பட்ட பில்களை பதிவு செய்தல்.</li>
+                <li><strong>Add / Delete Row</strong>: பில்களை எளிதாகச் சேர்த்தல் மற்றும் நீக்குதல்.</li>
+                <li><strong>வவுச்சர் நிலுவை</strong>: <code>வவுச்சர் நிலுவை = முன்பணம் - பதிவு செய்யப்பட்ட பில்கள்</code>.</li>
               </ul>
             </div>
 
             <div className="plan-map-box" style={{ borderTop: '4px solid #b45309' }}>
-              <h3><CheckCircle size={18} color="#b45309" /> 3. Settlement Day: Final Adjustment</h3>
+              <h3><CheckCircle size={18} color="#b45309" /> 3. 3rd Input: Sub-Voucher Individual Settlement</h3>
               <ul>
-                <li><strong>Auto Fetch</strong>: Due Sheet எண்ணை தேர்வு செய்ததும் விபரங்கள் தானாக வரும்</li>
-                <li><strong>Schemes</strong>: IFHRMS, CMCHIS, NQAS திட்டங்கள் மூலம் பணம் பெறுதல்</li>
-                <li><strong>Final Status</strong>: Closed அல்லது Partially Adjusted என்று நிலை மாறும்</li>
+                <li><strong>ஒவ்வொரு பில்லாக தீர்வு செய்தல்</strong>: Sub-Voucher வாரியாக Adjusted Amount பதிவு செய்யப்படுகிறது.</li>
+                <li><strong>திட்டங்கள் (Schemes)</strong>: IFHRMS, CMCHIS, NQAS திட்டங்களின் கீழ் தொகை பெறப்படுகிறது.</li>
+                <li><strong>Bill Balance & Status</strong>: ஒவ்வொரு பில்லுக்கும் தனித்தனி நிலுவை கணக்கிடப்பட்டு Closed ஆக மாறும்.</li>
               </ul>
             </div>
           </div>
