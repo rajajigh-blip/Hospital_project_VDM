@@ -27,6 +27,7 @@ import CashBookMasterFilter from './CashBookMasterFilter';
 import LedgerEntry from './LedgerEntry';
 import BankReconciliation from './BankReconciliation';
 import DayClosingView from './DayClosingView';
+import CashBalanceTallyDashboard from './CashBalanceTallyDashboard';
 import './AccountsDashboard.css';
 
 const ACCOUNTS_MANAGEMENT_TABS = [
@@ -80,6 +81,9 @@ const AccountsDashboard = () => {
         return <AbstractView reportType={activeTab} />;
       case 'Cash Book':
         return <CashBookMasterFilter />;
+      case 'Tally Dashboard':
+      case 'Cash Management':
+        return <CashBalanceTallyDashboard onBackHome={() => setActiveTab('Cash Book')} />;
       case 'Bank Reconciliation':
         return <BankReconciliation />;
       case 'Due Sheet':
@@ -115,6 +119,19 @@ const AccountsDashboard = () => {
             onClick={(e) => { e.preventDefault(); setActiveTab('Cash Book'); }}
           >
             <Book size={20} /> Cash Book (Home)
+          </a>
+
+          <a 
+            href="#" 
+            className={`nav-item ${activeTab === 'Tally Dashboard' ? 'active' : ''}`} 
+            onClick={(e) => { e.preventDefault(); setActiveTab('Tally Dashboard'); }}
+            style={{
+              background: activeTab === 'Tally Dashboard' ? '#e0f2fe' : 'transparent',
+              color: activeTab === 'Tally Dashboard' ? '#0369a1' : 'inherit',
+              fontWeight: activeTab === 'Tally Dashboard' ? '700' : 'normal'
+            }}
+          >
+            <Landmark size={20} /> Tally & Cash Balance
           </a>
 
           <div className="nav-section">TRANSACTIONS</div>

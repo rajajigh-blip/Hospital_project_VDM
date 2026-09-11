@@ -17,6 +17,7 @@ import {
   AlertCircle 
 } from 'lucide-react';
 import './CashBookEntryModal.css';
+import StrictDateInput from './StrictDateInput';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
 
@@ -366,6 +367,11 @@ const CashBookEntryForm = ({
 
       const mode = formData.transferMode === 'CASH' ? 'CASH' : 'BANK';
 
+      // Ensure API receives ISO date YYYY-MM-DD
+      const apiDate = /^\d{2}-\d{2}-\d{4}$/.test(formData.date) 
+        ? `${formData.date.split('-')[2]}-${formData.date.split('-')[1]}-${formData.date.split('-')[0]}`
+        : formData.date;
+
       // Combine details and address cleanly
       let combinedDetails = formData.details ? formData.details.trim() : '';
       if (formData.address && formData.address.trim()) {
@@ -376,7 +382,7 @@ const CashBookEntryForm = ({
         url = `${API_BASE_URL}/api/accounts/transactions`;
         payload = {
           id: editTransaction ? editTransaction.id : undefined,
-          transactionDate: formData.date,
+          transactionDate: apiDate,
           ledger: { id: parseInt(selectedLedgerId) },
           transactionMode: mode,
           particulars: combinedDetails,
@@ -389,7 +395,7 @@ const CashBookEntryForm = ({
       } else {
         url = `${API_BASE_URL}/api/accounts/duesheet`;
         payload = {
-          entryDate: formData.date,
+          entryDate: apiDate,
           particulars: combinedDetails,
           details: combinedDetails,
           expenditureAmount: entryType === 'DUE_SHEET' ? payment : 0,

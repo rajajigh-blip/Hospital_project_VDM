@@ -38,6 +38,7 @@ import ManagerDueSheetRegister from './pages/accounts/ManagerDueSheetRegister';
 import PettyCashLoginPage from './pages/accounts/PettyCashLoginPage';
 import PettyCashRegisterPage from './pages/accounts/PettyCashRegisterPage';
 import PettyCashPasswordResetPage from './pages/accounts/PettyCashPasswordResetPage';
+import CashBalanceTallyDashboard from './pages/accounts/CashBalanceTallyDashboard';
 
 
 import { useAutoLogout } from './hooks/useAutoLogout';
@@ -262,7 +263,7 @@ const HIDE_HEADER_PATHS = [
   '/distribute-login', '/distribute-register',
   '/assistant-login', '/assistant-register',
   '/letters-login', '/record-room-login', '/tender-login',
-  '/accounts', '/accounts-login', '/accounts-register',
+  '/accounts', '/accounts-login', '/accounts-register', '/tally-dashboard', '/cash-balance-tally',
   '/bill-section-login', '/bill-section-register',
   '/departments', '/discharge', '/admin', '/stock-dashboard', '/bill-section-dashboard'
 ];
@@ -331,6 +332,8 @@ function AppLayout() {
               <ErrorBoundary><AccountsDashboard /></ErrorBoundary>
             </AccountsProtectedRoute>
           } />
+          <Route path="/tally-dashboard" element={<CashBalanceTallyDashboard />} />
+          <Route path="/cash-balance-tally" element={<CashBalanceTallyDashboard />} />
 
           {/* Petty Cash Temporary Advance (Due Sheet Register) */}
           <Route path="/petty-cash-login" element={<PettyCashLoginPage />} />
