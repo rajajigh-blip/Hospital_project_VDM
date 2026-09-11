@@ -5,7 +5,7 @@ import {
   Upload, CheckCircle, AlertTriangle, AlertCircle, FileText, 
   Settings, ChevronRight, Home, IndianRupee, ShieldCheck,
   CheckCircle2, RefreshCw, Plus, Clock, ExternalLink, HelpCircle,
-  ArrowRight, HeartPulse, UserCheck, RotateCcw
+  ArrowRight, HeartPulse, UserCheck, RotateCcw, Layers
 } from 'lucide-react';
 import StrictDateInput from './StrictDateInput';
 import './CashBalanceTallyDashboard.css';
