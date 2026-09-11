@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Printer, FileSpreadsheet, FileIcon, Layers, Landmark } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import jsPDF from 'jspdf';
-import 'jspdf-autotable';
+import autoTable from 'jspdf-autotable';
 import { useTranslation } from 'react-i18next';
 import './LedgerView.css'; 
 
@@ -153,21 +153,92 @@ const AbstractView = ({ reportType }) => {
   };
 
   const exportPDF = () => {
-    const doc = new jsPDF('landscape');
-    doc.text(`${t('hospital_name')} - Cash Book Abstract`, 14, 15);
-    doc.autoTable({
-      head: [['Sl.No', 'Details (Ledger Name)', 'Opening Balance', 'Received Total', 'Expenditure', 'Balance', 'Cash', 'Bank', 'Total (Cash + Bank)']],
-      body: [
-        ...ledgersData.map((l, idx) => [
-          idx + 1, l.name, l.openingBalance.toFixed(2), l.received.toFixed(2), 
-          l.expenditure.toFixed(2), l.balance.toFixed(2), l.cash.toFixed(2), 
-          l.bank.toFixed(2), l.totalCashBank.toFixed(2)
-        ]),
-        ['TOTAL', '', grandTotal.openingBalance.toFixed(2), grandTotal.received.toFixed(2), grandTotal.expenditure.toFixed(2), grandTotal.balance.toFixed(2), grandTotal.cash.toFixed(2), grandTotal.bank.toFixed(2), grandTotal.totalCashBank.toFixed(2)]
-      ],
-      startY: 20
-    });
-    doc.save(`${reportType}.pdf`);
+    try {
+      const doc = new jsPDF('landscape');
+      doc.setFontSize(14);
+      doc.setFont('helvetica', 'bold');
+      doc.text('GOVT HOSPITAL VIRUDHACHALAM - Daily Abstract Report', 14, 15);
+      doc.setFontSize(9);
+      doc.setFont('helvetica', 'normal');
+      doc.text(`As on Date: ${asOnDate || new Date().toISOString().split('T')[0]} | Report Type: ${reportType || 'Daily Abstract'}`, 14, 21);
+
+      const tableRows = ledgersData.map((l, idx) => [
+        idx + 1,
+        l.name,
+        Number(l.openingBalance).toFixed(2),
+        Number(l.received).toFixed(2),
+        Number(l.expenditure).toFixed(2),
+        Number(l.balance).toFixed(2),
+        Number(l.cash).toFixed(2),
+        Number(l.bank).toFixed(2),
+        Number(l.totalCashBank).toFixed(2)
+      ]);
+
+      tableRows.push([
+        'TOTAL',
+        '',
+        Number(grandTotal.openingBalance).toFixed(2),
+        Number(grandTotal.received).toFixed(2),
+        Number(grandTotal.expenditure).toFixed(2),
+        Number(grandTotal.balance).toFixed(2),
+        Number(grandTotal.cash).toFixed(2),
+        Number(grandTotal.bank).toFixed(2),
+        Number(grandTotal.totalCashBank).toFixed(2)
+      ]);
+
+      const tableOptions = {
+        startY: 25,
+        head: [['Sl.No', 'Details (Ledger Name)', 'Opening Balance (Rs)', 'Received Total (Rs)', 'Expenditure (Rs)', 'Balance (Rs)', 'Cash (Rs)', 'Bank (Rs)', 'Total (Cash + Bank) (Rs)']],
+        body: tableRows,
+        theme: 'grid',
+        headStyles: { fillColor: [25, 83, 157], textColor: 255, fontStyle: 'bold', fontSize: 8.5 },
+        footStyles: { fillColor: [241, 245, 249], textColor: [15, 23, 42], fontStyle: 'bold', fontSize: 8.5 },
+        styles: { fontSize: 8, cellPadding: 2.5 },
+        columnStyles: {
+          0: { halign: 'center', cellWidth: 14 },
+          1: { halign: 'left', cellWidth: 46 },
+          2: { halign: 'right' },
+          3: { halign: 'right' },
+          4: { halign: 'right' },
+          5: { halign: 'right' },
+          6: { halign: 'right' },
+          7: { halign: 'right' },
+          8: { halign: 'right' }
+        }
+      };
+
+      if (typeof autoTable === 'function') {
+        autoTable(doc, tableOptions);
+      } else if (typeof doc.autoTable === 'function') {
+        doc.autoTable(tableOptions);
+      }
+
+      // Append Grand Total summary below table
+      const finalY = (doc.lastAutoTable && doc.lastAutoTable.finalY) ? (doc.lastAutoTable.finalY + 10) : 180;
+      doc.setFontSize(10);
+      doc.setFont('helvetica', 'bold');
+      doc.text('Grand Total Summary:', 14, finalY);
+      doc.setFontSize(9);
+      doc.setFont('helvetica', 'normal');
+      doc.text(`Opening Balance: Rs. ${Number(grandTotal.openingBalance).toFixed(2)}`, 14, finalY + 6);
+      doc.text(`Total Receipt: Rs. ${Number(grandTotal.received).toFixed(2)}`, 14, finalY + 11);
+      doc.text(`Total Expenditure: Rs. ${Number(grandTotal.expenditure).toFixed(2)}`, 14, finalY + 16);
+      doc.text(`Closing Balance: Rs. ${Number(grandTotal.balance).toFixed(2)}`, 14, finalY + 21);
+
+      doc.text(`Cash Balance: Rs. ${Number(grandTotal.cash).toFixed(2)}`, 110, finalY + 6);
+      doc.text(`Bank Balance: Rs. ${Number(grandTotal.bank).toFixed(2)}`, 110, finalY + 11);
+      if (grandTotal.dueSheetExpense > 0) {
+        doc.text(`Due Sheet Expense: Rs. ${Number(grandTotal.dueSheetExpense).toFixed(2)}`, 110, finalY + 16);
+      }
+      doc.setFont('helvetica', 'bold');
+      doc.text(`Total (Cash + Bank): Rs. ${Number(grandTotal.totalCashBank).toFixed(2)}`, 110, finalY + 21);
+
+      const filename = (reportType || 'Daily_Abstract').replace(/\s+/g, '_');
+      doc.save(`${filename}_${asOnDate || new Date().toISOString().split('T')[0]}.pdf`);
+    } catch (err) {
+      console.error('PDF export error, triggering print fallback', err);
+      window.print();
+    }
   };
 
   // Styling helpers

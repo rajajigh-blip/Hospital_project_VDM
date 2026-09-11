@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Printer, FileSpreadsheet, FileIcon, Search, Calendar } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import jsPDF from 'jspdf';
-import 'jspdf-autotable';
+import autoTable from 'jspdf-autotable';
 import { useTranslation } from 'react-i18next';
 import './LedgerView.css'; 
 import CashBookEntryForm from './CashBookEntryForm';
@@ -115,10 +115,19 @@ const CashBookRegister = () => {
   };
 
   const exportPDF = () => {
-    const doc = new jsPDF('landscape');
-    doc.text(`Cash Book Register (Master)`, 14, 15);
-    doc.autoTable({ html: '#cashbook-table', startY: 20, styles: { fontSize: 7 } });
-    doc.save(`CashBookRegister.pdf`);
+    try {
+      const doc = new jsPDF('landscape');
+      doc.text(`Cash Book Register (Master)`, 14, 15);
+      if (typeof autoTable === 'function') {
+        autoTable(doc, { html: '#cashbook-table', startY: 20, styles: { fontSize: 7 } });
+      } else if (typeof doc.autoTable === 'function') {
+        doc.autoTable({ html: '#cashbook-table', startY: 20, styles: { fontSize: 7 } });
+      }
+      doc.save(`CashBookRegister.pdf`);
+    } catch (err) {
+      console.error('CashBook PDF export error', err);
+      window.print();
+    }
   };
 
   const scrollTable = (direction) => {
