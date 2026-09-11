@@ -422,14 +422,6 @@ const CashBalanceTallyDashboard = ({ onBackHome, onOpenMap }) => {
         <div className="tally-header-right">
           <button 
             className="gt-home-btn" 
-            onClick={onOpenMap || (() => navigate('/accounts?tab=Plan%20Map'))}
-            title="Open Interactive Account Plan Map"
-            style={{ background: '#2563eb', color: '#fff', fontWeight: '700' }}
-          >
-            <Layers size={14} /> Plan Map (வரைபடம்)
-          </button>
-          <button 
-            className="gt-home-btn" 
             onClick={handleResetToBaseline}
             title="Reset to initial figures (Cash ₹50,000 | Bank ₹16,13,263.04)"
             style={{ background: '#f59e0b', color: '#000', fontWeight: '700' }}
@@ -582,156 +574,23 @@ const CashBalanceTallyDashboard = ({ onBackHome, onOpenMap }) => {
           </div>
         </aside>
 
-        {/* RIGHT COLUMN: Visual Flow Architecture, Transaction Routes, Due Sheet Register, Tally Statement */}
+        {/* RIGHT COLUMN: Cash Transaction Data Input, Due Sheet Register, Tally Statement */}
         <main className="tally-content-area">
           
           {/* ═════════════════════════════════════════════════════════════════════════ */}
-          {/* VISUAL ARCHITECTURE: சரியான Account Flow (Office Locker / Cash)           */}
-          {/* ═════════════════════════════════════════════════════════════════════════ */}
-          <section className="account-flow-diagram-container">
-            <div className="flow-card-header">
-              <div className="flow-card-title-box">
-                <span className="flow-title-tag">ARCHITECTURAL WORKFLOW</span>
-                <h2 className="flow-main-title">சரியான Account Flow (Office Locker / Cash Routing)</h2>
-                <p className="flow-subtitle">Direct Cash Expenditure vs Contra Bank Transfer Separation</p>
-              </div>
-              <div className="flow-status-pill">
-                <span>Office Cash In-Hand:</span> <strong>{formatINR(cashBalance)}</strong>
-              </div>
-            </div>
-
-            {/* Interactive Visual Flowchart Tree */}
-            <div className="account-flow-tree">
-              {/* Root Node: Office Locker / Cash */}
-              <div className="flow-node-root">
-                <div className="flow-root-badge">
-                  <Wallet size={20} color="#15803d" />
-                  <span>OFFICE LOCKER / CASH</span>
-                </div>
-                <div className="flow-root-sub">Available Cash Balance: <strong>{formatINR(cashBalance)}</strong></div>
-              </div>
-
-              {/* Split Branches SVG Connectors */}
-              <div className="flow-branches-connector">
-                <div className="flow-branch-line branch-left"></div>
-                <div className="flow-branch-line branch-right"></div>
-              </div>
-
-              {/* Two Destination Cards */}
-              <div className="flow-destinations-grid">
-                
-                {/* Route 1: Due Sheet Expense Branch */}
-                <div className="flow-dest-card card-route-due">
-                  <div className="flow-dest-header">
-                    <span className="route-step-badge badge-due">ROUTE 1</span>
-                    <h3>DUE SHEET EXPENSE</h3>
-                    <span className="dest-ta-name">ட்யூ ஷீட் நேரடிச் செலவு</span>
-                  </div>
-                  
-                  <div className="flow-dest-body">
-                    <div className="dest-target-box">
-                      <HeartPulse size={16} color="#dc2626" />
-                      <span>Patient / Personal Welfare Expense</span>
-                    </div>
-
-                    <div className="dest-rules-list">
-                      <div className="rule-item success-rule">
-                        <span className="rule-icon">✅</span>
-                        <span><strong>CASH BALANCE ↓</strong> (கையிருப்பு குறையும்)</span>
-                      </div>
-                      <div className="rule-item success-rule">
-                        <span className="rule-icon">✅</span>
-                        <span><strong>Due Sheet Register</strong> உருவாகும்</span>
-                      </div>
-                      <div className="rule-item block-rule">
-                        <span className="rule-icon">❌</span>
-                        <span>General Bank Account மாற்றமில்லை</span>
-                      </div>
-                      <div className="rule-item block-rule">
-                        <span className="rule-icon">❌</span>
-                        <span>Bank Balance மாற்றமில்லை</span>
-                      </div>
-                      <div className="rule-item block-rule">
-                        <span className="rule-icon">❌</span>
-                        <span>Receipt / Income மாற்றமில்லை</span>
-                      </div>
-                      <div className="rule-item block-rule">
-                        <span className="rule-icon">❌</span>
-                        <span>Ledger Balance 1–8 மாற்றமில்லை</span>
-                      </div>
-                    </div>
-
-                    <div className="dest-result-banner banner-due">
-                      Total Cash + Bank = <strong>குறையும் (Decreases)</strong>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Route 2: General Bank Deposit Branch */}
-                <div className="flow-dest-card card-route-bank">
-                  <div className="flow-dest-header">
-                    <span className="route-step-badge badge-bank">ROUTE 2</span>
-                    <h3>GENERAL BANK DEPOSIT</h3>
-                    <span className="dest-ta-name">பொது வங்கியில் செலுத்துதல்</span>
-                  </div>
-                  
-                  <div className="flow-dest-body">
-                    <div className="dest-target-box">
-                      <Landmark size={16} color="#15803d" />
-                      <span>General Bank Account (SBI Main Branch)</span>
-                    </div>
-
-                    <div className="dest-rules-list">
-                      <div className="rule-item success-rule">
-                        <span className="rule-icon">✅</span>
-                        <span><strong>CASH BALANCE ↓</strong> (ரொக்கம் குறையும்)</span>
-                      </div>
-                      <div className="rule-item success-rule">
-                        <span className="rule-icon">✅</span>
-                        <span><strong>BANK BALANCE ↑</strong> (வங்கி இருப்பு அதிகரிக்கும்)</span>
-                      </div>
-                      <div className="rule-item block-rule">
-                        <span className="rule-icon">❌</span>
-                        <span>Due Sheet உருவாகாது</span>
-                      </div>
-                      <div className="rule-item block-rule">
-                        <span className="rule-icon">❌</span>
-                        <span>Receipt / Income மாற்றமில்லை</span>
-                      </div>
-                      <div className="rule-item block-rule">
-                        <span className="rule-icon">❌</span>
-                        <span>Expenditure மாற்றமில்லை (Contra Transfer)</span>
-                      </div>
-                      <div className="rule-item block-rule">
-                        <span className="rule-icon">❌</span>
-                        <span>Ledger Balance 1–8 மாற்றமில்லை</span>
-                      </div>
-                    </div>
-
-                    <div className="dest-result-banner banner-bank">
-                      Total Cash + Bank = <strong>மாற்றமில்லை (No Change)</strong>
-                    </div>
-                  </div>
-                </div>
-
-              </div>
-            </div>
-          </section>
-
-          {/* ═════════════════════════════════════════════════════════════════════════ */}
-          {/* SECTION 2: Cash Balance Management — The 2 Separate Transaction Routes   */}
+          {/* CASH TRANSACTION DATA INPUT: Route 1 & Route 2                           */}
           {/* ═════════════════════════════════════════════════════════════════════════ */}
           <section className="cash-mgmt-box" ref={cashMgmtRef}>
             <div className="cash-mgmt-top-header">
               <div className="cash-mgmt-badge">
                 <Wallet size={24} color="#15803d" />
                 <div className="cash-mgmt-titles">
-                  <div className="cash-mgmt-title-en">Cash Balance Management (Office Locker)</div>
-                  <div className="cash-mgmt-title-ta">ரொக்க இருப்பு பரிவர்த்தனை வழிகள்</div>
+                  <div className="cash-mgmt-title-en">Cash Transaction Data Input (Office Locker)</div>
+                  <div className="cash-mgmt-title-ta">ரொக்க இருப்பு பரிவர்த்தனை உள்ளீடு (Data Input)</div>
                 </div>
               </div>
               <div className="cash-mgmt-desc">
-                Select between Route 1 (Due Sheet Direct Expense) or Route 2 (General Bank Deposit)
+                Direct Data Entry: Route 1 (Due Sheet Expense) | Route 2 (General Bank Deposit)
               </div>
               <div className="current-cash-badge">
                 <div className="current-cash-label">Available Cash In Office Locker</div>

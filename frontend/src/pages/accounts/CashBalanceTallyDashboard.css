@@ -345,7 +345,64 @@
   box-shadow: 0 6px 14px rgba(0, 0, 0, 0.08);
 }
 
-/* Card 1: Deposit to Bank (Green) */
+/* 2 Routes Action Cards Grid for Direct Cash Transactions */
+.cash-routes-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 18px;
+  margin-top: 12px;
+}
+
+@media (max-width: 900px) {
+  .cash-routes-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Card 1: Due Sheet Expense (Rose / Red) */
+.card-rose {
+  background: #fff5f5;
+  border: 1.5px solid #fecdd3;
+}
+
+.card-rose .card-header-icon {
+  color: #dc2626;
+}
+
+.badge-num-rose {
+  background: #dc2626 !important;
+}
+
+.btn-rose {
+  background: linear-gradient(135deg, #e11d48 0%, #be123c 100%) !important;
+  color: #ffffff !important;
+}
+
+.btn-rose:hover {
+  background: linear-gradient(135deg, #be123c 0%, #9f1239 100%) !important;
+}
+
+.mgmt-rule-reminder-box {
+  padding: 8px 12px;
+  border-radius: 6px;
+  font-size: 0.76rem;
+  line-height: 1.35;
+  margin-bottom: 12px;
+}
+
+.reminder-rose {
+  background: #ffe4e6;
+  border: 1px solid #fca5a5;
+  color: #9f1239;
+}
+
+.reminder-green {
+  background: #dcfce7;
+  border: 1px solid #86efac;
+  color: #14532d;
+}
+
+/* Card 2: Deposit to Bank (Green) */
 .card-green {
   background: #f0fdf4;
   border: 1.5px solid #86efac;
