@@ -4,24 +4,49 @@ import {
   Building2, Landmark, Wallet, ArrowUpRight, ArrowDownRight, 
   Upload, CheckCircle, AlertTriangle, AlertCircle, FileText, 
   Settings, ChevronRight, Home, IndianRupee, ShieldCheck,
-  CheckCircle2, RefreshCw, Plus, Clock, ExternalLink
+  CheckCircle2, RefreshCw, Plus, Clock, ExternalLink, HelpCircle,
+  ArrowRight, HeartPulse, UserCheck, RotateCcw
 } from 'lucide-react';
 import StrictDateInput from './StrictDateInput';
 import './CashBalanceTallyDashboard.css';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
+export const GHVDM_CASH_FLOW_STORAGE_KEY = 'ghvdm_office_cash_flow_v2';
 
 const formatINR = (val) => {
   const num = Number(val) || 0;
   return '₹ ' + num.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 };
 
-const CashBalanceTallyDashboard = ({ onBackHome }) => {
+// Initial default due sheet records
+const DEFAULT_DUE_SHEETS = [
+  {
+    id: 1,
+    dueSheetNo: 'DS-001',
+    date: '01-09-2026',
+    particulars: 'Emergency Patient Welfare Assistance',
+    dueAmount: 20000.00,
+    paidAmount: 20000.00,
+    route: 'DUE_SHEET_EXPENSE'
+  },
+  {
+    id: 2,
+    dueSheetNo: 'DS-002',
+    date: '05-09-2026',
+    particulars: 'Patient Food & Special Diet Welfare',
+    dueAmount: 15000.00,
+    paidAmount: 15000.00,
+    route: 'DUE_SHEET_EXPENSE'
+  }
+];
+
+const CashBalanceTallyDashboard = ({ onBackHome, onOpenMap }) => {
   const navigate = useNavigate();
 
   // Highlight refs
   const cashMgmtRef = useRef(null);
   const dueSheetRef = useRef(null);
+  const bankDepositRef = useRef(null);
 
   // Today DD-MM-YYYY
   const getTodayDDMMYYYY = () => {
@@ -32,14 +57,74 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
     return `${day}-${month}-${year}`;
   };
 
-  // Grand Total States
-  const [openingBalance, setOpeningBalance] = useState(1663263.04);
-  const [totalReceipt, setTotalReceipt] = useState(0.00);
-  const [totalExpenditure, setTotalExpenditure] = useState(0.00);
-  const [cashBalance, setCashBalance] = useState(50000.00);
-  const [bankBalance, setBankBalance] = useState(1613263.04);
+  // Helper to read initial state from localStorage or default
+  const getStoredState = () => {
+    try {
+      const stored = localStorage.getItem(GHVDM_CASH_FLOW_STORAGE_KEY);
+      if (stored) {
+        return JSON.parse(stored);
+      }
+    } catch (e) {
+      console.warn('Failed to parse cash flow storage', e);
+    }
+    return {
+      openingBalance: 1663263.04,
+      totalReceipt: 0.00,
+      totalExpenditure: 0.00,
+      cashBalance: 50000.00,
+      bankBalance: 1613263.04,
+      dueSheetExpenseTotal: 0.00,
+      dueSheets: []
+    };
+  };
 
-  // Form 1: Deposit to Bank
+  const initialValues = useMemo(() => getStoredState(), []);
+
+  // Grand Total & Cash Flow States
+  const [openingBalance, setOpeningBalance] = useState(initialValues.openingBalance || 1663263.04);
+  const [totalReceipt, setTotalReceipt] = useState(initialValues.totalReceipt || 0.00);
+  const [totalExpenditure, setTotalExpenditure] = useState(initialValues.totalExpenditure || 0.00);
+  const [cashBalance, setCashBalance] = useState(initialValues.cashBalance !== undefined ? initialValues.cashBalance : 50000.00);
+  const [bankBalance, setBankBalance] = useState(initialValues.bankBalance !== undefined ? initialValues.bankBalance : 1613263.04);
+  const [dueSheetExpenseTotal, setDueSheetExpenseTotal] = useState(initialValues.dueSheetExpenseTotal || 0.00);
+  
+  // Live Due Sheet Register records
+  const [dueSheets, setDueSheets] = useState(initialValues.dueSheets && initialValues.dueSheets.length > 0 ? initialValues.dueSheets : DEFAULT_DUE_SHEETS);
+
+  // Save to localStorage
+  const persistState = (newCash, newBank, newDueExpense, newSheets) => {
+    try {
+      const payload = {
+        openingBalance,
+        totalReceipt,
+        totalExpenditure,
+        cashBalance: newCash,
+        bankBalance: newBank,
+        dueSheetExpenseTotal: newDueExpense,
+        dueSheets: newSheets
+      };
+      localStorage.setItem(GHVDM_CASH_FLOW_STORAGE_KEY, JSON.stringify(payload));
+    } catch (e) {
+      console.error('Error saving cash flow state', e);
+    }
+  };
+
+  // ─────────────────────────────────────────────────────────────
+  // ROUTE 1: Due Sheet Expense Form (நோயாளர் நலன் / தனிநபர் நலச் செலவு)
+  // ─────────────────────────────────────────────────────────────
+  const [dueSheetForm, setDueSheetForm] = useState({
+    amount: '',
+    dueSheetNo: `DS-00${dueSheets.length + 1}`,
+    date: getTodayDDMMYYYY(),
+    patientOrBeneficiary: '',
+    purpose: 'Patient / Personal Welfare Expense',
+    sanctionVoucher: '',
+    receiptFile: null
+  });
+
+  // ─────────────────────────────────────────────────────────────
+  // ROUTE 2: General Bank Deposit Form (பொது வங்கியில் செலுத்துதல்)
+  // ─────────────────────────────────────────────────────────────
   const [depositForm, setDepositForm] = useState({
     amount: '',
     bank: 'SBI - Main Branch (A/C: 10923847291)',
@@ -48,72 +133,13 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
     receiptFile: null
   });
 
-  // Form 2: Remit to Government Account
-  const [remitForm, setRemitForm] = useState({
-    governmentHead: '0210 - Medical & Public Health',
-    treasuryBank: 'Sub-Treasury Virudhachalam (Govt A/C)',
-    challanNo: '',
-    amount: '',
-    date: getTodayDDMMYYYY(),
-    receiptFile: null
-  });
-
-  // Form 3: Authorized Payment to Person
-  const [paymentForm, setPaymentForm] = useState({
-    payeeName: '',
-    purpose: '',
-    sanctionNo: '',
-    voucherNo: '',
-    amount: '',
-    paymentMode: 'Cash',
-    receiptFile: null
-  });
-
   // Feedback notifications
   const [actionAlert, setActionAlert] = useState({ show: false, type: '', text: '' });
 
   const triggerAlert = (type, text) => {
     setActionAlert({ show: true, type, text });
-    setTimeout(() => setActionAlert({ show: false, type: '', text: '' }), 6000);
+    setTimeout(() => setActionAlert({ show: false, type: '', text: '' }), 7000);
   };
-
-  // Live Due Sheet Register
-  const [dueSheets, setDueSheets] = useState([
-    {
-      id: 1,
-      dueSheetNo: 'DS-001',
-      date: '01-09-2025',
-      particulars: 'Medical Purchase',
-      dueAmount: 50000.00,
-      paidAmount: 20000.00
-    },
-    {
-      id: 2,
-      dueSheetNo: 'DS-002',
-      date: '05-09-2025',
-      particulars: 'Emergency',
-      dueAmount: 25000.00,
-      paidAmount: 0.00
-    },
-    {
-      id: 3,
-      dueSheetNo: 'DS-003',
-      date: '10-09-2025',
-      particulars: 'Maintenance',
-      dueAmount: 15000.00,
-      paidAmount: 0.00
-    }
-  ]);
-
-  // Modal / Inline Add Due Sheet
-  const [newDueSheet, setNewDueSheet] = useState({
-    dueSheetNo: '',
-    date: getTodayDDMMYYYY(),
-    particulars: '',
-    dueAmount: '',
-    paidAmount: '0.00'
-  });
-  const [showAddDueSheet, setShowAddDueSheet] = useState(false);
 
   // Dynamic Due Sheet calculation: Pending Amount = Due Amount - Paid Amount
   const dueSheetRows = useMemo(() => {
@@ -137,17 +163,14 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
     return openingBalance + totalReceipt - totalExpenditure;
   }, [openingBalance, totalReceipt, totalExpenditure]);
 
+  // Total (Cash + Bank)
   const totalCashAndBank = useMemo(() => {
     return cashBalance + bankBalance;
   }, [cashBalance, bankBalance]);
 
   // Account Book Tally Statement (Live)
-  // Account Book Balance = Bank Balance + Cash Balance + Due Sheet Pending Amount
-  // Formula: Difference = Account Book Balance - (Bank + Cash + Due Sheet Pending)
-  const accountBookBalance = useMemo(() => {
-    // Standard target account balance
-    return 1663263.04;
-  }, []);
+  // Target benchmark standard
+  const accountBookBalance = 1663263.04;
 
   const totalBankCashDueSheet = useMemo(() => {
     return bankBalance + cashBalance + totalDuePending;
@@ -180,8 +203,92 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
     setTimeout(() => dueSheetRef.current?.classList.remove('ring-highlight'), 2000);
   };
 
-  // 1. Submit: Deposit to Bank
-  const handleDepositSubmit = (e) => {
+  // ─────────────────────────────────────────────────────────────
+  // 1. SUBMIT: ROUTE 1 - Due Sheet Expense (நோயாளர் நலன் / தனிநபர் நலச் செலவு)
+  // ─────────────────────────────────────────────────────────────
+  const handleDueSheetExpenseSubmit = (e) => {
+    e.preventDefault();
+    const amt = parseFloat(dueSheetExpenseForm.amount);
+    if (!amt || amt <= 0) {
+      triggerAlert('error', 'Please enter a valid Due Sheet Expense amount.');
+      return;
+    }
+    if (amt > cashBalance) {
+      triggerAlert('error', `Expense amount ₹${amt.toLocaleString('en-IN')} exceeds current Cash Balance ₹${cashBalance.toLocaleString('en-IN')}.`);
+      return;
+    }
+
+    // FINAL RULE:
+    // Deduct ONLY from Cash Balance
+    const updatedCash = Math.round((cashBalance - amt) * 100) / 100;
+    // Bank Balance has NO CHANGE
+    const updatedDueExpenseTotal = Math.round((dueSheetExpenseTotal + amt) * 100) / 100;
+
+    // Create Due Sheet Register record automatically
+    const dsNo = dueSheetExpenseForm.dueSheetNo.trim() || `DS-${Date.now().toString().slice(-4)}`;
+    const beneficiary = dueSheetExpenseForm.patientOrBeneficiary.trim() || 'Patient / Personal Welfare';
+    const newEntry = {
+      id: Date.now(),
+      dueSheetNo: dsNo,
+      date: dueSheetExpenseForm.date || getTodayDDMMYYYY(),
+      particulars: `${beneficiary} (${dueSheetExpenseForm.purpose})`,
+      dueAmount: amt,
+      paidAmount: 0.00, // Still pending reimbursement/adjustment in due sheet register
+      pendingAmount: amt,
+      route: 'DUE_SHEET_EXPENSE',
+      sanctionVoucher: dueSheetExpenseForm.sanctionVoucher
+    };
+
+    const updatedDueSheets = [newEntry, ...dueSheets];
+    setCashBalance(updatedCash);
+    setDueSheetExpenseTotal(updatedDueExpenseTotal);
+    setDueSheets(updatedDueSheets);
+
+    // Persist in localStorage
+    persistState(updatedCash, bankBalance, updatedDueExpenseTotal, updatedDueSheets);
+
+    // Sync to backend if accessible
+    try {
+      fetch(`${API_BASE_URL}/api/accounts/duesheet`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${localStorage.getItem('accountsToken')}`
+        },
+        body: JSON.stringify({
+          dueSheetNo: dsNo,
+          entryDate: (dueSheetExpenseForm.date || getTodayDDMMYYYY()).split('-').reverse().join('-'),
+          details: newEntry.particulars,
+          expenditureAmount: amt,
+          adjustedAmount: 0,
+          balance: amt,
+          status: 'PENDING',
+          remarks: `Office Locker / Cash direct expense. Voucher: ${dueSheetExpenseForm.sanctionVoucher || 'Direct Cash'}`
+        })
+      }).catch(e => console.log('Backend sync offline', e));
+    } catch (e) {}
+
+    triggerAlert(
+      'success', 
+      `✅ Route 1 Success: ₹${amt.toLocaleString('en-IN')} Due Sheet Expense recorded. Cash Balance updated to ₹${updatedCash.toLocaleString('en-IN')}. Bank Balance unchanged (₹${bankBalance.toLocaleString('en-IN')}). Due Sheet entry #${dsNo} created.`
+    );
+
+    // Reset Form
+    setDueSheetForm({
+      amount: '',
+      dueSheetNo: `DS-00${updatedDueSheets.length + 1}`,
+      date: getTodayDDMMYYYY(),
+      patientOrBeneficiary: '',
+      purpose: 'Patient / Personal Welfare Expense',
+      sanctionVoucher: '',
+      receiptFile: null
+    });
+  };
+
+  // ─────────────────────────────────────────────────────────────
+  // 2. SUBMIT: ROUTE 2 - General Bank Deposit (பொது வங்கியில் செலுத்துதல்)
+  // ─────────────────────────────────────────────────────────────
+  const handleBankDepositSubmit = (e) => {
     e.preventDefault();
     const amt = parseFloat(depositForm.amount);
     if (!amt || amt <= 0) {
@@ -189,13 +296,29 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
       return;
     }
     if (amt > cashBalance) {
-      triggerAlert('error', `Deposit amount ₹${amt} exceeds current Cash Balance ₹${cashBalance}.`);
+      triggerAlert('error', `Deposit amount ₹${amt.toLocaleString('en-IN')} exceeds current Cash Balance ₹${cashBalance.toLocaleString('en-IN')}.`);
       return;
     }
 
-    setCashBalance(prev => prev - amt);
-    setBankBalance(prev => prev + amt);
-    triggerAlert('success', `₹${amt.toLocaleString('en-IN')} deposited to ${depositForm.bank} successfully on ${depositForm.depositDate}. Pay-in Slip: ${depositForm.challanNo || 'N/A'}`);
+    // FINAL RULE:
+    // Deduct Cash Balance & Increase Bank Balance by same amount
+    const updatedCash = Math.round((cashBalance - amt) * 100) / 100;
+    const updatedBank = Math.round((bankBalance + amt) * 100) / 100;
+    // Due Sheet is NOT created
+    // Receipt/Income & Expenditure = NO CHANGE (Contra transfer)
+    // Total (Cash + Bank) = CONSTANT!
+
+    setCashBalance(updatedCash);
+    setBankBalance(updatedBank);
+
+    // Persist in localStorage
+    persistState(updatedCash, updatedBank, dueSheetExpenseTotal, dueSheets);
+
+    triggerAlert(
+      'success', 
+      `✅ Route 2 Success: ₹${amt.toLocaleString('en-IN')} deposited into General Bank (${depositForm.bank}). Cash Balance: ₹${updatedCash.toLocaleString('en-IN')} | Bank Balance: ₹${updatedBank.toLocaleString('en-IN')} (+₹${amt.toLocaleString('en-IN')}). Total Cash + Bank remains ₹${formatINR(updatedCash + updatedBank)}.`
+    );
+
     setDepositForm({
       amount: '',
       bank: depositForm.bank,
@@ -205,99 +328,20 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
     });
   };
 
-  // 2. Submit: Remit to Government Account
-  const handleRemitSubmit = (e) => {
-    e.preventDefault();
-    const amt = parseFloat(remitForm.amount);
-    if (!amt || amt <= 0) {
-      triggerAlert('error', 'Please enter a valid government remittance amount.');
-      return;
+  // Reset to Initial Mock / Baseline
+  const handleResetToBaseline = () => {
+    if (window.confirm('Reset all values to baseline (Cash: ₹50,000.00 | Bank: ₹16,13,263.04 | Total: ₹16,63,263.04)?')) {
+      const initCash = 50000.00;
+      const initBank = 1613263.04;
+      const initExpense = 0.00;
+      const initSheets = DEFAULT_DUE_SHEETS;
+      setCashBalance(initCash);
+      setBankBalance(initBank);
+      setDueSheetExpenseTotal(initExpense);
+      setDueSheets(initSheets);
+      persistState(initCash, initBank, initExpense, initSheets);
+      triggerAlert('info', 'Reset complete: Baseline restored (Cash ₹50,000.00, Bank ₹16,13,263.04).');
     }
-    if (amt > cashBalance) {
-      triggerAlert('error', `Remittance amount ₹${amt} exceeds current Cash Balance ₹${cashBalance}.`);
-      return;
-    }
-
-    setCashBalance(prev => prev - amt);
-    setTotalExpenditure(prev => prev + amt);
-    triggerAlert('success', `₹${amt.toLocaleString('en-IN')} remitted to ${remitForm.governmentHead} via ${remitForm.treasuryBank} on ${remitForm.date}. Challan No: ${remitForm.challanNo}`);
-    setRemitForm({
-      governmentHead: remitForm.governmentHead,
-      treasuryBank: remitForm.treasuryBank,
-      challanNo: '',
-      amount: '',
-      date: getTodayDDMMYYYY(),
-      receiptFile: null
-    });
-  };
-
-  // 3. Submit: Authorized Payment to Person
-  const handlePaymentSubmit = (e) => {
-    e.preventDefault();
-    const amt = parseFloat(paymentForm.amount);
-    if (!amt || amt <= 0) {
-      triggerAlert('error', 'Please enter a valid payment amount.');
-      return;
-    }
-    if (!paymentForm.sanctionNo || !paymentForm.voucherNo) {
-      triggerAlert('error', 'Sanction / Approval No and Voucher No are strictly mandatory.');
-      return;
-    }
-
-    if (paymentForm.paymentMode === 'Cash') {
-      if (amt > cashBalance) {
-        triggerAlert('error', `Cash payment ₹${amt} exceeds current Cash Balance ₹${cashBalance}.`);
-        return;
-      }
-      setCashBalance(prev => prev - amt);
-    } else {
-      if (amt > bankBalance) {
-        triggerAlert('error', `Bank payment ₹${amt} exceeds current Bank Balance ₹${bankBalance}.`);
-        return;
-      }
-      setBankBalance(prev => prev - amt);
-    }
-
-    setTotalExpenditure(prev => prev + amt);
-    triggerAlert('success', `Authorized payment of ₹${amt.toLocaleString('en-IN')} made to ${paymentForm.payeeName} (${paymentForm.paymentMode} Mode) with Voucher #${paymentForm.voucherNo}.`);
-    setPaymentForm({
-      payeeName: '',
-      purpose: '',
-      sanctionNo: '',
-      voucherNo: '',
-      amount: '',
-      paymentMode: 'Cash',
-      receiptFile: null
-    });
-  };
-
-  // Add new Due Sheet row
-  const handleAddDueSheet = (e) => {
-    e.preventDefault();
-    const dueAmt = parseFloat(newDueSheet.dueAmount);
-    const paidAmt = parseFloat(newDueSheet.paidAmount) || 0;
-    if (!newDueSheet.dueSheetNo || !dueAmt) {
-      triggerAlert('error', 'Due Sheet No and Due Amount are mandatory.');
-      return;
-    }
-    const newEntry = {
-      id: Date.now(),
-      dueSheetNo: newDueSheet.dueSheetNo,
-      date: newDueSheet.date || getTodayDDMMYYYY(),
-      particulars: newDueSheet.particulars || 'Due Expense',
-      dueAmount: dueAmt,
-      paidAmount: paidAmt
-    };
-    setDueSheets(prev => [...prev, newEntry]);
-    setShowAddDueSheet(false);
-    setNewDueSheet({
-      dueSheetNo: '',
-      date: getTodayDDMMYYYY(),
-      particulars: '',
-      dueAmount: '',
-      paidAmount: '0.00'
-    });
-    triggerAlert('success', `Due Sheet ${newEntry.dueSheetNo} created. Live Tally Statement updated.`);
   };
 
   // Partial pay / Full settle Due Sheet
@@ -309,19 +353,22 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
       triggerAlert('info', `Due Sheet ${item.dueSheetNo} is already fully settled.`);
       return;
     }
-    const settleAmt = window.prompt(`Enter amount to pay/settle for ${item.dueSheetNo} (Current Pending: ₹${currentPending}):`, currentPending);
+    const settleAmt = window.prompt(`Enter adjustment/reimbursement amount for ${item.dueSheetNo} (Current Pending: ₹${currentPending}):`, currentPending);
     if (!settleAmt) return;
     const pAmt = parseFloat(settleAmt);
     if (isNaN(pAmt) || pAmt <= 0) return;
 
-    setDueSheets(prev => prev.map(d => {
+    const updated = dueSheets.map(d => {
       if (d.id === id) {
         const updatedPaid = Math.min(d.dueAmount, d.paidAmount + pAmt);
         return { ...d, paidAmount: updatedPaid };
       }
       return d;
-    }));
-    triggerAlert('success', `Recorded payment of ₹${pAmt} for ${item.dueSheetNo}. Pending amount updated live.`);
+    });
+
+    setDueSheets(updated);
+    persistState(cashBalance, bankBalance, dueSheetExpenseTotal, updated);
+    triggerAlert('success', `Recorded adjustment of ₹${pAmt} for ${item.dueSheetNo}. Pending amount updated live.`);
   };
 
   return (
@@ -333,21 +380,34 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
             🏥
           </div>
           <div>
-            <h1 className="tally-header-title">Hospital Accounting System</h1>
+            <h1 className="tally-header-title">Govt Hospital Virudhachalam — Accounts System</h1>
             <p className="tally-header-subtitle">
-              Transparent Finance | Better Healthcare | For a Healthier Tomorrow
+              Office Locker / Cash Management & Bank Reconciliation Flow
             </p>
           </div>
         </div>
 
         <div className="tally-header-right">
-          <div className="tally-header-pill">
-            Finance Management | Accountability | Service to Society
-          </div>
+          <button 
+            className="gt-home-btn" 
+            onClick={onOpenMap || (() => navigate('/accounts?tab=Plan%20Map'))}
+            title="Open Interactive Account Plan Map"
+            style={{ background: '#2563eb', color: '#fff', fontWeight: '700' }}
+          >
+            <Layers size={14} /> Plan Map (வரைபடம்)
+          </button>
+          <button 
+            className="gt-home-btn" 
+            onClick={handleResetToBaseline}
+            title="Reset to initial figures (Cash ₹50,000 | Bank ₹16,13,263.04)"
+            style={{ background: '#f59e0b', color: '#000', fontWeight: '700' }}
+          >
+            <RotateCcw size={14} /> Reset Initial
+          </button>
           <button 
             className="gt-home-btn" 
             onClick={onBackHome || (() => navigate('/accounts'))}
-            title="Return to Cash Book"
+            title="Return to Accounts Home"
           >
             <Home size={16} /> Home
           </button>
@@ -357,17 +417,17 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
       {/* Global Alert Notification */}
       {actionAlert.show && (
         <div style={{
-          padding: '10px 24px',
+          padding: '12px 24px',
           background: actionAlert.type === 'success' ? '#dcfce7' : actionAlert.type === 'error' ? '#fee2e2' : '#e0f2fe',
           color: actionAlert.type === 'success' ? '#166534' : actionAlert.type === 'error' ? '#991b1b' : '#0369a1',
-          borderBottom: '1px solid rgba(0,0,0,0.1)',
+          borderBottom: '2px solid rgba(0,0,0,0.1)',
           display: 'flex',
           alignItems: 'center',
-          gap: '8px',
+          gap: '10px',
           fontWeight: '700',
-          fontSize: '0.88rem'
+          fontSize: '0.92rem'
         }}>
-          {actionAlert.type === 'success' ? <CheckCircle2 size={18} /> : <AlertTriangle size={18} />}
+          {actionAlert.type === 'success' ? <CheckCircle2 size={20} /> : <AlertTriangle size={20} />}
           <span>{actionAlert.text}</span>
         </div>
       )}
@@ -380,18 +440,12 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
           <div className="grand-total-card">
             <div className="gt-header">
               <div className="gt-header-title">
-                <span>📊 Dashboard</span>
+                <span>📊 Dashboard Grand Total</span>
               </div>
-              <button 
-                className="gt-home-btn" 
-                onClick={onBackHome || (() => navigate('/accounts'))}
-              >
-                <Home size={14} /> Home
-              </button>
             </div>
 
             <div className="gt-content">
-              <div className="gt-section-title">Grand Total</div>
+              <div className="gt-section-title">Grand Total Summary</div>
 
               <div className="gt-row">
                 <span className="gt-label">Opening Balance</span>
@@ -414,7 +468,7 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
               <div 
                 className="gt-clickable-card gt-cash-card" 
                 onClick={scrollToCashMgmt}
-                title="Click to manage cash balance"
+                title="Click to manage office locker cash balance"
               >
                 <div className="gt-card-left" style={{ color: '#15803d' }}>
                   <Wallet size={18} /> Cash Balance
@@ -426,14 +480,32 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
               </div>
 
               {/* Bank Balance Box */}
-              <div className="gt-clickable-card gt-bank-card">
+              <div 
+                className="gt-clickable-card gt-bank-card"
+                onClick={() => bankDepositRef.current?.scrollIntoView({ behavior: 'smooth' })}
+                title="General Bank Account Balance"
+              >
                 <div className="gt-card-left" style={{ color: '#1d4ed8' }}>
                   <Landmark size={18} /> Bank Balance
                 </div>
                 <div className="gt-card-right" style={{ color: '#1d4ed8' }}>
                   <span>{formatINR(bankBalance)}</span>
+                  <ChevronRight size={16} />
                 </div>
               </div>
+
+              {/* Due Sheet Expense Indicator */}
+              {dueSheetExpenseTotal > 0 && (
+                <div className="gt-clickable-card" style={{ background: '#fff1f2', border: '1.5px solid #fca5a5' }} onClick={scrollToDueSheet}>
+                  <div className="gt-card-left" style={{ color: '#dc2626' }}>
+                    <HeartPulse size={18} /> Due Sheet Expense
+                  </div>
+                  <div className="gt-card-right" style={{ color: '#dc2626' }}>
+                    <span>{formatINR(dueSheetExpenseTotal)}</span>
+                    <ChevronRight size={16} />
+                  </div>
+                </div>
+              )}
 
               {/* Due Sheet Pending Box (Clickable -> Focus Due Sheet) */}
               <div 
@@ -451,49 +523,318 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
               </div>
 
               {/* Total (Cash + Bank) */}
-              <div className="gt-total-box">
-                <span>Total (Cash + Bank)</span>
-                <span>{formatINR(totalCashAndBank)}</span>
+              <div className="gt-total-box" style={{ flexDirection: 'column', alignItems: 'stretch', gap: '4px' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <span>Total (Cash + Bank)</span>
+                  <span style={{ fontSize: '1.1rem', color: '#1e3a8a' }}>{formatINR(totalCashAndBank)}</span>
+                </div>
+                <div style={{ fontSize: '0.70rem', color: '#64748b', fontWeight: '500', lineHeight: 1.2 }}>
+                  * Due Sheet Expense: Total குறையும்<br />
+                  * General Bank Deposit: Total மாறாது
+                </div>
               </div>
+
             </div>
+          </div>
+
+          {/* Quick Flow Summary Box */}
+          <div style={{ background: '#ffffff', borderRadius: '12px', padding: '14px', border: '1px solid #cbd5e1', fontSize: '0.8rem', color: '#334155' }}>
+            <h4 style={{ margin: '0 0 8px 0', color: '#0f172a', display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <ShieldCheck size={16} color="#0284c7" /> Final Accounting Rule
+            </h4>
+            <ul style={{ margin: 0, paddingLeft: '16px', lineHeight: 1.4 }}>
+              <li><strong>Due Sheet Expense:</strong> Deduct Cash Balance only. Bank Balance no change. Creates Due Sheet entry. Total decreases.</li>
+              <li style={{ marginTop: '6px' }}><strong>General Bank Deposit:</strong> Deduct Cash, Increase Bank by same amount. Total constant. Due Sheet NOT created.</li>
+              <li style={{ marginTop: '6px' }}><strong>No Alteration:</strong> Neither transaction touches Receipt/Income or Ledger 1–8.</li>
+            </ul>
           </div>
         </aside>
 
-        {/* RIGHT COLUMN: Cash Management, Due Sheet, Tally Statement, Notes */}
+        {/* RIGHT COLUMN: Visual Flow Architecture, Transaction Routes, Due Sheet Register, Tally Statement */}
         <main className="tally-content-area">
           
-          {/* 2. Cash Balance Management (ரொக்க இருப்பு மேலாண்மை) */}
+          {/* ═════════════════════════════════════════════════════════════════════════ */}
+          {/* VISUAL ARCHITECTURE: சரியான Account Flow (Office Locker / Cash)           */}
+          {/* ═════════════════════════════════════════════════════════════════════════ */}
+          <section className="account-flow-diagram-container">
+            <div className="flow-card-header">
+              <div className="flow-card-title-box">
+                <span className="flow-title-tag">ARCHITECTURAL WORKFLOW</span>
+                <h2 className="flow-main-title">சரியான Account Flow (Office Locker / Cash Routing)</h2>
+                <p className="flow-subtitle">Direct Cash Expenditure vs Contra Bank Transfer Separation</p>
+              </div>
+              <div className="flow-status-pill">
+                <span>Office Cash In-Hand:</span> <strong>{formatINR(cashBalance)}</strong>
+              </div>
+            </div>
+
+            {/* Interactive Visual Flowchart Tree */}
+            <div className="account-flow-tree">
+              {/* Root Node: Office Locker / Cash */}
+              <div className="flow-node-root">
+                <div className="flow-root-badge">
+                  <Wallet size={20} color="#15803d" />
+                  <span>OFFICE LOCKER / CASH</span>
+                </div>
+                <div className="flow-root-sub">Available Cash Balance: <strong>{formatINR(cashBalance)}</strong></div>
+              </div>
+
+              {/* Split Branches SVG Connectors */}
+              <div className="flow-branches-connector">
+                <div className="flow-branch-line branch-left"></div>
+                <div className="flow-branch-line branch-right"></div>
+              </div>
+
+              {/* Two Destination Cards */}
+              <div className="flow-destinations-grid">
+                
+                {/* Route 1: Due Sheet Expense Branch */}
+                <div className="flow-dest-card card-route-due">
+                  <div className="flow-dest-header">
+                    <span className="route-step-badge badge-due">ROUTE 1</span>
+                    <h3>DUE SHEET EXPENSE</h3>
+                    <span className="dest-ta-name">ட்யூ ஷீட் நேரடிச் செலவு</span>
+                  </div>
+                  
+                  <div className="flow-dest-body">
+                    <div className="dest-target-box">
+                      <HeartPulse size={16} color="#dc2626" />
+                      <span>Patient / Personal Welfare Expense</span>
+                    </div>
+
+                    <div className="dest-rules-list">
+                      <div className="rule-item success-rule">
+                        <span className="rule-icon">✅</span>
+                        <span><strong>CASH BALANCE ↓</strong> (கையிருப்பு குறையும்)</span>
+                      </div>
+                      <div className="rule-item success-rule">
+                        <span className="rule-icon">✅</span>
+                        <span><strong>Due Sheet Register</strong> உருவாகும்</span>
+                      </div>
+                      <div className="rule-item block-rule">
+                        <span className="rule-icon">❌</span>
+                        <span>General Bank Account மாற்றமில்லை</span>
+                      </div>
+                      <div className="rule-item block-rule">
+                        <span className="rule-icon">❌</span>
+                        <span>Bank Balance மாற்றமில்லை</span>
+                      </div>
+                      <div className="rule-item block-rule">
+                        <span className="rule-icon">❌</span>
+                        <span>Receipt / Income மாற்றமில்லை</span>
+                      </div>
+                      <div className="rule-item block-rule">
+                        <span className="rule-icon">❌</span>
+                        <span>Ledger Balance 1–8 மாற்றமில்லை</span>
+                      </div>
+                    </div>
+
+                    <div className="dest-result-banner banner-due">
+                      Total Cash + Bank = <strong>குறையும் (Decreases)</strong>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Route 2: General Bank Deposit Branch */}
+                <div className="flow-dest-card card-route-bank">
+                  <div className="flow-dest-header">
+                    <span className="route-step-badge badge-bank">ROUTE 2</span>
+                    <h3>GENERAL BANK DEPOSIT</h3>
+                    <span className="dest-ta-name">பொது வங்கியில் செலுத்துதல்</span>
+                  </div>
+                  
+                  <div className="flow-dest-body">
+                    <div className="dest-target-box">
+                      <Landmark size={16} color="#15803d" />
+                      <span>General Bank Account (SBI Main Branch)</span>
+                    </div>
+
+                    <div className="dest-rules-list">
+                      <div className="rule-item success-rule">
+                        <span className="rule-icon">✅</span>
+                        <span><strong>CASH BALANCE ↓</strong> (ரொக்கம் குறையும்)</span>
+                      </div>
+                      <div className="rule-item success-rule">
+                        <span className="rule-icon">✅</span>
+                        <span><strong>BANK BALANCE ↑</strong> (வங்கி இருப்பு அதிகரிக்கும்)</span>
+                      </div>
+                      <div className="rule-item block-rule">
+                        <span className="rule-icon">❌</span>
+                        <span>Due Sheet உருவாகாது</span>
+                      </div>
+                      <div className="rule-item block-rule">
+                        <span className="rule-icon">❌</span>
+                        <span>Receipt / Income மாற்றமில்லை</span>
+                      </div>
+                      <div className="rule-item block-rule">
+                        <span className="rule-icon">❌</span>
+                        <span>Expenditure மாற்றமில்லை (Contra Transfer)</span>
+                      </div>
+                      <div className="rule-item block-rule">
+                        <span className="rule-icon">❌</span>
+                        <span>Ledger Balance 1–8 மாற்றமில்லை</span>
+                      </div>
+                    </div>
+
+                    <div className="dest-result-banner banner-bank">
+                      Total Cash + Bank = <strong>மாற்றமில்லை (No Change)</strong>
+                    </div>
+                  </div>
+                </div>
+
+              </div>
+            </div>
+          </section>
+
+          {/* ═════════════════════════════════════════════════════════════════════════ */}
+          {/* SECTION 2: Cash Balance Management — The 2 Separate Transaction Routes   */}
+          {/* ═════════════════════════════════════════════════════════════════════════ */}
           <section className="cash-mgmt-box" ref={cashMgmtRef}>
             <div className="cash-mgmt-top-header">
               <div className="cash-mgmt-badge">
                 <Wallet size={24} color="#15803d" />
                 <div className="cash-mgmt-titles">
-                  <div className="cash-mgmt-title-en">Cash Balance Management</div>
-                  <div className="cash-mgmt-title-ta">ரொக்க இருப்பு மேலாண்மை</div>
+                  <div className="cash-mgmt-title-en">Cash Balance Management (Office Locker)</div>
+                  <div className="cash-mgmt-title-ta">ரொக்க இருப்பு பரிவர்த்தனை வழிகள்</div>
                 </div>
               </div>
               <div className="cash-mgmt-desc">
-                Manage cash transactions securely and transparently
+                Select between Route 1 (Due Sheet Direct Expense) or Route 2 (General Bank Deposit)
               </div>
               <div className="current-cash-badge">
-                <div className="current-cash-label">Current Cash Balance</div>
+                <div className="current-cash-label">Available Cash In Office Locker</div>
                 <div className="current-cash-val">{formatINR(cashBalance)}</div>
               </div>
             </div>
 
-            {/* 3 Action Sub-Forms */}
-            <div className="cash-mgmt-cards-grid">
+            {/* The 2 Primary Action Cards (Side-by-Side) */}
+            <div className="cash-routes-grid">
               
-              {/* ① Deposit to Bank (வங்கியில் செலுத்துதல்) */}
-              <form onSubmit={handleDepositSubmit} className="mgmt-card card-green">
+              {/* ───────────────────────────────────────────────────────────────── */}
+              {/* ROUTE 1: DUE SHEET EXPENSE                                        */}
+              {/* ───────────────────────────────────────────────────────────────── */}
+              <form onSubmit={handleDueSheetExpenseSubmit} className="mgmt-card card-rose">
                 <div className="mgmt-card-header">
-                  <div className="card-badge-num">1</div>
+                  <div className="card-badge-num badge-num-rose">1</div>
                   <div className="mgmt-card-titles">
-                    <div className="mgmt-card-title-en">Deposit to Bank</div>
-                    <div className="mgmt-card-title-ta">வங்கியில் செலுத்துதல்</div>
-                    <div className="mgmt-card-subdesc">Transfer cash to hospital bank account</div>
+                    <div className="mgmt-card-title-en" style={{ color: '#991b1b' }}>Due Sheet Expense</div>
+                    <div className="mgmt-card-title-ta" style={{ color: '#b91c1c' }}>ட்யூ ஷீட் நேரடிச் செலவு</div>
+                    <div className="mgmt-card-subdesc">Patient / Personal welfare paid directly in cash from locker</div>
                   </div>
-                  <Landmark className="mgmt-card-icon-corner card-header-icon" size={24} />
+                  <HeartPulse className="mgmt-card-icon-corner card-header-icon" size={26} color="#dc2626" />
+                </div>
+
+                <div className="mgmt-rule-reminder-box reminder-rose">
+                  <strong>📌 Route 1 Rule:</strong> Deducts from Cash Balance only. Bank Balance no change. Creates Due Sheet entry automatically.
+                </div>
+
+                <div className="mgmt-form-group">
+                  <label>Expense Amount (₹) <span className="mgmt-req-star">*</span></label>
+                  <input 
+                    type="number" 
+                    step="0.01"
+                    min="1"
+                    max={cashBalance}
+                    placeholder={`e.g. 10000 or 20000 (Max: ₹${cashBalance})`}
+                    className="mgmt-input"
+                    value={dueSheetForm.amount}
+                    onChange={(e) => setDueSheetForm(prev => ({ ...prev, amount: e.target.value }))}
+                    required
+                  />
+                  {dueSheetForm.amount && Number(dueSheetForm.amount) > 0 && (
+                    <small style={{ color: '#dc2626', fontWeight: '600' }}>
+                      New Cash Balance will be: {formatINR(Math.max(0, cashBalance - Number(dueSheetForm.amount)))}
+                    </small>
+                  )}
+                </div>
+
+                <div className="mgmt-form-group">
+                  <label>Due Sheet No <span className="mgmt-req-star">*</span></label>
+                  <input 
+                    type="text" 
+                    placeholder="e.g. DS-004" 
+                    className="mgmt-input"
+                    value={dueSheetForm.dueSheetNo}
+                    onChange={(e) => setDueSheetForm(prev => ({ ...prev, dueSheetNo: e.target.value }))}
+                    required
+                  />
+                </div>
+
+                <div className="mgmt-form-group">
+                  <label>Expense Date <span className="mgmt-req-star">*</span></label>
+                  <StrictDateInput 
+                    name="expenseDate"
+                    value={dueSheetForm.date}
+                    onChange={(e) => setDueSheetForm(prev => ({ ...prev, date: e.target.value }))}
+                    required
+                  />
+                </div>
+
+                <div className="mgmt-form-group">
+                  <label>Beneficiary / Patient Name & IP/OP <span className="mgmt-req-star">*</span></label>
+                  <input 
+                    type="text" 
+                    placeholder="Enter Patient Name / IP No / Staff Name" 
+                    className="mgmt-input"
+                    value={dueSheetForm.patientOrBeneficiary}
+                    onChange={(e) => setDueSheetForm(prev => ({ ...prev, patientOrBeneficiary: e.target.value }))}
+                    required
+                  />
+                </div>
+
+                <div className="mgmt-form-group">
+                  <label>Welfare Purpose <span className="mgmt-req-star">*</span></label>
+                  <input 
+                    type="text" 
+                    placeholder="e.g. Emergency Patient Treatment / Welfare Medicine" 
+                    className="mgmt-input"
+                    value={dueSheetForm.purpose}
+                    onChange={(e) => setDueSheetForm(prev => ({ ...prev, purpose: e.target.value }))}
+                    required
+                  />
+                </div>
+
+                <div className="mgmt-form-group">
+                  <label>Sanction / Approval Voucher No</label>
+                  <input 
+                    type="text" 
+                    placeholder="e.g. VOUCH-2026-081" 
+                    className="mgmt-input"
+                    value={dueSheetForm.sanctionVoucher}
+                    onChange={(e) => setDueSheetForm(prev => ({ ...prev, sanctionVoucher: e.target.value }))}
+                  />
+                </div>
+
+                <div className="mgmt-form-group">
+                  <label>Bill / Voucher Upload <span style={{ fontSize: '0.72rem', color: '#64748b' }}>(Optional / விருப்பத்தேர்வு)</span></label>
+                  <input 
+                    type="file" 
+                    className="mgmt-file-input"
+                    onChange={(e) => setDueSheetForm(prev => ({ ...prev, receiptFile: e.target.files[0] }))}
+                  />
+                </div>
+
+                <button type="submit" className="mgmt-submit-btn btn-rose" style={{ marginTop: 'auto' }}>
+                  <HeartPulse size={16} /> Disburse Due Sheet Expense (நேரடிச் செலவு)
+                </button>
+              </form>
+
+              {/* ───────────────────────────────────────────────────────────────── */}
+              {/* ROUTE 2: GENERAL BANK DEPOSIT                                     */}
+              {/* ───────────────────────────────────────────────────────────────── */}
+              <form onSubmit={handleBankDepositSubmit} className="mgmt-card card-green" ref={bankDepositRef}>
+                <div className="mgmt-card-header">
+                  <div className="card-badge-num">2</div>
+                  <div className="mgmt-card-titles">
+                    <div className="mgmt-card-title-en">General Bank Deposit</div>
+                    <div className="mgmt-card-title-ta">பொது வங்கியில் செலுத்துதல்</div>
+                    <div className="mgmt-card-subdesc">Physically deposit cash from locker into hospital bank account</div>
+                  </div>
+                  <Landmark className="mgmt-card-icon-corner card-header-icon" size={26} />
+                </div>
+
+                <div className="mgmt-rule-reminder-box reminder-green">
+                  <strong>📌 Route 2 Rule:</strong> Deducts Cash & Increases Bank Balance by same amount. Total Cash + Bank remains unchanged. Due Sheet not created.
                 </div>
 
                 <div className="mgmt-form-group">
@@ -501,13 +842,19 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
                   <input 
                     type="number" 
                     step="0.01"
-                    min="0"
-                    placeholder="Enter amount" 
+                    min="1"
+                    max={cashBalance}
+                    placeholder={`e.g. 20000 or 50000 (Max: ₹${cashBalance})`}
                     className="mgmt-input"
                     value={depositForm.amount}
                     onChange={(e) => setDepositForm(prev => ({ ...prev, amount: e.target.value }))}
                     required
                   />
+                  {depositForm.amount && Number(depositForm.amount) > 0 && (
+                    <small style={{ color: '#15803d', fontWeight: '600' }}>
+                      Cash will be: {formatINR(Math.max(0, cashBalance - Number(depositForm.amount)))} | Bank will be: {formatINR(bankBalance + Number(depositForm.amount))}
+                    </small>
+                  )}
                 </div>
 
                 <div className="mgmt-form-group">
@@ -537,7 +884,7 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
                   <label>Pay-in Slip / Challan No <span className="mgmt-req-star">*</span></label>
                   <input 
                     type="text" 
-                    placeholder="Enter slip no" 
+                    placeholder="Enter slip / challan no" 
                     className="mgmt-input"
                     value={depositForm.challanNo}
                     onChange={(e) => setDepositForm(prev => ({ ...prev, challanNo: e.target.value }))}
@@ -546,7 +893,7 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
                 </div>
 
                 <div className="mgmt-form-group">
-                  <label>Receipt Upload <span className="mgmt-req-star">*</span></label>
+                  <label>Receipt Upload <span style={{ fontSize: '0.72rem', color: '#64748b' }}>(Optional / விருப்பத்தேர்வு)</span></label>
                   <input 
                     type="file" 
                     className="mgmt-file-input"
@@ -554,209 +901,23 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
                   />
                 </div>
 
-                <button type="submit" className="mgmt-submit-btn">
-                  <ArrowUpRight size={16} /> Deposit to Bank
-                </button>
-              </form>
-
-              {/* ② Remit to Government Account (அரசு கணக்கில் செலுத்துதல்) */}
-              <form onSubmit={handleRemitSubmit} className="mgmt-card card-orange">
-                <div className="mgmt-card-header">
-                  <div className="card-badge-num">2</div>
-                  <div className="mgmt-card-titles">
-                    <div className="mgmt-card-title-en">Remit to Government Account</div>
-                    <div className="mgmt-card-title-ta">அரசு கணக்கில் செலுத்துதல்</div>
-                    <div className="mgmt-card-subdesc">Remit cash to Government Treasury / Account</div>
-                  </div>
-                  <Building2 className="mgmt-card-icon-corner card-header-icon" size={24} />
-                </div>
-
-                <div className="mgmt-form-group">
-                  <label>Government Head <span className="mgmt-req-star">*</span></label>
-                  <select 
-                    className="mgmt-select"
-                    value={remitForm.governmentHead}
-                    onChange={(e) => setRemitForm(prev => ({ ...prev, governmentHead: e.target.value }))}
-                  >
-                    <option value="0210 - Medical & Public Health">0210 - Medical & Public Health</option>
-                    <option value="0049 - Interest Receipts">0049 - Interest Receipts</option>
-                    <option value="0070 - Other Administrative Services">0070 - Other Administrative Services</option>
-                  </select>
-                </div>
-
-                <div className="mgmt-form-group">
-                  <label>Treasury / Bank <span className="mgmt-req-star">*</span></label>
-                  <select 
-                    className="mgmt-select"
-                    value={remitForm.treasuryBank}
-                    onChange={(e) => setRemitForm(prev => ({ ...prev, treasuryBank: e.target.value }))}
-                  >
-                    <option value="Sub-Treasury Virudhachalam (Govt A/C)">Sub-Treasury Virudhachalam (Govt A/C)</option>
-                    <option value="District Treasury Cuddalore">District Treasury Cuddalore</option>
-                    <option value="SBI Treasury Branch">SBI Treasury Branch</option>
-                  </select>
-                </div>
-
-                <div className="mgmt-form-group">
-                  <label>Challan No <span className="mgmt-req-star">*</span></label>
-                  <input 
-                    type="text" 
-                    placeholder="Enter challan no" 
-                    className="mgmt-input"
-                    value={remitForm.challanNo}
-                    onChange={(e) => setRemitForm(prev => ({ ...prev, challanNo: e.target.value }))}
-                    required
-                  />
-                </div>
-
-                <div className="mgmt-form-group">
-                  <label>Amount <span className="mgmt-req-star">*</span></label>
-                  <input 
-                    type="number" 
-                    step="0.01"
-                    min="0"
-                    placeholder="Enter amount" 
-                    className="mgmt-input"
-                    value={remitForm.amount}
-                    onChange={(e) => setRemitForm(prev => ({ ...prev, amount: e.target.value }))}
-                    required
-                  />
-                </div>
-
-                <div className="mgmt-form-group">
-                  <label>Date <span className="mgmt-req-star">*</span></label>
-                  <StrictDateInput 
-                    name="remitDate"
-                    value={remitForm.date}
-                    onChange={(e) => setRemitForm(prev => ({ ...prev, date: e.target.value }))}
-                    required
-                  />
-                </div>
-
-                <div className="mgmt-form-group">
-                  <label>Receipt Upload <span className="mgmt-req-star">*</span></label>
-                  <input 
-                    type="file" 
-                    className="mgmt-file-input"
-                    onChange={(e) => setRemitForm(prev => ({ ...prev, receiptFile: e.target.files[0] }))}
-                  />
-                </div>
-
-                <button type="submit" className="mgmt-submit-btn">
-                  <Upload size={16} /> Remit to Government
-                </button>
-              </form>
-
-              {/* ③ Authorized Payment to Person (அங்கீகரிக்கப்பட்ட நபருக்கு செலுத்துதல்) */}
-              <form onSubmit={handlePaymentSubmit} className="mgmt-card card-purple">
-                <div className="mgmt-card-header">
-                  <div className="card-badge-num">3</div>
-                  <div className="mgmt-card-titles">
-                    <div className="mgmt-card-title-en">Authorized Payment to Person</div>
-                    <div className="mgmt-card-title-ta">அங்கீகரிக்கப்பட்ட நபருக்கு செலுத்துதல்</div>
-                    <div className="mgmt-card-subdesc">Pay to person through approved voucher / sanction only</div>
-                  </div>
-                  <ShieldCheck className="mgmt-card-icon-corner card-header-icon" size={24} />
-                </div>
-
-                <div className="mgmt-form-group">
-                  <label>Payee Name <span className="mgmt-req-star">*</span></label>
-                  <input 
-                    type="text" 
-                    placeholder="Enter name" 
-                    className="mgmt-input"
-                    value={paymentForm.payeeName}
-                    onChange={(e) => setPaymentForm(prev => ({ ...prev, payeeName: e.target.value }))}
-                    required
-                  />
-                </div>
-
-                <div className="mgmt-form-group">
-                  <label>Purpose <span className="mgmt-req-star">*</span></label>
-                  <input 
-                    type="text" 
-                    placeholder="Enter purpose" 
-                    className="mgmt-input"
-                    value={paymentForm.purpose}
-                    onChange={(e) => setPaymentForm(prev => ({ ...prev, purpose: e.target.value }))}
-                    required
-                  />
-                </div>
-
-                <div className="mgmt-form-group">
-                  <label>Sanction / Approval No <span className="mgmt-req-star">*</span></label>
-                  <input 
-                    type="text" 
-                    placeholder="Enter sanction no" 
-                    className="mgmt-input"
-                    value={paymentForm.sanctionNo}
-                    onChange={(e) => setPaymentForm(prev => ({ ...prev, sanctionNo: e.target.value }))}
-                    required
-                  />
-                </div>
-
-                <div className="mgmt-form-group">
-                  <label>Voucher No <span className="mgmt-req-star">*</span></label>
-                  <input 
-                    type="text" 
-                    placeholder="Enter voucher no" 
-                    className="mgmt-input"
-                    value={paymentForm.voucherNo}
-                    onChange={(e) => setPaymentForm(prev => ({ ...prev, voucherNo: e.target.value }))}
-                    required
-                  />
-                </div>
-
-                <div className="mgmt-form-group">
-                  <label>Amount <span className="mgmt-req-star">*</span></label>
-                  <input 
-                    type="number" 
-                    step="0.01"
-                    min="0"
-                    placeholder="Enter amount" 
-                    className="mgmt-input"
-                    value={paymentForm.amount}
-                    onChange={(e) => setPaymentForm(prev => ({ ...prev, amount: e.target.value }))}
-                    required
-                  />
-                </div>
-
-                <div className="mgmt-form-group">
-                  <label>Payment Mode <span className="mgmt-req-star">*</span></label>
-                  <select 
-                    className="mgmt-select"
-                    value={paymentForm.paymentMode}
-                    onChange={(e) => setPaymentForm(prev => ({ ...prev, paymentMode: e.target.value }))}
-                  >
-                    <option value="Cash">Cash</option>
-                    <option value="Bank">Bank</option>
-                  </select>
-                </div>
-
-                <div className="mgmt-form-group">
-                  <label>Receipt / Signature <span className="mgmt-req-star">*</span></label>
-                  <input 
-                    type="file" 
-                    className="mgmt-file-input"
-                    onChange={(e) => setPaymentForm(prev => ({ ...prev, receiptFile: e.target.files[0] }))}
-                  />
-                </div>
-
-                <button type="submit" className="mgmt-submit-btn">
-                  <IndianRupee size={16} /> Make Payment
+                <button type="submit" className="mgmt-submit-btn" style={{ marginTop: 'auto' }}>
+                  <ArrowUpRight size={16} /> Deposit to Bank (வங்கியில் செலுத்துதல்)
                 </button>
               </form>
 
             </div>
 
-            {/* Mandatory Person Payment Warning Alert */}
-            <div className="mgmt-person-warning">
-              <strong>⚠ Person payment must be through an approved voucher / sanction; do not allow arbitrary cash transfer.</strong><br />
-              அங்கீகரிக்கப்பட்ட வவுச்சர் / அனுமதியில்லாத நபருக்கு பணம் செலுத்த வேண்டாம். தன்னிச்சையாக ரொக்கப் பணம் செலுத்த அனுமதிக்கக் கூடாது.
+            {/* Note banner on preventing double counting */}
+            <div className="mgmt-person-warning" style={{ marginTop: '16px' }}>
+              <strong>🔒 System Prevention of Double Counting:</strong><br />
+              General Bank Deposit is an internal contra transfer between Cash and Bank, preserving the Total Cash + Bank. Due Sheet Expense is a direct expenditure from Cash Balance for welfare purposes, tracked exclusively in the Due Sheet Register without altering Ledger 1–8 balances.
             </div>
           </section>
 
-          {/* BOTTOM SECTION: 4. Due Sheet Register + 5. Tally Statement + 6. Important Notes */}
+          {/* ═════════════════════════════════════════════════════════════════════════ */}
+          {/* BOTTOM SECTION: 4. Due Sheet Register + 5. Tally Statement + 6. Notes    */}
+          {/* ═════════════════════════════════════════════════════════════════════════ */}
           <div className="tally-bottom-grid">
             
             {/* Box 4: Due Sheet Register (Live) */}
@@ -765,67 +926,14 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
                 <FileText className="ds-header-icon" size={22} />
                 <div className="ds-header-titles">
                   <h3>Due Sheet Register (Live)</h3>
-                  <span>ட்யூ ஷீட் பதிவேடு (நேரடி நிலுவை)</span>
+                  <span>ட்யூ ஷீட் பதிவேடு (நேரடி செலவு & நிலுவை)</span>
                 </div>
-                <button 
-                  type="button"
-                  onClick={() => setShowAddDueSheet(!showAddDueSheet)}
-                  style={{
-                    marginLeft: 'auto',
-                    padding: '4px 8px',
-                    background: '#ef4444',
-                    color: '#ffffff',
-                    border: 'none',
-                    borderRadius: '4px',
-                    fontSize: '0.72rem',
-                    fontWeight: '700',
-                    cursor: 'pointer'
-                  }}
-                >
-                  {showAddDueSheet ? 'Cancel' : '+ New Due'}
-                </button>
+                <div style={{ marginLeft: 'auto', display: 'flex', gap: '8px' }}>
+                  <span style={{ fontSize: '0.75rem', background: '#fee2e2', color: '#991b1b', padding: '3px 8px', borderRadius: '4px', fontWeight: '700' }}>
+                    Records: {dueSheets.length}
+                  </span>
+                </div>
               </div>
-
-              {/* Quick Add Due Sheet Form */}
-              {showAddDueSheet && (
-                <form onSubmit={handleAddDueSheet} style={{ background: '#fff1f2', padding: '8px', borderRadius: '6px', marginBottom: '8px', border: '1px dashed #fca5a5' }}>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px', marginBottom: '6px' }}>
-                    <input 
-                      type="text" 
-                      placeholder="Due Sheet No (e.g. DS-004)" 
-                      className="mgmt-input"
-                      value={newDueSheet.dueSheetNo}
-                      onChange={e => setNewDueSheet(p => ({ ...p, dueSheetNo: e.target.value }))}
-                      required
-                    />
-                    <input 
-                      type="text" 
-                      placeholder="Particulars (e.g. Diet Supply)" 
-                      className="mgmt-input"
-                      value={newDueSheet.particulars}
-                      onChange={e => setNewDueSheet(p => ({ ...p, particulars: e.target.value }))}
-                      required
-                    />
-                  </div>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '6px' }}>
-                    <StrictDateInput 
-                      value={newDueSheet.date}
-                      onChange={e => setNewDueSheet(p => ({ ...p, date: e.target.value }))}
-                    />
-                    <input 
-                      type="number" 
-                      placeholder="Due Amount ₹" 
-                      className="mgmt-input"
-                      value={newDueSheet.dueAmount}
-                      onChange={e => setNewDueSheet(p => ({ ...p, dueAmount: e.target.value }))}
-                      required
-                    />
-                    <button type="submit" style={{ background: '#dc2626', color: '#fff', border: 'none', borderRadius: '6px', fontWeight: '700', cursor: 'pointer' }}>
-                      Save Due
-                    </button>
-                  </div>
-                </form>
-              )}
 
               <div className="ds-table-wrap">
                 <table className="ds-table">
@@ -833,19 +941,20 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
                     <tr>
                       <th>Due Sheet No</th>
                       <th>Date</th>
-                      <th>Particulars</th>
-                      <th style={{ textAlign: 'right' }}>Due Amount (₹)</th>
+                      <th>Beneficiary & Particulars</th>
+                      <th style={{ textAlign: 'right' }}>Expense / Due (₹)</th>
                       <th style={{ textAlign: 'right' }}>Paid (₹)</th>
                       <th style={{ textAlign: 'right' }}>Pending (₹)</th>
+                      <th>Status / Route</th>
                     </tr>
                   </thead>
                   <tbody>
                     {dueSheetRows.map(row => (
-                      <tr key={row.id} onClick={() => handleSettleDueSheet(row.id)} title="Click to record partial/full settlement" style={{ cursor: 'pointer' }}>
+                      <tr key={row.id} onClick={() => handleSettleDueSheet(row.id)} title="Click to record adjustment / reimbursement" style={{ cursor: 'pointer' }}>
                         <td style={{ fontWeight: '700', color: '#991b1b' }}>{row.dueSheetNo}</td>
                         <td style={{ fontFamily: 'Consolas', whiteSpace: 'nowrap' }}>{row.date}</td>
                         <td>{row.particulars}</td>
-                        <td style={{ textAlign: 'right', fontFamily: 'Consolas' }}>
+                        <td style={{ textAlign: 'right', fontFamily: 'Consolas', fontWeight: '700' }}>
                           {row.dueAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                         </td>
                         <td style={{ textAlign: 'right', fontFamily: 'Consolas' }}>
@@ -854,6 +963,18 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
                         <td className="ds-pending-col">
                           {row.pendingAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                         </td>
+                        <td>
+                          <span style={{
+                            padding: '2px 6px',
+                            borderRadius: '4px',
+                            fontSize: '0.70rem',
+                            fontWeight: '700',
+                            background: row.pendingAmount > 0 ? '#fef3c7' : '#dcfce7',
+                            color: row.pendingAmount > 0 ? '#92400e' : '#166534'
+                          }}>
+                            {row.pendingAmount > 0 ? 'LIVE DUE' : 'ADJUSTED'}
+                          </span>
+                        </td>
                       </tr>
                     ))}
                   </tbody>
@@ -861,7 +982,7 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
               </div>
 
               <div className="ds-total-row">
-                <span>Total Pending Amount</span>
+                <span>Total Live Due Pending</span>
                 <span className="ds-total-val">{formatINR(totalDuePending)}</span>
               </div>
             </div>
@@ -872,7 +993,7 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
                 <Landmark size={22} color="#1e40af" />
                 <div>
                   <h3>Account Book Tally Statement (Live)</h3>
-                  <span>கணக்குப் புத்தக ஒப்புமை (நேரடி)</span>
+                  <span>கணக்குப் புத்தக ஒப்புமை (நேரடி சரிபார்ப்பு)</span>
                 </div>
               </div>
 
@@ -885,7 +1006,7 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
                 </thead>
                 <tbody>
                   <tr>
-                    <td>Account Book Balance</td>
+                    <td>Account Book Standard Balance</td>
                     <td className="amt-col">{accountBookBalance.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
                   </tr>
                   <tr>
@@ -925,26 +1046,20 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
             {/* Box 6: Important Instructions */}
             <div className="tally-notes-box">
               <div className="notes-header">
-                📌 Important
+                📌 Developer Rule Reference
               </div>
               <ul className="notes-list">
                 <li>
-                  <strong>Due Sheet Pending Amount</strong> will be auto calculated from Due Sheet Register.
+                  <strong>Due Sheet Expense (Route 1):</strong> Office Locker/Cash ₹50,000 → Due Sheet Expense ₹20,000. Cash Balance becomes ₹30,000. Bank Balance remains ₹16,13,263.04. Total becomes ₹16,43,263.04.
                 </li>
                 <li>
-                  <strong>Live update:</strong> whenever a Due Sheet is created, paid or settled.
+                  <strong>General Bank Deposit (Route 2):</strong> Office Locker/Cash ₹50,000 → General Bank Deposit ₹20,000. Cash Balance becomes ₹30,000. Bank Balance becomes ₹16,33,263.04. Total remains ₹16,63,263.04.
                 </li>
                 <li>
-                  <strong>Click on the Pending Amount</strong> or row to view / settle due sheet details.
+                  <strong>Ledger 1–8 Unchanged:</strong> Neither transaction alters Receipt/Income or Ledger balances of Serial No. 1–8.
                 </li>
                 <li>
-                  Tally statement shows <strong>Excess / Minus</strong> and clear <strong>TALLY</strong> status.
-                </li>
-                <li>
-                  All amounts are fetched from actual transaction records (no manual entry).
-                </li>
-                <li>
-                  Strict date format <strong>DD-MM-YYYY</strong> enforced on all entries.
+                  <strong>Strict Date:</strong> Mandatory <code>DD-MM-YYYY</code> format enforced.
                 </li>
               </ul>
             </div>
@@ -954,13 +1069,13 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
         </main>
       </div>
 
-      {/* System Flow Pipeline (Footer Step Track) */}
+      {/* System Flow Pipeline */}
       <div className="tally-system-flow-bar">
         <div className="flow-label-badge">
           <Settings size={18} />
           <div className="flow-label-text">
-            <span>System Flow</span>
-            <small style={{ fontSize: '0.68rem', opacity: 0.9 }}>செயல்முறை ஓட்டம்</small>
+            <span>Account Pipeline</span>
+            <small style={{ fontSize: '0.68rem', opacity: 0.9 }}>கணக்கு ஓட்டம்</small>
           </div>
         </div>
 
@@ -968,8 +1083,8 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
           <div className="flow-step-item">
             <span className="flow-step-num">1</span>
             <div>
-              <div>Transaction</div>
-              <small style={{ color: '#64748b' }}>பரிவர்த்தனை</small>
+              <div>Office Locker Cash</div>
+              <small style={{ color: '#64748b' }}>ரொக்க இருப்பு</small>
             </div>
           </div>
           <span className="flow-step-arrow">→</span>
@@ -977,8 +1092,8 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
           <div className="flow-step-item">
             <span className="flow-step-num">2</span>
             <div>
-              <div>Due Sheet</div>
-              <small style={{ color: '#64748b' }}>ட்யூ ஷீட்</small>
+              <div>Select Route (1 or 2)</div>
+              <small style={{ color: '#64748b' }}>வழி 1 / வழி 2</small>
             </div>
           </div>
           <span className="flow-step-arrow">→</span>
@@ -986,8 +1101,8 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
           <div className="flow-step-item">
             <span className="flow-step-num">3</span>
             <div>
-              <div>Cash / Bank Actions</div>
-              <small style={{ color: '#64748b' }}>ரொக்க / வங்கி நடவடிக்கை</small>
+              <div>Due Sheet / Bank A/C</div>
+              <small style={{ color: '#64748b' }}>செலவு / வைப்பு</small>
             </div>
           </div>
           <span className="flow-step-arrow">→</span>
@@ -1004,18 +1119,18 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
           <div className="flow-step-item">
             <span className="flow-step-num">5</span>
             <div>
-              <div>Reports</div>
-              <small style={{ color: '#64748b' }}>அறிக்கைகள்</small>
+              <div>Daily Abstract</div>
+              <small style={{ color: '#64748b' }}>தினசரி பொழிப்பு</small>
             </div>
           </div>
         </div>
       </div>
 
-      {/* Footer Slogans */}
+      {/* Footer */}
       <footer className="tally-footer">
-        <div>Accurate Accounts | Efficient Administration | Quality Healthcare</div>
+        <div>Govt Hospital Virudhachalam | Accurate Accounts | Transparent Finance</div>
         <div className="tally-footer-motto">
-          <span>❤️</span> Healthy People Stronger Nation
+          <span>❤️</span> Service to Society & Better Healthcare
         </div>
       </footer>
     </div>

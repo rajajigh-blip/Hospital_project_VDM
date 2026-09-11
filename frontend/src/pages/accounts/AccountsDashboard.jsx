@@ -18,7 +18,9 @@ import {
   CalendarRange,
   CornerDownRight,
   CircleDot,
-  LayoutDashboard
+  LayoutDashboard,
+  Layers,
+  Map
 } from 'lucide-react';
 import LedgerView from './LedgerView';
 import AbstractView from './AbstractView';
@@ -28,6 +30,7 @@ import LedgerEntry from './LedgerEntry';
 import BankReconciliation from './BankReconciliation';
 import DayClosingView from './DayClosingView';
 import CashBalanceTallyDashboard from './CashBalanceTallyDashboard';
+import AccountsMap from './AccountsMap';
 import './AccountsDashboard.css';
 
 const ACCOUNTS_MANAGEMENT_TABS = [
@@ -45,9 +48,16 @@ const ACCOUNTS_MANAGEMENT_TABS = [
   "PWS"
 ];
 
-const AccountsDashboard = () => {
+const AccountsDashboard = ({ initialTab = 'Cash Book' }) => {
   const navigate = useNavigate();
-  const [activeTab, setActiveTab] = useState('Cash Book');
+  const [activeTab, setActiveTab] = useState(() => {
+    try {
+      const sp = new URLSearchParams(window.location.search);
+      return sp.get('tab') || initialTab || 'Cash Book';
+    } catch (e) {
+      return initialTab || 'Cash Book';
+    }
+  });
   const [isAccountsOpen, setIsAccountsOpen] = useState(true);
   const [isReportsOpen, setIsReportsOpen] = useState(false);
 
@@ -59,6 +69,10 @@ const AccountsDashboard = () => {
 
   const renderMainContent = () => {
     switch (activeTab) {
+      case 'Plan Map':
+      case 'Account Map':
+      case 'Map':
+        return <AccountsMap setActiveTab={setActiveTab} />;
       case 'Ledger Entry':
         return <LedgerEntry />;
       case 'UDPR':
@@ -83,7 +97,7 @@ const AccountsDashboard = () => {
         return <CashBookMasterFilter />;
       case 'Tally Dashboard':
       case 'Cash Management':
-        return <CashBalanceTallyDashboard onBackHome={() => setActiveTab('Cash Book')} />;
+        return <CashBalanceTallyDashboard onBackHome={() => setActiveTab('Cash Book')} onOpenMap={() => setActiveTab('Plan Map')} />;
       case 'Bank Reconciliation':
         return <BankReconciliation />;
       case 'Due Sheet':
@@ -132,6 +146,19 @@ const AccountsDashboard = () => {
             }}
           >
             <Landmark size={20} /> Tally & Cash Balance
+          </a>
+
+          <a 
+            href="#" 
+            className={`nav-item ${['Plan Map', 'Map', 'Account Map'].includes(activeTab) ? 'active' : ''}`} 
+            onClick={(e) => { e.preventDefault(); setActiveTab('Plan Map'); }}
+            style={{
+              background: ['Plan Map', 'Map', 'Account Map'].includes(activeTab) ? '#fef3c7' : 'transparent',
+              color: ['Plan Map', 'Map', 'Account Map'].includes(activeTab) ? '#92400e' : 'inherit',
+              fontWeight: ['Plan Map', 'Map', 'Account Map'].includes(activeTab) ? '700' : 'normal'
+            }}
+          >
+            <Layers size={20} /> Plan Map (வரைபடம்)
           </a>
 
           <div className="nav-section">TRANSACTIONS</div>

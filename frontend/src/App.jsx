@@ -264,6 +264,7 @@ const HIDE_HEADER_PATHS = [
   '/assistant-login', '/assistant-register',
   '/letters-login', '/record-room-login', '/tender-login',
   '/accounts', '/accounts-login', '/accounts-register', '/tally-dashboard', '/cash-balance-tally',
+  '/accounts-map', '/plan-map',
   '/bill-section-login', '/bill-section-register',
   '/departments', '/discharge', '/admin', '/stock-dashboard', '/bill-section-dashboard'
 ];
@@ -334,6 +335,8 @@ function AppLayout() {
           } />
           <Route path="/tally-dashboard" element={<CashBalanceTallyDashboard />} />
           <Route path="/cash-balance-tally" element={<CashBalanceTallyDashboard />} />
+          <Route path="/accounts-map" element={<AccountsDashboard initialTab="Plan Map" />} />
+          <Route path="/plan-map" element={<AccountsDashboard initialTab="Plan Map" />} />
 
           {/* Petty Cash Temporary Advance (Due Sheet Register) */}
           <Route path="/petty-cash-login" element={<PettyCashLoginPage />} />
