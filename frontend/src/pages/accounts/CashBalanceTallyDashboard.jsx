@@ -244,8 +244,40 @@ const CashBalanceTallyDashboard = ({ onBackHome, onOpenMap }) => {
     setDueSheetExpenseTotal(updatedDueExpenseTotal);
     setDueSheets(updatedDueSheets);
 
-    // Persist in localStorage
+    // Persist in localStorage for Tally & Cash Flow
     persistState(updatedCash, bankBalance, updatedDueExpenseTotal, updatedDueSheets);
+
+    // Also sync to Manager Due Sheet / Petty Cash register storage
+    try {
+      const pcKey = 'petty_cash_temporary_advance_data_v4';
+      const existing = localStorage.getItem(pcKey);
+      let list = existing ? JSON.parse(existing) : [];
+      list.unshift({
+        id: newEntry.id,
+        dueSheetNo: dsNo,
+        receivedPayment: 'Payment',
+        invoiceStatus: 'Pending',
+        entryDate: (dueSheetExpenseForm.date || getTodayDDMMYYYY()).split('-').reverse().join('-'),
+        referenceType: 'Cash',
+        referenceNumber: dueSheetExpenseForm.sanctionVoucher || 'Direct Cash',
+        details: newEntry.particulars,
+        transferMode: 'CASH',
+        expenditureAmount: amt,
+        employeeName: beneficiary,
+        employeeCode: 'PATIENT-WELFARE',
+        designation: 'Welfare Beneficiary',
+        department: 'Office Locker Cash',
+        invoices: [],
+        adjustedDate: '',
+        amountReceivedFrom: 0,
+        referenceScheme: 'Direct Cash Welfare',
+        remarks: `Disbursed from Office Locker / Cash. Voucher: ${dueSheetExpenseForm.sanctionVoucher || 'N/A'}`,
+        finalStatus: 'Pending Adjustment'
+      });
+      localStorage.setItem(pcKey, JSON.stringify(list));
+    } catch (e) {
+      console.warn('Could not update petty cash storage', e);
+    }
 
     // Sync to backend if accessible
     try {
