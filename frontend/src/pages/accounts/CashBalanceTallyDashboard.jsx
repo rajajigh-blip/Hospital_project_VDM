@@ -6,7 +6,7 @@ import {
   Settings, ChevronRight, Home, IndianRupee, ShieldCheck,
   CheckCircle2, RefreshCw, Plus, Clock, ExternalLink, HelpCircle,
   ArrowRight, HeartPulse, UserCheck, RotateCcw, Layers, Lock,
-  Save, Download, FileSpreadsheet
+  Save, Download, FileSpreadsheet, X
 } from 'lucide-react';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
@@ -44,13 +44,17 @@ const DEFAULT_DUE_SHEETS = [
   }
 ];
 
-const CashBalanceTallyDashboard = ({ onBackHome, onOpenMap }) => {
+const CashBalanceTallyDashboard = ({ onBackHome }) => {
   const navigate = useNavigate();
 
   // Highlight refs
   const cashMgmtRef = useRef(null);
-  const dueSheetRef = useRef(null);
   const bankDepositRef = useRef(null);
+
+  // On-Demand Report Modal Overlays State (Reports open separately via buttons)
+  const [genAccountModalOpen, setGenAccountModalOpen] = useState(false);
+  const [dueSheetModalOpen, setDueSheetModalOpen] = useState(false);
+  const [tallyModalOpen, setTallyModalOpen] = useState(false);
 
   // Today DD-MM-YYYY
   const getTodayDDMMYYYY = () => {
@@ -480,6 +484,132 @@ const CashBalanceTallyDashboard = ({ onBackHome, onOpenMap }) => {
   };
 
   // ─────────────────────────────────────────────────────────────
+  // Download Helpers for On-Demand Report Windows
+  // ─────────────────────────────────────────────────────────────
+  const handleDownloadGeneralAccountExcel = () => {
+    try {
+      const rows = genAccountLedgers.map(r => ({
+        'Sl.No': r.sNo,
+        'Details (Ledger Name)': r.name,
+        'Opening Balance (₹)': r.opening,
+        'Received Total (₹)': 0,
+        'Expenditure (₹)': 0,
+        'Balance (₹)': r.sNo === 1 ? cashBalance : r.opening,
+        'Cash (₹)': r.sNo === 1 ? cashBalance : 0,
+        'Bank (₹)': r.sNo === 1 ? 0 : r.bank,
+        'Total (Cash + Bank) (₹)': r.sNo === 1 ? cashBalance : r.bank
+      }));
+      rows.push({
+        'Sl.No': '',
+        'Details (Ledger Name)': 'TOTAL GENERAL ACCOUNT (Serial No. 1–8)',
+        'Opening Balance (₹)': 319339.71,
+        'Received Total (₹)': 0,
+        'Expenditure (₹)': 0,
+        'Balance (₹)': genAccountTotal,
+        'Cash (₹)': cashBalance,
+        'Bank (₹)': genAccountBankTotal,
+        'Total (Cash + Bank) (₹)': genAccountTotal
+      });
+      const wb = XLSX.utils.book_new();
+      const ws = XLSX.utils.json_to_sheet(rows);
+      ws['!cols'] = [{ wch: 8 }, { wch: 25 }, { wch: 18 }, { wch: 16 }, { wch: 16 }, { wch: 16 }, { wch: 16 }, { wch: 16 }, { wch: 20 }];
+      XLSX.utils.book_append_sheet(wb, ws, "General Account 1-8");
+      XLSX.writeFile(wb, `General_Account_1_to_8_${new Date().toISOString().split('T')[0]}.xlsx`);
+      triggerAlert('success', 'General Account 1-8 Excel report downloaded successfully!');
+    } catch (e) {
+      console.error(e);
+      triggerAlert('error', 'Failed to generate General Account Excel report');
+    }
+  };
+
+  const handleDownloadGeneralAccountPDF = () => {
+    try {
+      const doc = new jsPDF('l', 'mm', 'a4');
+      doc.setFontSize(14);
+      doc.setTextColor(30, 58, 138);
+      doc.text("Government Hospital Virudhachalam", 14, 14);
+      doc.setFontSize(10.5);
+      doc.setTextColor(71, 85, 105);
+      doc.text("General Account (Serial No. 1 முதல் 8 வரை கணக்குகளின் மொத்த தொகை அறிக்கை)", 14, 21);
+
+      const tableRows = genAccountLedgers.map(r => [
+        r.sNo,
+        r.name,
+        r.opening.toLocaleString('en-IN', { minimumFractionDigits: 2 }),
+        '0.00',
+        '0.00',
+        (r.sNo === 1 ? cashBalance : r.opening).toLocaleString('en-IN', { minimumFractionDigits: 2 }),
+        (r.sNo === 1 ? cashBalance : 0).toLocaleString('en-IN', { minimumFractionDigits: 2 }),
+        (r.sNo === 1 ? 0 : r.bank).toLocaleString('en-IN', { minimumFractionDigits: 2 }),
+        (r.sNo === 1 ? cashBalance : r.bank).toLocaleString('en-IN', { minimumFractionDigits: 2 })
+      ]);
+
+      tableRows.push([
+        '',
+        'TOTAL GENERAL ACCOUNT (1–8)',
+        '3,19,339.71',
+        '0.00',
+        '0.00',
+        genAccountTotal.toLocaleString('en-IN', { minimumFractionDigits: 2 }),
+        cashBalance.toLocaleString('en-IN', { minimumFractionDigits: 2 }),
+        genAccountBankTotal.toLocaleString('en-IN', { minimumFractionDigits: 2 }),
+        genAccountTotal.toLocaleString('en-IN', { minimumFractionDigits: 2 })
+      ]);
+
+      autoTable(doc, {
+        startY: 26,
+        head: [['Sl.No', 'Details (Ledger Name)', 'Opening (₹)', 'Received (₹)', 'Expenditure (₹)', 'Balance (₹)', 'Cash (₹)', 'Bank (₹)', 'Total (₹)']],
+        body: tableRows,
+        theme: 'grid',
+        headStyles: { fillColor: [15, 76, 129], textColor: [255, 255, 255], fontStyle: 'bold' },
+        styles: { fontSize: 8.5 }
+      });
+
+      doc.save(`General_Account_Report_${new Date().toISOString().split('T')[0]}.pdf`);
+      triggerAlert('success', 'General Account PDF report downloaded successfully!');
+    } catch (e) {
+      console.error(e);
+      triggerAlert('error', 'Failed to generate General Account PDF report');
+    }
+  };
+
+  const handleDownloadTallyPDF = () => {
+    try {
+      const doc = new jsPDF('p', 'mm', 'a4');
+      doc.setFontSize(14);
+      doc.setTextColor(30, 58, 138);
+      doc.text("Government Hospital Virudhachalam", 14, 14);
+      doc.setFontSize(10.5);
+      doc.setTextColor(71, 85, 105);
+      doc.text("Account Book Tally Statement (Live)", 14, 21);
+
+      const tableRows = [
+        ['Account Book Standard Balance', `Rs. ${accountBookBalance.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`],
+        ['Bank Balance', `Rs. ${bankBalance.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`],
+        ['Cash Balance', `Rs. ${cashBalance.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`],
+        ['Due Sheet Pending Amount (Live)', `Rs. ${totalDuePending.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`],
+        ['Bank + Cash + Due Sheet Total', `Rs. ${totalBankCashDueSheet.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`],
+        ['Excess / Minus Amount', `Rs. ${tallyDifference.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`],
+        ['Tally Status', tallyStatus.text]
+      ];
+
+      autoTable(doc, {
+        startY: 26,
+        head: [['Particulars', 'Amount']],
+        body: tableRows,
+        theme: 'grid',
+        headStyles: { fillColor: [30, 64, 175], textColor: [255, 255, 255], fontStyle: 'bold' }
+      });
+
+      doc.save(`Account_Book_Tally_Statement_${new Date().toISOString().split('T')[0]}.pdf`);
+      triggerAlert('success', 'Tally Statement PDF downloaded successfully!');
+    } catch (e) {
+      console.error(e);
+      triggerAlert('error', 'Failed to generate Tally Statement PDF');
+    }
+  };
+
+  // ─────────────────────────────────────────────────────────────
   // 2. SUBMIT: ROUTE 2 - General Bank Deposit (பொது வங்கியில் செலுத்துதல்)
   // ─────────────────────────────────────────────────────────────
   const handleBankDepositSubmit = (e) => {
@@ -682,7 +812,7 @@ const CashBalanceTallyDashboard = ({ onBackHome, onOpenMap }) => {
 
               {/* Due Sheet Expense Indicator */}
               {dueSheetExpenseTotal > 0 && (
-                <div className="gt-clickable-card" style={{ background: '#fff1f2', border: '1.5px solid #fca5a5' }} onClick={scrollToDueSheet}>
+                <div className="gt-clickable-card" style={{ background: '#fff1f2', border: '1.5px solid #fca5a5' }} onClick={() => setDueSheetModalOpen(true)}>
                   <div className="gt-card-left" style={{ color: '#dc2626' }}>
                     <HeartPulse size={18} /> Due Sheet Expense
                   </div>
@@ -693,11 +823,11 @@ const CashBalanceTallyDashboard = ({ onBackHome, onOpenMap }) => {
                 </div>
               )}
 
-              {/* Due Sheet Pending Box (Clickable -> Focus Due Sheet) */}
+              {/* Due Sheet Pending Box (Clickable -> Opens Due Sheet Modal) */}
               <div 
                 className="gt-clickable-card gt-due-card" 
-                onClick={scrollToDueSheet}
-                title="Click to view live Due Sheet register"
+                onClick={() => setDueSheetModalOpen(true)}
+                title="Click to view live Due Sheet register report"
               >
                 <div className="gt-card-left" style={{ color: '#7e22ce' }}>
                   <FileText size={18} /> Due Sheet Pending
@@ -708,8 +838,13 @@ const CashBalanceTallyDashboard = ({ onBackHome, onOpenMap }) => {
                 </div>
               </div>
 
-              {/* Total (Cash + Bank) */}
-              <div className="gt-total-box" style={{ flexDirection: 'column', alignItems: 'stretch', gap: '4px' }}>
+              {/* Total (Cash + Bank) - Clickable -> Opens Tally Statement Modal */}
+              <div 
+                className="gt-total-box" 
+                style={{ flexDirection: 'column', alignItems: 'stretch', gap: '4px', cursor: 'pointer' }}
+                onClick={() => setTallyModalOpen(true)}
+                title="Click to open Account Book Tally Statement report"
+              >
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <span>Total (Cash + Bank)</span>
                   <span style={{ fontSize: '1.1rem', color: '#1e3a8a' }}>{formatINR(totalCashAndBank)}</span>
@@ -736,8 +871,43 @@ const CashBalanceTallyDashboard = ({ onBackHome, onOpenMap }) => {
           </div>
         </aside>
 
-        {/* RIGHT COLUMN: Cash Transaction Data Input, Due Sheet Register, Tally Statement */}
+        {/* RIGHT COLUMN: Pure Cash Transaction Data Input (All Reports open separately via buttons) */}
         <main className="tally-content-area">
+          
+          {/* Top Report Buttons Bar: Only Data Input accepted on page; All reports open separately via buttons */}
+          <div className="report-launch-bar">
+            <button 
+              type="button" 
+              className="btn-launch-report btn-launch-gen"
+              onClick={() => setGenAccountModalOpen(true)}
+              title="Open General Account (1 to 8) Report"
+            >
+              <Landmark size={18} />
+              <span>📊 General Account (1 முதல் 8 வரை) அறிக்கை</span>
+            </button>
+
+            <button 
+              type="button" 
+              className="btn-launch-report btn-launch-due"
+              onClick={() => setDueSheetModalOpen(true)}
+              title="Open Due Sheet Register Report"
+            >
+              <FileText size={18} />
+              <span>📋 Due Sheet Register அறிக்கை</span>
+              <span className="launch-badge-count">{dueSheets.length} Records</span>
+            </button>
+
+            <button 
+              type="button" 
+              className="btn-launch-report btn-launch-tally"
+              onClick={() => setTallyModalOpen(true)}
+              title="Open Tally Statement Report"
+            >
+              <CheckCircle2 size={18} />
+              <span>⚖️ Tally Statement (ஒப்புமை) அறிக்கை</span>
+              <span className={`launch-badge-status status-${tallyStatus.type}`}>{tallyStatus.badge}</span>
+            </button>
+          </div>
           
           {/* ═════════════════════════════════════════════════════════════════════════ */}
           {/* 1. 1st Input - Payment / Due Sheet Entry (Exact Match with Picture 1)     */}
@@ -1031,82 +1201,7 @@ const CashBalanceTallyDashboard = ({ onBackHome, onOpenMap }) => {
           </section>
 
           {/* ═════════════════════════════════════════════════════════════════════════ */}
-          {/* 2. GENERAL ACCOUNT (Serial No. 1 முதல் 8 வரை) — Picture 3 Exact Table      */}
-          {/* ═════════════════════════════════════════════════════════════════════════ */}
-          <section className="gen-account-section" style={{ background: '#ffffff', borderRadius: '12px', border: '1.5px solid #cbd5e1', overflow: 'hidden', marginBottom: '20px', boxShadow: '0 4px 15px rgba(0,0,0,0.05)' }}>
-            <div style={{ background: 'linear-gradient(90deg, #1e40af 0%, #0369a1 100%)', padding: '12px 18px', color: '#ffffff', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontWeight: '800', fontSize: '1rem' }}>
-                <Landmark size={20} />
-                <span>General Account (Serial No. 1 முதல் 8 வரை கணக்குகளின் மொத்த தொகை)</span>
-              </div>
-              <div style={{ fontSize: '0.78rem', background: '#fee2e2', color: '#991b1b', padding: '4px 12px', borderRadius: '12px', fontWeight: '800' }}>
-                ⚠️ பேலன்ஸ் இல்லை எனில் வழங்க முடியாது (Disbursement Guard Active)
-              </div>
-            </div>
-
-            <div style={{ overflowX: 'auto', padding: '14px 18px' }}>
-              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.84rem' }}>
-                <thead>
-                  <tr style={{ background: '#0f4c81', color: '#ffffff', textAlign: 'left' }}>
-                    <th style={{ padding: '9px 12px', border: '1px solid #0f4c81' }}>Sl.No</th>
-                    <th style={{ padding: '9px 12px', border: '1px solid #0f4c81' }}>Details (Ledger Name)</th>
-                    <th style={{ padding: '9px 12px', border: '1px solid #0f4c81', textAlign: 'right' }}>Opening Balance (₹)</th>
-                    <th style={{ padding: '9px 12px', border: '1px solid #0f4c81', textAlign: 'right' }}>Received Total (₹)</th>
-                    <th style={{ padding: '9px 12px', border: '1px solid #0f4c81', textAlign: 'right' }}>Expenditure (₹)</th>
-                    <th style={{ padding: '9px 12px', border: '1px solid #0f4c81', textAlign: 'right' }}>Balance (₹)</th>
-                    <th style={{ padding: '9px 12px', border: '1px solid #0f4c81', textAlign: 'right' }}>Cash (₹)</th>
-                    <th style={{ padding: '9px 12px', border: '1px solid #0f4c81', textAlign: 'right' }}>Bank (₹)</th>
-                    <th style={{ padding: '9px 12px', border: '1px solid #0f4c81', textAlign: 'right' }}>Total (Cash + Bank) (₹)</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {genAccountLedgers.map((row) => (
-                    <tr key={row.sNo} style={{ borderBottom: '1px solid #e2e8f0', background: row.sNo % 2 === 0 ? '#f8fafc' : '#ffffff' }}>
-                      <td style={{ padding: '7px 12px', fontWeight: '600', textAlign: 'center' }}>{row.sNo}</td>
-                      <td style={{ padding: '7px 12px', fontWeight: '700', color: '#0f172a' }}>{row.name}</td>
-                      <td style={{ padding: '7px 12px', textAlign: 'right', fontFamily: 'Consolas', fontWeight: '600' }}>
-                        {row.opening.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-                      </td>
-                      <td style={{ padding: '7px 12px', textAlign: 'right', fontFamily: 'Consolas', color: '#16a34a' }}>0.00</td>
-                      <td style={{ padding: '7px 12px', textAlign: 'right', fontFamily: 'Consolas', color: '#dc2626' }}>0.00</td>
-                      <td style={{ padding: '7px 12px', textAlign: 'right', fontFamily: 'Consolas', fontWeight: '700' }}>
-                        {(row.sNo === 1 ? cashBalance : row.opening).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-                      </td>
-                      <td style={{ padding: '7px 12px', textAlign: 'right', fontFamily: 'Consolas', fontWeight: '700', color: '#16a34a' }}>
-                        {(row.sNo === 1 ? cashBalance : 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-                      </td>
-                      <td style={{ padding: '7px 12px', textAlign: 'right', fontFamily: 'Consolas', fontWeight: '700', color: '#2563eb' }}>
-                        {(row.sNo === 1 ? 0 : row.bank).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-                      </td>
-                      <td style={{ padding: '7px 12px', textAlign: 'right', fontFamily: 'Consolas', fontWeight: '800', color: '#1e3a8a' }}>
-                        {(row.sNo === 1 ? cashBalance : row.bank).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-                      </td>
-                    </tr>
-                  ))}
-                  {/* Total Row for General Account 1-8 */}
-                  <tr style={{ background: '#f1f5f9', fontWeight: '800', borderTop: '2.5px solid #cbd5e1', fontSize: '0.86rem' }}>
-                    <td colSpan={2} style={{ padding: '10px 12px', color: '#1e3a8a' }}>TOTAL GENERAL ACCOUNT (Serial No. 1–8)</td>
-                    <td style={{ padding: '10px 12px', textAlign: 'right', fontFamily: 'Consolas' }}>{formatINR(319339.71)}</td>
-                    <td style={{ padding: '10px 12px', textAlign: 'right', fontFamily: 'Consolas', color: '#16a34a' }}>₹ 0.00</td>
-                    <td style={{ padding: '10px 12px', textAlign: 'right', fontFamily: 'Consolas', color: '#dc2626' }}>₹ 0.00</td>
-                    <td style={{ padding: '10px 12px', textAlign: 'right', fontFamily: 'Consolas', color: '#1e3a8a' }}>{formatINR(genAccountTotal)}</td>
-                    <td style={{ padding: '10px 12px', textAlign: 'right', fontFamily: 'Consolas', color: '#16a34a' }}>{formatINR(cashBalance)}</td>
-                    <td style={{ padding: '10px 12px', textAlign: 'right', fontFamily: 'Consolas', color: '#2563eb' }}>{formatINR(genAccountBankTotal)}</td>
-                    <td style={{ padding: '10px 12px', textAlign: 'right', fontFamily: 'Consolas', color: '#1e3a8a', fontSize: '0.95rem' }}>{formatINR(genAccountTotal)}</td>
-                  </tr>
-                </tbody>
-              </table>
-
-              <div style={{ marginTop: '10px', fontSize: '0.78rem', color: '#64748b', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <span>* Sl.No 1 (UDPR) = Office Locker / Cash Balance (₹{cashBalance.toLocaleString('en-IN')})</span>
-                <span>* Sl.No 2–8 = General Bank Account Balance (₹{genAccountBankTotal.toLocaleString('en-IN')})</span>
-                <span style={{ fontWeight: '700', color: '#0f172a' }}>General Account Total: ₹{genAccountTotal.toLocaleString('en-IN')}</span>
-              </div>
-            </div>
-          </section>
-
-          {/* ═════════════════════════════════════════════════════════════════════════ */}
-          {/* 3. ROUTE 2: GENERAL BANK DEPOSIT FORM (பொது வங்கியில் ரொக்கம் செலுத்துதல்)  */}
+          {/* 2. ROUTE 2: GENERAL BANK DEPOSIT FORM (பொது வங்கியில் ரொக்கம் செலுத்துதல்)  */}
           {/* ═════════════════════════════════════════════════════════════════════════ */}
           <section className="mgmt-card card-green" ref={bankDepositRef} style={{ background: '#ffffff', borderRadius: '12px', border: '1.5px solid #86efac', padding: '16px 20px', marginBottom: '20px', boxShadow: '0 4px 15px rgba(0,0,0,0.04)' }}>
             <div className="mgmt-card-header">
@@ -1201,28 +1296,200 @@ const CashBalanceTallyDashboard = ({ onBackHome, onOpenMap }) => {
             </form>
           </section>
 
-          {/* ═════════════════════════════════════════════════════════════════════════ */}
-          {/* BOTTOM SECTION: 4. Due Sheet Register + 5. Tally Statement + 6. Notes    */}
-          {/* ═════════════════════════════════════════════════════════════════════════ */}
-          <div className="tally-bottom-grid">
-            
-            {/* Box 4: Due Sheet Register (Live) */}
-            <div className="ds-register-box" ref={dueSheetRef}>
-              <div className="ds-header">
-                <FileText className="ds-header-icon" size={22} />
-                <div className="ds-header-titles">
-                  <h3>Due Sheet Register (Live)</h3>
-                  <span>ட்யூ ஷீட் பதிவேடு (நேரடி செலவு & நிலுவை)</span>
-                </div>
-                <div style={{ marginLeft: 'auto', display: 'flex', gap: '8px' }}>
-                  <span style={{ fontSize: '0.75rem', background: '#fee2e2', color: '#991b1b', padding: '3px 8px', borderRadius: '4px', fontWeight: '700' }}>
-                    Records: {dueSheets.length}
+        </main>
+      </div>
+
+      {/* ───────────────────────────────────────────────────────────── */}
+      {/* MODAL 1: General Account (Serial No. 1 முதல் 8 வரை)         */}
+      {/* ───────────────────────────────────────────────────────────── */}
+      {genAccountModalOpen && (
+        <div className="report-modal-overlay" onClick={() => setGenAccountModalOpen(false)}>
+          <div className="report-modal-dialog" onClick={(e) => e.stopPropagation()}>
+            <div className="report-modal-header" style={{ background: 'linear-gradient(90deg, #1e40af 0%, #0369a1 100%)' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                <Landmark size={22} color="#ffffff" />
+                <div>
+                  <h3 style={{ margin: 0, color: '#ffffff', fontSize: '1.15rem' }}>
+                    General Account (Serial No. 1 முதல் 8 வரை கணக்குகளின் மொத்த தொகை)
+                  </h3>
+                  <span style={{ fontSize: '0.78rem', color: '#e0f2fe' }}>
+                    பொதுக் கணக்கு லெட்ஜர் அறிக்கை (1 முதல் 8 வரை)
                   </span>
                 </div>
               </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <button 
+                  type="button" 
+                  className="modal-action-btn" 
+                  onClick={handleDownloadGeneralAccountPDF}
+                  title="Download PDF"
+                >
+                  <Download size={14} /> PDF
+                </button>
+                <button 
+                  type="button" 
+                  className="modal-action-btn" 
+                  onClick={handleDownloadGeneralAccountExcel}
+                  title="Download Excel"
+                >
+                  <FileSpreadsheet size={14} /> Excel
+                </button>
+                <button 
+                  type="button" 
+                  className="report-modal-close-btn" 
+                  onClick={() => setGenAccountModalOpen(false)}
+                  title="Close (மூடுக)"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+            </div>
 
-              <div className="ds-table-wrap">
-                <table className="ds-table">
+            <div className="report-modal-body">
+              <div style={{ 
+                background: '#fef2f2', 
+                border: '1.5px solid #fca5a5', 
+                color: '#991b1b', 
+                padding: '10px 14px', 
+                borderRadius: '8px', 
+                fontSize: '0.85rem', 
+                fontWeight: '700', 
+                marginBottom: '14px',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '10px'
+              }}>
+                <AlertTriangle size={20} color="#dc2626" />
+                <span>கண்டிஷன்: 1 முதல் 8 வரை கணக்குகளின் மொத்த தொகையிலிருந்து (General Account) செலவு வழங்கப்படும். பேலன்ஸ் இல்லை எனில் வழங்க முடியாது!</span>
+              </div>
+
+              <div style={{ overflowX: 'auto' }}>
+                <table className="modal-data-table">
+                  <thead>
+                    <tr>
+                      <th style={{ width: '60px', textAlign: 'center' }}>Sl.No</th>
+                      <th>Details (Ledger Name)</th>
+                      <th style={{ textAlign: 'right' }}>Opening Balance (₹)</th>
+                      <th style={{ textAlign: 'right' }}>Received Total (₹)</th>
+                      <th style={{ textAlign: 'right' }}>Expenditure (₹)</th>
+                      <th style={{ textAlign: 'right' }}>Balance (₹)</th>
+                      <th style={{ textAlign: 'right' }}>Cash (₹)</th>
+                      <th style={{ textAlign: 'right' }}>Bank (₹)</th>
+                      <th style={{ textAlign: 'right' }}>Total (Cash + Bank) (₹)</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {genAccountLedgers.map((row) => (
+                      <tr key={row.sNo} style={{ background: row.sNo % 2 === 0 ? '#f8fafc' : '#ffffff' }}>
+                        <td style={{ textAlign: 'center', fontWeight: '700' }}>{row.sNo}</td>
+                        <td style={{ fontWeight: '700', color: '#0f172a' }}>{row.name}</td>
+                        <td style={{ textAlign: 'right', fontFamily: 'Consolas', fontWeight: '600' }}>
+                          {row.opening.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                        </td>
+                        <td style={{ textAlign: 'right', fontFamily: 'Consolas', color: '#16a34a' }}>0.00</td>
+                        <td style={{ textAlign: 'right', fontFamily: 'Consolas', color: '#dc2626' }}>0.00</td>
+                        <td style={{ textAlign: 'right', fontFamily: 'Consolas', fontWeight: '700' }}>
+                          {(row.sNo === 1 ? cashBalance : row.opening).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                        </td>
+                        <td style={{ textAlign: 'right', fontFamily: 'Consolas', fontWeight: '700', color: '#16a34a' }}>
+                          {(row.sNo === 1 ? cashBalance : 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                        </td>
+                        <td style={{ textAlign: 'right', fontFamily: 'Consolas', fontWeight: '700', color: '#2563eb' }}>
+                          {(row.sNo === 1 ? 0 : row.bank).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                        </td>
+                        <td style={{ textAlign: 'right', fontFamily: 'Consolas', fontWeight: '800', color: '#1e3a8a' }}>
+                          {(row.sNo === 1 ? cashBalance : row.bank).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                        </td>
+                      </tr>
+                    ))}
+                    <tr className="modal-total-row">
+                      <td colSpan={2} style={{ color: '#1e3a8a' }}>TOTAL GENERAL ACCOUNT (Serial No. 1–8)</td>
+                      <td style={{ textAlign: 'right', fontFamily: 'Consolas' }}>{formatINR(319339.71)}</td>
+                      <td style={{ textAlign: 'right', fontFamily: 'Consolas', color: '#16a34a' }}>₹ 0.00</td>
+                      <td style={{ textAlign: 'right', fontFamily: 'Consolas', color: '#dc2626' }}>₹ 0.00</td>
+                      <td style={{ textAlign: 'right', fontFamily: 'Consolas', color: '#1e3a8a' }}>{formatINR(genAccountTotal)}</td>
+                      <td style={{ textAlign: 'right', fontFamily: 'Consolas', color: '#16a34a' }}>{formatINR(cashBalance)}</td>
+                      <td style={{ textAlign: 'right', fontFamily: 'Consolas', color: '#2563eb' }}>{formatINR(genAccountBankTotal)}</td>
+                      <td style={{ textAlign: 'right', fontFamily: 'Consolas', color: '#1e3a8a', fontSize: '1rem' }}>{formatINR(genAccountTotal)}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+
+              <div style={{ marginTop: '14px', padding: '10px 14px', background: '#f1f5f9', borderRadius: '8px', fontSize: '0.82rem', color: '#475569', display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px' }}>
+                <span>* Sl.No 1 (UDPR) = Office Locker / Cash Balance: <strong>₹{cashBalance.toLocaleString('en-IN')}</strong></span>
+                <span>* Sl.No 2–8 = General Bank Account Balance: <strong>₹{genAccountBankTotal.toLocaleString('en-IN')}</strong></span>
+                <span style={{ color: '#0f172a', fontWeight: '800' }}>General Account Total: {formatINR(genAccountTotal)}</span>
+              </div>
+            </div>
+
+            <div className="report-modal-footer">
+              <button type="button" className="btn-modal-close" onClick={() => setGenAccountModalOpen(false)}>
+                மூடுக (Close Window)
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ───────────────────────────────────────────────────────────── */}
+      {/* MODAL 2: Due Sheet Register Report                            */}
+      {/* ───────────────────────────────────────────────────────────── */}
+      {dueSheetModalOpen && (
+        <div className="report-modal-overlay" onClick={() => setDueSheetModalOpen(false)}>
+          <div className="report-modal-dialog" onClick={(e) => e.stopPropagation()}>
+            <div className="report-modal-header" style={{ background: 'linear-gradient(90deg, #7e22ce 0%, #9333ea 100%)' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                <FileText size={22} color="#ffffff" />
+                <div>
+                  <h3 style={{ margin: 0, color: '#ffffff', fontSize: '1.15rem' }}>
+                    Due Sheet Register Report (Live)
+                  </h3>
+                  <span style={{ fontSize: '0.78rem', color: '#f3e8ff' }}>
+                    ட்யூ ஷீட் பதிவேடு (நேரடி செலவு & நிலுவை அறிக்கை)
+                  </span>
+                </div>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <button 
+                  type="button" 
+                  className="modal-action-btn" 
+                  onClick={handleDownloadStage1PDF}
+                  title="Download PDF"
+                >
+                  <Download size={14} /> PDF
+                </button>
+                <button 
+                  type="button" 
+                  className="modal-action-btn" 
+                  onClick={handleDownloadStage1Excel}
+                  title="Download Excel"
+                >
+                  <FileSpreadsheet size={14} /> Excel
+                </button>
+                <button 
+                  type="button" 
+                  className="report-modal-close-btn" 
+                  onClick={() => setDueSheetModalOpen(false)}
+                  title="Close (மூடுக)"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+            </div>
+
+            <div className="report-modal-body">
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px', flexWrap: 'wrap', gap: '8px' }}>
+                <span style={{ fontSize: '0.85rem', color: '#475569' }}>
+                  Total Records: <strong>{dueSheets.length}</strong> | Click any row to record an adjustment / reimbursement.
+                </span>
+                <span style={{ background: '#fef3c7', color: '#92400e', padding: '4px 10px', borderRadius: '6px', fontSize: '0.82rem', fontWeight: '700' }}>
+                  Pending Amount: {formatINR(totalDuePending)}
+                </span>
+              </div>
+
+              <div style={{ overflowX: 'auto' }}>
+                <table className="modal-data-table">
                   <thead>
                     <tr>
                       <th>Due Sheet No</th>
@@ -1237,23 +1504,23 @@ const CashBalanceTallyDashboard = ({ onBackHome, onOpenMap }) => {
                   <tbody>
                     {dueSheetRows.map(row => (
                       <tr key={row.id} onClick={() => handleSettleDueSheet(row.id)} title="Click to record adjustment / reimbursement" style={{ cursor: 'pointer' }}>
-                        <td style={{ fontWeight: '700', color: '#991b1b' }}>{row.dueSheetNo}</td>
+                        <td style={{ fontWeight: '800', color: '#991b1b' }}>{row.dueSheetNo}</td>
                         <td style={{ fontFamily: 'Consolas', whiteSpace: 'nowrap' }}>{row.date}</td>
-                        <td>{row.particulars}</td>
+                        <td>{row.particulars || row.details || row.employeeName}</td>
                         <td style={{ textAlign: 'right', fontFamily: 'Consolas', fontWeight: '700' }}>
                           {row.dueAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                         </td>
                         <td style={{ textAlign: 'right', fontFamily: 'Consolas' }}>
                           {row.paidAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                         </td>
-                        <td className="ds-pending-col">
+                        <td style={{ textAlign: 'right', fontFamily: 'Consolas', fontWeight: '800', color: '#dc2626' }}>
                           {row.pendingAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                         </td>
                         <td>
                           <span style={{
-                            padding: '2px 6px',
+                            padding: '3px 8px',
                             borderRadius: '4px',
-                            fontSize: '0.70rem',
+                            fontSize: '0.72rem',
                             fontWeight: '700',
                             background: row.pendingAmount > 0 ? '#fef3c7' : '#dcfce7',
                             color: row.pendingAmount > 0 ? '#92400e' : '#166534'
@@ -1267,23 +1534,65 @@ const CashBalanceTallyDashboard = ({ onBackHome, onOpenMap }) => {
                 </table>
               </div>
 
-              <div className="ds-total-row">
-                <span>Total Live Due Pending</span>
-                <span className="ds-total-val">{formatINR(totalDuePending)}</span>
+              <div className="modal-summary-box">
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <span style={{ fontWeight: '700', color: '#1e293b' }}>Total Live Due Pending</span>
+                  <span style={{ fontWeight: '900', fontSize: '1.15rem', color: '#dc2626', fontFamily: 'Consolas' }}>
+                    {formatINR(totalDuePending)}
+                  </span>
+                </div>
               </div>
             </div>
 
-            {/* Box 5: Account Book Tally Statement (Live) */}
-            <div className="tally-stmt-box">
-              <div className="tally-header-box">
-                <Landmark size={22} color="#1e40af" />
+            <div className="report-modal-footer">
+              <button type="button" className="btn-modal-close" onClick={() => setDueSheetModalOpen(false)}>
+                மூடுக (Close Window)
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ───────────────────────────────────────────────────────────── */}
+      {/* MODAL 3: Account Book Tally Statement Report                 */}
+      {/* ───────────────────────────────────────────────────────────── */}
+      {tallyModalOpen && (
+        <div className="report-modal-overlay" onClick={() => setTallyModalOpen(false)}>
+          <div className="report-modal-dialog" onClick={(e) => e.stopPropagation()} style={{ maxWidth: '750px' }}>
+            <div className="report-modal-header" style={{ background: 'linear-gradient(90deg, #1d4ed8 0%, #0284c7 100%)' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                <CheckCircle2 size={22} color="#ffffff" />
                 <div>
-                  <h3>Account Book Tally Statement (Live)</h3>
-                  <span>கணக்குப் புத்தக ஒப்புமை (நேரடி சரிபார்ப்பு)</span>
+                  <h3 style={{ margin: 0, color: '#ffffff', fontSize: '1.15rem' }}>
+                    Account Book Tally Statement (Live)
+                  </h3>
+                  <span style={{ fontSize: '0.78rem', color: '#dbeafe' }}>
+                    கணக்குப் புத்தக ஒப்புமை (நேரடி சரிபார்ப்பு அறிக்கை)
+                  </span>
                 </div>
               </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <button 
+                  type="button" 
+                  className="modal-action-btn" 
+                  onClick={handleDownloadTallyPDF}
+                  title="Download PDF"
+                >
+                  <Download size={14} /> PDF
+                </button>
+                <button 
+                  type="button" 
+                  className="report-modal-close-btn" 
+                  onClick={() => setTallyModalOpen(false)}
+                  title="Close (மூடுக)"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+            </div>
 
-              <table className="tally-table">
+            <div className="report-modal-body">
+              <table className="modal-data-table">
                 <thead>
                   <tr>
                     <th>Particulars</th>
@@ -1293,32 +1602,42 @@ const CashBalanceTallyDashboard = ({ onBackHome, onOpenMap }) => {
                 <tbody>
                   <tr>
                     <td>Account Book Standard Balance</td>
-                    <td className="amt-col">{accountBookBalance.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
+                    <td style={{ textAlign: 'right', fontFamily: 'Consolas', fontWeight: '700' }}>
+                      {accountBookBalance.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                    </td>
                   </tr>
                   <tr>
                     <td>Bank Balance</td>
-                    <td className="amt-col">{bankBalance.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
+                    <td style={{ textAlign: 'right', fontFamily: 'Consolas', fontWeight: '600', color: '#1d4ed8' }}>
+                      {bankBalance.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                    </td>
                   </tr>
                   <tr>
                     <td>Cash Balance</td>
-                    <td className="amt-col">{cashBalance.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
+                    <td style={{ textAlign: 'right', fontFamily: 'Consolas', fontWeight: '600', color: '#15803d' }}>
+                      {cashBalance.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                    </td>
                   </tr>
                   <tr style={{ background: '#f5f3ff', color: '#6b21a8' }}>
                     <td>Due Sheet Pending Amount (Live)</td>
-                    <td className="amt-col">{totalDuePending.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
+                    <td style={{ textAlign: 'right', fontFamily: 'Consolas', fontWeight: '700' }}>
+                      {totalDuePending.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                    </td>
                   </tr>
-                  <tr className="tally-highlight-row">
-                    <td>Bank + Cash + Due Sheet</td>
-                    <td className="amt-col">{totalBankCashDueSheet.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
+                  <tr style={{ background: '#e0f2fe', fontWeight: '800' }}>
+                    <td>Bank + Cash + Due Sheet Total</td>
+                    <td style={{ textAlign: 'right', fontFamily: 'Consolas', color: '#1e40af', fontSize: '1rem' }}>
+                      {totalBankCashDueSheet.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                    </td>
                   </tr>
                   <tr>
-                    <td>Excess / Minus Amount</td>
-                    <td className="amt-col" style={{ color: tallyDifference === 0 ? '#16a34a' : tallyDifference > 0 ? '#0284c7' : '#dc2626' }}>
+                    <td style={{ fontWeight: '700' }}>Excess / Minus Amount</td>
+                    <td style={{ textAlign: 'right', fontFamily: 'Consolas', fontWeight: '800', color: tallyDifference === 0 ? '#16a34a' : tallyDifference > 0 ? '#0284c7' : '#dc2626' }}>
                       {tallyDifference.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                     </td>
                   </tr>
                   <tr>
-                    <td>Tally Status</td>
+                    <td style={{ fontWeight: '700' }}>Tally Status</td>
                     <td style={{ textAlign: 'right' }}>
                       <span className={`tally-status-badge ${tallyStatus.type === 'tally' ? 'status-tally' : tallyStatus.type === 'excess' ? 'status-excess' : 'status-minus'}`}>
                         {tallyStatus.badge}
@@ -1327,90 +1646,20 @@ const CashBalanceTallyDashboard = ({ onBackHome, onOpenMap }) => {
                   </tr>
                 </tbody>
               </table>
-            </div>
 
-            {/* Box 6: Important Instructions */}
-            <div className="tally-notes-box">
-              <div className="notes-header">
-                📌 Developer Rule Reference
+              <div style={{ marginTop: '16px', padding: '12px 14px', background: tallyStatus.type === 'tally' ? '#f0fdf4' : '#fffbeb', border: `1px solid ${tallyStatus.type === 'tally' ? '#bbf7d0' : '#fde68a'}`, borderRadius: '8px', fontSize: '0.85rem' }}>
+                <strong>Status Detail:</strong> {tallyStatus.desc}
               </div>
-              <ul className="notes-list">
-                <li>
-                  <strong>Due Sheet Expense (Route 1):</strong> Office Locker/Cash ₹50,000 → Due Sheet Expense ₹20,000. Cash Balance becomes ₹30,000. Bank Balance remains ₹16,13,263.04. Total becomes ₹16,43,263.04.
-                </li>
-                <li>
-                  <strong>General Bank Deposit (Route 2):</strong> Office Locker/Cash ₹50,000 → General Bank Deposit ₹20,000. Cash Balance becomes ₹30,000. Bank Balance becomes ₹16,33,263.04. Total remains ₹16,63,263.04.
-                </li>
-                <li>
-                  <strong>Ledger 1–8 Unchanged:</strong> Neither transaction alters Receipt/Income or Ledger balances of Serial No. 1–8.
-                </li>
-                <li>
-                  <strong>Strict Date:</strong> Mandatory <code>DD-MM-YYYY</code> format enforced.
-                </li>
-              </ul>
             </div>
 
-          </div>
-
-        </main>
-      </div>
-
-      {/* System Flow Pipeline */}
-      <div className="tally-system-flow-bar">
-        <div className="flow-label-badge">
-          <Settings size={18} />
-          <div className="flow-label-text">
-            <span>Account Pipeline</span>
-            <small style={{ fontSize: '0.68rem', opacity: 0.9 }}>கணக்கு ஓட்டம்</small>
-          </div>
-        </div>
-
-        <div className="flow-steps-track">
-          <div className="flow-step-item">
-            <span className="flow-step-num">1</span>
-            <div>
-              <div>Office Locker Cash</div>
-              <small style={{ color: '#64748b' }}>ரொக்க இருப்பு</small>
-            </div>
-          </div>
-          <span className="flow-step-arrow">→</span>
-
-          <div className="flow-step-item">
-            <span className="flow-step-num">2</span>
-            <div>
-              <div>Select Route (1 or 2)</div>
-              <small style={{ color: '#64748b' }}>வழி 1 / வழி 2</small>
-            </div>
-          </div>
-          <span className="flow-step-arrow">→</span>
-
-          <div className="flow-step-item">
-            <span className="flow-step-num">3</span>
-            <div>
-              <div>Due Sheet / Bank A/C</div>
-              <small style={{ color: '#64748b' }}>செலவு / வைப்பு</small>
-            </div>
-          </div>
-          <span className="flow-step-arrow">→</span>
-
-          <div className="flow-step-item">
-            <span className="flow-step-num">4</span>
-            <div>
-              <div>Tally Check</div>
-              <small style={{ color: '#64748b' }}>ஒப்புமை சரிபார்ப்பு</small>
-            </div>
-          </div>
-          <span className="flow-step-arrow">→</span>
-
-          <div className="flow-step-item">
-            <span className="flow-step-num">5</span>
-            <div>
-              <div>Daily Abstract</div>
-              <small style={{ color: '#64748b' }}>தினசரி பொழிப்பு</small>
+            <div className="report-modal-footer">
+              <button type="button" className="btn-modal-close" onClick={() => setTallyModalOpen(false)}>
+                மூடுக (Close Window)
+              </button>
             </div>
           </div>
         </div>
-      </div>
+      )}
 
       {/* Footer */}
       <footer className="tally-footer">

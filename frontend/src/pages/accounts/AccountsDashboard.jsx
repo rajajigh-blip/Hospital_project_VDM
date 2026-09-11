@@ -19,8 +19,7 @@ import {
   CornerDownRight,
   CircleDot,
   LayoutDashboard,
-  Layers,
-  Map
+  Layers
 } from 'lucide-react';
 import LedgerView from './LedgerView';
 import AbstractView from './AbstractView';
@@ -30,7 +29,6 @@ import LedgerEntry from './LedgerEntry';
 import BankReconciliation from './BankReconciliation';
 import DayClosingView from './DayClosingView';
 import CashBalanceTallyDashboard from './CashBalanceTallyDashboard';
-import AccountsMap from './AccountsMap';
 import './AccountsDashboard.css';
 
 const ACCOUNTS_MANAGEMENT_TABS = [
@@ -69,10 +67,6 @@ const AccountsDashboard = ({ initialTab = 'Cash Book' }) => {
 
   const renderMainContent = () => {
     switch (activeTab) {
-      case 'Plan Map':
-      case 'Account Map':
-      case 'Map':
-        return <AccountsMap setActiveTab={setActiveTab} />;
       case 'Ledger Entry':
         return <LedgerEntry />;
       case 'UDPR':
@@ -97,7 +91,7 @@ const AccountsDashboard = ({ initialTab = 'Cash Book' }) => {
         return <CashBookMasterFilter />;
       case 'Tally Dashboard':
       case 'Cash Management':
-        return <CashBalanceTallyDashboard onBackHome={() => setActiveTab('Cash Book')} onOpenMap={() => setActiveTab('Plan Map')} />;
+        return <CashBalanceTallyDashboard onBackHome={() => setActiveTab('Cash Book')} />;
       case 'Bank Reconciliation':
         return <BankReconciliation />;
       case 'Due Sheet':
@@ -146,19 +140,6 @@ const AccountsDashboard = ({ initialTab = 'Cash Book' }) => {
             }}
           >
             <Landmark size={20} /> Tally & Cash Balance
-          </a>
-
-          <a 
-            href="#" 
-            className={`nav-item ${['Plan Map', 'Map', 'Account Map'].includes(activeTab) ? 'active' : ''}`} 
-            onClick={(e) => { e.preventDefault(); setActiveTab('Plan Map'); }}
-            style={{
-              background: ['Plan Map', 'Map', 'Account Map'].includes(activeTab) ? '#fef3c7' : 'transparent',
-              color: ['Plan Map', 'Map', 'Account Map'].includes(activeTab) ? '#92400e' : 'inherit',
-              fontWeight: ['Plan Map', 'Map', 'Account Map'].includes(activeTab) ? '700' : 'normal'
-            }}
-          >
-            <Layers size={20} /> Plan Map (வரைபடம்)
           </a>
 
           <div className="nav-section">TRANSACTIONS</div>
