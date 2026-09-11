@@ -81,6 +81,7 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
       totalExpenditure: 0.00,
       cashBalance: 50000.00,
       bankBalance: 1613263.04,
+      genAccountBankBalance: 269339.71,
       dueSheetExpenseTotal: 0.00,
       dueSheets: []
     };
@@ -94,13 +95,16 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
   const [totalExpenditure, setTotalExpenditure] = useState(initialValues.totalExpenditure || 0.00);
   const [cashBalance, setCashBalance] = useState(initialValues.cashBalance !== undefined ? initialValues.cashBalance : 50000.00);
   const [bankBalance, setBankBalance] = useState(initialValues.bankBalance !== undefined ? initialValues.bankBalance : 1613263.04);
+  
+  // General Account (Serial No. 1–8) Bank Balance (starts at ₹2,69,339.71)
+  const [genAccountBankBalance, setGenAccountBankBalance] = useState(initialValues.genAccountBankBalance !== undefined ? initialValues.genAccountBankBalance : 269339.71);
   const [dueSheetExpenseTotal, setDueSheetExpenseTotal] = useState(initialValues.dueSheetExpenseTotal || 0.00);
   
   // Live Due Sheet Register records
   const [dueSheets, setDueSheets] = useState(initialValues.dueSheets && initialValues.dueSheets.length > 0 ? initialValues.dueSheets : DEFAULT_DUE_SHEETS);
 
   // Save to localStorage
-  const persistState = (newCash, newBank, newDueExpense, newSheets) => {
+  const persistState = (newCash, newBank, newDueExpense, newSheets, newGenBank) => {
     try {
       const payload = {
         openingBalance,
@@ -108,6 +112,7 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
         totalExpenditure,
         cashBalance: newCash,
         bankBalance: newBank,
+        genAccountBankBalance: newGenBank !== undefined ? newGenBank : genAccountBankBalance,
         dueSheetExpenseTotal: newDueExpense,
         dueSheets: newSheets
       };
@@ -147,7 +152,10 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
     paymentAmount: ''
   });
 
-  // General Account (Serial No. 1 to 8) Ledgers - Matching Picture 3
+  // General Account (Serial No. 1 to 8) Ledgers - Matching Picture 3 & Instructions
+  const BASE_GEN_BANK_TOTAL = 269339.71;
+  const genBankDelta = genAccountBankBalance - BASE_GEN_BANK_TOTAL;
+
   const genAccountLedgers = useMemo(() => [
     { sNo: 1, name: 'UDPR', opening: 50000.00, cash: cashBalance, bank: 0.00 },
     { sNo: 2, name: 'PA GEN', opening: 1501.71, cash: 0.00, bank: 1501.71 },
@@ -156,19 +164,19 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
     { sNo: 5, name: 'Hospital Service', opening: 0.00, cash: 0.00, bank: 0.00 },
     { sNo: 6, name: 'Sale of X-Ray Films', opening: 0.00, cash: 0.00, bank: 0.00 },
     { sNo: 7, name: 'Other Receipts', opening: 1373.00, cash: 0.00, bank: 1373.00 },
-    { sNo: 8, name: 'Subsidiary Cash Book', opening: 166965.00, cash: 0.00, bank: 166965.00 }
-  ], [cashBalance]);
+    { sNo: 8, name: 'Subsidiary Cash Book', opening: 166965.00, cash: 0.00, bank: Math.round((166965.00 + genBankDelta) * 100) / 100 }
+  ], [cashBalance, genBankDelta]);
 
-  const genAccountBankTotal = 1501.71 + 99500.00 + 1373.00 + 166965.00; // 2,69,339.71
+  const genAccountBankTotal = genAccountBankBalance;
   const genAccountCashTotal = cashBalance;
-  const genAccountTotal = genAccountCashTotal + genAccountBankTotal;
+  const genAccountTotal = Math.round((genAccountCashTotal + genAccountBankTotal) * 100) / 100;
 
   // ─────────────────────────────────────────────────────────────
   // ROUTE 2: General Bank Deposit Form (பொது வங்கியில் செலுத்துதல்)
   // ─────────────────────────────────────────────────────────────
   const [depositForm, setDepositForm] = useState({
     amount: '',
-    bank: 'SBI - Main Branch (A/C: 10923847291)',
+    bank: 'SBI - General Account (A/C: 10923847291)',
     depositDate: getTodayDDMMYYYY(),
     challanNo: '',
     receiptFile: null
@@ -266,10 +274,10 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
         return;
       }
     } else {
-      if (amt > bankBalance) {
+      if (amt > genAccountBankBalance) {
         triggerAlert(
           'error', 
-          `❌ வழங்க முடியாது: General Account வங்கிக் கணக்கில் போதிய இருப்பு இல்லை! (Insufficient Bank Balance). வங்கி இருப்பு: ₹${bankBalance.toLocaleString('en-IN')}, கோரப்பட்ட தொகை: ₹${amt.toLocaleString('en-IN')}`
+          `❌ வழங்க முடியாது: General Account வங்கிக் கணக்கில் போதிய இருப்பு இல்லை! (Insufficient Bank Balance). General Bank இருப்பு: ₹${genAccountBankBalance.toLocaleString('en-IN')}, கோரப்பட்ட தொகை: ₹${amt.toLocaleString('en-IN')}`
         );
         return;
       }
@@ -278,12 +286,14 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
     // Update balances
     let updatedCash = cashBalance;
     let updatedBank = bankBalance;
+    let updatedGenBank = genAccountBankBalance;
     const updatedDueExpenseTotal = Math.round((dueSheetExpenseTotal + amt) * 100) / 100;
 
     if (stage1Form.transferMode === 'CASH') {
       updatedCash = Math.round((cashBalance - amt) * 100) / 100;
     } else {
       updatedBank = Math.round((bankBalance - amt) * 100) / 100;
+      updatedGenBank = Math.round((genAccountBankBalance - amt) * 100) / 100;
     }
 
     const assignedDsNo = nextDueSheetNo;
@@ -320,11 +330,12 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
     const updatedDueSheets = [newEntry, ...dueSheets];
     setCashBalance(updatedCash);
     setBankBalance(updatedBank);
+    setGenAccountBankBalance(updatedGenBank);
     setDueSheetExpenseTotal(updatedDueExpenseTotal);
     setDueSheets(updatedDueSheets);
 
     // Save to localStorage
-    persistState(updatedCash, updatedBank, updatedDueExpenseTotal, updatedDueSheets);
+    persistState(updatedCash, updatedBank, updatedDueExpenseTotal, updatedDueSheets, updatedGenBank);
 
     // Sync to Petty Cash / Due Sheet master register storage
     try {
@@ -624,23 +635,30 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
       return;
     }
 
-    // FINAL RULE:
-    // Deduct Cash Balance & Increase Bank Balance by same amount
+    // Green Line Instruction (Bank Deposit) from user's annotated diagram:
+    // 1. General Bank Deposit-ல் தொகை செலுத்தி "Deposit to Bank" கிளிக் செய்தால்,
+    // 2. Cash Balance அதே அளவு குறையும்.
+    // 3. அதே தொகை General Account அறிக்கையில் Bank (₹) Column-இல் அதிகரிக்கும்.
+    // 4. Total (Cash + Bank) மொத்தம் மாறாது (Cash குறையும், Bank அதிகரிக்கும்).
+    // Example:
+    // Deposit Amount : ₹ 50,000
+    // Cash Column : ₹ 50,000 -> ₹ 0 (குறையும்)
+    // Bank Column : ₹ 2,69,339.71 -> ₹ 3,19,339.71 (அதிகரிக்கும்)
+    // Total (Cash + Bank) : மாறாது.
     const updatedCash = Math.round((cashBalance - amt) * 100) / 100;
     const updatedBank = Math.round((bankBalance + amt) * 100) / 100;
-    // Due Sheet is NOT created
-    // Receipt/Income & Expenditure = NO CHANGE (Contra transfer)
-    // Total (Cash + Bank) = CONSTANT!
+    const updatedGenBank = Math.round((genAccountBankBalance + amt) * 100) / 100;
 
     setCashBalance(updatedCash);
     setBankBalance(updatedBank);
+    setGenAccountBankBalance(updatedGenBank);
 
     // Persist in localStorage
-    persistState(updatedCash, updatedBank, dueSheetExpenseTotal, dueSheets);
+    persistState(updatedCash, updatedBank, dueSheetExpenseTotal, dueSheets, updatedGenBank);
 
     triggerAlert(
       'success', 
-      `✅ Route 2 Success: ₹${amt.toLocaleString('en-IN')} deposited into General Bank (${depositForm.bank}). Cash Balance: ₹${updatedCash.toLocaleString('en-IN')} | Bank Balance: ₹${updatedBank.toLocaleString('en-IN')} (+₹${amt.toLocaleString('en-IN')}). Total Cash + Bank remains ₹${formatINR(updatedCash + updatedBank)}.`
+      `✅ Route 2 Success: ₹${amt.toLocaleString('en-IN')} deposited into General Bank (${depositForm.bank}). Cash Balance: ₹${updatedCash.toLocaleString('en-IN')} (குறைந்தது) | General Account Bank: ₹${updatedGenBank.toLocaleString('en-IN')} (அதிகரித்தது). Total (Cash + Bank) மாறாது.`
     );
 
     setDepositForm({
@@ -654,17 +672,19 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
 
   // Reset to Initial Mock / Baseline
   const handleResetToBaseline = () => {
-    if (window.confirm('Reset all values to baseline (Cash: ₹50,000.00 | Bank: ₹16,13,263.04 | Total: ₹16,63,263.04)?')) {
+    if (window.confirm('Reset all values to baseline (Cash: ₹50,000.00 | General Bank: ₹2,69,339.71 | Total Bank: ₹16,13,263.04)?')) {
       const initCash = 50000.00;
       const initBank = 1613263.04;
+      const initGenBank = 269339.71;
       const initExpense = 0.00;
       const initSheets = DEFAULT_DUE_SHEETS;
       setCashBalance(initCash);
       setBankBalance(initBank);
+      setGenAccountBankBalance(initGenBank);
       setDueSheetExpenseTotal(initExpense);
       setDueSheets(initSheets);
-      persistState(initCash, initBank, initExpense, initSheets);
-      triggerAlert('info', 'Reset complete: Baseline restored (Cash ₹50,000.00, Bank ₹16,13,263.04).');
+      persistState(initCash, initBank, initExpense, initSheets, initGenBank);
+      triggerAlert('info', 'Reset complete: Baseline restored (Cash ₹50,000.00, General Bank ₹2,69,339.71).');
     }
   };
 
@@ -975,7 +995,7 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
                     <Landmark size={18} color={stage1Form.transferMode === 'BANK' ? '#2563eb' : '#64748b'} />
                     <span>BANK (வங்கிகணக்கிலிருந்து)</span>
                     <span style={{ fontSize: '0.74rem', background: '#dbeafe', color: '#1e40af', padding: '2px 8px', borderRadius: '4px' }}>
-                      இருப்பு: {formatINR(bankBalance)}
+                      இருப்பு: {formatINR(genAccountBankBalance)}
                     </span>
                   </button>
 
@@ -1007,7 +1027,7 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
               </div>
 
               {/* Insufficient Balance Live Warning: "பேலன்ஸ் இல்லை எனில் வழங்க முடியாது" */}
-              {stage1Form.paymentAmount && Number(stage1Form.paymentAmount) > (stage1Form.transferMode === 'CASH' ? cashBalance : bankBalance) && (
+              {stage1Form.paymentAmount && Number(stage1Form.paymentAmount) > (stage1Form.transferMode === 'CASH' ? cashBalance : genAccountBankBalance) && (
                 <div style={{
                   background: '#fee2e2',
                   border: '1.5px solid #ef4444',
@@ -1023,8 +1043,8 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
                 }}>
                   <AlertCircle size={22} color="#dc2626" />
                   <span>
-                    ⚠️ <strong>வழங்க முடியாது:</strong> {stage1Form.transferMode === 'CASH' ? 'ரொக்க இருப்பு போதாது!' : 'வங்கிக் கணக்கில் போதிய இருப்பு இல்லை!'} (பேலன்ஸ் இல்லை எனில் வழங்க முடியாது).
-                    கிடைக்கக்கூடிய அதிகபட்ச இருப்பு: <strong>{formatINR(stage1Form.transferMode === 'CASH' ? cashBalance : bankBalance)}</strong>
+                    ⚠️ <strong>வழங்க முடியாது:</strong> {stage1Form.transferMode === 'CASH' ? 'ரொக்க இருப்பு போதாது!' : 'General Account வங்கிக் கணக்கில் போதிய இருப்பு இல்லை!'} (பேலன்ஸ் இல்லை எனில் வழங்க முடியாது).
+                    கிடைக்கக்கூடிய அதிகபட்ச இருப்பு: <strong>{formatINR(stage1Form.transferMode === 'CASH' ? cashBalance : genAccountBankBalance)}</strong>
                   </span>
                 </div>
               )}
@@ -1159,7 +1179,7 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
                       type="number" 
                       step="0.01"
                       min="0.01"
-                      max={stage1Form.transferMode === 'CASH' ? cashBalance : bankBalance}
+                      max={stage1Form.transferMode === 'CASH' ? cashBalance : genAccountBankBalance}
                       placeholder="0.00"
                       value={stage1Form.paymentAmount}
                       onChange={(e) => setStage1Form({ ...stage1Form, paymentAmount: e.target.value })}
@@ -1173,11 +1193,11 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
                     <button 
                       type="submit" 
                       className="btn-save-stage1-inline"
-                      disabled={Boolean(stage1Form.paymentAmount && Number(stage1Form.paymentAmount) > (stage1Form.transferMode === 'CASH' ? cashBalance : bankBalance))}
+                      disabled={Boolean(stage1Form.paymentAmount && Number(stage1Form.paymentAmount) > (stage1Form.transferMode === 'CASH' ? cashBalance : genAccountBankBalance))}
                       style={{
                         height: '36px',
-                        backgroundColor: (stage1Form.paymentAmount && Number(stage1Form.paymentAmount) > (stage1Form.transferMode === 'CASH' ? cashBalance : bankBalance)) ? '#94a3b8' : '#0f4c81',
-                        cursor: (stage1Form.paymentAmount && Number(stage1Form.paymentAmount) > (stage1Form.transferMode === 'CASH' ? cashBalance : bankBalance)) ? 'not-allowed' : 'pointer'
+                        backgroundColor: (stage1Form.paymentAmount && Number(stage1Form.paymentAmount) > (stage1Form.transferMode === 'CASH' ? cashBalance : genAccountBankBalance)) ? '#94a3b8' : '#0f4c81',
+                        cursor: (stage1Form.paymentAmount && Number(stage1Form.paymentAmount) > (stage1Form.transferMode === 'CASH' ? cashBalance : genAccountBankBalance)) ? 'not-allowed' : 'pointer'
                       }}
                     >
                       <Save size={15} /> Save 1st Input Entry ({nextDueSheetNo})
@@ -1214,7 +1234,7 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
             </div>
 
             <div className="mgmt-rule-reminder-box reminder-green" style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', color: '#14532d', padding: '8px 12px', borderRadius: '6px', fontSize: '0.78rem', marginBottom: '14px' }}>
-              <strong>📌 Route 2 Rule:</strong> Deducts Cash & Increases Bank Balance by same amount. Total Cash + Bank remains unchanged. Due Sheet is NOT created. Neither transaction touches Ledger 1–8 balances.
+              <strong>📌 Green Line Rule:</strong> Deducts Cash & Increases General Account Bank Balance by same amount (e.g. ₹50,000 Cash → General Bank increases from ₹2,69,339.71 to ₹3,19,339.71). Total (Cash + Bank) remains constant (₹3,19,339.71 மாறாது). Due Sheet is NOT created.
             </div>
 
             <form onSubmit={handleBankDepositSubmit} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '14px', alignItems: 'flex-end' }}>
@@ -1235,7 +1255,7 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
                 />
                 {depositForm.amount && Number(depositForm.amount) > 0 && (
                   <small style={{ color: '#15803d', fontWeight: '600', marginTop: '2px' }}>
-                    Cash will be: {formatINR(Math.max(0, cashBalance - Number(depositForm.amount)))} | Bank will be: {formatINR(bankBalance + Number(depositForm.amount))}
+                    Cash will be: {formatINR(Math.max(0, cashBalance - Number(depositForm.amount)))} | Gen Bank will be: {formatINR(genAccountBankBalance + Number(depositForm.amount))}
                   </small>
                 )}
               </div>
@@ -1246,9 +1266,9 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
                   className="mgmt-select"
                   value={depositForm.bank}
                   onChange={(e) => setDepositForm(prev => ({ ...prev, bank: e.target.value }))}
-                  style={{ height: '36px' }}
+                  style={{ height: '36px', fontWeight: '700', color: '#1e40af' }}
                 >
-                  <option value="SBI - Main Branch (A/C: 10923847291)">SBI - Main Branch (A/C: 10923847291)</option>
+                  <option value="SBI - General Account (A/C: 10923847291)">SBI - General Account (A/C: 10923847291)</option>
                   <option value="Canara Bank (A/C: 2849102839)">Canara Bank (A/C: 2849102839)</option>
                   <option value="Indian Bank (A/C: 982348123)">Indian Bank (A/C: 982348123)</option>
                 </select>
@@ -1287,10 +1307,13 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
                 />
               </div>
 
-              <div style={{ flexShrink: 0 }}>
+              <div style={{ flexShrink: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px' }}>
                 <button type="submit" className="mgmt-submit-btn" style={{ height: '36px', background: 'linear-gradient(135deg, #16a34a 0%, #15803d 100%)', color: '#ffffff', border: 'none', borderRadius: '6px', padding: '0 20px', fontWeight: '700', fontSize: '0.85rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}>
                   <ArrowUpRight size={16} /> Deposit to Bank (வங்கியில் செலுத்துதல்)
                 </button>
+                <span style={{ fontSize: '0.74rem', background: '#dbeafe', color: '#1e40af', padding: '2px 8px', borderRadius: '4px', fontWeight: '800' }}>
+                  General Account
+                </span>
               </div>
 
             </form>
