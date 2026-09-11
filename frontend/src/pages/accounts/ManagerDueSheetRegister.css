@@ -1122,13 +1122,14 @@
 }
 
 @media print {
-  body * {
+  body.printing-voucher-active * {
     visibility: hidden;
   }
-  .printable-voucher, .printable-voucher * {
+  body.printing-voucher-active .printable-voucher, 
+  body.printing-voucher-active .printable-voucher * {
     visibility: visible;
   }
-  .printable-voucher {
+  body.printing-voucher-active .printable-voucher {
     position: absolute;
     left: 0;
     top: 0;

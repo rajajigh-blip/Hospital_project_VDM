@@ -101,8 +101,8 @@ const CashBookEntryForm = ({
         details: parsedDetails,
         address: parsedAddress,
         transferMode: editTransaction.transactionMode || 'BANK',
-        receiptAmount: editTransaction.receiptAmount ? editTransaction.receiptAmount.toString() : '',
-        paymentAmount: editTransaction.expenditureAmount ? editTransaction.expenditureAmount.toString() : ''
+        receiptAmount: editTransaction.receiptAmount && Number(editTransaction.receiptAmount) > 0 ? Math.floor(Number(editTransaction.receiptAmount)).toString() : '',
+        paymentAmount: editTransaction.expenditureAmount && Number(editTransaction.expenditureAmount) > 0 ? Math.floor(Number(editTransaction.expenditureAmount)).toString() : ''
       });
     } else if (defaultLedger && defaultLedger !== 'All' && ledgers.length > 0) {
       const normalized = defaultLedger.replace(' + ECG', '').replace(' Act Bank', '').toLowerCase();
@@ -139,6 +139,29 @@ const CashBookEntryForm = ({
     const { name, value } = e.target;
     setFormData(prev => ({ ...prev, [name]: value }));
   };
+
+  // Strictly integer: no decimals, no dots, no negative, no zero, 500.20 -> 500
+  const cleanIntegerAmount = (val) => {
+    if (!val) return '';
+    let str = String(val);
+    if (str.includes('.')) {
+      str = str.split('.')[0];
+    }
+    str = str.replace(/\D/g, '');
+    str = str.replace(/^0+/, '');
+    return str;
+  };
+
+  const handleAmountChange = (e, field) => {
+    const cleanVal = cleanIntegerAmount(e.target.value);
+    setFormData(prev => ({ ...prev, [field]: cleanVal }));
+  };
+
+  // Mutually exclusive: Receipt entered -> Payment disabled; Payment entered -> Receipt disabled
+  const isReceiptActive = Boolean(formData.receiptAmount && formData.receiptAmount.length > 0);
+  const isPaymentActive = Boolean(formData.paymentAmount && formData.paymentAmount.length > 0);
+  const isReceiptDisabled = isPaymentActive;
+  const isPaymentDisabled = isReceiptActive;
 
   const incrementVoucherNo = (currentNo) => {
     if (!currentNo) return '';
@@ -234,7 +257,11 @@ const CashBookEntryForm = ({
   const handleModeRadioKeyDown = (e, currentMode) => {
     if (e.key === 'Enter') {
       e.preventDefault();
-      receiptInputRef.current?.focus();
+      if (isPaymentActive) {
+        paymentInputRef.current?.focus();
+      } else {
+        receiptInputRef.current?.focus();
+      }
     } else if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
       e.preventDefault();
       setFormData(p => ({ ...p, transferMode: 'BANK' }));
@@ -250,11 +277,13 @@ const CashBookEntryForm = ({
   const handleReceiptKeyDown = (e) => {
     if (e.key === 'Enter') {
       e.preventDefault();
-      const rVal = parseFloat(formData.receiptAmount || 0);
+      const rVal = parseInt(formData.receiptAmount || '0', 10);
       if (rVal > 0) {
         saveButtonRef.current?.focus();
-      } else {
+      } else if (!isPaymentDisabled) {
         paymentInputRef.current?.focus();
+      } else {
+        saveButtonRef.current?.focus();
       }
     }
   };
@@ -267,6 +296,27 @@ const CashBookEntryForm = ({
     }
   };
 
+  // Amount input key guard: disallow dot, minus, plus, e, E, comma, and disallow leading 0
+  const handleAmountInputKeyDown = (e, field) => {
+    if (['.', '-', '+', 'e', 'E', ','].includes(e.key)) {
+      e.preventDefault();
+      return;
+    }
+
+    const currentVal = field === 'receipt' ? formData.receiptAmount : formData.paymentAmount;
+    if (e.key === '0' && (!currentVal || currentVal === '')) {
+      e.preventDefault();
+      return;
+    }
+
+    if (e.key === 'Enter') {
+      if (field === 'receipt') {
+        handleReceiptKeyDown(e);
+      } else {
+        handlePaymentKeyDown(e);
+      }
+    }
+  };
 
   // Handle Form Submission
   const handleSubmit = async (e) => {
@@ -290,12 +340,16 @@ const CashBookEntryForm = ({
       return;
     }
 
-    const receipt = parseFloat(formData.receiptAmount || 0);
-    const payment = parseFloat(formData.paymentAmount || 0);
+    const receipt = formData.receiptAmount ? parseInt(formData.receiptAmount, 10) : 0;
+    const payment = formData.paymentAmount ? parseInt(formData.paymentAmount, 10) : 0;
 
     if (receipt <= 0 && payment <= 0) {
       setMsg({ type: 'error', text: 'Amount must be greater than 0' });
-      receiptInputRef.current?.focus();
+      if (!isReceiptDisabled) {
+        receiptInputRef.current?.focus();
+      } else {
+        paymentInputRef.current?.focus();
+      }
       return;
     }
 
@@ -476,7 +530,7 @@ const CashBookEntryForm = ({
               onKeyDown={handleDateKeyDown}
               tabIndex={-1}
               required 
-              className="cb-text-input" 
+              className="cb-text-input cb-date-input" 
             />
           </div>
         </div>
@@ -498,9 +552,9 @@ const CashBookEntryForm = ({
               value={entryType === 'LEDGER' ? `LEDGER_${selectedLedgerId}` : entryType}
               onChange={handleTargetChange}
               onKeyDown={handleTargetKeyDown}
-              className="cb-select-input"
+              className="cb-select-input cb-target-select"
             >
-              <option value="">-- Select Target Category --</option>
+              <option value="" className="cb-target-placeholder">-- Select Target Category --</option>
               <optgroup label="Ledgers">
                 {ledgers.map(l => (
                   <option key={l.id} value={`LEDGER_${l.id}`}>{l.ledgerName}</option>
@@ -726,19 +780,20 @@ const CashBookEntryForm = ({
             <div className="cb-field-desc">Incoming credit amount</div>
           </div>
           <div className="cb-control-wrap">
-            <div className="cb-currency-wrap">
+            <div className={`cb-currency-wrap ${isReceiptDisabled ? 'is-disabled' : ''}`}>
               <input 
-                type="number" 
+                type="text" 
+                inputMode="numeric"
+                pattern="[0-9]*"
                 name="receiptAmount" 
                 ref={receiptInputRef}
-                tabIndex={10}
+                tabIndex={isReceiptDisabled ? -1 : 10}
                 value={formData.receiptAmount} 
-                onChange={handleInputChange} 
-                onKeyDown={handleReceiptKeyDown}
-                step="0.01" 
-                min="0" 
-                placeholder="0.00" 
-                className="cb-currency-input cb-currency-receipt" 
+                onChange={(e) => handleAmountChange(e, 'receiptAmount')} 
+                onKeyDown={(e) => handleAmountInputKeyDown(e, 'receipt')}
+                disabled={isReceiptDisabled}
+                placeholder={isReceiptDisabled ? 'Disabled' : 'e.g. 500'} 
+                className={`cb-currency-input cb-currency-receipt ${isReceiptDisabled ? 'cb-input-disabled' : ''}`} 
               />
               <span className="cb-rupee-symbol cb-rupee-receipt">₹</span>
             </div>
@@ -756,19 +811,20 @@ const CashBookEntryForm = ({
             <div className="cb-field-desc">Outgoing debit amount</div>
           </div>
           <div className="cb-control-wrap">
-            <div className="cb-currency-wrap">
+            <div className={`cb-currency-wrap ${isPaymentDisabled ? 'is-disabled' : ''}`}>
               <input 
-                type="number" 
+                type="text" 
+                inputMode="numeric"
+                pattern="[0-9]*"
                 name="paymentAmount" 
                 ref={paymentInputRef}
-                tabIndex={11}
+                tabIndex={isPaymentDisabled ? -1 : 11}
                 value={formData.paymentAmount} 
-                onChange={handleInputChange} 
-                onKeyDown={handlePaymentKeyDown}
-                step="0.01" 
-                min="0" 
-                placeholder="0.00" 
-                className="cb-currency-input cb-currency-payment" 
+                onChange={(e) => handleAmountChange(e, 'paymentAmount')} 
+                onKeyDown={(e) => handleAmountInputKeyDown(e, 'payment')}
+                disabled={isPaymentDisabled}
+                placeholder={isPaymentDisabled ? 'Disabled' : 'e.g. 20000'} 
+                className={`cb-currency-input cb-currency-payment ${isPaymentDisabled ? 'cb-input-disabled' : ''}`} 
               />
               <span className="cb-rupee-symbol cb-rupee-payment">₹</span>
             </div>

@@ -312,44 +312,124 @@
 
 /* Print Media Query */
 @media print {
-  /* Hide ALL UI except the print form */
+  @page {
+    size: A4 portrait !important;
+    margin: 0 !important;
+  }
+
+  /* Hide ALL screen-only UI */
   .sidebar, 
   .content-header, 
   .no-print,
   .records-view,
   .modal-overlay,
   .hamburger-btn,
-  .sidebar-overlay {
+  .sidebar-overlay,
+  .app-header,
+  .print-footer {
     display: none !important;
+    visibility: hidden !important;
   }
   
-  /* Show only the print-view */
-  .print-view {
-    display: block !important;
-    border: none;
-    padding: 0 !important;
+  html, body {
+    background-color: #ffffff !important;
+    color: #0f3b8c !important;
     margin: 0 !important;
+    padding: 0 !important;
+    width: 100% !important;
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
   }
 
   .dashboard-wrapper {
+    display: block !important;
+    min-height: 0 !important;
+    height: auto !important;
+    overflow: visible !important;
     background-color: white !important;
   }
 
   .main-content {
-    margin-left: 0 !important;
+    display: block !important;
+    margin: 0 !important;
     padding: 0 !important;
     width: 100% !important;
+    overflow: visible !important;
+    height: auto !important;
+    min-height: 0 !important;
   }
 
-  .glass-panel {
+  .glass-panel,
+  .form-container,
+  .admission-form-container-override {
+    display: block !important;
     border: none !important;
     box-shadow: none !important;
     backdrop-filter: none !important;
+    background: transparent !important;
     padding: 0 !important;
+    margin: 0 !important;
+    overflow: visible !important;
+    height: auto !important;
+    min-height: 0 !important;
   }
 
-  body {
-    background-color: white !important;
+  /* Show only the print-view */
+  .print-view,
+  .admission-print-preview-container {
+    display: block !important;
+    visibility: visible !important;
+    opacity: 1 !important;
+    border: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    box-shadow: none !important;
+    background: transparent !important;
+    width: 100% !important;
+    max-width: none !important;
+    overflow: visible !important;
+  }
+
+  .admission-print-page,
+  .admission-print-page *,
+  body.printing-admission-active .admission-print-page,
+  body.printing-admission-active .admission-print-page * {
+    visibility: visible !important;
+    opacity: 1 !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  .admission-print-page {
+    display: flex !important;
+    visibility: visible !important;
+    opacity: 1 !important;
+    flex-direction: column !important;
+    justify-content: space-between !important;
+    width: 210mm !important;
+    max-width: 210mm !important;
+    height: 295mm !important;
+    max-height: 295mm !important;
+    box-sizing: border-box !important;
+    margin: 0 auto !important;
+    padding: 5mm 7mm !important;
+    background-color: #ffffff !important;
+    color: #0f3b8c !important;
+    position: relative !important;
+    font-size: 13.5px !important;
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
+    page-break-after: avoid !important;
+    break-after: avoid !important;
+    border: 2px solid #0f3b8c !important;
+    border-radius: 8px !important;
+  }
+
+  .admission-print-page.page-one {
+    padding: 5mm 7mm !important;
   }
 
   .print-section h3 {
@@ -360,11 +440,6 @@
   
   .print-grid strong {
     color: black !important;
-  }
-
-  @page {
-    size: A4 portrait;
-    margin: 0;
   }
 }
 @keyframes fadeIn {

@@ -1374,19 +1374,6 @@ const AdminDashboard = () => {
       const response = await fetch(`${API_BASE_URL}/api/patients/master-admissions/by-patient-id/${fullId}`);
       if (response.ok) {
         const data = await response.json();
-        // Also fetch discharge entry to get the summary (stored in discharge_entry, not master_admission)
-        try {
-          const dischargeRes = await fetch(`${API_BASE_URL}/api/patients/discharge-entries`);
-          if (dischargeRes.ok) {
-            const dischargeList = await dischargeRes.json();
-            const dischargeEntry = dischargeList.find(d => d.customPatientId === fullId);
-            if (dischargeEntry && dischargeEntry.summary) {
-              data.summary = dischargeEntry.summary;
-            }
-          }
-        } catch (err) {
-          console.warn('Could not fetch discharge summary:', err);
-        }
         setSubmittedData(data);
         setPrintSinglePage(false);
         setActiveTab('ADMISSION'); // Switch to ADMISSION tab so print view renders correctly
@@ -1395,8 +1382,8 @@ const AdminDashboard = () => {
         setPrintPatientId('');
         setPrintPatientNumber('');
         setTimeout(() => {
-          window.print();
-        }, 300);
+          handlePrint();
+        }, 250);
       } else if (response.status === 404) {
         setPrintError(`Patient ID ${fullId} not found.`);
       } else {
@@ -2773,9 +2760,9 @@ const isPatientActive = (p) => {
         if (printImmediately) {
           setViewMode('PRINT');
           setTimeout(() => {
-            window.print();
+            handlePrint();
             setPrintImmediately(false);
-          }, 500);
+          }, 450);
         } else {
           setViewMode('SUCCESS');
         }
@@ -2800,7 +2787,15 @@ const isPatientActive = (p) => {
   };
 
   const handlePrint = () => {
-    window.print();
+    document.body.classList.add('printing-admission-active');
+    requestAnimationFrame(() => {
+      setTimeout(() => {
+        window.print();
+        setTimeout(() => {
+          document.body.classList.remove('printing-admission-active');
+        }, 600);
+      }, 150);
+    });
   };
 
   const handleNewAdmission = () => {
@@ -5598,53 +5593,98 @@ const isPatientActive = (p) => {
               </div>
               <style>{`
                 @media print {
-                  .dashboard-wrapper {
-                    display: block !important;
+                  @page {
+                    size: A4 portrait !important;
+                    margin: 0 !important;
+                  }
+
+                  html, body {
+                    background-color: #ffffff !important;
+                    color: #0f3b8c !important;
+                    margin: 0 !important;
+                    padding: 0 !important;
+                    width: 100% !important;
+                    height: auto !important;
                     min-height: 0 !important;
-                    background-color: white !important;
+                    overflow: visible !important;
+                    -webkit-print-color-adjust: exact !important;
+                    print-color-adjust: exact !important;
                   }
-                  .sidebar, .modal-overlay, .no-print, .hamburger-btn, .sidebar-overlay {
+
+                  .sidebar, .modal-overlay, .no-print, .hamburger-btn, .sidebar-overlay, .content-header, .print-footer {
                     display: none !important;
+                    visibility: hidden !important;
                   }
-                  .print-view, .admission-print-preview-container {
+
+                  #root,
+                  .dashboard-wrapper,
+                  .main-content,
+                  .form-container,
+                  .glass-panel,
+                  .admission-form-container-override {
+                    display: block !important;
+                    margin: 0 !important;
+                    padding: 0 !important;
+                    width: 100% !important;
+                    height: auto !important;
+                    min-height: 0 !important;
+                    border: none !important;
+                    box-shadow: none !important;
+                    backdrop-filter: none !important;
+                    background: transparent !important;
+                    overflow: visible !important;
+                    position: static !important;
+                  }
+
+                  .print-view, 
+                  .admission-print-preview-container {
+                    display: block !important;
+                    visibility: visible !important;
+                    opacity: 1 !important;
                     background: transparent !important;
                     border: none !important;
                     padding: 0 !important;
                     margin: 0 !important;
                     box-shadow: none !important;
-                    display: block !important;
                     width: 100% !important;
                     max-width: none !important;
+                    overflow: visible !important;
+                  }
+
+                  .admission-print-page,
+                  .admission-print-page * {
+                    visibility: visible !important;
+                    -webkit-print-color-adjust: exact !important;
+                    print-color-adjust: exact !important;
                   }
                   
                   .admission-print-page {
                     display: flex !important;
+                    visibility: visible !important;
+                    opacity: 1 !important;
                     flex-direction: column !important;
                     justify-content: space-between !important;
                     width: 210mm !important;
-                    height: 297mm !important;
-                    margin: 0 !important;
-                    padding: 6mm 8mm 6mm 8mm !important;
+                    max-width: 210mm !important;
+                    height: 295mm !important;
+                    max-height: 295mm !important;
+                    margin: 0 auto !important;
+                    padding: 5mm 7mm !important;
                     box-sizing: border-box !important;
-                    background-color: white !important;
+                    background-color: #ffffff !important;
                     color: #0f3b8c !important;
                     position: relative !important;
-                    font-size: 14px !important;
+                    font-size: 13.5px !important;
+                    page-break-inside: avoid !important;
+                    break-inside: avoid !important;
+                    page-break-after: avoid !important;
+                    break-after: avoid !important;
+                    border: 2px solid #0f3b8c !important;
+                    border-radius: 8px !important;
                   }
                   
                   .admission-print-page.page-one {
-                    padding: 6mm 8mm 6mm 8mm !important;
-                  }
-                  
-                  @page {
-                    size: A4 portrait !important;
-                    margin: 0 !important;
-                  }
-                  body {
-                    background-color: white !important;
-                    color: #0f3b8c !important;
-                    margin: 0 !important;
-                    padding: 0 !important;
+                    padding: 5mm 7mm !important;
                   }
                 }
                 
@@ -5700,19 +5740,23 @@ const isPatientActive = (p) => {
                 }
               `}</style>
               
-              {/* PAGE 1: à®šà¯‡à®°à¯à®•à¯à®•à¯ˆ à®…à®Ÿà¯à®Ÿà¯ˆ & à®®à®¾à®±à¯à®±à¯/à®µà¯†à®³à®¿à®¯à¯‡à®±à¯à®± à®µà®¿à®µà®°à®™à¯à®•à®³à¯ (Patient Information & Transfer/Discharge Details) */}
+              {/* PAGE 1: சேர்க்கை அட்டை & மாற்று/வெளியேற்ற விவரங்கள் (Patient Information & Transfer/Discharge Details) */}
               <div className="admission-print-page page-one" style={{
-                fontFamily: "'Outfit', 'Inter', sans-serif",
+                fontFamily: "'Outfit', 'Inter', 'Noto Sans Tamil', 'Segoe UI', sans-serif",
                 color: '#0f3b8c',
-                padding: '6mm 8mm',
-                height: '297mm',
+                padding: '5mm 7mm',
+                height: '295mm',
+                maxHeight: '295mm',
+                width: '210mm',
+                maxWidth: '210mm',
                 boxSizing: 'border-box',
                 display: 'flex',
                 flexDirection: 'column',
                 justifyContent: 'space-between',
                 border: '2px solid #0f3b8c',
                 borderRadius: '8px',
-                backgroundColor: '#ffffff'
+                backgroundColor: '#ffffff',
+                margin: '0 auto'
               }}>
                 {/* Header Section */}
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', borderBottom: '2.5px solid #0f3b8c', paddingBottom: '8px' }}>
@@ -5834,7 +5878,7 @@ const isPatientActive = (p) => {
                         <div style={{ display: 'flex', alignItems: 'baseline' }}>
                           <span style={{ fontWeight: 'bold', width: '125px' }}>Address</span>
                           <span style={{ margin: '0 4px' }}>:</span>
-                          <span style={{ borderBottom: '1.5px solid #0f3b8c', flexGrow: 1, color: '#000000', fontWeight: 'bold', paddingBottom: '1px', wordBreak: 'break-all' }}>
+                          <span style={{ borderBottom: '1.5px solid #0f3b8c', flexGrow: 1, color: '#000000', fontWeight: 'bold', paddingBottom: '1px', wordBreak: 'break-word' }}>
                             {submittedData.address}
                           </span>
                         </div>
@@ -7832,10 +7876,12 @@ const DietListSection = () => {
 
   const handlePrint = () => {
     setIsPrinting(true);
+    document.body.classList.add('printing-diet-active');
     setTimeout(() => {
       window.print();
       setIsPrinting(false);
-    }, 100);
+      document.body.classList.remove('printing-diet-active');
+    }, 150);
   };
 
   return (
@@ -8055,13 +8101,14 @@ const DietListSection = () => {
 
       <style>{`
         @media print {
-          body * {
+          body.printing-diet-active * {
             visibility: hidden;
           }
-          .diet-list-section, .diet-list-section * {
+          body.printing-diet-active .diet-list-section, 
+          body.printing-diet-active .diet-list-section * {
             visibility: visible;
           }
-          .diet-list-section {
+          body.printing-diet-active .diet-list-section {
             position: absolute;
             left: 0;
             top: 0;
@@ -8071,10 +8118,10 @@ const DietListSection = () => {
             margin: 0 !important;
             background-color: white !important;
           }
-          .no-print {
+          body.printing-diet-active .no-print {
             display: none !important;
           }
-          .printable-diet-area {
+          body.printing-diet-active .printable-diet-area {
             width: 100% !important;
           }
           @page {

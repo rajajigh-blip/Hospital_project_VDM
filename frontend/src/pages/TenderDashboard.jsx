@@ -212,7 +212,11 @@ const TenderDashboard = () => {
   };
 
   const printSingle = () => {
+    document.body.classList.add('printing-tender-active');
     window.print();
+    setTimeout(() => {
+      document.body.classList.remove('printing-tender-active');
+    }, 600);
   };
 
   const getQuarterDetails = (id) => {
@@ -991,13 +995,14 @@ const TenderDashboard = () => {
 
         /* ── Print Media Query Configuration ── */
         @media print {
-          body * {
+          body.printing-tender-active * {
             visibility: hidden;
             background: none !important;
             box-shadow: none !important;
           }
           
-          #printable-area, #printable-area * {
+          body.printing-tender-active #printable-area, 
+          body.printing-tender-active #printable-area * {
             visibility: visible;
           }
 

@@ -3799,7 +3799,13 @@ const ManagerDueSheetRegister = () => {
               <button 
                 className="btn-save-stage" 
                 style={{ backgroundColor: '#dc2626' }}
-                onClick={() => window.print()}
+                onClick={() => {
+                  document.body.classList.add('printing-voucher-active');
+                  window.print();
+                  setTimeout(() => {
+                    document.body.classList.remove('printing-voucher-active');
+                  }, 600);
+                }}
               >
                 <Printer size={15} /> Print Voucher
               </button>
