@@ -195,11 +195,50 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
       }
 
       // 2. Only add offline local transactions if not already received from server
+      //    STRICT: local transactions MUST fall within the selected date range
       try {
         const localTx = JSON.parse(localStorage.getItem('ghvdm_cash_flow_transactions') || '[]');
         if (Array.isArray(localTx)) {
           localTx.forEach(lt => {
             if (!lt) return;
+
+            // --- STRICT DATE FILTER: reject local tx outside [startDate, endDate] ---
+            const txDateRaw = lt.transactionDate || lt.date || '';
+            let txDateISO = '';
+            if (typeof txDateRaw === 'string') {
+              // Handle DD-MM-YYYY format
+              if (/^\d{2}-\d{2}-\d{4}$/.test(txDateRaw)) {
+                const [dd, mm, yyyy] = txDateRaw.split('-');
+                txDateISO = `${yyyy}-${mm}-${dd}`;
+              } else if (/^\d{4}-\d{2}-\d{2}/.test(txDateRaw)) {
+                txDateISO = txDateRaw.slice(0, 10);
+              }
+            }
+            if (!txDateISO || txDateISO < startDate || txDateISO > endDate) {
+              return; // SKIP: this local transaction is outside the filtered date range
+            }
+
+            // --- NORMALIZE field names: map 'amount' → 'receiptAmount' ---
+            if (lt.amount !== undefined && lt.receiptAmount === undefined) {
+              const rawAmt = typeof lt.amount === 'string'
+                ? parseFloat(String(lt.amount).replace(/[₹,\s]/g, '')) || 0
+                : Number(lt.amount) || 0;
+              if (lt.type === 'PAYMENT' || lt.type === 'Payment' || lt.details?.startsWith('PAYMENT')) {
+                lt.expenditureAmount = rawAmt;
+                lt.receiptAmount = 0;
+              } else {
+                lt.receiptAmount = rawAmt;
+                lt.expenditureAmount = lt.expenditureAmount || 0;
+              }
+            }
+            // Ensure receiptAmount and expenditureAmount are always raw numbers
+            if (typeof lt.receiptAmount === 'string') {
+              lt.receiptAmount = parseFloat(String(lt.receiptAmount).replace(/[₹,\s]/g, '')) || 0;
+            }
+            if (typeof lt.expenditureAmount === 'string') {
+              lt.expenditureAmount = parseFloat(String(lt.expenditureAmount).replace(/[₹,\s]/g, '')) || 0;
+            }
+
             const idStr = lt.id !== undefined && lt.id !== null ? String(lt.id) : '';
             const vNo = (lt.voucherNo || '').toLowerCase().trim();
             const cNo = (lt.chequeNo || '').toLowerCase().trim();
@@ -214,22 +253,9 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
               if (vNo && vNo !== '-') seenVouchers.add(vNo);
               if (cNo && cNo !== '-') seenCheques.add(cNo);
               combined.push(lt);
-            } else {
-              // If server record has 0.00 and local transaction has non-zero amount, keep the non-zero amount
-              const sIdx = combined.findIndex(st => 
-                (idStr && String(st.id) === idStr) ||
-                (vNo && vNo !== '-' && (st.voucherNo || '').toLowerCase().trim() === vNo) ||
-                (cNo && cNo !== '-' && (st.chequeNo || '').toLowerCase().trim() === cNo)
-              );
-              if (sIdx !== -1) {
-                const sTx = combined[sIdx];
-                const sAmt = (Number(sTx.receiptAmount) || 0) + (Number(sTx.expenditureAmount) || 0);
-                const lAmt = (Number(lt.receiptAmount) || 0) + (Number(lt.expenditureAmount) || 0) + (Number(lt.amount) || 0);
-                if (sAmt === 0 && lAmt > 0) {
-                  combined[sIdx] = { ...sTx, ...lt };
-                }
-              }
             }
+            // NOTE: We no longer overwrite server records with local copies.
+            // Server data is the single source of truth.
           });
         }
       } catch (e) {}
@@ -277,8 +303,19 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
   let totalBank = 0;
 
   const displayData = filteredData.map(tx => {
-    const r = tx.receiptAmount || 0;
-    const p = tx.expenditureAmount || 0;
+    // Robust amount parsing: handle formatted strings like "₹87,943.00"
+    let r = Number(tx.receiptAmount);
+    if (isNaN(r) && typeof tx.receiptAmount === 'string') {
+      r = parseFloat(String(tx.receiptAmount).replace(/[₹,\s]/g, '')) || 0;
+    }
+    if (isNaN(r)) r = 0;
+
+    let p = Number(tx.expenditureAmount);
+    if (isNaN(p) && typeof tx.expenditureAmount === 'string') {
+      p = parseFloat(String(tx.expenditureAmount).replace(/[₹,\s]/g, '')) || 0;
+    }
+    if (isNaN(p)) p = 0;
+
     runningBalance = runningBalance + r - p;
     totalReceipts += r;
     totalPayments += p;
@@ -290,6 +327,8 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
 
     return {
       ...tx,
+      _parsedReceipt: r,
+      _parsedExpenditure: p,
       currentBalance: runningBalance
     };
   });
@@ -682,10 +721,10 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
                       {tx.details || '-'}
                     </td>
                     <td style={{ padding: '8px 10px', textAlign: 'right', color: '#16a34a', fontWeight: '800', fontSize: '1.25rem', whiteSpace: 'nowrap' }}>
-                      {Number(tx.receiptAmount) > 0 ? ('₹' + formatINR(tx.receiptAmount)) : '-'}
+                      {(tx._parsedReceipt || Number(tx.receiptAmount) || 0) > 0 ? ('₹' + formatINR(tx._parsedReceipt || tx.receiptAmount)) : '-'}
                     </td>
                     <td style={{ padding: '8px 10px', textAlign: 'right', color: '#dc2626', fontWeight: '800', fontSize: '1.25rem', whiteSpace: 'nowrap' }}>
-                      {Number(tx.expenditureAmount) > 0 ? ('₹' + formatINR(tx.expenditureAmount)) : '-'}
+                      {(tx._parsedExpenditure || Number(tx.expenditureAmount) || 0) > 0 ? ('₹' + formatINR(tx._parsedExpenditure || tx.expenditureAmount)) : '-'}
                     </td>
                     <td style={{ padding: '8px 10px', textAlign: 'right', fontWeight: '800', fontSize: '1.25rem', color: '#0369a1', whiteSpace: 'nowrap' }}>
                       ₹{formatINR(tx.currentBalance || 0)}

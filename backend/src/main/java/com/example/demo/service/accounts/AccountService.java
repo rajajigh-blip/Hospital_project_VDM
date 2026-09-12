@@ -138,23 +138,38 @@ public class AccountService {
             }
         }
 
-        // Auto-update existing transaction if chequeNo or voucherNo already exists
+        // Auto-update existing transaction ONLY if chequeNo matches within the SAME ledger
+        // This prevents cross-ledger data corruption (e.g. Blood Bank overwritten by Training Fee)
         if (transaction.getChequeNo() != null && !transaction.getChequeNo().trim().isEmpty() && !"-".equals(transaction.getChequeNo().trim())) {
             List<AccountTransaction> existingCheques = transactionRepository.findByChequeNo(transaction.getChequeNo().trim());
             if (existingCheques != null && !existingCheques.isEmpty()) {
-                AccountTransaction existing = existingCheques.get(0);
-                if (transaction.getId() == null || !existing.getId().equals(transaction.getId())) {
-                    return updateTransaction(existing.getId(), transaction);
+                for (AccountTransaction existing : existingCheques) {
+                    if (transaction.getId() == null || !existing.getId().equals(transaction.getId())) {
+                        // Only auto-update if SAME ledger
+                        if (transaction.getLedger() != null && existing.getLedger() != null
+                                && transaction.getLedger().getId() != null
+                                && transaction.getLedger().getId().equals(existing.getLedger().getId())) {
+                            return updateTransaction(existing.getId(), transaction);
+                        }
+                    }
                 }
+                // Different ledger — do NOT overwrite, proceed with new insert
             }
         }
         if (transaction.getVoucherNo() != null && !transaction.getVoucherNo().trim().isEmpty() && !"-".equals(transaction.getVoucherNo().trim())) {
             List<AccountTransaction> existingVouchers = transactionRepository.findByVoucherNo(transaction.getVoucherNo().trim());
             if (existingVouchers != null && !existingVouchers.isEmpty()) {
-                AccountTransaction existing = existingVouchers.get(0);
-                if (transaction.getId() == null || !existing.getId().equals(transaction.getId())) {
-                    return updateTransaction(existing.getId(), transaction);
+                for (AccountTransaction existing : existingVouchers) {
+                    if (transaction.getId() == null || !existing.getId().equals(transaction.getId())) {
+                        // Only auto-update if SAME ledger
+                        if (transaction.getLedger() != null && existing.getLedger() != null
+                                && transaction.getLedger().getId() != null
+                                && transaction.getLedger().getId().equals(existing.getLedger().getId())) {
+                            return updateTransaction(existing.getId(), transaction);
+                        }
+                    }
                 }
+                // Different ledger — do NOT overwrite, proceed with new insert
             }
         }
         
