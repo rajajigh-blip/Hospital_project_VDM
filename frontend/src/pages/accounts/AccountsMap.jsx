@@ -61,7 +61,7 @@ const INPUT_FORMS_MAPPING = [
     description: 'Used for Contra transfers: depositing physical currency from Office Locker Cash into General Bank Account (SBI).',
     fields: [
       { no: 1, name: 'Deposit Amount (₹)', type: 'Integer Numeric', validation: 'Whole Rupees (Cannot exceed Cash In-Hand)', dbField: 'depositAmount', ledgerCol: 'Contra Transfer (₹)', impact: 'Deducts Cash Balance & Increases General Bank Balance by equal amount' },
-      { no: 2, name: 'Bank Account', type: 'Select Dropdown', validation: 'SBI - General Account (A/C: 10923847291)', dbField: 'bankAccount', ledgerCol: 'Bank Name', impact: 'Target Bank Account receiving deposit' },
+      { no: 2, name: 'Bank Account', type: 'Select Dropdown', validation: 'SBI - General Account (A/C: 11074361834)', dbField: 'bankAccount', ledgerCol: 'Bank Name', impact: 'Target Bank Account receiving deposit' },
       { no: 3, name: 'Deposit Date', type: 'Date Picker', validation: 'Deposit date at bank branch', dbField: 'depositDate', ledgerCol: 'Deposit Date', impact: 'Bank deposit date' },
       { no: 4, name: 'Pay-in Slip / Challan No.', type: 'Text Input', validation: 'Bank counterfoil or challan slip number', dbField: 'challanNo', ledgerCol: 'Challan / Slip No.', impact: 'Bank deposit voucher reference' }
     ],

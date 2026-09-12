@@ -13,6 +13,7 @@ import autoTable from 'jspdf-autotable';
 import * as XLSX from 'xlsx';
 import StrictDateInput from './StrictDateInput';
 import CashBookEntryForm from './CashBookEntryForm';
+import BankStatementRequestModal from './BankStatementRequestModal';
 import './CashBalanceTallyDashboard.css';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
@@ -46,6 +47,7 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
   const [dueSheetModalOpen, setDueSheetModalOpen] = useState(false);
   const [tallyModalOpen, setTallyModalOpen] = useState(false);
   const [isNewEntryModalOpen, setIsNewEntryModalOpen] = useState(false);
+  const [bankStatementModalOpen, setBankStatementModalOpen] = useState(false);
 
   // View Filter Tab for Data Inputs on Main Page ('ALL' | 'CHEQUE' | 'CASH' | 'DEPOSIT')
   const [inputFilterTab, setInputFilterTab] = useState('ALL');
@@ -157,7 +159,7 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
   const [chequeForm, setChequeForm] = useState({
     date: getTodayDDMMYYYY(),
     chequeNo: '',
-    bankAccount: 'SBI - General Account (A/C: 10923847291)',
+    bankAccount: 'SBI - General Account (A/C: 11074361834)',
     invoiceStatus: 'Invoice received',
     payeeDetails: '',
     amount: ''
@@ -254,7 +256,7 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
   // ─────────────────────────────────────────────────────────────
   const [depositForm, setDepositForm] = useState({
     amount: '',
-    bank: 'SBI - General Account (A/C: 10923847291)',
+    bank: 'SBI - General Account (A/C: 11074361834)',
     depositDate: getTodayDDMMYYYY(),
     challanNo: '',
     receiptFile: null
@@ -462,7 +464,7 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
     setChequeForm({
       date: getTodayDDMMYYYY(),
       chequeNo: '',
-      bankAccount: 'SBI - General Account (A/C: 10923847291)',
+      bankAccount: 'SBI - General Account (A/C: 11074361834)',
       invoiceStatus: 'Invoice received',
       payeeDetails: '',
       amount: ''
@@ -1182,6 +1184,17 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
               <span>⚖️ Tally Statement Report</span>
               <span className={`launch-badge-status status-${tallyStatus.type}`}>{tallyStatus.badge}</span>
             </button>
+
+            <button 
+              type="button" 
+              className="btn-launch-report btn-launch-bsr"
+              onClick={() => setBankStatementModalOpen(true)}
+              title="Generate Bank Statement Request Letter"
+              style={{ background: 'linear-gradient(135deg, #0f4c81 0%, #1e40af 100%)', color: '#ffffff', border: 'none' }}
+            >
+              <Landmark size={18} />
+              <span>🏦 Request Bank Statement</span>
+            </button>
           </div>
 
           {/* Input Filter Tab Bar */}
@@ -1327,7 +1340,7 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
                         onChange={(e) => setChequeForm({ ...chequeForm, bankAccount: e.target.value })}
                         style={{ height: '36px', fontSize: '0.80rem' }}
                       >
-                        <option value="SBI - General Account (A/C: 10923847291)">SBI - General Account</option>
+                        <option value="SBI - General Account (A/C: 11074361834)">SBI - General Account</option>
                         <option value="Canara Bank (A/C: 2849102839)">Canara Bank</option>
                         <option value="Indian Bank (A/C: 982348123)">Indian Bank</option>
                       </select>
@@ -1651,7 +1664,7 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
                     onChange={(e) => setDepositForm(prev => ({ ...prev, bank: e.target.value }))}
                     style={{ height: '36px', fontWeight: '700', color: '#1e40af' }}
                   >
-                    <option value="SBI - General Account (A/C: 10923847291)">SBI - General Account (A/C: 10923847291)</option>
+                    <option value="SBI - General Account (A/C: 11074361834)">SBI - General Account (A/C: 11074361834)</option>
                     <option value="Canara Bank (A/C: 2849102839)">Canara Bank (A/C: 2849102839)</option>
                     <option value="Indian Bank (A/C: 982348123)">Indian Bank (A/C: 982348123)</option>
                   </select>
@@ -1853,7 +1866,7 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
                     Cheque Book Register & Statement
                   </h3>
                   <span style={{ fontSize: '0.78rem', color: '#dbeafe' }}>
-                    Disbursements via SBI - General Account (A/C: 10923847291)
+                    Disbursements via SBI - General Account (A/C: 11074361834)
                   </span>
                 </div>
               </div>
@@ -2444,7 +2457,13 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
           </div>
         </div>
       )}
-  
+
+      {/* Bank Statement Request Modal Dialog */}
+      <BankStatementRequestModal 
+        isOpen={bankStatementModalOpen}
+        onClose={() => setBankStatementModalOpen(false)}
+      />
+
     </div>
   );
 };
