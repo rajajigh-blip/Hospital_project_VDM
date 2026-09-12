@@ -1,0 +1,350 @@
+import React, { useState, useEffect, useMemo } from 'react';
+import { 
+  RefreshCw, 
+  IndianRupee, 
+  ShieldCheck, 
+  ArrowUpRight, 
+  ArrowDownRight, 
+  Layers, 
+  CheckCircle2,
+  Calendar,
+  Building2
+} from 'lucide-react';
+import './LiveLedgerReport.css';
+import { GHVDM_CASH_FLOW_STORAGE_KEY } from './CashBalanceTallyDashboard';
+
+const formatINR = (val) => {
+  const num = Number(val) || 0;
+  return num.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+};
+
+export default function LiveLedgerReport({
+  ledgerName = 'UDPR',
+  ledgers = [],
+  currentFormData = {},
+  isCurrentModeReceipt = false,
+  editTransaction = null,
+  transactions = [],
+  onRefresh
+}) {
+  const [localTxList, setLocalTxList] = useState([]);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+
+  // Read stored transactions from local storage or API
+  const loadTransactions = () => {
+    try {
+      if (transactions && transactions.length > 0) {
+        setLocalTxList(transactions);
+        return;
+      }
+      const stored = localStorage.getItem(GHVDM_CASH_FLOW_STORAGE_KEY);
+      if (stored) {
+        const parsed = JSON.parse(stored);
+        if (parsed && Array.isArray(parsed.entries)) {
+          setLocalTxList(parsed.entries);
+          return;
+        }
+      }
+    } catch (e) {
+      console.warn('LiveLedgerReport error loading transactions:', e);
+    }
+  };
+
+  useEffect(() => {
+    loadTransactions();
+  }, [transactions]);
+
+  const handleRefresh = () => {
+    setIsRefreshing(true);
+    loadTransactions();
+    if (onRefresh) onRefresh();
+    setTimeout(() => setIsRefreshing(false), 500);
+  };
+
+  const effectiveLedger = ledgerName || 'UDPR';
+
+  // 1. Filter existing transactions for this ledger
+  const existingLedgerTx = useMemo(() => {
+    return (localTxList || []).filter(t => {
+      if (!t) return false;
+      // If in edit mode, exclude the one being edited from base list so we don't duplicate
+      if (editTransaction) {
+        const isMatchId = (editTransaction.id && (t.id === editTransaction.id || t._id === editTransaction.id));
+        const isMatchVoucher = (editTransaction.voucherNo && t.voucherNo === editTransaction.voucherNo);
+        if (isMatchId || isMatchVoucher) return false;
+      }
+      const lName = t.ledgerName || t.ledger || t.head || '';
+      return String(lName).trim().toLowerCase() === String(effectiveLedger).trim().toLowerCase();
+    });
+  }, [localTxList, effectiveLedger, editTransaction]);
+
+  // 2. Active Typing Entry (Updates Immediately on Every Keystroke)
+  const activeTypingRow = useMemo(() => {
+    const rawAmt = currentFormData?.amount;
+    const numericAmt = parseFloat(rawAmt) || 0;
+    
+    // Always show in table when typing or editing
+    const vNo = currentFormData?.chequeNo || 
+                currentFormData?.refUtrNo || 
+                currentFormData?.dueSheetNo || 
+                (editTransaction ? editTransaction.voucherNo : 'CHQ-000001');
+
+    const particulars = currentFormData?.purposeParticulars || 
+                        currentFormData?.paidToReceivedFrom || 
+                        currentFormData?.payee || 
+                        (isCurrentModeReceipt ? 'RECEIVED - EB BILL' : 'PAYMENT');
+
+    const dt = currentFormData?.date || new Date().toISOString().split('T')[0];
+
+    return {
+      id: 'active-typing-draft',
+      isLiveTyping: true,
+      transactionDate: dt,
+      voucherNo: vNo || 'CHQ-000001',
+      particulars: particulars || 'Typing Entry...',
+      receiptAmount: isCurrentModeReceipt ? numericAmt : 0,
+      expenditureAmount: !isCurrentModeReceipt ? numericAmt : 0
+    };
+  }, [currentFormData, isCurrentModeReceipt, editTransaction]);
+
+  // 3. Merged List with Live Active Entry at the top
+  const displayRows = useMemo(() => {
+    // If there is an active typing row with amount or in edit mode, include it
+    const list = [activeTypingRow, ...existingLedgerTx];
+
+    // Also ensure an Opening Balance entry exists if list has few items
+    const hasOB = list.some(r => r.voucherNo === 'OB' || (r.particulars && r.particulars.toLowerCase().includes('opening')));
+    if (!hasOB) {
+      list.push({
+        id: 'ob-row',
+        isOB: true,
+        transactionDate: '2026-01-01',
+        voucherNo: 'OB',
+        particulars: 'Opening Balance',
+        receiptAmount: 0,
+        expenditureAmount: 0
+      });
+    }
+
+    // Sort descending by date (newest first, live typing always at top)
+    return list;
+  }, [activeTypingRow, existingLedgerTx]);
+
+  // 4. Calculate Live Running Totals
+  const { openingBalance, totalReceipts, totalPayments, closingBalance, calculatedRows } = useMemo(() => {
+    let opBal = 0.00;
+    let totRec = 0.00;
+    let totPay = 0.00;
+
+    displayRows.forEach(r => {
+      totRec += Number(r.receiptAmount) || 0;
+      totPay += Number(r.expenditureAmount) || 0;
+    });
+
+    totRec = Math.round(totRec * 100) / 100;
+    totPay = Math.round(totPay * 100) / 100;
+    const closeBal = Math.round((opBal + totRec - totPay) * 100) / 100;
+
+    // Calculate row balances from oldest to newest
+    let running = opBal;
+    // Process chronologically for running balance
+    const chronological = [...displayRows].reverse();
+    const withBalMap = new Map();
+
+    chronological.forEach(item => {
+      const rec = Number(item.receiptAmount) || 0;
+      const pay = Number(item.expenditureAmount) || 0;
+      running += (rec - pay);
+      withBalMap.set(item.id, running);
+    });
+
+    const rowsWithBalance = displayRows.map(item => ({
+      ...item,
+      runningBalance: withBalMap.get(item.id) !== undefined ? withBalMap.get(item.id) : closeBal
+    }));
+
+    return {
+      openingBalance: opBal,
+      totalReceipts: totRec,
+      totalPayments: totPay,
+      closingBalance: closeBal,
+      calculatedRows: rowsWithBalance
+    };
+  }, [displayRows]);
+
+  // Ledger details
+  const accountType = isCurrentModeReceipt ? 'Income / Receipt' : 'Expense / Payment';
+
+  return (
+    <div className="llr-container">
+      {/* 1. Header Bar */}
+      <div className="llr-header-bar">
+        <div className="llr-header-title">
+          <div className="llr-header-icon-pill">
+            <span style={{ fontSize: '1.2rem' }}>🌿</span>
+          </div>
+          <div>
+            <h3 className="llr-main-title">Live Ledger Report – {effectiveLedger}</h3>
+            <span className="llr-live-indicator">
+              <span className="llr-pulse-dot"></span> Live Instant Sync
+            </span>
+          </div>
+        </div>
+
+        <button 
+          type="button" 
+          className="llr-btn-auto-refresh"
+          onClick={handleRefresh}
+          title="Refresh ledger data from storage and API"
+        >
+          <RefreshCw size={14} className={isRefreshing ? 'llr-spin' : ''} />
+          <span>Auto Refresh</span>
+        </button>
+      </div>
+
+      {/* 2. Top Summary Metric Cards (4 Cards) */}
+      <div className="llr-metrics-grid">
+        {/* Card 1: Opening Balance */}
+        <div className="llr-card card-opening">
+          <div className="llr-card-header">
+            <span className="llr-card-title">Opening Balance</span>
+          </div>
+          <div className="llr-card-amount amount-opening">
+            ₹ {formatINR(openingBalance)}
+          </div>
+        </div>
+
+        {/* Card 2: Total Receipt */}
+        <div className="llr-card card-receipt">
+          <div className="llr-card-header">
+            <span className="llr-card-title">Total Receipt</span>
+          </div>
+          <div className="llr-card-amount amount-receipt">
+            ₹ {formatINR(totalReceipts)}
+          </div>
+        </div>
+
+        {/* Card 3: Total Payment */}
+        <div className="llr-card card-payment">
+          <div className="llr-card-header">
+            <span className="llr-card-title">Total Payment</span>
+          </div>
+          <div className="llr-card-amount amount-payment">
+            ₹ {formatINR(totalPayments)}
+          </div>
+        </div>
+
+        {/* Card 4: Closing Balance */}
+        <div className="llr-card card-closing">
+          <div className="llr-card-header">
+            <span className="llr-card-title">Closing Balance</span>
+          </div>
+          <div className="llr-card-amount amount-closing">
+            ₹ {formatINR(closingBalance)}
+          </div>
+        </div>
+      </div>
+
+      {/* 3. Recent Transactions Table */}
+      <div className="llr-table-wrapper">
+        <div className="llr-table-header-title">
+          <span>Recent Transactions ({effectiveLedger})</span>
+          <span className="llr-table-count-badge">{calculatedRows.length} Records</span>
+        </div>
+
+        <div className="llr-table-scroll">
+          <table className="llr-data-table">
+            <thead>
+              <tr>
+                <th style={{ width: '50px', textAlign: 'center' }}>S.No</th>
+                <th style={{ width: '105px', textAlign: 'center' }}>Date</th>
+                <th style={{ width: '120px' }}>Voucher No</th>
+                <th>Particulars</th>
+                <th style={{ width: '110px', textAlign: 'right' }}>Receipt (₹)</th>
+                <th style={{ width: '110px', textAlign: 'right' }}>Payment (₹)</th>
+                <th style={{ width: '110px', textAlign: 'right' }}>Balance (₹)</th>
+              </tr>
+            </thead>
+            <tbody>
+              {calculatedRows.map((row, idx) => {
+                const isLive = row.isLiveTyping;
+                return (
+                  <tr 
+                    key={row.id || idx} 
+                    className={isLive ? 'llr-row-live-active' : (idx % 2 === 0 ? 'llr-row-even' : 'llr-row-odd')}
+                  >
+                    <td style={{ textAlign: 'center', fontWeight: '600' }}>
+                      {idx + 1}
+                      {isLive && <span className="llr-live-tag">LIVE</span>}
+                    </td>
+                    <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>
+                      {row.transactionDate || '-'}
+                    </td>
+                    <td style={{ fontWeight: '600', color: '#1e293b' }}>
+                      {row.voucherNo || '-'}
+                    </td>
+                    <td style={{ maxWidth: '220px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={row.particulars}>
+                      {row.particulars || '-'}
+                    </td>
+                    <td style={{ textAlign: 'right', fontWeight: '700', color: '#15803d' }}>
+                      {Number(row.receiptAmount) > 0 ? formatINR(row.receiptAmount) : '-'}
+                    </td>
+                    <td style={{ textAlign: 'right', fontWeight: '700', color: '#dc2626' }}>
+                      {Number(row.expenditureAmount) > 0 ? formatINR(row.expenditureAmount) : '-'}
+                    </td>
+                    <td style={{ textAlign: 'right', fontWeight: '800', color: '#0369a1' }}>
+                      {formatINR(row.runningBalance)}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+            <tfoot>
+              <tr className="llr-total-row">
+                <td colSpan="4" style={{ textAlign: 'right', fontWeight: '800', letterSpacing: '0.5px' }}>
+                  Total
+                </td>
+                <td style={{ textAlign: 'right', fontWeight: '800', color: '#15803d' }}>
+                  {formatINR(totalReceipts)}
+                </td>
+                <td style={{ textAlign: 'right', fontWeight: '800', color: '#dc2626' }}>
+                  {formatINR(totalPayments)}
+                </td>
+                <td style={{ textAlign: 'right', fontWeight: '900', color: '#0369a1' }}>
+                  {formatINR(closingBalance)}
+                </td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      </div>
+
+      {/* 4. Ledger Details Card */}
+      <div className="llr-details-card">
+        <div className="llr-details-header">
+          <ShieldCheck size={18} color="#0f766e" />
+          <span>Ledger Details</span>
+        </div>
+        <div className="llr-details-grid">
+          <div className="llr-detail-row">
+            <span className="llr-detail-label">Ledger Name</span>
+            <span className="llr-detail-colon">:</span>
+            <span className="llr-detail-val" style={{ fontWeight: '800', color: '#0f172a' }}>{effectiveLedger}</span>
+          </div>
+          <div className="llr-detail-row">
+            <span className="llr-detail-label">Account Type</span>
+            <span className="llr-detail-colon">:</span>
+            <span className="llr-detail-val" style={{ fontWeight: '600', color: '#334155' }}>{accountType}</span>
+          </div>
+          <div className="llr-detail-row">
+            <span className="llr-detail-label">Current Balance</span>
+            <span className="llr-detail-colon">:</span>
+            <span className="llr-detail-val" style={{ fontWeight: '900', color: '#15803d', fontSize: '1.05rem' }}>
+              ₹ {formatINR(closingBalance)} (Dr)
+            </span>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

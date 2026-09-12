@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { 
+  Trash2,
   Calendar, 
   Hash, 
   FileText, 
@@ -21,6 +22,7 @@ import {
   FileSpreadsheet
 } from 'lucide-react';
 import './CashBookEntryModal.css';
+import LiveLedgerReport from './LiveLedgerReport';
 import { GHVDM_CASH_FLOW_STORAGE_KEY } from './CashBalanceTallyDashboard';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
@@ -44,6 +46,7 @@ const DEFAULT_ACCOUNT_HEADS = [
 
 export default function CashBookEntryForm({ 
   ledgers = [], 
+  transactions = [],
   onSuccess, 
   onClose, 
   defaultLedger = '', 
@@ -137,6 +140,14 @@ export default function CashBookEntryForm({
       window.removeEventListener('ghvdm-cashflow-updated', syncBalances);
     };
   }, [initialCashBalance, initialBankBalance, initialGenAccountBankBalance]);
+
+    // Check if current mode and selection is Received Type
+  const isCurrentModeReceipt = useMemo(() => {
+    if (entryType === 'CASH') return formData.cashFlowType === 'Received';
+    if (entryType === 'CHEQUE' || entryType === 'ONLINE') return String(formData.paymentDetails || '').includes('Receipt');
+    if (entryType === 'DUESHEET') return String(formData.dueSheetType || '').toLowerCase() === 'receipt';
+    return false;
+  }, [entryType, formData.cashFlowType, formData.paymentDetails, formData.dueSheetType]);
 
   // Form State
   const [formData, setFormData] = useState({
@@ -263,22 +274,137 @@ export default function CashBookEntryForm({
     }));
   };
 
-  // Strict Whole Integer Amount Handling: Disallow '.', allow whole integers, allow 0
+  // Amount Handling: If Received Type, allow decimals up to 2 places (e.g. 456123.56). If Payment, whole integer.
   const handleAmountKeyDown = (e) => {
-    if (e.key === '.' || e.key === 'Decimal') {
-      e.preventDefault();
+    if (isCurrentModeReceipt) {
+      if (e.key === '.' || e.key === 'Decimal') {
+        if (String(formData.amount || '').includes('.')) {
+          e.preventDefault();
+        }
+        return;
+      }
+      if (['Backspace', 'Delete', 'ArrowLeft', 'ArrowRight', 'Tab', 'Home', 'End', 'Enter'].includes(e.key) || e.ctrlKey || e.metaKey) {
+        return;
+      }
+      if (!/^[0-9]$/.test(e.key)) {
+        e.preventDefault();
+      }
+    } else {
+      if (e.key === '.' || e.key === 'Decimal') {
+        e.preventDefault();
+      }
     }
   };
 
   const handleAmountChange = (e) => {
-    let val = e.target.value.replace(/[^0-9]/g, '');
-    if (val.length > 1 && val.startsWith('0')) {
-      val = String(parseInt(val, 10));
+    const raw = e.target.value;
+    if (isCurrentModeReceipt) {
+      // Allow decimal numbers only, up to 2 decimal places. Example: 456123.56
+      let cleaned = raw.replace(/[^0-9.]/g, '');
+      const parts = cleaned.split('.');
+      if (parts.length > 2) {
+        cleaned = parts[0] + '.' + parts.slice(1).join('');
+      }
+      if (cleaned.includes('.')) {
+        const [intPart, decPart] = cleaned.split('.');
+        cleaned = intPart + '.' + decPart.slice(0, 2);
+      }
+      if (cleaned.length > 1 && cleaned.startsWith('0') && !cleaned.startsWith('0.')) {
+        cleaned = cleaned.replace(/^0+/, '') || '0';
+      }
+      setFormData(prev => ({
+        ...prev,
+        amount: cleaned
+      }));
+    } else {
+      let val = raw.replace(/[^0-9]/g, '');
+      if (val.length > 1 && val.startsWith('0')) {
+        val = String(parseInt(val, 10));
+      }
+      setFormData(prev => ({
+        ...prev,
+        amount: val
+      }));
     }
-    setFormData(prev => ({
-      ...prev,
-      amount: val
-    }));
+  };
+
+    // Delete Entry in Edit Mode
+  const handleDelete = async () => {
+    if (!editTransaction) return;
+    const vNo = editTransaction.voucherNo || editTransaction.id || 'this transaction';
+    if (!window.confirm(`Are you sure you want to delete entry ${vNo}? This action cannot be undone.`)) {
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const txId = editTransaction._id || editTransaction.id;
+      if (txId && !String(txId).startsWith('local-')) {
+        try {
+          const endpoint = editTransaction.isDueSheet 
+            ? `${API_BASE_URL}/api/accounts/duesheet/${txId}`
+            : `${API_BASE_URL}/api/accounts/transactions/${txId}`;
+          await fetch(endpoint, {
+            method: 'DELETE',
+            headers: { 'Authorization': `Bearer ${localStorage.getItem('accountsToken')}` }
+          });
+        } catch (apiErr) {
+          console.warn('API delete error:', apiErr);
+        }
+      }
+
+      // Revert in localStorage GHVDM_CASH_FLOW_STORAGE_KEY
+      const stored = localStorage.getItem(GHVDM_CASH_FLOW_STORAGE_KEY);
+      if (stored) {
+        const liveState = JSON.parse(stored);
+        const prevAmt = parseFloat(editTransaction.amount || editTransaction.expenditureAmount || editTransaction.receiptAmount || 0) || 0;
+
+        if (editTransaction.isContra || editTransaction.entryType === 'DEPOSIT') {
+          liveState.cashBalance = Math.round(((Number(liveState.cashBalance) || 0) + prevAmt) * 100) / 100;
+          liveState.bankBalance = Math.max(0, Math.round(((Number(liveState.bankBalance) || 0) - prevAmt) * 100) / 100);
+          liveState.genAccountBankBalance = Math.max(0, Math.round(((Number(liveState.genAccountBankBalance) || 0) - prevAmt) * 100) / 100);
+        } else if (editTransaction.transactionMode === 'CASH') {
+          if (editTransaction.type === 'RECEIPT') {
+            liveState.cashBalance = Math.max(0, Math.round(((Number(liveState.cashBalance) || 0) - prevAmt) * 100) / 100);
+            liveState.totalReceipt = Math.max(0, Math.round(((Number(liveState.totalReceipt) || 0) - prevAmt) * 100) / 100);
+          } else {
+            liveState.cashBalance = Math.round(((Number(liveState.cashBalance) || 0) + prevAmt) * 100) / 100;
+            liveState.totalExpenditure = Math.max(0, Math.round(((Number(liveState.totalExpenditure) || 0) - prevAmt) * 100) / 100);
+          }
+        } else {
+          if (editTransaction.type === 'RECEIPT') {
+            liveState.bankBalance = Math.max(0, Math.round(((Number(liveState.bankBalance) || 0) - prevAmt) * 100) / 100);
+            liveState.genAccountBankBalance = Math.max(0, Math.round(((Number(liveState.genAccountBankBalance) || 0) - prevAmt) * 100) / 100);
+            liveState.totalReceipt = Math.max(0, Math.round(((Number(liveState.totalReceipt) || 0) - prevAmt) * 100) / 100);
+          } else {
+            liveState.bankBalance = Math.round(((Number(liveState.bankBalance) || 0) + prevAmt) * 100) / 100;
+            liveState.genAccountBankBalance = Math.round(((Number(liveState.genAccountBankBalance) || 0) + prevAmt) * 100) / 100;
+            liveState.totalExpenditure = Math.max(0, Math.round(((Number(liveState.totalExpenditure) || 0) - prevAmt) * 100) / 100);
+          }
+        }
+
+        liveState.entries = (liveState.entries || []).filter(e => {
+          const matchId = (e.id && e.id === editTransaction.id) || (e._id && e._id === editTransaction._id);
+          const matchVoucher = e.voucherNo && editTransaction.voucherNo && e.voucherNo === editTransaction.voucherNo;
+          return !matchId && !matchVoucher;
+        });
+
+        localStorage.setItem(GHVDM_CASH_FLOW_STORAGE_KEY, JSON.stringify(liveState));
+        window.dispatchEvent(new Event('storage'));
+        window.dispatchEvent(new CustomEvent('ghvdm-cashflow-updated', { detail: liveState }));
+      }
+
+      if (onSuccess) {
+        onSuccess(null, null, { deleted: true, id: editTransaction.id || editTransaction._id, voucherNo: editTransaction.voucherNo });
+      }
+      if (onClose) {
+        onClose();
+      }
+    } catch (err) {
+      console.error('Delete failed:', err);
+      setMsg({ type: 'error', text: 'Delete failed: ' + err.message });
+      setLoading(false);
+    }
   };
 
   const handleSubmit = async (e) => {
@@ -291,7 +417,7 @@ export default function CashBookEntryForm({
       return;
     }
 
-    const numericAmount = parseInt(formData.amount, 10);
+    const numericAmount = isCurrentModeReceipt ? (Math.round(parseFloat(formData.amount) * 100) / 100) : parseInt(formData.amount, 10);
     if (isNaN(numericAmount) || numericAmount < 0) {
       setMsg({ type: 'error', text: 'Amount must be 0 or a positive whole integer without decimals.' });
       return;
@@ -645,11 +771,11 @@ export default function CashBookEntryForm({
           </div>
           <div className="cb-header-titles">
             <h2 className="cb-modal-main-title">
-              {entryType === 'CASH' && 'Cash Book Entry Form'}
-              {entryType === 'CHEQUE' && 'Cheque Entry Form'}
-              {entryType === 'ONLINE' && 'Online Transaction Form'}
-              {entryType === 'DEPOSIT' && 'Cash Deposit to General Bank'}
-              {entryType === 'DUESHEET' && 'Due Sheet Entry Form (1st Input)'}
+              {entryType === 'CASH' && (editTransaction ? 'Cash Book Entry Form (Edit Mode)' : 'Cash Book Entry Form')}
+              {entryType === 'CHEQUE' && (editTransaction ? 'Cheque Entry Form (Edit Mode)' : 'Cheque Entry Form')}
+              {entryType === 'ONLINE' && (editTransaction ? 'Online Transaction Form (Edit Mode)' : 'Online Transaction Form')}
+              {entryType === 'DEPOSIT' && (editTransaction ? 'Cash Deposit to General Bank (Edit Mode)' : 'Cash Deposit to General Bank')}
+              {entryType === 'DUESHEET' && (editTransaction ? 'Due Sheet Entry Form (Edit Mode)' : 'Due Sheet Entry Form (1st Input)')}
             </h2>
             <p className="cb-modal-sub-title">
               {entryType === 'CASH' && 'Sequential 5-Step Cash Registration (Integer Only)'}
@@ -697,8 +823,12 @@ export default function CashBookEntryForm({
         </div>
       </div>
 
-      {/* 2. MODE SELECTOR (ONE FORM ONLY - 5 MODES) */}
-      <div className="cb-type-selector-bar">
+      {/* SPLIT 2-COLUMN BODY CONTAINER (Form Left, Live Ledger Report Right) */}
+      <div className="cb-split-body">
+        {/* LEFT PANE: ENTRY FORM */}
+        <div className="cb-form-pane">
+          {/* 2. MODE SELECTOR (ONE FORM ONLY - 5 MODES) */}
+          <div className="cb-type-selector-bar">
         <div className="cb-type-label">Select Mode:</div>
         <div className="cb-type-options">
           <button
@@ -818,7 +948,7 @@ export default function CashBookEntryForm({
                     type="text" 
                     inputMode="numeric"
                     name="amount"
-                    placeholder="0 (Integer only, whole rupees)" 
+                    placeholder={isCurrentModeReceipt ? "0.00 (Decimal allowed e.g. 456123.56)" : "0 (Integer only, whole rupees)"} 
                     value={formData.amount} 
                     onKeyDown={handleAmountKeyDown}
                     onChange={handleAmountChange}
@@ -975,7 +1105,7 @@ export default function CashBookEntryForm({
                     type="text" 
                     inputMode="numeric"
                     name="amount"
-                    placeholder="0 (Integer only, whole rupees)" 
+                    placeholder={isCurrentModeReceipt ? "0.00 (Decimal allowed e.g. 456123.56)" : "0 (Integer only, whole rupees)"} 
                     value={formData.amount} 
                     onKeyDown={handleAmountKeyDown}
                     onChange={handleAmountChange}
@@ -1193,7 +1323,7 @@ export default function CashBookEntryForm({
                     type="text" 
                     inputMode="numeric"
                     name="amount"
-                    placeholder="0 (Integer only, whole rupees)" 
+                    placeholder={isCurrentModeReceipt ? "0.00 (Decimal allowed e.g. 456123.56)" : "0 (Integer only, whole rupees)"} 
                     value={formData.amount} 
                     onKeyDown={handleAmountKeyDown}
                     onChange={handleAmountChange}
@@ -1371,7 +1501,7 @@ export default function CashBookEntryForm({
                     type="text" 
                     inputMode="numeric"
                     name="amount"
-                    placeholder="0 (Integer only, whole rupees)" 
+                    placeholder={isCurrentModeReceipt ? "0.00 (Decimal allowed e.g. 456123.56)" : "0 (Integer only, whole rupees)"} 
                     value={formData.amount} 
                     onKeyDown={handleAmountKeyDown}
                     onChange={handleAmountChange}
@@ -1598,7 +1728,7 @@ export default function CashBookEntryForm({
                     type="text" 
                     inputMode="numeric"
                     name="amount"
-                    placeholder="0 (Integer only, whole rupees)" 
+                    placeholder={isCurrentModeReceipt ? "0.00 (Decimal allowed e.g. 456123.56)" : "0 (Integer only, whole rupees)"} 
                     value={formData.amount} 
                     onKeyDown={handleAmountKeyDown}
                     onChange={handleAmountChange}
@@ -1626,12 +1756,26 @@ export default function CashBookEntryForm({
             <Save size={18} />
             <span>
               {loading ? 'Posting...' : 
+                editTransaction ? 'Update Entry' :
                 (entryType === 'DUESHEET' ? 'Save 1st Input Entry (' + (formData.dueSheetNo || nextDueSheetNo) + ')' :
                  entryType === 'DEPOSIT' ? 'Save Deposit' :
                  entryType === 'ONLINE' ? 'Save Online Transaction' :
                  entryType === 'CHEQUE' ? 'Save Cheque Entry' : 'Save Cash Entry')}
             </span>
           </button>
+
+          {editTransaction && (
+            <button
+              type="button"
+              onClick={handleDelete}
+              disabled={loading}
+              className="cb-btn-delete"
+              title="Delete this transaction entry"
+            >
+              <Trash2 size={16} />
+              <span>Delete Entry</span>
+            </button>
+          )}
 
           {onClose && (
             <button 
@@ -1645,6 +1789,20 @@ export default function CashBookEntryForm({
           )}
         </div>
       </form>
+        </div>
+
+        {/* RIGHT PANE: LIVE LEDGER REPORT */}
+        <div className="cb-report-pane">
+          <LiveLedgerReport 
+            ledgerName={formData.head || defaultLedger || 'UDPR'}
+            ledgers={accountHeads}
+            currentFormData={formData}
+            isCurrentModeReceipt={isCurrentModeReceipt}
+            editTransaction={editTransaction}
+            transactions={transactions}
+          />
+        </div>
+      </div>
     </div>
   );
 }

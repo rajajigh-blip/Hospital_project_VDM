@@ -2441,7 +2441,7 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
             if (e.target === e.currentTarget) setIsNewEntryModalOpen(false);
           }}
         >
-          <div style={{ width: '100%', maxWidth: '820px', maxHeight: '96vh', overflowY: 'auto', borderRadius: '18px' }}>
+          <div style={{ width: '98vw', maxWidth: '1650px', maxHeight: '96vh', overflowY: 'auto', borderRadius: '18px' }}>
             <CashBookEntryForm 
               onClose={() => setIsNewEntryModalOpen(false)}
               initialCashBalance={cashBalance}

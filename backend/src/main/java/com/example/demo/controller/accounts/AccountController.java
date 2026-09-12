@@ -50,6 +50,15 @@ public class AccountController {
         }
     }
 
+    @DeleteMapping("/transactions/{id}")
+    public ResponseEntity<?> deleteTransaction(@PathVariable Long id) {
+        if (accountTransactionRepository.existsById(id)) {
+            accountTransactionRepository.deleteById(id);
+            return ResponseEntity.ok().build();
+        }
+        return ResponseEntity.notFound().build();
+    }
+
     @GetMapping("/transactions")
     public ResponseEntity<List<AccountTransaction>> getTransactions(
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,

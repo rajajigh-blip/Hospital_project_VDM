@@ -1,0 +1,312 @@
+/* LiveLedgerReport.css - Clean Real-time Ledger Preview */
+
+.llr-container {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: 100%;
+  font-family: 'Segoe UI', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  box-sizing: border-box;
+}
+
+/* 1. Header Bar */
+.llr-header-bar {
+  background: linear-gradient(135deg, #065f46 0%, #047857 100%);
+  color: #ffffff;
+  padding: 12px 18px;
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  box-shadow: 0 4px 10px rgba(6, 95, 70, 0.2);
+}
+
+.llr-header-title {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.llr-header-icon-pill {
+  width: 38px;
+  height: 38px;
+  background: rgba(255, 255, 255, 0.2);
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.llr-main-title {
+  margin: 0;
+  font-size: 1.12rem;
+  font-weight: 800;
+  color: #ffffff;
+  letter-spacing: -0.01em;
+}
+
+.llr-live-indicator {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.75rem;
+  color: #a7f3d0;
+  font-weight: 600;
+  margin-top: 2px;
+}
+
+.llr-pulse-dot {
+  width: 7px;
+  height: 7px;
+  background-color: #34d399;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px rgba(52, 211, 153, 0.4);
+  animation: pulseDot 1.5s infinite;
+}
+
+@keyframes pulseDot {
+  0% { transform: scale(0.95); opacity: 0.8; }
+  50% { transform: scale(1.2); opacity: 1; }
+  100% { transform: scale(0.95); opacity: 0.8; }
+}
+
+.llr-btn-auto-refresh {
+  background: rgba(255, 255, 255, 0.2);
+  border: 1px solid rgba(255, 255, 255, 0.4);
+  color: #ffffff;
+  padding: 6px 12px;
+  border-radius: 8px;
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  transition: all 0.2s ease;
+}
+
+.llr-btn-auto-refresh:hover {
+  background: rgba(255, 255, 255, 0.3);
+}
+
+.llr-spin {
+  animation: spin 1s linear infinite;
+}
+
+@keyframes spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+/* 2. Top Summary Metric Cards (4 Cards) */
+.llr-metrics-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+}
+
+.llr-card {
+  padding: 10px 12px;
+  border-radius: 10px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  transition: transform 0.15s ease;
+}
+
+.llr-card:hover {
+  transform: translateY(-1px);
+}
+
+.llr-card-title {
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-transform: capitalize;
+  letter-spacing: 0.2px;
+}
+
+.llr-card-amount {
+  font-size: 1.18rem;
+  font-weight: 900;
+  font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+  letter-spacing: -0.02em;
+}
+
+.card-opening {
+  background: #f0f9ff;
+  border: 1.5px solid #bae6fd;
+}
+.card-opening .llr-card-title { color: #0369a1; }
+.amount-opening { color: #0284c7; }
+
+.card-receipt {
+  background: #f0fdf4;
+  border: 1.5px solid #bbf7d0;
+}
+.card-receipt .llr-card-title { color: #15803d; }
+.amount-receipt { color: #16a34a; }
+
+.card-payment {
+  background: #fef2f2;
+  border: 1.5px solid #fecaca;
+}
+.card-payment .llr-card-title { color: #b91c1c; }
+.amount-payment { color: #dc2626; }
+
+.card-closing {
+  background: #faf5ff;
+  border: 1.5px solid #e9d5ff;
+}
+.card-closing .llr-card-title { color: #7e22ce; }
+.amount-closing { color: #9333ea; }
+
+/* 3. Recent Transactions Table */
+.llr-table-wrapper {
+  background: #ffffff;
+  border: 1.5px solid #e2e8f0;
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.04);
+}
+
+.llr-table-header-title {
+  background: #0f766e;
+  color: #ffffff;
+  padding: 10px 16px;
+  font-weight: 800;
+  font-size: 0.92rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.llr-table-count-badge {
+  background: rgba(255, 255, 255, 0.25);
+  font-size: 0.74rem;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 6px;
+}
+
+.llr-table-scroll {
+  max-height: 250px;
+  overflow-y: auto;
+}
+
+.llr-data-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+}
+
+.llr-data-table th {
+  background-color: #f1f5f9;
+  color: #334155;
+  font-weight: 700;
+  padding: 8px 10px;
+  border-bottom: 2px solid #e2e8f0;
+  font-size: 0.80rem;
+  white-space: nowrap;
+}
+
+.llr-data-table td {
+  padding: 8px 10px;
+  border-bottom: 1px solid #f1f5f9;
+  font-size: 0.84rem;
+}
+
+.llr-row-even {
+  background-color: #ffffff;
+}
+
+.llr-row-odd {
+  background-color: #f8fafc;
+}
+
+.llr-row-live-active {
+  background-color: #f0fdf4 !important;
+  border-left: 4px solid #16a34a;
+  animation: liveGlow 2s ease-in-out infinite alternate;
+}
+
+@keyframes liveGlow {
+  0% { background-color: #f0fdf4; }
+  100% { background-color: #dcfce7; }
+}
+
+.llr-live-tag {
+  background: #15803d;
+  color: #ffffff;
+  font-size: 0.62rem;
+  font-weight: 800;
+  padding: 1px 4px;
+  border-radius: 4px;
+  margin-left: 4px;
+  display: inline-block;
+  vertical-align: middle;
+}
+
+.llr-total-row td {
+  background-color: #f8fafc;
+  border-top: 2px solid #cbd5e1;
+  border-bottom: 2px solid #cbd5e1;
+  font-size: 0.90rem;
+  padding: 10px;
+}
+
+/* 4. Ledger Details Card */
+.llr-details-card {
+  background: #ffffff;
+  border: 1.5px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 14px 18px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.03);
+}
+
+.llr-details-header {
+  font-size: 0.94rem;
+  font-weight: 800;
+  color: #0f766e;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid #f1f5f9;
+}
+
+.llr-details-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.llr-detail-row {
+  display: flex;
+  align-items: center;
+  font-size: 0.88rem;
+}
+
+.llr-detail-label {
+  width: 140px;
+  font-weight: 600;
+  color: #64748b;
+}
+
+.llr-detail-colon {
+  width: 20px;
+  color: #94a3b8;
+  font-weight: 700;
+}
+
+.llr-detail-val {
+  color: #1e293b;
+}
+
+@media (max-width: 640px) {
+  .llr-metrics-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}

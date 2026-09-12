@@ -1,8 +1,10 @@
 /* CashBookEntryModal.css - Clean Question:Answer Sequential Dialog */
 
 .cb-modal-card {
-  width: 100%;
-  max-width: 780px;
+  width: 98vw;
+  max-width: 1650px;
+  height: 94vh;
+  max-height: 96vh;
   background-color: #ffffff;
   border-radius: 16px;
   overflow: hidden;
@@ -574,4 +576,70 @@
 .btn-save-duesheet:hover:not(:disabled) {
   background-color: #166534;
   transform: translateY(-1px);
+}
+
+
+/* Full Monitor Split Layout (Input Form on Left, Live Ledger Report on Right) */
+.cb-split-body {
+  display: flex;
+  flex: 1;
+  overflow: hidden;
+  min-height: 0;
+}
+
+.cb-form-pane {
+  flex: 1;
+  min-width: 0;
+  max-width: 52%;
+  overflow-y: auto;
+  border-right: 2px solid #e2e8f0;
+  display: flex;
+  flex-direction: column;
+  background: #ffffff;
+}
+
+.cb-report-pane {
+  flex: 1;
+  min-width: 0;
+  max-width: 48%;
+  overflow-y: auto;
+  background-color: #f8fafc;
+  padding: 16px 20px;
+  display: flex;
+  flex-direction: column;
+}
+
+.cb-btn-delete {
+  background-color: #dc2626 !important;
+  color: #ffffff !important;
+  border: none !important;
+  padding: 10px 18px !important;
+  border-radius: 8px !important;
+  font-weight: 700 !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+  cursor: pointer !important;
+  transition: background-color 0.2s ease !important;
+}
+
+.cb-btn-delete:hover {
+  background-color: #b91c1c !important;
+}
+
+@media (max-width: 1024px) {
+  .cb-modal-card {
+    height: auto;
+    max-height: 96vh;
+  }
+  .cb-split-body {
+    flex-direction: column;
+    overflow-y: auto;
+  }
+  .cb-form-pane,
+  .cb-report-pane {
+    max-width: 100%;
+    flex: none;
+    border-right: none;
+  }
 }

@@ -734,18 +734,28 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
             }
           }}
         >
-          <div style={{ width: '100%', maxWidth: '820px', maxHeight: '96vh', overflowY: 'auto', borderRadius: '18px' }}>
+          <div style={{ width: '98vw', maxWidth: '1650px', maxHeight: '96vh', overflowY: 'auto', borderRadius: '18px' }}>
             <CashBookEntryForm 
               ledgers={ledgers} 
+              transactions={transactions}
               defaultLedger={ledgerFilter}
               editTransaction={editingTx}
               onClose={() => {
                 setShowEntryModal(false);
                 setEditingTx(null);
               }}
-              onSuccess={(savedDate, savedTx) => {
+              onSuccess={(savedDate, savedTx, deleteInfo) => {
                 setShowEntryModal(false);
                 setEditingTx(null);
+                if (deleteInfo && deleteInfo.deleted) {
+                  setTransactions(prev => (Array.isArray(prev) ? prev : []).filter(t => {
+                    if (deleteInfo.id && (String(t.id) === String(deleteInfo.id) || String(t._id) === String(deleteInfo.id))) return false;
+                    if (deleteInfo.voucherNo && t.voucherNo === deleteInfo.voucherNo) return false;
+                    return true;
+                  }));
+                  fetchData();
+                  return;
+                }
                 if (savedDate) {
                   if (savedDate < startDate) setStartDate(savedDate);
                   if (savedDate > endDate) setEndDate(savedDate);
