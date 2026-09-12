@@ -510,27 +510,49 @@ export default function CashBookEntryForm({
         isReceipt = String(formData.dueSheetReceivedPayment || '').toLowerCase() === 'received';
       }
 
-      const txVoucherNo = editTransaction?.voucherNo || (
-        entryType === 'CHEQUE' ? ('CHQ-' + String(formData.chequeNo || '1').padStart(6, '0')) :
-        entryType === 'ONLINE' ? ('ONL-' + String(formData.refUtrNo || '1').padStart(6, '0')) :
-        entryType === 'DEPOSIT' ? ('DEP-' + Date.now().toString().slice(-6)) :
-        entryType === 'DUESHEET' ? (formData.dueSheetNo || nextDueSheetNo) :
-        ('CSH-' + Date.now().toString().slice(-6))
+      const txVoucherNo = (
+        (entryType === 'CHEQUE' && formData.chequeNo) ? ('CHQ-' + String(formData.chequeNo).padStart(6, '0')) :
+        (entryType === 'ONLINE' && formData.refUtrNo) ? ('ONL-' + String(formData.refUtrNo).padStart(6, '0')) :
+        (entryType === 'DUESHEET' && formData.dueSheetNo) ? formData.dueSheetNo :
+        (editTransaction?.voucherNo || (
+          entryType === 'CHEQUE' ? ('CHQ-' + String(formData.chequeNo || '1').padStart(6, '0')) :
+          entryType === 'ONLINE' ? ('ONL-' + String(formData.refUtrNo || '1').padStart(6, '0')) :
+          entryType === 'DEPOSIT' ? ('DEP-' + Date.now().toString().slice(-6)) :
+          entryType === 'DUESHEET' ? (formData.dueSheetNo || nextDueSheetNo) :
+          ('CSH-' + Date.now().toString().slice(-6))
+        ))
       );
 
-      const descriptionText = (isReceipt ? 'RECEIVED - ' : '') + (
+      let rawParticulars = (
+        (entryType === 'CHEQUE' ? formData.payee || formData.chequePurpose : '') ||
+        (entryType === 'ONLINE' ? formData.onlinePayee || formData.onlinePurpose : '') ||
+        (entryType === 'CASH' ? formData.paidToReceivedFrom || formData.purposeParticulars : '') ||
+        (entryType === 'DUESHEET' ? formData.dueSheetDetails : '') ||
+        (entryType === 'DEPOSIT' ? formData.depositRemarks : '') ||
         formData.payee || 
         formData.paidToReceivedFrom || 
         formData.onlinePayee || 
-        formData.dueSheetDetails || 
-        formData.chequePurpose || 
-        formData.purposeParticulars || 
-        formData.onlinePurpose || 
         formData.head || 
         'Entry'
-      );
+      ).trim();
 
-      const numericId = editTransaction?.id && typeof editTransaction.id === 'number' ? editTransaction.id : null;
+      // Clean existing prefix if already present to prevent duplicate "RECEIVED - RECEIVED - ..."
+      if (rawParticulars.toUpperCase().startsWith('RECEIVED - ')) {
+        rawParticulars = rawParticulars.substring(11).trim();
+      } else if (rawParticulars.toUpperCase().startsWith('RECEIVED-')) {
+        rawParticulars = rawParticulars.substring(9).trim();
+      } else if (rawParticulars.toUpperCase().startsWith('RECEIVED:')) {
+        rawParticulars = rawParticulars.substring(9).trim();
+      }
+
+      const descriptionText = isReceipt 
+        ? (rawParticulars ? `RECEIVED - ${rawParticulars}` : 'RECEIVED')
+        : (rawParticulars || 'PAYMENT');
+
+      // Resolve numeric ID for SQL database
+      const rawId = editTransaction?.id || editTransaction?._id;
+      const isNumericId = rawId !== undefined && rawId !== null && !isNaN(Number(rawId)) && Number(rawId) > 0;
+      const numericId = isNumericId ? Number(rawId) : null;
 
       const apiPayload = {
         ...(numericId ? { id: numericId } : {}),
@@ -562,21 +584,26 @@ export default function CashBookEntryForm({
         });
         if (apiRes.ok) {
           savedFromApi = await apiRes.json();
+        } else {
+          const errText = await apiRes.text();
+          console.warn('Backend API update failed, status:', apiRes.status, errText);
         }
       } catch (apiErr) {
         console.warn('Backend sync deferred to local store:', apiErr);
       }
 
       // 2. Build local authoritative transaction record
-      const finalId = savedFromApi?.id || editTransaction?.id || editTransaction?._id || ('TXN-' + Date.now());
+      const finalId = savedFromApi?.id || (numericId ? numericId : (editTransaction?.id || editTransaction?._id || ('TXN-' + Date.now())));
       const savedTxRecord = {
         ...apiPayload,
+        ...(savedFromApi || {}),
         id: finalId,
         _id: finalId,
         voucherNo: savedFromApi?.voucherNo || txVoucherNo,
         ledger: ledgerObj,
         ledgerName: formData.head,
         particulars: descriptionText,
+        details: descriptionText,
         amount: numericAmount,
         type: isReceipt ? 'RECEIPT' : 'PAYMENT',
         cashFlowType: isReceipt ? 'Received' : 'Payment',

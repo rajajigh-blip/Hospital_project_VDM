@@ -52,6 +52,15 @@ export default function LiveLedgerReport({
 
   useEffect(() => {
     loadTransactions();
+    const handleSync = () => loadTransactions();
+    window.addEventListener('storage', handleSync);
+    window.addEventListener('ghvdm-cashflow-updated', handleSync);
+    window.addEventListener('ghvdm-transactions-updated', handleSync);
+    return () => {
+      window.removeEventListener('storage', handleSync);
+      window.removeEventListener('ghvdm-cashflow-updated', handleSync);
+      window.removeEventListener('ghvdm-transactions-updated', handleSync);
+    };
   }, [transactions]);
 
   const handleRefresh = () => {
@@ -69,11 +78,12 @@ export default function LiveLedgerReport({
       if (!t) return false;
       // If in edit mode, exclude the one being edited from base list so we don't duplicate
       if (editTransaction) {
-        const isMatchId = (editTransaction.id && (t.id === editTransaction.id || t._id === editTransaction.id));
+        const isMatchId = (editTransaction.id && (String(t.id) === String(editTransaction.id) || String(t._id) === String(editTransaction.id)));
         const isMatchVoucher = (editTransaction.voucherNo && t.voucherNo === editTransaction.voucherNo);
-        if (isMatchId || isMatchVoucher) return false;
+        const isMatchCheque = (editTransaction.chequeNo && editTransaction.chequeNo !== '-' && t.chequeNo === editTransaction.chequeNo);
+        if (isMatchId || isMatchVoucher || isMatchCheque) return false;
       }
-      const lName = t.ledgerName || t.ledger || t.head || '';
+      const lName = (typeof t.ledger === 'object' && t.ledger?.ledgerName) ? t.ledger.ledgerName : (t.ledgerName || t.ledger || t.head || '');
       return String(lName).trim().toLowerCase() === String(effectiveLedger).trim().toLowerCase();
     });
   }, [localTxList, effectiveLedger, editTransaction]);
@@ -84,15 +94,31 @@ export default function LiveLedgerReport({
     const numericAmt = parseFloat(rawAmt) || 0;
     
     // Always show in table when typing or editing
-    const vNo = currentFormData?.chequeNo || 
-                currentFormData?.refUtrNo || 
+    const vNo = currentFormData?.chequeNo ? ('CHQ-' + String(currentFormData.chequeNo).padStart(6, '0')) :
+                currentFormData?.refUtrNo ? ('ONL-' + String(currentFormData.refUtrNo).padStart(6, '0')) :
                 currentFormData?.dueSheetNo || 
-                (editTransaction ? editTransaction.voucherNo : 'CHQ-000001');
+                (editTransaction ? (editTransaction.voucherNo || ('CHQ-' + String(editTransaction.chequeNo || '1').padStart(6, '0'))) : 'CHQ-000001');
 
-    const particulars = currentFormData?.purposeParticulars || 
-                        currentFormData?.paidToReceivedFrom || 
-                        currentFormData?.payee || 
-                        (isCurrentModeReceipt ? 'RECEIVED - EB BILL' : 'PAYMENT');
+    let rawParticulars = (
+      currentFormData?.chequePurpose || 
+      currentFormData?.onlinePurpose || 
+      currentFormData?.purposeParticulars || 
+      currentFormData?.payee || 
+      currentFormData?.paidToReceivedFrom || 
+      currentFormData?.onlinePayee || 
+      currentFormData?.dueSheetDetails || 
+      ''
+    ).trim();
+
+    if (rawParticulars.toUpperCase().startsWith('RECEIVED - ')) {
+      rawParticulars = rawParticulars.substring(11).trim();
+    } else if (rawParticulars.toUpperCase().startsWith('RECEIVED-')) {
+      rawParticulars = rawParticulars.substring(9).trim();
+    }
+
+    const particulars = isCurrentModeReceipt
+      ? (rawParticulars ? `RECEIVED - ${rawParticulars}` : 'RECEIVED')
+      : (rawParticulars || 'PAYMENT');
 
     const dt = currentFormData?.date || new Date().toISOString().split('T')[0];
 
@@ -100,8 +126,8 @@ export default function LiveLedgerReport({
       id: 'active-typing-draft',
       isLiveTyping: true,
       transactionDate: dt,
-      voucherNo: vNo || 'CHQ-000001',
-      particulars: particulars || 'Typing Entry...',
+      voucherNo: vNo,
+      particulars: particulars,
       receiptAmount: isCurrentModeReceipt ? numericAmt : 0,
       expenditureAmount: !isCurrentModeReceipt ? numericAmt : 0
     };

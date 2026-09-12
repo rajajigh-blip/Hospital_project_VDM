@@ -53,8 +53,7 @@ public class AccountController {
     @PutMapping("/transactions/{id}")
     public ResponseEntity<?> updateTransaction(@PathVariable Long id, @RequestBody AccountTransaction transaction) {
         try {
-            transaction.setId(id);
-            AccountTransaction saved = accountService.addTransaction(transaction);
+            AccountTransaction saved = accountService.updateTransaction(id, transaction);
             return ResponseEntity.ok(saved);
         } catch (Exception e) {
             return ResponseEntity.badRequest().body(e.getMessage());

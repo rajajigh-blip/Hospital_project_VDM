@@ -67,12 +67,75 @@ public class AccountService {
     }
     
     @Transactional
+    public AccountTransaction updateTransaction(Long id, AccountTransaction incoming) {
+        AccountTransaction existing = transactionRepository.findById(id).orElse(null);
+        if (existing == null) {
+            incoming.setId(null);
+            return addTransaction(incoming);
+        }
+
+        // Resolve Ledger
+        if (incoming.getLedger() != null) {
+            AccountLedger ledger = null;
+            if (incoming.getLedger().getId() != null) {
+                ledger = accountLedgerRepository.findById(incoming.getLedger().getId()).orElse(null);
+            }
+            if (ledger == null && incoming.getLedger().getLedgerName() != null) {
+                ledger = accountLedgerRepository.findByLedgerName(incoming.getLedger().getLedgerName()).orElse(null);
+            }
+            if (ledger != null) {
+                existing.setLedger(ledger);
+            }
+        }
+
+        // Update all editable transaction fields in SQL entity
+        if (incoming.getTransactionDate() != null) existing.setTransactionDate(incoming.getTransactionDate());
+        if (incoming.getVoucherNo() != null) existing.setVoucherNo(incoming.getVoucherNo().trim().isEmpty() ? null : incoming.getVoucherNo());
+        if (incoming.getDetails() != null) existing.setDetails(incoming.getDetails());
+        if (incoming.getChequeNo() != null) existing.setChequeNo(incoming.getChequeNo().trim().isEmpty() ? null : incoming.getChequeNo());
+        if (incoming.getChequeDate() != null) existing.setChequeDate(incoming.getChequeDate());
+        if (incoming.getReceiptAmount() != null) existing.setReceiptAmount(incoming.getReceiptAmount());
+        if (incoming.getExpenditureAmount() != null) existing.setExpenditureAmount(incoming.getExpenditureAmount());
+        if (incoming.getTransactionMode() != null) existing.setTransactionMode(incoming.getTransactionMode());
+        if (incoming.getBankAccountNo() != null) existing.setBankAccountNo(incoming.getBankAccountNo());
+        if (incoming.getCreatedBy() != null) existing.setCreatedBy(incoming.getCreatedBy());
+
+        // Validate duplicates excluding current record
+        if (existing.getChequeNo() != null && !existing.getChequeNo().trim().isEmpty() && !"-".equals(existing.getChequeNo().trim())) {
+            if (transactionRepository.existsByChequeNoAndIdNot(existing.getChequeNo(), id)) {
+                throw new RuntimeException("Duplicate Cheque Number.");
+            }
+        }
+        if (existing.getVoucherNo() != null && !existing.getVoucherNo().trim().isEmpty() && !"-".equals(existing.getVoucherNo().trim())) {
+            if (transactionRepository.existsByVoucherNoAndIdNot(existing.getVoucherNo(), id)) {
+                throw new RuntimeException("Duplicate Voucher Number / CR Number.");
+            }
+        }
+
+        return transactionRepository.save(existing);
+    }
+
+    @Transactional
     public AccountTransaction addTransaction(AccountTransaction transaction) {
         if (transaction.getVoucherNo() != null && transaction.getVoucherNo().trim().isEmpty()) {
             transaction.setVoucherNo(null);
         }
         if (transaction.getChequeNo() != null && transaction.getChequeNo().trim().isEmpty()) {
             transaction.setChequeNo(null);
+        }
+
+        // resolve ledger
+        if (transaction.getLedger() != null) {
+            AccountLedger ledger = null;
+            if (transaction.getLedger().getId() != null) {
+                ledger = accountLedgerRepository.findById(transaction.getLedger().getId()).orElse(null);
+            }
+            if (ledger == null && transaction.getLedger().getLedgerName() != null) {
+                ledger = accountLedgerRepository.findByLedgerName(transaction.getLedger().getLedgerName()).orElse(null);
+            }
+            if (ledger != null) {
+                transaction.setLedger(ledger);
+            }
         }
 
         // Prevent duplicate cheques/vouchers only when a real non-empty value exists
