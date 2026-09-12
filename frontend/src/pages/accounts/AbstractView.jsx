@@ -14,6 +14,28 @@ const ABSTRACT_ROWS = [
   'HMF Bank', 'PCPNDT', 'DNB', 'PWS'
 ];
 
+const formatINR = (val) => {
+  const num = Number(val) || 0;
+  return num.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+};
+
+const formatDateDMY = (dateVal) => {
+  if (!dateVal) return '-';
+  const str = String(dateVal).trim();
+  if (!str || str === '-') return '-';
+  if (/^\d{2}-\d{2}-\d{4}$/.test(str)) return str;
+  if (/^\d{4}-\d{2}-\d{2}/.test(str)) {
+    const [y, m, d] = str.slice(0, 10).split('-');
+    return `${d}-${m}-${y}`;
+  }
+  const d = new Date(str);
+  if (isNaN(d.getTime())) return str;
+  const day = String(d.getDate()).padStart(2, '0');
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const year = d.getFullYear();
+  return `${day}-${month}-${year}`;
+};
+
 const AbstractView = ({ reportType }) => {
   const { t } = useTranslation();
   const [asOnDate, setAsOnDate] = useState(new Date().toISOString().split('T')[0]);
@@ -58,26 +80,42 @@ const AbstractView = ({ reportType }) => {
       }));
     }
 
+const normalizeDate = (dateVal) => {
+  if (!dateVal) return '';
+  const str = String(dateVal).trim();
+  if (!str || str === '-') return '';
+  if (str.includes('T')) return str.split('T')[0];
+  if (/^\d{2}-\d{2}-\d{4}$/.test(str)) {
+    const [d, m, y] = str.split('-');
+    return `${y}-${m}-${d}`;
+  }
+  return str.slice(0, 10);
+};
+
     // Merge offline/local transactions if any exist for asOnDate
     try {
       const localTx = JSON.parse(localStorage.getItem('ghvdm_cash_flow_transactions') || '[]');
       if (Array.isArray(localTx) && localTx.length > 0) {
-        const dateTx = localTx.filter(t => (t.transactionDate || t.date) === asOnDate);
-        if (dateTx.length > 0 && !apiSuccess) {
+        const normAsOn = normalizeDate(asOnDate);
+        const dateTx = localTx.filter(t => normalizeDate(t.transactionDate || t.date) === normAsOn);
+        if (dateTx.length > 0) {
           dateTx.forEach(t => {
             const lName = (typeof t.ledger === 'object' && t.ledger?.ledgerName) ? t.ledger.ledgerName : (t.ledgerName || t.ledger || '');
             const target = baseLedgers.find(l => l.ledgerName.toLowerCase() === lName.toLowerCase());
             if (target) {
               const r = Number(t.receiptAmount || (t.type === 'RECEIPT' ? t.amount : 0)) || 0;
               const p = Number(t.expenditureAmount || (t.type === 'PAYMENT' ? t.amount : 0)) || 0;
-              target.received += r;
-              target.expenditure += p;
-              if (t.transactionMode === 'CASH') {
-                target.cash += (r - p);
-              } else {
-                target.bank += (r - p);
+              // If API is offline OR the API ledger has 0 and local has positive amount, merge it!
+              if (!apiSuccess || ((Number(target.received) || 0) === 0 && (Number(target.expenditure) || 0) === 0 && (r > 0 || p > 0))) {
+                target.received = (Number(target.received) || 0) + r;
+                target.expenditure = (Number(target.expenditure) || 0) + p;
+                if (t.transactionMode === 'CASH') {
+                  target.cash = (Number(target.cash) || 0) + (r - p);
+                } else {
+                  target.bank = (Number(target.bank) || 0) + (r - p);
+                }
+                target.closingBalance = (Number(target.openingBalance) || 0) + target.received - target.expenditure;
               }
-              target.closingBalance = target.openingBalance + target.received - target.expenditure;
             }
           });
         }
@@ -259,11 +297,11 @@ const AbstractView = ({ reportType }) => {
     }
   };
 
-  // Styling helpers
-  const styleBoldBlue = { fontWeight: 'bold', color: '#19539d', textAlign: 'right' };
-  const styleGreen = { color: '#16a34a', textAlign: 'right' };
-  const styleRed = { color: '#dc2626', textAlign: 'right' };
-  const styleDarkBlue = { fontWeight: 'bold', color: '#0f172a', textAlign: 'right' };
+  // Styling helpers: bold and 50% larger font size (1.3rem)
+  const styleBoldBlue = { fontWeight: '800', fontSize: '1.3rem', color: '#19539d', textAlign: 'right', whiteSpace: 'nowrap' };
+  const styleGreen = { fontWeight: '800', fontSize: '1.3rem', color: '#16a34a', textAlign: 'right', whiteSpace: 'nowrap' };
+  const styleRed = { fontWeight: '800', fontSize: '1.3rem', color: '#dc2626', textAlign: 'right', whiteSpace: 'nowrap' };
+  const styleDarkBlue = { fontWeight: '800', fontSize: '1.3rem', color: '#0f172a', textAlign: 'right', whiteSpace: 'nowrap' };
 
   return (
     <div className="ledger-container">
@@ -274,15 +312,16 @@ const AbstractView = ({ reportType }) => {
           <div className="ledger-title">{reportType}</div>
         </div>
         <div className="ledger-header-metrics">
-          <div className="metric" style={{ display: 'flex', alignItems: 'center' }}>
-            <strong>{t('as_on_date', 'As on Date')}</strong> 
-            <input type="date" value={asOnDate} onChange={e => setAsOnDate(e.target.value)} style={{border: '1px solid #ccc', borderRadius: '4px', padding: '4px 8px', marginLeft: '8px', marginRight: '8px'}} />
+          <div className="metric" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+            <strong>{t('as_on_date', 'As on Date')}:</strong> 
+            <input type="date" value={asOnDate} onChange={e => setAsOnDate(e.target.value)} style={{border: '1px solid #ccc', borderRadius: '4px', padding: '4px 8px'}} />
+            <span style={{ fontWeight: '700', color: '#1e40af', fontSize: '0.95rem' }}>({formatDateDMY(asOnDate)})</span>
             <button 
               onClick={fetchAbstract} 
               disabled={loading}
               style={{
                 backgroundColor: '#19539d', color: 'white', border: 'none', 
-                padding: '4px 12px', borderRadius: '4px', cursor: 'pointer'
+                padding: '4px 12px', borderRadius: '4px', cursor: 'pointer', fontWeight: '600'
               }}
             >
               {loading ? 'Running...' : 'Run'}
@@ -331,25 +370,25 @@ const AbstractView = ({ reportType }) => {
                 <tr key={l.name}>
                   <td>{index + 1}</td>
                   <td><strong>{l.name}</strong></td>
-                  <td style={styleBoldBlue}>{l.openingBalance.toFixed(2)}</td>
-                  <td style={styleGreen}>{l.received.toFixed(2)}</td>
-                  <td style={styleRed}>{l.expenditure.toFixed(2)}</td>
-                  <td style={styleBoldBlue}>{l.balance.toFixed(2)}</td>
-                  <td style={styleDarkBlue}>{l.cash.toFixed(2)}</td>
-                  <td style={styleDarkBlue}>{l.bank.toFixed(2)}</td>
-                  <td style={styleDarkBlue}>{l.totalCashBank.toFixed(2)}</td>
+                  <td style={styleBoldBlue}>₹{formatINR(l.openingBalance)}</td>
+                  <td style={styleGreen}>{l.received > 0 ? ('₹' + formatINR(l.received)) : '0.00'}</td>
+                  <td style={styleRed}>{l.expenditure > 0 ? ('₹' + formatINR(l.expenditure)) : '0.00'}</td>
+                  <td style={styleBoldBlue}>₹{formatINR(l.balance)}</td>
+                  <td style={styleDarkBlue}>₹{formatINR(l.cash)}</td>
+                  <td style={styleDarkBlue}>₹{formatINR(l.bank)}</td>
+                  <td style={styleDarkBlue}>₹{formatINR(l.totalCashBank)}</td>
                 </tr>
               ))}
               {/* TOTAL ROW */}
               <tr style={{ backgroundColor: '#f1f5f9' }}>
                 <td colSpan="2"><strong>TOTAL</strong></td>
-                <td style={styleBoldBlue}>{grandTotal.openingBalance.toFixed(2)}</td>
-                <td style={styleGreen}>{grandTotal.received.toFixed(2)}</td>
-                <td style={styleRed}>{grandTotal.expenditure.toFixed(2)}</td>
-                <td style={styleBoldBlue}>{grandTotal.balance.toFixed(2)}</td>
-                <td style={styleDarkBlue}>{grandTotal.cash.toFixed(2)}</td>
-                <td style={styleDarkBlue}>{grandTotal.bank.toFixed(2)}</td>
-                <td style={styleDarkBlue}>{grandTotal.totalCashBank.toFixed(2)}</td>
+                <td style={styleBoldBlue}>₹{formatINR(grandTotal.openingBalance)}</td>
+                <td style={styleGreen}>₹{formatINR(grandTotal.received)}</td>
+                <td style={styleRed}>₹{formatINR(grandTotal.expenditure)}</td>
+                <td style={styleBoldBlue}>₹{formatINR(grandTotal.balance)}</td>
+                <td style={styleDarkBlue}>₹{formatINR(grandTotal.cash)}</td>
+                <td style={styleDarkBlue}>₹{formatINR(grandTotal.bank)}</td>
+                <td style={styleDarkBlue}>₹{formatINR(grandTotal.totalCashBank)}</td>
               </tr>
             </tbody>
           </table>
@@ -361,36 +400,36 @@ const AbstractView = ({ reportType }) => {
           
           <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', rowGap: '8px', fontSize: '1.1rem', marginBottom: '20px' }}>
             <div>Opening Balance</div>
-            <div style={{ textAlign: 'right' }}>: ₹ {grandTotal.openingBalance.toFixed(2)}</div>
+            <div style={{ textAlign: 'right', fontWeight: '800', fontSize: '1.3rem', color: '#19539d' }}>: ₹ {formatINR(grandTotal.openingBalance)}</div>
             
             <div>Total Receipt</div>
-            <div style={{ textAlign: 'right' }}>: ₹ {grandTotal.received.toFixed(2)}</div>
+            <div style={{ textAlign: 'right', fontWeight: '800', fontSize: '1.3rem', color: '#16a34a' }}>: ₹ {formatINR(grandTotal.received)}</div>
             
             <div>Total Expenditure</div>
-            <div style={{ textAlign: 'right' }}>: ₹ {grandTotal.expenditure.toFixed(2)}</div>
+            <div style={{ textAlign: 'right', fontWeight: '800', fontSize: '1.3rem', color: '#dc2626' }}>: ₹ {formatINR(grandTotal.expenditure)}</div>
             
             <div style={{ fontWeight: 'bold' }}>Closing Balance</div>
-            <div style={{ textAlign: 'right', fontWeight: 'bold' }}>: ₹ {grandTotal.balance.toFixed(2)}</div>
+            <div style={{ textAlign: 'right', fontWeight: '900', fontSize: '1.35rem', color: '#19539d' }}>: ₹ {formatINR(grandTotal.balance)}</div>
           </div>
 
           <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', rowGap: '8px', fontSize: '1.1rem', marginBottom: '20px' }}>
             <div>Cash Balance</div>
-            <div style={{ textAlign: 'right', fontWeight: '700', color: '#15803d' }}>: ₹ {grandTotal.cash.toFixed(2)}</div>
+            <div style={{ textAlign: 'right', fontWeight: '800', fontSize: '1.3rem', color: '#15803d' }}>: ₹ {formatINR(grandTotal.cash)}</div>
             
             <div>Bank Balance</div>
-            <div style={{ textAlign: 'right', fontWeight: '700', color: '#1d4ed8' }}>: ₹ {grandTotal.bank.toFixed(2)}</div>
+            <div style={{ textAlign: 'right', fontWeight: '800', fontSize: '1.3rem', color: '#1d4ed8' }}>: ₹ {formatINR(grandTotal.bank)}</div>
 
             {grandTotal.dueSheetExpense > 0 && (
               <>
                 <div style={{ color: '#dc2626' }}>Due Sheet Expense</div>
-                <div style={{ textAlign: 'right', fontWeight: '700', color: '#dc2626' }}>: ₹ {grandTotal.dueSheetExpense.toFixed(2)}</div>
+                <div style={{ textAlign: 'right', fontWeight: '800', fontSize: '1.3rem', color: '#dc2626' }}>: ₹ {formatINR(grandTotal.dueSheetExpense)}</div>
               </>
             )}
           </div>
 
           <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', rowGap: '8px', fontSize: '1.2rem', fontWeight: 'bold', color: '#19539d', borderTop: '2px solid #cbd5e1', paddingTop: '10px' }}>
             <div>Total (Cash + Bank)</div>
-            <div style={{ textAlign: 'right' }}>: ₹ {grandTotal.totalCashBank.toFixed(2)}</div>
+            <div style={{ textAlign: 'right', fontWeight: '900', fontSize: '1.4rem' }}>: ₹ {formatINR(grandTotal.totalCashBank)}</div>
           </div>
         </div>
 

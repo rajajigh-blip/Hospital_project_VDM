@@ -29,6 +29,23 @@ const formatINR = (val) => {
   return '₹ ' + num.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 };
 
+const formatDateDMY = (dateVal) => {
+  if (!dateVal) return '-';
+  const str = String(dateVal).trim();
+  if (!str || str === '-') return '-';
+  if (/^\d{2}-\d{2}-\d{4}$/.test(str)) return str;
+  if (/^\d{4}-\d{2}-\d{2}/.test(str)) {
+    const [y, m, d] = str.slice(0, 10).split('-');
+    return `${d}-${m}-${y}`;
+  }
+  const d = new Date(str);
+  if (isNaN(d.getTime())) return str;
+  const day = String(d.getDate()).padStart(2, '0');
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const year = d.getFullYear();
+  return `${day}-${month}-${year}`;
+};
+
 // Initial default due sheet records: Empty by default (Petty Cash Temporary Advance records removed)
 const DEFAULT_DUE_SHEETS = [];
 
@@ -1964,12 +1981,12 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
                       filteredChequeRecords.map((r, idx) => (
                         <tr key={r.id || idx} style={{ background: idx % 2 === 0 ? '#f8fafc' : '#ffffff' }}>
                           <td style={{ textAlign: 'center', fontWeight: '700' }}>{idx + 1}</td>
-                          <td style={{ fontFamily: 'Consolas', whiteSpace: 'nowrap' }}>{r.date || '-'}</td>
+                          <td style={{ fontFamily: 'Consolas', whiteSpace: 'nowrap', fontWeight: '600' }}>{formatDateDMY(r.date)}</td>
                           <td style={{ fontWeight: '800', color: '#1e40af', fontFamily: 'Consolas' }}>{r.referenceNumber || '-'}</td>
                           <td style={{ fontWeight: '700', color: '#0369a1' }}>{r.dueSheetNo || '-'}</td>
                           <td style={{ fontSize: '0.80rem', color: '#475569' }}>{r.bankAccount || 'SBI - General Account'}</td>
                           <td style={{ fontWeight: '600', color: '#0f172a' }}>{r.details || r.particulars || r.employeeName || '-'}</td>
-                          <td style={{ textAlign: 'right', fontFamily: 'Consolas', fontWeight: '800', color: '#1e40af' }}>
+                          <td style={{ textAlign: 'right', fontFamily: 'Consolas', fontWeight: '800', fontSize: '1.25rem', color: '#1e40af', whiteSpace: 'nowrap' }}>
                             {formatINR(r.paidAmount || r.expenditureAmount || r.dueAmount || 0)}
                           </td>
                           <td style={{ textAlign: 'center' }}>
@@ -1984,7 +2001,7 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
                       <td colSpan={6} style={{ color: '#1e40af', fontWeight: '800' }}>
                         TOTAL CHEQUE DISBURSEMENTS
                       </td>
-                      <td style={{ textAlign: 'right', fontFamily: 'Consolas', fontWeight: '900', color: '#1e40af', fontSize: '1rem' }}>
+                      <td style={{ textAlign: 'right', fontFamily: 'Consolas', fontWeight: '900', color: '#1e40af', fontSize: '1.35rem', whiteSpace: 'nowrap' }}>
                         {formatINR(totalChequeDisbursed)}
                       </td>
                       <td></td>
@@ -2121,7 +2138,7 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
                         return (
                           <tr key={r.id || idx} style={{ background: idx % 2 === 0 ? '#f8fafc' : '#ffffff' }}>
                             <td style={{ textAlign: 'center', fontWeight: '700' }}>{idx + 1}</td>
-                            <td style={{ fontFamily: 'Consolas', whiteSpace: 'nowrap' }}>{r.date || '-'}</td>
+                            <td style={{ fontFamily: 'Consolas', whiteSpace: 'nowrap', fontWeight: '600' }}>{formatDateDMY(r.date)}</td>
                             <td style={{ fontWeight: '800', color: isRec ? '#166534' : '#991b1b', fontFamily: 'Consolas' }}>
                               {r.referenceNumber || '-'}
                             </td>
@@ -2139,10 +2156,10 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
                               </span>
                             </td>
                             <td style={{ fontWeight: '600', color: '#0f172a' }}>{r.details || r.particulars || r.employeeName || '-'}</td>
-                            <td style={{ textAlign: 'right', fontFamily: 'Consolas', fontWeight: '700', color: '#16a34a' }}>
+                            <td style={{ textAlign: 'right', fontFamily: 'Consolas', fontWeight: '800', fontSize: '1.25rem', color: '#16a34a', whiteSpace: 'nowrap' }}>
                               {recAmt > 0 ? formatINR(recAmt) : '-'}
                             </td>
-                            <td style={{ textAlign: 'right', fontFamily: 'Consolas', fontWeight: '700', color: '#dc2626' }}>
+                            <td style={{ textAlign: 'right', fontFamily: 'Consolas', fontWeight: '800', fontSize: '1.25rem', color: '#dc2626', whiteSpace: 'nowrap' }}>
                               {payAmt > 0 ? formatINR(payAmt) : '-'}
                             </td>
                             <td style={{ textAlign: 'center' }}>
@@ -2158,10 +2175,10 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
                       <td colSpan={6} style={{ color: '#166534', fontWeight: '800' }}>
                         TOTAL CASH BOOK TRANSACTIONS
                       </td>
-                      <td style={{ textAlign: 'right', fontFamily: 'Consolas', fontWeight: '900', color: '#16a34a' }}>
+                      <td style={{ textAlign: 'right', fontFamily: 'Consolas', fontWeight: '900', fontSize: '1.35rem', color: '#16a34a', whiteSpace: 'nowrap' }}>
                         {formatINR(totalCashReceived)}
                       </td>
-                      <td style={{ textAlign: 'right', fontFamily: 'Consolas', fontWeight: '900', color: '#dc2626' }}>
+                      <td style={{ textAlign: 'right', fontFamily: 'Consolas', fontWeight: '900', fontSize: '1.35rem', color: '#dc2626', whiteSpace: 'nowrap' }}>
                         {formatINR(totalCashDisbursed)}
                       </td>
                       <td></td>

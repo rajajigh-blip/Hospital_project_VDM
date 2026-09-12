@@ -15,4 +15,6 @@ public interface AccountTransactionRepository extends JpaRepository<AccountTrans
     boolean existsByVoucherNo(String voucherNo);
     boolean existsByChequeNoAndIdNot(String chequeNo, Long id);
     boolean existsByVoucherNoAndIdNot(String voucherNo, Long id);
+    List<AccountTransaction> findByChequeNo(String chequeNo);
+    List<AccountTransaction> findByVoucherNo(String voucherNo);
 }

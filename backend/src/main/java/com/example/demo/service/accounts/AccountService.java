@@ -138,21 +138,23 @@ public class AccountService {
             }
         }
 
-        // Prevent duplicate cheques/vouchers only when a real non-empty value exists
+        // Auto-update existing transaction if chequeNo or voucherNo already exists
         if (transaction.getChequeNo() != null && !transaction.getChequeNo().trim().isEmpty() && !"-".equals(transaction.getChequeNo().trim())) {
-            boolean duplicateCheque = (transaction.getId() == null) 
-                ? transactionRepository.existsByChequeNo(transaction.getChequeNo())
-                : transactionRepository.existsByChequeNoAndIdNot(transaction.getChequeNo(), transaction.getId());
-            if (duplicateCheque) {
-                throw new RuntimeException("Duplicate Cheque Number.");
+            List<AccountTransaction> existingCheques = transactionRepository.findByChequeNo(transaction.getChequeNo().trim());
+            if (existingCheques != null && !existingCheques.isEmpty()) {
+                AccountTransaction existing = existingCheques.get(0);
+                if (transaction.getId() == null || !existing.getId().equals(transaction.getId())) {
+                    return updateTransaction(existing.getId(), transaction);
+                }
             }
         }
         if (transaction.getVoucherNo() != null && !transaction.getVoucherNo().trim().isEmpty() && !"-".equals(transaction.getVoucherNo().trim())) {
-            boolean duplicateVoucher = (transaction.getId() == null)
-                ? transactionRepository.existsByVoucherNo(transaction.getVoucherNo())
-                : transactionRepository.existsByVoucherNoAndIdNot(transaction.getVoucherNo(), transaction.getId());
-            if (duplicateVoucher) {
-                throw new RuntimeException("Duplicate Voucher Number / CR Number.");
+            List<AccountTransaction> existingVouchers = transactionRepository.findByVoucherNo(transaction.getVoucherNo().trim());
+            if (existingVouchers != null && !existingVouchers.isEmpty()) {
+                AccountTransaction existing = existingVouchers.get(0);
+                if (transaction.getId() == null || !existing.getId().equals(transaction.getId())) {
+                    return updateTransaction(existing.getId(), transaction);
+                }
             }
         }
         

@@ -18,6 +18,23 @@ const formatINR = (val) => {
   return num.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 };
 
+const formatDateDMY = (dateVal) => {
+  if (!dateVal) return '-';
+  const str = String(dateVal).trim();
+  if (!str || str === '-') return '-';
+  if (/^\d{2}-\d{2}-\d{4}$/.test(str)) return str;
+  if (/^\d{4}-\d{2}-\d{2}/.test(str)) {
+    const [y, m, d] = str.slice(0, 10).split('-');
+    return `${d}-${m}-${y}`;
+  }
+  const d = new Date(str);
+  if (isNaN(d.getTime())) return str;
+  const day = String(d.getDate()).padStart(2, '0');
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const year = d.getFullYear();
+  return `${day}-${month}-${year}`;
+};
+
 export default function LiveLedgerReport({
   ledgerName = 'UDPR',
   ledgers = [],
@@ -303,23 +320,23 @@ export default function LiveLedgerReport({
                       {idx + 1}
                       {isLive && <span className="llr-live-tag">LIVE</span>}
                     </td>
-                    <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>
-                      {row.transactionDate || '-'}
+                    <td style={{ textAlign: 'center', whiteSpace: 'nowrap', fontWeight: '600' }}>
+                      {formatDateDMY(row.transactionDate)}
                     </td>
-                    <td style={{ fontWeight: '600', color: '#1e293b' }}>
+                    <td style={{ fontWeight: '700', color: '#1e293b' }}>
                       {row.voucherNo || '-'}
                     </td>
                     <td style={{ maxWidth: '220px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={row.particulars}>
                       {row.particulars || '-'}
                     </td>
-                    <td style={{ textAlign: 'right', fontWeight: '700', color: '#15803d' }}>
-                      {Number(row.receiptAmount) > 0 ? formatINR(row.receiptAmount) : '-'}
+                    <td style={{ textAlign: 'right', fontWeight: '800', fontSize: '1.25rem', color: '#15803d', whiteSpace: 'nowrap' }}>
+                      {Number(row.receiptAmount) > 0 ? `₹${formatINR(row.receiptAmount)}` : '-'}
                     </td>
-                    <td style={{ textAlign: 'right', fontWeight: '700', color: '#dc2626' }}>
-                      {Number(row.expenditureAmount) > 0 ? formatINR(row.expenditureAmount) : '-'}
+                    <td style={{ textAlign: 'right', fontWeight: '800', fontSize: '1.25rem', color: '#dc2626', whiteSpace: 'nowrap' }}>
+                      {Number(row.expenditureAmount) > 0 ? `₹${formatINR(row.expenditureAmount)}` : '-'}
                     </td>
-                    <td style={{ textAlign: 'right', fontWeight: '800', color: '#0369a1' }}>
-                      {formatINR(row.runningBalance)}
+                    <td style={{ textAlign: 'right', fontWeight: '800', fontSize: '1.25rem', color: '#0369a1', whiteSpace: 'nowrap' }}>
+                      ₹{formatINR(row.runningBalance)}
                     </td>
                   </tr>
                 );
@@ -330,14 +347,14 @@ export default function LiveLedgerReport({
                 <td colSpan="4" style={{ textAlign: 'right', fontWeight: '800', letterSpacing: '0.5px' }}>
                   Total
                 </td>
-                <td style={{ textAlign: 'right', fontWeight: '800', color: '#15803d' }}>
-                  {formatINR(totalReceipts)}
+                <td style={{ textAlign: 'right', fontWeight: '900', fontSize: '1.35rem', color: '#15803d', whiteSpace: 'nowrap' }}>
+                  ₹{formatINR(totalReceipts)}
                 </td>
-                <td style={{ textAlign: 'right', fontWeight: '800', color: '#dc2626' }}>
-                  {formatINR(totalPayments)}
+                <td style={{ textAlign: 'right', fontWeight: '900', fontSize: '1.35rem', color: '#dc2626', whiteSpace: 'nowrap' }}>
+                  ₹{formatINR(totalPayments)}
                 </td>
-                <td style={{ textAlign: 'right', fontWeight: '900', color: '#0369a1' }}>
-                  {formatINR(closingBalance)}
+                <td style={{ textAlign: 'right', fontWeight: '900', fontSize: '1.35rem', color: '#0369a1', whiteSpace: 'nowrap' }}>
+                  ₹{formatINR(closingBalance)}
                 </td>
               </tr>
             </tfoot>

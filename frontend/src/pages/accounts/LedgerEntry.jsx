@@ -221,11 +221,11 @@ const LedgerEntry = () => {
                 name="amount" 
                 value={formData.amount} 
                 onChange={handleInputChange} 
-                placeholder="0.00"
+                placeholder="0.00 (e.g. 3,44,56,456.56)"
                 step="0.01"
                 min="0.01"
                 required
-                style={{ width: '100%', padding: '10px', borderRadius: '4px', border: '1px solid #cbd5e1', fontWeight: 'bold', color: formData.transactionType === 'RECEIPT' ? '#16a34a' : '#dc2626' }}
+                style={{ width: '100%', padding: '10px', borderRadius: '4px', border: '1.5px solid #cbd5e1', fontWeight: '800', fontSize: '1.5rem', color: formData.transactionType === 'RECEIPT' ? '#16a34a' : '#dc2626' }}
               />
             </div>
           </div>

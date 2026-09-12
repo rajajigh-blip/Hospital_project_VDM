@@ -24,6 +24,28 @@ const DEFAULT_LEDGERS = [
   { id: 12, ledgerName: 'PWS', ledgerNumber: '63' }
 ];
 
+const formatINR = (val) => {
+  const num = Number(val) || 0;
+  return num.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+};
+
+const formatDateDMY = (dateVal) => {
+  if (!dateVal) return '-';
+  const str = String(dateVal).trim();
+  if (!str || str === '-') return '-';
+  if (/^\d{2}-\d{2}-\d{4}$/.test(str)) return str;
+  if (/^\d{4}-\d{2}-\d{2}/.test(str)) {
+    const [y, m, d] = str.slice(0, 10).split('-');
+    return `${d}-${m}-${y}`;
+  }
+  const d = new Date(str);
+  if (isNaN(d.getTime())) return str;
+  const day = String(d.getDate()).padStart(2, '0');
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const year = d.getFullYear();
+  return `${day}-${month}-${year}`;
+};
+
 const CashBookRegister = () => {
   const { t } = useTranslation();
   const [startDate, setStartDate] = useState(new Date().toISOString().split('T')[0]);
@@ -239,31 +261,31 @@ const CashBookRegister = () => {
               ) : (
                 processedTransactions.map((tx, index) => (
                   <tr key={index} style={{ borderBottom: '1px solid #e2e8f0', backgroundColor: tx.isDueSheet ? '#fdf4ff' : 'white' }}>
-                    <td className="sticky-col first-col bg-white">{tx.transactionDate}</td>
+                    <td className="sticky-col first-col bg-white" style={{ fontWeight: '600' }}>{formatDateDMY(tx.transactionDate)}</td>
                     <td className="sticky-col second-col bg-white text-center">
                       {tx.chequeNo ? 'Cheque No' : (tx.voucherNo ? (tx.voucherNo.startsWith('CR') ? 'CR No' : 'Vr No') : '-')}
                     </td>
                     <td className="sticky-col bg-white text-center" style={{ left: '190px', position: 'sticky', zIndex: 1 }}>{tx.chequeNo || tx.voucherNo || '-'}</td>
                     <td className="sticky-col third-col bg-white" style={{ left: '290px', maxWidth: '250px', overflow: 'hidden', textOverflow: 'ellipsis' }}>{tx.particulars}</td>
                     <td className="sticky-col fourth-col bg-white text-center" style={{ left: '540px' }}>{tx.isDueSheet ? 'Adjustment' : (tx.transactionMode === 'BANK' ? 'Bank' : 'Cash')}</td>
-                    <td className="sticky-col fifth-col bg-white text-center text-success" style={{ left: '640px', fontWeight: 'bold' }}>{tx.receiptAmount > 0 ? tx.receiptAmount.toFixed(2) : '-'}</td>
-                    <td className="sticky-col sixth-col bg-white text-center text-danger" style={{ left: '740px', fontWeight: 'bold' }}>{tx.expenditureAmount > 0 ? tx.expenditureAmount.toFixed(2) : '-'}</td>
+                    <td className="sticky-col fifth-col bg-white text-center text-success" style={{ left: '640px', fontWeight: '800', fontSize: '1.25rem' }}>{tx.receiptAmount > 0 ? ('₹' + formatINR(tx.receiptAmount)) : '-'}</td>
+                    <td className="sticky-col sixth-col bg-white text-center text-danger" style={{ left: '740px', fontWeight: '800', fontSize: '1.25rem' }}>{tx.expenditureAmount > 0 ? ('₹' + formatINR(tx.expenditureAmount)) : '-'}</td>
                     
                     {/* Pivot Data Across Ledgers */}
                     {ledgers.map(l => {
                       const amount = (!tx.isDueSheet && l.id === (tx.ledger?.id || tx.ledgerId)) ? (tx.receiptAmount > 0 ? tx.receiptAmount : tx.expenditureAmount) : null;
                       const isReceipt = tx.receiptAmount > 0;
                       return (
-                        <td key={`cell-${index}-${l.id}`} className={`text-center ${amount ? (isReceipt ? 'text-success' : 'text-danger') : 'text-muted'}`} style={{ borderLeft: '1px solid #e2e8f0', backgroundColor: amount ? (isReceipt ? '#f0fdf4' : '#fef2f2') : 'transparent' }}>
-                          {amount ? amount.toFixed(2) : '-'}
+                        <td key={`cell-${index}-${l.id}`} className={`text-center ${amount ? (isReceipt ? 'text-success' : 'text-danger') : 'text-muted'}`} style={{ borderLeft: '1px solid #e2e8f0', backgroundColor: amount ? (isReceipt ? '#f0fdf4' : '#fef2f2') : 'transparent', fontWeight: '800', fontSize: '1.2rem' }}>
+                          {amount ? ('₹' + formatINR(amount)) : '-'}
                         </td>
                       );
                     })}
 
-                    <td className="text-center font-bold" style={{ borderLeft: '2px solid #cbd5e1', color: tx.runCash < 0 ? '#dc2626' : '#1e293b' }}>{tx.runCash.toFixed(2)}</td>
-                    <td className="text-center font-bold" style={{ color: tx.runBank < 0 ? '#dc2626' : '#1e293b' }}>{tx.runBank.toFixed(2)}</td>
-                    <td className="text-center font-bold" style={{ color: tx.runDue > 0 ? '#dc2626' : '#1e293b' }}>{tx.runDue.toFixed(2)}</td>
-                    <td className="text-center font-bold" style={{ borderLeft: '2px solid #cbd5e1', color: tx.runTotal < 0 ? '#dc2626' : '#19539d' }}>{tx.runTotal.toFixed(2)}</td>
+                    <td className="text-center font-bold" style={{ borderLeft: '2px solid #cbd5e1', color: tx.runCash < 0 ? '#dc2626' : '#1e293b', fontWeight: '800', fontSize: '1.25rem' }}>₹{formatINR(tx.runCash)}</td>
+                    <td className="text-center font-bold" style={{ color: tx.runBank < 0 ? '#dc2626' : '#1e293b', fontWeight: '800', fontSize: '1.25rem' }}>₹{formatINR(tx.runBank)}</td>
+                    <td className="text-center font-bold" style={{ color: tx.runDue > 0 ? '#dc2626' : '#1e293b', fontWeight: '800', fontSize: '1.25rem' }}>₹{formatINR(tx.runDue)}</td>
+                    <td className="text-center font-bold" style={{ borderLeft: '2px solid #cbd5e1', color: tx.runTotal < 0 ? '#dc2626' : '#19539d', fontWeight: '900', fontSize: '1.3rem' }}>₹{formatINR(tx.runTotal)}</td>
                   </tr>
                 ))
               )}

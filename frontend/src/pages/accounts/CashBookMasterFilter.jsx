@@ -11,6 +11,28 @@ import './AccountsDashboard.css';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
 
+const formatINR = (val) => {
+  const num = Number(val) || 0;
+  return num.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+};
+
+const formatDateDMY = (dateVal) => {
+  if (!dateVal) return '-';
+  const str = String(dateVal).trim();
+  if (!str || str === '-') return '-';
+  if (/^\d{2}-\d{2}-\d{4}$/.test(str)) return str;
+  if (/^\d{4}-\d{2}-\d{2}/.test(str)) {
+    const [y, m, d] = str.slice(0, 10).split('-');
+    return `${d}-${m}-${y}`;
+  }
+  const d = new Date(str);
+  if (isNaN(d.getTime())) return str;
+  const day = String(d.getDate()).padStart(2, '0');
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const year = d.getFullYear();
+  return `${day}-${month}-${year}`;
+};
+
 const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
   // Filters
   const [startDate, setStartDate] = useState(new Date().toISOString().split('T')[0]);
@@ -192,6 +214,21 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
               if (vNo && vNo !== '-') seenVouchers.add(vNo);
               if (cNo && cNo !== '-') seenCheques.add(cNo);
               combined.push(lt);
+            } else {
+              // If server record has 0.00 and local transaction has non-zero amount, keep the non-zero amount
+              const sIdx = combined.findIndex(st => 
+                (idStr && String(st.id) === idStr) ||
+                (vNo && vNo !== '-' && (st.voucherNo || '').toLowerCase().trim() === vNo) ||
+                (cNo && cNo !== '-' && (st.chequeNo || '').toLowerCase().trim() === cNo)
+              );
+              if (sIdx !== -1) {
+                const sTx = combined[sIdx];
+                const sAmt = (Number(sTx.receiptAmount) || 0) + (Number(sTx.expenditureAmount) || 0);
+                const lAmt = (Number(lt.receiptAmount) || 0) + (Number(lt.expenditureAmount) || 0) + (Number(lt.amount) || 0);
+                if (sAmt === 0 && lAmt > 0) {
+                  combined[sIdx] = { ...sTx, ...lt };
+                }
+              }
             }
           });
         }
@@ -547,7 +584,7 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
           </div>
           <div className="stat-details" style={{ overflow: 'hidden' }}>
             <h3 style={{ fontSize: '0.75rem', fontWeight: '600', color: '#64748b', margin: 0, textTransform: 'uppercase', letterSpacing: '0.02em', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>Opening Balance</h3>
-            <p className="stat-number" style={{ fontSize: '1.15rem', fontWeight: '700', color: '#1e293b', margin: '2px 0 0 0', lineHeight: 1.2 }}>₹ {openingBalance.toFixed(2)}</p>
+            <p className="stat-number" style={{ fontSize: '1.75rem', fontWeight: '800', color: '#1e293b', margin: '2px 0 0 0', lineHeight: 1.2 }}>₹ {formatINR(openingBalance)}</p>
           </div>
         </div>
         
@@ -557,7 +594,7 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
           </div>
           <div className="stat-details" style={{ overflow: 'hidden' }}>
             <h3 style={{ fontSize: '0.75rem', fontWeight: '600', color: '#166534', margin: 0, textTransform: 'uppercase', letterSpacing: '0.02em', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>Total Receipts</h3>
-            <p className="stat-number" style={{ fontSize: '1.15rem', fontWeight: '700', color: '#15803d', margin: '2px 0 0 0', lineHeight: 1.2 }}>₹ {totalReceipts.toFixed(2)}</p>
+            <p className="stat-number" style={{ fontSize: '1.75rem', fontWeight: '800', color: '#15803d', margin: '2px 0 0 0', lineHeight: 1.2 }}>₹ {formatINR(totalReceipts)}</p>
           </div>
         </div>
 
@@ -567,7 +604,7 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
           </div>
           <div className="stat-details" style={{ overflow: 'hidden' }}>
             <h3 style={{ fontSize: '0.75rem', fontWeight: '600', color: '#991b1b', margin: 0, textTransform: 'uppercase', letterSpacing: '0.02em', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>Total Payments</h3>
-            <p className="stat-number" style={{ fontSize: '1.15rem', fontWeight: '700', color: '#b91c1c', margin: '2px 0 0 0', lineHeight: 1.2 }}>₹ {totalPayments.toFixed(2)}</p>
+            <p className="stat-number" style={{ fontSize: '1.75rem', fontWeight: '800', color: '#b91c1c', margin: '2px 0 0 0', lineHeight: 1.2 }}>₹ {formatINR(totalPayments)}</p>
           </div>
         </div>
 
@@ -577,7 +614,7 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
           </div>
           <div className="stat-details" style={{ overflow: 'hidden' }}>
             <h3 style={{ fontSize: '0.75rem', fontWeight: '600', color: '#075985', margin: 0, textTransform: 'uppercase', letterSpacing: '0.02em', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>Closing Balance</h3>
-            <p className="stat-number" style={{ fontSize: '1.15rem', fontWeight: '700', color: '#0369a1', margin: '2px 0 0 0', lineHeight: 1.2 }}>₹ {closingBalance.toFixed(2)}</p>
+            <p className="stat-number" style={{ fontSize: '1.75rem', fontWeight: '800', color: '#0369a1', margin: '2px 0 0 0', lineHeight: 1.2 }}>₹ {formatINR(closingBalance)}</p>
           </div>
         </div>
       </div>
@@ -635,7 +672,7 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
                       </button>
                     </td>
                     <td style={{ padding: '8px 10px', fontWeight: '500', whiteSpace: 'nowrap' }}>{tx.voucherNo || tx.id}</td>
-                    <td style={{ padding: '8px 10px', whiteSpace: 'nowrap' }}>{tx.transactionDate}</td>
+                    <td style={{ padding: '8px 10px', whiteSpace: 'nowrap', fontWeight: '600' }}>{formatDateDMY(tx.transactionDate)}</td>
                     <td style={{ padding: '8px 10px', whiteSpace: 'nowrap' }}>
                       <span style={{ backgroundColor: '#e2e8f0', padding: '3px 8px', borderRadius: '12px', fontSize: '0.8rem', fontWeight: '600' }}>
                         {getLedgerName(tx.ledger) || '-'}
@@ -644,14 +681,14 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
                     <td style={{ padding: '8px 10px', maxWidth: '250px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={tx.details}>
                       {tx.details || '-'}
                     </td>
-                    <td style={{ padding: '8px 10px', textAlign: 'right', color: '#16a34a', fontWeight: tx.receiptAmount > 0 ? '600' : '400', whiteSpace: 'nowrap' }}>
-                      {tx.receiptAmount ? tx.receiptAmount.toFixed(2) : '-'}
+                    <td style={{ padding: '8px 10px', textAlign: 'right', color: '#16a34a', fontWeight: '800', fontSize: '1.25rem', whiteSpace: 'nowrap' }}>
+                      {Number(tx.receiptAmount) > 0 ? ('₹' + formatINR(tx.receiptAmount)) : '-'}
                     </td>
-                    <td style={{ padding: '8px 10px', textAlign: 'right', color: '#dc2626', fontWeight: tx.expenditureAmount > 0 ? '600' : '400', whiteSpace: 'nowrap' }}>
-                      {tx.expenditureAmount ? tx.expenditureAmount.toFixed(2) : '-'}
+                    <td style={{ padding: '8px 10px', textAlign: 'right', color: '#dc2626', fontWeight: '800', fontSize: '1.25rem', whiteSpace: 'nowrap' }}>
+                      {Number(tx.expenditureAmount) > 0 ? ('₹' + formatINR(tx.expenditureAmount)) : '-'}
                     </td>
-                    <td style={{ padding: '8px 10px', textAlign: 'right', fontWeight: '600', whiteSpace: 'nowrap' }}>
-                      {tx.currentBalance ? tx.currentBalance.toFixed(2) : '0.00'}
+                    <td style={{ padding: '8px 10px', textAlign: 'right', fontWeight: '800', fontSize: '1.25rem', color: '#0369a1', whiteSpace: 'nowrap' }}>
+                      ₹{formatINR(tx.currentBalance || 0)}
                     </td>
                     <td style={{ padding: '8px 10px', textAlign: 'center', whiteSpace: 'nowrap' }}>
                       <span style={{ 

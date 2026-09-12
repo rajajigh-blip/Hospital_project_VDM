@@ -124,6 +124,42 @@ export default function CashBookEntryForm({
     return 'DS-' + String(maxNum + 1).padStart(4, '0');
   }, [existingDueSheets]);
 
+  // Dynamically calculate Next Cheque Number and Next Online UTR from transactions
+  const nextChequeNo = useMemo(() => {
+    let maxNum = 0;
+    const all = [
+      ...(Array.isArray(transactions) ? transactions : []),
+      ...(JSON.parse(localStorage.getItem('ghvdm_cash_flow_transactions') || '[]'))
+    ];
+    all.forEach(t => {
+      const c = t.chequeNo;
+      if (c && c !== '-' && !isNaN(Number(c))) {
+        const n = parseInt(c, 10);
+        if (n > maxNum) maxNum = n;
+      }
+    });
+    return String(maxNum + 1).padStart(6, '0');
+  }, [transactions]);
+
+  const nextOnlineNo = useMemo(() => {
+    let maxNum = 0;
+    const all = [
+      ...(Array.isArray(transactions) ? transactions : []),
+      ...(JSON.parse(localStorage.getItem('ghvdm_cash_flow_transactions') || '[]'))
+    ];
+    all.forEach(t => {
+      const u = t.refNo || t.utrNo || t.voucherNo;
+      if (u) {
+        const match = String(u).match(/ONL-(\d+)/i);
+        if (match) {
+          const n = parseInt(match[1], 10);
+          if (n > maxNum) maxNum = n;
+        }
+      }
+    });
+    return String(maxNum + 1).padStart(6, '0');
+  }, [transactions]);
+
   // Live balance snapshot for deposit & ledger calculation
   const [currentBalances, setCurrentBalances] = useState({
     cashBalance: initialCashBalance !== undefined ? initialCashBalance : 0,
@@ -327,58 +363,41 @@ export default function CashBookEntryForm({
     }));
   };
 
-  // Amount Handling: If Received Type, allow decimals up to 2 places (e.g. 456123.56). If Payment, whole integer.
+  // Amount Handling: Support decimal values up to 2 digits across all modes (e.g. 3,44,56,456.56)
   const handleAmountKeyDown = (e) => {
-    if (isCurrentModeReceipt) {
-      if (e.key === '.' || e.key === 'Decimal') {
-        if (String(formData.amount || '').includes('.')) {
-          e.preventDefault();
-        }
-        return;
-      }
-      if (['Backspace', 'Delete', 'ArrowLeft', 'ArrowRight', 'Tab', 'Home', 'End', 'Enter'].includes(e.key) || e.ctrlKey || e.metaKey) {
-        return;
-      }
-      if (!/^[0-9]$/.test(e.key)) {
+    if (e.key === '.' || e.key === 'Decimal') {
+      if (String(formData.amount || '').includes('.')) {
         e.preventDefault();
       }
-    } else {
-      if (e.key === '.' || e.key === 'Decimal') {
-        e.preventDefault();
-      }
+      return;
+    }
+    if (['Backspace', 'Delete', 'ArrowLeft', 'ArrowRight', 'Tab', 'Home', 'End', 'Enter'].includes(e.key) || e.ctrlKey || e.metaKey) {
+      return;
+    }
+    if (!/^[0-9]$/.test(e.key)) {
+      e.preventDefault();
     }
   };
 
   const handleAmountChange = (e) => {
     const raw = e.target.value;
-    if (isCurrentModeReceipt) {
-      // Allow decimal numbers only, up to 2 decimal places. Example: 456123.56
-      let cleaned = raw.replace(/[^0-9.]/g, '');
-      const parts = cleaned.split('.');
-      if (parts.length > 2) {
-        cleaned = parts[0] + '.' + parts.slice(1).join('');
-      }
-      if (cleaned.includes('.')) {
-        const [intPart, decPart] = cleaned.split('.');
-        cleaned = intPart + '.' + decPart.slice(0, 2);
-      }
-      if (cleaned.length > 1 && cleaned.startsWith('0') && !cleaned.startsWith('0.')) {
-        cleaned = cleaned.replace(/^0+/, '') || '0';
-      }
-      setFormData(prev => ({
-        ...prev,
-        amount: cleaned
-      }));
-    } else {
-      let val = raw.replace(/[^0-9]/g, '');
-      if (val.length > 1 && val.startsWith('0')) {
-        val = String(parseInt(val, 10));
-      }
-      setFormData(prev => ({
-        ...prev,
-        amount: val
-      }));
+    // Allow decimal numbers only, up to 2 decimal places. Example: 3,44,56,456.56
+    let cleaned = raw.replace(/[^0-9.]/g, '');
+    const parts = cleaned.split('.');
+    if (parts.length > 2) {
+      cleaned = parts[0] + '.' + parts.slice(1).join('');
     }
+    if (cleaned.includes('.')) {
+      const [intPart, decPart] = cleaned.split('.');
+      cleaned = intPart + '.' + decPart.slice(0, 2);
+    }
+    if (cleaned.length > 1 && cleaned.startsWith('0') && !cleaned.startsWith('0.')) {
+      cleaned = cleaned.replace(/^0+/, '') || '0';
+    }
+    setFormData(prev => ({
+      ...prev,
+      amount: cleaned
+    }));
   };
 
     // Delete Entry in Edit Mode
@@ -466,13 +485,14 @@ export default function CashBookEntryForm({
 
     // Strict validation
     if (formData.amount === '' || formData.amount === null || formData.amount === undefined) {
-      setMsg({ type: 'error', text: 'Please enter a valid amount (Integer only, whole rupees).' });
+      setMsg({ type: 'error', text: 'Please enter a valid amount (e.g. 3,44,56,456.56).' });
       return;
     }
 
-    const numericAmount = isCurrentModeReceipt ? (Math.round(parseFloat(formData.amount) * 100) / 100) : parseInt(formData.amount, 10);
-    if (isNaN(numericAmount) || numericAmount < 0) {
-      setMsg({ type: 'error', text: 'Amount must be 0 or a positive whole integer without decimals.' });
+    const cleanedAmtStr = String(formData.amount || '').replace(/[^0-9.]/g, '');
+    const numericAmount = Math.round(parseFloat(cleanedAmtStr) * 100) / 100;
+    if (isNaN(numericAmount) || numericAmount <= 0) {
+      setMsg({ type: 'error', text: 'Please enter a valid positive amount greater than 0.' });
       return;
     }
 
@@ -481,7 +501,7 @@ export default function CashBookEntryForm({
       if (numericAmount > currentBalances.cashBalance && currentBalances.cashBalance > 0) {
         setMsg({ 
           type: 'error', 
-          text: 'Deposit amount (₹' + numericAmount.toLocaleString('en-IN') + ') cannot exceed available Cash in Hand (₹' + currentBalances.cashBalance.toLocaleString('en-IN') + ').' 
+          text: 'Deposit amount (₹' + numericAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ') cannot exceed available Cash in Hand (₹' + Number(currentBalances.cashBalance).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ').' 
         });
         return;
       }
@@ -510,13 +530,16 @@ export default function CashBookEntryForm({
         isReceipt = String(formData.dueSheetReceivedPayment || '').toLowerCase() === 'received';
       }
 
+      const effectiveChequeNo = (entryType === 'CHEQUE') ? (formData.chequeNo || nextChequeNo) : '-';
+      const effectiveRefNo = (entryType === 'ONLINE') ? (formData.refUtrNo || nextOnlineNo) : '-';
+
       const txVoucherNo = (
-        (entryType === 'CHEQUE' && formData.chequeNo) ? ('CHQ-' + String(formData.chequeNo).padStart(6, '0')) :
-        (entryType === 'ONLINE' && formData.refUtrNo) ? ('ONL-' + String(formData.refUtrNo).padStart(6, '0')) :
+        (entryType === 'CHEQUE' && effectiveChequeNo && effectiveChequeNo !== '-') ? ('CHQ-' + String(effectiveChequeNo).padStart(6, '0')) :
+        (entryType === 'ONLINE' && effectiveRefNo && effectiveRefNo !== '-') ? ('ONL-' + String(effectiveRefNo).padStart(6, '0')) :
         (entryType === 'DUESHEET' && formData.dueSheetNo) ? formData.dueSheetNo :
         (editTransaction?.voucherNo || (
-          entryType === 'CHEQUE' ? ('CHQ-' + String(formData.chequeNo || '1').padStart(6, '0')) :
-          entryType === 'ONLINE' ? ('ONL-' + String(formData.refUtrNo || '1').padStart(6, '0')) :
+          entryType === 'CHEQUE' ? ('CHQ-' + String(effectiveChequeNo).padStart(6, '0')) :
+          entryType === 'ONLINE' ? ('ONL-' + String(effectiveRefNo).padStart(6, '0')) :
           entryType === 'DEPOSIT' ? ('DEP-' + Date.now().toString().slice(-6)) :
           entryType === 'DUESHEET' ? (formData.dueSheetNo || nextDueSheetNo) :
           ('CSH-' + Date.now().toString().slice(-6))
@@ -552,7 +575,25 @@ export default function CashBookEntryForm({
       // Resolve numeric ID for SQL database
       const rawId = editTransaction?.id || editTransaction?._id;
       const isNumericId = rawId !== undefined && rawId !== null && !isNaN(Number(rawId)) && Number(rawId) > 0;
-      const numericId = isNumericId ? Number(rawId) : null;
+      let numericId = isNumericId ? Number(rawId) : null;
+
+      // If not yet numeric ID, check local transactions or cached lists
+      if (!numericId) {
+        const allKnown = [
+          ...(Array.isArray(transactions) ? transactions : []),
+          ...(JSON.parse(localStorage.getItem('ghvdm_cash_flow_transactions') || '[]'))
+        ];
+        const match = allKnown.find(t => {
+          if (!t.id || isNaN(Number(t.id)) || Number(t.id) <= 0) return false;
+          if (editTransaction?.voucherNo && t.voucherNo === editTransaction.voucherNo) return true;
+          if (effectiveChequeNo && effectiveChequeNo !== '-' && t.chequeNo === effectiveChequeNo) return true;
+          if (txVoucherNo && t.voucherNo === txVoucherNo) return true;
+          return false;
+        });
+        if (match) {
+          numericId = Number(match.id);
+        }
+      }
 
       const apiPayload = {
         ...(numericId ? { id: numericId } : {}),
@@ -560,7 +601,7 @@ export default function CashBookEntryForm({
         transactionDate: formData.date || getTodayISO(),
         voucherNo: txVoucherNo,
         details: descriptionText,
-        chequeNo: entryType === 'CHEQUE' ? (formData.chequeNo || '-') : (entryType === 'ONLINE' ? (formData.refUtrNo || '-') : '-'),
+        chequeNo: effectiveChequeNo,
         chequeDate: entryType === 'CHEQUE' ? (formData.chequeDate || formData.date) : (entryType === 'ONLINE' ? (formData.onlineBankDate || formData.date) : formData.date),
         receiptAmount: isReceipt ? numericAmount : 0,
         expenditureAmount: !isReceipt ? numericAmount : 0,
@@ -571,25 +612,49 @@ export default function CashBookEntryForm({
 
       // 1. Post or Put to Backend API
       let savedFromApi = null;
-      try {
-        const endpoint = numericId 
-          ? `${API_BASE_URL}/api/accounts/transactions/${numericId}` 
-          : `${API_BASE_URL}/api/accounts/transactions`;
-        const method = numericId ? 'PUT' : 'POST';
+      let endpoint = numericId 
+        ? `${API_BASE_URL}/api/accounts/transactions/${numericId}` 
+        : `${API_BASE_URL}/api/accounts/transactions`;
+      let method = numericId ? 'PUT' : 'POST';
 
-        const apiRes = await fetch(endpoint, {
-          method,
-          headers,
-          body: JSON.stringify(apiPayload)
-        });
-        if (apiRes.ok) {
-          savedFromApi = await apiRes.json();
-        } else {
-          const errText = await apiRes.text();
-          console.warn('Backend API update failed, status:', apiRes.status, errText);
+      let apiRes = await fetch(endpoint, {
+        method,
+        headers,
+        body: JSON.stringify(apiPayload)
+      });
+
+      // If POST was rejected due to existing duplicate cheque/voucher, look up server ID and PUT
+      if (!apiRes.ok && !numericId) {
+        try {
+          const lookupRes = await fetch(`${API_BASE_URL}/api/accounts/transactions?startDate=2000-01-01&endDate=2099-12-31`, { headers });
+          if (lookupRes.ok) {
+            const serverList = await lookupRes.json();
+            const foundMatch = (Array.isArray(serverList) ? serverList : []).find(st => 
+              (effectiveChequeNo && effectiveChequeNo !== '-' && st.chequeNo === effectiveChequeNo) ||
+              (txVoucherNo && st.voucherNo === txVoucherNo)
+            );
+            if (foundMatch && foundMatch.id) {
+              numericId = Number(foundMatch.id);
+              apiPayload.id = numericId;
+              endpoint = `${API_BASE_URL}/api/accounts/transactions/${numericId}`;
+              method = 'PUT';
+              apiRes = await fetch(endpoint, {
+                method: 'PUT',
+                headers,
+                body: JSON.stringify(apiPayload)
+              });
+            }
+          }
+        } catch (lookupErr) {
+          console.warn('Cheque/voucher fallback lookup failed:', lookupErr);
         }
-      } catch (apiErr) {
-        console.warn('Backend sync deferred to local store:', apiErr);
+      }
+
+      if (apiRes.ok) {
+        savedFromApi = await apiRes.json();
+      } else {
+        const errText = await apiRes.text();
+        throw new Error(errText || `Failed to save transaction (Status ${apiRes.status})`);
       }
 
       // 2. Build local authoritative transaction record
@@ -620,13 +685,15 @@ export default function CashBookEntryForm({
         let localList = rawLocal ? JSON.parse(rawLocal) : [];
         if (!Array.isArray(localList)) localList = [];
 
-        if (editTransaction) {
+        if (editTransaction || numericId) {
           let replaced = false;
           localList = localList.map(item => {
-            if ((editTransaction.id && String(item.id) === String(editTransaction.id)) ||
-                (editTransaction._id && String(item._id) === String(editTransaction._id)) ||
-                (editTransaction.voucherNo && item.voucherNo === editTransaction.voucherNo) ||
-                (editTransaction.chequeNo && editTransaction.chequeNo !== '-' && item.chequeNo === editTransaction.chequeNo)) {
+            if ((editTransaction?.id && String(item.id) === String(editTransaction.id)) ||
+                (editTransaction?._id && String(item._id) === String(editTransaction._id)) ||
+                (numericId && String(item.id) === String(numericId)) ||
+                (savedTxRecord.id && String(item.id) === String(savedTxRecord.id)) ||
+                (savedTxRecord.voucherNo && item.voucherNo === savedTxRecord.voucherNo) ||
+                (savedTxRecord.chequeNo && savedTxRecord.chequeNo !== '-' && item.chequeNo === savedTxRecord.chequeNo)) {
               replaced = true;
               return { ...item, ...savedTxRecord };
             }
@@ -768,14 +835,14 @@ export default function CashBookEntryForm({
         text: editTransaction
           ? `Entry #${editTransaction.autoNumber || ''} updated successfully!`
           : (entryType === 'DUESHEET'
-            ? 'Due Sheet Entry (' + (formData.dueSheetNo || nextDueSheetNo) + ') for ₹' + numericAmount.toLocaleString('en-IN') + ' recorded successfully!'
+            ? 'Due Sheet Entry (' + (formData.dueSheetNo || nextDueSheetNo) + ') for ₹' + numericAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' recorded successfully!'
             : entryType === 'DEPOSIT' 
-            ? 'Cash Deposit of ₹' + numericAmount.toLocaleString('en-IN') + ' recorded successfully!' 
+            ? 'Cash Deposit of ₹' + numericAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' recorded successfully!' 
             : entryType === 'ONLINE'
-            ? 'Online Transaction of ₹' + numericAmount.toLocaleString('en-IN') + ' saved successfully!'
+            ? 'Online Transaction of ₹' + numericAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' saved successfully!'
             : entryType === 'CHEQUE'
-            ? 'Cheque Entry of ₹' + numericAmount.toLocaleString('en-IN') + ' saved successfully!'
-            : 'Cash Entry of ₹' + numericAmount.toLocaleString('en-IN') + ' saved successfully!')
+            ? 'Cheque Entry of ₹' + numericAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' saved successfully!'
+            : 'Cash Entry of ₹' + numericAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' saved successfully!')
       });
 
       setTimeout(() => {
@@ -1096,7 +1163,7 @@ export default function CashBookEntryForm({
                     type="text" 
                     inputMode="numeric"
                     name="amount"
-                    placeholder={isCurrentModeReceipt ? "0.00 (Decimal allowed e.g. 456123.56)" : "0 (Integer only, whole rupees)"} 
+                    placeholder="0.00 (e.g. 3,44,56,456.56)" 
                     value={formData.amount} 
                     onKeyDown={handleAmountKeyDown}
                     onChange={handleAmountChange}
@@ -1251,7 +1318,7 @@ export default function CashBookEntryForm({
                     type="text" 
                     inputMode="numeric"
                     name="amount"
-                    placeholder={isCurrentModeReceipt ? "0.00 (Decimal allowed e.g. 456123.56)" : "0 (Integer only, whole rupees)"} 
+                    placeholder="0.00 (e.g. 3,44,56,456.56)" 
                     value={formData.amount} 
                     onKeyDown={handleAmountKeyDown}
                     onChange={handleAmountChange}
@@ -1467,7 +1534,7 @@ export default function CashBookEntryForm({
                     type="text" 
                     inputMode="numeric"
                     name="amount"
-                    placeholder={isCurrentModeReceipt ? "0.00 (Decimal allowed e.g. 456123.56)" : "0 (Integer only, whole rupees)"} 
+                    placeholder="0.00 (e.g. 3,44,56,456.56)" 
                     value={formData.amount} 
                     onKeyDown={handleAmountKeyDown}
                     onChange={handleAmountChange}
@@ -1643,7 +1710,7 @@ export default function CashBookEntryForm({
                     type="text" 
                     inputMode="numeric"
                     name="amount"
-                    placeholder={isCurrentModeReceipt ? "0.00 (Decimal allowed e.g. 456123.56)" : "0 (Integer only, whole rupees)"} 
+                    placeholder="0.00 (e.g. 3,44,56,456.56)" 
                     value={formData.amount} 
                     onKeyDown={handleAmountKeyDown}
                     onChange={handleAmountChange}
@@ -1870,7 +1937,7 @@ export default function CashBookEntryForm({
                     type="text" 
                     inputMode="numeric"
                     name="amount"
-                    placeholder={isCurrentModeReceipt ? "0.00 (Decimal allowed e.g. 456123.56)" : "0 (Integer only, whole rupees)"} 
+                    placeholder="0.00 (e.g. 3,44,56,456.56)" 
                     value={formData.amount} 
                     onKeyDown={handleAmountKeyDown}
                     onChange={handleAmountChange}

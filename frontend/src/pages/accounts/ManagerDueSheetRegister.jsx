@@ -56,11 +56,29 @@ const calculateRunningVoucherBalance = (invoiceList, advanceAmount) => {
   });
 };
 
-// Format Indian currency as whole integer (No decimals allowed: 60000 instead of 60000.06)
+// Format Indian currency supporting 2 decimal places e.g. 3,44,56,456.56
 const formatCurrency = (val) => {
-  if (val === undefined || val === null || val === '') return '0';
-  const num = Math.round(parseFloat(val) || 0);
-  return num.toLocaleString('en-IN');
+  if (val === undefined || val === null || val === '') return '0.00';
+  const num = Number(val);
+  if (isNaN(num)) return '0.00';
+  return num.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+};
+
+const formatDateDMY = (dateVal) => {
+  if (!dateVal) return '-';
+  const str = String(dateVal).trim();
+  if (!str || str === '-') return '-';
+  if (/^\d{2}-\d{2}-\d{4}$/.test(str)) return str;
+  if (/^\d{4}-\d{2}-\d{2}/.test(str)) {
+    const [y, m, d] = str.slice(0, 10).split('-');
+    return `${d}-${m}-${y}`;
+  }
+  const d = new Date(str);
+  if (isNaN(d.getTime())) return str;
+  const day = String(d.getDate()).padStart(2, '0');
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const year = d.getFullYear();
+  return `${day}-${month}-${year}`;
 };
 
 // Purge previous cached mock/demo data from browser storage

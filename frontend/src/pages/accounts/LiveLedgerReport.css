@@ -128,8 +128,8 @@
 }
 
 .llr-card-amount {
-  font-size: 1.18rem;
-  font-weight: 900;
+  font-size: 1.8rem !important; /* +50% increase */
+  font-weight: 900 !important;
   font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
   letter-spacing: -0.02em;
 }
