@@ -12,6 +12,7 @@ import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import * as XLSX from 'xlsx';
 import StrictDateInput from './StrictDateInput';
+import CashBookEntryForm from './CashBookEntryForm';
 import './CashBalanceTallyDashboard.css';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
@@ -44,6 +45,7 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
   const [cashReceiptsModalOpen, setCashReceiptsModalOpen] = useState(false);
   const [dueSheetModalOpen, setDueSheetModalOpen] = useState(false);
   const [tallyModalOpen, setTallyModalOpen] = useState(false);
+  const [isNewEntryModalOpen, setIsNewEntryModalOpen] = useState(false);
 
   // View Filter Tab for Data Inputs on Main Page ('ALL' | 'CHEQUE' | 'CASH' | 'DEPOSIT')
   const [inputFilterTab, setInputFilterTab] = useState('ALL');
@@ -72,12 +74,12 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
       console.warn('Failed to parse cash flow storage', e);
     }
     return {
-      openingBalance: 1663263.04,
+      openingBalance: 0.00,
       totalReceipt: 0.00,
       totalExpenditure: 0.00,
-      cashBalance: 50000.00,
-      bankBalance: 1613263.04,
-      genAccountBankBalance: 269339.71,
+      cashBalance: 0.00,
+      bankBalance: 0.00,
+      genAccountBankBalance: 0.00,
       dueSheetExpenseTotal: 0.00,
       dueSheets: []
     };
@@ -86,17 +88,32 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
   const initialValues = useMemo(() => getStoredState(), []);
 
   // Grand Total & Cash Flow States
-  const [openingBalance, setOpeningBalance] = useState(initialValues.openingBalance || 1663263.04);
+  const [openingBalance, setOpeningBalance] = useState(initialValues.openingBalance || 0.00);
   const [totalReceipt, setTotalReceipt] = useState(initialValues.totalReceipt || 0.00);
   const [totalExpenditure, setTotalExpenditure] = useState(initialValues.totalExpenditure || 0.00);
-  const [cashBalance, setCashBalance] = useState(initialValues.cashBalance !== undefined ? initialValues.cashBalance : 50000.00);
-  const [bankBalance, setBankBalance] = useState(initialValues.bankBalance !== undefined ? initialValues.bankBalance : 1613263.04);
+  const [cashBalance, setCashBalance] = useState(initialValues.cashBalance !== undefined ? initialValues.cashBalance : 0.00);
+  const [bankBalance, setBankBalance] = useState(initialValues.bankBalance !== undefined ? initialValues.bankBalance : 0.00);
   
-  // General Account (Serial No. 1–8) Bank Balance (starts at ₹2,69,339.71)
-  const [genAccountBankBalance, setGenAccountBankBalance] = useState(initialValues.genAccountBankBalance !== undefined ? initialValues.genAccountBankBalance : 269339.71);
+  // General Account (Serial No. 1–8) Bank Balance
+  const [genAccountBankBalance, setGenAccountBankBalance] = useState(initialValues.genAccountBankBalance !== undefined ? initialValues.genAccountBankBalance : 0.00);
   const [dueSheetExpenseTotal, setDueSheetExpenseTotal] = useState(initialValues.dueSheetExpenseTotal || 0.00);
   
   // Live Due Sheet Register records
+  
+  // Live listener for Cash / Cheque entry updates
+  useEffect(() => {
+    const handleLedgerUpdated = (e) => {
+      const state = getStoredState();
+      setCashBalance(state.cashBalance || 0.00);
+      setBankBalance(state.bankBalance || 0.00);
+      setGenAccountBankBalance(state.genAccountBankBalance || 0.00);
+      setTotalReceipt(state.totalReceipt || 0.00);
+      setTotalExpenditure(state.totalExpenditure || 0.00);
+    };
+    window.addEventListener('ghvdm_ledger_updated', handleLedgerUpdated);
+    return () => window.removeEventListener('ghvdm_ledger_updated', handleLedgerUpdated);
+  }, []);
+
   const [dueSheets, setDueSheets] = useState(initialValues.dueSheets && initialValues.dueSheets.length > 0 ? initialValues.dueSheets : DEFAULT_DUE_SHEETS);
 
   // Save to localStorage
@@ -135,7 +152,7 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
   }, [dueSheets]);
 
   // ─────────────────────────────────────────────────────────────
-  // 1. Cheque Book Form (காசோலை புத்தகம் - வங்கி பரிவர்த்தனை உள்ளீடு)
+  // 1. Cheque Book Form (Bank Disbursements)
   // ─────────────────────────────────────────────────────────────
   const [chequeForm, setChequeForm] = useState({
     date: getTodayDDMMYYYY(),
@@ -147,7 +164,7 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
   });
 
   // ─────────────────────────────────────────────────────────────
-  // 2. Cash Receipts Book Form (ரொக்க ரசீது புத்தகம் - ரொக்கப் பரிவர்த்தனை உள்ளீடு)
+  // 2. Cash Receipts Book Form (Cash Transactions)
   // ─────────────────────────────────────────────────────────────
   const [cashReceiptForm, setCashReceiptForm] = useState({
     date: getTodayDDMMYYYY(),
@@ -213,19 +230,19 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
     );
   }, [cashReceiptRecords, cashSearch]);
 
-  // General Account (Serial No. 1 to 8) Ledgers - Matching Picture 3 & Instructions
-  const BASE_GEN_BANK_TOTAL = 269339.71;
+  // General Account (Serial No. 1 to 8) Ledgers
+  const BASE_GEN_BANK_TOTAL = 0.00;
   const genBankDelta = genAccountBankBalance - BASE_GEN_BANK_TOTAL;
 
   const genAccountLedgers = useMemo(() => [
-    { sNo: 1, name: 'UDPR', opening: 50000.00, cash: cashBalance, bank: 0.00 },
-    { sNo: 2, name: 'PA GEN', opening: 1501.71, cash: 0.00, bank: 1501.71 },
-    { sNo: 3, name: 'Blood Bank', opening: 99500.00, cash: 0.00, bank: 99500.00 },
+    { sNo: 1, name: 'UDPR', opening: 0.00, cash: cashBalance, bank: 0.00 },
+    { sNo: 2, name: 'PA GEN', opening: 0.00, cash: 0.00, bank: 0.00 },
+    { sNo: 3, name: 'Blood Bank', opening: 0.00, cash: 0.00, bank: 0.00 },
     { sNo: 4, name: 'Training Fee', opening: 0.00, cash: 0.00, bank: 0.00 },
     { sNo: 5, name: 'Hospital Service', opening: 0.00, cash: 0.00, bank: 0.00 },
     { sNo: 6, name: 'Sale of X-Ray Films', opening: 0.00, cash: 0.00, bank: 0.00 },
-    { sNo: 7, name: 'Other Receipts', opening: 1373.00, cash: 0.00, bank: 1373.00 },
-    { sNo: 8, name: 'Subsidiary Cash Book', opening: 166965.00, cash: 0.00, bank: Math.round((166965.00 + genBankDelta) * 100) / 100 }
+    { sNo: 7, name: 'Other Receipts', opening: 0.00, cash: 0.00, bank: 0.00 },
+    { sNo: 8, name: 'Subsidiary Cash Book', opening: 0.00, cash: 0.00, bank: Math.round(genBankDelta * 100) / 100 }
   ], [cashBalance, genBankDelta]);
 
   const genAccountBankTotal = genAccountBankBalance;
@@ -233,7 +250,7 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
   const genAccountTotal = Math.round((genAccountCashTotal + genAccountBankTotal) * 100) / 100;
 
   // ─────────────────────────────────────────────────────────────
-  // ROUTE 3: General Bank Deposit Form (பொது வங்கியில் செலுத்துதல்)
+  // ROUTE 3: General Bank Deposit Form
   // ─────────────────────────────────────────────────────────────
   const [depositForm, setDepositForm] = useState({
     amount: '',
@@ -279,7 +296,7 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
   }, [cashBalance, bankBalance]);
 
   // Account Book Tally Statement (Live)
-  const accountBookBalance = 1663263.04;
+  const accountBookBalance = openingBalance + totalReceipt - totalExpenditure;
 
   const totalBankCashDueSheet = useMemo(() => {
     return bankBalance + cashBalance + totalDuePending;
@@ -367,18 +384,18 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
   };
 
   // ─────────────────────────────────────────────────────────────
-  // 1. SUBMIT: Cheque Book Entry (காசோலை புத்தகம் - வங்கி வழி வழங்கல்)
-  // Guard Rule: General Account Bank Balance - பேலன்ஸ் இல்லை எனில் வழங்க முடியாது
+  // 1. SUBMIT: Cheque Book Entry
+  // Guard Rule: General Account Bank Balance must be sufficient
   // ─────────────────────────────────────────────────────────────
   const handleChequeBookSubmit = (e) => {
     e.preventDefault();
     const amt = parseFloat(chequeForm.amount);
     if (!amt || amt <= 0) {
-      triggerAlert('error', 'செல்லுபடியாகும் தொகையை உள்ளிடவும் (Please enter a valid amount).');
+      triggerAlert('error', 'Please enter a valid amount.');
       return;
     }
     if (!chequeForm.chequeNo.trim()) {
-      triggerAlert('error', 'காசோலை எண்ணை உள்ளிடவும் (Please enter Cheque Number).');
+      triggerAlert('error', 'Please enter Cheque Number.');
       return;
     }
 
@@ -386,7 +403,7 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
     if (amt > genAccountBankBalance) {
       triggerAlert(
         'error', 
-        `❌ வழங்க முடியாது: General Account வங்கிக் கணக்கில் போதிய இருப்பு இல்லை! (Insufficient Bank Balance). General Bank இருப்பு: ₹${genAccountBankBalance.toLocaleString('en-IN')}, கோரப்பட்ட தொகை: ₹${amt.toLocaleString('en-IN')}`
+        `❌ Insufficient Balance: General Account Bank balance is insufficient. Available: ₹${genAccountBankBalance.toLocaleString('en-IN')}, Requested: ₹${amt.toLocaleString('en-IN')}`
       );
       return;
     }
@@ -439,7 +456,7 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
 
     triggerAlert(
       'success', 
-      `✅ Cheque Book Entry (Cheque #${chequeForm.chequeNo} | ${assignedDsNo}) வெற்றிகரமாக சேமிக்கப்பட்டது! General Bank இருப்பிலிருந்து ₹${amt.toLocaleString('en-IN')} வழங்கப்பட்டது.`
+      `✅ Cheque Book Entry (Cheque #${chequeForm.chequeNo} | ${assignedDsNo}) saved successfully! ₹${amt.toLocaleString('en-IN')} disbursed from General Bank.`
     );
 
     setChequeForm({
@@ -453,14 +470,14 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
   };
 
   // ─────────────────────────────────────────────────────────────
-  // 2. SUBMIT: Cash Receipts Book Entry (ரொக்க ரசீது புத்தகம் - ரொக்கப் பரிவர்த்தனை)
-  // Guard Rule: Cash Balance - பேலன்ஸ் இல்லை எனில் வழங்க முடியாது (Payment)
+  // 2. SUBMIT: Cash Receipts Book Entry
+  // Guard Rule: Cash Balance must be sufficient for payments
   // ─────────────────────────────────────────────────────────────
   const handleCashReceiptSubmit = (e) => {
     e.preventDefault();
     const amt = parseFloat(cashReceiptForm.amount);
     if (!amt || amt <= 0) {
-      triggerAlert('error', 'செல்லுபடியாகும் தொகையை உள்ளிடவும் (Please enter a valid amount).');
+      triggerAlert('error', 'Please enter a valid amount.');
       return;
     }
 
@@ -469,7 +486,7 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
     if (isPayment && amt > cashBalance) {
       triggerAlert(
         'error', 
-        `❌ வழங்க முடியாது: அலுவலக ரொக்க கையிருப்பு போதாது! (Insufficient Cash Balance). கையிருப்பு: ₹${cashBalance.toLocaleString('en-IN')}, கோரப்பட்ட தொகை: ₹${amt.toLocaleString('en-IN')}`
+        `❌ Insufficient Balance: Office cash balance is insufficient. Available: ₹${cashBalance.toLocaleString('en-IN')}, Requested: ₹${amt.toLocaleString('en-IN')}`
       );
       return;
     }
@@ -535,7 +552,7 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
 
     triggerAlert(
       'success', 
-      `✅ Cash Receipts Book Entry (${voucherRef} | ${assignedDsNo}) வெற்றிகரமாக சேமிக்கப்பட்டது! ${isPayment ? `ரொக்கத்திலிருந்து ₹${amt.toLocaleString('en-IN')} வழங்கப்பட்டது.` : `ரொக்கமாக ₹${amt.toLocaleString('en-IN')} வரவு வைக்கப்பட்டது.`}`
+      `✅ Cash Receipts Book Entry (${voucherRef} | ${assignedDsNo}) saved successfully! ${isPayment ? `Disbursed ₹${amt.toLocaleString('en-IN')} in cash.` : `Credited ₹${amt.toLocaleString('en-IN')} in cash.`}`
     );
 
     setCashReceiptForm({
@@ -593,7 +610,7 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
       doc.text("Government Hospital Virudhachalam", 14, 14);
       doc.setFontSize(10.5);
       doc.setTextColor(71, 85, 105);
-      doc.text("Cheque Book Statement (காசோலை புத்தகம் அறிக்கை - வங்கி வழி வழங்கல்)", 14, 21);
+      doc.text("Cheque Book Statement (Bank Disbursements)", 14, 21);
 
       const tableRows = chequeBookRecords.map((r, idx) => [
         idx + 1,
@@ -683,7 +700,7 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
       doc.text("Government Hospital Virudhachalam", 14, 14);
       doc.setFontSize(10.5);
       doc.setTextColor(71, 85, 105);
-      doc.text("Cash Receipts Book Statement (ரொக்க ரசீது புத்தகம் அறிக்கை)", 14, 21);
+      doc.text("Cash Receipts Book Statement", 14, 21);
 
       const tableRows = cashReceiptRecords.map((r, idx) => {
         const isRec = r.transactionType === 'Received' || r.receivedPayment === 'Received';
@@ -781,7 +798,7 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
       doc.text("Government Hospital Virudhachalam", 14, 14);
       doc.setFontSize(10.5);
       doc.setTextColor(71, 85, 105);
-      doc.text("General Account (Serial No. 1 முதல் 8 வரை கணக்குகளின் மொத்த தொகை அறிக்கை)", 14, 21);
+      doc.text("General Account (Serial No. 1 to 8 Statement)", 14, 21);
 
       const tableRows = genAccountLedgers.map(r => [
         r.sNo,
@@ -861,7 +878,7 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
   };
 
   // ─────────────────────────────────────────────────────────────
-  // 2. SUBMIT: ROUTE 2 - General Bank Deposit (பொது வங்கியில் செலுத்துதல்)
+  // 2. SUBMIT: ROUTE 2 - General Bank Deposit
   // ─────────────────────────────────────────────────────────────
   const handleBankDepositSubmit = (e) => {
     e.preventDefault();
@@ -876,15 +893,15 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
     }
 
     // Green Line Instruction (Bank Deposit) from user's annotated diagram:
-    // 1. General Bank Deposit-ல் தொகை செலுத்தி "Deposit to Bank" கிளிக் செய்தால்,
-    // 2. Cash Balance அதே அளவு குறையும்.
-    // 3. அதே தொகை General Account அறிக்கையில் Bank (₹) Column-இல் அதிகரிக்கும்.
-    // 4. Total (Cash + Bank) மொத்தம் மாறாது (Cash குறையும், Bank அதிகரிக்கும்).
+    // 1. On Deposit to Bank:
+    // 2. Deducts Cash Balance.
+    // 3. Increases General Bank Balance.
+    // 4. Total Cash + Bank remains constant.
     // Example:
     // Deposit Amount : ₹ 50,000
-    // Cash Column : ₹ 50,000 -> ₹ 0 (குறையும்)
-    // Bank Column : ₹ 2,69,339.71 -> ₹ 3,19,339.71 (அதிகரிக்கும்)
-    // Total (Cash + Bank) : மாறாது.
+    // Cash decreases
+    // Bank increases
+    // Total remains constant
     const updatedCash = Math.round((cashBalance - amt) * 100) / 100;
     const updatedBank = Math.round((bankBalance + amt) * 100) / 100;
     const updatedGenBank = Math.round((genAccountBankBalance + amt) * 100) / 100;
@@ -898,7 +915,7 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
 
     triggerAlert(
       'success', 
-      `✅ Route 2 Success: ₹${amt.toLocaleString('en-IN')} deposited into General Bank (${depositForm.bank}). Cash Balance: ₹${updatedCash.toLocaleString('en-IN')} (குறைந்தது) | General Account Bank: ₹${updatedGenBank.toLocaleString('en-IN')} (அதிகரித்தது). Total (Cash + Bank) மாறாது.`
+      `✅ Route 2 Success: ₹${amt.toLocaleString('en-IN')} deposited into General Bank (${depositForm.bank}). Cash Balance: ₹${updatedCash.toLocaleString('en-IN')} | General Account Bank: ₹${updatedGenBank.toLocaleString('en-IN')}. Total remains constant.`
     );
 
     setDepositForm({
@@ -910,21 +927,21 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
     });
   };
 
-  // Reset to Initial Mock / Baseline
+  // Reset to Initial Clean Baseline (₹0.00)
   const handleResetToBaseline = () => {
-    if (window.confirm('Reset all values to baseline (Cash: ₹50,000.00 | General Bank: ₹2,69,339.71 | Total Bank: ₹16,13,263.04)?')) {
-      const initCash = 50000.00;
-      const initBank = 1613263.04;
-      const initGenBank = 269339.71;
+    if (window.confirm('Reset all values to clean baseline (₹0.00)?')) {
+      const initCash = 0.00;
+      const initBank = 0.00;
+      const initGenBank = 0.00;
       const initExpense = 0.00;
-      const initSheets = DEFAULT_DUE_SHEETS;
+      const initSheets = [];
       setCashBalance(initCash);
       setBankBalance(initBank);
       setGenAccountBankBalance(initGenBank);
       setDueSheetExpenseTotal(initExpense);
       setDueSheets(initSheets);
       persistState(initCash, initBank, initExpense, initSheets, initGenBank);
-      triggerAlert('info', 'Reset complete: Baseline restored (Cash ₹50,000.00, General Bank ₹2,69,339.71).');
+      triggerAlert('info', 'Reset complete: Clean baseline restored to ₹0.00.');
     }
   };
 
@@ -1109,27 +1126,13 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
                   <span>Total (Cash + Bank)</span>
                   <span style={{ fontSize: '1.1rem', color: '#1e3a8a' }}>{formatINR(totalCashAndBank)}</span>
                 </div>
-                <div style={{ fontSize: '0.70rem', color: '#64748b', fontWeight: '500', lineHeight: 1.2 }}>
-                  * Due Sheet Expense: Total குறையும்<br />
-                  * General Bank Deposit: Total மாறாது
-                </div>
+                
               </div>
 
             </div>
           </div>
 
-          {/* Quick Flow Summary Box */}
-          <div style={{ background: '#ffffff', borderRadius: '12px', padding: '14px', border: '1px solid #cbd5e1', fontSize: '0.8rem', color: '#334155' }}>
-            <h4 style={{ margin: '0 0 8px 0', color: '#0f172a', display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <ShieldCheck size={16} color="#0284c7" /> Final Accounting Rule
-            </h4>
-            <ul style={{ margin: 0, paddingLeft: '16px', lineHeight: 1.4 }}>
-              <li><strong>Due Sheet Expense:</strong> Deduct Cash Balance only. Bank Balance no change. Creates Due Sheet entry. Total decreases.</li>
-              <li style={{ marginTop: '6px' }}><strong>General Bank Deposit:</strong> Deduct Cash, Increase Bank by same amount. Total constant. Due Sheet NOT created.</li>
-              <li style={{ marginTop: '6px' }}><strong>No Alteration:</strong> Neither transaction touches Receipt/Income or Ledger 1–8.</li>
-            </ul>
-          </div>
-        </aside>
+          </aside>
 
         {/* RIGHT COLUMN: Pure Cash Transaction Data Input (All Reports open separately via buttons) */}
         <main className="tally-content-area">
@@ -1138,22 +1141,33 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
           <div className="report-launch-bar">
             <button 
               type="button" 
+              className="btn-launch-report btn-launch-new-entry"
+              onClick={() => setIsNewEntryModalOpen(true)}
+              style={{ background: '#2563eb', color: '#ffffff', fontWeight: '800', border: 'none' }}
+              title="Open Cash / Cheque Entry Form Dialog"
+            >
+              <Plus size={18} />
+              <span>+ New Entry</span>
+            </button>
+  
+            <button 
+              type="button" 
               className="btn-launch-report btn-launch-gen"
               onClick={() => setGenAccountModalOpen(true)}
-              title="Open General Account (1 to 8) Report"
+              title="Open General Account (1 to 8) Statement"
             >
               <Landmark size={18} />
-              <span>📊 General Account (1 முதல் 8 வரை) அறிக்கை</span>
+              <span>📊 General Account (1 to 8) Statement</span>
             </button>
 
             <button 
               type="button" 
               className="btn-launch-report btn-launch-cheque"
               onClick={() => setChequeBookModalOpen(true)}
-              title="Open Cheque Book Statement (காசோலை புத்தகம் அறிக்கை)"
+              title="Open Cheque Book Statement"
             >
               <CreditCard size={18} />
-              <span>💳 Cheque Book அறிக்கை (Statement)</span>
+              <span>💳 Cheque Book Statement</span>
               <span className="launch-badge-count">{chequeBookRecords.length} Records</span>
             </button>
 
@@ -1161,10 +1175,10 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
               type="button" 
               className="btn-launch-report btn-launch-cash"
               onClick={() => setCashReceiptsModalOpen(true)}
-              title="Open Cash Receipts Book Statement (ரொக்க ரசீது புத்தகம் அறிக்கை)"
+              title="Open Cash Receipts Book Statement"
             >
               <Wallet size={18} />
-              <span>💵 Cash Receipts Book அறிக்கை (Statement)</span>
+              <span>💵 Cash Receipts Book Statement</span>
               <span className="launch-badge-count">{cashReceiptRecords.length} Records</span>
             </button>
 
@@ -1175,7 +1189,7 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
               title="Open Due Sheet Register Report"
             >
               <FileText size={18} />
-              <span>📋 Due Sheet Register அறிக்கை</span>
+              <span>📋 Due Sheet Register Statement</span>
               <span className="launch-badge-count">{dueSheets.length} Records</span>
             </button>
 
@@ -1186,7 +1200,7 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
               title="Open Tally Statement Report"
             >
               <CheckCircle2 size={18} />
-              <span>⚖️ Tally Statement (ஒப்புமை) அறிக்கை</span>
+              <span>⚖️ Tally Statement Report</span>
               <span className={`launch-badge-status status-${tallyStatus.type}`}>{tallyStatus.badge}</span>
             </button>
           </div>
@@ -1194,14 +1208,14 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
           {/* Input Filter Tab Bar */}
           <div className="input-view-tab-bar">
             <span style={{ fontSize: '0.78rem', fontWeight: '800', color: '#0f172a', display: 'flex', alignItems: 'center', gap: '4px', marginRight: '4px' }}>
-              <Filter size={14} color="#0f4c81" /> உள்ளீடு தேர்வு:
+              <Filter size={14} color="#0f4c81" /> Filter Entries:
             </span>
             <button 
               type="button" 
               className={`btn-input-tab ${inputFilterTab === 'ALL' ? 'tab-active' : ''}`}
               onClick={() => setInputFilterTab('ALL')}
             >
-              📑 All Inputs (அனைத்தும்)
+              📑 All Entries
             </button>
             <button 
               type="button" 
@@ -1227,7 +1241,7 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
           </div>
           
           {/* ═════════════════════════════════════════════════════════════════════════ */}
-          {/* 1. CHEQUE BOOK ENTRY FORM (காசோலை புத்தகம் - வங்கி பரிவர்த்தனை உள்ளீடு)       */}
+          {/* 1. CHEQUE BOOK ENTRY FORM */}
           {/* ═════════════════════════════════════════════════════════════════════════ */}
           {(inputFilterTab === 'ALL' || inputFilterTab === 'CHEQUE') && (
             <section className="input-stage-card" ref={chequeMgmtRef} style={{ background: '#ffffff', borderRadius: '12px', border: '1.5px solid #93c5fd', overflow: 'hidden', marginBottom: '20px', boxShadow: '0 4px 15px rgba(37,99,235,0.06)' }}>
@@ -1236,22 +1250,16 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
               <div className="stage-header-banner" style={{ background: 'linear-gradient(90deg, #1e40af 0%, #2563eb 100%)', padding: '12px 18px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: '#ffffff', flexWrap: 'wrap', gap: '8px' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '1.05rem', fontWeight: '800' }}>
                   <span style={{ background: '#ffffff', color: '#1e40af', width: '28px', height: '28px', borderRadius: '50%', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.95rem', fontWeight: '900' }}>1</span>
-                  <span>1. Cheque Book Entry (காசோலை புத்தகம் - வங்கி பரிவர்த்தனை உள்ளீடு)</span>
+                  <span>1. Cheque Book Entry</span>
                 </div>
                 <div style={{ background: 'rgba(255, 255, 255, 0.2)', padding: '4px 14px', borderRadius: '20px', fontSize: '0.82rem', fontWeight: '700', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                  <Landmark size={15} /> General Account வங்கி இருப்பு: <strong>{formatINR(genAccountBankBalance)}</strong>
+                  <Landmark size={15} /> General Account Bank Balance: <strong>{formatINR(genAccountBankBalance)}</strong>
                 </div>
               </div>
 
               <div style={{ padding: '16px 20px' }}>
                 
-                {/* Cheque Book Rule Banner */}
-                <div style={{ background: '#eff6ff', border: '1px solid #bfdbfe', color: '#1e40af', padding: '8px 12px', borderRadius: '6px', fontSize: '0.80rem', marginBottom: '14px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <CreditCard size={18} color="#2563eb" />
-                  <span>
-                    <strong>📌 Cheque Book Rule:</strong> வங்கி கணக்கிலிருந்து (SBI - General Account) காசோலை மூலம் பணம் வழங்கப்படும் போது, தொகை General Account (1 முதல் 8 வரை) வங்கி இருப்பிலிருந்து கழிக்கப்படும். (பேலன்ஸ் இல்லை எனில் வழங்க முடியாது).
-                  </span>
-                </div>
+                
 
                 {/* Insufficient Balance Live Warning */}
                 {chequeForm.amount && Number(chequeForm.amount) > genAccountBankBalance && (
@@ -1270,8 +1278,8 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
                   }}>
                     <AlertCircle size={22} color="#dc2626" />
                     <span>
-                      ⚠️ <strong>வழங்க முடியாது:</strong> General Account வங்கிக் கணக்கில் போதிய இருப்பு இல்லை! (பேலன்ஸ் இல்லை எனில் வழங்க முடியாது).
-                      கிடைக்கக்கூடிய அதிகபட்ச இருப்பு: <strong>{formatINR(genAccountBankBalance)}</strong>
+                      ⚠️ <strong>Insufficient Balance:</strong> General Account Bank balance is insufficient.
+                      Available Balance: <strong>{formatINR(genAccountBankBalance)}</strong>
                     </span>
                   </div>
                 )}
@@ -1426,7 +1434,7 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
           )}
 
           {/* ═════════════════════════════════════════════════════════════════════════ */}
-          {/* 2. CASH RECEIPTS BOOK ENTRY FORM (ரொக்க ரசீது புத்தகம் - ரொக்கப் பரிவர்த்தனை)  */}
+          {/* 2. CASH RECEIPTS BOOK ENTRY FORM */}
           {/* ═════════════════════════════════════════════════════════════════════════ */}
           {(inputFilterTab === 'ALL' || inputFilterTab === 'CASH') && (
             <section className="input-stage-card" ref={cashMgmtRef} style={{ background: '#ffffff', borderRadius: '12px', border: '1.5px solid #86efac', overflow: 'hidden', marginBottom: '20px', boxShadow: '0 4px 15px rgba(22,163,74,0.06)' }}>
@@ -1435,22 +1443,16 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
               <div className="stage-header-banner" style={{ background: 'linear-gradient(90deg, #15803d 0%, #166534 100%)', padding: '12px 18px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: '#ffffff', flexWrap: 'wrap', gap: '8px' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '1.05rem', fontWeight: '800' }}>
                   <span style={{ background: '#ffffff', color: '#15803d', width: '28px', height: '28px', borderRadius: '50%', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.95rem', fontWeight: '900' }}>2</span>
-                  <span>2. Cash Receipts Book Entry (ரொக்க ரசீது புத்தகம் - ரொக்கப் பரிவர்த்தனை உள்ளீடு)</span>
+                  <span>2. Cash Receipts Book Entry</span>
                 </div>
                 <div style={{ background: 'rgba(255, 255, 255, 0.2)', padding: '4px 14px', borderRadius: '20px', fontSize: '0.82rem', fontWeight: '700', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                  <Wallet size={15} /> அலுவலக ரொக்க கையிருப்பு: <strong>{formatINR(cashBalance)}</strong>
+                  <Wallet size={15} /> Office Cash Balance: <strong>{formatINR(cashBalance)}</strong>
                 </div>
               </div>
 
               <div style={{ padding: '16px 20px' }}>
                 
-                {/* Cash Receipts Book Rule Banner */}
-                <div style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', color: '#166534', padding: '8px 12px', borderRadius: '6px', fontSize: '0.80rem', marginBottom: '14px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <Wallet size={18} color="#16a34a" />
-                  <span>
-                    <strong>📌 Cash Receipts Book Rule:</strong> அலுவலக ரொக்க கையிருப்பில் வரவு (Received) அல்லது ரொக்க செலவு (Payment / Due Sheet) பதிவு செய்தல். Payment செய்யப்படும் போது ரொக்க கையிருப்பிலிருந்து கழிக்கப்படும் (பேலன்ஸ் இல்லை எனில் வழங்க முடியாது); Received செய்யப்படும் போது ரொக்க கையிருப்பில் கூடும்.
-                  </span>
-                </div>
+
 
                 {/* Insufficient Cash Balance Warning */}
                 {cashReceiptForm.transactionType === 'Payment' && cashReceiptForm.amount && Number(cashReceiptForm.amount) > cashBalance && (
@@ -1469,8 +1471,8 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
                   }}>
                     <AlertCircle size={22} color="#dc2626" />
                     <span>
-                      ⚠️ <strong>வழங்க முடியாது:</strong> அலுவலக ரொக்க இருப்பு போதாது! (பேலன்ஸ் இல்லை எனில் வழங்க முடியாது).
-                      கிடைக்கக்கூடிய அதிகபட்ச கையிருப்பு: <strong>{formatINR(cashBalance)}</strong>
+                      ⚠️ <strong>Insufficient Balance:</strong> Office cash balance is insufficient.
+                      Available Balance: <strong>{formatINR(cashBalance)}</strong>
                     </span>
                   </div>
                 )}
@@ -1520,14 +1522,14 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
 
                     {/* 3. Transaction Type * (Payment / Received) */}
                     <div className="stage1-field-col" style={{ width: '130px' }}>
-                      <label>Type (பரிவர்த்தனை) *</label>
+                      <label>Type *</label>
                       <select 
                         value={cashReceiptForm.transactionType} 
                         onChange={(e) => setCashReceiptForm({ ...cashReceiptForm, transactionType: e.target.value })}
                         style={{ height: '36px', fontWeight: '800', color: cashReceiptForm.transactionType === 'Received' ? '#15803d' : '#b91c1c' }}
                       >
-                        <option value="Payment">Payment (செலவு)</option>
-                        <option value="Received">Received (வரவு)</option>
+                        <option value="Payment">Payment</option>
+                        <option value="Received">Received</option>
                       </select>
                     </div>
 
@@ -1624,22 +1626,20 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
           )}
 
           {/* ═════════════════════════════════════════════════════════════════════════ */}
-          {/* 3. ROUTE 3: GENERAL BANK DEPOSIT FORM (பொது வங்கியில் ரொக்கம் செலுத்துதல்)  */}
+          {/* 3. GENERAL BANK DEPOSIT FORM */}
           {/* ═════════════════════════════════════════════════════════════════════════ */}
           {(inputFilterTab === 'ALL' || inputFilterTab === 'DEPOSIT') && (
             <section className="mgmt-card card-green" ref={bankDepositRef} style={{ background: '#ffffff', borderRadius: '12px', border: '1.5px solid #0d9488', padding: '16px 20px', marginBottom: '20px', boxShadow: '0 4px 15px rgba(13,148,136,0.06)' }}>
               <div className="mgmt-card-header">
                 <div className="card-badge-num" style={{ background: '#0f766e' }}>3</div>
                 <div className="mgmt-card-titles">
-                  <div className="mgmt-card-title-en" style={{ color: '#0f766e', fontSize: '1.05rem', fontWeight: '800' }}>3. General Bank Deposit (பொது வங்கியில் ரொக்கம் செலுத்துதல்)</div>
-                  <div className="mgmt-card-subdesc" style={{ color: '#64748b' }}>ரொக்க கையிருப்பை எடுத்து மருத்துவமனை பொது வங்கிக் கணக்கில் (SBI) செலுத்துதல்</div>
+                  <div className="mgmt-card-title-en" style={{ color: '#0f766e', fontSize: '1.05rem', fontWeight: '800' }}>3. General Bank Deposit</div>
+                  <div className="mgmt-card-subdesc" style={{ color: '#64748b' }}>Deposit Cash to Hospital General Bank Account (SBI)</div>
                 </div>
                 <Landmark className="mgmt-card-icon-corner card-header-icon" size={26} color="#0f766e" />
               </div>
 
-              <div className="mgmt-rule-reminder-box reminder-green" style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', color: '#14532d', padding: '8px 12px', borderRadius: '6px', fontSize: '0.78rem', marginBottom: '14px' }}>
-                <strong>📌 Green Line Rule:</strong> Deducts Cash & Increases General Account Bank Balance by same amount (e.g. ₹50,000 Cash → General Bank increases from ₹2,69,339.71 to ₹3,19,339.71). Total (Cash + Bank) remains constant (₹3,19,339.71 மாறாது). Due Sheet is NOT created.
-              </div>
+
 
               <form onSubmit={handleBankDepositSubmit} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '14px', alignItems: 'flex-end' }}>
                 
@@ -1713,7 +1713,7 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
 
                 <div style={{ flexShrink: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px' }}>
                   <button type="submit" className="mgmt-submit-btn" style={{ height: '36px', background: 'linear-gradient(135deg, #0f766e 0%, #0d9488 100%)', color: '#ffffff', border: 'none', borderRadius: '6px', padding: '0 20px', fontWeight: '700', fontSize: '0.85rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    <ArrowUpRight size={16} /> Deposit to Bank (வங்கியில் செலுத்துதல்)
+                    <ArrowUpRight size={16} /> Deposit to Bank
                   </button>
                   <span style={{ fontSize: '0.74rem', background: '#dbeafe', color: '#1e40af', padding: '2px 8px', borderRadius: '4px', fontWeight: '800' }}>
                     General Account
@@ -1728,7 +1728,7 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
       </div>
 
       {/* ───────────────────────────────────────────────────────────── */}
-      {/* MODAL 1: General Account (Serial No. 1 முதல் 8 வரை)         */}
+      {/* MODAL 1: General Account (Serial No. 1 to 8) */}
       {/* ───────────────────────────────────────────────────────────── */}
       {genAccountModalOpen && (
         <div className="report-modal-overlay" onClick={() => setGenAccountModalOpen(false)}>
@@ -1738,10 +1738,10 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
                 <Landmark size={22} color="#ffffff" />
                 <div>
                   <h3 style={{ margin: 0, color: '#ffffff', fontSize: '1.15rem' }}>
-                    General Account (Serial No. 1 முதல் 8 வரை கணக்குகளின் மொத்த தொகை)
+                    General Account (Serial No. 1 to 8 Ledgers Total)
                   </h3>
                   <span style={{ fontSize: '0.78rem', color: '#e0f2fe' }}>
-                    பொதுக் கணக்கு லெட்ஜர் அறிக்கை (1 முதல் 8 வரை)
+                    General Account Ledger Statement (1 to 8)
                   </span>
                 </div>
               </div>
@@ -1766,7 +1766,7 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
                   type="button" 
                   className="report-modal-close-btn" 
                   onClick={() => setGenAccountModalOpen(false)}
-                  title="Close (மூடுக)"
+                  title="Close"
                 >
                   <X size={18} />
                 </button>
@@ -1788,7 +1788,7 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
                 gap: '10px'
               }}>
                 <AlertTriangle size={20} color="#dc2626" />
-                <span>கண்டிஷன்: 1 முதல் 8 வரை கணக்குகளின் மொத்த தொகையிலிருந்து (General Account) செலவு வழங்கப்படும். பேலன்ஸ் இல்லை எனில் வழங்க முடியாது!</span>
+                <span>Disbursements are paid from General Account (1 to 8).</span>
               </div>
 
               <div style={{ overflowX: 'auto' }}>
@@ -1853,7 +1853,7 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
 
             <div className="report-modal-footer">
               <button type="button" className="btn-modal-close" onClick={() => setGenAccountModalOpen(false)}>
-                மூடுக (Close Window)
+                Close Window
               </button>
             </div>
           </div>
@@ -1871,10 +1871,10 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
                 <CreditCard size={22} color="#ffffff" />
                 <div>
                   <h3 style={{ margin: 0, color: '#ffffff', fontSize: '1.15rem' }}>
-                    Cheque Book Register & Statement (காசோலை புத்தகம் அறிக்கை)
+                    Cheque Book Register & Statement
                   </h3>
                   <span style={{ fontSize: '0.78rem', color: '#dbeafe' }}>
-                    SBI - General Account (A/C: 10923847291) வழி வழங்கப்பட்ட காசோலைகளின் பட்டியல்
+                    Disbursements via SBI - General Account (A/C: 10923847291)
                   </span>
                 </div>
               </div>
@@ -1899,7 +1899,7 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
                   type="button" 
                   className="report-modal-close-btn" 
                   onClick={() => setChequeBookModalOpen(false)}
-                  title="Close (மூடுக)"
+                  title="Close"
                 >
                   <X size={18} />
                 </button>
@@ -1911,15 +1911,15 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
               {/* Summary Cards */}
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '12px', marginBottom: '16px' }}>
                 <div style={{ background: '#eff6ff', border: '1px solid #bfdbfe', padding: '10px 14px', borderRadius: '8px' }}>
-                  <div style={{ fontSize: '0.74rem', color: '#1e40af', fontWeight: '700' }}>வழங்கப்பட்ட மொத்த காசோலைகள்</div>
+                  <div style={{ fontSize: '0.74rem', color: '#1e40af', fontWeight: '700' }}>Total Cheques Issued</div>
                   <div style={{ fontSize: '1.25rem', fontWeight: '900', color: '#1e3a8a', marginTop: '2px' }}>{chequeBookRecords.length} Cheques</div>
                 </div>
                 <div style={{ background: '#fef2f2', border: '1px solid #fecaca', padding: '10px 14px', borderRadius: '8px' }}>
-                  <div style={{ fontSize: '0.74rem', color: '#991b1b', fontWeight: '700' }}>காசோலை மூலம் வழங்கப்பட்ட மொத்த தொகை</div>
+                  <div style={{ fontSize: '0.74rem', color: '#991b1b', fontWeight: '700' }}>Total Cheque Amount</div>
                   <div style={{ fontSize: '1.25rem', fontWeight: '900', color: '#dc2626', marginTop: '2px' }}>{formatINR(totalChequeDisbursed)}</div>
                 </div>
                 <div style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', padding: '10px 14px', borderRadius: '8px' }}>
-                  <div style={{ fontSize: '0.74rem', color: '#166534', fontWeight: '700' }}>தற்போதைய General Bank இருப்பு</div>
+                  <div style={{ fontSize: '0.74rem', color: '#166534', fontWeight: '700' }}>Current General Bank Balance</div>
                   <div style={{ fontSize: '1.25rem', fontWeight: '900', color: '#15803d', marginTop: '2px' }}>{formatINR(genAccountBankBalance)}</div>
                 </div>
               </div>
@@ -1942,7 +1942,7 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
                   )}
                 </div>
                 <span style={{ fontSize: '0.80rem', color: '#64748b' }}>
-                  காட்டப்படும் பதிவுகள்: <strong>{filteredChequeRecords.length}</strong> / {chequeBookRecords.length}
+                  Showing Records: <strong>{filteredChequeRecords.length}</strong> / {chequeBookRecords.length}
                 </span>
               </div>
 
@@ -1965,7 +1965,7 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
                     {filteredChequeRecords.length === 0 ? (
                       <tr>
                         <td colSpan={8} style={{ textAlign: 'center', padding: '24px', color: '#94a3b8' }}>
-                          எந்தக் காசோலைப் பதிவும் இல்லை (No Cheque records found).
+                          No Cheque records found.
                         </td>
                       </tr>
                     ) : (
@@ -1990,7 +1990,7 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
                     )}
                     <tr className="modal-total-row">
                       <td colSpan={6} style={{ color: '#1e40af', fontWeight: '800' }}>
-                        TOTAL CHEQUE DISBURSEMENTS (மொத்த காசோலை பட்டுவாடா)
+                        TOTAL CHEQUE DISBURSEMENTS
                       </td>
                       <td style={{ textAlign: 'right', fontFamily: 'Consolas', fontWeight: '900', color: '#1e40af', fontSize: '1rem' }}>
                         {formatINR(totalChequeDisbursed)}
@@ -2005,7 +2005,7 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
 
             <div className="report-modal-footer">
               <button type="button" className="btn-modal-close" onClick={() => setChequeBookModalOpen(false)}>
-                மூடுக (Close Window)
+                Close Window
               </button>
             </div>
           </div>
@@ -2023,10 +2023,10 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
                 <Wallet size={22} color="#ffffff" />
                 <div>
                   <h3 style={{ margin: 0, color: '#ffffff', fontSize: '1.15rem' }}>
-                    Cash Receipts Book Register & Statement (ரொக்க ரசீது புத்தகம் அறிக்கை)
+                    Cash Receipts Book Register & Statement
                   </h3>
                   <span style={{ fontSize: '0.78rem', color: '#dcfce7' }}>
-                    அலுவலக ரொக்கப் பரிவர்த்தனைகள் (Receipts & Payments) நேரடி அறிக்கை
+                    Office Cash Transactions (Receipts & Payments) Statement
                   </span>
                 </div>
               </div>
@@ -2051,7 +2051,7 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
                   type="button" 
                   className="report-modal-close-btn" 
                   onClick={() => setCashReceiptsModalOpen(false)}
-                  title="Close (மூடுக)"
+                  title="Close"
                 >
                   <X size={18} />
                 </button>
@@ -2063,15 +2063,15 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
               {/* Summary Cards */}
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '12px', marginBottom: '16px' }}>
                 <div style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', padding: '10px 14px', borderRadius: '8px' }}>
-                  <div style={{ fontSize: '0.74rem', color: '#166534', fontWeight: '700' }}>மொத்த ரொக்க வரவு (Cash Receipts)</div>
+                  <div style={{ fontSize: '0.74rem', color: '#166534', fontWeight: '700' }}>Total Cash Receipts</div>
                   <div style={{ fontSize: '1.25rem', fontWeight: '900', color: '#15803d', marginTop: '2px' }}>{formatINR(totalCashReceived)}</div>
                 </div>
                 <div style={{ background: '#fef2f2', border: '1px solid #fecaca', padding: '10px 14px', borderRadius: '8px' }}>
-                  <div style={{ fontSize: '0.74rem', color: '#991b1b', fontWeight: '700' }}>மொத்த ரொக்க பட்டுவாடா / செலவு (Cash Payments)</div>
+                  <div style={{ fontSize: '0.74rem', color: '#991b1b', fontWeight: '700' }}>Total Cash Payments</div>
                   <div style={{ fontSize: '1.25rem', fontWeight: '900', color: '#dc2626', marginTop: '2px' }}>{formatINR(totalCashDisbursed)}</div>
                 </div>
                 <div style={{ background: '#eff6ff', border: '1px solid #bfdbfe', padding: '10px 14px', borderRadius: '8px' }}>
-                  <div style={{ fontSize: '0.74rem', color: '#1e40af', fontWeight: '700' }}>அலுவலக ரொக்க கையிருப்பு (Office Cash Balance)</div>
+                  <div style={{ fontSize: '0.74rem', color: '#1e40af', fontWeight: '700' }}>Office Cash Balance</div>
                   <div style={{ fontSize: '1.25rem', fontWeight: '900', color: '#1e3a8a', marginTop: '2px' }}>{formatINR(cashBalance)}</div>
                 </div>
               </div>
@@ -2094,7 +2094,7 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
                   )}
                 </div>
                 <span style={{ fontSize: '0.80rem', color: '#64748b' }}>
-                  காட்டப்படும் பதிவுகள்: <strong>{filteredCashRecords.length}</strong> / {cashReceiptRecords.length}
+                  Showing Records: <strong>{filteredCashRecords.length}</strong> / {cashReceiptRecords.length}
                 </span>
               </div>
 
@@ -2118,7 +2118,7 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
                     {filteredCashRecords.length === 0 ? (
                       <tr>
                         <td colSpan={9} style={{ textAlign: 'center', padding: '24px', color: '#94a3b8' }}>
-                          எந்த ரொக்கப் பதிவும் இல்லை (No Cash records found).
+                          No Cash records found.
                         </td>
                       </tr>
                     ) : (
@@ -2164,7 +2164,7 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
                     )}
                     <tr className="modal-total-row">
                       <td colSpan={6} style={{ color: '#166534', fontWeight: '800' }}>
-                        TOTAL CASH BOOK TRANSACTIONS (மொத்த ரொக்கப் பரிவர்த்தனைகள்)
+                        TOTAL CASH BOOK TRANSACTIONS
                       </td>
                       <td style={{ textAlign: 'right', fontFamily: 'Consolas', fontWeight: '900', color: '#16a34a' }}>
                         {formatINR(totalCashReceived)}
@@ -2182,7 +2182,7 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
 
             <div className="report-modal-footer">
               <button type="button" className="btn-modal-close" onClick={() => setCashReceiptsModalOpen(false)}>
-                மூடுக (Close Window)
+                Close Window
               </button>
             </div>
           </div>
@@ -2203,7 +2203,7 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
                     Due Sheet Register Report (Live)
                   </h3>
                   <span style={{ fontSize: '0.78rem', color: '#f3e8ff' }}>
-                    ட்யூ ஷீட் பதிவேடு (நேரடி செலவு & நிலுவை அறிக்கை)
+                    Due Sheet Register Statement
                   </span>
                 </div>
               </div>
@@ -2228,7 +2228,7 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
                   type="button" 
                   className="report-modal-close-btn" 
                   onClick={() => setDueSheetModalOpen(false)}
-                  title="Close (மூடுக)"
+                  title="Close"
                 >
                   <X size={18} />
                 </button>
@@ -2303,7 +2303,7 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
 
             <div className="report-modal-footer">
               <button type="button" className="btn-modal-close" onClick={() => setDueSheetModalOpen(false)}>
-                மூடுக (Close Window)
+                Close Window
               </button>
             </div>
           </div>
@@ -2324,7 +2324,7 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
                     Account Book Tally Statement (Live)
                   </h3>
                   <span style={{ fontSize: '0.78rem', color: '#dbeafe' }}>
-                    கணக்குப் புத்தக ஒப்புமை (நேரடி சரிபார்ப்பு அறிக்கை)
+                    Account Book Tally Statement
                   </span>
                 </div>
               </div>
@@ -2341,7 +2341,7 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
                   type="button" 
                   className="report-modal-close-btn" 
                   onClick={() => setTallyModalOpen(false)}
-                  title="Close (மூடுக)"
+                  title="Close"
                 >
                   <X size={18} />
                 </button>
@@ -2411,7 +2411,7 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
 
             <div className="report-modal-footer">
               <button type="button" className="btn-modal-close" onClick={() => setTallyModalOpen(false)}>
-                மூடுக (Close Window)
+                Close Window
               </button>
             </div>
           </div>
@@ -2425,6 +2425,47 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
           <span>❤️</span> Service to Society & Better Healthcare
         </div>
       </footer>
+
+      {/* LEDGER CASH BOOK ENTRY MODAL DIALOG */}
+      {isNewEntryModalOpen && (
+        <div 
+          style={{
+            position: 'fixed',
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            backgroundColor: 'rgba(15, 23, 42, 0.65)',
+            backdropFilter: 'blur(3px)',
+            WebkitBackdropFilter: 'blur(3px)',
+            zIndex: 3000,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '16px',
+            overflowY: 'auto'
+          }}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setIsNewEntryModalOpen(false);
+          }}
+        >
+          <div style={{ width: '100%', maxWidth: '820px', maxHeight: '96vh', overflowY: 'auto', borderRadius: '18px' }}>
+            <CashBookEntryForm 
+              onClose={() => setIsNewEntryModalOpen(false)}
+              onSuccess={(savedDate, newTx) => {
+                const state = getStoredState();
+                setCashBalance(state.cashBalance || 0.00);
+                setBankBalance(state.bankBalance || 0.00);
+                setGenAccountBankBalance(state.genAccountBankBalance || 0.00);
+                setTotalReceipt(state.totalReceipt || 0.00);
+                setTotalExpenditure(state.totalExpenditure || 0.00);
+                triggerAlert('success', 'Entry ' + (newTx?.voucherNo || '') + ' saved and posted to Ledger Cash Book.');
+              }}
+            />
+          </div>
+        </div>
+      )}
+  
     </div>
   );
 };

@@ -4,7 +4,7 @@ import {
   Users, Shield, Book, Landmark, FolderOpen, CreditCard, ScrollText, GitCommit, UserPlus, FileBox,
   FileText, Briefcase, Activity, Syringe, GraduationCap, Building2, Ticket, CheckSquare, Settings, Lock,
   ArrowDown, ArrowUp, Edit3, ClipboardList, BookOpen, BarChart2, FileDigit, CalendarDays, CalendarRange,
-  Wallet, HeartPulse, CheckCircle2, ArrowRight, ArrowDownRight, Layers, ArrowLeft
+  Wallet, HeartPulse, CheckCircle2, ArrowRight, ArrowDownRight, Layers, ArrowLeft, Database, Check, ExternalLink
 } from 'lucide-react';
 import { GHVDM_CASH_FLOW_STORAGE_KEY } from './CashBalanceTallyDashboard';
 
@@ -13,10 +13,82 @@ const formatINR = (val) => {
   return '₹ ' + num.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 };
 
+const INPUT_FORMS_MAPPING = [
+  {
+    id: 'CASH',
+    title: '1. Cash Entry Form (ரொக்க உள்ளீட்டுப் படிவம்)',
+    totalFields: 5,
+    themeColor: '#059669',
+    badge: '5 Fields',
+    description: 'Used for physical cash receipts and direct cash disbursements across hospital account heads.',
+    fields: [
+      { no: 1, name: 'Date', type: 'Date Picker', validation: 'Strict ISO Date (YYYY-MM-DD)', dbField: 'transactionDate', ledgerCol: 'Date', impact: 'Recorded in Daily Cash Book date column' },
+      { no: 2, name: 'Head / Account Head', type: 'Select Dropdown', validation: 'Hospital Account Heads (UDPR, PA GEN, Blood Bank, etc.)', dbField: 'ledger.id / ledgerName', ledgerCol: 'Ledger Name', impact: 'Posts directly under selected Account Head ledger' },
+      { no: 3, name: 'Amount (₹)', type: 'Integer Numeric', validation: 'Whole Rupees (No Decimals / 0.26 disallowed, 0 accepted)', dbField: 'receiptAmount / expenditureAmount', ledgerCol: 'Debit (₹) / Credit (₹)', impact: 'Receipt: Increases Cash In-Hand | Payment: Deducts Cash In-Hand' },
+      { no: 4, name: 'Paid To / Received From', type: 'Select + Text', validation: 'Direction (Payment/Received) + Party/Person name', dbField: 'payee / particulars prefix', ledgerCol: 'Payee / Particulars', impact: 'Appears in transaction description and vouchers' },
+      { no: 5, name: 'Purpose / Particulars', type: 'Text / Textarea', validation: 'Required transaction description / bill reference', dbField: 'details / particulars', ledgerCol: 'Particulars', impact: 'Saved to Ledger Cash Book audit trail' }
+    ],
+    summary: 'Save Action: Auto-generates CR-XXXXXX voucher → Posts to Ledger Cash Book → Updates Cash Balance & Total Receipts/Payments.'
+  },
+  {
+    id: 'CHEQUE',
+    title: '2. Cheque Entry Form (காசோலை உள்ளீட்டுப் படிவம்)',
+    totalFields: 11,
+    themeColor: '#2563eb',
+    badge: '11 Fields',
+    description: 'Used for cheque disbursements and bank receipts linked with SBI General Account and other bank accounts.',
+    fields: [
+      { no: 1, name: 'Date', type: 'Date Picker', validation: 'Strict Date (YYYY-MM-DD)', dbField: 'transactionDate', ledgerCol: 'Date', impact: 'Posting date in Cheque Register & Ledger' },
+      { no: 2, name: 'Cheque No.', type: 'Text Input', validation: 'Required Cheque Number (e.g. 001245, 582104)', dbField: 'chequeNo', ledgerCol: 'Cheque No.', impact: 'Primary Cheque identifier for Bank Reconciliation' },
+      { no: 3, name: 'Head / Account Head', type: 'Select Dropdown', validation: 'Hospital Account Heads (UDPR, PA GEN, etc.)', dbField: 'ledger.id / ledgerName', ledgerCol: 'Ledger Name', impact: 'Allocates expense to specific Ledger Head' },
+      { no: 4, name: 'Drawing / Issuing Officer', type: 'Text Input', validation: 'Officer title (Default: Medical Superintendent / Issuing Officer)', dbField: 'drawingOfficer', ledgerCol: 'Department / Officer', impact: 'Authorizing officer recorded on voucher' },
+      { no: 5, name: 'Amount (₹)', type: 'Integer Numeric', validation: 'Whole Rupees (No Decimals / 0.26 disallowed, 0 accepted)', dbField: 'expenditureAmount / receiptAmount', ledgerCol: 'Debit (₹) / Credit (₹)', impact: 'Deducts from General Account Bank Balance (SBI)' },
+      { no: 6, name: 'Payee', type: 'Text Input', validation: 'Payee / Vendor / Organization name', dbField: 'payee', ledgerCol: 'Payee / Particulars', impact: 'Party in whose name cheque is issued' },
+      { no: 7, name: 'Account / Cheque Details', type: 'Text Input', validation: 'Bank Account / Treasury Code (e.g. 0401)', dbField: 'accountDetails / remarks', ledgerCol: 'Reference No.', impact: 'Treasury & internal accounting reference' },
+      { no: 8, name: 'Date (Cheque Date)', type: 'Date Picker', validation: 'Valid Cheque / Clearing Date', dbField: 'chequeDate', ledgerCol: 'Cheque Date', impact: 'Date written on the physical cheque' },
+      { no: 9, name: 'Bank Details', type: 'Select Dropdown', validation: 'SBI General Account / Canara / Indian Bank', dbField: 'bankDetails', ledgerCol: 'Bank Account', impact: 'Specific bank account from which funds disburse' },
+      { no: 10, name: 'Payment Details', type: 'Select Dropdown', validation: 'Payment (Out) or Receipt (In)', dbField: 'paymentDetails', ledgerCol: 'Type (Payment/Receipt)', impact: 'Debit/Credit classification in Bank Book' },
+      { no: 11, name: 'Purpose', type: 'Text / Textarea', validation: 'Purpose / Invoice number / Detailed reason', dbField: 'details / particulars', ledgerCol: 'Particulars / Narration', impact: 'Audit trail and transaction history' }
+    ],
+    summary: 'Save Action: Auto-generates CHQ-XXXXXX voucher → Posts to Ledger Cash Book → Updates General Bank Balance & Expenditure.'
+  },
+  {
+    id: 'DEPOSIT',
+    title: '3. General Bank Deposit Form (பொது வங்கி டெபாசிட் படிவம்)',
+    totalFields: 4,
+    themeColor: '#0f766e',
+    badge: '4 Fields',
+    description: 'Used for Contra transfers: depositing physical currency from Office Locker Cash into General Bank Account (SBI).',
+    fields: [
+      { no: 1, name: 'Deposit Amount (₹)', type: 'Integer Numeric', validation: 'Whole Rupees (Cannot exceed Cash In-Hand)', dbField: 'depositAmount', ledgerCol: 'Contra Transfer (₹)', impact: 'Deducts Cash Balance & Increases General Bank Balance by equal amount' },
+      { no: 2, name: 'Bank Account', type: 'Select Dropdown', validation: 'SBI - General Account (A/C: 10923847291)', dbField: 'bankAccount', ledgerCol: 'Bank Name', impact: 'Target Bank Account receiving deposit' },
+      { no: 3, name: 'Deposit Date', type: 'Date Picker', validation: 'Deposit date at bank branch', dbField: 'depositDate', ledgerCol: 'Deposit Date', impact: 'Bank deposit date' },
+      { no: 4, name: 'Pay-in Slip / Challan No.', type: 'Text Input', validation: 'Bank counterfoil or challan slip number', dbField: 'challanNo', ledgerCol: 'Challan / Slip No.', impact: 'Bank deposit voucher reference' }
+    ],
+    summary: 'Save Action: Deducts Cash In-Hand → Increases General Bank Balance → Total (Cash + Bank) remains constant. No Due Sheet created.'
+  },
+  {
+    id: 'DUESHEET',
+    title: '4. Due Sheet Entry & Settlement Form (ட்யூ ஷீட் செலவு & சரிசெய்தல் படிவம்)',
+    totalFields: 4,
+    themeColor: '#7e22ce',
+    badge: '4 Fields',
+    description: 'Used for recording patient emergency welfare expenses, temporary advances, and subsequent voucher adjustments.',
+    fields: [
+      { no: 1, name: 'Due Sheet No.', type: 'Read-only Key', validation: 'Auto-generated sequence: DS-0001, DS-0002...', dbField: 'dueSheetNo', ledgerCol: 'Due Sheet No.', impact: 'Unique primary tracking key for advance/due' },
+      { no: 2, name: 'Date', type: 'Date Picker', validation: 'Transaction date', dbField: 'entryDate', ledgerCol: 'Date', impact: 'Date of disbursement or adjustment' },
+      { no: 3, name: 'Particulars / Details', type: 'Text Input', validation: 'Patient emergency welfare / purpose details', dbField: 'particulars', ledgerCol: 'Particulars', impact: 'Reason for temporary advance' },
+      { no: 4, name: 'Amount (₹)', type: 'Integer Numeric', validation: 'Advance amount or settlement amount', dbField: 'expenditureAmount / adjustedAmount', ledgerCol: 'Due Amount / Paid Amount', impact: 'Deducts Cash Balance → Tracked in Due Sheet Pending until settled' }
+    ],
+    summary: 'Save Action: Deducts Cash In-Hand → Creates Due Sheet Register entry → Updates Due Sheet Pending balance.'
+  }
+];
+
 const AccountsMap = ({ setActiveTab }) => {
-  const [cashBalance, setCashBalance] = useState(50000.00);
-  const [bankBalance, setBankBalance] = useState(1613263.04);
+  const [cashBalance, setCashBalance] = useState(0.00);
+  const [bankBalance, setBankBalance] = useState(0.00);
   const [dueSheetExpenseTotal, setDueSheetExpenseTotal] = useState(0.00);
+  const [selectedFormTab, setSelectedFormTab] = useState('CASH');
 
   useEffect(() => {
     try {
@@ -31,6 +103,7 @@ const AccountsMap = ({ setActiveTab }) => {
   }, []);
 
   const totalCashBank = cashBalance + bankBalance;
+  const currentForm = INPUT_FORMS_MAPPING.find(f => f.id === selectedFormTab) || INPUT_FORMS_MAPPING[0];
 
   return (
     <div className="accounts-map-container">
@@ -64,6 +137,166 @@ const AccountsMap = ({ setActiveTab }) => {
         <p className="map-subtitle">
           முக்கிய நோக்கம் : அனைத்து வரவு, செலவு, வங்கி, Due Sheet, Cash Book, Closing, Reports ஆகியவற்றை ஒருங்கிணைத்து பராமரித்தல்
         </p>
+      </div>
+
+      {/* ═════════════════════════════════════════════════════════════════════════ */}
+      {/* ★ PROMINENT SECTION: ALL INPUT FORMS COMPLETE FIELD MAPPING TABLE         */}
+      {/* ═════════════════════════════════════════════════════════════════════════ */}
+      <div style={{
+        background: '#ffffff',
+        borderRadius: '14px',
+        border: '2px solid #2563eb',
+        padding: '1.5rem',
+        marginBottom: '2rem',
+        boxShadow: '0 4px 20px rgba(37, 99, 235, 0.09)'
+      }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '12px', marginBottom: '1rem' }}>
+          <div>
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', background: '#dbeafe', color: '#1d4ed8', padding: '4px 12px', borderRadius: '20px', fontSize: '0.75rem', fontWeight: '800', letterSpacing: '0.05em', marginBottom: '6px' }}>
+              <Database size={14} /> COMPLETE INPUT FORMS ARCHITECTURE &amp; FIELD MAPPING
+            </div>
+            <h2 style={{ fontSize: '1.35rem', fontWeight: '800', color: '#1e3a8a', margin: '0 0 4px 0' }}>
+              அனைத்து இன்புட் படிவங்களின் விரிவான மேப்பிங் (Input Forms to Ledger Cash Book)
+            </h2>
+            <p style={{ margin: 0, fontSize: '0.85rem', color: '#64748b' }}>
+              படிவங்களின் ஒவ்வொரு புலமும் (Fields) எவ்வாறு டேட்டாபேஸ் மற்றும் Ledger Cash Book உடன் தானாக மேப் ஆகிறது என்பதன் நேரடி வரைபடம்
+            </p>
+          </div>
+
+          {setActiveTab && (
+            <button
+              onClick={() => setActiveTab('Tally Dashboard')}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '8px',
+                padding: '10px 18px',
+                background: '#2563eb',
+                color: '#ffffff',
+                border: 'none',
+                borderRadius: '8px',
+                fontWeight: '700',
+                fontSize: '0.9rem',
+                cursor: 'pointer',
+                boxShadow: '0 2px 8px rgba(37, 99, 235, 0.25)'
+              }}
+            >
+              <span>+ Open New Entry Modal</span>
+              <ExternalLink size={16} />
+            </button>
+          )}
+        </div>
+
+        {/* Form Selector Tabs */}
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', marginBottom: '1.25rem', borderBottom: '2px solid #e2e8f0', paddingBottom: '10px' }}>
+          {INPUT_FORMS_MAPPING.map(tab => (
+            <button
+              key={tab.id}
+              onClick={() => setSelectedFormTab(tab.id)}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '8px',
+                padding: '8px 16px',
+                borderRadius: '8px',
+                border: selectedFormTab === tab.id ? `2px solid ${tab.themeColor}` : '1.5px solid #cbd5e1',
+                background: selectedFormTab === tab.id ? `${tab.themeColor}15` : '#ffffff',
+                color: selectedFormTab === tab.id ? tab.themeColor : '#475569',
+                fontWeight: '800',
+                fontSize: '0.88rem',
+                cursor: 'pointer',
+                transition: 'all 0.2s ease'
+              }}
+            >
+              <span>{tab.title}</span>
+              <span style={{
+                background: selectedFormTab === tab.id ? tab.themeColor : '#e2e8f0',
+                color: selectedFormTab === tab.id ? '#ffffff' : '#475569',
+                fontSize: '0.72rem',
+                padding: '2px 8px',
+                borderRadius: '12px',
+                fontWeight: '700'
+              }}>
+                {tab.badge}
+              </span>
+            </button>
+          ))}
+        </div>
+
+        {/* Selected Form Description */}
+        <div style={{ background: '#f8fafc', padding: '12px 16px', borderRadius: '8px', borderLeft: `4px solid ${currentForm.themeColor}`, marginBottom: '1rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+          <div style={{ fontSize: '0.88rem', color: '#334155' }}>
+            <strong>நோக்கம்:</strong> {currentForm.description}
+          </div>
+          <div style={{ fontSize: '0.80rem', fontWeight: '700', color: currentForm.themeColor }}>
+            மொத்த கட்டங்கள் (Fields): <strong>{currentForm.totalFields}</strong>
+          </div>
+        </div>
+
+        {/* Mapping Table */}
+        <div style={{ overflowX: 'auto', borderRadius: '8px', border: '1px solid #cbd5e1' }}>
+          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.84rem', textAlign: 'left', backgroundColor: '#ffffff' }}>
+            <thead>
+              <tr style={{ background: '#f1f5f9', borderBottom: '2px solid #cbd5e1', color: '#1e293b' }}>
+                <th style={{ padding: '10px 12px', width: '50px', textAlign: 'center' }}>No</th>
+                <th style={{ padding: '10px 12px', fontWeight: '800' }}>Form Field Title (படிவத்தின் தலைப்பு)</th>
+                <th style={{ padding: '10px 12px', fontWeight: '800' }}>Input Control Type (வகை)</th>
+                <th style={{ padding: '10px 12px', fontWeight: '800' }}>Validation Rules (கட்டுப்பாடு)</th>
+                <th style={{ padding: '10px 12px', fontWeight: '800' }}>Database / API Column</th>
+                <th style={{ padding: '10px 12px', fontWeight: '800' }}>Ledger Cash Book Column</th>
+                <th style={{ padding: '10px 12px', fontWeight: '800' }}>Live Balance Impact</th>
+              </tr>
+            </thead>
+            <tbody>
+              {currentForm.fields.map((f, idx) => (
+                <tr key={f.no} style={{ borderBottom: '1px solid #e2e8f0', background: idx % 2 === 0 ? '#ffffff' : '#fafafa' }}>
+                  <td style={{ padding: '10px 12px', textAlign: 'center' }}>
+                    <span style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      width: '24px',
+                      height: '24px',
+                      borderRadius: '50%',
+                      background: currentForm.themeColor,
+                      color: '#ffffff',
+                      fontWeight: '800',
+                      fontSize: '0.78rem'
+                    }}>
+                      {f.no}
+                    </span>
+                  </td>
+                  <td style={{ padding: '10px 12px', fontWeight: '700', color: '#0f172a' }}>
+                    {f.name}
+                  </td>
+                  <td style={{ padding: '10px 12px', color: '#475569' }}>
+                    <span style={{ background: '#e2e8f0', padding: '3px 8px', borderRadius: '4px', fontSize: '0.75rem', fontWeight: '600' }}>
+                      {f.type}
+                    </span>
+                  </td>
+                  <td style={{ padding: '10px 12px', color: '#166534', fontWeight: '600', fontSize: '0.80rem' }}>
+                    {f.validation}
+                  </td>
+                  <td style={{ padding: '10px 12px', fontFamily: 'monospace', color: '#0369a1', fontWeight: '700', fontSize: '0.80rem' }}>
+                    {f.dbField}
+                  </td>
+                  <td style={{ padding: '10px 12px', fontWeight: '700', color: '#b91c1c', fontSize: '0.80rem' }}>
+                    {f.ledgerCol}
+                  </td>
+                  <td style={{ padding: '10px 12px', color: '#334155', fontSize: '0.80rem' }}>
+                    {f.impact}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+
+        {/* Summary Footer */}
+        <div style={{ marginTop: '12px', padding: '10px 14px', background: '#ecfdf5', border: '1px solid #a7f3d0', borderRadius: '8px', fontSize: '0.82rem', color: '#065f46', display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <CheckCircle2 size={16} color="#059669" />
+          <span><strong>தானியங்கி ஒருங்கிணைப்பு (Automatic Posting):</strong> {currentForm.summary}</span>
+        </div>
       </div>
 
       {/* ═════════════════════════════════════════════════════════════════════════ */}

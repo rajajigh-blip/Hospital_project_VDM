@@ -1,497 +1,355 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { 
   Calendar, 
-  Target, 
-  Link2, 
   Hash, 
   FileText, 
-  MapPin, 
+  Building2, 
+  UserCheck, 
+  User, 
+  CreditCard, 
+  Landmark, 
   ArrowLeftRight, 
-  ArrowDown, 
-  ArrowUp, 
   Save, 
   X, 
-  Lightbulb, 
-  ShieldCheck, 
   CheckCircle, 
-  AlertCircle 
+  AlertCircle,
+  IndianRupee,
+  Layers,
+  FileCheck
 } from 'lucide-react';
 import './CashBookEntryModal.css';
-import StrictDateInput from './StrictDateInput';
+import { GHVDM_CASH_FLOW_STORAGE_KEY } from './CashBalanceTallyDashboard';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
 
-const CashBookEntryForm = ({ 
+const DEFAULT_ACCOUNT_HEADS = [
+  { id: 1, ledgerName: 'UDPR' },
+  { id: 2, ledgerName: 'PA GEN' },
+  { id: 3, ledgerName: 'Blood Bank' },
+  { id: 4, ledgerName: 'Training Fee' },
+  { id: 5, ledgerName: 'Hospital Service' },
+  { id: 6, ledgerName: 'Sale of X-Ray Films + ECG' },
+  { id: 7, ledgerName: 'Other Receipts' },
+  { id: 8, ledgerName: 'Subsidiary Cash Book' },
+  { id: 9, ledgerName: 'HMF Bank' },
+  { id: 10, ledgerName: 'PCPNDT Act Bank' },
+  { id: 11, ledgerName: 'DNB' },
+  { id: 12, ledgerName: 'PWS' },
+  { id: 13, ledgerName: 'General Bank' }
+];
+
+export default function CashBookEntryForm({ 
   ledgers = [], 
   onSuccess, 
   onClose, 
   defaultLedger = '', 
-  editTransaction = null 
-}) => {
-  const [entryType, setEntryType] = useState('LEDGER'); // 'LEDGER', 'DUE_SHEET', 'DUE_SHEET_ADJ'
-  const [selectedLedgerId, setSelectedLedgerId] = useState('');
-  
-  const [formData, setFormData] = useState({
-    date: new Date().toISOString().split('T')[0],
-    referenceType: 'CR No',
-    referenceNumber: '',
-    details: '',
-    address: '',
-    transferMode: 'BANK',
-    receiptAmount: '',
-    paymentAmount: ''
+  editTransaction = null,
+  initialEntryType = 'CASH' // 'CASH' or 'CHEQUE'
+}) {
+  // Entry Type: 'CASH' (5 fields) or 'CHEQUE' (11 fields)
+  const [entryType, setEntryType] = useState(() => {
+    if (editTransaction) {
+      return editTransaction.chequeNo || editTransaction.transactionMode === 'BANK' ? 'CHEQUE' : 'CASH';
+    }
+    return initialEntryType;
   });
-  
+
+  const getTodayISO = () => new Date().toISOString().split('T')[0];
+
+  // Combined Account Heads (from API ledgers or defaults)
+  const accountHeads = ledgers && ledgers.length > 0 ? ledgers : DEFAULT_ACCOUNT_HEADS;
+
+  // Form State
+  const [formData, setFormData] = useState({
+    // Common
+    date: getTodayISO(),
+    head: defaultLedger && defaultLedger !== 'All' ? defaultLedger : (accountHeads[0]?.ledgerName || 'UDPR'),
+    amount: '',
+    
+    // Cash Specific
+    paidToReceivedFrom: '',
+    purposeParticulars: '',
+    cashFlowType: 'Payment', // 'Payment' or 'Received'
+
+    // Cheque Specific
+    chequeNo: '',
+    drawingOfficer: 'Medical Superintendent / Issuing Officer',
+    payee: '',
+    accountChequeDetails: 'SBI A/C: 10923847291 / Treasury Code: 0401',
+    chequeDate: getTodayISO(),
+    bankDetails: 'State Bank of India - 10923847291',
+    paymentDetails: 'Payment (Out)',
+    chequePurpose: ''
+  });
+
   const [loading, setLoading] = useState(false);
   const [msg, setMsg] = useState({ type: '', text: '' });
 
-  // Navigation refs in exact order: 2 -> 3.1/3.2/3.3 -> 4 -> 5 -> 6 -> 7 -> 8 -> 9 -> 10 -> 2
-  const targetSelectRef = useRef(null);
-  const refChequeRadioRef = useRef(null);
-  const refCrRadioRef = useRef(null);
-  const refVrRadioRef = useRef(null);
-  const refNumberInputRef = useRef(null);
-  const detailsInputRef = useRef(null);
-  const addressInputRef = useRef(null);
-  const modeCashRadioRef = useRef(null);
-  const modeBankRadioRef = useRef(null);
-  const receiptInputRef = useRef(null);
-  const paymentInputRef = useRef(null);
-  const saveButtonRef = useRef(null);
-  const dateInputRef = useRef(null);
+  // Focus refs
+  const firstInputRef = useRef(null);
 
-  // Initial focus on Step 2 (Select Target)
   useEffect(() => {
     const timer = setTimeout(() => {
-      if (targetSelectRef.current) {
-        targetSelectRef.current.focus();
-      }
-    }, 120);
+      if (firstInputRef.current) firstInputRef.current.focus();
+    }, 100);
     return () => clearTimeout(timer);
-  }, []);
+  }, [entryType]);
 
+  // If editing an existing transaction
   useEffect(() => {
     if (editTransaction) {
-      setEntryType('LEDGER');
-      if (editTransaction.ledger) {
-        setSelectedLedgerId(editTransaction.ledger.id ? editTransaction.ledger.id.toString() : '');
-      }
-      let refType = 'CR No';
-      let refNum = '';
-      if (editTransaction.chequeNo) {
-        refType = 'Cheque No';
-        refNum = editTransaction.chequeNo;
-      } else if (editTransaction.voucherNo) {
-        refType = 'Vr No';
-        refNum = editTransaction.voucherNo;
-      }
-
-      let rawDetails = editTransaction.details || editTransaction.particulars || '';
-      let parsedDetails = rawDetails;
-      let parsedAddress = '';
-      if (rawDetails.includes(' | ')) {
-        const parts = rawDetails.split(' | ');
-        parsedDetails = parts[0];
-        parsedAddress = parts.slice(1).join(' | ');
+      const isCheque = Boolean(editTransaction.chequeNo || editTransaction.transactionMode === 'BANK');
+      setEntryType(isCheque ? 'CHEQUE' : 'CASH');
+      
+      const lName = editTransaction.ledger?.ledgerName || editTransaction.ledgerName || defaultLedger || 'UDPR';
+      let amtStr = '0';
+      if (editTransaction.receiptAmount !== undefined && editTransaction.receiptAmount !== null && editTransaction.receiptAmount !== '') {
+        const num = Math.floor(Number(editTransaction.receiptAmount));
+        amtStr = String(isNaN(num) ? 0 : num);
+      } else if (editTransaction.expenditureAmount !== undefined && editTransaction.expenditureAmount !== null && editTransaction.expenditureAmount !== '') {
+        const num = Math.floor(Number(editTransaction.expenditureAmount));
+        amtStr = String(isNaN(num) ? 0 : num);
+      } else if (editTransaction.amount !== undefined && editTransaction.amount !== null && editTransaction.amount !== '') {
+        const num = Math.floor(Number(editTransaction.amount));
+        amtStr = String(isNaN(num) ? 0 : num);
       }
 
-      setFormData({
-        date: editTransaction.transactionDate || new Date().toISOString().split('T')[0],
-        referenceType: refType,
-        referenceNumber: refNum || '',
-        details: parsedDetails,
-        address: parsedAddress,
-        transferMode: editTransaction.transactionMode || 'BANK',
-        receiptAmount: editTransaction.receiptAmount && Number(editTransaction.receiptAmount) > 0 ? Math.floor(Number(editTransaction.receiptAmount)).toString() : '',
-        paymentAmount: editTransaction.expenditureAmount && Number(editTransaction.expenditureAmount) > 0 ? Math.floor(Number(editTransaction.expenditureAmount)).toString() : ''
-      });
-    } else if (defaultLedger && defaultLedger !== 'All' && ledgers.length > 0) {
-      const normalized = defaultLedger.replace(' + ECG', '').replace(' Act Bank', '').toLowerCase();
-      const found = ledgers.find(l => 
-        l.ledgerName.toLowerCase() === defaultLedger.toLowerCase() ||
-        l.ledgerName.toLowerCase() === normalized
-      );
-      if (found) {
-        setEntryType('LEDGER');
-        setSelectedLedgerId(found.id.toString());
-      }
+      setFormData(prev => ({
+        ...prev,
+        date: editTransaction.transactionDate || getTodayISO(),
+        head: lName,
+        amount: amtStr,
+        paidToReceivedFrom: editTransaction.payee || editTransaction.particulars || '',
+        purposeParticulars: editTransaction.details || editTransaction.particulars || '',
+        cashFlowType: editTransaction.receiptAmount > 0 ? 'Received' : 'Payment',
+        chequeNo: editTransaction.chequeNo || '',
+        drawingOfficer: editTransaction.drawingOfficer || 'Medical Superintendent / Issuing Officer',
+        payee: editTransaction.payee || editTransaction.details || '',
+        accountChequeDetails: editTransaction.accountDetails || 'SBI A/C: 10923847291 / Treasury Code: 0401',
+        chequeDate: editTransaction.chequeDate || editTransaction.transactionDate || getTodayISO(),
+        bankDetails: editTransaction.bankDetails || 'State Bank of India - 10923847291',
+        paymentDetails: editTransaction.paymentDetails || (editTransaction.receiptAmount > 0 ? 'Receipt (In)' : 'Payment (Out)'),
+        chequePurpose: editTransaction.details || editTransaction.particulars || ''
+      }));
     }
-  }, [defaultLedger, ledgers, editTransaction]);
+  }, [editTransaction, defaultLedger]);
 
-  const handleTargetChange = (e) => {
-    const val = e.target.value;
-    if (!val) {
-      setEntryType('');
-      setSelectedLedgerId('');
-      return;
-    }
-    
-    if (val === 'DUE_SHEET' || val === 'DUE_SHEET_ADJ') {
-      setEntryType(val);
-      setSelectedLedgerId('');
-      setFormData(prev => ({ ...prev, transferMode: 'BANK' }));
-    } else if (val.startsWith('LEDGER_')) {
-      setEntryType('LEDGER');
-      setSelectedLedgerId(val.replace('LEDGER_', ''));
-    }
+  const handleInputChange = (field, value) => {
+    setFormData(prev => ({ ...prev, [field]: value }));
   };
 
-  const handleInputChange = (e) => {
-    const { name, value } = e.target;
-    setFormData(prev => ({ ...prev, [name]: value }));
-  };
-
-  // Strictly integer: no decimals, no dots, no negative, no zero, 500.20 -> 500
+  // Strictly integer amount: no decimals (0.26 disallowed, 456.26 -> 456), 0 is accepted
   const cleanIntegerAmount = (val) => {
-    if (!val) return '';
+    if (val === '' || val === null || val === undefined) return '';
     let str = String(val);
     if (str.includes('.')) {
       str = str.split('.')[0];
     }
     str = str.replace(/\D/g, '');
-    str = str.replace(/^0+/, '');
+    if (str.length > 1 && str.startsWith('0')) {
+      str = str.replace(/^0+/, '') || '0';
+    }
     return str;
   };
 
-  const handleAmountChange = (e, field) => {
-    const cleanVal = cleanIntegerAmount(e.target.value);
-    setFormData(prev => ({ ...prev, [field]: cleanVal }));
-  };
-
-  // Mutually exclusive: Receipt entered -> Payment disabled; Payment entered -> Receipt disabled
-  const isReceiptActive = Boolean(formData.receiptAmount && formData.receiptAmount.length > 0);
-  const isPaymentActive = Boolean(formData.paymentAmount && formData.paymentAmount.length > 0);
-  const isReceiptDisabled = isPaymentActive;
-  const isPaymentDisabled = isReceiptActive;
-
-  const incrementVoucherNo = (currentNo) => {
-    if (!currentNo) return '';
-    const match = currentNo.match(/^(.*?)(\d+)$/);
-    if (match) {
-      const prefix = match[1];
-      const numStr = match[2];
-      const nextNum = parseInt(numStr, 10) + 1;
-      const nextNumPadded = nextNum.toString().padStart(numStr.length, '0');
-      return `${prefix}${nextNumPadded}`;
-    }
-    return currentNo;
-  };
-
-  // --- STRICT ENTER / TAB KEYBOARD NAVIGATION HANDLERS ---
-  // Date: Step 1 (tabIndex = -1, skipped in sequence)
-  const handleDateKeyDown = (e) => {
-    if (e.key === 'Enter') {
+  const handleAmountKeyDown = (e) => {
+    // Strictly block decimal point '.', comma ',', minus '-', 'e', 'E'
+    if (e.key === '.' || e.key === ',' || e.key === '-' || e.key === 'e' || e.key === 'E') {
       e.preventDefault();
-      targetSelectRef.current?.focus();
     }
   };
 
-  // 2 -> Select Target
-  const handleTargetKeyDown = (e) => {
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      if (formData.referenceType === 'CR No') {
-        refCrRadioRef.current?.focus();
-      } else if (formData.referenceType === 'Vr No') {
-        refVrRadioRef.current?.focus();
-      } else {
-        refChequeRadioRef.current?.focus();
-      }
-    }
-  };
-
-  // 3.1, 3.2, 3.3 -> Reference Type Radios
-  const handleRefRadioKeyDown = (e, currentType) => {
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      refNumberInputRef.current?.focus();
-    } else if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
-      e.preventDefault();
-      if (currentType === 'Cheque No') {
-        setFormData(p => ({ ...p, referenceType: 'CR No' }));
-        refCrRadioRef.current?.focus();
-      } else if (currentType === 'CR No') {
-        setFormData(p => ({ ...p, referenceType: 'Vr No' }));
-        refVrRadioRef.current?.focus();
-      }
-    } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
-      e.preventDefault();
-      if (currentType === 'Vr No') {
-        setFormData(p => ({ ...p, referenceType: 'CR No' }));
-        refCrRadioRef.current?.focus();
-      } else if (currentType === 'CR No') {
-        setFormData(p => ({ ...p, referenceType: 'Cheque No' }));
-        refChequeRadioRef.current?.focus();
-      }
-    }
-  };
-
-  // 4 -> Reference Number
-  const handleRefNumberKeyDown = (e) => {
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      detailsInputRef.current?.focus();
-    }
-  };
-
-  // 5 -> Details
-  const handleDetailsKeyDown = (e) => {
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      addressInputRef.current?.focus();
-    }
-  };
-
-  // 6 -> Address
-  const handleAddressKeyDown = (e) => {
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      if (formData.transferMode === 'CASH') {
-        modeCashRadioRef.current?.focus();
-      } else {
-        modeBankRadioRef.current?.focus();
-      }
-    }
-  };
-
-  // 7 -> Transfer Mode (CASH / BANK)
-  const handleModeRadioKeyDown = (e, currentMode) => {
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      if (isPaymentActive) {
-        paymentInputRef.current?.focus();
-      } else {
-        receiptInputRef.current?.focus();
-      }
-    } else if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
-      e.preventDefault();
-      setFormData(p => ({ ...p, transferMode: 'BANK' }));
-      modeBankRadioRef.current?.focus();
-    } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
-      e.preventDefault();
-      setFormData(p => ({ ...p, transferMode: 'CASH' }));
-      modeCashRadioRef.current?.focus();
-    }
-  };
-
-  // 8 -> Receipt (₹)
-  const handleReceiptKeyDown = (e) => {
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      const rVal = parseInt(formData.receiptAmount || '0', 10);
-      if (rVal > 0) {
-        saveButtonRef.current?.focus();
-      } else if (!isPaymentDisabled) {
-        paymentInputRef.current?.focus();
-      } else {
-        saveButtonRef.current?.focus();
-      }
-    }
-  };
-
-  // 9 -> Payment (₹)
-  const handlePaymentKeyDown = (e) => {
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      saveButtonRef.current?.focus();
-    }
-  };
-
-  // Amount input key guard: disallow dot, minus, plus, e, E, comma, and disallow leading 0
-  const handleAmountInputKeyDown = (e, field) => {
-    if (['.', '-', '+', 'e', 'E', ','].includes(e.key)) {
-      e.preventDefault();
-      return;
-    }
-
-    const currentVal = field === 'receipt' ? formData.receiptAmount : formData.paymentAmount;
-    if (e.key === '0' && (!currentVal || currentVal === '')) {
-      e.preventDefault();
-      return;
-    }
-
-    if (e.key === 'Enter') {
-      if (field === 'receipt') {
-        handleReceiptKeyDown(e);
-      } else {
-        handlePaymentKeyDown(e);
-      }
-    }
-  };
-
-  // Handle Form Submission
+  // Automatic Ledger Posting and Balance Update Handler
   const handleSubmit = async (e) => {
-    if (e) e.preventDefault();
+    e.preventDefault();
     setMsg({ type: '', text: '' });
 
-    if (!entryType || (entryType === 'LEDGER' && !selectedLedgerId)) {
-      setMsg({ type: 'error', text: 'Please select a Ledger or Due Sheet' });
-      targetSelectRef.current?.focus();
+    // Validate: 0 is explicitly allowed when entered or edited
+    if (formData.amount === '' || formData.amount === null || formData.amount === undefined) {
+      setMsg({ type: 'error', text: 'Please enter an amount.' });
       return;
     }
 
-    if (!formData.transferMode) {
-      setMsg({ type: 'error', text: 'Please select a Transfer Mode (CASH or BANK)' });
+    const parsedAmount = parseInt(formData.amount, 10);
+    if (isNaN(parsedAmount) || parsedAmount < 0) {
+      setMsg({ type: 'error', text: 'Please enter a valid amount (0 or greater).' });
       return;
     }
 
-    if (!formData.details) {
-      setMsg({ type: 'error', text: 'Please enter Details' });
-      detailsInputRef.current?.focus();
-      return;
-    }
-
-    const receipt = formData.receiptAmount ? parseInt(formData.receiptAmount, 10) : 0;
-    const payment = formData.paymentAmount ? parseInt(formData.paymentAmount, 10) : 0;
-
-    if (receipt <= 0 && payment <= 0) {
-      setMsg({ type: 'error', text: 'Amount must be greater than 0' });
-      if (!isReceiptDisabled) {
-        receiptInputRef.current?.focus();
-      } else {
-        paymentInputRef.current?.focus();
-      }
-      return;
-    }
-
-    if (receipt > 0 && payment > 0) {
-      setMsg({ type: 'error', text: 'Cannot enter both Receipt and Payment amounts simultaneously' });
+    if (entryType === 'CHEQUE' && !formData.chequeNo?.trim()) {
+      setMsg({ type: 'error', text: 'Please enter Cheque Number.' });
       return;
     }
 
     setLoading(true);
 
     try {
-      let url = '';
-      let payload = {};
+      const isCash = entryType === 'CASH';
+      const isPayment = isCash 
+        ? formData.cashFlowType === 'Payment' 
+        : formData.paymentDetails.toLowerCase().includes('payment');
 
-      const mode = formData.transferMode === 'CASH' ? 'CASH' : 'BANK';
+      const receiptAmt = !isPayment ? parsedAmount : 0;
+      const paymentAmt = isPayment ? parsedAmount : 0;
 
-      // Ensure API receives ISO date YYYY-MM-DD
-      const apiDate = /^\d{2}-\d{2}-\d{4}$/.test(formData.date) 
-        ? `${formData.date.split('-')[2]}-${formData.date.split('-')[1]}-${formData.date.split('-')[0]}`
-        : formData.date;
+      const matchedHead = accountHeads.find(h => 
+        h.ledgerName.toLowerCase() === formData.head.toLowerCase()
+      ) || { id: 1, ledgerName: formData.head };
 
-      // Combine details and address cleanly
-      let combinedDetails = formData.details ? formData.details.trim() : '';
-      if (formData.address && formData.address.trim()) {
-        combinedDetails = `${combinedDetails} | ${formData.address.trim()}`;
+      const voucherCode = isCash 
+        ? `CR-${Date.now().toString().slice(-6)}` 
+        : `CHQ-${formData.chequeNo || Date.now().toString().slice(-6)}`;
+
+      const particularsText = isCash
+        ? `${formData.paidToReceivedFrom ? formData.paidToReceivedFrom + ' - ' : ''}${formData.purposeParticulars}`
+        : `${formData.payee ? formData.payee + ' - ' : ''}${formData.chequePurpose || formData.accountChequeDetails}`;
+
+      // 1. Transaction Payload
+      const transactionRecord = {
+        id: editTransaction ? editTransaction.id : Date.now(),
+        transactionDate: formData.date,
+        ledger: { id: matchedHead.id, ledgerName: matchedHead.ledgerName },
+        ledgerName: matchedHead.ledgerName,
+        transactionMode: isCash ? 'CASH' : 'BANK',
+        voucherNo: voucherCode,
+        chequeNo: isCash ? null : formData.chequeNo,
+        chequeDate: isCash ? null : formData.chequeDate,
+        drawingOfficer: isCash ? null : formData.drawingOfficer,
+        payee: isCash ? formData.paidToReceivedFrom : formData.payee,
+        bankDetails: isCash ? null : formData.bankDetails,
+        paymentDetails: isCash ? formData.cashFlowType : formData.paymentDetails,
+        particulars: particularsText.trim(),
+        details: particularsText.trim(),
+        receiptAmount: receiptAmt,
+        expenditureAmount: paymentAmt,
+        currentBalance: 0,
+        status: 'Posted',
+        createdAt: new Date().toISOString()
+      };
+
+      // 2. Post to API
+      let apiSuccess = false;
+      try {
+        const res = await fetch(`${API_BASE_URL}/api/accounts/transactions`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${localStorage.getItem('accountsToken') || ''}`
+          },
+          body: JSON.stringify(transactionRecord)
+        });
+        if (res.ok) apiSuccess = true;
+      } catch (networkErr) {
+        console.warn('API backend not reachable, persisting locally', networkErr);
       }
 
-      if (entryType === 'LEDGER') {
-        url = `${API_BASE_URL}/api/accounts/transactions`;
-        payload = {
-          id: editTransaction ? editTransaction.id : undefined,
-          transactionDate: apiDate,
-          ledger: { id: parseInt(selectedLedgerId) },
-          transactionMode: mode,
-          particulars: combinedDetails,
-          details: combinedDetails,
-          voucherNo: (formData.referenceType === 'CR No' || formData.referenceType === 'Vr No') ? (formData.referenceNumber && formData.referenceNumber.trim() ? formData.referenceNumber.trim() : null) : null,
-          chequeNo: formData.referenceType === 'Cheque No' ? (formData.referenceNumber && formData.referenceNumber.trim() ? formData.referenceNumber.trim() : null) : null,
-          receiptAmount: receipt,
-          expenditureAmount: payment
-        };
+      // 3. AUTOMATIC LEDGER POSTING & BALANCE UPDATE (Local Storage Cache)
+      // Read current state
+      let storedState = {
+        openingBalance: 0.00,
+        totalReceipt: 0.00,
+        totalExpenditure: 0.00,
+        cashBalance: 0.00,
+        bankBalance: 0.00,
+        genAccountBankBalance: 0.00,
+        dueSheetExpenseTotal: 0.00,
+        dueSheets: []
+      };
+
+      try {
+        const rawState = localStorage.getItem(GHVDM_CASH_FLOW_STORAGE_KEY);
+        if (rawState) storedState = { ...storedState, ...JSON.parse(rawState) };
+      } catch (e) {}
+
+      // Update Balances
+      const updatedTotalReceipt = (Number(storedState.totalReceipt) || 0) + receiptAmt;
+      const updatedTotalExpenditure = (Number(storedState.totalExpenditure) || 0) + paymentAmt;
+      
+      let updatedCashBalance = Number(storedState.cashBalance) || 0;
+      let updatedBankBalance = Number(storedState.bankBalance) || 0;
+      let updatedGenBankBalance = Number(storedState.genAccountBankBalance) || 0;
+
+      if (isCash) {
+        updatedCashBalance = isPayment 
+          ? Math.max(0, updatedCashBalance - paymentAmt) 
+          : updatedCashBalance + receiptAmt;
       } else {
-        url = `${API_BASE_URL}/api/accounts/duesheet`;
-        payload = {
-          entryDate: apiDate,
-          particulars: combinedDetails,
-          details: combinedDetails,
-          expenditureAmount: entryType === 'DUE_SHEET' ? payment : 0,
-          adjustedAmount: entryType === 'DUE_SHEET_ADJ' ? receipt : 0,
-          remarks: formData.referenceNumber,
-          adjustedBillDetails: formData.referenceNumber
-        };
+        updatedBankBalance = isPayment 
+          ? Math.max(0, updatedBankBalance - paymentAmt) 
+          : updatedBankBalance + receiptAmt;
+        updatedGenBankBalance = isPayment 
+          ? Math.max(0, updatedGenBankBalance - paymentAmt) 
+          : updatedGenBankBalance + receiptAmt;
       }
 
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: { 
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${localStorage.getItem('accountsToken')}` 
-        },
-        body: JSON.stringify(payload)
+      const updatedState = {
+        ...storedState,
+        totalReceipt: updatedTotalReceipt,
+        totalExpenditure: updatedTotalExpenditure,
+        cashBalance: updatedCashBalance,
+        bankBalance: updatedBankBalance,
+        genAccountBankBalance: updatedGenBankBalance
+      };
+
+      // Persist State
+      try {
+        localStorage.setItem(GHVDM_CASH_FLOW_STORAGE_KEY, JSON.stringify(updatedState));
+      } catch (e) {}
+
+      // Store in offline transactions list
+      try {
+        const existingTx = JSON.parse(localStorage.getItem('ghvdm_cash_flow_transactions') || '[]');
+        const updatedTxList = [transactionRecord, ...existingTx.filter(t => t.id !== transactionRecord.id)];
+        localStorage.setItem('ghvdm_cash_flow_transactions', JSON.stringify(updatedTxList));
+      } catch (e) {}
+
+      // Dispatch global custom event so all open tabs / dashboards update their balance live
+      window.dispatchEvent(new CustomEvent('ghvdm_ledger_updated', { 
+        detail: { transaction: transactionRecord, updatedState } 
+      }));
+
+      setMsg({ 
+        type: 'success', 
+        text: `${isCash ? 'Cash Entry' : 'Cheque Entry'} saved successfully. Ledger Cash Book and Balances updated.` 
       });
 
-      if (res.ok) {
-        setMsg({ type: 'success', text: 'Entry Saved Successfully.' });
-        
-        const nextCrVrNo = incrementVoucherNo(formData.referenceNumber);
-
-        setFormData(prev => ({
-          ...prev,
-          referenceNumber: nextCrVrNo,
-          details: '',
-          address: '',
-          receiptAmount: '',
-          paymentAmount: ''
-        }));
-
-        if (onSuccess) onSuccess(formData.date);
-
-        // Sequence: 10 -> Save, 2 -> மீண்டும் Select Target
-        setTimeout(() => {
-          if (targetSelectRef.current) {
-            targetSelectRef.current.focus();
-          }
-        }, 120);
-      } else {
-        const errData = await res.text();
-        setMsg({ type: 'error', text: errData || 'Failed to save entry.' });
+      if (onSuccess) {
+        onSuccess(formData.date, transactionRecord);
       }
+
+      // Smooth close after brief notification
+      setTimeout(() => {
+        if (onClose) onClose();
+      }, 700);
+
     } catch (err) {
-      setMsg({ type: 'error', text: 'Network error. Please try again.' });
+      console.error(err);
+      setMsg({ type: 'error', text: 'Error saving entry: ' + (err.message || 'Unknown error') });
     } finally {
       setLoading(false);
     }
   };
 
-  const handleClearOrClose = () => {
-    if (onClose) {
-      onClose();
-    } else {
-      setFormData({
-        date: new Date().toISOString().split('T')[0],
-        referenceType: 'CR No',
-        referenceNumber: '',
-        details: '',
-        address: '',
-        transferMode: 'BANK',
-        receiptAmount: '',
-        paymentAmount: ''
-      });
-      setSelectedLedgerId('');
-      setEntryType('LEDGER');
-      setMsg({ type: '', text: '' });
-      setTimeout(() => targetSelectRef.current?.focus(), 80);
-    }
-  };
-
   return (
-    <div className="cb-modal-card">
-      {/* Modal Header */}
+    <div className={`cb-modal-card ${entryType === 'CASH' ? 'theme-cash' : 'theme-cheque'}`}>
+      
+      {/* 1. Clean Modal Header */}
       <div className="cb-modal-header">
         <div className="cb-header-left">
           <div className="cb-header-icon-book">
-            ₹
+            {entryType === 'CASH' ? '💵' : '💳'}
           </div>
           <div className="cb-header-titles">
             <h2 className="cb-modal-main-title">
-              {editTransaction ? 'Edit Cash Book Entry' : 'New Cash Book Entry'}
+              LEDGER CASH BOOK – CASH / CHEQUE ENTRY
             </h2>
             <div className="cb-modal-sub-title">
-              Record your daily cash transactions easily
+              ACCOUNTS MANAGEMENT — GOVERNMENT HOSPITAL VRIDHACHALAM
             </div>
           </div>
         </div>
 
         <div className="cb-header-right">
-          <div className="cb-cursive-tag">
-            <div>Simple</div>
-            <div>Secure</div>
-            <div>Smart</div>
-          </div>
           {onClose && (
             <button 
               type="button" 
@@ -499,16 +357,44 @@ const CashBookEntryForm = ({
               onClick={onClose}
               title="Close"
             >
-              ✕
+              <X size={20} />
             </button>
           )}
         </div>
       </div>
 
-      {/* Modal Form */}
+      {/* 2. Prominent Entry Type Selector */}
+      <div className="cb-type-selector-bar">
+        <span className="cb-type-label">Entry Type:</span>
+        <div className="cb-type-options">
+          <label className={`cb-type-btn ${entryType === 'CASH' ? 'active-cash' : ''}`}>
+            <input 
+              type="radio" 
+              name="entryType" 
+              value="CASH" 
+              checked={entryType === 'CASH'}
+              onChange={() => { setEntryType('CASH'); setMsg({ type: '', text: '' }); }}
+            />
+            <span>Cash Entry</span>
+          </label>
+
+          <label className={`cb-type-btn ${entryType === 'CHEQUE' ? 'active-cheque' : ''}`}>
+            <input 
+              type="radio" 
+              name="entryType" 
+              value="CHEQUE" 
+              checked={entryType === 'CHEQUE'}
+              onChange={() => { setEntryType('CHEQUE'); setMsg({ type: '', text: '' }); }}
+            />
+            <span>Cheque Entry</span>
+          </label>
+        </div>
+      </div>
+
+      {/* 3. Modal Form: Question : Answer Sequential Layout */}
       <form onSubmit={handleSubmit} className="cb-modal-form">
         
-        {/* Alert Notifications */}
+        {/* Alerts */}
         {msg.text && (
           <div className={`cb-alert-msg ${msg.type === 'success' ? 'cb-alert-success' : 'cb-alert-error'}`}>
             {msg.type === 'success' ? <CheckCircle size={18} /> : <AlertCircle size={18} />}
@@ -516,372 +402,362 @@ const CashBookEntryForm = ({
           </div>
         )}
 
-        {/* ROW 1: Date (tabIndex = -1, skipped in cycle) */}
-        <div className="cb-form-row">
-          <div className="cb-number-badge cb-num-1">1</div>
-          <div className="cb-icon-box cb-icon-1">
-            <Calendar size={20} />
-          </div>
-          <div className="cb-label-wrap">
-            <div className="cb-field-label">Date <span className="cb-req-star">*</span></div>
-            <div className="cb-field-desc">Entry date</div>
-          </div>
-          <div className="cb-control-wrap">
-            <input 
-              type="date" 
-              name="date" 
-              ref={dateInputRef}
-              value={formData.date} 
-              onChange={handleInputChange} 
-              onKeyDown={handleDateKeyDown}
-              tabIndex={-1}
-              required 
-              className="cb-text-input cb-date-input" 
-            />
-          </div>
-        </div>
-
-        {/* ROW 2: Select Target (Enter / Tab starts here) */}
-        <div className="cb-form-row">
-          <div className="cb-number-badge cb-num-2">2</div>
-          <div className="cb-icon-box cb-icon-2">
-            <Target size={20} />
-          </div>
-          <div className="cb-label-wrap">
-            <div className="cb-field-label">1. Select Target <span className="cb-req-star">*</span></div>
-            <div className="cb-field-desc">Choose the transaction category</div>
-          </div>
-          <div className="cb-control-wrap">
-            <select 
-              ref={targetSelectRef}
-              tabIndex={1}
-              value={entryType === 'LEDGER' ? `LEDGER_${selectedLedgerId}` : entryType}
-              onChange={handleTargetChange}
-              onKeyDown={handleTargetKeyDown}
-              className="cb-select-input cb-target-select"
-            >
-              <option value="" className="cb-target-placeholder">-- Select Target Category --</option>
-              <optgroup label="Ledgers">
-                {ledgers.map(l => (
-                  <option key={l.id} value={`LEDGER_${l.id}`}>{l.ledgerName}</option>
-                ))}
-              </optgroup>
-              <optgroup label="Due Sheet">
-                <option value="DUE_SHEET">Due Sheet Entry (Expenditure)</option>
-                <option value="DUE_SHEET_ADJ">Due Sheet Adjustment (Receipt)</option>
-              </optgroup>
-            </select>
-          </div>
-        </div>
-
-        {/* ROW 3: Reference Type (3.1 Cheque No, 3.2 CR No, 3.3 Vr No) */}
-        <div className="cb-form-row">
-          <div className="cb-number-badge cb-num-3">3</div>
-          <div className="cb-icon-box cb-icon-3">
-            <Link2 size={20} />
-          </div>
-          <div className="cb-label-wrap">
-            <div className="cb-field-label">Reference Type</div>
-            <div className="cb-field-desc">Cheque / CR / Vr</div>
-          </div>
-          <div className="cb-control-wrap">
-            <div className="cb-radio-group">
-              {/* 3.1 Cheque No */}
-              <label 
-                className={`cb-radio-card ${formData.referenceType === 'Cheque No' ? 'selected-blue' : ''}`}
-                onClick={() => setFormData(p => ({ ...p, referenceType: 'Cheque No' }))}
-              >
+        {/* ══════════════════════════════════════════════════════════════════ */}
+        {/* CASE A: CASH ENTRY — EXACTLY 5 SEQUENTIAL FIELDS                  */}
+        {/* ══════════════════════════════════════════════════════════════════ */}
+        {entryType === 'CASH' && (
+          <>
+            {/* 1. Date */}
+            <div className="cb-form-row">
+              <div className="cb-number-badge cb-num-cash">1</div>
+              <div className="cb-label-wrap">
+                <div className="cb-field-label">Date <span className="cb-req-star">*</span></div>
+              </div>
+              <div className="cb-control-wrap">
                 <input 
-                  type="radio" 
-                  name="referenceType" 
-                  value="Cheque No"
-                  ref={refChequeRadioRef}
-                  tabIndex={2}
-                  checked={formData.referenceType === 'Cheque No'} 
-                  onChange={handleInputChange}
-                  onKeyDown={(e) => handleRefRadioKeyDown(e, 'Cheque No')}
-                  className="cb-radio-input"
+                  type="date" 
+                  ref={firstInputRef}
+                  value={formData.date} 
+                  onChange={(e) => handleInputChange('date', e.target.value)} 
+                  required 
+                  className="cb-text-input" 
                 />
-                <span>Cheque No</span>
-              </label>
-
-              {/* 3.2 CR No */}
-              <label 
-                className={`cb-radio-card ${formData.referenceType === 'CR No' ? 'selected-blue' : ''}`}
-                onClick={() => setFormData(p => ({ ...p, referenceType: 'CR No' }))}
-              >
-                <input 
-                  type="radio" 
-                  name="referenceType" 
-                  value="CR No"
-                  ref={refCrRadioRef}
-                  tabIndex={3}
-                  checked={formData.referenceType === 'CR No'} 
-                  onChange={handleInputChange}
-                  onKeyDown={(e) => handleRefRadioKeyDown(e, 'CR No')}
-                  className="cb-radio-input"
-                />
-                <span>CR No</span>
-              </label>
-
-              {/* 3.3 Vr No */}
-              <label 
-                className={`cb-radio-card ${formData.referenceType === 'Vr No' ? 'selected-blue' : ''}`}
-                onClick={() => setFormData(p => ({ ...p, referenceType: 'Vr No' }))}
-              >
-                <input 
-                  type="radio" 
-                  name="referenceType" 
-                  value="Vr No"
-                  ref={refVrRadioRef}
-                  tabIndex={4}
-                  checked={formData.referenceType === 'Vr No'} 
-                  onChange={handleInputChange}
-                  onKeyDown={(e) => handleRefRadioKeyDown(e, 'Vr No')}
-                  className="cb-radio-input"
-                />
-                <span>Vr No</span>
-              </label>
+              </div>
             </div>
-          </div>
-        </div>
 
-        {/* ROW 4: Reference Number */}
-        <div className="cb-form-row">
-          <div className="cb-number-badge cb-num-4">4</div>
-          <div className="cb-icon-box cb-icon-4">
-            <Hash size={20} />
-          </div>
-          <div className="cb-label-wrap">
-            <div className="cb-field-label">Reference Number</div>
-            <div className="cb-field-desc">Voucher or Cheque number</div>
-          </div>
-          <div className="cb-control-wrap">
-            <input 
-              type="text" 
-              name="referenceNumber" 
-              ref={refNumberInputRef}
-              tabIndex={5}
-              value={formData.referenceNumber} 
-              onChange={handleInputChange} 
-              onKeyDown={handleRefNumberKeyDown}
-              placeholder="e.g. 1001" 
-              className="cb-text-input" 
-            />
-          </div>
-        </div>
+            {/* 2. Head / Account Head */}
+            <div className="cb-form-row">
+              <div className="cb-number-badge cb-num-cash">2</div>
+              <div className="cb-label-wrap">
+                <div className="cb-field-label">Head / Account Head <span className="cb-req-star">*</span></div>
+              </div>
+              <div className="cb-control-wrap">
+                <select 
+                  value={formData.head} 
+                  onChange={(e) => handleInputChange('head', e.target.value)}
+                  className="cb-select-input"
+                  required
+                >
+                  <option value="">-- Select Head --</option>
+                  {accountHeads.map(h => (
+                    <option key={h.id || h.ledgerName} value={h.ledgerName}>
+                      {h.ledgerName}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
 
-        {/* ROW 5: Details */}
-        <div className="cb-form-row">
-          <div className="cb-number-badge cb-num-5">5</div>
-          <div className="cb-icon-box cb-icon-5">
-            <FileText size={20} />
-          </div>
-          <div className="cb-label-wrap">
-            <div className="cb-field-label">Details <span className="cb-req-star">*</span></div>
-            <div className="cb-field-desc">Particulars / Narration</div>
-          </div>
-          <div className="cb-control-wrap">
-            <input 
-              type="text" 
-              name="details" 
-              ref={detailsInputRef}
-              tabIndex={6}
-              value={formData.details} 
-              onChange={handleInputChange} 
-              onKeyDown={handleDetailsKeyDown}
-              required 
-              placeholder="Particulars..." 
-              className="cb-text-input" 
-            />
-          </div>
-        </div>
+            {/* 3. Amount (₹) */}
+            <div className="cb-form-row">
+              <div className="cb-number-badge cb-num-cash">3</div>
+              <div className="cb-label-wrap">
+                <div className="cb-field-label">Amount (₹) <span className="cb-req-star">*</span></div>
+              </div>
+              <div className="cb-control-wrap">
+                <div className="cb-currency-wrap">
+                  <input 
+                    type="text" 
+                    inputMode="numeric"
+                    pattern="[0-9]*"
+                    placeholder="0" 
+                    value={formData.amount} 
+                    onChange={(e) => handleInputChange('amount', cleanIntegerAmount(e.target.value))}
+                    onKeyDown={handleAmountKeyDown}
+                    required 
+                    className="cb-text-input cb-currency-input" 
+                  />
+                  <span className="cb-rupee-symbol">₹</span>
+                </div>
+              </div>
+            </div>
 
-        {/* ROW 6: Address */}
-        <div className="cb-form-row">
-          <div className="cb-number-badge cb-num-6">6</div>
-          <div className="cb-icon-box cb-icon-6">
-            <MapPin size={20} />
-          </div>
-          <div className="cb-label-wrap">
-            <div className="cb-field-label">Address</div>
-            <div className="cb-field-desc">Party / Payee Address</div>
-          </div>
-          <div className="cb-control-wrap">
-            <input 
-              type="text" 
-              name="address" 
-              ref={addressInputRef}
-              tabIndex={7}
-              value={formData.address} 
-              onChange={handleInputChange} 
-              onKeyDown={handleAddressKeyDown}
-              placeholder="Address / Party info..." 
-              className="cb-text-input" 
-            />
-          </div>
-        </div>
-
-        {/* ROW 7: Transfer Mode */}
-        <div className="cb-form-row">
-          <div className="cb-number-badge cb-num-7">7</div>
-          <div className="cb-icon-box cb-icon-7">
-            <ArrowLeftRight size={20} />
-          </div>
-          <div className="cb-label-wrap">
-            <div className="cb-field-label">Transfer Mode</div>
-            <div className="cb-field-desc">CASH or BANK</div>
-          </div>
-          <div className="cb-control-wrap">
-            <div className="cb-mode-group">
-              {/* CASH */}
-              <label 
-                className={`cb-mode-card ${formData.transferMode === 'CASH' ? 'cash-selected' : ''}`}
-                onClick={() => setFormData(p => ({ ...p, transferMode: 'CASH' }))}
-              >
+            {/* 4. Paid To / Received From */}
+            <div className="cb-form-row">
+              <div className="cb-number-badge cb-num-cash">4</div>
+              <div className="cb-label-wrap">
+                <div className="cb-field-label">Paid To / Received From <span className="cb-req-star">*</span></div>
+              </div>
+              <div className="cb-control-wrap" style={{ display: 'flex', gap: '8px' }}>
+                <select 
+                  value={formData.cashFlowType} 
+                  onChange={(e) => handleInputChange('cashFlowType', e.target.value)}
+                  style={{ width: '130px' }}
+                  className="cb-select-input"
+                >
+                  <option value="Payment">Paid To</option>
+                  <option value="Received">Received From</option>
+                </select>
                 <input 
-                  type="radio" 
-                  name="transferMode" 
-                  value="CASH" 
-                  ref={modeCashRadioRef}
-                  tabIndex={8}
-                  checked={formData.transferMode === 'CASH'} 
-                  onChange={handleInputChange}
-                  onKeyDown={(e) => handleModeRadioKeyDown(e, 'CASH')}
-                  className="cb-radio-input"
+                  type="text" 
+                  placeholder="Enter person / department / vendor name" 
+                  value={formData.paidToReceivedFrom} 
+                  onChange={(e) => handleInputChange('paidToReceivedFrom', e.target.value)}
+                  required 
+                  className="cb-text-input" 
+                  style={{ flex: 1 }}
                 />
-                <span>CASH</span>
-              </label>
+              </div>
+            </div>
 
-              {/* BANK */}
-              <label 
-                className={`cb-mode-card ${formData.transferMode === 'BANK' ? 'bank-selected' : ''}`}
-                onClick={() => setFormData(p => ({ ...p, transferMode: 'BANK' }))}
-              >
+            {/* 5. Purpose / Particulars */}
+            <div className="cb-form-row">
+              <div className="cb-number-badge cb-num-cash">5</div>
+              <div className="cb-label-wrap">
+                <div className="cb-field-label">Purpose / Particulars <span className="cb-req-star">*</span></div>
+              </div>
+              <div className="cb-control-wrap">
+                <textarea 
+                  rows={2}
+                  placeholder="Enter purpose or details of cash entry" 
+                  value={formData.purposeParticulars} 
+                  onChange={(e) => handleInputChange('purposeParticulars', e.target.value)}
+                  required 
+                  className="cb-text-input cb-textarea-input" 
+                />
+              </div>
+            </div>
+          </>
+        )}
+
+        {/* ══════════════════════════════════════════════════════════════════ */}
+        {/* CASE B: CHEQUE ENTRY — EXACTLY 11 SEQUENTIAL FIELDS                */}
+        {/* ══════════════════════════════════════════════════════════════════ */}
+        {entryType === 'CHEQUE' && (
+          <>
+            {/* 1. Date */}
+            <div className="cb-form-row">
+              <div className="cb-number-badge cb-num-cheque">1</div>
+              <div className="cb-label-wrap">
+                <div className="cb-field-label">Date <span className="cb-req-star">*</span></div>
+              </div>
+              <div className="cb-control-wrap">
                 <input 
-                  type="radio" 
-                  name="transferMode" 
-                  value="BANK" 
-                  ref={modeBankRadioRef}
-                  tabIndex={9}
-                  checked={formData.transferMode === 'BANK'} 
-                  onChange={handleInputChange}
-                  onKeyDown={(e) => handleModeRadioKeyDown(e, 'BANK')}
-                  className="cb-radio-input"
+                  type="date" 
+                  ref={firstInputRef}
+                  value={formData.date} 
+                  onChange={(e) => handleInputChange('date', e.target.value)} 
+                  required 
+                  className="cb-text-input" 
                 />
-                <span>BANK</span>
-              </label>
+              </div>
             </div>
-          </div>
-        </div>
 
-        {/* ROW 8: Receipt (₹) */}
-        <div className="cb-form-row">
-          <div className="cb-number-badge cb-num-8">8</div>
-          <div className="cb-icon-box cb-icon-8">
-            <ArrowDown size={20} />
-          </div>
-          <div className="cb-label-wrap">
-            <div className="cb-field-label" style={{ color: '#15803d' }}>Receipt (₹)</div>
-            <div className="cb-field-desc">Incoming credit amount</div>
-          </div>
-          <div className="cb-control-wrap">
-            <div className={`cb-currency-wrap ${isReceiptDisabled ? 'is-disabled' : ''}`}>
-              <input 
-                type="text" 
-                inputMode="numeric"
-                pattern="[0-9]*"
-                name="receiptAmount" 
-                ref={receiptInputRef}
-                tabIndex={isReceiptDisabled ? -1 : 10}
-                value={formData.receiptAmount} 
-                onChange={(e) => handleAmountChange(e, 'receiptAmount')} 
-                onKeyDown={(e) => handleAmountInputKeyDown(e, 'receipt')}
-                disabled={isReceiptDisabled}
-                placeholder={isReceiptDisabled ? 'Disabled' : 'e.g. 500'} 
-                className={`cb-currency-input cb-currency-receipt ${isReceiptDisabled ? 'cb-input-disabled' : ''}`} 
-              />
-              <span className="cb-rupee-symbol cb-rupee-receipt">₹</span>
+            {/* 2. Cheque No. */}
+            <div className="cb-form-row">
+              <div className="cb-number-badge cb-num-cheque">2</div>
+              <div className="cb-label-wrap">
+                <div className="cb-field-label">Cheque No. <span className="cb-req-star">*</span></div>
+              </div>
+              <div className="cb-control-wrap">
+                <input 
+                  type="text" 
+                  placeholder="e.g. 001245 or 582104" 
+                  value={formData.chequeNo} 
+                  onChange={(e) => handleInputChange('chequeNo', e.target.value)}
+                  required 
+                  className="cb-text-input" 
+                />
+              </div>
             </div>
-          </div>
-        </div>
 
-        {/* ROW 9: Payment (₹) */}
-        <div className="cb-form-row">
-          <div className="cb-number-badge cb-num-9">9</div>
-          <div className="cb-icon-box cb-icon-9">
-            <ArrowUp size={20} />
-          </div>
-          <div className="cb-label-wrap">
-            <div className="cb-field-label" style={{ color: '#b91c1c' }}>Payment (₹)</div>
-            <div className="cb-field-desc">Outgoing debit amount</div>
-          </div>
-          <div className="cb-control-wrap">
-            <div className={`cb-currency-wrap ${isPaymentDisabled ? 'is-disabled' : ''}`}>
-              <input 
-                type="text" 
-                inputMode="numeric"
-                pattern="[0-9]*"
-                name="paymentAmount" 
-                ref={paymentInputRef}
-                tabIndex={isPaymentDisabled ? -1 : 11}
-                value={formData.paymentAmount} 
-                onChange={(e) => handleAmountChange(e, 'paymentAmount')} 
-                onKeyDown={(e) => handleAmountInputKeyDown(e, 'payment')}
-                disabled={isPaymentDisabled}
-                placeholder={isPaymentDisabled ? 'Disabled' : 'e.g. 20000'} 
-                className={`cb-currency-input cb-currency-payment ${isPaymentDisabled ? 'cb-input-disabled' : ''}`} 
-              />
-              <span className="cb-rupee-symbol cb-rupee-payment">₹</span>
+            {/* 3. Head / Account Head */}
+            <div className="cb-form-row">
+              <div className="cb-number-badge cb-num-cheque">3</div>
+              <div className="cb-label-wrap">
+                <div className="cb-field-label">Head / Account Head <span className="cb-req-star">*</span></div>
+              </div>
+              <div className="cb-control-wrap">
+                <select 
+                  value={formData.head} 
+                  onChange={(e) => handleInputChange('head', e.target.value)}
+                  className="cb-select-input"
+                  required
+                >
+                  <option value="">-- Select Head --</option>
+                  {accountHeads.map(h => (
+                    <option key={h.id || h.ledgerName} value={h.ledgerName}>
+                      {h.ledgerName}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
-          </div>
-        </div>
 
-        {/* ROW 10: Actions (Save / Cancel) */}
-        <div className="cb-form-row-action">
-          <div className="cb-number-badge cb-num-10">10</div>
-          <div className="cb-icon-box cb-icon-10">
-            <Save size={20} />
-          </div>
-          <div className="cb-buttons-wrap">
-            <button 
-              type="submit" 
-              ref={saveButtonRef}
-              tabIndex={12}
-              disabled={loading} 
-              className="cb-btn-save"
-            >
-              <Save size={20} />
-              <span>{loading ? 'Saving...' : 'Save'}</span>
-            </button>
-            <button 
-              type="button" 
-              tabIndex={13}
-              onClick={handleClearOrClose} 
-              className="cb-btn-cancel"
-            >
-              <X size={20} />
-              <span>Cancel</span>
-            </button>
-          </div>
+            {/* 4. Drawing / Issuing Officer */}
+            <div className="cb-form-row">
+              <div className="cb-number-badge cb-num-cheque">4</div>
+              <div className="cb-label-wrap">
+                <div className="cb-field-label">Drawing / Issuing Officer</div>
+              </div>
+              <div className="cb-control-wrap">
+                <input 
+                  type="text" 
+                  placeholder="Drawing Officer / Issuing Officer" 
+                  value={formData.drawingOfficer} 
+                  onChange={(e) => handleInputChange('drawingOfficer', e.target.value)}
+                  className="cb-text-input" 
+                />
+              </div>
+            </div>
+
+            {/* 5. Amount (₹) */}
+            <div className="cb-form-row">
+              <div className="cb-number-badge cb-num-cheque">5</div>
+              <div className="cb-label-wrap">
+                <div className="cb-field-label">Amount (₹) <span className="cb-req-star">*</span></div>
+              </div>
+              <div className="cb-control-wrap">
+                <div className="cb-currency-wrap">
+                  <input 
+                    type="text" 
+                    inputMode="numeric"
+                    pattern="[0-9]*"
+                    placeholder="0" 
+                    value={formData.amount} 
+                    onChange={(e) => handleInputChange('amount', cleanIntegerAmount(e.target.value))}
+                    onKeyDown={handleAmountKeyDown}
+                    required 
+                    className="cb-text-input cb-currency-input" 
+                  />
+                  <span className="cb-rupee-symbol">₹</span>
+                </div>
+              </div>
+            </div>
+
+            {/* 6. Payee */}
+            <div className="cb-form-row">
+              <div className="cb-number-badge cb-num-cheque">6</div>
+              <div className="cb-label-wrap">
+                <div className="cb-field-label">Payee / Person <span className="cb-req-star">*</span></div>
+              </div>
+              <div className="cb-control-wrap">
+                <input 
+                  type="text" 
+                  placeholder="e.g. ABC Traders / Hospital Supplies / Person Name" 
+                  value={formData.payee} 
+                  onChange={(e) => handleInputChange('payee', e.target.value)}
+                  required 
+                  className="cb-text-input" 
+                />
+              </div>
+            </div>
+
+            {/* 7. Account / Cheque Details */}
+            <div className="cb-form-row">
+              <div className="cb-number-badge cb-num-cheque">7</div>
+              <div className="cb-label-wrap">
+                <div className="cb-field-label">Account No. / Treasury</div>
+              </div>
+              <div className="cb-control-wrap">
+                <input 
+                  type="text" 
+                  placeholder="Account No. / Treasury Code / Details" 
+                  value={formData.accountChequeDetails} 
+                  onChange={(e) => handleInputChange('accountChequeDetails', e.target.value)}
+                  className="cb-text-input" 
+                />
+              </div>
+            </div>
+
+            {/* 8. Date (Cheque Date / Bank Date) */}
+            <div className="cb-form-row">
+              <div className="cb-number-badge cb-num-cheque">8</div>
+              <div className="cb-label-wrap">
+                <div className="cb-field-label">Cheque Date / Bank Date <span className="cb-req-star">*</span></div>
+              </div>
+              <div className="cb-control-wrap">
+                <input 
+                  type="date" 
+                  value={formData.chequeDate} 
+                  onChange={(e) => handleInputChange('chequeDate', e.target.value)} 
+                  required 
+                  className="cb-text-input" 
+                />
+              </div>
+            </div>
+
+            {/* 9. Bank Details */}
+            <div className="cb-form-row">
+              <div className="cb-number-badge cb-num-cheque">9</div>
+              <div className="cb-label-wrap">
+                <div className="cb-field-label">Bank / Branch Details</div>
+              </div>
+              <div className="cb-control-wrap">
+                <select 
+                  value={formData.bankDetails} 
+                  onChange={(e) => handleInputChange('bankDetails', e.target.value)}
+                  className="cb-select-input"
+                >
+                  <option value="State Bank of India - 10923847291">SBI - General Account (A/C: 10923847291)</option>
+                  <option value="Canara Bank - 2849102839">Canara Bank (A/C: 2849102839)</option>
+                  <option value="Indian Bank - 982348123">Indian Bank (A/C: 982348123)</option>
+                </select>
+              </div>
+            </div>
+
+            {/* 10. Payment Details */}
+            <div className="cb-form-row">
+              <div className="cb-number-badge cb-num-cheque">10</div>
+              <div className="cb-label-wrap">
+                <div className="cb-field-label">Payment / Receipt Details</div>
+              </div>
+              <div className="cb-control-wrap">
+                <select 
+                  value={formData.paymentDetails} 
+                  onChange={(e) => handleInputChange('paymentDetails', e.target.value)}
+                  className="cb-select-input"
+                >
+                  <option value="Payment (Out)">Payment (Out)</option>
+                  <option value="Receipt (In)">Receipt (In)</option>
+                </select>
+              </div>
+            </div>
+
+            {/* 11. Purpose */}
+            <div className="cb-form-row">
+              <div className="cb-number-badge cb-num-cheque">11</div>
+              <div className="cb-label-wrap">
+                <div className="cb-field-label">Purpose / Reason <span className="cb-req-star">*</span></div>
+              </div>
+              <div className="cb-control-wrap">
+                <textarea 
+                  rows={2}
+                  placeholder="Enter purpose, invoice number, or particulars" 
+                  value={formData.chequePurpose} 
+                  onChange={(e) => handleInputChange('chequePurpose', e.target.value)}
+                  required 
+                  className="cb-text-input cb-textarea-input" 
+                />
+              </div>
+            </div>
+          </>
+        )}
+
+        {/* ══════════════════════════════════════════════════════════════════ */}
+        {/* ACTIONS ROW: Save & Cancel Buttons                                  */}
+        {/* ══════════════════════════════════════════════════════════════════ */}
+        <div className="cb-action-row">
+          <button 
+            type="submit" 
+            disabled={loading} 
+            className={`cb-btn-submit ${entryType === 'CASH' ? 'btn-save-cash' : 'btn-save-cheque'}`}
+          >
+            <Save size={18} />
+            <span>{loading ? 'Posting to Ledger...' : 'Save'}</span>
+          </button>
+
+          <button 
+            type="button" 
+            onClick={onClose} 
+            className="cb-btn-cancel"
+          >
+            <X size={18} />
+            <span>Cancel</span>
+          </button>
         </div>
 
       </form>
-
-      {/* Security Footer Bar */}
-      <div className="cb-modal-footer-bar">
-        <div className="cb-footer-left">
-          <Lightbulb size={16} color="#eab308" />
-          <span>Accurate records build a stronger business.</span>
-        </div>
-        <div className="cb-footer-right">
-          <ShieldCheck size={18} color="#16a34a" />
-          <span>Your Data is Safe &amp; Secure</span>
-        </div>
-      </div>
     </div>
   );
-};
-
-export default CashBookEntryForm;
-
+}

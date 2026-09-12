@@ -31,8 +31,7 @@ const AbstractView = ({ reportType }) => {
       });
       if (response.ok) {
         const data = await response.json();
-        const hasActualValues = data?.ledgers?.some(l => l.received > 0 || l.expenditure > 0 || l.closingBalance > 0);
-        if (data && data.ledgers && data.ledgers.length > 0 && hasActualValues) {
+        if (data && data.ledgers && data.ledgers.length > 0) {
           setReport(data);
           apiSuccess = true;
         }
@@ -46,33 +45,28 @@ const AbstractView = ({ reportType }) => {
     }
 
     if (!apiSuccess) {
-      // Standard baseline matching Screenshot 1 & 3
-      const standardLedgers = [
-        { ledgerName: 'UDPR', openingBalance: 50000.00, received: 0, expenditure: 0, closingBalance: 50000.00, cash: 50000.00, bank: 0.00 },
-        { ledgerName: 'PA GEN', openingBalance: 1501.71, received: 0, expenditure: 0, closingBalance: 1501.71, cash: 0.00, bank: 1501.71 },
-        { ledgerName: 'Blood Bank', openingBalance: 99500.00, received: 0, expenditure: 0, closingBalance: 99500.00, cash: 0.00, bank: 99500.00 },
-        { ledgerName: 'Training Fee', openingBalance: 0.00, received: 0, expenditure: 0, closingBalance: 0.00, cash: 0.00, bank: 0.00 },
-        { ledgerName: 'Hospital Service', openingBalance: 0.00, received: 0, expenditure: 0, closingBalance: 0.00, cash: 0.00, bank: 0.00 },
-        { ledgerName: 'Sale of X-Ray Films', openingBalance: 0.00, received: 0, expenditure: 0, closingBalance: 0.00, cash: 0.00, bank: 0.00 },
-        { ledgerName: 'Other Receipts', openingBalance: 1373.00, received: 0, expenditure: 0, closingBalance: 1373.00, cash: 0.00, bank: 1373.00 },
-        { ledgerName: 'Subsidiary Cash Book', openingBalance: 166965.00, received: 0, expenditure: 0, closingBalance: 166965.00, cash: 0.00, bank: 166965.00 },
-        { ledgerName: 'HMF Bank', openingBalance: 500000.00, received: 0, expenditure: 0, closingBalance: 500000.00, cash: 0.00, bank: 500000.00 },
-        { ledgerName: 'PCPNDT', openingBalance: 300000.00, received: 0, expenditure: 0, closingBalance: 300000.00, cash: 0.00, bank: 300000.00 },
-        { ledgerName: 'DNB', openingBalance: 300000.00, received: 0, expenditure: 0, closingBalance: 300000.00, cash: 0.00, bank: 300000.00 },
-        { ledgerName: 'PWS', openingBalance: 243923.33, received: 0, expenditure: 0, closingBalance: 243923.33, cash: 0.00, bank: 243923.33 }
-      ];
+      // Standard baseline when cleared: clean 0.00 for all ledgers
+      const standardLedgers = ABSTRACT_ROWS.map(name => ({
+        ledgerName: name,
+        openingBalance: 0.00,
+        received: 0,
+        expenditure: 0,
+        closingBalance: 0.00,
+        cash: 0.00,
+        bank: 0.00
+      }));
       setReport({ ledgers: standardLedgers });
     }
   };
 
   useEffect(() => {
     fetchAbstract();
-  }, []);
+  }, [asOnDate]);
 
   // Read synced cash flow state if any
   const getSyncedState = () => {
     try {
-      const s = localStorage.getItem('ghvdm_office_cash_flow_v2');
+      const s = localStorage.getItem('ghvdm_office_cash_flow_v3') || localStorage.getItem('ghvdm_office_cash_flow_v2');
       if (s) return JSON.parse(s);
     } catch (e) {}
     return null;
@@ -81,19 +75,23 @@ const AbstractView = ({ reportType }) => {
 
   // Compute Grand Totals based on user formula
   const ledgersData = ABSTRACT_ROWS.map(row => {
-    const l = report.ledgers?.find(x => x.ledgerName === row) || {};
+    const l = report.ledgers?.find(x => 
+      x.ledgerName === row || 
+      (row === 'Sale of X-Ray Films' && x.ledgerName?.includes('Sale of X-Ray')) ||
+      (row === 'PCPNDT' && x.ledgerName?.includes('PCPNDT'))
+    ) || {};
     let openingBalance = l.openingBalance || 0;
     const received = l.received || 0;
     const expenditure = l.expenditure || 0;
     let cash = l.cash || 0;
     let bank = l.bank || 0;
 
-    // Synchronize UDPR row with live Office Locker Cash
-    if (row === 'UDPR' && syncedState && syncedState.cashBalance !== undefined) {
+    // Synchronize UDPR row with live Office Locker Cash if active
+    if (row === 'UDPR' && syncedState && syncedState.cashBalance !== undefined && syncedState.cashBalance > 0) {
       cash = syncedState.cashBalance;
     }
 
-    const balance = row === 'UDPR' ? cash : (openingBalance + received - expenditure);
+    const balance = row === 'UDPR' && cash > 0 ? cash : (openingBalance + received - expenditure);
     const totalCashBank = cash + bank;
     return {
       name: row,
@@ -108,14 +106,14 @@ const AbstractView = ({ reportType }) => {
   });
 
   const grandTotal = {
-    openingBalance: 1663263.04,
+    openingBalance: ledgersData.reduce((sum, l) => sum + l.openingBalance, 0),
     received: ledgersData.reduce((sum, l) => sum + l.received, 0),
     expenditure: ledgersData.reduce((sum, l) => sum + l.expenditure, 0),
-    balance: 1663263.04,
-    cash: syncedState && syncedState.cashBalance !== undefined ? syncedState.cashBalance : ledgersData.reduce((sum, l) => sum + l.cash, 0),
-    bank: syncedState && syncedState.bankBalance !== undefined ? syncedState.bankBalance : ledgersData.reduce((sum, l) => sum + l.bank, 0),
+    balance: ledgersData.reduce((sum, l) => sum + l.balance, 0),
+    cash: (syncedState && syncedState.cashBalance !== undefined && syncedState.cashBalance > 0) ? syncedState.cashBalance : ledgersData.reduce((sum, l) => sum + l.cash, 0),
+    bank: (syncedState && syncedState.bankBalance !== undefined && syncedState.bankBalance > 0) ? syncedState.bankBalance : ledgersData.reduce((sum, l) => sum + l.bank, 0),
     dueSheetExpense: syncedState ? (syncedState.dueSheetExpenseTotal || 0) : 0,
-    totalCashBank: (syncedState && syncedState.cashBalance !== undefined && syncedState.bankBalance !== undefined)
+    totalCashBank: (syncedState && syncedState.cashBalance !== undefined && syncedState.bankBalance !== undefined && (syncedState.cashBalance > 0 || syncedState.bankBalance > 0))
       ? (syncedState.cashBalance + syncedState.bankBalance)
       : ledgersData.reduce((sum, l) => sum + l.totalCashBank, 0)
   };

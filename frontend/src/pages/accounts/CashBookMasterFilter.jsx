@@ -52,6 +52,14 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
     fetchData();
   }, [startDate, endDate, ledgers]);
 
+  useEffect(() => {
+    const handleUpdate = () => {
+      fetchData();
+    };
+    window.addEventListener('ghvdm_ledger_updated', handleUpdate);
+    return () => window.removeEventListener('ghvdm_ledger_updated', handleUpdate);
+  }, [startDate, endDate, ledgerFilter]);
+
   const fetchLedgers = async () => {
     try {
       const res = await fetch(`${API_BASE_URL}/api/accounts/ledgers?t=${Date.now()}`, {
@@ -105,13 +113,29 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
       if (targetLedgerId) {
           txUrl += `&ledgerId=${targetLedgerId}`;
       }
-      const txRes = await fetch(txUrl, {
-        headers: { 'Authorization': `Bearer ${localStorage.getItem('accountsToken')}` }
-      });
-      if (txRes.ok) {
-        const data = await txRes.json();
-        setTransactions(data.sort((a, b) => new Date(a.transactionDate) - new Date(b.transactionDate)));
-      }
+      let fetched = [];
+      try {
+        const txRes = await fetch(txUrl, {
+          headers: { 'Authorization': `Bearer ${localStorage.getItem('accountsToken')}` }
+        });
+        if (txRes.ok) {
+          fetched = await txRes.json();
+        }
+      } catch (e) {}
+
+      try {
+        const localTx = JSON.parse(localStorage.getItem('ghvdm_cash_flow_transactions') || '[]');
+        if (localTx && localTx.length > 0) {
+          const ids = new Set(fetched.map(t => t.id));
+          localTx.forEach(lt => {
+            if (!ids.has(lt.id)) {
+              fetched.push(lt);
+            }
+          });
+        }
+      } catch (e) {}
+
+      setTransactions(fetched.sort((a, b) => new Date(a.transactionDate) - new Date(b.transactionDate)));
     } catch (err) {
       console.error('Failed to fetch data', err);
     } finally {
