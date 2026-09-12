@@ -141,14 +141,6 @@ export default function CashBookEntryForm({
     };
   }, [initialCashBalance, initialBankBalance, initialGenAccountBankBalance]);
 
-    // Check if current mode and selection is Received Type
-  const isCurrentModeReceipt = useMemo(() => {
-    if (entryType === 'CASH') return formData.cashFlowType === 'Received';
-    if (entryType === 'CHEQUE' || entryType === 'ONLINE') return String(formData.paymentDetails || '').includes('Receipt');
-    if (entryType === 'DUESHEET') return String(formData.dueSheetType || '').toLowerCase() === 'receipt';
-    return false;
-  }, [entryType, formData.cashFlowType, formData.paymentDetails, formData.dueSheetType]);
-
   // Form State
   const [formData, setFormData] = useState({
     // Common
@@ -181,11 +173,12 @@ export default function CashBookEntryForm({
     onlinePaymentDetails: 'Online Transfer (NEFT/RTGS/IMPS)',
     onlinePurpose: '',
 
-    // Cash Deposit to General Bank Specific (5 fields)
-    depositBank: 'General Bank (SBI A/C: 11074361834)',
+    // Cash Deposit to General Bank (5 fields)
     depositDate: getTodayISO(),
-    payInSlipNo: '',
-    depositPurpose: 'Cash deposited to General Bank Account from Hand Cash',
+    depositBankLedger: 'General Bank',
+    depositAmount: '',
+    depositChallanRef: '',
+    depositRemarks: 'Cash deposited to General Bank SBI A/C: 11074361834',
 
     // Due Sheet Entry Specific (1st Input - 9 fields)
     dueSheetNo: '',
@@ -197,6 +190,14 @@ export default function CashBookEntryForm({
     dueSheetDetails: '',
     dueSheetTransferMode: 'BANK'
   });
+
+  // Check if current mode and selection is Received Type
+  const isCurrentModeReceipt = useMemo(() => {
+    if (entryType === 'CASH') return formData.cashFlowType === 'Received';
+    if (entryType === 'CHEQUE' || entryType === 'ONLINE') return String(formData.paymentDetails || '').includes('Receipt');
+    if (entryType === 'DUESHEET') return String(formData.dueSheetReceivedPayment || formData.dueSheetType || '').toLowerCase() === 'receipt';
+    return false;
+  }, [entryType, formData.cashFlowType, formData.paymentDetails, formData.dueSheetReceivedPayment, formData.dueSheetType]);
 
   const [loading, setLoading] = useState(false);
   const [msg, setMsg] = useState({ type: '', text: '' });
