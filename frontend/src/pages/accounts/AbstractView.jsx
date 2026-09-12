@@ -23,6 +23,7 @@ const AbstractView = ({ reportType }) => {
   const fetchAbstract = async () => {
     setLoading(true);
     let apiSuccess = false;
+    let baseLedgers = [];
     try {
       const response = await fetch(`${API_BASE_URL}/api/accounts/abstract?startDate=${asOnDate}&endDate=${asOnDate}`, {
         headers: {
@@ -32,7 +33,7 @@ const AbstractView = ({ reportType }) => {
       if (response.ok) {
         const data = await response.json();
         if (data && data.ledgers && data.ledgers.length > 0) {
-          setReport(data);
+          baseLedgers = data.ledgers;
           apiSuccess = true;
         }
       } else {
@@ -44,9 +45,9 @@ const AbstractView = ({ reportType }) => {
       setLoading(false);
     }
 
-    if (!apiSuccess) {
+    if (!apiSuccess || baseLedgers.length === 0) {
       // Standard baseline when cleared: clean 0.00 for all ledgers
-      const standardLedgers = ABSTRACT_ROWS.map(name => ({
+      baseLedgers = ABSTRACT_ROWS.map(name => ({
         ledgerName: name,
         openingBalance: 0.00,
         received: 0,
@@ -55,43 +56,65 @@ const AbstractView = ({ reportType }) => {
         cash: 0.00,
         bank: 0.00
       }));
-      setReport({ ledgers: standardLedgers });
     }
+
+    // Merge offline/local transactions if any exist for asOnDate
+    try {
+      const localTx = JSON.parse(localStorage.getItem('ghvdm_cash_flow_transactions') || '[]');
+      if (Array.isArray(localTx) && localTx.length > 0) {
+        const dateTx = localTx.filter(t => (t.transactionDate || t.date) === asOnDate);
+        if (dateTx.length > 0 && !apiSuccess) {
+          dateTx.forEach(t => {
+            const lName = (typeof t.ledger === 'object' && t.ledger?.ledgerName) ? t.ledger.ledgerName : (t.ledgerName || t.ledger || '');
+            const target = baseLedgers.find(l => l.ledgerName.toLowerCase() === lName.toLowerCase());
+            if (target) {
+              const r = Number(t.receiptAmount || (t.type === 'RECEIPT' ? t.amount : 0)) || 0;
+              const p = Number(t.expenditureAmount || (t.type === 'PAYMENT' ? t.amount : 0)) || 0;
+              target.received += r;
+              target.expenditure += p;
+              if (t.transactionMode === 'CASH') {
+                target.cash += (r - p);
+              } else {
+                target.bank += (r - p);
+              }
+              target.closingBalance = target.openingBalance + target.received - target.expenditure;
+            }
+          });
+        }
+      }
+    } catch (e) {}
+
+    setReport({ ledgers: baseLedgers });
   };
 
   useEffect(() => {
     fetchAbstract();
+    const handleLiveSync = () => fetchAbstract();
+    window.addEventListener('storage', handleLiveSync);
+    window.addEventListener('ghvdm-cashflow-updated', handleLiveSync);
+    window.addEventListener('ghvdm-transactions-updated', handleLiveSync);
+    return () => {
+      window.removeEventListener('storage', handleLiveSync);
+      window.removeEventListener('ghvdm-cashflow-updated', handleLiveSync);
+      window.removeEventListener('ghvdm-transactions-updated', handleLiveSync);
+    };
   }, [asOnDate]);
 
-  // Read synced cash flow state if any
-  const getSyncedState = () => {
-    try {
-      const s = localStorage.getItem('ghvdm_office_cash_flow_v3') || localStorage.getItem('ghvdm_office_cash_flow_v2');
-      if (s) return JSON.parse(s);
-    } catch (e) {}
-    return null;
-  };
-  const syncedState = getSyncedState();
-
-  // Compute Grand Totals based on user formula
+  // Compute Grand Totals based on standard accounting formula:
+  // Closing Balance = Opening Balance + Total Receipt - Total Payment
   const ledgersData = ABSTRACT_ROWS.map(row => {
     const l = report.ledgers?.find(x => 
       x.ledgerName === row || 
       (row === 'Sale of X-Ray Films' && x.ledgerName?.includes('Sale of X-Ray')) ||
       (row === 'PCPNDT' && x.ledgerName?.includes('PCPNDT'))
     ) || {};
-    let openingBalance = l.openingBalance || 0;
-    const received = l.received || 0;
-    const expenditure = l.expenditure || 0;
-    let cash = l.cash || 0;
-    let bank = l.bank || 0;
+    const openingBalance = Number(l.openingBalance) || 0;
+    const received = Number(l.received) || 0;
+    const expenditure = Number(l.expenditure) || 0;
+    const cash = Number(l.cash) || 0;
+    const bank = Number(l.bank) || 0;
 
-    // Synchronize UDPR row with live Office Locker Cash if active
-    if (row === 'UDPR' && syncedState && syncedState.cashBalance !== undefined && syncedState.cashBalance > 0) {
-      cash = syncedState.cashBalance;
-    }
-
-    const balance = row === 'UDPR' && cash > 0 ? cash : (openingBalance + received - expenditure);
+    const balance = openingBalance + received - expenditure;
     const totalCashBank = cash + bank;
     return {
       name: row,
@@ -110,12 +133,9 @@ const AbstractView = ({ reportType }) => {
     received: ledgersData.reduce((sum, l) => sum + l.received, 0),
     expenditure: ledgersData.reduce((sum, l) => sum + l.expenditure, 0),
     balance: ledgersData.reduce((sum, l) => sum + l.balance, 0),
-    cash: (syncedState && syncedState.cashBalance !== undefined && syncedState.cashBalance > 0) ? syncedState.cashBalance : ledgersData.reduce((sum, l) => sum + l.cash, 0),
-    bank: (syncedState && syncedState.bankBalance !== undefined && syncedState.bankBalance > 0) ? syncedState.bankBalance : ledgersData.reduce((sum, l) => sum + l.bank, 0),
-    dueSheetExpense: syncedState ? (syncedState.dueSheetExpenseTotal || 0) : 0,
-    totalCashBank: (syncedState && syncedState.cashBalance !== undefined && syncedState.bankBalance !== undefined && (syncedState.cashBalance > 0 || syncedState.bankBalance > 0))
-      ? (syncedState.cashBalance + syncedState.bankBalance)
-      : ledgersData.reduce((sum, l) => sum + l.totalCashBank, 0)
+    cash: ledgersData.reduce((sum, l) => sum + l.cash, 0),
+    bank: ledgersData.reduce((sum, l) => sum + l.bank, 0),
+    totalCashBank: ledgersData.reduce((sum, l) => sum + l.totalCashBank, 0)
   };
 
   const exportExcel = () => {

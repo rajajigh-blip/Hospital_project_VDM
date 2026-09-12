@@ -50,6 +50,17 @@ public class AccountController {
         }
     }
 
+    @PutMapping("/transactions/{id}")
+    public ResponseEntity<?> updateTransaction(@PathVariable Long id, @RequestBody AccountTransaction transaction) {
+        try {
+            transaction.setId(id);
+            AccountTransaction saved = accountService.addTransaction(transaction);
+            return ResponseEntity.ok(saved);
+        } catch (Exception e) {
+            return ResponseEntity.badRequest().body(e.getMessage());
+        }
+    }
+
     @DeleteMapping("/transactions/{id}")
     public ResponseEntity<?> deleteTransaction(@PathVariable Long id) {
         if (accountTransactionRepository.existsById(id)) {

@@ -246,47 +246,75 @@ export default function CashBookEntryForm({
       
       setEntryType(isDue ? 'DUESHEET' : isOnline ? 'ONLINE' : isDep ? 'DEPOSIT' : isChq ? 'CHEQUE' : 'CASH');
       
+      // Accurately resolve transaction date
+      const rawDate = editTransaction.transactionDate || editTransaction.date || editTransaction.chequeDate;
+      const formattedDate = rawDate ? (String(rawDate).includes('T') ? rawDate.split('T')[0] : String(rawDate).slice(0, 10)) : getTodayISO();
+
+      // Accurately resolve ledger name
+      const ledgerNameResolved = (typeof editTransaction.ledger === 'object' && editTransaction.ledger?.ledgerName)
+        ? editTransaction.ledger.ledgerName
+        : (editTransaction.ledgerName || (typeof editTransaction.ledger === 'string' ? editTransaction.ledger : '') || editTransaction.head || 'UDPR');
+
+      // Accurately resolve Receipt vs Payment
+      const isReceipt = editTransaction.type === 'RECEIPT' ||
+        editTransaction.cashFlowType === 'Received' ||
+        (Number(editTransaction.receiptAmount) > 0) ||
+        String(editTransaction.details || '').toUpperCase().startsWith('RECEIVED') ||
+        String(editTransaction.particulars || '').toUpperCase().startsWith('RECEIVED') ||
+        String(editTransaction.paymentDetails || '').includes('Receipt');
+
+      // Accurately resolve amount
+      const amountVal = (editTransaction.amount !== undefined && editTransaction.amount !== null && String(editTransaction.amount) !== '')
+        ? String(editTransaction.amount)
+        : (editTransaction.receiptAmount ? String(editTransaction.receiptAmount) : (editTransaction.expenditureAmount ? String(editTransaction.expenditureAmount) : ''));
+
+      // Accurately resolve description / particulars / notes
+      const particularsVal = editTransaction.details || editTransaction.particulars || editTransaction.payee || editTransaction.paidTo || '';
+      const purposeVal = editTransaction.notes || editTransaction.purpose || editTransaction.chequePurpose || editTransaction.details || '';
+      const chequeNoVal = editTransaction.chequeNo || editTransaction.refNo || '';
+      
       setFormData(prev => ({
         ...prev,
-        date: editTransaction.date ? new Date(editTransaction.date).toISOString().split('T')[0] : prev.date,
-        head: editTransaction.ledgerName || editTransaction.head || prev.head,
-        amount: editTransaction.amount !== undefined ? String(editTransaction.amount) : (editTransaction.expenditureAmount ? String(editTransaction.expenditureAmount) : (editTransaction.receiptAmount ? String(editTransaction.receiptAmount) : '')),
+        date: formattedDate,
+        head: ledgerNameResolved,
+        amount: amountVal,
         
-        paidToReceivedFrom: editTransaction.particulars || editTransaction.paidTo || '',
-        purposeParticulars: editTransaction.notes || editTransaction.purpose || '',
-        cashFlowType: editTransaction.type === 'RECEIPT' || editTransaction.cashFlowType === 'Received' ? 'Received' : 'Payment',
+        paidToReceivedFrom: particularsVal,
+        purposeParticulars: purposeVal,
+        cashFlowType: isReceipt ? 'Received' : 'Payment',
         
-        chequeNo: editTransaction.chequeNo || '',
+        chequeNo: chequeNoVal,
         drawingOfficer: editTransaction.drawingOfficer || prev.drawingOfficer,
-        payee: editTransaction.particulars || editTransaction.payee || '',
+        payee: particularsVal,
         accountChequeDetails: editTransaction.accountChequeDetails || prev.accountChequeDetails,
-        chequeDate: editTransaction.chequeDate ? new Date(editTransaction.chequeDate).toISOString().split('T')[0] : prev.chequeDate,
+        chequeDate: editTransaction.chequeDate ? (String(editTransaction.chequeDate).includes('T') ? editTransaction.chequeDate.split('T')[0] : String(editTransaction.chequeDate).slice(0, 10)) : formattedDate,
         bankDetails: editTransaction.bankDetails || prev.bankDetails,
-        paymentDetails: editTransaction.paymentDetails || (editTransaction.type === 'RECEIPT' ? 'Receipt (In)' : 'Payment (Out)'),
-        chequePurpose: editTransaction.notes || editTransaction.purpose || '',
+        paymentDetails: isReceipt ? 'Receipt (In)' : 'Payment (Out)',
+        chequePurpose: purposeVal,
 
-        refUtrNo: editTransaction.refNo || editTransaction.utrNo || '',
+        refUtrNo: editTransaction.refNo || editTransaction.utrNo || chequeNoVal,
         onlineDrawingOfficer: editTransaction.drawingOfficer || prev.onlineDrawingOfficer,
-        onlinePayee: editTransaction.particulars || editTransaction.payee || '',
+        onlinePayee: particularsVal,
         onlineAccountTreasury: editTransaction.accountChequeDetails || prev.onlineAccountTreasury,
-        onlineBankDate: editTransaction.date ? new Date(editTransaction.date).toISOString().split('T')[0] : prev.onlineBankDate,
+        onlineBankDate: formattedDate,
         onlineBankDetails: editTransaction.bankDetails || prev.onlineBankDetails,
-        onlinePaymentDetails: editTransaction.paymentDetails || 'Online Transfer (NEFT/RTGS/IMPS)',
-        onlinePurpose: editTransaction.notes || editTransaction.purpose || '',
+        onlinePaymentDetails: isReceipt ? 'Receipt (In)' : 'Online Transfer (NEFT/RTGS/IMPS)',
+        onlinePurpose: purposeVal,
 
         depositBank: editTransaction.bankDetails || prev.depositBank,
-        depositDate: editTransaction.date ? new Date(editTransaction.date).toISOString().split('T')[0] : prev.depositDate,
-        payInSlipNo: editTransaction.challanNo || editTransaction.chequeNo || '',
-        depositPurpose: editTransaction.notes || prev.depositPurpose,
+        depositDate: formattedDate,
+        depositAmount: amountVal,
+        payInSlipNo: editTransaction.challanNo || chequeNoVal || '',
+        depositPurpose: editTransaction.notes || purposeVal || prev.depositPurpose,
 
         dueSheetNo: editTransaction.dueSheetNo || prev.dueSheetNo,
-        dueSheetReceivedPayment: editTransaction.receivedPayment || prev.dueSheetReceivedPayment,
+        dueSheetReceivedPayment: isReceipt ? 'Receipt' : (editTransaction.receivedPayment || prev.dueSheetReceivedPayment),
         dueSheetInvoiceStatus: editTransaction.invoiceStatus || prev.dueSheetInvoiceStatus,
-        dueSheetEntryDate: editTransaction.entryDate || prev.dueSheetEntryDate,
-        dueSheetReferenceType: editTransaction.referenceType || prev.dueSheetReferenceType,
-        dueSheetReferenceNumber: editTransaction.referenceNumber || prev.dueSheetReferenceNumber,
-        dueSheetDetails: editTransaction.details || prev.dueSheetDetails,
-        dueSheetTransferMode: editTransaction.transferMode || prev.dueSheetTransferMode
+        dueSheetEntryDate: formattedDate,
+        dueSheetReferenceType: editTransaction.referenceType || (chequeNoVal ? 'Cheque' : 'TRF'),
+        dueSheetReferenceNumber: editTransaction.referenceNumber || chequeNoVal || prev.dueSheetReferenceNumber,
+        dueSheetDetails: particularsVal || purposeVal || prev.dueSheetDetails,
+        dueSheetTransferMode: editTransaction.transferMode || editTransaction.transactionMode || prev.dueSheetTransferMode
       }));
     }
   }, [editTransaction]);
@@ -448,35 +476,8 @@ export default function CashBookEntryForm({
       return;
     }
 
-    // Specific mode validations
-    if (entryType === 'CASH') {
-      if (!formData.paidToReceivedFrom.trim()) {
-        setMsg({ type: 'error', text: 'Question 4 (Paid To / Received From) is required.' });
-        return;
-      }
-      if (!formData.purposeParticulars.trim()) {
-        setMsg({ type: 'error', text: 'Question 5 (Purpose / Particulars) is required.' });
-        return;
-      }
-    } else if (entryType === 'CHEQUE') {
-      if (!formData.chequeNo.trim()) {
-        setMsg({ type: 'error', text: 'Question 2 (Cheque Number) is required.' });
-        return;
-      }
-      if (!formData.payee.trim()) {
-        setMsg({ type: 'error', text: 'Question 6 (Payee Name) is required.' });
-        return;
-      }
-    } else if (entryType === 'ONLINE') {
-      if (!formData.refUtrNo.trim()) {
-        setMsg({ type: 'error', text: 'Question 2 (Ref No. / UTR No.) is required.' });
-        return;
-      }
-      if (!formData.onlinePayee.trim()) {
-        setMsg({ type: 'error', text: 'Question 6 (Payee Name) is required.' });
-        return;
-      }
-    } else if (entryType === 'DEPOSIT') {
+    // Non-blocking validations
+    if (entryType === 'DEPOSIT') {
       if (numericAmount > currentBalances.cashBalance && currentBalances.cashBalance > 0) {
         setMsg({ 
           type: 'error', 
@@ -484,125 +485,141 @@ export default function CashBookEntryForm({
         });
         return;
       }
-      if (!formData.payInSlipNo.trim()) {
-        setMsg({ type: 'error', text: 'Question 4 (Pay-in Slip / Challan No.) is required.' });
-        return;
-      }
-    } else if (entryType === 'DUESHEET') {
-      if (!formData.dueSheetDetails.trim()) {
-        setMsg({ type: 'error', text: 'Question 7 (Details / Reasons) is required.' });
-        return;
-      }
     }
 
     setLoading(true);
 
     try {
-      const token = localStorage.getItem('token');
+      const token = localStorage.getItem('token') || localStorage.getItem('accountsToken');
       const headers = {
         'Content-Type': 'application/json',
         ...(token ? { 'Authorization': 'Bearer ' + token } : {})
       };
 
-      let payload = {};
-      let isReceipt = false;
+      const matchedLedger = accountHeads.find(h => h.ledgerName === formData.head) || accountHeads[0];
+      const ledgerObj = matchedLedger?.id ? { id: matchedLedger.id, ledgerName: matchedLedger.ledgerName } : { id: 1, ledgerName: formData.head };
 
+      let isReceipt = false;
       if (entryType === 'CASH') {
         isReceipt = formData.cashFlowType === 'Received';
-        payload = {
-          date: formData.date,
-          type: isReceipt ? 'RECEIPT' : 'PAYMENT',
-          ledgerName: formData.head,
-          particulars: formData.paidToReceivedFrom,
-          amount: numericAmount,
-          transactionMode: 'CASH',
-          paymentMode: 'CASH',
-          notes: formData.purposeParticulars,
-          entryType: 'CASH'
-        };
       } else if (entryType === 'CHEQUE') {
-        isReceipt = formData.paymentDetails.includes('Receipt');
-        payload = {
-          date: formData.date,
-          type: isReceipt ? 'RECEIPT' : 'PAYMENT',
-          ledgerName: formData.head,
-          particulars: formData.payee,
-          amount: numericAmount,
-          transactionMode: 'BANK',
-          paymentMode: 'CHEQUE',
-          chequeNo: formData.chequeNo,
-          chequeDate: formData.chequeDate,
-          drawingOfficer: formData.drawingOfficer,
-          accountChequeDetails: formData.accountChequeDetails,
-          bankDetails: formData.bankDetails,
-          paymentDetails: formData.paymentDetails,
-          notes: formData.chequePurpose || ('Cheque #' + formData.chequeNo + ' - ' + formData.head),
-          entryType: 'CHEQUE'
-        };
+        isReceipt = String(formData.paymentDetails || '').includes('Receipt');
       } else if (entryType === 'ONLINE') {
-        isReceipt = formData.onlinePaymentDetails.includes('Receipt');
-        payload = {
-          date: formData.date,
-          type: isReceipt ? 'RECEIPT' : 'PAYMENT',
-          ledgerName: formData.head,
-          particulars: formData.onlinePayee,
-          amount: numericAmount,
-          transactionMode: 'BANK',
-          paymentMode: 'ONLINE',
-          refNo: formData.refUtrNo,
-          utrNo: formData.refUtrNo,
-          chequeDate: formData.onlineBankDate,
-          drawingOfficer: formData.onlineDrawingOfficer,
-          accountChequeDetails: formData.onlineAccountTreasury,
-          bankDetails: formData.onlineBankDetails,
-          paymentDetails: formData.onlinePaymentDetails,
-          notes: formData.onlinePurpose || ('Online Ref/UTR #' + formData.refUtrNo + ' - ' + formData.head),
-          entryType: 'ONLINE'
-        };
-      } else if (entryType === 'DEPOSIT') {
-        // Cash Deposit to General Bank (Contra Entry)
-        payload = {
-          date: formData.depositDate,
-          type: 'CONTRA',
-          ledgerName: 'General Bank',
-          particulars: 'Cash Deposit to General Bank',
-          amount: numericAmount,
-          transactionMode: 'CONTRA',
-          paymentMode: 'CASH_DEPOSIT',
-          challanNo: formData.payInSlipNo,
-          bankDetails: formData.depositBank,
-          notes: formData.depositPurpose || ('Cash Deposit Challan #' + formData.payInSlipNo),
-          entryType: 'DEPOSIT',
-          isContra: true
-        };
+        isReceipt = String(formData.onlinePaymentDetails || '').includes('Receipt');
       } else if (entryType === 'DUESHEET') {
-        // Due Sheet 1st Input Entry
-        const currentDueSheetNo = formData.dueSheetNo || nextDueSheetNo;
-        isReceipt = formData.dueSheetReceivedPayment === 'Received';
-        payload = {
-          dueSheetNo: currentDueSheetNo,
-          receivedPayment: formData.dueSheetReceivedPayment,
-          invoiceStatus: formData.dueSheetInvoiceStatus,
-          entryDate: formData.dueSheetEntryDate,
-          date: formData.dueSheetEntryDate,
-          referenceType: formData.dueSheetReferenceType,
-          referenceNumber: formData.dueSheetReferenceNumber || '-',
-          details: formData.dueSheetDetails,
-          particulars: formData.dueSheetDetails,
-          transferMode: formData.dueSheetTransferMode,
-          paymentAmount: numericAmount,
-          expenditureAmount: numericAmount,
-          amount: numericAmount,
-          type: isReceipt ? 'RECEIPT' : 'PAYMENT',
-          ledgerName: 'Due Sheet Register',
-          transactionMode: formData.dueSheetTransferMode,
-          paymentMode: formData.dueSheetReferenceType.toUpperCase(),
-          notes: 'Due Sheet Entry ' + currentDueSheetNo + ' - ' + formData.dueSheetDetails,
-          entryType: 'DUESHEET',
-          isDueSheet: true
-        };
+        isReceipt = String(formData.dueSheetReceivedPayment || '').toLowerCase() === 'received';
+      }
 
-        // Sync with Due Sheet Storage
+      const txVoucherNo = editTransaction?.voucherNo || (
+        entryType === 'CHEQUE' ? ('CHQ-' + String(formData.chequeNo || '1').padStart(6, '0')) :
+        entryType === 'ONLINE' ? ('ONL-' + String(formData.refUtrNo || '1').padStart(6, '0')) :
+        entryType === 'DEPOSIT' ? ('DEP-' + Date.now().toString().slice(-6)) :
+        entryType === 'DUESHEET' ? (formData.dueSheetNo || nextDueSheetNo) :
+        ('CSH-' + Date.now().toString().slice(-6))
+      );
+
+      const descriptionText = (isReceipt ? 'RECEIVED - ' : '') + (
+        formData.payee || 
+        formData.paidToReceivedFrom || 
+        formData.onlinePayee || 
+        formData.dueSheetDetails || 
+        formData.chequePurpose || 
+        formData.purposeParticulars || 
+        formData.onlinePurpose || 
+        formData.head || 
+        'Entry'
+      );
+
+      const numericId = editTransaction?.id && typeof editTransaction.id === 'number' ? editTransaction.id : null;
+
+      const apiPayload = {
+        ...(numericId ? { id: numericId } : {}),
+        ledger: ledgerObj,
+        transactionDate: formData.date || getTodayISO(),
+        voucherNo: txVoucherNo,
+        details: descriptionText,
+        chequeNo: entryType === 'CHEQUE' ? (formData.chequeNo || '-') : (entryType === 'ONLINE' ? (formData.refUtrNo || '-') : '-'),
+        chequeDate: entryType === 'CHEQUE' ? (formData.chequeDate || formData.date) : (entryType === 'ONLINE' ? (formData.onlineBankDate || formData.date) : formData.date),
+        receiptAmount: isReceipt ? numericAmount : 0,
+        expenditureAmount: !isReceipt ? numericAmount : 0,
+        transactionMode: (entryType === 'CASH') ? 'CASH' : 'BANK',
+        bankAccountNo: '11074361834',
+        createdBy: editTransaction?.user || editTransaction?.createdBy || 'Admin'
+      };
+
+      // 1. Post or Put to Backend API
+      let savedFromApi = null;
+      try {
+        const endpoint = numericId 
+          ? `${API_BASE_URL}/api/accounts/transactions/${numericId}` 
+          : `${API_BASE_URL}/api/accounts/transactions`;
+        const method = numericId ? 'PUT' : 'POST';
+
+        const apiRes = await fetch(endpoint, {
+          method,
+          headers,
+          body: JSON.stringify(apiPayload)
+        });
+        if (apiRes.ok) {
+          savedFromApi = await apiRes.json();
+        }
+      } catch (apiErr) {
+        console.warn('Backend sync deferred to local store:', apiErr);
+      }
+
+      // 2. Build local authoritative transaction record
+      const finalId = savedFromApi?.id || editTransaction?.id || editTransaction?._id || ('TXN-' + Date.now());
+      const savedTxRecord = {
+        ...apiPayload,
+        id: finalId,
+        _id: finalId,
+        voucherNo: savedFromApi?.voucherNo || txVoucherNo,
+        ledger: ledgerObj,
+        ledgerName: formData.head,
+        particulars: descriptionText,
+        amount: numericAmount,
+        type: isReceipt ? 'RECEIPT' : 'PAYMENT',
+        cashFlowType: isReceipt ? 'Received' : 'Payment',
+        paymentDetails: formData.paymentDetails || (isReceipt ? 'Receipt (In)' : 'Payment (Out)'),
+        autoNumber: editTransaction?.autoNumber,
+        user: editTransaction?.user || 'Admin',
+        _updated: true,
+        timestamp: new Date().toISOString()
+      };
+
+      // 3. Update ghvdm_cash_flow_transactions in localStorage (authoritative source for master filter)
+      try {
+        const rawLocal = localStorage.getItem('ghvdm_cash_flow_transactions');
+        let localList = rawLocal ? JSON.parse(rawLocal) : [];
+        if (!Array.isArray(localList)) localList = [];
+
+        if (editTransaction) {
+          let replaced = false;
+          localList = localList.map(item => {
+            if ((editTransaction.id && String(item.id) === String(editTransaction.id)) ||
+                (editTransaction._id && String(item._id) === String(editTransaction._id)) ||
+                (editTransaction.voucherNo && item.voucherNo === editTransaction.voucherNo) ||
+                (editTransaction.chequeNo && editTransaction.chequeNo !== '-' && item.chequeNo === editTransaction.chequeNo)) {
+              replaced = true;
+              return { ...item, ...savedTxRecord };
+            }
+            return item;
+          });
+          if (!replaced) {
+            localList.unshift(savedTxRecord);
+          }
+        } else {
+          localList.unshift(savedTxRecord);
+        }
+
+        localStorage.setItem('ghvdm_cash_flow_transactions', JSON.stringify(localList));
+      } catch (e) {
+        console.warn('Error updating ghvdm_cash_flow_transactions:', e);
+      }
+
+      // 4. Update Due Sheet store if DUESHEET mode
+      if (entryType === 'DUESHEET') {
+        const currentDueSheetNo = formData.dueSheetNo || nextDueSheetNo;
         try {
           const storedDue = localStorage.getItem(DUE_SHEET_STORAGE_KEY);
           const currentList = storedDue ? JSON.parse(storedDue) : [];
@@ -649,23 +666,7 @@ export default function CashBookEntryForm({
         }
       }
 
-      // Try Posting to Backend API if available
-      try {
-        const endpoint = editTransaction && editTransaction._id 
-          ? API_BASE_URL + '/api/accounts/transactions/' + editTransaction._id 
-          : API_BASE_URL + '/api/accounts/transactions';
-        const method = editTransaction && editTransaction._id ? 'PUT' : 'POST';
-
-        await fetch(endpoint, {
-          method,
-          headers,
-          body: JSON.stringify(payload)
-        });
-      } catch (apiErr) {
-        console.warn('API sync deferred to local live ledger store:', apiErr);
-      }
-
-      // Live Synchronize to Local Storage and Tally Dashboard State
+      // 5. Update Cash Flow Dashboard State
       try {
         const stored = localStorage.getItem(GHVDM_CASH_FLOW_STORAGE_KEY);
         let liveState = stored ? JSON.parse(stored) : {
@@ -677,23 +678,11 @@ export default function CashBookEntryForm({
           entries: []
         };
 
-        const newEntryId = editTransaction ? editTransaction.id || editTransaction._id : 'TXN-' + Date.now();
-        const formattedEntry = {
-          ...payload,
-          id: newEntryId,
-          _id: newEntryId,
-          timestamp: new Date().toISOString()
-        };
-
-        // If editing, reverse previous impact first
         if (editTransaction) {
-          const prevAmt = parseInt(editTransaction.amount || editTransaction.expenditureAmount, 10) || 0;
-          if (editTransaction.isContra || editTransaction.entryType === 'DEPOSIT') {
-            liveState.cashBalance += prevAmt;
-            liveState.bankBalance -= prevAmt;
-            liveState.genAccountBankBalance -= prevAmt;
-          } else if (editTransaction.transactionMode === 'CASH') {
-            if (editTransaction.type === 'RECEIPT') {
+          const prevAmt = Number(editTransaction.amount || editTransaction.expenditureAmount || editTransaction.receiptAmount) || 0;
+          const prevWasReceipt = editTransaction.type === 'RECEIPT' || Number(editTransaction.receiptAmount) > 0;
+          if (editTransaction.transactionMode === 'CASH') {
+            if (prevWasReceipt) {
               liveState.cashBalance -= prevAmt;
               liveState.totalReceipt -= prevAmt;
             } else {
@@ -701,7 +690,7 @@ export default function CashBookEntryForm({
               liveState.totalExpenditure -= prevAmt;
             }
           } else {
-            if (editTransaction.type === 'RECEIPT') {
+            if (prevWasReceipt) {
               liveState.bankBalance -= prevAmt;
               liveState.genAccountBankBalance -= prevAmt;
               liveState.totalReceipt -= prevAmt;
@@ -714,9 +703,7 @@ export default function CashBookEntryForm({
           liveState.entries = (liveState.entries || []).filter(e => (e.id || e._id) !== (editTransaction.id || editTransaction._id));
         }
 
-        // Apply new transaction balance impact
         if (entryType === 'DEPOSIT') {
-          // Contra: Cash decreases, Bank increases
           liveState.cashBalance = Math.max(0, (Number(liveState.cashBalance) || 0) - numericAmount);
           liveState.bankBalance = (Number(liveState.bankBalance) || 0) + numericAmount;
           liveState.genAccountBankBalance = (Number(liveState.genAccountBankBalance) || 0) + numericAmount;
@@ -729,7 +716,6 @@ export default function CashBookEntryForm({
             liveState.totalExpenditure = (Number(liveState.totalExpenditure) || 0) + numericAmount;
           }
         } else {
-          // CHEQUE, ONLINE, or DUESHEET (BANK/ONLINE)
           if (isReceipt) {
             liveState.bankBalance = (Number(liveState.bankBalance) || 0) + numericAmount;
             liveState.genAccountBankBalance = (Number(liveState.genAccountBankBalance) || 0) + numericAmount;
@@ -741,31 +727,34 @@ export default function CashBookEntryForm({
           }
         }
 
-        liveState.entries = [formattedEntry, ...(liveState.entries || [])];
+        liveState.entries = [savedTxRecord, ...(liveState.entries || [])];
         localStorage.setItem(GHVDM_CASH_FLOW_STORAGE_KEY, JSON.stringify(liveState));
         window.dispatchEvent(new Event('storage'));
         window.dispatchEvent(new CustomEvent('ghvdm-cashflow-updated', { detail: liveState }));
+        window.dispatchEvent(new CustomEvent('ghvdm-transactions-updated', { detail: savedTxRecord }));
       } catch (storageErr) {
         console.error('Storage write error:', storageErr);
       }
 
       setMsg({ 
         type: 'success', 
-        text: (entryType === 'DUESHEET'
-          ? 'Due Sheet Entry (' + (formData.dueSheetNo || nextDueSheetNo) + ') for ₹' + numericAmount.toLocaleString('en-IN') + ' recorded successfully!'
-          : entryType === 'DEPOSIT' 
-          ? 'Cash Deposit of ₹' + numericAmount.toLocaleString('en-IN') + ' recorded successfully!' 
-          : entryType === 'ONLINE'
-          ? 'Online Transaction of ₹' + numericAmount.toLocaleString('en-IN') + ' saved successfully!'
-          : entryType === 'CHEQUE'
-          ? 'Cheque Entry of ₹' + numericAmount.toLocaleString('en-IN') + ' saved successfully!'
-          : 'Cash Entry of ₹' + numericAmount.toLocaleString('en-IN') + ' saved successfully!')
+        text: editTransaction
+          ? `Entry #${editTransaction.autoNumber || ''} updated successfully!`
+          : (entryType === 'DUESHEET'
+            ? 'Due Sheet Entry (' + (formData.dueSheetNo || nextDueSheetNo) + ') for ₹' + numericAmount.toLocaleString('en-IN') + ' recorded successfully!'
+            : entryType === 'DEPOSIT' 
+            ? 'Cash Deposit of ₹' + numericAmount.toLocaleString('en-IN') + ' recorded successfully!' 
+            : entryType === 'ONLINE'
+            ? 'Online Transaction of ₹' + numericAmount.toLocaleString('en-IN') + ' saved successfully!'
+            : entryType === 'CHEQUE'
+            ? 'Cheque Entry of ₹' + numericAmount.toLocaleString('en-IN') + ' saved successfully!'
+            : 'Cash Entry of ₹' + numericAmount.toLocaleString('en-IN') + ' saved successfully!')
       });
 
       setTimeout(() => {
-        if (onSuccess) onSuccess();
+        if (onSuccess) onSuccess(formData.date, savedTxRecord);
         if (onClose) onClose();
-      }, 1000);
+      }, 700);
 
     } catch (err) {
       setMsg({ type: 'error', text: err.message || 'Failed to save entry. Please try again.' });
@@ -1096,7 +1085,7 @@ export default function CashBookEntryForm({
             <div className="cb-form-row">
               <div className="cb-number-badge cb-num-cash">4</div>
               <div className="cb-label-wrap">
-                <div className="cb-field-label">Paid To / Received From <span className="cb-req-star">*</span></div>
+                <div className="cb-field-label">Paid To / Received From</div>
               </div>
               <div className="cb-control-wrap" style={{ display: 'flex', gap: '8px' }}>
                 <select 
@@ -1115,7 +1104,6 @@ export default function CashBookEntryForm({
                   placeholder="Vendor name, Patient, Staff, Supplier" 
                   value={formData.paidToReceivedFrom} 
                   onChange={handleChange}
-                  required 
                   className="cb-text-input" 
                 />
               </div>
@@ -1125,7 +1113,7 @@ export default function CashBookEntryForm({
             <div className="cb-form-row">
               <div className="cb-number-badge cb-num-cash">5</div>
               <div className="cb-label-wrap">
-                <div className="cb-field-label">Purpose / Particulars <span className="cb-req-star">*</span></div>
+                <div className="cb-field-label">Purpose / Particulars</div>
               </div>
               <div className="cb-control-wrap">
                 <textarea 
@@ -1134,7 +1122,6 @@ export default function CashBookEntryForm({
                   placeholder="Enter reason, bill reference or description" 
                   value={formData.purposeParticulars} 
                   onChange={handleChange}
-                  required 
                   className="cb-text-input cb-textarea-input" 
                 />
               </div>
@@ -1253,7 +1240,7 @@ export default function CashBookEntryForm({
             <div className="cb-form-row">
               <div className="cb-number-badge cb-num-cheque">6</div>
               <div className="cb-label-wrap">
-                <div className="cb-field-label">Payee / Person <span className="cb-req-star">*</span></div>
+                <div className="cb-field-label">Payee / Person</div>
               </div>
               <div className="cb-control-wrap">
                 <input 
@@ -1262,7 +1249,6 @@ export default function CashBookEntryForm({
                   placeholder="e.g. ABC Traders / Hospital Supplies / Person Name" 
                   value={formData.payee} 
                   onChange={handleChange}
-                  required 
                   className="cb-text-input" 
                 />
               </div>
@@ -1343,7 +1329,7 @@ export default function CashBookEntryForm({
             <div className="cb-form-row">
               <div className="cb-number-badge cb-num-cheque">11</div>
               <div className="cb-label-wrap">
-                <div className="cb-field-label">Purpose / Reason <span className="cb-req-star">*</span></div>
+                <div className="cb-field-label">Purpose / Reason</div>
               </div>
               <div className="cb-control-wrap">
                 <textarea 
@@ -1352,7 +1338,6 @@ export default function CashBookEntryForm({
                   placeholder="Enter purpose, invoice number, or particulars" 
                   value={formData.chequePurpose} 
                   onChange={handleChange}
-                  required 
                   className="cb-text-input cb-textarea-input" 
                 />
               </div>
@@ -1471,7 +1456,7 @@ export default function CashBookEntryForm({
             <div className="cb-form-row">
               <div className="cb-number-badge cb-num-online">6</div>
               <div className="cb-label-wrap">
-                <div className="cb-field-label">Payee / Beneficiary <span className="cb-req-star">*</span></div>
+                <div className="cb-field-label">Payee / Beneficiary</div>
               </div>
               <div className="cb-control-wrap">
                 <input 
@@ -1480,7 +1465,6 @@ export default function CashBookEntryForm({
                   placeholder="Recipient or Vendor Name" 
                   value={formData.onlinePayee} 
                   onChange={handleChange}
-                  required 
                   className="cb-text-input" 
                 />
               </div>
@@ -1562,7 +1546,7 @@ export default function CashBookEntryForm({
             <div className="cb-form-row">
               <div className="cb-number-badge cb-num-online">11</div>
               <div className="cb-label-wrap">
-                <div className="cb-field-label">Purpose / Reference <span className="cb-req-star">*</span></div>
+                <div className="cb-field-label">Purpose / Reference</div>
               </div>
               <div className="cb-control-wrap">
                 <textarea 
@@ -1571,7 +1555,6 @@ export default function CashBookEntryForm({
                   placeholder="Purpose of online transfer / invoice reference" 
                   value={formData.onlinePurpose} 
                   onChange={handleChange}
-                  required 
                   className="cb-text-input cb-textarea-input" 
                 />
               </div>
