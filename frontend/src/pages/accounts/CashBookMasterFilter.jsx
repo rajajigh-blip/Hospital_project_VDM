@@ -588,7 +588,8 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
           <table className="patients-table" style={{ width: 'max-content', minWidth: '100%', borderCollapse: 'collapse' }}>
             <thead>
               <tr style={{ backgroundColor: '#f8fafc', borderBottom: '2px solid #e2e8f0' }}>
-                <th style={{ padding: '8px 10px', textAlign: 'left', color: '#475569', fontWeight: '600', whiteSpace: 'nowrap' }}>Action</th>
+                <th style={{ padding: '8px 10px', textAlign: 'center', color: '#1e293b', fontWeight: '700', whiteSpace: 'nowrap', width: '60px' }}>Auto No</th>
+                <th style={{ padding: '8px 10px', textAlign: 'center', color: '#475569', fontWeight: '600', whiteSpace: 'nowrap' }}>Action</th>
                 <th style={{ padding: '8px 10px', textAlign: 'left', color: '#475569', fontWeight: '600', whiteSpace: 'nowrap' }}>Voucher No</th>
                 <th style={{ padding: '8px 10px', textAlign: 'left', color: '#475569', fontWeight: '600', whiteSpace: 'nowrap' }}>Date</th>
                 <th style={{ padding: '8px 10px', textAlign: 'left', color: '#475569', fontWeight: '600', whiteSpace: 'nowrap' }}>Ledger</th>
@@ -604,25 +605,31 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan="11" style={{ padding: '30px', textAlign: 'center', color: '#64748b' }}>
+                  <td colSpan="12" style={{ padding: '30px', textAlign: 'center', color: '#64748b' }}>
                     <RefreshCw size={24} className="spin" style={{ marginBottom: '10px' }} />
                     <p>Loading transactions...</p>
                   </td>
                 </tr>
               ) : paginatedData.length === 0 ? (
                 <tr>
-                  <td colSpan="11" style={{ padding: '30px', textAlign: 'center', color: '#64748b' }}>
+                  <td colSpan="12" style={{ padding: '30px', textAlign: 'center', color: '#64748b' }}>
                     No transactions found for the selected criteria.
                   </td>
                 </tr>
               ) : (
-                paginatedData.map((tx, idx) => (
+                paginatedData.map((tx, idx) => {
+                  const autoNo = page * rowsPerPage + idx + 1;
+                  return (
                   <tr key={tx.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
-                    <td style={{ padding: '8px 10px', whiteSpace: 'nowrap' }}>
+                    <td style={{ padding: '8px 10px', textAlign: 'center', fontWeight: '800', color: '#1e40af', backgroundColor: '#f8fafc', whiteSpace: 'nowrap' }}>
+                      #{autoNo}
+                    </td>
+                    <td style={{ padding: '8px 10px', whiteSpace: 'nowrap', textAlign: 'center' }}>
                       <button 
                         className="btn btn-sm btn-outline-primary" 
-                        style={{ padding: '2px 8px', fontSize: '0.75rem' }}
-                        onClick={() => { setEditingTx(tx); setShowEntryModal(true); }}
+                        style={{ padding: '3px 10px', fontSize: '0.76rem', fontWeight: '600', borderRadius: '6px' }}
+                        onClick={() => { setEditingTx({ ...tx, autoNumber: autoNo }); setShowEntryModal(true); }}
+                        title={`Edit Entry #${autoNo}`}
                       >
                         Edit
                       </button>
@@ -658,7 +665,8 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
                     <td style={{ padding: '8px 10px', whiteSpace: 'nowrap' }}>{tx.chequeNo || tx.voucherNo || '-'}</td>
                     <td style={{ padding: '8px 10px', fontSize: '0.85rem', color: '#64748b', whiteSpace: 'nowrap' }}>{tx.createdBy || 'Admin'}</td>
                   </tr>
-                ))
+                );
+              })
               )}
             </tbody>
           </table>

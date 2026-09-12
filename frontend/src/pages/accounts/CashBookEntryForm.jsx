@@ -225,7 +225,7 @@ export default function CashBookEntryForm({
         ...prev,
         date: editTransaction.date ? new Date(editTransaction.date).toISOString().split('T')[0] : prev.date,
         head: editTransaction.ledgerName || editTransaction.head || prev.head,
-        amount: editTransaction.amount !== undefined ? Math.round(Number(editTransaction.amount)).toString() : (editTransaction.expenditureAmount ? Math.round(Number(editTransaction.expenditureAmount)).toString() : ''),
+        amount: editTransaction.amount !== undefined ? String(editTransaction.amount) : (editTransaction.expenditureAmount ? String(editTransaction.expenditureAmount) : (editTransaction.receiptAmount ? String(editTransaction.receiptAmount) : '')),
         
         paidToReceivedFrom: editTransaction.particulars || editTransaction.paidTo || '',
         purposeParticulars: editTransaction.notes || editTransaction.purpose || '',
@@ -771,11 +771,11 @@ export default function CashBookEntryForm({
           </div>
           <div className="cb-header-titles">
             <h2 className="cb-modal-main-title">
-              {entryType === 'CASH' && (editTransaction ? 'Cash Book Entry Form (Edit Mode)' : 'Cash Book Entry Form')}
-              {entryType === 'CHEQUE' && (editTransaction ? 'Cheque Entry Form (Edit Mode)' : 'Cheque Entry Form')}
-              {entryType === 'ONLINE' && (editTransaction ? 'Online Transaction Form (Edit Mode)' : 'Online Transaction Form')}
-              {entryType === 'DEPOSIT' && (editTransaction ? 'Cash Deposit to General Bank (Edit Mode)' : 'Cash Deposit to General Bank')}
-              {entryType === 'DUESHEET' && (editTransaction ? 'Due Sheet Entry Form (Edit Mode)' : 'Due Sheet Entry Form (1st Input)')}
+              {entryType === 'CASH' && (editTransaction ? `Cash Book Entry Form (Edit Mode - Auto #${editTransaction.autoNumber || 1})` : 'Cash Book Entry Form')}
+              {entryType === 'CHEQUE' && (editTransaction ? `Cheque Entry Form (Edit Mode - Auto #${editTransaction.autoNumber || 1})` : 'Cheque Entry Form')}
+              {entryType === 'ONLINE' && (editTransaction ? `Online Transaction Form (Edit Mode - Auto #${editTransaction.autoNumber || 1})` : 'Online Transaction Form')}
+              {entryType === 'DEPOSIT' && (editTransaction ? `Cash Deposit to General Bank (Edit Mode - Auto #${editTransaction.autoNumber || 1})` : 'Cash Deposit to General Bank')}
+              {entryType === 'DUESHEET' && (editTransaction ? `Due Sheet Entry Form (Edit Mode - Auto #${editTransaction.autoNumber || 1})` : 'Due Sheet Entry Form (1st Input)')}
             </h2>
             <p className="cb-modal-sub-title">
               {entryType === 'CASH' && 'Sequential 5-Step Cash Registration (Integer Only)'}
@@ -789,6 +789,17 @@ export default function CashBookEntryForm({
 
         <div className="cb-header-right">
           <div className="cb-header-balances">
+            {editTransaction && (
+              <div className="cb-header-balance-chip" style={{ background: 'rgba(0, 0, 0, 0.28)', border: '1.5px solid #fde047' }} title="Current Record Auto Number">
+                <div className="cb-chip-label" style={{ color: '#fde047' }}>
+                  <Hash size={11} /> Auto Number
+                </div>
+                <div className="cb-chip-amount" style={{ color: '#ffffff' }}>
+                  #{editTransaction.autoNumber || 1}
+                </div>
+              </div>
+            )}
+
             <div className="cb-header-balance-chip chip-bank" title="General Bank SBI A/C: 11074361834">
               <div className="cb-chip-label">
                 <Landmark size={12} />
@@ -827,6 +838,32 @@ export default function CashBookEntryForm({
       <div className="cb-split-body">
         {/* LEFT PANE: ENTRY FORM */}
         <div className="cb-form-pane">
+          {editTransaction && (
+            <div style={{
+              margin: '12px 18px 4px 18px',
+              padding: '8px 14px',
+              backgroundColor: '#eff6ff',
+              border: '1.5px solid #93c5fd',
+              borderRadius: '8px',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              fontSize: '0.88rem',
+              color: '#1e40af',
+              fontWeight: '600'
+            }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <Hash size={16} color="#2563eb" />
+                <span>Auto Number: <strong style={{ color: '#1d4ed8', fontSize: '1.02rem' }}>#{editTransaction.autoNumber || 1}</strong></span>
+                <span style={{ color: '#93c5fd' }}>|</span>
+                <span>Voucher No: <strong style={{ color: '#0f172a' }}>{editTransaction.voucherNo || editTransaction.id || 'N/A'}</strong></span>
+              </div>
+              <span style={{ backgroundColor: '#dcfce7', color: '#15803d', padding: '2px 8px', borderRadius: '6px', fontSize: '0.75rem', fontWeight: '700' }}>
+                EDIT MODE ACTIVE
+              </span>
+            </div>
+          )}
+
           {/* 2. MODE SELECTOR (ONE FORM ONLY - 5 MODES) */}
           <div className="cb-type-selector-bar">
         <div className="cb-type-label">Select Mode:</div>
