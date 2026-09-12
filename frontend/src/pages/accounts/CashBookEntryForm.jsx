@@ -841,7 +841,7 @@ export default function CashBookEntryForm({
         <div className="cb-form-pane">
           {editTransaction && (
             <div style={{
-              margin: '12px 18px 4px 18px',
+              margin: '10px 16px 4px 16px',
               padding: '8px 14px',
               backgroundColor: '#eff6ff',
               border: '1.5px solid #93c5fd',
@@ -851,17 +851,65 @@ export default function CashBookEntryForm({
               justifyContent: 'space-between',
               fontSize: '0.88rem',
               color: '#1e40af',
-              fontWeight: '600'
+              fontWeight: '600',
+              flexWrap: 'wrap',
+              gap: '8px'
             }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                 <Hash size={16} color="#2563eb" />
-                <span>Auto Number: <strong style={{ color: '#1d4ed8', fontSize: '1.02rem' }}>#{editTransaction.autoNumber || 1}</strong></span>
+                <span>Auto Number: <strong style={{ color: '#1d4ed8', fontSize: '1.05rem' }}>#{editTransaction.autoNumber || 1}</strong></span>
                 <span style={{ color: '#93c5fd' }}>|</span>
                 <span>Voucher No: <strong style={{ color: '#0f172a' }}>{editTransaction.voucherNo || editTransaction.id || 'N/A'}</strong></span>
+                <span style={{ backgroundColor: '#dcfce7', color: '#15803d', padding: '2px 8px', borderRadius: '6px', fontSize: '0.75rem', fontWeight: '700' }}>
+                  EDIT MODE
+                </span>
               </div>
-              <span style={{ backgroundColor: '#dcfce7', color: '#15803d', padding: '2px 8px', borderRadius: '6px', fontSize: '0.75rem', fontWeight: '700' }}>
-                EDIT MODE ACTIVE
-              </span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <button
+                  type="submit"
+                  form="cb-active-form"
+                  disabled={loading}
+                  style={{
+                    backgroundColor: '#16a34a',
+                    color: '#ffffff',
+                    fontWeight: '700',
+                    fontSize: '0.85rem',
+                    padding: '6px 14px',
+                    borderRadius: '6px',
+                    border: 'none',
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '5px',
+                    boxShadow: '0 2px 4px rgba(22, 163, 74, 0.25)'
+                  }}
+                  title="Update this transaction entry now"
+                >
+                  <Save size={15} /> {loading ? 'Saving...' : 'Update Entry'}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDelete}
+                  disabled={loading}
+                  style={{
+                    backgroundColor: '#dc2626',
+                    color: '#ffffff',
+                    fontWeight: '700',
+                    fontSize: '0.85rem',
+                    padding: '6px 12px',
+                    borderRadius: '6px',
+                    border: 'none',
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '5px',
+                    boxShadow: '0 2px 4px rgba(220, 38, 38, 0.25)'
+                  }}
+                  title="Delete this transaction entry"
+                >
+                  <Trash2 size={15} /> Delete
+                </button>
+              </div>
             </div>
           )}
 
@@ -925,7 +973,8 @@ export default function CashBookEntryForm({
       )}
 
       {/* FORM BODY */}
-      <form onSubmit={handleSubmit} className="cb-modal-form">
+      <form id="cb-active-form" onSubmit={handleSubmit} className="cb-modal-form">
+        <div className="cb-form-scrollable">
 
         {/* ========================================================= */}
         {/* MODE 1: CASH ENTRY FORM (5 QUESTIONS) */}
@@ -1779,6 +1828,7 @@ export default function CashBookEntryForm({
             </div>
           </>
         )}
+        </div>
 
         {/* 4. FORM ACTIONS */}
         <div className="cb-action-row">
