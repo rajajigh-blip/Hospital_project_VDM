@@ -43,6 +43,29 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
   const [showEntryModal, setShowEntryModal] = useState(false);
   const [editingTx, setEditingTx] = useState(null);
 
+  const isFetchingRef = useRef(false);
+
+  // Clean existing local cache duplicates on mount
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem('ghvdm_cash_flow_transactions');
+      if (raw) {
+        const list = JSON.parse(raw);
+        if (Array.isArray(list)) {
+          const seenKeys = new Set();
+          const cleaned = list.filter(item => {
+            if (!item) return false;
+            const key = item.voucherNo || item.chequeNo || item.id;
+            if (seenKeys.has(key)) return false;
+            seenKeys.add(key);
+            return true;
+          });
+          localStorage.setItem('ghvdm_cash_flow_transactions', JSON.stringify(cleaned));
+        }
+      }
+    } catch (e) {}
+  }, []);
+
   useEffect(() => {
     fetchLedgers();
   }, []);
@@ -63,7 +86,7 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
   const fetchLedgers = async () => {
     try {
       const res = await fetch(`${API_BASE_URL}/api/accounts/ledgers?t=${Date.now()}`, {
-        headers: { 'Authorization': `Bearer ${localStorage.getItem('accountsToken')}` }
+        headers: { 'Authorization': `Bearer ${localStorage.getItem('accountsToken') || ''}` }
       });
       if (res.ok) {
         const data = await res.json();
@@ -76,7 +99,10 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
 
   const fetchData = async () => {
     if (ledgerFilter !== 'All' && ledgers.length === 0) return;
+    if (isFetchingRef.current) return;
+    isFetchingRef.current = true;
     setLoading(true);
+
     try {
       let targetLedgerId = null;
       if (ledgerFilter !== 'All') {
@@ -88,58 +114,95 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
         if (found) targetLedgerId = found.id;
       }
 
-      // 1. Fetch Abstract for opening balance up to startDate
-      const abstractRes = await fetch(`${API_BASE_URL}/api/accounts/abstract?startDate=${startDate}&endDate=${endDate}&t=${Date.now()}`, {
-        headers: { 'Authorization': `Bearer ${localStorage.getItem('accountsToken')}` }
-      });
+      let txUrl = `${API_BASE_URL}/api/accounts/transactions?startDate=${startDate}&endDate=${endDate}&t=${Date.now()}`;
+      if (targetLedgerId) {
+        txUrl += `&ledgerId=${targetLedgerId}`;
+      }
+
+      const headers = { 'Authorization': `Bearer ${localStorage.getItem('accountsToken') || ''}` };
+
+      // Fetch Abstract & Transactions in parallel with Promise.all to cut loading time in half
+      const [abstractRes, txRes] = await Promise.all([
+        fetch(`${API_BASE_URL}/api/accounts/abstract?startDate=${startDate}&endDate=${endDate}&t=${Date.now()}`, { headers }).catch(() => null),
+        fetch(txUrl, { headers }).catch(() => null)
+      ]);
+
       let calculatedOpening = 0;
-      if (abstractRes.ok) {
+      if (abstractRes && abstractRes.ok) {
         const abstractData = await abstractRes.json();
         if (ledgerFilter !== 'All') {
-            const normalized = ledgerFilter.replace(' + ECG', '').replace(' Act Bank', '').toLowerCase();
-            const specificLedger = abstractData.ledgers?.find(l => 
-              l.ledgerName.toLowerCase() === ledgerFilter.toLowerCase() ||
-              l.ledgerName.toLowerCase() === normalized
-            );
-            calculatedOpening = specificLedger ? specificLedger.openingBalance || 0 : 0;
+          const normalized = ledgerFilter.replace(' + ECG', '').replace(' Act Bank', '').toLowerCase();
+          const specificLedger = abstractData.ledgers?.find(l => 
+            l.ledgerName.toLowerCase() === ledgerFilter.toLowerCase() ||
+            l.ledgerName.toLowerCase() === normalized
+          );
+          calculatedOpening = specificLedger ? specificLedger.openingBalance || 0 : 0;
         } else {
-            calculatedOpening = (abstractData.ledgers || []).reduce((sum, l) => sum + (l.openingBalance || 0), 0);
+          calculatedOpening = (abstractData.ledgers || []).reduce((sum, l) => sum + (l.openingBalance || 0), 0);
         }
       }
       setOpeningBalance(calculatedOpening);
 
-      // 2. Fetch all transactions in date range (and optionally ledgerId)
-      let txUrl = `${API_BASE_URL}/api/accounts/transactions?startDate=${startDate}&endDate=${endDate}&t=${Date.now()}`;
-      if (targetLedgerId) {
-          txUrl += `&ledgerId=${targetLedgerId}`;
-      }
       let fetched = [];
-      try {
-        const txRes = await fetch(txUrl, {
-          headers: { 'Authorization': `Bearer ${localStorage.getItem('accountsToken')}` }
-        });
-        if (txRes.ok) {
+      if (txRes && txRes.ok) {
+        try {
           fetched = await txRes.json();
-        }
-      } catch (e) {}
+        } catch (e) {}
+      }
 
+      // STRICT MULTI-FACTOR DEDUPLICATION:
+      // Prevents "MULTY TIME SHOW" of vouchers, cheques, or IDs
+      const seenIds = new Set();
+      const seenVouchers = new Set();
+      const seenCheques = new Set();
+      const combined = [];
+
+      // 1. Authoritative records from backend
+      if (Array.isArray(fetched)) {
+        fetched.forEach(t => {
+          if (!t) return;
+          const idStr = t.id !== undefined && t.id !== null ? String(t.id) : '';
+          const vNo = (t.voucherNo || '').toLowerCase().trim();
+          const cNo = (t.chequeNo || '').toLowerCase().trim();
+
+          if (idStr) seenIds.add(idStr);
+          if (vNo && vNo !== '-') seenVouchers.add(vNo);
+          if (cNo && cNo !== '-') seenCheques.add(cNo);
+          combined.push(t);
+        });
+      }
+
+      // 2. Only add offline local transactions if not already received from server
       try {
         const localTx = JSON.parse(localStorage.getItem('ghvdm_cash_flow_transactions') || '[]');
-        if (localTx && localTx.length > 0) {
-          const ids = new Set(fetched.map(t => t.id));
+        if (Array.isArray(localTx)) {
           localTx.forEach(lt => {
-            if (!ids.has(lt.id)) {
-              fetched.push(lt);
+            if (!lt) return;
+            const idStr = lt.id !== undefined && lt.id !== null ? String(lt.id) : '';
+            const vNo = (lt.voucherNo || '').toLowerCase().trim();
+            const cNo = (lt.chequeNo || '').toLowerCase().trim();
+
+            const isDuplicate = 
+              (idStr && seenIds.has(idStr)) ||
+              (vNo && vNo !== '-' && seenVouchers.has(vNo)) ||
+              (cNo && cNo !== '-' && seenCheques.has(cNo));
+
+            if (!isDuplicate) {
+              if (idStr) seenIds.add(idStr);
+              if (vNo && vNo !== '-') seenVouchers.add(vNo);
+              if (cNo && cNo !== '-') seenCheques.add(cNo);
+              combined.push(lt);
             }
           });
         }
       } catch (e) {}
 
-      setTransactions(fetched.sort((a, b) => new Date(a.transactionDate) - new Date(b.transactionDate)));
+      setTransactions(combined.sort((a, b) => new Date(a.transactionDate) - new Date(b.transactionDate)));
     } catch (err) {
       console.error('Failed to fetch data', err);
     } finally {
       setLoading(false);
+      isFetchingRef.current = false;
     }
   };
 
@@ -680,10 +743,25 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
                 setShowEntryModal(false);
                 setEditingTx(null);
               }}
-              onSuccess={(savedDate) => {
+              onSuccess={(savedDate, savedTx) => {
+                setShowEntryModal(false);
+                setEditingTx(null);
                 if (savedDate) {
                   if (savedDate < startDate) setStartDate(savedDate);
                   if (savedDate > endDate) setEndDate(savedDate);
+                }
+                // Instant optimistic in-memory update - zero lag
+                if (savedTx) {
+                  setTransactions(prev => {
+                    const withoutExisting = (Array.isArray(prev) ? prev : []).filter(t => {
+                      if (!t) return false;
+                      if (savedTx.id && String(t.id) === String(savedTx.id)) return false;
+                      if (savedTx.voucherNo && t.voucherNo === savedTx.voucherNo) return false;
+                      if (savedTx.chequeNo && t.chequeNo === savedTx.chequeNo) return false;
+                      return true;
+                    });
+                    return [...withoutExisting, savedTx].sort((a, b) => new Date(a.transactionDate) - new Date(b.transactionDate));
+                  });
                 }
                 fetchData();
               }} 

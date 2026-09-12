@@ -95,6 +95,31 @@ export default function CashBookEntryForm({
     return () => clearTimeout(timer);
   }, [entryType]);
 
+  // Helper to split and clean payee vs purpose without repeating prefixes (e.g. 'ifhrm - ifhrm - CB NO...20')
+  const parsePayeeAndPurpose = (details = '', payee = '') => {
+    let p = (payee || '').trim();
+    let d = (details || '').trim();
+    if (!d) return { payee: p, purpose: '' };
+
+    const tokens = d.split(/\s+-\s+/).map(t => t.trim()).filter(Boolean);
+    if (tokens.length >= 2) {
+      const first = tokens[0];
+      let idx = 0;
+      while (idx < tokens.length && tokens[idx].toLowerCase() === first.toLowerCase()) {
+        idx++;
+      }
+      const resolvedPayee = p || first;
+      const resolvedPurpose = tokens.slice(idx).join(' - ') || tokens[tokens.length - 1];
+      return { payee: resolvedPayee, purpose: resolvedPurpose };
+    }
+
+    if (p && d.toLowerCase().startsWith(p.toLowerCase() + ' - ')) {
+      return { payee: p, purpose: d.slice(p.length + 3).trim() };
+    }
+
+    return { payee: p, purpose: d };
+  };
+
   // If editing an existing transaction
   useEffect(() => {
     if (editTransaction) {
@@ -114,22 +139,27 @@ export default function CashBookEntryForm({
         amtStr = String(isNaN(num) ? 0 : num);
       }
 
+      const { payee: resolvedPayee, purpose: resolvedPurpose } = parsePayeeAndPurpose(
+        editTransaction.details || editTransaction.particulars || '',
+        editTransaction.payee || ''
+      );
+
       setFormData(prev => ({
         ...prev,
         date: editTransaction.transactionDate || getTodayISO(),
         head: lName,
         amount: amtStr,
-        paidToReceivedFrom: editTransaction.payee || editTransaction.particulars || '',
-        purposeParticulars: editTransaction.details || editTransaction.particulars || '',
-        cashFlowType: editTransaction.receiptAmount > 0 ? 'Received' : 'Payment',
+        paidToReceivedFrom: resolvedPayee,
+        purposeParticulars: resolvedPurpose,
+        cashFlowType: (Number(editTransaction.receiptAmount) > 0) ? 'Received' : 'Payment',
         chequeNo: editTransaction.chequeNo || '',
         drawingOfficer: editTransaction.drawingOfficer || 'Medical Superintendent / Issuing Officer',
-        payee: editTransaction.payee || editTransaction.details || '',
+        payee: resolvedPayee,
         accountChequeDetails: editTransaction.accountDetails || 'SBI A/C: 10923847291 / Treasury Code: 0401',
         chequeDate: editTransaction.chequeDate || editTransaction.transactionDate || getTodayISO(),
         bankDetails: editTransaction.bankDetails || 'State Bank of India - 10923847291',
-        paymentDetails: editTransaction.paymentDetails || (editTransaction.receiptAmount > 0 ? 'Receipt (In)' : 'Payment (Out)'),
-        chequePurpose: editTransaction.details || editTransaction.particulars || ''
+        paymentDetails: editTransaction.paymentDetails || ((Number(editTransaction.receiptAmount) > 0) ? 'Receipt (In)' : 'Payment (Out)'),
+        chequePurpose: resolvedPurpose
       }));
     }
   }, [editTransaction, defaultLedger]);
@@ -152,9 +182,14 @@ export default function CashBookEntryForm({
     return str;
   };
 
-  const handleAmountKeyDown = (e) => {
-    // Strictly block decimal point '.', comma ',', minus '-', 'e', 'E'
-    if (e.key === '.' || e.key === ',' || e.key === '-' || e.key === 'e' || e.key === 'E') {
+  const handleAmountChange = (e) => {
+    const raw = e.target.value;
+    const sanitized = cleanIntegerAmount(raw);
+    setFormData(prev => ({ ...prev, amount: sanitized }));
+  };
+
+  const handleKeyDownAmount = (e) => {
+    if (['.', ',', '-', '+', 'e', 'E'].includes(e.key)) {
       e.preventDefault();
     }
   };
@@ -164,19 +199,21 @@ export default function CashBookEntryForm({
     e.preventDefault();
     setMsg({ type: '', text: '' });
 
-    // Validate: 0 is explicitly allowed when entered or edited
-    if (formData.amount === '' || formData.amount === null || formData.amount === undefined) {
-      setMsg({ type: 'error', text: 'Please enter an amount.' });
+    // Validate date
+    if (!formData.date) {
+      setMsg({ type: 'error', text: 'Please select a valid date.' });
       return;
     }
 
-    const parsedAmount = parseInt(formData.amount, 10);
+    // Validate amount (Whole rupees strictly, 0 allowed)
+    const rawAmt = formData.amount !== '' ? formData.amount : '0';
+    const parsedAmount = parseInt(rawAmt, 10);
     if (isNaN(parsedAmount) || parsedAmount < 0) {
-      setMsg({ type: 'error', text: 'Please enter a valid amount (0 or greater).' });
+      setMsg({ type: 'error', text: 'Please enter a valid amount in Whole Rupees (₹) without decimals.' });
       return;
     }
 
-    if (entryType === 'CHEQUE' && !formData.chequeNo?.trim()) {
+    if (entryType === 'CHEQUE' && !formData.chequeNo.trim()) {
       setMsg({ type: 'error', text: 'Please enter Cheque Number.' });
       return;
     }
@@ -196,17 +233,33 @@ export default function CashBookEntryForm({
         h.ledgerName.toLowerCase() === formData.head.toLowerCase()
       ) || { id: 1, ledgerName: formData.head };
 
-      const voucherCode = isCash 
+      // Preserve existing voucher number on edit, never generate duplicates
+      const voucherCode = editTransaction?.voucherNo || (isCash 
         ? `CR-${Date.now().toString().slice(-6)}` 
-        : `CHQ-${formData.chequeNo || Date.now().toString().slice(-6)}`;
+        : `CHQ-${formData.chequeNo || Date.now().toString().slice(-6)}`);
 
-      const particularsText = isCash
-        ? `${formData.paidToReceivedFrom ? formData.paidToReceivedFrom + ' - ' : ''}${formData.purposeParticulars}`
-        : `${formData.payee ? formData.payee + ' - ' : ''}${formData.chequePurpose || formData.accountChequeDetails}`;
+      let particularsText = '';
+      if (isCash) {
+        const party = (formData.paidToReceivedFrom || '').trim();
+        const pur = (formData.purposeParticulars || '').trim();
+        if (party && pur) {
+          particularsText = pur.toLowerCase().startsWith(party.toLowerCase() + ' - ') ? pur : `${party} - ${pur}`;
+        } else {
+          particularsText = party || pur;
+        }
+      } else {
+        const party = (formData.payee || '').trim();
+        const pur = (formData.chequePurpose || formData.accountChequeDetails || '').trim();
+        if (party && pur) {
+          particularsText = pur.toLowerCase().startsWith(party.toLowerCase() + ' - ') ? pur : `${party} - ${pur}`;
+        } else {
+          particularsText = party || pur;
+        }
+      }
 
       // 1. Transaction Payload
-      const transactionRecord = {
-        id: editTransaction ? editTransaction.id : Date.now(),
+      let transactionRecord = {
+        id: editTransaction ? editTransaction.id : null,
         transactionDate: formData.date,
         ledger: { id: matchedHead.id, ledgerName: matchedHead.ledgerName },
         ledgerName: matchedHead.ledgerName,
@@ -215,7 +268,7 @@ export default function CashBookEntryForm({
         chequeNo: isCash ? null : formData.chequeNo,
         chequeDate: isCash ? null : formData.chequeDate,
         drawingOfficer: isCash ? null : formData.drawingOfficer,
-        payee: isCash ? formData.paidToReceivedFrom : formData.payee,
+        payee: isCash ? (formData.paidToReceivedFrom || null) : (formData.payee || null),
         bankDetails: isCash ? null : formData.bankDetails,
         paymentDetails: isCash ? formData.cashFlowType : formData.paymentDetails,
         particulars: particularsText.trim(),
@@ -224,11 +277,10 @@ export default function CashBookEntryForm({
         expenditureAmount: paymentAmt,
         currentBalance: 0,
         status: 'Posted',
-        createdAt: new Date().toISOString()
+        createdAt: editTransaction?.createdAt || new Date().toISOString()
       };
 
       // 2. Post to API
-      let apiSuccess = false;
       try {
         const res = await fetch(`${API_BASE_URL}/api/accounts/transactions`, {
           method: 'POST',
@@ -238,9 +290,19 @@ export default function CashBookEntryForm({
           },
           body: JSON.stringify(transactionRecord)
         });
-        if (res.ok) apiSuccess = true;
+        if (res.ok) {
+          const serverData = await res.json();
+          if (serverData && serverData.id) {
+            transactionRecord = { ...transactionRecord, ...serverData };
+          }
+        }
       } catch (networkErr) {
         console.warn('API backend not reachable, persisting locally', networkErr);
+      }
+
+      // Fallback ID if still null
+      if (!transactionRecord.id) {
+        transactionRecord.id = Date.now();
       }
 
       // 3. AUTOMATIC LEDGER POSTING & BALANCE UPDATE (Local Storage Cache)
@@ -261,25 +323,25 @@ export default function CashBookEntryForm({
         if (rawState) storedState = { ...storedState, ...JSON.parse(rawState) };
       } catch (e) {}
 
-      // Update Balances
-      const updatedTotalReceipt = (Number(storedState.totalReceipt) || 0) + receiptAmt;
-      const updatedTotalExpenditure = (Number(storedState.totalExpenditure) || 0) + paymentAmt;
+      // Calculate deltas accurately on edit
+      const prevReceipt = editTransaction ? (Number(editTransaction.receiptAmount) || 0) : 0;
+      const prevPayment = editTransaction ? (Number(editTransaction.expenditureAmount) || 0) : 0;
+
+      const deltaReceipt = receiptAmt - prevReceipt;
+      const deltaPayment = paymentAmt - prevPayment;
+
+      const updatedTotalReceipt = Math.max(0, (Number(storedState.totalReceipt) || 0) + deltaReceipt);
+      const updatedTotalExpenditure = Math.max(0, (Number(storedState.totalExpenditure) || 0) + deltaPayment);
       
       let updatedCashBalance = Number(storedState.cashBalance) || 0;
       let updatedBankBalance = Number(storedState.bankBalance) || 0;
       let updatedGenBankBalance = Number(storedState.genAccountBankBalance) || 0;
 
       if (isCash) {
-        updatedCashBalance = isPayment 
-          ? Math.max(0, updatedCashBalance - paymentAmt) 
-          : updatedCashBalance + receiptAmt;
+        updatedCashBalance = Math.max(0, updatedCashBalance + deltaReceipt - deltaPayment);
       } else {
-        updatedBankBalance = isPayment 
-          ? Math.max(0, updatedBankBalance - paymentAmt) 
-          : updatedBankBalance + receiptAmt;
-        updatedGenBankBalance = isPayment 
-          ? Math.max(0, updatedGenBankBalance - paymentAmt) 
-          : updatedGenBankBalance + receiptAmt;
+        updatedBankBalance = Math.max(0, updatedBankBalance + deltaReceipt - deltaPayment);
+        updatedGenBankBalance = Math.max(0, updatedGenBankBalance + deltaReceipt - deltaPayment);
       }
 
       const updatedState = {
@@ -296,10 +358,17 @@ export default function CashBookEntryForm({
         localStorage.setItem(GHVDM_CASH_FLOW_STORAGE_KEY, JSON.stringify(updatedState));
       } catch (e) {}
 
-      // Store in offline transactions list
+      // Store in offline transactions list with strict deduplication
       try {
         const existingTx = JSON.parse(localStorage.getItem('ghvdm_cash_flow_transactions') || '[]');
-        const updatedTxList = [transactionRecord, ...existingTx.filter(t => t.id !== transactionRecord.id)];
+        const filteredTx = (Array.isArray(existingTx) ? existingTx : []).filter(t => {
+          if (!t) return false;
+          if (transactionRecord.id && String(t.id) === String(transactionRecord.id)) return false;
+          if (transactionRecord.voucherNo && t.voucherNo === transactionRecord.voucherNo) return false;
+          if (transactionRecord.chequeNo && t.chequeNo === transactionRecord.chequeNo) return false;
+          return true;
+        });
+        const updatedTxList = [transactionRecord, ...filteredTx];
         localStorage.setItem('ghvdm_cash_flow_transactions', JSON.stringify(updatedTxList));
       } catch (e) {}
 
@@ -308,19 +377,13 @@ export default function CashBookEntryForm({
         detail: { transaction: transactionRecord, updatedState } 
       }));
 
-      setMsg({ 
-        type: 'success', 
-        text: `${isCash ? 'Cash Entry' : 'Cheque Entry'} saved successfully. Ledger Cash Book and Balances updated.` 
-      });
-
+      // Immediate response & close - zero lag
       if (onSuccess) {
         onSuccess(formData.date, transactionRecord);
       }
-
-      // Smooth close after brief notification
-      setTimeout(() => {
-        if (onClose) onClose();
-      }, 700);
+      if (onClose) {
+        onClose();
+      }
 
     } catch (err) {
       console.error(err);
