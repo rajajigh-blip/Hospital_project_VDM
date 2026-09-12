@@ -19,7 +19,9 @@ import {
   Layers,
   FileCheck,
   Receipt,
-  FileSpreadsheet
+  FileSpreadsheet,
+  ArrowUp,
+  ArrowDown
 } from 'lucide-react';
 import './CashBookEntryModal.css';
 import LiveLedgerReport from './LiveLedgerReport';
@@ -67,6 +69,28 @@ export default function CashBookEntryForm({
     }
     return initialEntryType || 'CASH';
   });
+
+  const formScrollRef = useRef(null);
+
+  const scrollFormUp = (e) => {
+    if (e) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+    if (formScrollRef.current) {
+      formScrollRef.current.scrollBy({ top: -280, behavior: 'smooth' });
+    }
+  };
+
+  const scrollFormDown = (e) => {
+    if (e) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+    if (formScrollRef.current) {
+      formScrollRef.current.scrollBy({ top: 280, behavior: 'smooth' });
+    }
+  };
 
   const getTodayISO = () => new Date().toISOString().split('T')[0];
 
@@ -866,6 +890,27 @@ export default function CashBookEntryForm({
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                 <button
+                  type="button"
+                  onClick={scrollFormDown}
+                  style={{
+                    backgroundColor: '#e0f2fe',
+                    color: '#0369a1',
+                    border: '1.5px solid #7dd3fc',
+                    fontWeight: '700',
+                    fontSize: '0.85rem',
+                    padding: '6px 10px',
+                    borderRadius: '6px',
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '4px'
+                  }}
+                  title="Scroll Down to Questions 8-11 (கீழே செல்ல)"
+                >
+                  <ArrowDown size={15} strokeWidth={2.6} />
+                  <span>Fields 8-11</span>
+                </button>
+                <button
                   type="submit"
                   form="cb-active-form"
                   disabled={loading}
@@ -974,7 +1019,7 @@ export default function CashBookEntryForm({
 
       {/* FORM BODY */}
       <form id="cb-active-form" onSubmit={handleSubmit} className="cb-modal-form">
-        <div className="cb-form-scrollable">
+        <div ref={formScrollRef} className="cb-form-scrollable">
 
         {/* ========================================================= */}
         {/* MODE 1: CASH ENTRY FORM (5 QUESTIONS) */}
@@ -1830,51 +1875,96 @@ export default function CashBookEntryForm({
         )}
         </div>
 
+        {/* FLOATING UP/DOWN CIRCULAR BUTTONS (CIRCLED IN RED BY USER) */}
+        <div className="cb-floating-nav-container">
+          <button
+            type="button"
+            onClick={scrollFormUp}
+            className="cb-nav-circle-btn cb-nav-up"
+            title="Scroll Up / மேலே செல்ல (↑)"
+            aria-label="Scroll Up"
+          >
+            <ArrowUp size={24} strokeWidth={2.8} />
+          </button>
+          <button
+            type="button"
+            onClick={scrollFormDown}
+            className="cb-nav-circle-btn cb-nav-down"
+            title="Scroll Down to Questions 8-11 / கீழே செல்ல (↓)"
+            aria-label="Scroll Down"
+          >
+            <ArrowDown size={24} strokeWidth={2.8} />
+          </button>
+        </div>
+
         {/* 4. FORM ACTIONS */}
         <div className="cb-action-row">
-          <button 
-            type="submit" 
-            disabled={loading} 
-            className={'cb-btn-submit ' + 
-              (entryType === 'CHEQUE' ? 'btn-save-cheque' : 
-               entryType === 'ONLINE' ? 'btn-save-online' : 
-               entryType === 'DEPOSIT' ? 'btn-save-deposit' : 
-               entryType === 'DUESHEET' ? 'btn-save-duesheet' : 'btn-save-cash')}
-          >
-            <Save size={18} />
-            <span>
-              {loading ? 'Posting...' : 
-                editTransaction ? 'Update Entry' :
-                (entryType === 'DUESHEET' ? 'Save 1st Input Entry (' + (formData.dueSheetNo || nextDueSheetNo) + ')' :
-                 entryType === 'DEPOSIT' ? 'Save Deposit' :
-                 entryType === 'ONLINE' ? 'Save Online Transaction' :
-                 entryType === 'CHEQUE' ? 'Save Cheque Entry' : 'Save Cash Entry')}
-            </span>
-          </button>
-
-          {editTransaction && (
+          <div className="cb-action-left-nav">
             <button
               type="button"
-              onClick={handleDelete}
-              disabled={loading}
-              className="cb-btn-delete"
-              title="Delete this transaction entry"
+              onClick={scrollFormUp}
+              className="cb-btn-nav-action"
+              title="Scroll Up (மேலே செல்ல)"
             >
-              <Trash2 size={16} />
-              <span>Delete Entry</span>
+              <ArrowUp size={16} strokeWidth={2.5} />
+              <span>Up</span>
             </button>
-          )}
+            <button
+              type="button"
+              onClick={scrollFormDown}
+              className="cb-btn-nav-action cb-btn-nav-action-down"
+              title="Scroll Down to Questions 8-11 (கீழே செல்ல)"
+            >
+              <ArrowDown size={16} strokeWidth={2.5} />
+              <span>Down (8-11)</span>
+            </button>
+          </div>
 
-          {onClose && (
+          <div className="cb-action-right-buttons">
             <button 
-              type="button" 
-              onClick={onClose} 
-              className="cb-btn-cancel"
+              type="submit" 
+              disabled={loading} 
+              className={'cb-btn-submit ' + 
+                (entryType === 'CHEQUE' ? 'btn-save-cheque' : 
+                 entryType === 'ONLINE' ? 'btn-save-online' : 
+                 entryType === 'DEPOSIT' ? 'btn-save-deposit' : 
+                 entryType === 'DUESHEET' ? 'btn-save-duesheet' : 'btn-save-cash')}
             >
-              <X size={18} />
-              <span>Cancel</span>
+              <Save size={18} />
+              <span>
+                {loading ? 'Posting...' : 
+                  editTransaction ? 'Update Entry' :
+                  (entryType === 'DUESHEET' ? 'Save 1st Input Entry (' + (formData.dueSheetNo || nextDueSheetNo) + ')' :
+                   entryType === 'DEPOSIT' ? 'Save Deposit' :
+                   entryType === 'ONLINE' ? 'Save Online Transaction' :
+                   entryType === 'CHEQUE' ? 'Save Cheque Entry' : 'Save Cash Entry')}
+              </span>
             </button>
-          )}
+
+            {editTransaction && (
+              <button
+                type="button"
+                onClick={handleDelete}
+                disabled={loading}
+                className="cb-btn-delete"
+                title="Delete this transaction entry"
+              >
+                <Trash2 size={16} />
+                <span>Delete Entry</span>
+              </button>
+            )}
+
+            {onClose && (
+              <button 
+                type="button" 
+                onClick={onClose} 
+                className="cb-btn-cancel"
+              >
+                <X size={18} />
+                <span>Cancel</span>
+              </button>
+            )}
+          </div>
         </div>
       </form>
         </div>

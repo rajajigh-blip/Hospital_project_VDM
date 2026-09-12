@@ -13,6 +13,8 @@
   box-sizing: border-box;
   margin: 0 auto;
   border: 1px solid #e2e8f0;
+  display: flex;
+  flex-direction: column;
 }
 
 /* Modal Header Bar */
@@ -24,6 +26,7 @@
   justify-content: space-between;
   position: relative;
   transition: background 0.3s ease;
+  flex-shrink: 0;
 }
 
 .theme-cash .cb-modal-header {
@@ -177,6 +180,7 @@
   background-color: #f8fafc;
   border-bottom: 1.5px solid #e2e8f0;
   gap: 16px;
+  flex-shrink: 0;
 }
 
 .cb-type-label {
@@ -258,16 +262,36 @@
   flex: 1;
   overflow: hidden;
   min-height: 0;
+  height: 100%;
   background-color: #ffffff;
 }
 
 .cb-form-scrollable {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
+  overflow-x: hidden;
   padding: 18px 24px;
   display: flex;
   flex-direction: column;
   gap: 12px;
+  scroll-behavior: smooth;
+}
+
+.cb-form-scrollable::-webkit-scrollbar {
+  width: 10px;
+}
+.cb-form-scrollable::-webkit-scrollbar-track {
+  background: #f1f5f9;
+  border-radius: 6px;
+}
+.cb-form-scrollable::-webkit-scrollbar-thumb {
+  background: #94a3b8;
+  border-radius: 6px;
+  border: 2px solid #f1f5f9;
+}
+.cb-form-scrollable::-webkit-scrollbar-thumb:hover {
+  background: #64748b;
 }
 
 /* Row Container: Question (Label) : Answer (Input) */
@@ -455,15 +479,108 @@
 .cb-action-row {
   display: flex;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: space-between;
   gap: 12px;
-  padding: 14px 24px;
-  background-color: #ffffff;
+  padding: 12px 20px;
+  background-color: #f8fafc;
   border-top: 2px solid #cbd5e1;
   box-shadow: 0 -4px 14px rgba(0, 0, 0, 0.08);
   flex-shrink: 0;
   z-index: 30;
   margin-top: 0;
+}
+
+.cb-action-left-nav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cb-action-right-buttons {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.cb-btn-nav-action {
+  padding: 8px 14px;
+  background-color: #ffffff;
+  color: #1e293b;
+  border: 1.5px solid #cbd5e1;
+  border-radius: 8px;
+  font-size: 0.90rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+  transition: all 0.2s ease;
+}
+
+.cb-btn-nav-action:hover {
+  background-color: #f1f5f9;
+  border-color: #94a3b8;
+  transform: translateY(-1px);
+}
+
+.cb-btn-nav-action-down {
+  background-color: #eff6ff;
+  border-color: #93c5fd;
+  color: #1d4ed8;
+}
+
+.cb-btn-nav-action-down:hover {
+  background-color: #dbeafe;
+  border-color: #60a5fa;
+  color: #1e40af;
+}
+
+/* Floating Navigation Buttons (Requested: Up/Down Buttons on Form) */
+.cb-floating-nav-container {
+  position: absolute;
+  bottom: 80px;
+  right: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  z-index: 40;
+  pointer-events: auto;
+}
+
+.cb-nav-circle-btn {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #1d4ed8 0%, #2563eb 100%);
+  color: #ffffff;
+  border: 2.5px solid #ffffff;
+  box-shadow: 0 4px 14px rgba(29, 78, 216, 0.4), 0 2px 6px rgba(0, 0, 0, 0.15);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.cb-nav-circle-btn:hover {
+  transform: translateY(-2px) scale(1.08);
+  box-shadow: 0 8px 20px rgba(29, 78, 216, 0.5);
+  background: linear-gradient(135deg, #1e40af 0%, #1d4ed8 100%);
+}
+
+.cb-nav-circle-btn:active {
+  transform: translateY(0) scale(0.95);
+}
+
+.cb-nav-circle-btn.cb-nav-down {
+  background: linear-gradient(135deg, #0284c7 0%, #0ea5e9 100%);
+  box-shadow: 0 4px 14px rgba(2, 132, 199, 0.4), 0 2px 6px rgba(0, 0, 0, 0.15);
+}
+
+.cb-nav-circle-btn.cb-nav-down:hover {
+  background: linear-gradient(135deg, #0369a1 0%, #0284c7 100%);
+  box-shadow: 0 8px 20px rgba(2, 132, 199, 0.5);
 }
 
 .cb-btn-submit {
@@ -598,17 +715,21 @@
   flex: 1;
   overflow: hidden;
   min-height: 0;
+  height: calc(100% - 75px);
 }
 
 .cb-form-pane {
   flex: 1;
   min-width: 0;
   max-width: 52%;
+  height: 100%;
+  min-height: 0;
   overflow: hidden;
   border-right: 2px solid #e2e8f0;
   display: flex;
   flex-direction: column;
   background: #ffffff;
+  position: relative;
 }
 
 .cb-report-pane {

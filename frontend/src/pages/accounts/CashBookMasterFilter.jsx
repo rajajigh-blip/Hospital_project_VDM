@@ -742,7 +742,7 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
             }
           }}
         >
-          <div style={{ width: '98vw', maxWidth: '1650px', maxHeight: '96vh', overflowY: 'auto', borderRadius: '18px' }}>
+          <div style={{ width: '98vw', maxWidth: '1650px', height: '94vh', maxHeight: '96vh', display: 'flex', flexDirection: 'column', overflow: 'hidden', borderRadius: '18px' }}>
             <CashBookEntryForm 
               ledgers={ledgers} 
               transactions={transactions}
