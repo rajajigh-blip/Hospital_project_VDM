@@ -2444,6 +2444,9 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
           <div style={{ width: '100%', maxWidth: '820px', maxHeight: '96vh', overflowY: 'auto', borderRadius: '18px' }}>
             <CashBookEntryForm 
               onClose={() => setIsNewEntryModalOpen(false)}
+              initialCashBalance={cashBalance}
+              initialGenAccountBankBalance={genAccountBankBalance}
+              initialBankBalance={bankBalance}
               onSuccess={(savedDate, newTx) => {
                 const state = getStoredState();
                 setCashBalance(state.cashBalance || 0.00);

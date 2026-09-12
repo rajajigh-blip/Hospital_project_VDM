@@ -8,6 +8,7 @@ import {
   User, 
   CreditCard, 
   Landmark, 
+  Wallet,
   ArrowLeftRight, 
   Save, 
   X, 
@@ -47,7 +48,10 @@ export default function CashBookEntryForm({
   onClose, 
   defaultLedger = '', 
   editTransaction = null,
-  initialEntryType = 'CASH'
+  initialEntryType = 'CASH',
+  initialCashBalance,
+  initialGenAccountBankBalance,
+  initialBankBalance
 }) {
   // 5 Modes in ONE FORM: 'CASH', 'CHEQUE', 'ONLINE', 'DEPOSIT', 'DUESHEET'
   const [entryType, setEntryType] = useState(() => {
@@ -95,26 +99,44 @@ export default function CashBookEntryForm({
 
   // Live balance snapshot for deposit & ledger calculation
   const [currentBalances, setCurrentBalances] = useState({
-    cashBalance: 0,
-    bankBalance: 0,
-    genAccountBankBalance: 0
+    cashBalance: initialCashBalance !== undefined ? initialCashBalance : 0,
+    bankBalance: initialBankBalance !== undefined ? initialBankBalance : 0,
+    genAccountBankBalance: initialGenAccountBankBalance !== undefined ? initialGenAccountBankBalance : 0
   });
 
   useEffect(() => {
-    try {
-      const storedData = localStorage.getItem(GHVDM_CASH_FLOW_STORAGE_KEY);
-      if (storedData) {
-        const parsed = JSON.parse(storedData);
+    const syncBalances = () => {
+      try {
+        const storedData = localStorage.getItem(GHVDM_CASH_FLOW_STORAGE_KEY);
+        if (storedData) {
+          const parsed = JSON.parse(storedData);
+          setCurrentBalances({
+            cashBalance: initialCashBalance !== undefined ? initialCashBalance : (Number(parsed.cashBalance) || 0),
+            bankBalance: initialBankBalance !== undefined ? initialBankBalance : (Number(parsed.bankBalance) || 0),
+            genAccountBankBalance: initialGenAccountBankBalance !== undefined ? initialGenAccountBankBalance : (Number(parsed.genAccountBankBalance) || 0)
+          });
+          return;
+        }
+      } catch (e) {
+        console.warn('Error reading balances for form:', e);
+      }
+      if (initialCashBalance !== undefined || initialGenAccountBankBalance !== undefined) {
         setCurrentBalances({
-          cashBalance: Number(parsed.cashBalance) || 0,
-          bankBalance: Number(parsed.bankBalance) || 0,
-          genAccountBankBalance: Number(parsed.genAccountBankBalance) || 0
+          cashBalance: initialCashBalance || 0,
+          bankBalance: initialBankBalance || 0,
+          genAccountBankBalance: initialGenAccountBankBalance || 0
         });
       }
-    } catch (e) {
-      console.warn('Error reading balances for form:', e);
-    }
-  }, []);
+    };
+
+    syncBalances();
+    window.addEventListener('storage', syncBalances);
+    window.addEventListener('ghvdm-cashflow-updated', syncBalances);
+    return () => {
+      window.removeEventListener('storage', syncBalances);
+      window.removeEventListener('ghvdm-cashflow-updated', syncBalances);
+    };
+  }, [initialCashBalance, initialBankBalance, initialGenAccountBankBalance]);
 
   // Form State
   const [formData, setFormData] = useState({
@@ -640,6 +662,28 @@ export default function CashBookEntryForm({
         </div>
 
         <div className="cb-header-right">
+          <div className="cb-header-balances">
+            <div className="cb-header-balance-chip chip-bank" title="General Bank SBI A/C: 11074361834">
+              <div className="cb-chip-label">
+                <Landmark size={12} />
+                <span>Balance Bank ₹ Genaral</span>
+              </div>
+              <div className="cb-chip-amount">
+                ₹ {Number(currentBalances.genAccountBankBalance || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+              </div>
+            </div>
+
+            <div className="cb-header-balance-chip chip-cash" title="General Cash in Hand">
+              <div className="cb-chip-label">
+                <Wallet size={12} />
+                <span>Cash ₹ Genaral</span>
+              </div>
+              <div className="cb-chip-amount">
+                ₹ {Number(currentBalances.cashBalance || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+              </div>
+            </div>
+          </div>
+
           {onClose && (
             <button 
               type="button" 

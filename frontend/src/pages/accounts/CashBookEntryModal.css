@@ -86,6 +86,67 @@
   gap: 12px;
 }
 
+/* Header Live Balance Chips (Requested: Balance Bank ₹ Genaral, Cash ₹ Genaral) */
+.cb-header-balances {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cb-header-balance-chip {
+  background: rgba(0, 0, 0, 0.22);
+  border: 1px solid rgba(255, 255, 255, 0.38);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  border-radius: 8px;
+  padding: 4px 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.12);
+  transition: all 0.2s ease;
+}
+
+.cb-header-balance-chip:hover {
+  background: rgba(0, 0, 0, 0.32);
+  border-color: rgba(255, 255, 255, 0.65);
+}
+
+.cb-chip-label {
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: #fef08a;
+  letter-spacing: 0.3px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+
+.cb-chip-amount {
+  font-size: 0.95rem;
+  font-weight: 800;
+  color: #ffffff;
+  letter-spacing: 0.2px;
+  line-height: 1.2;
+  margin-top: 1px;
+  font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+  white-space: nowrap;
+}
+
+@media (max-width: 640px) {
+  .cb-header-balances {
+    width: 100%;
+    margin-top: 6px;
+    justify-content: space-between;
+  }
+  .cb-header-balance-chip {
+    flex: 1;
+    padding: 4px 6px;
+  }
+}
+
 .cb-modal-close-btn {
   width: 34px;
   height: 34px;
