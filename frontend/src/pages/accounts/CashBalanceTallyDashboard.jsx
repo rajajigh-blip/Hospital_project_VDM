@@ -6,7 +6,7 @@ import {
   Settings, ChevronRight, Home, IndianRupee, ShieldCheck,
   CheckCircle2, RefreshCw, Plus, Clock, ExternalLink, HelpCircle,
   ArrowRight, HeartPulse, UserCheck, RotateCcw, Layers, Lock,
-  Save, Download, FileSpreadsheet, X
+  Save, Download, FileSpreadsheet, X, CreditCard, Search, Eye, Filter
 } from 'lucide-react';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
@@ -22,25 +22,53 @@ const formatINR = (val) => {
   return '₹ ' + num.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 };
 
-// Initial default due sheet records
+// Initial default due sheet records (Cheque Book & Cash Receipts Book)
 const DEFAULT_DUE_SHEETS = [
   {
     id: 1,
-    dueSheetNo: 'DS-001',
+    dueSheetNo: 'DS-0001',
     date: '01-09-2026',
     particulars: 'Emergency Patient Welfare Assistance',
+    details: 'Emergency Patient Welfare Assistance',
+    referenceType: 'Cash',
+    referenceNumber: 'CR-001',
+    transferMode: 'CASH',
+    transactionType: 'Payment',
     dueAmount: 20000.00,
     paidAmount: 20000.00,
+    expenditureAmount: 20000.00,
     route: 'DUE_SHEET_EXPENSE'
   },
   {
     id: 2,
-    dueSheetNo: 'DS-002',
+    dueSheetNo: 'DS-0002',
     date: '05-09-2026',
     particulars: 'Patient Food & Special Diet Welfare',
+    details: 'Patient Food & Special Diet Welfare',
+    referenceType: 'Cash',
+    referenceNumber: 'CR-002',
+    transferMode: 'CASH',
+    transactionType: 'Payment',
     dueAmount: 15000.00,
     paidAmount: 15000.00,
+    expenditureAmount: 15000.00,
     route: 'DUE_SHEET_EXPENSE'
+  },
+  {
+    id: 3,
+    dueSheetNo: 'DS-0003',
+    date: '08-09-2026',
+    particulars: 'Hospital Lab Consumables & Reagents',
+    details: 'Hospital Lab Consumables & Reagents',
+    referenceType: 'Cheque',
+    referenceNumber: '582101',
+    transferMode: 'BANK',
+    transactionType: 'Payment',
+    bankAccount: 'SBI - General Account (A/C: 10923847291)',
+    dueAmount: 25000.00,
+    paidAmount: 25000.00,
+    expenditureAmount: 25000.00,
+    route: 'DUE_SHEET_BANK_EXPENSE'
   }
 ];
 
@@ -48,13 +76,23 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
   const navigate = useNavigate();
 
   // Highlight refs
+  const chequeMgmtRef = useRef(null);
   const cashMgmtRef = useRef(null);
   const bankDepositRef = useRef(null);
 
   // On-Demand Report Modal Overlays State (Reports open separately via buttons)
   const [genAccountModalOpen, setGenAccountModalOpen] = useState(false);
+  const [chequeBookModalOpen, setChequeBookModalOpen] = useState(false);
+  const [cashReceiptsModalOpen, setCashReceiptsModalOpen] = useState(false);
   const [dueSheetModalOpen, setDueSheetModalOpen] = useState(false);
   const [tallyModalOpen, setTallyModalOpen] = useState(false);
+
+  // View Filter Tab for Data Inputs on Main Page ('ALL' | 'CHEQUE' | 'CASH' | 'DEPOSIT')
+  const [inputFilterTab, setInputFilterTab] = useState('ALL');
+
+  // Search filters inside statement modals
+  const [chequeSearch, setChequeSearch] = useState('');
+  const [cashSearch, setCashSearch] = useState('');
 
   // Today DD-MM-YYYY
   const getTodayDDMMYYYY = () => {
@@ -139,18 +177,83 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
   }, [dueSheets]);
 
   // ─────────────────────────────────────────────────────────────
-  // 1st Input - Payment / Due Sheet Entry Form (Matching Picture 1 & 2)
+  // 1. Cheque Book Form (காசோலை புத்தகம் - வங்கி பரிவர்த்தனை உள்ளீடு)
   // ─────────────────────────────────────────────────────────────
-  const [stage1Form, setStage1Form] = useState({
-    receivedPayment: 'Payment',
-    invoiceStatus: 'Invoice received',
+  const [chequeForm, setChequeForm] = useState({
     date: getTodayDDMMYYYY(),
-    referenceType: 'Cheque',
-    referenceNumber: '',
-    details: '',
-    transferMode: 'BANK', // 'BANK' or 'CASH' - Disburse from Bank Account or Cash
-    paymentAmount: ''
+    chequeNo: '',
+    bankAccount: 'SBI - General Account (A/C: 10923847291)',
+    invoiceStatus: 'Invoice received',
+    payeeDetails: '',
+    amount: ''
   });
+
+  // ─────────────────────────────────────────────────────────────
+  // 2. Cash Receipts Book Form (ரொக்க ரசீது புத்தகம் - ரொக்கப் பரிவர்த்தனை உள்ளீடு)
+  // ─────────────────────────────────────────────────────────────
+  const [cashReceiptForm, setCashReceiptForm] = useState({
+    date: getTodayDDMMYYYY(),
+    transactionType: 'Payment', // 'Payment' or 'Received'
+    voucherNo: '',
+    invoiceStatus: 'Invoice received',
+    details: '',
+    amount: ''
+  });
+
+  // Cheque Book Records (Disbursed via Bank / Cheque)
+  const chequeBookRecords = useMemo(() => {
+    return dueSheets.filter(ds => 
+      ds.transferMode === 'BANK' || 
+      ds.route === 'DUE_SHEET_BANK_EXPENSE' || 
+      ds.referenceType === 'Cheque'
+    );
+  }, [dueSheets]);
+
+  // Cash Receipts Book Records (Disbursed or Received via Cash)
+  const cashReceiptRecords = useMemo(() => {
+    return dueSheets.filter(ds => 
+      ds.transferMode === 'CASH' || 
+      ds.route === 'DUE_SHEET_EXPENSE' || 
+      ds.referenceType === 'Cash' || 
+      ds.referenceType === 'CR No'
+    );
+  }, [dueSheets]);
+
+  const totalChequeDisbursed = useMemo(() => {
+    return chequeBookRecords.reduce((sum, r) => sum + (Number(r.paidAmount || r.expenditureAmount || r.dueAmount) || 0), 0);
+  }, [chequeBookRecords]);
+
+  const totalCashReceived = useMemo(() => {
+    return cashReceiptRecords
+      .filter(r => r.transactionType === 'Received' || r.receivedPayment === 'Received')
+      .reduce((sum, r) => sum + (Number(r.receiptAmount || r.paidAmount || r.dueAmount) || 0), 0);
+  }, [cashReceiptRecords]);
+
+  const totalCashDisbursed = useMemo(() => {
+    return cashReceiptRecords
+      .filter(r => r.transactionType !== 'Received' && r.receivedPayment !== 'Received')
+      .reduce((sum, r) => sum + (Number(r.paidAmount || r.expenditureAmount || r.dueAmount) || 0), 0);
+  }, [cashReceiptRecords]);
+
+  const filteredChequeRecords = useMemo(() => {
+    if (!chequeSearch.trim()) return chequeBookRecords;
+    const q = chequeSearch.toLowerCase();
+    return chequeBookRecords.filter(r => 
+      (r.referenceNumber || '').toLowerCase().includes(q) ||
+      (r.dueSheetNo || '').toLowerCase().includes(q) ||
+      (r.details || r.particulars || r.employeeName || '').toLowerCase().includes(q)
+    );
+  }, [chequeBookRecords, chequeSearch]);
+
+  const filteredCashRecords = useMemo(() => {
+    if (!cashSearch.trim()) return cashReceiptRecords;
+    const q = cashSearch.toLowerCase();
+    return cashReceiptRecords.filter(r => 
+      (r.referenceNumber || '').toLowerCase().includes(q) ||
+      (r.dueSheetNo || '').toLowerCase().includes(q) ||
+      (r.details || r.particulars || r.employeeName || '').toLowerCase().includes(q)
+    );
+  }, [cashReceiptRecords, cashSearch]);
 
   // General Account (Serial No. 1 to 8) Ledgers - Matching Picture 3 & Instructions
   const BASE_GEN_BANK_TOTAL = 269339.71;
@@ -172,7 +275,7 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
   const genAccountTotal = Math.round((genAccountCashTotal + genAccountBankTotal) * 100) / 100;
 
   // ─────────────────────────────────────────────────────────────
-  // ROUTE 2: General Bank Deposit Form (பொது வங்கியில் செலுத்துதல்)
+  // ROUTE 3: General Bank Deposit Form (பொது வங்கியில் செலுத்துதல்)
   // ─────────────────────────────────────────────────────────────
   const [depositForm, setDepositForm] = useState({
     amount: '',
@@ -218,7 +321,6 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
   }, [cashBalance, bankBalance]);
 
   // Account Book Tally Statement (Live)
-  // Target benchmark standard
   const accountBookBalance = 1663263.04;
 
   const totalBankCashDueSheet = useMemo(() => {
@@ -240,128 +342,44 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
   }, [tallyDifference]);
 
   // Scroll Helpers
+  const scrollToChequeMgmt = () => {
+    chequeMgmtRef.current?.scrollIntoView({ behavior: 'smooth' });
+    chequeMgmtRef.current?.classList.add('ring-highlight');
+    setTimeout(() => chequeMgmtRef.current?.classList.remove('ring-highlight'), 2000);
+  };
+
   const scrollToCashMgmt = () => {
     cashMgmtRef.current?.scrollIntoView({ behavior: 'smooth' });
     cashMgmtRef.current?.classList.add('ring-highlight');
     setTimeout(() => cashMgmtRef.current?.classList.remove('ring-highlight'), 2000);
   };
 
-  const scrollToDueSheet = () => {
-    dueSheetRef.current?.scrollIntoView({ behavior: 'smooth' });
-    dueSheetRef.current?.classList.add('ring-highlight');
-    setTimeout(() => dueSheetRef.current?.classList.remove('ring-highlight'), 2000);
-  };
-
-  // ─────────────────────────────────────────────────────────────
-  // 1. SUBMIT: 1st Input - Payment / Due Sheet Entry
-  // Condition: General Account (1 to 8) - பேலன்ஸ் இல்லை எனில் வழங்க முடியாது
-  // ─────────────────────────────────────────────────────────────
-  const handleStage1Submit = (e) => {
-    e.preventDefault();
-    const amt = parseFloat(stage1Form.paymentAmount);
-    if (!amt || amt <= 0) {
-      triggerAlert('error', 'செல்லுபடியாகும் தொகையை உள்ளிடவும் (Please enter a valid payment amount).');
-      return;
-    }
-
-    // Condition: 1 முதல் 8 வரைகணக்குகளின் மொத்த தொகை (General Account) - பேலன்ஸ் இல்லை எனில் வழங்க முடியாது
-    if (stage1Form.transferMode === 'CASH') {
-      if (amt > cashBalance) {
-        triggerAlert(
-          'error', 
-          `❌ வழங்க முடியாது: General Account (UDPR) ரொக்க இருப்பு போதாது! (Insufficient Cash Balance). கையிருப்பு: ₹${cashBalance.toLocaleString('en-IN')}, கோரப்பட்ட தொகை: ₹${amt.toLocaleString('en-IN')}`
-        );
-        return;
-      }
-    } else {
-      if (amt > genAccountBankBalance) {
-        triggerAlert(
-          'error', 
-          `❌ வழங்க முடியாது: General Account வங்கிக் கணக்கில் போதிய இருப்பு இல்லை! (Insufficient Bank Balance). General Bank இருப்பு: ₹${genAccountBankBalance.toLocaleString('en-IN')}, கோரப்பட்ட தொகை: ₹${amt.toLocaleString('en-IN')}`
-        );
-        return;
-      }
-    }
-
-    // Update balances
-    let updatedCash = cashBalance;
-    let updatedBank = bankBalance;
-    let updatedGenBank = genAccountBankBalance;
-    const updatedDueExpenseTotal = Math.round((dueSheetExpenseTotal + amt) * 100) / 100;
-
-    if (stage1Form.transferMode === 'CASH') {
-      updatedCash = Math.round((cashBalance - amt) * 100) / 100;
-    } else {
-      updatedBank = Math.round((bankBalance - amt) * 100) / 100;
-      updatedGenBank = Math.round((genAccountBankBalance - amt) * 100) / 100;
-    }
-
-    const assignedDsNo = nextDueSheetNo;
-    const newEntry = {
-      id: Date.now(),
-      dueSheetNo: assignedDsNo,
-      receivedPayment: stage1Form.receivedPayment,
-      invoiceStatus: stage1Form.invoiceStatus,
-      date: stage1Form.date || getTodayDDMMYYYY(),
-      entryDate: (stage1Form.date || getTodayDDMMYYYY()).split('-').reverse().join('-'),
-      referenceType: stage1Form.referenceType,
-      referenceNumber: stage1Form.referenceNumber || '-',
-      details: stage1Form.details,
-      particulars: stage1Form.details || 'Due Sheet Expense',
-      transferMode: stage1Form.transferMode,
-      dueAmount: amt,
-      paidAmount: amt,
-      pendingAmount: amt,
-      expenditureAmount: amt,
-      employeeName: stage1Form.details,
-      route: stage1Form.transferMode === 'CASH' ? 'DUE_SHEET_EXPENSE' : 'DUE_SHEET_BANK_EXPENSE',
-      invoices: [
-        {
-          id: `inv-${Date.now()}-1`,
-          companyName: stage1Form.details || 'General Vendor / Patient',
-          invoiceDate: stage1Form.date || getTodayDDMMYYYY(),
-          invoiceNo: stage1Form.referenceNumber || '101',
-          invoiceAmount: amt,
-          balance: amt
-        }
-      ]
-    };
-
-    const updatedDueSheets = [newEntry, ...dueSheets];
-    setCashBalance(updatedCash);
-    setBankBalance(updatedBank);
-    setGenAccountBankBalance(updatedGenBank);
-    setDueSheetExpenseTotal(updatedDueExpenseTotal);
-    setDueSheets(updatedDueSheets);
-
-    // Save to localStorage
-    persistState(updatedCash, updatedBank, updatedDueExpenseTotal, updatedDueSheets, updatedGenBank);
-
-    // Sync to Petty Cash / Due Sheet master register storage
+  // Helper to sync to Petty Cash master register storage & backend
+  const syncDueSheetToPettyCash = (newEntry, mode, amt, refNum, details) => {
     try {
       const pcKey = 'petty_cash_temporary_advance_data_v4';
       const existing = localStorage.getItem(pcKey);
       let list = existing ? JSON.parse(existing) : [];
       list.unshift({
         id: newEntry.id,
-        dueSheetNo: assignedDsNo,
-        receivedPayment: stage1Form.receivedPayment,
-        invoiceStatus: stage1Form.invoiceStatus,
-        entryDate: (stage1Form.date || getTodayDDMMYYYY()).split('-').reverse().join('-'),
-        referenceType: stage1Form.referenceType,
-        referenceNumber: stage1Form.referenceNumber || '-',
-        details: stage1Form.details,
-        transferMode: stage1Form.transferMode,
+        dueSheetNo: newEntry.dueSheetNo,
+        receivedPayment: newEntry.receivedPayment,
+        invoiceStatus: newEntry.invoiceStatus,
+        entryDate: (newEntry.date || getTodayDDMMYYYY()).split('-').reverse().join('-'),
+        referenceType: newEntry.referenceType,
+        referenceNumber: refNum || '-',
+        details: details,
+        transferMode: mode,
         expenditureAmount: amt,
-        employeeName: stage1Form.details,
+        employeeName: details,
         employeeCode: 'BENEFICIARY',
         designation: 'Staff / Patient Welfare',
-        department: stage1Form.transferMode === 'CASH' ? 'Office Locker Cash' : 'General Bank Account',
+        department: mode === 'CASH' ? 'Office Locker Cash' : 'General Bank Account',
         invoices: newEntry.invoices,
         adjustedDate: '',
         amountReceivedFrom: 0,
         referenceScheme: 'General Account Disbursement',
-        remarks: `Disbursed from General Account via ${stage1Form.transferMode}. Ref: ${stage1Form.referenceNumber || '-'}`,
+        remarks: `Disbursed from General Account via ${mode}. Ref: ${refNum || '-'}`,
         finalStatus: 'Pending Adjustment'
       });
       localStorage.setItem(pcKey, JSON.stringify(list));
@@ -369,7 +387,6 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
       console.warn('Could not update petty cash storage', e);
     }
 
-    // Sync to backend if accessible
     try {
       fetch(`${API_BASE_URL}/api/accounts/duesheet`, {
         method: 'POST',
@@ -378,73 +395,239 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
           'Authorization': `Bearer ${localStorage.getItem('accountsToken')}`
         },
         body: JSON.stringify({
-          dueSheetNo: assignedDsNo,
-          entryDate: (stage1Form.date || getTodayDDMMYYYY()).split('-').reverse().join('-'),
-          details: stage1Form.details,
+          dueSheetNo: newEntry.dueSheetNo,
+          entryDate: (newEntry.date || getTodayDDMMYYYY()).split('-').reverse().join('-'),
+          details: details,
           expenditureAmount: amt,
           adjustedAmount: 0,
           balance: amt,
           status: 'PENDING',
-          remarks: `General Account ${stage1Form.transferMode} disbursement. Ref: ${stage1Form.referenceNumber || '-'}`
+          remarks: `General Account ${mode} disbursement. Ref: ${refNum || '-'}`
         })
       }).catch(e => console.log('Backend sync offline', e));
     } catch (e) {}
+  };
+
+  // ─────────────────────────────────────────────────────────────
+  // 1. SUBMIT: Cheque Book Entry (காசோலை புத்தகம் - வங்கி வழி வழங்கல்)
+  // Guard Rule: General Account Bank Balance - பேலன்ஸ் இல்லை எனில் வழங்க முடியாது
+  // ─────────────────────────────────────────────────────────────
+  const handleChequeBookSubmit = (e) => {
+    e.preventDefault();
+    const amt = parseFloat(chequeForm.amount);
+    if (!amt || amt <= 0) {
+      triggerAlert('error', 'செல்லுபடியாகும் தொகையை உள்ளிடவும் (Please enter a valid amount).');
+      return;
+    }
+    if (!chequeForm.chequeNo.trim()) {
+      triggerAlert('error', 'காசோலை எண்ணை உள்ளிடவும் (Please enter Cheque Number).');
+      return;
+    }
+
+    // Condition: General Account Bank Balance check
+    if (amt > genAccountBankBalance) {
+      triggerAlert(
+        'error', 
+        `❌ வழங்க முடியாது: General Account வங்கிக் கணக்கில் போதிய இருப்பு இல்லை! (Insufficient Bank Balance). General Bank இருப்பு: ₹${genAccountBankBalance.toLocaleString('en-IN')}, கோரப்பட்ட தொகை: ₹${amt.toLocaleString('en-IN')}`
+      );
+      return;
+    }
+
+    const updatedBank = Math.round((bankBalance - amt) * 100) / 100;
+    const updatedGenBank = Math.round((genAccountBankBalance - amt) * 100) / 100;
+    const updatedDueExpenseTotal = Math.round((dueSheetExpenseTotal + amt) * 100) / 100;
+    const assignedDsNo = nextDueSheetNo;
+
+    const newEntry = {
+      id: Date.now(),
+      dueSheetNo: assignedDsNo,
+      receivedPayment: 'Payment',
+      transactionType: 'Payment',
+      invoiceStatus: chequeForm.invoiceStatus,
+      date: chequeForm.date || getTodayDDMMYYYY(),
+      entryDate: (chequeForm.date || getTodayDDMMYYYY()).split('-').reverse().join('-'),
+      referenceType: 'Cheque',
+      referenceNumber: chequeForm.chequeNo.trim(),
+      details: chequeForm.payeeDetails,
+      particulars: chequeForm.payeeDetails || 'Cheque Disbursement',
+      transferMode: 'BANK',
+      bankAccount: chequeForm.bankAccount,
+      dueAmount: amt,
+      paidAmount: amt,
+      pendingAmount: amt,
+      expenditureAmount: amt,
+      employeeName: chequeForm.payeeDetails,
+      route: 'DUE_SHEET_BANK_EXPENSE',
+      invoices: [
+        {
+          id: `inv-${Date.now()}-1`,
+          companyName: chequeForm.payeeDetails || 'Bank Payee / Vendor',
+          invoiceDate: chequeForm.date || getTodayDDMMYYYY(),
+          invoiceNo: chequeForm.chequeNo.trim(),
+          invoiceAmount: amt,
+          balance: amt
+        }
+      ]
+    };
+
+    const updatedDueSheets = [newEntry, ...dueSheets];
+    setBankBalance(updatedBank);
+    setGenAccountBankBalance(updatedGenBank);
+    setDueSheetExpenseTotal(updatedDueExpenseTotal);
+    setDueSheets(updatedDueSheets);
+
+    persistState(cashBalance, updatedBank, updatedDueExpenseTotal, updatedDueSheets, updatedGenBank);
+    syncDueSheetToPettyCash(newEntry, 'BANK', amt, chequeForm.chequeNo.trim(), chequeForm.payeeDetails);
 
     triggerAlert(
       'success', 
-      `✅ 1st Input Entry ${assignedDsNo} வெற்றிகரமாக சேமிக்கப்பட்டது! ${stage1Form.transferMode === 'CASH' ? 'ரொக்கத்திலிருந்து (Cash Balance)' : 'வங்கிகணக்கிலிருந்து (Bank Balance)'} ₹${amt.toLocaleString('en-IN')} வழங்கப்பட்டது.`
+      `✅ Cheque Book Entry (Cheque #${chequeForm.chequeNo} | ${assignedDsNo}) வெற்றிகரமாக சேமிக்கப்பட்டது! General Bank இருப்பிலிருந்து ₹${amt.toLocaleString('en-IN')} வழங்கப்பட்டது.`
     );
 
-    // Reset Form
-    setStage1Form({
-      receivedPayment: 'Payment',
-      invoiceStatus: 'Invoice received',
+    setChequeForm({
       date: getTodayDDMMYYYY(),
-      referenceType: stage1Form.transferMode === 'CASH' ? 'Cash' : 'Cheque',
-      referenceNumber: '',
-      details: '',
-      transferMode: stage1Form.transferMode,
-      paymentAmount: ''
+      chequeNo: '',
+      bankAccount: 'SBI - General Account (A/C: 10923847291)',
+      invoiceStatus: 'Invoice received',
+      payeeDetails: '',
+      amount: ''
     });
   };
 
-  // Stage 1 Reports (Matching Picture 1: PDF & Excel Download)
-  const handleDownloadStage1Excel = () => {
-    try {
-      const rows = dueSheets.map((ds, idx) => {
-        const dsNum = ds.dueSheetNo ? ds.dueSheetNo.replace(/^DS-0*/i, '') || ds.dueSheetNo : (idx + 1);
-        const amt = parseFloat(ds.expenditureAmount || ds.dueAmount || 0);
-        return {
-          'Due Sheet No': isNaN(Number(dsNum)) ? dsNum : Number(dsNum),
-          'Reference Number': ds.referenceNumber && ds.referenceNumber !== '-' ? ds.referenceNumber : '',
-          'Details *': ds.employeeName || ds.details || ds.particulars || '',
-          'Reasons': ds.details || ds.particulars || '',
-          'Payment (₹)': amt > 0 ? amt : ''
-        };
-      });
+  // ─────────────────────────────────────────────────────────────
+  // 2. SUBMIT: Cash Receipts Book Entry (ரொக்க ரசீது புத்தகம் - ரொக்கப் பரிவர்த்தனை)
+  // Guard Rule: Cash Balance - பேலன்ஸ் இல்லை எனில் வழங்க முடியாது (Payment)
+  // ─────────────────────────────────────────────────────────────
+  const handleCashReceiptSubmit = (e) => {
+    e.preventDefault();
+    const amt = parseFloat(cashReceiptForm.amount);
+    if (!amt || amt <= 0) {
+      triggerAlert('error', 'செல்லுபடியாகும் தொகையை உள்ளிடவும் (Please enter a valid amount).');
+      return;
+    }
 
-      const totalPayment = dueSheets.reduce((sum, ds) => sum + (parseFloat(ds.expenditureAmount || ds.dueAmount || 0)), 0);
+    const isPayment = cashReceiptForm.transactionType === 'Payment';
+
+    if (isPayment && amt > cashBalance) {
+      triggerAlert(
+        'error', 
+        `❌ வழங்க முடியாது: அலுவலக ரொக்க கையிருப்பு போதாது! (Insufficient Cash Balance). கையிருப்பு: ₹${cashBalance.toLocaleString('en-IN')}, கோரப்பட்ட தொகை: ₹${amt.toLocaleString('en-IN')}`
+      );
+      return;
+    }
+
+    let updatedCash = cashBalance;
+    let updatedDueExpenseTotal = dueSheetExpenseTotal;
+    let updatedReceiptTotal = totalReceipt;
+
+    if (isPayment) {
+      updatedCash = Math.round((cashBalance - amt) * 100) / 100;
+      updatedDueExpenseTotal = Math.round((dueSheetExpenseTotal + amt) * 100) / 100;
+    } else {
+      updatedCash = Math.round((cashBalance + amt) * 100) / 100;
+      updatedReceiptTotal = Math.round((totalReceipt + amt) * 100) / 100;
+    }
+
+    const assignedDsNo = nextDueSheetNo;
+    const voucherRef = cashReceiptForm.voucherNo.trim() || (isPayment ? `VR-${Date.now().toString().slice(-4)}` : `CR-${Date.now().toString().slice(-4)}`);
+
+    const newEntry = {
+      id: Date.now(),
+      dueSheetNo: assignedDsNo,
+      receivedPayment: cashReceiptForm.transactionType,
+      transactionType: cashReceiptForm.transactionType,
+      invoiceStatus: cashReceiptForm.invoiceStatus,
+      date: cashReceiptForm.date || getTodayDDMMYYYY(),
+      entryDate: (cashReceiptForm.date || getTodayDDMMYYYY()).split('-').reverse().join('-'),
+      referenceType: 'Cash',
+      referenceNumber: voucherRef,
+      details: cashReceiptForm.details,
+      particulars: cashReceiptForm.details || (isPayment ? 'Cash Payment' : 'Cash Receipt'),
+      transferMode: 'CASH',
+      dueAmount: amt,
+      paidAmount: isPayment ? amt : 0,
+      receiptAmount: !isPayment ? amt : 0,
+      pendingAmount: isPayment ? amt : 0,
+      expenditureAmount: isPayment ? amt : 0,
+      employeeName: cashReceiptForm.details,
+      route: 'DUE_SHEET_EXPENSE',
+      invoices: [
+        {
+          id: `inv-${Date.now()}-1`,
+          companyName: cashReceiptForm.details || 'Cash Beneficiary',
+          invoiceDate: cashReceiptForm.date || getTodayDDMMYYYY(),
+          invoiceNo: voucherRef,
+          invoiceAmount: amt,
+          balance: isPayment ? amt : 0
+        }
+      ]
+    };
+
+    const updatedDueSheets = [newEntry, ...dueSheets];
+    setCashBalance(updatedCash);
+    if (isPayment) setDueSheetExpenseTotal(updatedDueExpenseTotal);
+    if (!isPayment) setTotalReceipt(updatedReceiptTotal);
+    setDueSheets(updatedDueSheets);
+
+    persistState(updatedCash, bankBalance, updatedDueExpenseTotal, updatedDueSheets, genAccountBankBalance);
+
+    if (isPayment) {
+      syncDueSheetToPettyCash(newEntry, 'CASH', amt, voucherRef, cashReceiptForm.details);
+    }
+
+    triggerAlert(
+      'success', 
+      `✅ Cash Receipts Book Entry (${voucherRef} | ${assignedDsNo}) வெற்றிகரமாக சேமிக்கப்பட்டது! ${isPayment ? `ரொக்கத்திலிருந்து ₹${amt.toLocaleString('en-IN')} வழங்கப்பட்டது.` : `ரொக்கமாக ₹${amt.toLocaleString('en-IN')} வரவு வைக்கப்பட்டது.`}`
+    );
+
+    setCashReceiptForm({
+      date: getTodayDDMMYYYY(),
+      transactionType: 'Payment',
+      voucherNo: '',
+      invoiceStatus: 'Invoice received',
+      details: '',
+      amount: ''
+    });
+  };
+
+  // ─────────────────────────────────────────────────────────────
+  // 1. CHEQUE BOOK EXPORTS (Excel & PDF)
+  // ─────────────────────────────────────────────────────────────
+  const handleDownloadChequeBookExcel = () => {
+    try {
+      const rows = chequeBookRecords.map((r, idx) => ({
+        'Sl.No': idx + 1,
+        'Date': r.date || '-',
+        'Cheque No': r.referenceNumber || '-',
+        'Due Sheet No': r.dueSheetNo || '-',
+        'Bank Account': r.bankAccount || 'SBI - General Account',
+        'Payee / Details': r.details || r.particulars || r.employeeName || '-',
+        'Payment (₹)': parseFloat(r.paidAmount || r.expenditureAmount || r.dueAmount || 0)
+      }));
+
       rows.push({
-        'Due Sheet No': 'Total',
-        'Reference Number': '',
-        'Details *': '',
-        'Reasons': '',
-        'Payment (₹)': totalPayment
+        'Sl.No': '',
+        'Date': '',
+        'Cheque No': '',
+        'Due Sheet No': '',
+        'Bank Account': '',
+        'Payee / Details': 'TOTAL CHEQUE DISBURSEMENT',
+        'Payment (₹)': totalChequeDisbursed
       });
 
       const wb = XLSX.utils.book_new();
       const ws = XLSX.utils.json_to_sheet(rows);
-      ws['!cols'] = [{ wch: 14 }, { wch: 18 }, { wch: 25 }, { wch: 25 }, { wch: 16 }];
-      XLSX.utils.book_append_sheet(wb, ws, "Stage 1 Payment Report");
-      XLSX.writeFile(wb, `Stage1_Payment_Report_${new Date().toISOString().split('T')[0]}.xlsx`);
-      triggerAlert('success', 'Stage 1 Excel report downloaded successfully!');
-    } catch (err) {
-      console.error('Stage 1 Excel Error', err);
-      triggerAlert('error', 'Failed to generate Stage 1 Excel report');
+      ws['!cols'] = [{ wch: 8 }, { wch: 14 }, { wch: 16 }, { wch: 16 }, { wch: 30 }, { wch: 35 }, { wch: 18 }];
+      XLSX.utils.book_append_sheet(wb, ws, "Cheque Book");
+      XLSX.writeFile(wb, `Cheque_Book_Statement_${new Date().toISOString().split('T')[0]}.xlsx`);
+      triggerAlert('success', 'Cheque Book Excel report downloaded successfully!');
+    } catch (e) {
+      console.error(e);
+      triggerAlert('error', 'Failed to generate Cheque Book Excel report');
     }
   };
 
-  const handleDownloadStage1PDF = () => {
+  const handleDownloadChequeBookPDF = () => {
     try {
       const doc = new jsPDF('p', 'mm', 'a4');
       doc.setFontSize(14);
@@ -452,47 +635,146 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
       doc.text("Government Hospital Virudhachalam", 14, 14);
       doc.setFontSize(10.5);
       doc.setTextColor(71, 85, 105);
-      doc.text("Stage 1 - Payment / Due Sheet Register Report", 14, 21);
+      doc.text("Cheque Book Statement (காசோலை புத்தகம் அறிக்கை - வங்கி வழி வழங்கல்)", 14, 21);
 
-      const tableRows = dueSheets.map((ds, idx) => {
-        const dsNum = ds.dueSheetNo ? ds.dueSheetNo.replace(/^DS-0*/i, '') || ds.dueSheetNo : (idx + 1);
-        const amt = parseFloat(ds.expenditureAmount || ds.dueAmount || 0);
-        return [
-          dsNum,
-          ds.referenceNumber && ds.referenceNumber !== '-' ? ds.referenceNumber : '-',
-          ds.employeeName || ds.details || ds.particulars || '-',
-          ds.details || ds.particulars || '-',
-          amt > 0 ? `Rs. ${amt.toLocaleString('en-IN')}` : '-'
-        ];
-      });
-
-      const totalPayment = dueSheets.reduce((sum, ds) => sum + (parseFloat(ds.expenditureAmount || ds.dueAmount || 0)), 0);
+      const tableRows = chequeBookRecords.map((r, idx) => [
+        idx + 1,
+        r.date || '-',
+        r.referenceNumber || '-',
+        r.dueSheetNo || '-',
+        r.details || r.particulars || r.employeeName || '-',
+        formatINR(r.paidAmount || r.expenditureAmount || r.dueAmount || 0)
+      ]);
 
       autoTable(doc, {
         startY: 26,
-        head: [['Due Sheet No', 'Reference Number', 'Details *', 'Reasons', 'Payment (Rs.)']],
+        head: [['Sl.No', 'Date', 'Cheque No', 'Due Sheet No', 'Payee / Details', 'Payment (Rs.)']],
         body: tableRows,
-        foot: [['Total', '', '', '', `Rs. ${totalPayment.toLocaleString('en-IN')}`]],
+        foot: [['Total', '', '', '', 'Total Cheque Disbursed', formatINR(totalChequeDisbursed)]],
         theme: 'grid',
-        headStyles: { fillColor: [41, 98, 255], textColor: 255, fontStyle: 'bold', halign: 'center' },
-        footStyles: { fillColor: [241, 245, 249], textColor: [30, 58, 138], fontStyle: 'bold' },
+        headStyles: { fillColor: [30, 64, 175], textColor: 255, fontStyle: 'bold', halign: 'center' },
+        footStyles: { fillColor: [239, 246, 255], textColor: [30, 64, 175], fontStyle: 'bold' },
         styles: { fontSize: 8.5, cellPadding: 2.8 },
         columnStyles: {
-          0: { halign: 'center', cellWidth: 26 },
-          1: { halign: 'center', cellWidth: 34 },
-          2: { cellWidth: 46 },
-          3: { cellWidth: 46 },
-          4: { halign: 'right', cellWidth: 32 }
+          0: { halign: 'center', cellWidth: 14 },
+          1: { halign: 'center', cellWidth: 24 },
+          2: { halign: 'center', cellWidth: 26 },
+          3: { halign: 'center', cellWidth: 26 },
+          4: { cellWidth: 60 },
+          5: { halign: 'right', cellWidth: 35 }
         }
       });
 
-      doc.save(`Stage1_Payment_Report_${new Date().toISOString().split('T')[0]}.pdf`);
-      triggerAlert('success', 'Stage 1 PDF report downloaded successfully!');
-    } catch (err) {
-      console.error('Stage 1 PDF Error', err);
-      triggerAlert('error', 'Failed to generate Stage 1 PDF report');
+      doc.save(`Cheque_Book_Statement_${new Date().toISOString().split('T')[0]}.pdf`);
+      triggerAlert('success', 'Cheque Book PDF report downloaded successfully!');
+    } catch (e) {
+      console.error(e);
+      triggerAlert('error', 'Failed to generate Cheque Book PDF report');
     }
   };
+
+  // ─────────────────────────────────────────────────────────────
+  // 2. CASH RECEIPTS BOOK EXPORTS (Excel & PDF)
+  // ─────────────────────────────────────────────────────────────
+  const handleDownloadCashReceiptsExcel = () => {
+    try {
+      const rows = cashReceiptRecords.map((r, idx) => {
+        const isRec = r.transactionType === 'Received' || r.receivedPayment === 'Received';
+        const recAmt = isRec ? parseFloat(r.receiptAmount || r.paidAmount || r.dueAmount || 0) : 0;
+        const payAmt = !isRec ? parseFloat(r.paidAmount || r.expenditureAmount || r.dueAmount || 0) : 0;
+        return {
+          'Sl.No': idx + 1,
+          'Date': r.date || '-',
+          'CR / Voucher No': r.referenceNumber || '-',
+          'Due Sheet No': r.dueSheetNo || '-',
+          'Type': isRec ? 'Receipt' : 'Payment',
+          'Details / Particulars': r.details || r.particulars || r.employeeName || '-',
+          'Receipt (₹)': recAmt > 0 ? recAmt : '',
+          'Payment (₹)': payAmt > 0 ? payAmt : ''
+        };
+      });
+
+      rows.push({
+        'Sl.No': '',
+        'Date': '',
+        'CR / Voucher No': '',
+        'Due Sheet No': '',
+        'Type': 'TOTAL',
+        'Details / Particulars': '',
+        'Receipt (₹)': totalCashReceived,
+        'Payment (₹)': totalCashDisbursed
+      });
+
+      const wb = XLSX.utils.book_new();
+      const ws = XLSX.utils.json_to_sheet(rows);
+      ws['!cols'] = [{ wch: 8 }, { wch: 14 }, { wch: 18 }, { wch: 16 }, { wch: 12 }, { wch: 35 }, { wch: 16 }, { wch: 16 }];
+      XLSX.utils.book_append_sheet(wb, ws, "Cash Receipts Book");
+      XLSX.writeFile(wb, `Cash_Receipts_Book_Statement_${new Date().toISOString().split('T')[0]}.xlsx`);
+      triggerAlert('success', 'Cash Receipts Book Excel report downloaded successfully!');
+    } catch (e) {
+      console.error(e);
+      triggerAlert('error', 'Failed to generate Cash Receipts Book Excel report');
+    }
+  };
+
+  const handleDownloadCashReceiptsPDF = () => {
+    try {
+      const doc = new jsPDF('p', 'mm', 'a4');
+      doc.setFontSize(14);
+      doc.setTextColor(30, 58, 138);
+      doc.text("Government Hospital Virudhachalam", 14, 14);
+      doc.setFontSize(10.5);
+      doc.setTextColor(71, 85, 105);
+      doc.text("Cash Receipts Book Statement (ரொக்க ரசீது புத்தகம் அறிக்கை)", 14, 21);
+
+      const tableRows = cashReceiptRecords.map((r, idx) => {
+        const isRec = r.transactionType === 'Received' || r.receivedPayment === 'Received';
+        const recAmt = isRec ? (r.receiptAmount || r.paidAmount || r.dueAmount || 0) : 0;
+        const payAmt = !isRec ? (r.paidAmount || r.expenditureAmount || r.dueAmount || 0) : 0;
+        return [
+          idx + 1,
+          r.date || '-',
+          r.referenceNumber || '-',
+          r.dueSheetNo || '-',
+          isRec ? 'RECEIPT' : 'PAYMENT',
+          r.details || r.particulars || r.employeeName || '-',
+          recAmt > 0 ? formatINR(recAmt) : '-',
+          payAmt > 0 ? formatINR(payAmt) : '-'
+        ];
+      });
+
+      autoTable(doc, {
+        startY: 26,
+        head: [['Sl.No', 'Date', 'CR / Ref No', 'Due Sheet No', 'Type', 'Particulars', 'Receipt (Rs.)', 'Payment (Rs.)']],
+        body: tableRows,
+        foot: [['Total', '', '', '', '', '', formatINR(totalCashReceived), formatINR(totalCashDisbursed)]],
+        theme: 'grid',
+        headStyles: { fillColor: [21, 128, 61], textColor: 255, fontStyle: 'bold', halign: 'center' },
+        footStyles: { fillColor: [240, 253, 244], textColor: [21, 128, 61], fontStyle: 'bold' },
+        styles: { fontSize: 8.5, cellPadding: 2.8 },
+        columnStyles: {
+          0: { halign: 'center', cellWidth: 12 },
+          1: { halign: 'center', cellWidth: 22 },
+          2: { halign: 'center', cellWidth: 24 },
+          3: { halign: 'center', cellWidth: 24 },
+          4: { halign: 'center', cellWidth: 20 },
+          5: { cellWidth: 45 },
+          6: { halign: 'right', cellWidth: 24 },
+          7: { halign: 'right', cellWidth: 24 }
+        }
+      });
+
+      doc.save(`Cash_Receipts_Book_Statement_${new Date().toISOString().split('T')[0]}.pdf`);
+      triggerAlert('success', 'Cash Receipts Book PDF report downloaded successfully!');
+    } catch (e) {
+      console.error(e);
+      triggerAlert('error', 'Failed to generate Cash Receipts Book PDF report');
+    }
+  };
+
+  // Legacy Due Sheet Reports (PDF & Excel Download)
+  const handleDownloadStage1Excel = handleDownloadCashReceiptsExcel;
+  const handleDownloadStage1PDF = handleDownloadCashReceiptsPDF;
 
   // ─────────────────────────────────────────────────────────────
   // Download Helpers for On-Demand Report Windows
@@ -908,6 +1190,28 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
 
             <button 
               type="button" 
+              className="btn-launch-report btn-launch-cheque"
+              onClick={() => setChequeBookModalOpen(true)}
+              title="Open Cheque Book Statement (காசோலை புத்தகம் அறிக்கை)"
+            >
+              <CreditCard size={18} />
+              <span>💳 Cheque Book அறிக்கை (Statement)</span>
+              <span className="launch-badge-count">{chequeBookRecords.length} Records</span>
+            </button>
+
+            <button 
+              type="button" 
+              className="btn-launch-report btn-launch-cash"
+              onClick={() => setCashReceiptsModalOpen(true)}
+              title="Open Cash Receipts Book Statement (ரொக்க ரசீது புத்தகம் அறிக்கை)"
+            >
+              <Wallet size={18} />
+              <span>💵 Cash Receipts Book அறிக்கை (Statement)</span>
+              <span className="launch-badge-count">{cashReceiptRecords.length} Records</span>
+            </button>
+
+            <button 
+              type="button" 
               className="btn-launch-report btn-launch-due"
               onClick={() => setDueSheetModalOpen(true)}
               title="Open Due Sheet Register Report"
@@ -928,396 +1232,539 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
               <span className={`launch-badge-status status-${tallyStatus.type}`}>{tallyStatus.badge}</span>
             </button>
           </div>
+
+          {/* Input Filter Tab Bar */}
+          <div className="input-view-tab-bar">
+            <span style={{ fontSize: '0.78rem', fontWeight: '800', color: '#0f172a', display: 'flex', alignItems: 'center', gap: '4px', marginRight: '4px' }}>
+              <Filter size={14} color="#0f4c81" /> உள்ளீடு தேர்வு:
+            </span>
+            <button 
+              type="button" 
+              className={`btn-input-tab ${inputFilterTab === 'ALL' ? 'tab-active' : ''}`}
+              onClick={() => setInputFilterTab('ALL')}
+            >
+              📑 All Inputs (அனைத்தும்)
+            </button>
+            <button 
+              type="button" 
+              className={`btn-input-tab ${inputFilterTab === 'CHEQUE' ? 'tab-active' : ''}`}
+              onClick={() => setInputFilterTab('CHEQUE')}
+            >
+              💳 1. Cheque Book Entry
+            </button>
+            <button 
+              type="button" 
+              className={`btn-input-tab ${inputFilterTab === 'CASH' ? 'tab-active' : ''}`}
+              onClick={() => setInputFilterTab('CASH')}
+            >
+              💵 2. Cash Receipts Book Entry
+            </button>
+            <button 
+              type="button" 
+              className={`btn-input-tab ${inputFilterTab === 'DEPOSIT' ? 'tab-active' : ''}`}
+              onClick={() => setInputFilterTab('DEPOSIT')}
+            >
+              🏦 3. General Bank Deposit
+            </button>
+          </div>
           
           {/* ═════════════════════════════════════════════════════════════════════════ */}
-          {/* 1. 1st Input - Payment / Due Sheet Entry (Exact Match with Picture 1)     */}
+          {/* 1. CHEQUE BOOK ENTRY FORM (காசோலை புத்தகம் - வங்கி பரிவர்த்தனை உள்ளீடு)       */}
           {/* ═════════════════════════════════════════════════════════════════════════ */}
-          <section className="input-stage-card" ref={cashMgmtRef} style={{ background: '#ffffff', borderRadius: '12px', border: '1.5px solid #cbd5e1', overflow: 'hidden', marginBottom: '20px', boxShadow: '0 4px 15px rgba(0,0,0,0.05)' }}>
-            
-            {/* Dark Green Banner strictly matching Picture 1 */}
-            <div className="stage-header-banner stage-1" style={{ background: 'linear-gradient(90deg, #15803d 0%, #166534 100%)', padding: '12px 18px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: '#ffffff' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '1.05rem', fontWeight: '800' }}>
-                <span style={{ background: '#ffffff', color: '#15803d', width: '28px', height: '28px', borderRadius: '50%', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.95rem', fontWeight: '900' }}>1</span>
-                <span>1st Input - Payment / Due Sheet Entry</span>
-              </div>
-              <div style={{ background: 'rgba(0, 0, 0, 0.25)', padding: '4px 14px', borderRadius: '20px', fontSize: '0.78rem', fontWeight: '600' }}>
-                Primary Key : Due Sheet Number | Due Sheet Amount
-              </div>
-            </div>
-
-            <div style={{ padding: '16px 20px' }}>
+          {(inputFilterTab === 'ALL' || inputFilterTab === 'CHEQUE') && (
+            <section className="input-stage-card" ref={chequeMgmtRef} style={{ background: '#ffffff', borderRadius: '12px', border: '1.5px solid #93c5fd', overflow: 'hidden', marginBottom: '20px', boxShadow: '0 4px 15px rgba(37,99,235,0.06)' }}>
               
-              {/* Payment Source Selection Prompt: "இது வங்கிகணக்கிலிருந்து வழங்க வேண்டுமா அல்லது cash-லிருந்து வழங்க வேண்டுமா?" */}
-              <div style={{
-                background: '#f8fafc',
-                border: '1.5px solid #cbd5e1',
-                borderRadius: '10px',
-                padding: '12px 16px',
-                marginBottom: '16px',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                flexWrap: 'wrap',
-                gap: '12px'
-              }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                  <span style={{ fontSize: '1.3rem' }}>💳</span>
-                  <div>
-                    <strong style={{ color: '#0f172a', fontSize: '0.92rem' }}>
-                      வழங்கும் முறை (Disbursement Source): இது வங்கிகணக்கிலிருந்து வழங்க வேண்டுமா அல்லது cash-லிருந்து வழங்க வேண்டுமா?
-                    </strong>
-                    <div style={{ fontSize: '0.78rem', color: '#64748b' }}>
-                      தேர்வு செய்யவும்: General Bank Account (வங்கி) அல்லது Office Locker Cash (ரொக்கம்)
-                    </div>
-                  </div>
+              {/* Royal Blue Banner */}
+              <div className="stage-header-banner" style={{ background: 'linear-gradient(90deg, #1e40af 0%, #2563eb 100%)', padding: '12px 18px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: '#ffffff', flexWrap: 'wrap', gap: '8px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '1.05rem', fontWeight: '800' }}>
+                  <span style={{ background: '#ffffff', color: '#1e40af', width: '28px', height: '28px', borderRadius: '50%', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.95rem', fontWeight: '900' }}>1</span>
+                  <span>1. Cheque Book Entry (காசோலை புத்தகம் - வங்கி பரிவர்த்தனை உள்ளீடு)</span>
                 </div>
-
-                {/* Big Radio Toggle for Bank vs Cash */}
-                <div style={{ display: 'flex', gap: '10px' }}>
-                  <button
-                    type="button"
-                    onClick={() => setStage1Form(prev => ({ ...prev, transferMode: 'BANK', referenceType: 'Cheque' }))}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '8px',
-                      padding: '8px 16px',
-                      borderRadius: '8px',
-                      border: stage1Form.transferMode === 'BANK' ? '2px solid #2563eb' : '1px solid #cbd5e1',
-                      background: stage1Form.transferMode === 'BANK' ? '#eff6ff' : '#ffffff',
-                      color: stage1Form.transferMode === 'BANK' ? '#1e40af' : '#475569',
-                      fontWeight: '800',
-                      cursor: 'pointer',
-                      boxShadow: stage1Form.transferMode === 'BANK' ? '0 2px 6px rgba(37,99,235,0.2)' : 'none',
-                      transition: 'all 0.15s ease'
-                    }}
-                  >
-                    <Landmark size={18} color={stage1Form.transferMode === 'BANK' ? '#2563eb' : '#64748b'} />
-                    <span>BANK (வங்கிகணக்கிலிருந்து)</span>
-                    <span style={{ fontSize: '0.74rem', background: '#dbeafe', color: '#1e40af', padding: '2px 8px', borderRadius: '4px' }}>
-                      இருப்பு: {formatINR(genAccountBankBalance)}
-                    </span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setStage1Form(prev => ({ ...prev, transferMode: 'CASH', referenceType: 'Cash' }))}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '8px',
-                      padding: '8px 16px',
-                      borderRadius: '8px',
-                      border: stage1Form.transferMode === 'CASH' ? '2px solid #16a34a' : '1px solid #cbd5e1',
-                      background: stage1Form.transferMode === 'CASH' ? '#f0fdf4' : '#ffffff',
-                      color: stage1Form.transferMode === 'CASH' ? '#166534' : '#475569',
-                      fontWeight: '800',
-                      cursor: 'pointer',
-                      boxShadow: stage1Form.transferMode === 'CASH' ? '0 2px 6px rgba(22,163,74,0.2)' : 'none',
-                      transition: 'all 0.15s ease'
-                    }}
-                  >
-                    <Wallet size={18} color={stage1Form.transferMode === 'CASH' ? '#16a34a' : '#64748b'} />
-                    <span>CASH (ரொக்கத்திலிருந்து)</span>
-                    <span style={{ fontSize: '0.74rem', background: '#dcfce7', color: '#166534', padding: '2px 8px', borderRadius: '4px' }}>
-                      கையிருப்பு: {formatINR(cashBalance)}
-                    </span>
-                  </button>
+                <div style={{ background: 'rgba(255, 255, 255, 0.2)', padding: '4px 14px', borderRadius: '20px', fontSize: '0.82rem', fontWeight: '700', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  <Landmark size={15} /> General Account வங்கி இருப்பு: <strong>{formatINR(genAccountBankBalance)}</strong>
                 </div>
               </div>
 
-              {/* Insufficient Balance Live Warning: "பேலன்ஸ் இல்லை எனில் வழங்க முடியாது" */}
-              {stage1Form.paymentAmount && Number(stage1Form.paymentAmount) > (stage1Form.transferMode === 'CASH' ? cashBalance : genAccountBankBalance) && (
-                <div style={{
-                  background: '#fee2e2',
-                  border: '1.5px solid #ef4444',
-                  borderRadius: '8px',
-                  padding: '10px 14px',
-                  marginBottom: '14px',
-                  color: '#991b1b',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '10px',
-                  fontWeight: '700',
-                  fontSize: '0.88rem'
-                }}>
-                  <AlertCircle size={22} color="#dc2626" />
+              <div style={{ padding: '16px 20px' }}>
+                
+                {/* Cheque Book Rule Banner */}
+                <div style={{ background: '#eff6ff', border: '1px solid #bfdbfe', color: '#1e40af', padding: '8px 12px', borderRadius: '6px', fontSize: '0.80rem', marginBottom: '14px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <CreditCard size={18} color="#2563eb" />
                   <span>
-                    ⚠️ <strong>வழங்க முடியாது:</strong> {stage1Form.transferMode === 'CASH' ? 'ரொக்க இருப்பு போதாது!' : 'General Account வங்கிக் கணக்கில் போதிய இருப்பு இல்லை!'} (பேலன்ஸ் இல்லை எனில் வழங்க முடியாது).
-                    கிடைக்கக்கூடிய அதிகபட்ச இருப்பு: <strong>{formatINR(stage1Form.transferMode === 'CASH' ? cashBalance : genAccountBankBalance)}</strong>
+                    <strong>📌 Cheque Book Rule:</strong> வங்கி கணக்கிலிருந்து (SBI - General Account) காசோலை மூலம் பணம் வழங்கப்படும் போது, தொகை General Account (1 முதல் 8 வரை) வங்கி இருப்பிலிருந்து கழிக்கப்படும். (பேலன்ஸ் இல்லை எனில் வழங்க முடியாது).
                   </span>
                 </div>
-              )}
 
-              {/* Stage 1 Single Horizontal Row Form matching Picture 1 */}
-              <form onSubmit={handleStage1Submit} className="stage1-horizontal-form">
-                <div className="stage1-fields-row">
-                  
-                  {/* 1. Due Sheet No. (Primary Key) */}
-                  <div className="stage1-field-col" style={{ width: '120px' }}>
-                    <label>Due Sheet No.</label>
-                    <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+                {/* Insufficient Balance Live Warning */}
+                {chequeForm.amount && Number(chequeForm.amount) > genAccountBankBalance && (
+                  <div style={{
+                    background: '#fee2e2',
+                    border: '1.5px solid #ef4444',
+                    borderRadius: '8px',
+                    padding: '10px 14px',
+                    marginBottom: '14px',
+                    color: '#991b1b',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '10px',
+                    fontWeight: '700',
+                    fontSize: '0.88rem'
+                  }}>
+                    <AlertCircle size={22} color="#dc2626" />
+                    <span>
+                      ⚠️ <strong>வழங்க முடியாது:</strong> General Account வங்கிக் கணக்கில் போதிய இருப்பு இல்லை! (பேலன்ஸ் இல்லை எனில் வழங்க முடியாது).
+                      கிடைக்கக்கூடிய அதிகபட்ச இருப்பு: <strong>{formatINR(genAccountBankBalance)}</strong>
+                    </span>
+                  </div>
+                )}
+
+                {/* Cheque Book Horizontal Row Form */}
+                <form onSubmit={handleChequeBookSubmit} className="stage1-horizontal-form">
+                  <div className="stage1-fields-row">
+                    
+                    {/* 1. Due Sheet No. (Primary Key) */}
+                    <div className="stage1-field-col" style={{ width: '120px' }}>
+                      <label>Due Sheet No.</label>
+                      <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+                        <input 
+                          type="text" 
+                          value={nextDueSheetNo}
+                          readOnly={true}
+                          disabled={true}
+                          tabIndex={-1}
+                          style={{ 
+                            backgroundColor: '#f8fafc', 
+                            color: '#0369a1', 
+                            fontWeight: '800', 
+                            fontSize: '0.92rem',
+                            cursor: 'not-allowed',
+                            border: '1px solid #cbd5e1',
+                            width: '100%',
+                            paddingRight: '28px',
+                            letterSpacing: '0.3px',
+                            height: '36px'
+                          }}
+                          title="Auto-generated Primary Key - System Protected"
+                        />
+                        <Lock size={14} color="#64748b" style={{ position: 'absolute', right: '8px', pointerEvents: 'none' }} />
+                      </div>
+                    </div>
+
+                    {/* 2. Date * */}
+                    <div className="stage1-field-col" style={{ width: '135px' }}>
+                      <label>Cheque Date *</label>
+                      <StrictDateInput 
+                        name="chequeDate"
+                        value={chequeForm.date}
+                        onChange={(e) => setChequeForm({ ...chequeForm, date: e.target.value })}
+                        required
+                      />
+                    </div>
+
+                    {/* 3. Cheque No * */}
+                    <div className="stage1-field-col" style={{ width: '135px' }}>
+                      <label>Cheque No *</label>
                       <input 
                         type="text" 
-                        value={nextDueSheetNo}
-                        readOnly={true}
-                        disabled={true}
-                        tabIndex={-1}
-                        style={{ 
-                          backgroundColor: '#f8fafc', 
-                          color: '#0369a1', 
-                          fontWeight: '800', 
-                          fontSize: '0.92rem',
-                          cursor: 'not-allowed',
-                          border: '1px solid #cbd5e1',
-                          width: '100%',
-                          paddingRight: '28px',
-                          letterSpacing: '0.3px',
-                          height: '36px'
-                        }}
-                        title="Auto-generated Primary Key - System Protected"
+                        placeholder="e.g. 582104"
+                        value={chequeForm.chequeNo}
+                        onChange={(e) => setChequeForm({ ...chequeForm, chequeNo: e.target.value })}
+                        required
+                        style={{ height: '36px', fontWeight: '700', color: '#1e40af' }}
                       />
-                      <Lock size={14} color="#64748b" style={{ position: 'absolute', right: '8px', pointerEvents: 'none' }} />
                     </div>
+
+                    {/* 4. Bank Account */}
+                    <div className="stage1-field-col" style={{ width: '190px' }}>
+                      <label>Bank Account</label>
+                      <select 
+                        value={chequeForm.bankAccount} 
+                        onChange={(e) => setChequeForm({ ...chequeForm, bankAccount: e.target.value })}
+                        style={{ height: '36px', fontSize: '0.80rem' }}
+                      >
+                        <option value="SBI - General Account (A/C: 10923847291)">SBI - General Account</option>
+                        <option value="Canara Bank (A/C: 2849102839)">Canara Bank</option>
+                        <option value="Indian Bank (A/C: 982348123)">Indian Bank</option>
+                      </select>
+                    </div>
+
+                    {/* 5. Invoice Status */}
+                    <div className="stage1-field-col" style={{ width: '140px' }}>
+                      <label>Invoice Status</label>
+                      <select 
+                        value={chequeForm.invoiceStatus} 
+                        onChange={(e) => setChequeForm({ ...chequeForm, invoiceStatus: e.target.value })}
+                        style={{ height: '36px' }}
+                      >
+                        <option value="Invoice received">Invoice received</option>
+                        <option value="Pending">Pending</option>
+                        <option value="changed invoice">changed invoice</option>
+                      </select>
+                    </div>
+
+                    {/* 6. Payee / Details / Reasons * */}
+                    <div className="stage1-field-col" style={{ flex: '1 1 200px', minWidth: '180px' }}>
+                      <label>Payee / Details / Reasons *</label>
+                      <input 
+                        type="text" 
+                        placeholder="e.g. Hospital Equipment maintenance / Computer purchase"
+                        value={chequeForm.payeeDetails}
+                        onChange={(e) => setChequeForm({ ...chequeForm, payeeDetails: e.target.value })}
+                        required
+                        style={{ height: '36px', width: '100%' }}
+                      />
+                    </div>
+
+                    {/* 7. Payment (₹) * */}
+                    <div className="stage1-field-col" style={{ width: '120px' }}>
+                      <label>Payment (₹) *</label>
+                      <input 
+                        type="number" 
+                        step="0.01"
+                        min="0.01"
+                        max={genAccountBankBalance}
+                        placeholder="0.00"
+                        value={chequeForm.amount}
+                        onChange={(e) => setChequeForm({ ...chequeForm, amount: e.target.value })}
+                        required
+                        style={{ height: '36px', fontWeight: 'bold', color: '#1e40af' }}
+                      />
+                    </div>
+
+                    {/* 8. Inline Save Cheque Button */}
+                    <div className="stage1-field-col" style={{ flexShrink: 0 }}>
+                      <button 
+                        type="submit" 
+                        className="btn-save-stage1-inline"
+                        disabled={Boolean(chequeForm.amount && Number(chequeForm.amount) > genAccountBankBalance)}
+                        style={{
+                          height: '36px',
+                          backgroundColor: (chequeForm.amount && Number(chequeForm.amount) > genAccountBankBalance) ? '#94a3b8' : '#1e40af',
+                          cursor: (chequeForm.amount && Number(chequeForm.amount) > genAccountBankBalance) ? 'not-allowed' : 'pointer'
+                        }}
+                      >
+                        <Save size={15} /> Save Cheque Book ({nextDueSheetNo})
+                      </button>
+                    </div>
+
+                    {/* 9. Cheque Book Statement & Download Action Buttons */}
+                    <div className="stage1-field-col stage-download-btn-group" style={{ flexShrink: 0, display: 'flex', flexDirection: 'row', gap: '6px' }}>
+                      <button type="button" className="btn-view-statement-inline" onClick={() => setChequeBookModalOpen(true)} title="View Cheque Book Statement">
+                        <Eye size={14} /> Cheque Statement
+                      </button>
+                      <button type="button" className="btn-stage-pdf" onClick={handleDownloadChequeBookPDF} title="Download Cheque Book Statement as PDF">
+                        <Download size={14} /> PDF-Downlode
+                      </button>
+                      <button type="button" className="btn-stage-excel" onClick={handleDownloadChequeBookExcel} title="Download Cheque Book Statement as Excel">
+                        <FileSpreadsheet size={14} /> Excel-Downlode
+                      </button>
+                    </div>
+
                   </div>
+                </form>
 
-                  {/* 2. Received / Payment * */}
-                  <div className="stage1-field-col" style={{ width: '130px' }}>
-                    <label>Received / Payment *</label>
-                    <select 
-                      value={stage1Form.receivedPayment} 
-                      onChange={(e) => setStage1Form({ ...stage1Form, receivedPayment: e.target.value })}
-                      style={{ height: '36px' }}
-                    >
-                      <option value="Payment">Payment</option>
-                      <option value="Received">Received</option>
-                    </select>
-                  </div>
-
-                  {/* 3. Invoice Status * */}
-                  <div className="stage1-field-col" style={{ width: '145px' }}>
-                    <label>Invoice Status *</label>
-                    <select 
-                      value={stage1Form.invoiceStatus} 
-                      onChange={(e) => setStage1Form({ ...stage1Form, invoiceStatus: e.target.value })}
-                      style={{ height: '36px' }}
-                    >
-                      <option value="Invoice received">Invoice received</option>
-                      <option value="Pending">Pending</option>
-                      <option value="changed invoice">changed invoice</option>
-                    </select>
-                  </div>
-
-                  {/* 4. Date * */}
-                  <div className="stage1-field-col" style={{ width: '140px' }}>
-                    <label>Date *</label>
-                    <StrictDateInput 
-                      name="entryDate"
-                      value={stage1Form.date}
-                      onChange={(e) => setStage1Form({ ...stage1Form, date: e.target.value })}
-                      required
-                    />
-                  </div>
-
-                  {/* 5. Reference Type */}
-                  <div className="stage1-field-col" style={{ width: '120px' }}>
-                    <label>Reference Type</label>
-                    <select 
-                      value={stage1Form.referenceType} 
-                      onChange={(e) => setStage1Form({ ...stage1Form, referenceType: e.target.value })}
-                      style={{ height: '36px' }}
-                    >
-                      <option value="Cheque">Cheque</option>
-                      <option value="Cash">Cash</option>
-                      <option value="Transfer">Transfer</option>
-                      <option value="Others">Others</option>
-                    </select>
-                  </div>
-
-                  {/* 6. Reference Number */}
-                  <div className="stage1-field-col" style={{ width: '140px' }}>
-                    <label>Reference Number</label>
-                    <input 
-                      type="text" 
-                      placeholder="e.g. 456123 or TRF"
-                      value={stage1Form.referenceNumber}
-                      onChange={(e) => setStage1Form({ ...stage1Form, referenceNumber: e.target.value })}
-                      style={{ height: '36px' }}
-                    />
-                  </div>
-
-                  {/* 7. Details / Reasons * */}
-                  <div className="stage1-field-col" style={{ flex: '1 1 200px', minWidth: '180px' }}>
-                    <label>Details / Reasons *</label>
-                    <input 
-                      type="text" 
-                      placeholder="e.g. Printing machine / Computer purchase / Patient welfare"
-                      value={stage1Form.details}
-                      onChange={(e) => setStage1Form({ ...stage1Form, details: e.target.value })}
-                      required
-                      style={{ height: '36px', width: '100%' }}
-                    />
-                  </div>
-
-                  {/* 8. Transfer Mode */}
-                  <div className="stage1-field-col" style={{ width: '110px' }}>
-                    <label>Transfer Mode</label>
-                    <select 
-                      value={stage1Form.transferMode} 
-                      onChange={(e) => setStage1Form({ ...stage1Form, transferMode: e.target.value, referenceType: e.target.value === 'CASH' ? 'Cash' : 'Cheque' })}
-                      style={{ height: '36px', fontWeight: '800', color: stage1Form.transferMode === 'CASH' ? '#166534' : '#1e40af' }}
-                    >
-                      <option value="BANK">BANK</option>
-                      <option value="CASH">CASH</option>
-                    </select>
-                  </div>
-
-                  {/* 9. Payment (₹) * */}
-                  <div className="stage1-field-col" style={{ width: '120px' }}>
-                    <label>Payment (₹) *</label>
-                    <input 
-                      type="number" 
-                      step="0.01"
-                      min="0.01"
-                      max={stage1Form.transferMode === 'CASH' ? cashBalance : genAccountBankBalance}
-                      placeholder="0.00"
-                      value={stage1Form.paymentAmount}
-                      onChange={(e) => setStage1Form({ ...stage1Form, paymentAmount: e.target.value })}
-                      required
-                      style={{ height: '36px', fontWeight: 'bold', color: '#0f172a' }}
-                    />
-                  </div>
-
-                  {/* 10. Inline Save Button */}
-                  <div className="stage1-field-col" style={{ flexShrink: 0 }}>
-                    <button 
-                      type="submit" 
-                      className="btn-save-stage1-inline"
-                      disabled={Boolean(stage1Form.paymentAmount && Number(stage1Form.paymentAmount) > (stage1Form.transferMode === 'CASH' ? cashBalance : genAccountBankBalance))}
-                      style={{
-                        height: '36px',
-                        backgroundColor: (stage1Form.paymentAmount && Number(stage1Form.paymentAmount) > (stage1Form.transferMode === 'CASH' ? cashBalance : genAccountBankBalance)) ? '#94a3b8' : '#0f4c81',
-                        cursor: (stage1Form.paymentAmount && Number(stage1Form.paymentAmount) > (stage1Form.transferMode === 'CASH' ? cashBalance : genAccountBankBalance)) ? 'not-allowed' : 'pointer'
-                      }}
-                    >
-                      <Save size={15} /> Save 1st Input Entry ({nextDueSheetNo})
-                    </button>
-                  </div>
-
-                  {/* 11. Stage 1 PDF & Excel Download Buttons */}
-                  <div className="stage1-field-col stage-download-btn-group" style={{ flexShrink: 0, display: 'flex', flexDirection: 'row', gap: '6px' }}>
-                    <button type="button" className="btn-stage-pdf" onClick={handleDownloadStage1PDF} title="Download Stage 1 Report as PDF">
-                      <Download size={14} /> PDF-Downlode
-                    </button>
-                    <button type="button" className="btn-stage-excel" onClick={handleDownloadStage1Excel} title="Download Stage 1 Report as Excel">
-                      <FileSpreadsheet size={14} /> Excel-Downlode
-                    </button>
-                  </div>
-
-                </div>
-              </form>
-
-            </div>
-          </section>
-
-          {/* ═════════════════════════════════════════════════════════════════════════ */}
-          {/* 2. ROUTE 2: GENERAL BANK DEPOSIT FORM (பொது வங்கியில் ரொக்கம் செலுத்துதல்)  */}
-          {/* ═════════════════════════════════════════════════════════════════════════ */}
-          <section className="mgmt-card card-green" ref={bankDepositRef} style={{ background: '#ffffff', borderRadius: '12px', border: '1.5px solid #86efac', padding: '16px 20px', marginBottom: '20px', boxShadow: '0 4px 15px rgba(0,0,0,0.04)' }}>
-            <div className="mgmt-card-header">
-              <div className="card-badge-num">2</div>
-              <div className="mgmt-card-titles">
-                <div className="mgmt-card-title-en" style={{ color: '#166534', fontSize: '1.05rem', fontWeight: '800' }}>General Bank Deposit (பொது வங்கியில் ரொக்கம் செலுத்துதல்)</div>
-                <div className="mgmt-card-subdesc" style={{ color: '#64748b' }}>ரொக்க கையிருப்பை எடுத்து மருத்துவமனை பொது வங்கிக் கணக்கில் (SBI) செலுத்துதல்</div>
               </div>
-              <Landmark className="mgmt-card-icon-corner card-header-icon" size={26} color="#16a34a" />
-            </div>
+            </section>
+          )}
 
-            <div className="mgmt-rule-reminder-box reminder-green" style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', color: '#14532d', padding: '8px 12px', borderRadius: '6px', fontSize: '0.78rem', marginBottom: '14px' }}>
-              <strong>📌 Green Line Rule:</strong> Deducts Cash & Increases General Account Bank Balance by same amount (e.g. ₹50,000 Cash → General Bank increases from ₹2,69,339.71 to ₹3,19,339.71). Total (Cash + Bank) remains constant (₹3,19,339.71 மாறாது). Due Sheet is NOT created.
-            </div>
-
-            <form onSubmit={handleBankDepositSubmit} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '14px', alignItems: 'flex-end' }}>
+          {/* ═════════════════════════════════════════════════════════════════════════ */}
+          {/* 2. CASH RECEIPTS BOOK ENTRY FORM (ரொக்க ரசீது புத்தகம் - ரொக்கப் பரிவர்த்தனை)  */}
+          {/* ═════════════════════════════════════════════════════════════════════════ */}
+          {(inputFilterTab === 'ALL' || inputFilterTab === 'CASH') && (
+            <section className="input-stage-card" ref={cashMgmtRef} style={{ background: '#ffffff', borderRadius: '12px', border: '1.5px solid #86efac', overflow: 'hidden', marginBottom: '20px', boxShadow: '0 4px 15px rgba(22,163,74,0.06)' }}>
               
-              <div className="mgmt-form-group">
-                <label style={{ fontSize: '0.75rem', fontWeight: '700', color: '#334155' }}>Deposit Amount <span className="mgmt-req-star" style={{ color: '#ef4444' }}>*</span></label>
-                <input 
-                  type="number" 
-                  step="0.01"
-                  min="1"
-                  max={cashBalance}
-                  placeholder={`e.g. 20000 or 50000 (Max: ₹${cashBalance})`}
-                  className="mgmt-input"
-                  value={depositForm.amount}
-                  onChange={(e) => setDepositForm(prev => ({ ...prev, amount: e.target.value }))}
-                  required
-                  style={{ height: '36px' }}
-                />
-                {depositForm.amount && Number(depositForm.amount) > 0 && (
-                  <small style={{ color: '#15803d', fontWeight: '600', marginTop: '2px' }}>
-                    Cash will be: {formatINR(Math.max(0, cashBalance - Number(depositForm.amount)))} | Gen Bank will be: {formatINR(genAccountBankBalance + Number(depositForm.amount))}
-                  </small>
+              {/* Emerald Green Banner */}
+              <div className="stage-header-banner" style={{ background: 'linear-gradient(90deg, #15803d 0%, #166534 100%)', padding: '12px 18px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: '#ffffff', flexWrap: 'wrap', gap: '8px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '1.05rem', fontWeight: '800' }}>
+                  <span style={{ background: '#ffffff', color: '#15803d', width: '28px', height: '28px', borderRadius: '50%', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.95rem', fontWeight: '900' }}>2</span>
+                  <span>2. Cash Receipts Book Entry (ரொக்க ரசீது புத்தகம் - ரொக்கப் பரிவர்த்தனை உள்ளீடு)</span>
+                </div>
+                <div style={{ background: 'rgba(255, 255, 255, 0.2)', padding: '4px 14px', borderRadius: '20px', fontSize: '0.82rem', fontWeight: '700', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  <Wallet size={15} /> அலுவலக ரொக்க கையிருப்பு: <strong>{formatINR(cashBalance)}</strong>
+                </div>
+              </div>
+
+              <div style={{ padding: '16px 20px' }}>
+                
+                {/* Cash Receipts Book Rule Banner */}
+                <div style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', color: '#166534', padding: '8px 12px', borderRadius: '6px', fontSize: '0.80rem', marginBottom: '14px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <Wallet size={18} color="#16a34a" />
+                  <span>
+                    <strong>📌 Cash Receipts Book Rule:</strong> அலுவலக ரொக்க கையிருப்பில் வரவு (Received) அல்லது ரொக்க செலவு (Payment / Due Sheet) பதிவு செய்தல். Payment செய்யப்படும் போது ரொக்க கையிருப்பிலிருந்து கழிக்கப்படும் (பேலன்ஸ் இல்லை எனில் வழங்க முடியாது); Received செய்யப்படும் போது ரொக்க கையிருப்பில் கூடும்.
+                  </span>
+                </div>
+
+                {/* Insufficient Cash Balance Warning */}
+                {cashReceiptForm.transactionType === 'Payment' && cashReceiptForm.amount && Number(cashReceiptForm.amount) > cashBalance && (
+                  <div style={{
+                    background: '#fee2e2',
+                    border: '1.5px solid #ef4444',
+                    borderRadius: '8px',
+                    padding: '10px 14px',
+                    marginBottom: '14px',
+                    color: '#991b1b',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '10px',
+                    fontWeight: '700',
+                    fontSize: '0.88rem'
+                  }}>
+                    <AlertCircle size={22} color="#dc2626" />
+                    <span>
+                      ⚠️ <strong>வழங்க முடியாது:</strong> அலுவலக ரொக்க இருப்பு போதாது! (பேலன்ஸ் இல்லை எனில் வழங்க முடியாது).
+                      கிடைக்கக்கூடிய அதிகபட்ச கையிருப்பு: <strong>{formatINR(cashBalance)}</strong>
+                    </span>
+                  </div>
                 )}
+
+                {/* Cash Receipts Book Horizontal Row Form */}
+                <form onSubmit={handleCashReceiptSubmit} className="stage1-horizontal-form">
+                  <div className="stage1-fields-row">
+                    
+                    {/* 1. Due Sheet No. (Primary Key) */}
+                    <div className="stage1-field-col" style={{ width: '120px' }}>
+                      <label>Due Sheet No.</label>
+                      <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+                        <input 
+                          type="text" 
+                          value={nextDueSheetNo}
+                          readOnly={true}
+                          disabled={true}
+                          tabIndex={-1}
+                          style={{ 
+                            backgroundColor: '#f8fafc', 
+                            color: '#15803d', 
+                            fontWeight: '800', 
+                            fontSize: '0.92rem',
+                            cursor: 'not-allowed',
+                            border: '1px solid #cbd5e1',
+                            width: '100%',
+                            paddingRight: '28px',
+                            letterSpacing: '0.3px',
+                            height: '36px'
+                          }}
+                          title="Auto-generated Primary Key - System Protected"
+                        />
+                        <Lock size={14} color="#64748b" style={{ position: 'absolute', right: '8px', pointerEvents: 'none' }} />
+                      </div>
+                    </div>
+
+                    {/* 2. Date * */}
+                    <div className="stage1-field-col" style={{ width: '135px' }}>
+                      <label>Date *</label>
+                      <StrictDateInput 
+                        name="cashDate"
+                        value={cashReceiptForm.date}
+                        onChange={(e) => setCashReceiptForm({ ...cashReceiptForm, date: e.target.value })}
+                        required
+                      />
+                    </div>
+
+                    {/* 3. Transaction Type * (Payment / Received) */}
+                    <div className="stage1-field-col" style={{ width: '130px' }}>
+                      <label>Type (பரிவர்த்தனை) *</label>
+                      <select 
+                        value={cashReceiptForm.transactionType} 
+                        onChange={(e) => setCashReceiptForm({ ...cashReceiptForm, transactionType: e.target.value })}
+                        style={{ height: '36px', fontWeight: '800', color: cashReceiptForm.transactionType === 'Received' ? '#15803d' : '#b91c1c' }}
+                      >
+                        <option value="Payment">Payment (செலவு)</option>
+                        <option value="Received">Received (வரவு)</option>
+                      </select>
+                    </div>
+
+                    {/* 4. CR / Voucher No * */}
+                    <div className="stage1-field-col" style={{ width: '140px' }}>
+                      <label>{cashReceiptForm.transactionType === 'Received' ? 'CR Receipt No *' : 'Voucher No *'}</label>
+                      <input 
+                        type="text" 
+                        placeholder={cashReceiptForm.transactionType === 'Received' ? 'e.g. CR-001' : 'e.g. VR-101'}
+                        value={cashReceiptForm.voucherNo}
+                        onChange={(e) => setCashReceiptForm({ ...cashReceiptForm, voucherNo: e.target.value })}
+                        required
+                        style={{ height: '36px', fontWeight: '700' }}
+                      />
+                    </div>
+
+                    {/* 5. Invoice Status */}
+                    <div className="stage1-field-col" style={{ width: '140px' }}>
+                      <label>Invoice Status</label>
+                      <select 
+                        value={cashReceiptForm.invoiceStatus} 
+                        onChange={(e) => setCashReceiptForm({ ...cashReceiptForm, invoiceStatus: e.target.value })}
+                        style={{ height: '36px' }}
+                      >
+                        <option value="Invoice received">Invoice received</option>
+                        <option value="Pending">Pending</option>
+                        <option value="changed invoice">changed invoice</option>
+                      </select>
+                    </div>
+
+                    {/* 6. Particulars / Details / Reasons * */}
+                    <div className="stage1-field-col" style={{ flex: '1 1 200px', minWidth: '180px' }}>
+                      <label>Particulars / Details / Reasons *</label>
+                      <input 
+                        type="text" 
+                        placeholder="e.g. Patient Emergency Welfare / Office Petty expense"
+                        value={cashReceiptForm.details}
+                        onChange={(e) => setCashReceiptForm({ ...cashReceiptForm, details: e.target.value })}
+                        required
+                        style={{ height: '36px', width: '100%' }}
+                      />
+                    </div>
+
+                    {/* 7. Amount (₹) * */}
+                    <div className="stage1-field-col" style={{ width: '120px' }}>
+                      <label>Amount (₹) *</label>
+                      <input 
+                        type="number" 
+                        step="0.01"
+                        min="0.01"
+                        max={cashReceiptForm.transactionType === 'Payment' ? cashBalance : undefined}
+                        placeholder="0.00"
+                        value={cashReceiptForm.amount}
+                        onChange={(e) => setCashReceiptForm({ ...cashReceiptForm, amount: e.target.value })}
+                        required
+                        style={{ height: '36px', fontWeight: 'bold', color: '#15803d' }}
+                      />
+                    </div>
+
+                    {/* 8. Inline Save Cash Button */}
+                    <div className="stage1-field-col" style={{ flexShrink: 0 }}>
+                      <button 
+                        type="submit" 
+                        className="btn-save-stage1-inline"
+                        disabled={Boolean(cashReceiptForm.transactionType === 'Payment' && cashReceiptForm.amount && Number(cashReceiptForm.amount) > cashBalance)}
+                        style={{
+                          height: '36px',
+                          backgroundColor: (cashReceiptForm.transactionType === 'Payment' && cashReceiptForm.amount && Number(cashReceiptForm.amount) > cashBalance) ? '#94a3b8' : '#15803d',
+                          cursor: (cashReceiptForm.transactionType === 'Payment' && cashReceiptForm.amount && Number(cashReceiptForm.amount) > cashBalance) ? 'not-allowed' : 'pointer'
+                        }}
+                      >
+                        <Save size={15} /> Save Cash Book ({nextDueSheetNo})
+                      </button>
+                    </div>
+
+                    {/* 9. Cash Receipts Book Statement & Download Action Buttons */}
+                    <div className="stage1-field-col stage-download-btn-group" style={{ flexShrink: 0, display: 'flex', flexDirection: 'row', gap: '6px' }}>
+                      <button type="button" className="btn-view-statement-inline" onClick={() => setCashReceiptsModalOpen(true)} title="View Cash Receipts Book Statement">
+                        <Eye size={14} /> Cash Statement
+                      </button>
+                      <button type="button" className="btn-stage-pdf" onClick={handleDownloadCashReceiptsPDF} title="Download Cash Receipts Book Statement as PDF">
+                        <Download size={14} /> PDF-Downlode
+                      </button>
+                      <button type="button" className="btn-stage-excel" onClick={handleDownloadCashReceiptsExcel} title="Download Cash Receipts Book Statement as Excel">
+                        <FileSpreadsheet size={14} /> Excel-Downlode
+                      </button>
+                    </div>
+
+                  </div>
+                </form>
+
+              </div>
+            </section>
+          )}
+
+          {/* ═════════════════════════════════════════════════════════════════════════ */}
+          {/* 3. ROUTE 3: GENERAL BANK DEPOSIT FORM (பொது வங்கியில் ரொக்கம் செலுத்துதல்)  */}
+          {/* ═════════════════════════════════════════════════════════════════════════ */}
+          {(inputFilterTab === 'ALL' || inputFilterTab === 'DEPOSIT') && (
+            <section className="mgmt-card card-green" ref={bankDepositRef} style={{ background: '#ffffff', borderRadius: '12px', border: '1.5px solid #0d9488', padding: '16px 20px', marginBottom: '20px', boxShadow: '0 4px 15px rgba(13,148,136,0.06)' }}>
+              <div className="mgmt-card-header">
+                <div className="card-badge-num" style={{ background: '#0f766e' }}>3</div>
+                <div className="mgmt-card-titles">
+                  <div className="mgmt-card-title-en" style={{ color: '#0f766e', fontSize: '1.05rem', fontWeight: '800' }}>3. General Bank Deposit (பொது வங்கியில் ரொக்கம் செலுத்துதல்)</div>
+                  <div className="mgmt-card-subdesc" style={{ color: '#64748b' }}>ரொக்க கையிருப்பை எடுத்து மருத்துவமனை பொது வங்கிக் கணக்கில் (SBI) செலுத்துதல்</div>
+                </div>
+                <Landmark className="mgmt-card-icon-corner card-header-icon" size={26} color="#0f766e" />
               </div>
 
-              <div className="mgmt-form-group">
-                <label style={{ fontSize: '0.75rem', fontWeight: '700', color: '#334155' }}>Bank <span className="mgmt-req-star" style={{ color: '#ef4444' }}>*</span></label>
-                <select 
-                  className="mgmt-select"
-                  value={depositForm.bank}
-                  onChange={(e) => setDepositForm(prev => ({ ...prev, bank: e.target.value }))}
-                  style={{ height: '36px', fontWeight: '700', color: '#1e40af' }}
-                >
-                  <option value="SBI - General Account (A/C: 10923847291)">SBI - General Account (A/C: 10923847291)</option>
-                  <option value="Canara Bank (A/C: 2849102839)">Canara Bank (A/C: 2849102839)</option>
-                  <option value="Indian Bank (A/C: 982348123)">Indian Bank (A/C: 982348123)</option>
-                </select>
+              <div className="mgmt-rule-reminder-box reminder-green" style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', color: '#14532d', padding: '8px 12px', borderRadius: '6px', fontSize: '0.78rem', marginBottom: '14px' }}>
+                <strong>📌 Green Line Rule:</strong> Deducts Cash & Increases General Account Bank Balance by same amount (e.g. ₹50,000 Cash → General Bank increases from ₹2,69,339.71 to ₹3,19,339.71). Total (Cash + Bank) remains constant (₹3,19,339.71 மாறாது). Due Sheet is NOT created.
               </div>
 
-              <div className="mgmt-form-group">
-                <label style={{ fontSize: '0.75rem', fontWeight: '700', color: '#334155' }}>Deposit Date <span className="mgmt-req-star" style={{ color: '#ef4444' }}>*</span></label>
-                <StrictDateInput 
-                  name="depositDate"
-                  value={depositForm.depositDate}
-                  onChange={(e) => setDepositForm(prev => ({ ...prev, depositDate: e.target.value }))}
-                  required
-                />
-              </div>
+              <form onSubmit={handleBankDepositSubmit} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '14px', alignItems: 'flex-end' }}>
+                
+                <div className="mgmt-form-group">
+                  <label style={{ fontSize: '0.75rem', fontWeight: '700', color: '#334155' }}>Deposit Amount <span className="mgmt-req-star" style={{ color: '#ef4444' }}>*</span></label>
+                  <input 
+                    type="number" 
+                    step="0.01"
+                    min="1"
+                    max={cashBalance}
+                    placeholder={`e.g. 20000 or 50000 (Max: ₹${cashBalance})`}
+                    className="mgmt-input"
+                    value={depositForm.amount}
+                    onChange={(e) => setDepositForm(prev => ({ ...prev, amount: e.target.value }))}
+                    required
+                    style={{ height: '36px' }}
+                  />
+                  {depositForm.amount && Number(depositForm.amount) > 0 && (
+                    <small style={{ color: '#15803d', fontWeight: '600', marginTop: '2px' }}>
+                      Cash will be: {formatINR(Math.max(0, cashBalance - Number(depositForm.amount)))} | Gen Bank will be: {formatINR(genAccountBankBalance + Number(depositForm.amount))}
+                    </small>
+                  )}
+                </div>
 
-              <div className="mgmt-form-group">
-                <label style={{ fontSize: '0.75rem', fontWeight: '700', color: '#334155' }}>Pay-in Slip / Challan No <span className="mgmt-req-star" style={{ color: '#ef4444' }}>*</span></label>
-                <input 
-                  type="text" 
-                  placeholder="Enter slip / challan no" 
-                  className="mgmt-input"
-                  value={depositForm.challanNo}
-                  onChange={(e) => setDepositForm(prev => ({ ...prev, challanNo: e.target.value }))}
-                  required
-                  style={{ height: '36px' }}
-                />
-              </div>
+                <div className="mgmt-form-group">
+                  <label style={{ fontSize: '0.75rem', fontWeight: '700', color: '#334155' }}>Bank <span className="mgmt-req-star" style={{ color: '#ef4444' }}>*</span></label>
+                  <select 
+                    className="mgmt-select"
+                    value={depositForm.bank}
+                    onChange={(e) => setDepositForm(prev => ({ ...prev, bank: e.target.value }))}
+                    style={{ height: '36px', fontWeight: '700', color: '#1e40af' }}
+                  >
+                    <option value="SBI - General Account (A/C: 10923847291)">SBI - General Account (A/C: 10923847291)</option>
+                    <option value="Canara Bank (A/C: 2849102839)">Canara Bank (A/C: 2849102839)</option>
+                    <option value="Indian Bank (A/C: 982348123)">Indian Bank (A/C: 982348123)</option>
+                  </select>
+                </div>
 
-              <div className="mgmt-form-group">
-                <label style={{ fontSize: '0.75rem', fontWeight: '700', color: '#334155' }}>Receipt Upload <span style={{ fontSize: '0.72rem', color: '#64748b' }}>(Optional)</span></label>
-                <input 
-                  type="file" 
-                  className="mgmt-file-input"
-                  onChange={(e) => setDepositForm(prev => ({ ...prev, receiptFile: e.target.files[0] }))}
-                  style={{ height: '36px' }}
-                />
-              </div>
+                <div className="mgmt-form-group">
+                  <label style={{ fontSize: '0.75rem', fontWeight: '700', color: '#334155' }}>Deposit Date <span className="mgmt-req-star" style={{ color: '#ef4444' }}>*</span></label>
+                  <StrictDateInput 
+                    name="depositDate"
+                    value={depositForm.depositDate}
+                    onChange={(e) => setDepositForm(prev => ({ ...prev, depositDate: e.target.value }))}
+                    required
+                  />
+                </div>
 
-              <div style={{ flexShrink: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px' }}>
-                <button type="submit" className="mgmt-submit-btn" style={{ height: '36px', background: 'linear-gradient(135deg, #16a34a 0%, #15803d 100%)', color: '#ffffff', border: 'none', borderRadius: '6px', padding: '0 20px', fontWeight: '700', fontSize: '0.85rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                  <ArrowUpRight size={16} /> Deposit to Bank (வங்கியில் செலுத்துதல்)
-                </button>
-                <span style={{ fontSize: '0.74rem', background: '#dbeafe', color: '#1e40af', padding: '2px 8px', borderRadius: '4px', fontWeight: '800' }}>
-                  General Account
-                </span>
-              </div>
+                <div className="mgmt-form-group">
+                  <label style={{ fontSize: '0.75rem', fontWeight: '700', color: '#334155' }}>Pay-in Slip / Challan No <span className="mgmt-req-star" style={{ color: '#ef4444' }}>*</span></label>
+                  <input 
+                    type="text" 
+                    placeholder="Enter slip / challan no" 
+                    className="mgmt-input"
+                    value={depositForm.challanNo}
+                    onChange={(e) => setDepositForm(prev => ({ ...prev, challanNo: e.target.value }))}
+                    required
+                    style={{ height: '36px' }}
+                  />
+                </div>
 
-            </form>
-          </section>
+                <div className="mgmt-form-group">
+                  <label style={{ fontSize: '0.75rem', fontWeight: '700', color: '#334155' }}>Receipt Upload <span style={{ fontSize: '0.72rem', color: '#64748b' }}>(Optional)</span></label>
+                  <input 
+                    type="file" 
+                    className="mgmt-file-input"
+                    onChange={(e) => setDepositForm(prev => ({ ...prev, receiptFile: e.target.files[0] }))}
+                    style={{ height: '36px' }}
+                  />
+                </div>
+
+                <div style={{ flexShrink: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px' }}>
+                  <button type="submit" className="mgmt-submit-btn" style={{ height: '36px', background: 'linear-gradient(135deg, #0f766e 0%, #0d9488 100%)', color: '#ffffff', border: 'none', borderRadius: '6px', padding: '0 20px', fontWeight: '700', fontSize: '0.85rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    <ArrowUpRight size={16} /> Deposit to Bank (வங்கியில் செலுத்துதல்)
+                  </button>
+                  <span style={{ fontSize: '0.74rem', background: '#dbeafe', color: '#1e40af', padding: '2px 8px', borderRadius: '4px', fontWeight: '800' }}>
+                    General Account
+                  </span>
+                </div>
+
+              </form>
+            </section>
+          )}
 
         </main>
       </div>
@@ -1456,7 +1903,336 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
       )}
 
       {/* ───────────────────────────────────────────────────────────── */}
-      {/* MODAL 2: Due Sheet Register Report                            */}
+      {/* MODAL 2: Cheque Book Register & Statement                     */}
+      {/* ───────────────────────────────────────────────────────────── */}
+      {chequeBookModalOpen && (
+        <div className="report-modal-overlay" onClick={() => setChequeBookModalOpen(false)}>
+          <div className="report-modal-dialog" onClick={(e) => e.stopPropagation()} style={{ maxWidth: '1100px' }}>
+            <div className="report-modal-header" style={{ background: 'linear-gradient(90deg, #1e40af 0%, #2563eb 100%)' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                <CreditCard size={22} color="#ffffff" />
+                <div>
+                  <h3 style={{ margin: 0, color: '#ffffff', fontSize: '1.15rem' }}>
+                    Cheque Book Register & Statement (காசோலை புத்தகம் அறிக்கை)
+                  </h3>
+                  <span style={{ fontSize: '0.78rem', color: '#dbeafe' }}>
+                    SBI - General Account (A/C: 10923847291) வழி வழங்கப்பட்ட காசோலைகளின் பட்டியல்
+                  </span>
+                </div>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <button 
+                  type="button" 
+                  className="modal-action-btn" 
+                  onClick={handleDownloadChequeBookPDF}
+                  title="Download Cheque Book Statement as PDF"
+                >
+                  <Download size={14} /> PDF
+                </button>
+                <button 
+                  type="button" 
+                  className="modal-action-btn" 
+                  onClick={handleDownloadChequeBookExcel}
+                  title="Download Cheque Book Statement as Excel"
+                >
+                  <FileSpreadsheet size={14} /> Excel
+                </button>
+                <button 
+                  type="button" 
+                  className="report-modal-close-btn" 
+                  onClick={() => setChequeBookModalOpen(false)}
+                  title="Close (மூடுக)"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+            </div>
+
+            <div className="report-modal-body">
+              
+              {/* Summary Cards */}
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '12px', marginBottom: '16px' }}>
+                <div style={{ background: '#eff6ff', border: '1px solid #bfdbfe', padding: '10px 14px', borderRadius: '8px' }}>
+                  <div style={{ fontSize: '0.74rem', color: '#1e40af', fontWeight: '700' }}>வழங்கப்பட்ட மொத்த காசோலைகள்</div>
+                  <div style={{ fontSize: '1.25rem', fontWeight: '900', color: '#1e3a8a', marginTop: '2px' }}>{chequeBookRecords.length} Cheques</div>
+                </div>
+                <div style={{ background: '#fef2f2', border: '1px solid #fecaca', padding: '10px 14px', borderRadius: '8px' }}>
+                  <div style={{ fontSize: '0.74rem', color: '#991b1b', fontWeight: '700' }}>காசோலை மூலம் வழங்கப்பட்ட மொத்த தொகை</div>
+                  <div style={{ fontSize: '1.25rem', fontWeight: '900', color: '#dc2626', marginTop: '2px' }}>{formatINR(totalChequeDisbursed)}</div>
+                </div>
+                <div style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', padding: '10px 14px', borderRadius: '8px' }}>
+                  <div style={{ fontSize: '0.74rem', color: '#166534', fontWeight: '700' }}>தற்போதைய General Bank இருப்பு</div>
+                  <div style={{ fontSize: '1.25rem', fontWeight: '900', color: '#15803d', marginTop: '2px' }}>{formatINR(genAccountBankBalance)}</div>
+                </div>
+              </div>
+
+              {/* Search & Filter Bar */}
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px', flexWrap: 'wrap', gap: '8px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <Search size={16} color="#64748b" />
+                  <input 
+                    type="text"
+                    placeholder="Search Cheque #, Due Sheet #, Payee..."
+                    className="modal-search-input"
+                    value={chequeSearch}
+                    onChange={(e) => setChequeSearch(e.target.value)}
+                  />
+                  {chequeSearch && (
+                    <button type="button" onClick={() => setChequeSearch('')} style={{ background: 'none', border: 'none', color: '#64748b', cursor: 'pointer' }}>
+                      <X size={16} />
+                    </button>
+                  )}
+                </div>
+                <span style={{ fontSize: '0.80rem', color: '#64748b' }}>
+                  காட்டப்படும் பதிவுகள்: <strong>{filteredChequeRecords.length}</strong> / {chequeBookRecords.length}
+                </span>
+              </div>
+
+              {/* Data Table */}
+              <div style={{ overflowX: 'auto' }}>
+                <table className="modal-data-table">
+                  <thead>
+                    <tr>
+                      <th style={{ width: '50px', textAlign: 'center' }}>Sl.No</th>
+                      <th style={{ width: '100px' }}>Date</th>
+                      <th style={{ width: '120px' }}>Cheque No</th>
+                      <th style={{ width: '110px' }}>Due Sheet No</th>
+                      <th style={{ width: '180px' }}>Bank Account</th>
+                      <th>Payee / Details / Reasons</th>
+                      <th style={{ textAlign: 'right', width: '130px' }}>Payment (₹)</th>
+                      <th style={{ width: '100px', textAlign: 'center' }}>Status</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredChequeRecords.length === 0 ? (
+                      <tr>
+                        <td colSpan={8} style={{ textAlign: 'center', padding: '24px', color: '#94a3b8' }}>
+                          எந்தக் காசோலைப் பதிவும் இல்லை (No Cheque records found).
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredChequeRecords.map((r, idx) => (
+                        <tr key={r.id || idx} style={{ background: idx % 2 === 0 ? '#f8fafc' : '#ffffff' }}>
+                          <td style={{ textAlign: 'center', fontWeight: '700' }}>{idx + 1}</td>
+                          <td style={{ fontFamily: 'Consolas', whiteSpace: 'nowrap' }}>{r.date || '-'}</td>
+                          <td style={{ fontWeight: '800', color: '#1e40af', fontFamily: 'Consolas' }}>{r.referenceNumber || '-'}</td>
+                          <td style={{ fontWeight: '700', color: '#0369a1' }}>{r.dueSheetNo || '-'}</td>
+                          <td style={{ fontSize: '0.80rem', color: '#475569' }}>{r.bankAccount || 'SBI - General Account'}</td>
+                          <td style={{ fontWeight: '600', color: '#0f172a' }}>{r.details || r.particulars || r.employeeName || '-'}</td>
+                          <td style={{ textAlign: 'right', fontFamily: 'Consolas', fontWeight: '800', color: '#1e40af' }}>
+                            {formatINR(r.paidAmount || r.expenditureAmount || r.dueAmount || 0)}
+                          </td>
+                          <td style={{ textAlign: 'center' }}>
+                            <span style={{ background: '#dbeafe', color: '#1e40af', padding: '2px 8px', borderRadius: '4px', fontSize: '0.72rem', fontWeight: '800' }}>
+                              ISSUED
+                            </span>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                    <tr className="modal-total-row">
+                      <td colSpan={6} style={{ color: '#1e40af', fontWeight: '800' }}>
+                        TOTAL CHEQUE DISBURSEMENTS (மொத்த காசோலை பட்டுவாடா)
+                      </td>
+                      <td style={{ textAlign: 'right', fontFamily: 'Consolas', fontWeight: '900', color: '#1e40af', fontSize: '1rem' }}>
+                        {formatINR(totalChequeDisbursed)}
+                      </td>
+                      <td></td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+
+            </div>
+
+            <div className="report-modal-footer">
+              <button type="button" className="btn-modal-close" onClick={() => setChequeBookModalOpen(false)}>
+                மூடுக (Close Window)
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ───────────────────────────────────────────────────────────── */}
+      {/* MODAL 3: Cash Receipts Book Register & Statement              */}
+      {/* ───────────────────────────────────────────────────────────── */}
+      {cashReceiptsModalOpen && (
+        <div className="report-modal-overlay" onClick={() => setCashReceiptsModalOpen(false)}>
+          <div className="report-modal-dialog" onClick={(e) => e.stopPropagation()} style={{ maxWidth: '1100px' }}>
+            <div className="report-modal-header" style={{ background: 'linear-gradient(90deg, #15803d 0%, #166534 100%)' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                <Wallet size={22} color="#ffffff" />
+                <div>
+                  <h3 style={{ margin: 0, color: '#ffffff', fontSize: '1.15rem' }}>
+                    Cash Receipts Book Register & Statement (ரொக்க ரசீது புத்தகம் அறிக்கை)
+                  </h3>
+                  <span style={{ fontSize: '0.78rem', color: '#dcfce7' }}>
+                    அலுவலக ரொக்கப் பரிவர்த்தனைகள் (Receipts & Payments) நேரடி அறிக்கை
+                  </span>
+                </div>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <button 
+                  type="button" 
+                  className="modal-action-btn" 
+                  onClick={handleDownloadCashReceiptsPDF}
+                  title="Download Cash Receipts Book Statement as PDF"
+                >
+                  <Download size={14} /> PDF
+                </button>
+                <button 
+                  type="button" 
+                  className="modal-action-btn" 
+                  onClick={handleDownloadCashReceiptsExcel}
+                  title="Download Cash Receipts Book Statement as Excel"
+                >
+                  <FileSpreadsheet size={14} /> Excel
+                </button>
+                <button 
+                  type="button" 
+                  className="report-modal-close-btn" 
+                  onClick={() => setCashReceiptsModalOpen(false)}
+                  title="Close (மூடுக)"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+            </div>
+
+            <div className="report-modal-body">
+              
+              {/* Summary Cards */}
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '12px', marginBottom: '16px' }}>
+                <div style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', padding: '10px 14px', borderRadius: '8px' }}>
+                  <div style={{ fontSize: '0.74rem', color: '#166534', fontWeight: '700' }}>மொத்த ரொக்க வரவு (Cash Receipts)</div>
+                  <div style={{ fontSize: '1.25rem', fontWeight: '900', color: '#15803d', marginTop: '2px' }}>{formatINR(totalCashReceived)}</div>
+                </div>
+                <div style={{ background: '#fef2f2', border: '1px solid #fecaca', padding: '10px 14px', borderRadius: '8px' }}>
+                  <div style={{ fontSize: '0.74rem', color: '#991b1b', fontWeight: '700' }}>மொத்த ரொக்க பட்டுவாடா / செலவு (Cash Payments)</div>
+                  <div style={{ fontSize: '1.25rem', fontWeight: '900', color: '#dc2626', marginTop: '2px' }}>{formatINR(totalCashDisbursed)}</div>
+                </div>
+                <div style={{ background: '#eff6ff', border: '1px solid #bfdbfe', padding: '10px 14px', borderRadius: '8px' }}>
+                  <div style={{ fontSize: '0.74rem', color: '#1e40af', fontWeight: '700' }}>அலுவலக ரொக்க கையிருப்பு (Office Cash Balance)</div>
+                  <div style={{ fontSize: '1.25rem', fontWeight: '900', color: '#1e3a8a', marginTop: '2px' }}>{formatINR(cashBalance)}</div>
+                </div>
+              </div>
+
+              {/* Search & Filter Bar */}
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px', flexWrap: 'wrap', gap: '8px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <Search size={16} color="#64748b" />
+                  <input 
+                    type="text"
+                    placeholder="Search CR No, Due Sheet #, Particulars..."
+                    className="modal-search-input"
+                    value={cashSearch}
+                    onChange={(e) => setCashSearch(e.target.value)}
+                  />
+                  {cashSearch && (
+                    <button type="button" onClick={() => setCashSearch('')} style={{ background: 'none', border: 'none', color: '#64748b', cursor: 'pointer' }}>
+                      <X size={16} />
+                    </button>
+                  )}
+                </div>
+                <span style={{ fontSize: '0.80rem', color: '#64748b' }}>
+                  காட்டப்படும் பதிவுகள்: <strong>{filteredCashRecords.length}</strong> / {cashReceiptRecords.length}
+                </span>
+              </div>
+
+              {/* Data Table */}
+              <div style={{ overflowX: 'auto' }}>
+                <table className="modal-data-table">
+                  <thead>
+                    <tr>
+                      <th style={{ width: '50px', textAlign: 'center' }}>Sl.No</th>
+                      <th style={{ width: '100px' }}>Date</th>
+                      <th style={{ width: '120px' }}>CR / Ref No</th>
+                      <th style={{ width: '110px' }}>Due Sheet No</th>
+                      <th style={{ width: '90px', textAlign: 'center' }}>Type</th>
+                      <th>Particulars / Details / Reasons</th>
+                      <th style={{ textAlign: 'right', width: '120px' }}>Receipt (₹)</th>
+                      <th style={{ textAlign: 'right', width: '120px' }}>Payment (₹)</th>
+                      <th style={{ width: '90px', textAlign: 'center' }}>Status</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredCashRecords.length === 0 ? (
+                      <tr>
+                        <td colSpan={9} style={{ textAlign: 'center', padding: '24px', color: '#94a3b8' }}>
+                          எந்த ரொக்கப் பதிவும் இல்லை (No Cash records found).
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredCashRecords.map((r, idx) => {
+                        const isRec = r.transactionType === 'Received' || r.receivedPayment === 'Received';
+                        const recAmt = isRec ? (r.receiptAmount || r.paidAmount || r.dueAmount || 0) : 0;
+                        const payAmt = !isRec ? (r.paidAmount || r.expenditureAmount || r.dueAmount || 0) : 0;
+                        return (
+                          <tr key={r.id || idx} style={{ background: idx % 2 === 0 ? '#f8fafc' : '#ffffff' }}>
+                            <td style={{ textAlign: 'center', fontWeight: '700' }}>{idx + 1}</td>
+                            <td style={{ fontFamily: 'Consolas', whiteSpace: 'nowrap' }}>{r.date || '-'}</td>
+                            <td style={{ fontWeight: '800', color: isRec ? '#166534' : '#991b1b', fontFamily: 'Consolas' }}>
+                              {r.referenceNumber || '-'}
+                            </td>
+                            <td style={{ fontWeight: '700', color: '#0369a1' }}>{r.dueSheetNo || '-'}</td>
+                            <td style={{ textAlign: 'center' }}>
+                              <span style={{
+                                padding: '2px 8px',
+                                borderRadius: '4px',
+                                fontSize: '0.72rem',
+                                fontWeight: '800',
+                                background: isRec ? '#dcfce7' : '#fee2e2',
+                                color: isRec ? '#166534' : '#991b1b'
+                              }}>
+                                {isRec ? 'RECEIPT' : 'PAYMENT'}
+                              </span>
+                            </td>
+                            <td style={{ fontWeight: '600', color: '#0f172a' }}>{r.details || r.particulars || r.employeeName || '-'}</td>
+                            <td style={{ textAlign: 'right', fontFamily: 'Consolas', fontWeight: '700', color: '#16a34a' }}>
+                              {recAmt > 0 ? formatINR(recAmt) : '-'}
+                            </td>
+                            <td style={{ textAlign: 'right', fontFamily: 'Consolas', fontWeight: '700', color: '#dc2626' }}>
+                              {payAmt > 0 ? formatINR(payAmt) : '-'}
+                            </td>
+                            <td style={{ textAlign: 'center' }}>
+                              <span style={{ background: '#f1f5f9', color: '#475569', padding: '2px 6px', borderRadius: '4px', fontSize: '0.70rem', fontWeight: '700' }}>
+                                RECORDED
+                              </span>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                    <tr className="modal-total-row">
+                      <td colSpan={6} style={{ color: '#166534', fontWeight: '800' }}>
+                        TOTAL CASH BOOK TRANSACTIONS (மொத்த ரொக்கப் பரிவர்த்தனைகள்)
+                      </td>
+                      <td style={{ textAlign: 'right', fontFamily: 'Consolas', fontWeight: '900', color: '#16a34a' }}>
+                        {formatINR(totalCashReceived)}
+                      </td>
+                      <td style={{ textAlign: 'right', fontFamily: 'Consolas', fontWeight: '900', color: '#dc2626' }}>
+                        {formatINR(totalCashDisbursed)}
+                      </td>
+                      <td></td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+
+            </div>
+
+            <div className="report-modal-footer">
+              <button type="button" className="btn-modal-close" onClick={() => setCashReceiptsModalOpen(false)}>
+                மூடுக (Close Window)
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ───────────────────────────────────────────────────────────── */}
+      {/* MODAL 4: Due Sheet Register Report                            */}
       {/* ───────────────────────────────────────────────────────────── */}
       {dueSheetModalOpen && (
         <div className="report-modal-overlay" onClick={() => setDueSheetModalOpen(false)}>
