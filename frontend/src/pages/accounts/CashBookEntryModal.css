@@ -474,3 +474,43 @@
     grid-column: 1 / -1;
   }
 }
+
+/* Due Sheet Mode Theme */
+.theme-duesheet .cb-modal-header {
+  background: linear-gradient(135deg, #15803d 0%, #16a34a 100%);
+}
+
+.cb-type-btn.active-duesheet {
+  background: #f0fdf4;
+  border-color: #22c55e;
+  color: #15803d;
+  box-shadow: 0 2px 6px rgba(34, 197, 94, 0.15);
+}
+
+.cb-type-btn.active-duesheet input[type="radio"] {
+  accent-color: #16a34a;
+}
+
+.cb-num-duesheet {
+  background: linear-gradient(135deg, #15803d 0%, #22c55e 100%);
+}
+
+.theme-duesheet .cb-text-input:focus,
+.theme-duesheet .cb-select-input:focus {
+  border-color: #16a34a;
+  box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.12);
+}
+
+.theme-duesheet .cb-currency-input {
+  color: #15803d;
+}
+
+.btn-save-duesheet {
+  background-color: #15803d;
+  box-shadow: 0 2px 8px rgba(21, 128, 61, 0.3);
+}
+
+.btn-save-duesheet:hover:not(:disabled) {
+  background-color: #166534;
+  transform: translateY(-1px);
+}

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { 
   Calendar, 
   Hash, 
@@ -15,12 +15,15 @@ import {
   AlertCircle,
   IndianRupee,
   Layers,
-  FileCheck
+  FileCheck,
+  Receipt,
+  FileSpreadsheet
 } from 'lucide-react';
 import './CashBookEntryModal.css';
 import { GHVDM_CASH_FLOW_STORAGE_KEY } from './CashBalanceTallyDashboard';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
+const DUE_SHEET_STORAGE_KEY = 'petty_cash_temporary_advance_data_v5';
 
 const DEFAULT_ACCOUNT_HEADS = [
   { id: 1, ledgerName: 'UDPR' },
@@ -46,9 +49,10 @@ export default function CashBookEntryForm({
   editTransaction = null,
   initialEntryType = 'CASH'
 }) {
-  // 4 Modes in ONE FORM: 'CASH', 'CHEQUE', 'ONLINE', 'DEPOSIT'
+  // 5 Modes in ONE FORM: 'CASH', 'CHEQUE', 'ONLINE', 'DEPOSIT', 'DUESHEET'
   const [entryType, setEntryType] = useState(() => {
     if (editTransaction) {
+      if (editTransaction.isDueSheet || editTransaction.dueSheetNo) return 'DUESHEET';
       if (editTransaction.paymentMode === 'ONLINE' || editTransaction.refNo || editTransaction.utrNo) return 'ONLINE';
       if (editTransaction.isContra || editTransaction.entryType === 'DEPOSIT') return 'DEPOSIT';
       if (editTransaction.chequeNo || editTransaction.transactionMode === 'BANK') return 'CHEQUE';
@@ -62,7 +66,34 @@ export default function CashBookEntryForm({
   // Combined Account Heads (from API ledgers or defaults)
   const accountHeads = ledgers && ledgers.length > 0 ? ledgers : DEFAULT_ACCOUNT_HEADS;
 
-  // Live balance snapshot for deposit validation and display
+  // Calculate Next Due Sheet Number from local storage / state
+  const [existingDueSheets, setExistingDueSheets] = useState([]);
+  useEffect(() => {
+    try {
+      const stored = localStorage.getItem(DUE_SHEET_STORAGE_KEY);
+      if (stored) {
+        setExistingDueSheets(JSON.parse(stored));
+      }
+    } catch (e) {
+      console.warn('Could not read existing due sheets:', e);
+    }
+  }, []);
+
+  const nextDueSheetNo = useMemo(() => {
+    let maxNum = 0;
+    (existingDueSheets || []).forEach(ds => {
+      if (ds.dueSheetNo) {
+        const match = ds.dueSheetNo.match(/DS-(\d+)/i);
+        if (match) {
+          const num = parseInt(match[1], 10);
+          if (num > maxNum) maxNum = num;
+        }
+      }
+    });
+    return 'DS-' + String(maxNum + 1).padStart(4, '0');
+  }, [existingDueSheets]);
+
+  // Live balance snapshot for deposit & ledger calculation
   const [currentBalances, setCurrentBalances] = useState({
     cashBalance: 0,
     bankBalance: 0,
@@ -121,7 +152,17 @@ export default function CashBookEntryForm({
     depositBank: 'General Bank (SBI A/C: 10923847291)',
     depositDate: getTodayISO(),
     payInSlipNo: '',
-    depositPurpose: 'Cash deposited to General Bank Account from Hand Cash'
+    depositPurpose: 'Cash deposited to General Bank Account from Hand Cash',
+
+    // Due Sheet Entry Specific (1st Input - 9 fields)
+    dueSheetNo: '',
+    dueSheetReceivedPayment: 'Payment',
+    dueSheetInvoiceStatus: 'Invoice received',
+    dueSheetEntryDate: getTodayISO(),
+    dueSheetReferenceType: 'Cheque',
+    dueSheetReferenceNumber: '',
+    dueSheetDetails: '',
+    dueSheetTransferMode: 'BANK'
   });
 
   const [loading, setLoading] = useState(false);
@@ -140,17 +181,18 @@ export default function CashBookEntryForm({
   // If editing an existing transaction
   useEffect(() => {
     if (editTransaction) {
+      const isDue = Boolean(editTransaction.isDueSheet || editTransaction.dueSheetNo);
       const isOnline = editTransaction.paymentMode === 'ONLINE' || editTransaction.refNo || editTransaction.utrNo;
       const isDep = editTransaction.isContra || editTransaction.entryType === 'DEPOSIT';
-      const isChq = !isOnline && !isDep && (editTransaction.chequeNo || editTransaction.transactionMode === 'BANK');
+      const isChq = !isOnline && !isDep && !isDue && (editTransaction.chequeNo || editTransaction.transactionMode === 'BANK');
       
-      setEntryType(isOnline ? 'ONLINE' : isDep ? 'DEPOSIT' : isChq ? 'CHEQUE' : 'CASH');
+      setEntryType(isDue ? 'DUESHEET' : isOnline ? 'ONLINE' : isDep ? 'DEPOSIT' : isChq ? 'CHEQUE' : 'CASH');
       
       setFormData(prev => ({
         ...prev,
         date: editTransaction.date ? new Date(editTransaction.date).toISOString().split('T')[0] : prev.date,
         head: editTransaction.ledgerName || editTransaction.head || prev.head,
-        amount: editTransaction.amount !== undefined ? Math.round(Number(editTransaction.amount)).toString() : '',
+        amount: editTransaction.amount !== undefined ? Math.round(Number(editTransaction.amount)).toString() : (editTransaction.expenditureAmount ? Math.round(Number(editTransaction.expenditureAmount)).toString() : ''),
         
         paidToReceivedFrom: editTransaction.particulars || editTransaction.paidTo || '',
         purposeParticulars: editTransaction.notes || editTransaction.purpose || '',
@@ -177,7 +219,16 @@ export default function CashBookEntryForm({
         depositBank: editTransaction.bankDetails || prev.depositBank,
         depositDate: editTransaction.date ? new Date(editTransaction.date).toISOString().split('T')[0] : prev.depositDate,
         payInSlipNo: editTransaction.challanNo || editTransaction.chequeNo || '',
-        depositPurpose: editTransaction.notes || prev.depositPurpose
+        depositPurpose: editTransaction.notes || prev.depositPurpose,
+
+        dueSheetNo: editTransaction.dueSheetNo || prev.dueSheetNo,
+        dueSheetReceivedPayment: editTransaction.receivedPayment || prev.dueSheetReceivedPayment,
+        dueSheetInvoiceStatus: editTransaction.invoiceStatus || prev.dueSheetInvoiceStatus,
+        dueSheetEntryDate: editTransaction.entryDate || prev.dueSheetEntryDate,
+        dueSheetReferenceType: editTransaction.referenceType || prev.dueSheetReferenceType,
+        dueSheetReferenceNumber: editTransaction.referenceNumber || prev.dueSheetReferenceNumber,
+        dueSheetDetails: editTransaction.details || prev.dueSheetDetails,
+        dueSheetTransferMode: editTransaction.transferMode || prev.dueSheetTransferMode
       }));
     }
   }, [editTransaction]);
@@ -190,8 +241,7 @@ export default function CashBookEntryForm({
     }));
   };
 
-  // Strict Whole Integer Amount Handling:
-  // Disallow decimal point '.', allow digits, allow 0
+  // Strict Whole Integer Amount Handling: Disallow '.', allow whole integers, allow 0
   const handleAmountKeyDown = (e) => {
     if (e.key === '.' || e.key === 'Decimal') {
       e.preventDefault();
@@ -263,6 +313,11 @@ export default function CashBookEntryForm({
       }
       if (!formData.payInSlipNo.trim()) {
         setMsg({ type: 'error', text: 'Question 4 (Pay-in Slip / Challan No.) is required.' });
+        return;
+      }
+    } else if (entryType === 'DUESHEET') {
+      if (!formData.dueSheetDetails.trim()) {
+        setMsg({ type: 'error', text: 'Question 7 (Details / Reasons) is required.' });
         return;
       }
     }
@@ -347,6 +402,78 @@ export default function CashBookEntryForm({
           entryType: 'DEPOSIT',
           isContra: true
         };
+      } else if (entryType === 'DUESHEET') {
+        // Due Sheet 1st Input Entry
+        const currentDueSheetNo = formData.dueSheetNo || nextDueSheetNo;
+        isReceipt = formData.dueSheetReceivedPayment === 'Received';
+        payload = {
+          dueSheetNo: currentDueSheetNo,
+          receivedPayment: formData.dueSheetReceivedPayment,
+          invoiceStatus: formData.dueSheetInvoiceStatus,
+          entryDate: formData.dueSheetEntryDate,
+          date: formData.dueSheetEntryDate,
+          referenceType: formData.dueSheetReferenceType,
+          referenceNumber: formData.dueSheetReferenceNumber || '-',
+          details: formData.dueSheetDetails,
+          particulars: formData.dueSheetDetails,
+          transferMode: formData.dueSheetTransferMode,
+          paymentAmount: numericAmount,
+          expenditureAmount: numericAmount,
+          amount: numericAmount,
+          type: isReceipt ? 'RECEIPT' : 'PAYMENT',
+          ledgerName: 'Due Sheet Register',
+          transactionMode: formData.dueSheetTransferMode,
+          paymentMode: formData.dueSheetReferenceType.toUpperCase(),
+          notes: 'Due Sheet Entry ' + currentDueSheetNo + ' - ' + formData.dueSheetDetails,
+          entryType: 'DUESHEET',
+          isDueSheet: true
+        };
+
+        // Sync with Due Sheet Storage
+        try {
+          const storedDue = localStorage.getItem(DUE_SHEET_STORAGE_KEY);
+          const currentList = storedDue ? JSON.parse(storedDue) : [];
+          const newDueRecord = {
+            id: editTransaction ? editTransaction.id : Date.now(),
+            dueSheetNo: currentDueSheetNo,
+            receivedPayment: formData.dueSheetReceivedPayment,
+            invoiceStatus: formData.dueSheetInvoiceStatus,
+            entryDate: formData.dueSheetEntryDate,
+            referenceType: formData.dueSheetReferenceType,
+            referenceNumber: formData.dueSheetReferenceNumber || '-',
+            details: formData.dueSheetDetails,
+            transferMode: formData.dueSheetTransferMode,
+            expenditureAmount: numericAmount,
+            employeeName: formData.dueSheetDetails,
+            employeeCode: '',
+            designation: 'Staff',
+            department: 'General',
+            invoices: [
+              {
+                id: 'inv-' + Date.now() + '-1',
+                companyName: formData.dueSheetDetails || 'General Vendor',
+                invoiceDate: formData.dueSheetEntryDate,
+                invoiceNo: '101',
+                invoiceAmount: numericAmount,
+                balance: 0
+              }
+            ],
+            adjustedDate: formData.dueSheetEntryDate,
+            amountReceivedFrom: numericAmount,
+            referenceScheme: 'CMCHIS',
+            remarks: formData.dueSheetReferenceNumber || '-',
+            finalStatus: 'Partially Adjusted'
+          };
+
+          const updatedDueList = editTransaction
+            ? currentList.map(ds => (ds.dueSheetNo === currentDueSheetNo ? { ...ds, ...newDueRecord } : ds))
+            : [newDueRecord, ...currentList];
+
+          localStorage.setItem(DUE_SHEET_STORAGE_KEY, JSON.stringify(updatedDueList));
+          window.dispatchEvent(new CustomEvent('petty_cash_data_updated', { detail: updatedDueList }));
+        } catch (dueStorageErr) {
+          console.error('Due sheet storage error:', dueStorageErr);
+        }
       }
 
       // Try Posting to Backend API if available
@@ -387,7 +514,7 @@ export default function CashBookEntryForm({
 
         // If editing, reverse previous impact first
         if (editTransaction) {
-          const prevAmt = parseInt(editTransaction.amount, 10) || 0;
+          const prevAmt = parseInt(editTransaction.amount || editTransaction.expenditureAmount, 10) || 0;
           if (editTransaction.isContra || editTransaction.entryType === 'DEPOSIT') {
             liveState.cashBalance += prevAmt;
             liveState.bankBalance -= prevAmt;
@@ -401,7 +528,6 @@ export default function CashBookEntryForm({
               liveState.totalExpenditure -= prevAmt;
             }
           } else {
-            // Bank / Online / Cheque
             if (editTransaction.type === 'RECEIPT') {
               liveState.bankBalance -= prevAmt;
               liveState.genAccountBankBalance -= prevAmt;
@@ -421,7 +547,7 @@ export default function CashBookEntryForm({
           liveState.cashBalance = Math.max(0, (Number(liveState.cashBalance) || 0) - numericAmount);
           liveState.bankBalance = (Number(liveState.bankBalance) || 0) + numericAmount;
           liveState.genAccountBankBalance = (Number(liveState.genAccountBankBalance) || 0) + numericAmount;
-        } else if (entryType === 'CASH') {
+        } else if (entryType === 'CASH' || (entryType === 'DUESHEET' && formData.dueSheetTransferMode === 'CASH')) {
           if (isReceipt) {
             liveState.cashBalance = (Number(liveState.cashBalance) || 0) + numericAmount;
             liveState.totalReceipt = (Number(liveState.totalReceipt) || 0) + numericAmount;
@@ -430,7 +556,7 @@ export default function CashBookEntryForm({
             liveState.totalExpenditure = (Number(liveState.totalExpenditure) || 0) + numericAmount;
           }
         } else {
-          // CHEQUE or ONLINE
+          // CHEQUE, ONLINE, or DUESHEET (BANK/ONLINE)
           if (isReceipt) {
             liveState.bankBalance = (Number(liveState.bankBalance) || 0) + numericAmount;
             liveState.genAccountBankBalance = (Number(liveState.genAccountBankBalance) || 0) + numericAmount;
@@ -452,7 +578,9 @@ export default function CashBookEntryForm({
 
       setMsg({ 
         type: 'success', 
-        text: (entryType === 'DEPOSIT' 
+        text: (entryType === 'DUESHEET'
+          ? 'Due Sheet Entry (' + (formData.dueSheetNo || nextDueSheetNo) + ') for ₹' + numericAmount.toLocaleString('en-IN') + ' recorded successfully!'
+          : entryType === 'DEPOSIT' 
           ? 'Cash Deposit of ₹' + numericAmount.toLocaleString('en-IN') + ' recorded successfully!' 
           : entryType === 'ONLINE'
           ? 'Online Transaction of ₹' + numericAmount.toLocaleString('en-IN') + ' saved successfully!'
@@ -477,6 +605,7 @@ export default function CashBookEntryForm({
     if (entryType === 'CHEQUE') return 'theme-cheque';
     if (entryType === 'ONLINE') return 'theme-online';
     if (entryType === 'DEPOSIT') return 'theme-deposit';
+    if (entryType === 'DUESHEET') return 'theme-duesheet';
     return 'theme-cash';
   };
 
@@ -490,6 +619,7 @@ export default function CashBookEntryForm({
             {entryType === 'CHEQUE' && <Landmark size={22} />}
             {entryType === 'ONLINE' && <CreditCard size={22} />}
             {entryType === 'DEPOSIT' && <ArrowLeftRight size={22} />}
+            {entryType === 'DUESHEET' && <Receipt size={22} />}
           </div>
           <div className="cb-header-titles">
             <h2 className="cb-modal-main-title">
@@ -497,12 +627,14 @@ export default function CashBookEntryForm({
               {entryType === 'CHEQUE' && 'Cheque Entry Form'}
               {entryType === 'ONLINE' && 'Online Transaction Form'}
               {entryType === 'DEPOSIT' && 'Cash Deposit to General Bank'}
+              {entryType === 'DUESHEET' && 'Due Sheet Entry Form (1st Input)'}
             </h2>
             <p className="cb-modal-sub-title">
               {entryType === 'CASH' && 'Sequential 5-Step Cash Registration (Integer Only)'}
               {entryType === 'CHEQUE' && 'Standard 11-Step Treasury Cheque Registration'}
               {entryType === 'ONLINE' && '11-Step Digital UTR / NEFT / RTGS Transfer Registration'}
               {entryType === 'DEPOSIT' && 'General Bank Deposit Contra Entry (Cash to Bank)'}
+              {entryType === 'DUESHEET' && 'Payment / Due Sheet Entry with Primary Key ' + (formData.dueSheetNo || nextDueSheetNo)}
             </p>
           </div>
         </div>
@@ -521,951 +653,952 @@ export default function CashBookEntryForm({
         </div>
       </div>
 
-      {/* 2. MODE SELECTOR (ONE FORM ONLY - 4 MODES) */}
-      <div className="cb-mode-selector-bar">
-        <button
-          type="button"
-          className={'cb-mode-tab-btn ' + (entryType === 'CASH' ? 'active-cash' : '')}
-          onClick={() => { setEntryType('CASH'); setMsg({ type: '', text: '' }); }}
-        >
-          <IndianRupee size={15} />
-          <span>Cash Entry</span>
-          <span className="cb-badge-step">5 Questions</span>
-        </button>
+      {/* 2. MODE SELECTOR (ONE FORM ONLY - 5 MODES) */}
+      <div className="cb-type-selector-bar">
+        <div className="cb-type-label">Select Mode:</div>
+        <div className="cb-type-options">
+          <button
+            type="button"
+            className={'cb-type-btn ' + (entryType === 'CASH' ? 'active-cash' : '')}
+            onClick={() => { setEntryType('CASH'); setMsg({ type: '', text: '' }); }}
+          >
+            <input type="radio" checked={entryType === 'CASH'} readOnly />
+            <span>Cash Entry</span>
+          </button>
 
-        <button
-          type="button"
-          className={'cb-mode-tab-btn ' + (entryType === 'CHEQUE' ? 'active-cheque' : '')}
-          onClick={() => { setEntryType('CHEQUE'); setMsg({ type: '', text: '' }); }}
-        >
-          <Landmark size={15} />
-          <span>Cheque Entry</span>
-          <span className="cb-badge-step">11 Questions</span>
-        </button>
+          <button
+            type="button"
+            className={'cb-type-btn ' + (entryType === 'CHEQUE' ? 'active-cheque' : '')}
+            onClick={() => { setEntryType('CHEQUE'); setMsg({ type: '', text: '' }); }}
+          >
+            <input type="radio" checked={entryType === 'CHEQUE'} readOnly />
+            <span>Cheque Entry</span>
+          </button>
 
-        <button
-          type="button"
-          className={'cb-mode-tab-btn ' + (entryType === 'ONLINE' ? 'active-online' : '')}
-          onClick={() => { setEntryType('ONLINE'); setMsg({ type: '', text: '' }); }}
-        >
-          <CreditCard size={15} />
-          <span>Online Transaction</span>
-          <span className="cb-badge-step">11 Questions</span>
-        </button>
+          <button
+            type="button"
+            className={'cb-type-btn ' + (entryType === 'ONLINE' ? 'active-online' : '')}
+            onClick={() => { setEntryType('ONLINE'); setMsg({ type: '', text: '' }); }}
+          >
+            <input type="radio" checked={entryType === 'ONLINE'} readOnly />
+            <span>Online Transaction</span>
+          </button>
 
-        <button
-          type="button"
-          className={'cb-mode-tab-btn ' + (entryType === 'DEPOSIT' ? 'active-deposit' : '')}
-          onClick={() => { setEntryType('DEPOSIT'); setMsg({ type: '', text: '' }); }}
-        >
-          <ArrowLeftRight size={15} />
-          <span>Cash Deposit</span>
-          <span className="cb-badge-step">Bank Deposit</span>
-        </button>
+          <button
+            type="button"
+            className={'cb-type-btn ' + (entryType === 'DEPOSIT' ? 'active-deposit' : '')}
+            onClick={() => { setEntryType('DEPOSIT'); setMsg({ type: '', text: '' }); }}
+          >
+            <input type="radio" checked={entryType === 'DEPOSIT'} readOnly />
+            <span>Cash Deposit</span>
+          </button>
+
+          <button
+            type="button"
+            className={'cb-type-btn ' + (entryType === 'DUESHEET' ? 'active-duesheet' : '')}
+            onClick={() => { setEntryType('DUESHEET'); setMsg({ type: '', text: '' }); }}
+          >
+            <input type="radio" checked={entryType === 'DUESHEET'} readOnly />
+            <span>Due Sheet Entry</span>
+          </button>
+        </div>
       </div>
 
       {/* Feedback Alert */}
       {msg.text && (
-        <div className={'cb-feedback-banner ' + (msg.type === 'error' ? 'cb-banner-error' : 'cb-banner-success')}>
+        <div className={'cb-alert-msg ' + (msg.type === 'error' ? 'cb-alert-error' : 'cb-alert-success')}>
           {msg.type === 'error' ? <AlertCircle size={18} /> : <CheckCircle size={18} />}
           <span>{msg.text}</span>
         </div>
       )}
 
       {/* FORM BODY */}
-      <form onSubmit={handleSubmit} className="cb-form-body">
+      <form onSubmit={handleSubmit} className="cb-modal-form">
 
         {/* ========================================================= */}
         {/* MODE 1: CASH ENTRY FORM (5 QUESTIONS) */}
         {/* ========================================================= */}
         {entryType === 'CASH' && (
-          <div className="cb-qa-stack">
-            {/* Question 1: Date */}
-            <div className="cb-qa-row">
-              <div className="cb-qa-col-label">
-                <span className="cb-num-badge">1</span>
-                <label className="cb-label-text">
-                  Date:
-                  <span className="cb-req-star">*</span>
-                </label>
+          <>
+            {/* 1. Date */}
+            <div className="cb-form-row">
+              <div className="cb-number-badge cb-num-cash">1</div>
+              <div className="cb-label-wrap">
+                <div className="cb-field-label">Date <span className="cb-req-star">*</span></div>
               </div>
-              <div className="cb-qa-col-input">
-                <div className="cb-input-wrap">
-                  <Calendar size={17} className="cb-icon-affix" />
-                  <input
-                    ref={firstInputRef}
-                    type="date"
-                    name="date"
-                    value={formData.date}
-                    onChange={handleChange}
-                    className="cb-field-control"
-                    required
-                  />
-                </div>
+              <div className="cb-control-wrap">
+                <input 
+                  type="date" 
+                  ref={firstInputRef}
+                  name="date"
+                  value={formData.date} 
+                  onChange={handleChange} 
+                  required 
+                  className="cb-text-input" 
+                />
               </div>
             </div>
 
-            {/* Question 2: Head */}
-            <div className="cb-qa-row">
-              <div className="cb-qa-col-label">
-                <span className="cb-num-badge">2</span>
-                <label className="cb-label-text">
-                  Head / Account Head:
-                  <span className="cb-req-star">*</span>
-                </label>
+            {/* 2. Head */}
+            <div className="cb-form-row">
+              <div className="cb-number-badge cb-num-cash">2</div>
+              <div className="cb-label-wrap">
+                <div className="cb-field-label">Head / Account Head <span className="cb-req-star">*</span></div>
               </div>
-              <div className="cb-qa-col-input">
-                <div className="cb-input-wrap">
-                  <Layers size={17} className="cb-icon-affix" />
-                  <select
-                    name="head"
-                    value={formData.head}
-                    onChange={handleChange}
-                    className="cb-field-control"
-                    required
-                  >
-                    {accountHeads.map((ah, idx) => (
-                      <option key={ah.id || idx} value={ah.ledgerName}>
-                        {ah.ledgerName}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+              <div className="cb-control-wrap">
+                <select 
+                  name="head"
+                  value={formData.head} 
+                  onChange={handleChange}
+                  className="cb-select-input"
+                  required
+                >
+                  {accountHeads.map((h, idx) => (
+                    <option key={h.id || idx} value={h.ledgerName}>
+                      {h.ledgerName}
+                    </option>
+                  ))}
+                </select>
               </div>
             </div>
 
-            {/* Question 3: Amount */}
-            <div className="cb-qa-row">
-              <div className="cb-qa-col-label">
-                <span className="cb-num-badge">3</span>
-                <label className="cb-label-text">
-                  Amount (₹):
-                  <span className="cb-req-star">*</span>
-                </label>
+            {/* 3. Amount */}
+            <div className="cb-form-row">
+              <div className="cb-number-badge cb-num-cash">3</div>
+              <div className="cb-label-wrap">
+                <div className="cb-field-label">Amount (₹) <span className="cb-req-star">*</span></div>
               </div>
-              <div className="cb-qa-col-input">
-                <div className="cb-input-wrap cb-amount-wrap">
-                  <IndianRupee size={18} className="cb-icon-affix" />
-                  <input
-                    type="text"
+              <div className="cb-control-wrap">
+                <div className="cb-currency-wrap">
+                  <input 
+                    type="text" 
                     inputMode="numeric"
                     name="amount"
-                    value={formData.amount}
+                    placeholder="0 (Integer only, whole rupees)" 
+                    value={formData.amount} 
                     onKeyDown={handleAmountKeyDown}
                     onChange={handleAmountChange}
-                    placeholder="0 (Integer only, whole rupees)"
-                    className="cb-field-control cb-amount-input"
-                    required
+                    required 
+                    className="cb-text-input cb-currency-input" 
                   />
-                </div>
-                <div className="cb-field-sub-note">
-                  Whole rupees only. Decimal values (e.g. .26) disallowed. Enter 0 for zero balance.
+                  <span className="cb-rupee-symbol">₹</span>
                 </div>
               </div>
             </div>
 
-            {/* Question 4: Paid To / Received From */}
-            <div className="cb-qa-row">
-              <div className="cb-qa-col-label">
-                <span className="cb-num-badge">4</span>
-                <label className="cb-label-text">
-                  Paid To / Received From:
-                  <span className="cb-req-star">*</span>
-                </label>
+            {/* 4. Paid To / Received From */}
+            <div className="cb-form-row">
+              <div className="cb-number-badge cb-num-cash">4</div>
+              <div className="cb-label-wrap">
+                <div className="cb-field-label">Paid To / Received From <span className="cb-req-star">*</span></div>
               </div>
-              <div className="cb-qa-col-input">
-                <div className="cb-input-wrap">
-                  <User size={17} className="cb-icon-affix" />
-                  <input
-                    type="text"
-                    name="paidToReceivedFrom"
-                    value={formData.paidToReceivedFrom}
-                    onChange={handleChange}
-                    placeholder="Vendor name, Patient, Staff, Supplier"
-                    className="cb-field-control"
-                    required
-                  />
-                </div>
-              </div>
-            </div>
-
-            {/* Question 5: Purpose / Particulars */}
-            <div className="cb-qa-row">
-              <div className="cb-qa-col-label">
-                <span className="cb-num-badge">5</span>
-                <label className="cb-label-text">
-                  Purpose / Particulars:
-                  <span className="cb-req-star">*</span>
-                </label>
-              </div>
-              <div className="cb-qa-col-input">
-                <div className="cb-input-wrap">
-                  <FileText size={17} className="cb-icon-affix-top" />
-                  <textarea
-                    rows="2"
-                    name="purposeParticulars"
-                    value={formData.purposeParticulars}
-                    onChange={handleChange}
-                    placeholder="Enter reason, bill reference or description"
-                    className="cb-field-control cb-textarea-control"
-                    required
-                  />
-                </div>
+              <div className="cb-control-wrap" style={{ display: 'flex', gap: '8px' }}>
+                <select 
+                  name="cashFlowType"
+                  value={formData.cashFlowType} 
+                  onChange={handleChange}
+                  className="cb-select-input"
+                  style={{ width: '130px', flexShrink: 0 }}
+                >
+                  <option value="Payment">Payment (Out)</option>
+                  <option value="Received">Received (In)</option>
+                </select>
+                <input 
+                  type="text" 
+                  name="paidToReceivedFrom"
+                  placeholder="Vendor name, Patient, Staff, Supplier" 
+                  value={formData.paidToReceivedFrom} 
+                  onChange={handleChange}
+                  required 
+                  className="cb-text-input" 
+                />
               </div>
             </div>
 
-            {/* Transaction Type Radio */}
-            <div className="cb-qa-row cb-flow-type-row">
-              <div className="cb-qa-col-label">
-                <span className="cb-num-badge-sub">Type</span>
-                <label className="cb-label-text">Cash Flow Direction:</label>
+            {/* 5. Purpose / Particulars */}
+            <div className="cb-form-row">
+              <div className="cb-number-badge cb-num-cash">5</div>
+              <div className="cb-label-wrap">
+                <div className="cb-field-label">Purpose / Particulars <span className="cb-req-star">*</span></div>
               </div>
-              <div className="cb-qa-col-input">
-                <div className="cb-radio-pill-group">
-                  <label className={'cb-radio-pill ' + (formData.cashFlowType === 'Payment' ? 'selected-payment' : '')}>
-                    <input
-                      type="radio"
-                      name="cashFlowType"
-                      value="Payment"
-                      checked={formData.cashFlowType === 'Payment'}
-                      onChange={handleChange}
-                    />
-                    <span>Payment (Cash Out)</span>
-                  </label>
-                  <label className={'cb-radio-pill ' + (formData.cashFlowType === 'Received' ? 'selected-receipt' : '')}>
-                    <input
-                      type="radio"
-                      name="cashFlowType"
-                      value="Received"
-                      checked={formData.cashFlowType === 'Received'}
-                      onChange={handleChange}
-                    />
-                    <span>Receipt (Cash In)</span>
-                  </label>
-                </div>
+              <div className="cb-control-wrap">
+                <textarea 
+                  rows={2}
+                  name="purposeParticulars"
+                  placeholder="Enter reason, bill reference or description" 
+                  value={formData.purposeParticulars} 
+                  onChange={handleChange}
+                  required 
+                  className="cb-text-input cb-textarea-input" 
+                />
               </div>
             </div>
-          </div>
+          </>
         )}
 
         {/* ========================================================= */}
         {/* MODE 2: CHEQUE ENTRY FORM (11 QUESTIONS) */}
         {/* ========================================================= */}
         {entryType === 'CHEQUE' && (
-          <div className="cb-qa-stack">
+          <>
             {/* 1. Date */}
-            <div className="cb-qa-row">
-              <div className="cb-qa-col-label">
-                <span className="cb-num-badge cb-num-blue">1</span>
-                <label className="cb-label-text">
-                  Date:
-                  <span className="cb-req-star">*</span>
-                </label>
+            <div className="cb-form-row">
+              <div className="cb-number-badge cb-num-cheque">1</div>
+              <div className="cb-label-wrap">
+                <div className="cb-field-label">Date <span className="cb-req-star">*</span></div>
               </div>
-              <div className="cb-qa-col-input">
-                <div className="cb-input-wrap">
-                  <Calendar size={17} className="cb-icon-affix" />
-                  <input
-                    ref={firstInputRef}
-                    type="date"
-                    name="date"
-                    value={formData.date}
-                    onChange={handleChange}
-                    className="cb-field-control"
-                    required
-                  />
-                </div>
+              <div className="cb-control-wrap">
+                <input 
+                  type="date" 
+                  ref={firstInputRef}
+                  name="date"
+                  value={formData.date} 
+                  onChange={handleChange} 
+                  required 
+                  className="cb-text-input" 
+                />
               </div>
             </div>
 
             {/* 2. Cheque No */}
-            <div className="cb-qa-row">
-              <div className="cb-qa-col-label">
-                <span className="cb-num-badge cb-num-blue">2</span>
-                <label className="cb-label-text">
-                  Cheque Number:
-                  <span className="cb-req-star">*</span>
-                </label>
+            <div className="cb-form-row">
+              <div className="cb-number-badge cb-num-cheque">2</div>
+              <div className="cb-label-wrap">
+                <div className="cb-field-label">Cheque Number <span className="cb-req-star">*</span></div>
               </div>
-              <div className="cb-qa-col-input">
-                <div className="cb-input-wrap">
-                  <Hash size={17} className="cb-icon-affix" />
-                  <input
-                    type="text"
-                    name="chequeNo"
-                    value={formData.chequeNo}
-                    onChange={handleChange}
-                    placeholder="e.g. 849201"
-                    className="cb-field-control"
-                    required
-                  />
-                </div>
+              <div className="cb-control-wrap">
+                <input 
+                  type="text" 
+                  name="chequeNo"
+                  placeholder="e.g. 001245 or 582104" 
+                  value={formData.chequeNo} 
+                  onChange={handleChange}
+                  required 
+                  className="cb-text-input" 
+                />
               </div>
             </div>
 
             {/* 3. Head */}
-            <div className="cb-qa-row">
-              <div className="cb-qa-col-label">
-                <span className="cb-num-badge cb-num-blue">3</span>
-                <label className="cb-label-text">
-                  Head / Account Head:
-                  <span className="cb-req-star">*</span>
-                </label>
+            <div className="cb-form-row">
+              <div className="cb-number-badge cb-num-cheque">3</div>
+              <div className="cb-label-wrap">
+                <div className="cb-field-label">Head / Account Head <span className="cb-req-star">*</span></div>
               </div>
-              <div className="cb-qa-col-input">
-                <div className="cb-input-wrap">
-                  <Layers size={17} className="cb-icon-affix" />
-                  <select
-                    name="head"
-                    value={formData.head}
-                    onChange={handleChange}
-                    className="cb-field-control"
-                    required
-                  >
-                    {accountHeads.map((ah, idx) => (
-                      <option key={ah.id || idx} value={ah.ledgerName}>
-                        {ah.ledgerName}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+              <div className="cb-control-wrap">
+                <select 
+                  name="head"
+                  value={formData.head} 
+                  onChange={handleChange}
+                  className="cb-select-input"
+                  required
+                >
+                  {accountHeads.map((h, idx) => (
+                    <option key={h.id || idx} value={h.ledgerName}>
+                      {h.ledgerName}
+                    </option>
+                  ))}
+                </select>
               </div>
             </div>
 
             {/* 4. Drawing Officer */}
-            <div className="cb-qa-row">
-              <div className="cb-qa-col-label">
-                <span className="cb-num-badge cb-num-blue">4</span>
-                <label className="cb-label-text">Drawing Officer:</label>
+            <div className="cb-form-row">
+              <div className="cb-number-badge cb-num-cheque">4</div>
+              <div className="cb-label-wrap">
+                <div className="cb-field-label">Drawing / Issuing Officer</div>
               </div>
-              <div className="cb-qa-col-input">
-                <div className="cb-input-wrap">
-                  <UserCheck size={17} className="cb-icon-affix" />
-                  <input
-                    type="text"
-                    name="drawingOfficer"
-                    value={formData.drawingOfficer}
-                    onChange={handleChange}
-                    className="cb-field-control"
-                  />
-                </div>
+              <div className="cb-control-wrap">
+                <input 
+                  type="text" 
+                  name="drawingOfficer"
+                  value={formData.drawingOfficer} 
+                  onChange={handleChange}
+                  className="cb-text-input" 
+                />
               </div>
             </div>
 
             {/* 5. Amount */}
-            <div className="cb-qa-row">
-              <div className="cb-qa-col-label">
-                <span className="cb-num-badge cb-num-blue">5</span>
-                <label className="cb-label-text">
-                  Amount (₹):
-                  <span className="cb-req-star">*</span>
-                </label>
+            <div className="cb-form-row">
+              <div className="cb-number-badge cb-num-cheque">5</div>
+              <div className="cb-label-wrap">
+                <div className="cb-field-label">Amount (₹) <span className="cb-req-star">*</span></div>
               </div>
-              <div className="cb-qa-col-input">
-                <div className="cb-input-wrap cb-amount-wrap">
-                  <IndianRupee size={18} className="cb-icon-affix" />
-                  <input
-                    type="text"
+              <div className="cb-control-wrap">
+                <div className="cb-currency-wrap">
+                  <input 
+                    type="text" 
                     inputMode="numeric"
                     name="amount"
-                    value={formData.amount}
+                    placeholder="0 (Integer only, whole rupees)" 
+                    value={formData.amount} 
                     onKeyDown={handleAmountKeyDown}
                     onChange={handleAmountChange}
-                    placeholder="0 (Integer only, whole rupees)"
-                    className="cb-field-control cb-amount-input"
-                    required
+                    required 
+                    className="cb-text-input cb-currency-input" 
                   />
-                </div>
-                <div className="cb-field-sub-note">
-                  Whole rupees only. Decimal values (e.g. .26) disallowed. Enter 0 for zero balance.
+                  <span className="cb-rupee-symbol">₹</span>
                 </div>
               </div>
             </div>
 
             {/* 6. Payee */}
-            <div className="cb-qa-row">
-              <div className="cb-qa-col-label">
-                <span className="cb-num-badge cb-num-blue">6</span>
-                <label className="cb-label-text">
-                  Payee:
-                  <span className="cb-req-star">*</span>
-                </label>
+            <div className="cb-form-row">
+              <div className="cb-number-badge cb-num-cheque">6</div>
+              <div className="cb-label-wrap">
+                <div className="cb-field-label">Payee / Person <span className="cb-req-star">*</span></div>
               </div>
-              <div className="cb-qa-col-input">
-                <div className="cb-input-wrap">
-                  <User size={17} className="cb-icon-affix" />
-                  <input
-                    type="text"
-                    name="payee"
-                    value={formData.payee}
-                    onChange={handleChange}
-                    placeholder="Payee Name / Beneficiary"
-                    className="cb-field-control"
-                    required
-                  />
-                </div>
+              <div className="cb-control-wrap">
+                <input 
+                  type="text" 
+                  name="payee"
+                  placeholder="e.g. ABC Traders / Hospital Supplies / Person Name" 
+                  value={formData.payee} 
+                  onChange={handleChange}
+                  required 
+                  className="cb-text-input" 
+                />
               </div>
             </div>
 
             {/* 7. Account No / Treasury */}
-            <div className="cb-qa-row">
-              <div className="cb-qa-col-label">
-                <span className="cb-num-badge cb-num-blue">7</span>
-                <label className="cb-label-text">Account No. / Treasury:</label>
+            <div className="cb-form-row">
+              <div className="cb-number-badge cb-num-cheque">7</div>
+              <div className="cb-label-wrap">
+                <div className="cb-field-label">Account No. / Treasury</div>
               </div>
-              <div className="cb-qa-col-input">
-                <div className="cb-input-wrap">
-                  <CreditCard size={17} className="cb-icon-affix" />
-                  <input
-                    type="text"
-                    name="accountChequeDetails"
-                    value={formData.accountChequeDetails}
-                    onChange={handleChange}
-                    placeholder="e.g. SBI A/C: 10923847291 / Treasury Code: 0401"
-                    className="cb-field-control"
-                  />
-                </div>
+              <div className="cb-control-wrap">
+                <input 
+                  type="text" 
+                  name="accountChequeDetails"
+                  value={formData.accountChequeDetails} 
+                  onChange={handleChange}
+                  className="cb-text-input" 
+                />
               </div>
             </div>
 
             {/* 8. Cheque Date */}
-            <div className="cb-qa-row">
-              <div className="cb-qa-col-label">
-                <span className="cb-num-badge cb-num-blue">8</span>
-                <label className="cb-label-text">Cheque Date:</label>
+            <div className="cb-form-row">
+              <div className="cb-number-badge cb-num-cheque">8</div>
+              <div className="cb-label-wrap">
+                <div className="cb-field-label">Cheque Date / Bank Date <span className="cb-req-star">*</span></div>
               </div>
-              <div className="cb-qa-col-input">
-                <div className="cb-input-wrap">
-                  <Calendar size={17} className="cb-icon-affix" />
-                  <input
-                    type="date"
-                    name="chequeDate"
-                    value={formData.chequeDate}
-                    onChange={handleChange}
-                    className="cb-field-control"
-                  />
-                </div>
+              <div className="cb-control-wrap">
+                <input 
+                  type="date" 
+                  name="chequeDate"
+                  value={formData.chequeDate} 
+                  onChange={handleChange} 
+                  required 
+                  className="cb-text-input" 
+                />
               </div>
             </div>
 
             {/* 9. Bank Details */}
-            <div className="cb-qa-row">
-              <div className="cb-qa-col-label">
-                <span className="cb-num-badge cb-num-blue">9</span>
-                <label className="cb-label-text">Bank Details:</label>
+            <div className="cb-form-row">
+              <div className="cb-number-badge cb-num-cheque">9</div>
+              <div className="cb-label-wrap">
+                <div className="cb-field-label">Bank / Branch Details</div>
               </div>
-              <div className="cb-qa-col-input">
-                <div className="cb-input-wrap">
-                  <Landmark size={17} className="cb-icon-affix" />
-                  <input
-                    type="text"
-                    name="bankDetails"
-                    value={formData.bankDetails}
-                    onChange={handleChange}
-                    placeholder="e.g. State Bank of India - 10923847291"
-                    className="cb-field-control"
-                  />
-                </div>
+              <div className="cb-control-wrap">
+                <input 
+                  type="text" 
+                  name="bankDetails"
+                  value={formData.bankDetails} 
+                  onChange={handleChange}
+                  className="cb-text-input" 
+                />
               </div>
             </div>
 
             {/* 10. Payment Details */}
-            <div className="cb-qa-row">
-              <div className="cb-qa-col-label">
-                <span className="cb-num-badge cb-num-blue">10</span>
-                <label className="cb-label-text">Payment Details:</label>
+            <div className="cb-form-row">
+              <div className="cb-number-badge cb-num-cheque">10</div>
+              <div className="cb-label-wrap">
+                <div className="cb-field-label">Payment / Receipt Details</div>
               </div>
-              <div className="cb-qa-col-input">
-                <div className="cb-input-wrap">
-                  <FileCheck size={17} className="cb-icon-affix" />
-                  <select
-                    name="paymentDetails"
-                    value={formData.paymentDetails}
-                    onChange={handleChange}
-                    className="cb-field-control"
-                  >
-                    <option value="Payment (Out)">Payment (Out) - Treasury Cheque</option>
-                    <option value="Receipt (In)">Receipt (In) - Cheque Deposit</option>
-                  </select>
-                </div>
+              <div className="cb-control-wrap">
+                <select 
+                  name="paymentDetails"
+                  value={formData.paymentDetails} 
+                  onChange={handleChange}
+                  className="cb-select-input"
+                >
+                  <option value="Payment (Out)">Payment (Out)</option>
+                  <option value="Receipt (In)">Receipt (In)</option>
+                </select>
               </div>
             </div>
 
             {/* 11. Purpose */}
-            <div className="cb-qa-row">
-              <div className="cb-qa-col-label">
-                <span className="cb-num-badge cb-num-blue">11</span>
-                <label className="cb-label-text">Purpose:</label>
+            <div className="cb-form-row">
+              <div className="cb-number-badge cb-num-cheque">11</div>
+              <div className="cb-label-wrap">
+                <div className="cb-field-label">Purpose / Reason <span className="cb-req-star">*</span></div>
               </div>
-              <div className="cb-qa-col-input">
-                <div className="cb-input-wrap">
-                  <FileText size={17} className="cb-icon-affix-top" />
-                  <textarea
-                    rows="2"
-                    name="chequePurpose"
-                    value={formData.chequePurpose}
-                    onChange={handleChange}
-                    placeholder="Purpose of cheque issuance / reference notes"
-                    className="cb-field-control cb-textarea-control"
-                  />
-                </div>
+              <div className="cb-control-wrap">
+                <textarea 
+                  rows={2}
+                  name="chequePurpose"
+                  placeholder="Enter purpose, invoice number, or particulars" 
+                  value={formData.chequePurpose} 
+                  onChange={handleChange}
+                  required 
+                  className="cb-text-input cb-textarea-input" 
+                />
               </div>
             </div>
-          </div>
+          </>
         )}
 
         {/* ========================================================= */}
         {/* MODE 3: ONLINE TRANSACTION (11 QUESTIONS) */}
         {/* ========================================================= */}
         {entryType === 'ONLINE' && (
-          <div className="cb-qa-stack">
+          <>
             {/* 1. Date */}
-            <div className="cb-qa-row">
-              <div className="cb-qa-col-label">
-                <span className="cb-num-badge cb-num-online">1</span>
-                <label className="cb-label-text">
-                  Date:
-                  <span className="cb-req-star">*</span>
-                </label>
+            <div className="cb-form-row">
+              <div className="cb-number-badge cb-num-online">1</div>
+              <div className="cb-label-wrap">
+                <div className="cb-field-label">Date <span className="cb-req-star">*</span></div>
               </div>
-              <div className="cb-qa-col-input">
-                <div className="cb-input-wrap">
-                  <Calendar size={17} className="cb-icon-affix" />
-                  <input
-                    ref={firstInputRef}
-                    type="date"
-                    name="date"
-                    value={formData.date}
-                    onChange={handleChange}
-                    className="cb-field-control"
-                    required
-                  />
-                </div>
+              <div className="cb-control-wrap">
+                <input 
+                  type="date" 
+                  ref={firstInputRef}
+                  name="date"
+                  value={formData.date} 
+                  onChange={handleChange} 
+                  required 
+                  className="cb-text-input" 
+                />
               </div>
             </div>
 
             {/* 2. Ref No / UTR No */}
-            <div className="cb-qa-row">
-              <div className="cb-qa-col-label">
-                <span className="cb-num-badge cb-num-online">2</span>
-                <label className="cb-label-text">
-                  Ref No. / UTR No.:
-                  <span className="cb-req-star">*</span>
-                </label>
+            <div className="cb-form-row">
+              <div className="cb-number-badge cb-num-online">2</div>
+              <div className="cb-label-wrap">
+                <div className="cb-field-label">Ref No. / UTR No. <span className="cb-req-star">*</span></div>
               </div>
-              <div className="cb-qa-col-input">
-                <div className="cb-input-wrap">
-                  <Hash size={17} className="cb-icon-affix" />
-                  <input
-                    type="text"
-                    name="refUtrNo"
-                    value={formData.refUtrNo}
-                    onChange={handleChange}
-                    placeholder="e.g. UTR128392819 / TXN9823019"
-                    className="cb-field-control"
-                    required
-                  />
-                </div>
+              <div className="cb-control-wrap">
+                <input 
+                  type="text" 
+                  name="refUtrNo"
+                  placeholder="e.g. UTR128392819 / TXN9823019" 
+                  value={formData.refUtrNo} 
+                  onChange={handleChange}
+                  required 
+                  className="cb-text-input" 
+                />
               </div>
             </div>
 
             {/* 3. Head */}
-            <div className="cb-qa-row">
-              <div className="cb-qa-col-label">
-                <span className="cb-num-badge cb-num-online">3</span>
-                <label className="cb-label-text">
-                  Head / Account Head:
-                  <span className="cb-req-star">*</span>
-                </label>
+            <div className="cb-form-row">
+              <div className="cb-number-badge cb-num-online">3</div>
+              <div className="cb-label-wrap">
+                <div className="cb-field-label">Head / Account Head <span className="cb-req-star">*</span></div>
               </div>
-              <div className="cb-qa-col-input">
-                <div className="cb-input-wrap">
-                  <Layers size={17} className="cb-icon-affix" />
-                  <select
-                    name="head"
-                    value={formData.head}
-                    onChange={handleChange}
-                    className="cb-field-control"
-                    required
-                  >
-                    {accountHeads.map((ah, idx) => (
-                      <option key={ah.id || idx} value={ah.ledgerName}>
-                        {ah.ledgerName}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+              <div className="cb-control-wrap">
+                <select 
+                  name="head"
+                  value={formData.head} 
+                  onChange={handleChange}
+                  className="cb-select-input"
+                  required
+                >
+                  {accountHeads.map((h, idx) => (
+                    <option key={h.id || idx} value={h.ledgerName}>
+                      {h.ledgerName}
+                    </option>
+                  ))}
+                </select>
               </div>
             </div>
 
             {/* 4. Drawing Officer */}
-            <div className="cb-qa-row">
-              <div className="cb-qa-col-label">
-                <span className="cb-num-badge cb-num-online">4</span>
-                <label className="cb-label-text">Drawing Officer:</label>
+            <div className="cb-form-row">
+              <div className="cb-number-badge cb-num-online">4</div>
+              <div className="cb-label-wrap">
+                <div className="cb-field-label">Drawing / Issuing Officer</div>
               </div>
-              <div className="cb-qa-col-input">
-                <div className="cb-input-wrap">
-                  <UserCheck size={17} className="cb-icon-affix" />
-                  <input
-                    type="text"
-                    name="onlineDrawingOfficer"
-                    value={formData.onlineDrawingOfficer}
-                    onChange={handleChange}
-                    className="cb-field-control"
-                  />
-                </div>
+              <div className="cb-control-wrap">
+                <input 
+                  type="text" 
+                  name="onlineDrawingOfficer"
+                  value={formData.onlineDrawingOfficer} 
+                  onChange={handleChange}
+                  className="cb-text-input" 
+                />
               </div>
             </div>
 
             {/* 5. Amount */}
-            <div className="cb-qa-row">
-              <div className="cb-qa-col-label">
-                <span className="cb-num-badge cb-num-online">5</span>
-                <label className="cb-label-text">
-                  Amount (₹):
-                  <span className="cb-req-star">*</span>
-                </label>
+            <div className="cb-form-row">
+              <div className="cb-number-badge cb-num-online">5</div>
+              <div className="cb-label-wrap">
+                <div className="cb-field-label">Amount (₹) <span className="cb-req-star">*</span></div>
               </div>
-              <div className="cb-qa-col-input">
-                <div className="cb-input-wrap cb-amount-wrap">
-                  <IndianRupee size={18} className="cb-icon-affix" />
-                  <input
-                    type="text"
+              <div className="cb-control-wrap">
+                <div className="cb-currency-wrap">
+                  <input 
+                    type="text" 
                     inputMode="numeric"
                     name="amount"
-                    value={formData.amount}
+                    placeholder="0 (Integer only, whole rupees)" 
+                    value={formData.amount} 
                     onKeyDown={handleAmountKeyDown}
                     onChange={handleAmountChange}
-                    placeholder="0 (Integer only, whole rupees)"
-                    className="cb-field-control cb-amount-input"
-                    required
+                    required 
+                    className="cb-text-input cb-currency-input" 
                   />
-                </div>
-                <div className="cb-field-sub-note">
-                  Whole rupees only. Decimal values (e.g. .26) disallowed. Enter 0 for zero balance.
+                  <span className="cb-rupee-symbol">₹</span>
                 </div>
               </div>
             </div>
 
             {/* 6. Payee */}
-            <div className="cb-qa-row">
-              <div className="cb-qa-col-label">
-                <span className="cb-num-badge cb-num-online">6</span>
-                <label className="cb-label-text">
-                  Payee:
-                  <span className="cb-req-star">*</span>
-                </label>
+            <div className="cb-form-row">
+              <div className="cb-number-badge cb-num-online">6</div>
+              <div className="cb-label-wrap">
+                <div className="cb-field-label">Payee / Beneficiary <span className="cb-req-star">*</span></div>
               </div>
-              <div className="cb-qa-col-input">
-                <div className="cb-input-wrap">
-                  <User size={17} className="cb-icon-affix" />
-                  <input
-                    type="text"
-                    name="onlinePayee"
-                    value={formData.onlinePayee}
-                    onChange={handleChange}
-                    placeholder="Recipient or Vendor Name"
-                    className="cb-field-control"
-                    required
-                  />
-                </div>
+              <div className="cb-control-wrap">
+                <input 
+                  type="text" 
+                  name="onlinePayee"
+                  placeholder="Recipient or Vendor Name" 
+                  value={formData.onlinePayee} 
+                  onChange={handleChange}
+                  required 
+                  className="cb-text-input" 
+                />
               </div>
             </div>
 
             {/* 7. Account No / Treasury */}
-            <div className="cb-qa-row">
-              <div className="cb-qa-col-label">
-                <span className="cb-num-badge cb-num-online">7</span>
-                <label className="cb-label-text">Account No. / Treasury:</label>
+            <div className="cb-form-row">
+              <div className="cb-number-badge cb-num-online">7</div>
+              <div className="cb-label-wrap">
+                <div className="cb-field-label">Account No. / Treasury</div>
               </div>
-              <div className="cb-qa-col-input">
-                <div className="cb-input-wrap">
-                  <CreditCard size={17} className="cb-icon-affix" />
-                  <input
-                    type="text"
-                    name="onlineAccountTreasury"
-                    value={formData.onlineAccountTreasury}
-                    onChange={handleChange}
-                    placeholder="SBI A/C: 10923847291 / Treasury Code: 0401"
-                    className="cb-field-control"
-                  />
-                </div>
+              <div className="cb-control-wrap">
+                <input 
+                  type="text" 
+                  name="onlineAccountTreasury"
+                  value={formData.onlineAccountTreasury} 
+                  onChange={handleChange}
+                  className="cb-text-input" 
+                />
               </div>
             </div>
 
             {/* 8. Bank Date */}
-            <div className="cb-qa-row">
-              <div className="cb-qa-col-label">
-                <span className="cb-num-badge cb-num-online">8</span>
-                <label className="cb-label-text">Bank Date:</label>
+            <div className="cb-form-row">
+              <div className="cb-number-badge cb-num-online">8</div>
+              <div className="cb-label-wrap">
+                <div className="cb-field-label">Bank Date <span className="cb-req-star">*</span></div>
               </div>
-              <div className="cb-qa-col-input">
-                <div className="cb-input-wrap">
-                  <Calendar size={17} className="cb-icon-affix" />
-                  <input
-                    type="date"
-                    name="onlineBankDate"
-                    value={formData.onlineBankDate}
-                    onChange={handleChange}
-                    className="cb-field-control"
-                  />
-                </div>
+              <div className="cb-control-wrap">
+                <input 
+                  type="date" 
+                  name="onlineBankDate"
+                  value={formData.onlineBankDate} 
+                  onChange={handleChange} 
+                  required 
+                  className="cb-text-input" 
+                />
               </div>
             </div>
 
             {/* 9. Bank Details */}
-            <div className="cb-qa-row">
-              <div className="cb-qa-col-label">
-                <span className="cb-num-badge cb-num-online">9</span>
-                <label className="cb-label-text">Bank Details:</label>
+            <div className="cb-form-row">
+              <div className="cb-number-badge cb-num-online">9</div>
+              <div className="cb-label-wrap">
+                <div className="cb-field-label">Bank Details</div>
               </div>
-              <div className="cb-qa-col-input">
-                <div className="cb-input-wrap">
-                  <Landmark size={17} className="cb-icon-affix" />
-                  <input
-                    type="text"
-                    name="onlineBankDetails"
-                    value={formData.onlineBankDetails}
-                    onChange={handleChange}
-                    placeholder="e.g. SBI Main Branch - Account: 10923847291"
-                    className="cb-field-control"
-                  />
-                </div>
+              <div className="cb-control-wrap">
+                <input 
+                  type="text" 
+                  name="onlineBankDetails"
+                  value={formData.onlineBankDetails} 
+                  onChange={handleChange}
+                  className="cb-text-input" 
+                />
               </div>
             </div>
 
             {/* 10. Payment Details */}
-            <div className="cb-qa-row">
-              <div className="cb-qa-col-label">
-                <span className="cb-num-badge cb-num-online">10</span>
-                <label className="cb-label-text">Payment Details:</label>
+            <div className="cb-form-row">
+              <div className="cb-number-badge cb-num-online">10</div>
+              <div className="cb-label-wrap">
+                <div className="cb-field-label">Payment Details</div>
               </div>
-              <div className="cb-qa-col-input">
-                <div className="cb-input-wrap">
-                  <FileCheck size={17} className="cb-icon-affix" />
-                  <select
-                    name="onlinePaymentDetails"
-                    value={formData.onlinePaymentDetails}
-                    onChange={handleChange}
-                    className="cb-field-control"
-                  >
-                    <option value="Online Transfer (NEFT/RTGS/IMPS)">Payment (Out) - NEFT / RTGS / IMPS</option>
-                    <option value="Online Direct Debit">Payment (Out) - Direct Debit / PFMS</option>
-                    <option value="Online Receipt (Credit)">Receipt (In) - Online Bank Credit</option>
-                  </select>
-                </div>
+              <div className="cb-control-wrap">
+                <select 
+                  name="onlinePaymentDetails"
+                  value={formData.onlinePaymentDetails} 
+                  onChange={handleChange}
+                  className="cb-select-input"
+                >
+                  <option value="Online Transfer (NEFT/RTGS/IMPS)">Payment (Out) - NEFT / RTGS / IMPS</option>
+                  <option value="Online Direct Debit">Payment (Out) - Direct Debit / PFMS</option>
+                  <option value="Online Receipt (Credit)">Receipt (In) - Online Bank Credit</option>
+                </select>
               </div>
             </div>
 
             {/* 11. Purpose */}
-            <div className="cb-qa-row">
-              <div className="cb-qa-col-label">
-                <span className="cb-num-badge cb-num-online">11</span>
-                <label className="cb-label-text">Purpose:</label>
+            <div className="cb-form-row">
+              <div className="cb-number-badge cb-num-online">11</div>
+              <div className="cb-label-wrap">
+                <div className="cb-field-label">Purpose / Reference <span className="cb-req-star">*</span></div>
               </div>
-              <div className="cb-qa-col-input">
-                <div className="cb-input-wrap">
-                  <FileText size={17} className="cb-icon-affix-top" />
-                  <textarea
-                    rows="2"
-                    name="onlinePurpose"
-                    value={formData.onlinePurpose}
-                    onChange={handleChange}
-                    placeholder="Purpose of online transfer / invoice reference"
-                    className="cb-field-control cb-textarea-control"
-                  />
-                </div>
+              <div className="cb-control-wrap">
+                <textarea 
+                  rows={2}
+                  name="onlinePurpose"
+                  placeholder="Purpose of online transfer / invoice reference" 
+                  value={formData.onlinePurpose} 
+                  onChange={handleChange}
+                  required 
+                  className="cb-text-input cb-textarea-input" 
+                />
               </div>
             </div>
-          </div>
+          </>
         )}
 
         {/* ========================================================= */}
         {/* MODE 4: GENERAL BANK DEPOSIT (CONTRA ENTRY) */}
         {/* ========================================================= */}
         {entryType === 'DEPOSIT' && (
-          <div className="cb-qa-stack">
-            {/* Live Balance Summary Helper */}
-            <div className="cb-deposit-summary-box">
-              <div className="cb-deposit-stat">
-                <span className="cb-deposit-stat-title">Available Cash in Hand</span>
-                <span className="cb-deposit-stat-val val-cash">₹{Number(currentBalances.cashBalance).toLocaleString('en-IN')}</span>
-              </div>
-              <div className="cb-deposit-stat">
-                <span className="cb-deposit-stat-title">Current General Bank Balance</span>
-                <span className="cb-deposit-stat-val val-bank">₹{Number(currentBalances.bankBalance).toLocaleString('en-IN')}</span>
-              </div>
-            </div>
-
+          <>
             {/* 1. Deposit Date */}
-            <div className="cb-qa-row">
-              <div className="cb-qa-col-label">
-                <span className="cb-num-badge cb-num-deposit">1</span>
-                <label className="cb-label-text">
-                  Deposit Date:
-                  <span className="cb-req-star">*</span>
-                </label>
+            <div className="cb-form-row">
+              <div className="cb-number-badge cb-num-deposit">1</div>
+              <div className="cb-label-wrap">
+                <div className="cb-field-label">Deposit Date <span className="cb-req-star">*</span></div>
               </div>
-              <div className="cb-qa-col-input">
-                <div className="cb-input-wrap">
-                  <Calendar size={17} className="cb-icon-affix" />
-                  <input
-                    ref={firstInputRef}
-                    type="date"
-                    name="depositDate"
-                    value={formData.depositDate}
-                    onChange={handleChange}
-                    className="cb-field-control"
-                    required
-                  />
-                </div>
+              <div className="cb-control-wrap">
+                <input 
+                  type="date" 
+                  ref={firstInputRef}
+                  name="depositDate"
+                  value={formData.depositDate} 
+                  onChange={handleChange} 
+                  required 
+                  className="cb-text-input" 
+                />
               </div>
             </div>
 
             {/* 2. Deposit Bank */}
-            <div className="cb-qa-row">
-              <div className="cb-qa-col-label">
-                <span className="cb-num-badge cb-num-deposit">2</span>
-                <label className="cb-label-text">
-                  Deposit To Bank:
-                  <span className="cb-req-star">*</span>
-                </label>
+            <div className="cb-form-row">
+              <div className="cb-number-badge cb-num-deposit">2</div>
+              <div className="cb-label-wrap">
+                <div className="cb-field-label">Deposit To Bank <span className="cb-req-star">*</span></div>
               </div>
-              <div className="cb-qa-col-input">
-                <div className="cb-input-wrap">
-                  <Landmark size={17} className="cb-icon-affix" />
-                  <input
-                    type="text"
-                    name="depositBank"
-                    value={formData.depositBank}
-                    onChange={handleChange}
-                    className="cb-field-control"
-                    required
-                  />
-                </div>
+              <div className="cb-control-wrap">
+                <input 
+                  type="text" 
+                  name="depositBank"
+                  value={formData.depositBank} 
+                  onChange={handleChange}
+                  className="cb-text-input" 
+                  required
+                />
               </div>
             </div>
 
             {/* 3. Deposit Amount */}
-            <div className="cb-qa-row">
-              <div className="cb-qa-col-label">
-                <span className="cb-num-badge cb-num-deposit">3</span>
-                <label className="cb-label-text">
-                  Deposit Amount (₹):
-                  <span className="cb-req-star">*</span>
-                </label>
+            <div className="cb-form-row">
+              <div className="cb-number-badge cb-num-deposit">3</div>
+              <div className="cb-label-wrap">
+                <div className="cb-field-label">Deposit Amount (₹) <span className="cb-req-star">*</span></div>
               </div>
-              <div className="cb-qa-col-input">
-                <div className="cb-input-wrap cb-amount-wrap">
-                  <IndianRupee size={18} className="cb-icon-affix" />
-                  <input
-                    type="text"
+              <div className="cb-control-wrap">
+                <div className="cb-currency-wrap">
+                  <input 
+                    type="text" 
                     inputMode="numeric"
                     name="amount"
-                    value={formData.amount}
+                    placeholder="0 (Integer only, whole rupees)" 
+                    value={formData.amount} 
                     onKeyDown={handleAmountKeyDown}
                     onChange={handleAmountChange}
-                    placeholder="0 (Integer only, whole rupees)"
-                    className="cb-field-control cb-amount-input"
-                    required
+                    required 
+                    className="cb-text-input cb-currency-input" 
                   />
+                  <span className="cb-rupee-symbol">₹</span>
                 </div>
-                <div className="cb-field-sub-note">
-                  Must not exceed available cash balance (₹{Number(currentBalances.cashBalance).toLocaleString('en-IN')}). Decimals disallowed.
+                <div style={{ fontSize: '0.78rem', color: '#64748b', marginTop: '3px' }}>
+                  Available Cash in Hand: ₹{Number(currentBalances.cashBalance).toLocaleString('en-IN')}
                 </div>
               </div>
             </div>
 
             {/* 4. Pay-in Slip / Challan No */}
-            <div className="cb-qa-row">
-              <div className="cb-qa-col-label">
-                <span className="cb-num-badge cb-num-deposit">4</span>
-                <label className="cb-label-text">
-                  Pay-in Slip / Challan No.:
-                  <span className="cb-req-star">*</span>
-                </label>
+            <div className="cb-form-row">
+              <div className="cb-number-badge cb-num-deposit">4</div>
+              <div className="cb-label-wrap">
+                <div className="cb-field-label">Pay-in Slip / Challan No. <span className="cb-req-star">*</span></div>
               </div>
-              <div className="cb-qa-col-input">
-                <div className="cb-input-wrap">
-                  <Hash size={17} className="cb-icon-affix" />
-                  <input
-                    type="text"
-                    name="payInSlipNo"
-                    value={formData.payInSlipNo}
-                    onChange={handleChange}
-                    placeholder="e.g. CHAL-829102 / Slip #4821"
-                    className="cb-field-control"
-                    required
-                  />
-                </div>
+              <div className="cb-control-wrap">
+                <input 
+                  type="text" 
+                  name="payInSlipNo"
+                  placeholder="e.g. CHAL-829102 / Slip #4821" 
+                  value={formData.payInSlipNo} 
+                  onChange={handleChange}
+                  required 
+                  className="cb-text-input" 
+                />
               </div>
             </div>
 
             {/* 5. Purpose */}
-            <div className="cb-qa-row">
-              <div className="cb-qa-col-label">
-                <span className="cb-num-badge cb-num-deposit">5</span>
-                <label className="cb-label-text">Purpose / Particulars:</label>
+            <div className="cb-form-row">
+              <div className="cb-number-badge cb-num-deposit">5</div>
+              <div className="cb-label-wrap">
+                <div className="cb-field-label">Purpose / Particulars</div>
               </div>
-              <div className="cb-qa-col-input">
-                <div className="cb-input-wrap">
-                  <FileText size={17} className="cb-icon-affix-top" />
-                  <textarea
-                    rows="2"
-                    name="depositPurpose"
-                    value={formData.depositPurpose}
-                    onChange={handleChange}
-                    className="cb-field-control cb-textarea-control"
+              <div className="cb-control-wrap">
+                <textarea 
+                  rows={2}
+                  name="depositPurpose"
+                  value={formData.depositPurpose} 
+                  onChange={handleChange}
+                  className="cb-text-input cb-textarea-input" 
+                />
+              </div>
+            </div>
+          </>
+        )}
+
+        {/* ========================================================= */}
+        {/* MODE 5: DUE SHEET ENTRY (1ST INPUT - 9 QUESTIONS) */}
+        {/* ========================================================= */}
+        {entryType === 'DUESHEET' && (
+          <>
+            {/* 1. Due Sheet No. (Primary Key) */}
+            <div className="cb-form-row">
+              <div className="cb-number-badge cb-num-duesheet">1</div>
+              <div className="cb-label-wrap">
+                <div className="cb-field-label">Due Sheet No. <span className="cb-req-star">*</span></div>
+              </div>
+              <div className="cb-control-wrap">
+                <input 
+                  type="text" 
+                  value={formData.dueSheetNo || nextDueSheetNo} 
+                  readOnly
+                  className="cb-text-input" 
+                  style={{ background: '#f8fafc', fontWeight: 'bold', color: '#15803d' }}
+                />
+              </div>
+            </div>
+
+            {/* 2. Received / Payment */}
+            <div className="cb-form-row">
+              <div className="cb-number-badge cb-num-duesheet">2</div>
+              <div className="cb-label-wrap">
+                <div className="cb-field-label">Received / Payment <span className="cb-req-star">*</span></div>
+              </div>
+              <div className="cb-control-wrap">
+                <select 
+                  name="dueSheetReceivedPayment"
+                  value={formData.dueSheetReceivedPayment} 
+                  onChange={handleChange}
+                  className="cb-select-input"
+                  required
+                >
+                  <option value="Payment">Payment</option>
+                  <option value="Received">Received</option>
+                </select>
+              </div>
+            </div>
+
+            {/* 3. Invoice Status */}
+            <div className="cb-form-row">
+              <div className="cb-number-badge cb-num-duesheet">3</div>
+              <div className="cb-label-wrap">
+                <div className="cb-field-label">Invoice Status <span className="cb-req-star">*</span></div>
+              </div>
+              <div className="cb-control-wrap">
+                <select 
+                  name="dueSheetInvoiceStatus"
+                  value={formData.dueSheetInvoiceStatus} 
+                  onChange={handleChange}
+                  className="cb-select-input"
+                  required
+                >
+                  <option value="Invoice received">Invoice received</option>
+                  <option value="Pending">Pending</option>
+                  <option value="changed invoice">changed invoice</option>
+                </select>
+              </div>
+            </div>
+
+            {/* 4. Date */}
+            <div className="cb-form-row">
+              <div className="cb-number-badge cb-num-duesheet">4</div>
+              <div className="cb-label-wrap">
+                <div className="cb-field-label">Date <span className="cb-req-star">*</span></div>
+              </div>
+              <div className="cb-control-wrap">
+                <input 
+                  type="date" 
+                  ref={firstInputRef}
+                  name="dueSheetEntryDate"
+                  value={formData.dueSheetEntryDate} 
+                  onChange={handleChange} 
+                  required 
+                  className="cb-text-input" 
+                />
+              </div>
+            </div>
+
+            {/* 5. Reference Type */}
+            <div className="cb-form-row">
+              <div className="cb-number-badge cb-num-duesheet">5</div>
+              <div className="cb-label-wrap">
+                <div className="cb-field-label">Reference Type <span className="cb-req-star">*</span></div>
+              </div>
+              <div className="cb-control-wrap">
+                <select 
+                  name="dueSheetReferenceType"
+                  value={formData.dueSheetReferenceType} 
+                  onChange={handleChange}
+                  className="cb-select-input"
+                  required
+                >
+                  <option value="Cheque">Cheque</option>
+                  <option value="Cash">Cash</option>
+                  <option value="Transfer">Transfer</option>
+                  <option value="Others">Others</option>
+                </select>
+              </div>
+            </div>
+
+            {/* 6. Reference Number */}
+            <div className="cb-form-row">
+              <div className="cb-number-badge cb-num-duesheet">6</div>
+              <div className="cb-label-wrap">
+                <div className="cb-field-label">Reference Number</div>
+              </div>
+              <div className="cb-control-wrap">
+                <input 
+                  type="text" 
+                  name="dueSheetReferenceNumber"
+                  placeholder="e.g. 456123 or TRF" 
+                  value={formData.dueSheetReferenceNumber} 
+                  onChange={handleChange}
+                  className="cb-text-input" 
+                />
+              </div>
+            </div>
+
+            {/* 7. Details / Reasons */}
+            <div className="cb-form-row">
+              <div className="cb-number-badge cb-num-duesheet">7</div>
+              <div className="cb-label-wrap">
+                <div className="cb-field-label">Details / Reasons <span className="cb-req-star">*</span></div>
+              </div>
+              <div className="cb-control-wrap">
+                <input 
+                  type="text" 
+                  name="dueSheetDetails"
+                  placeholder="e.g. Printing machine / Computer purchase / General Supplies" 
+                  value={formData.dueSheetDetails} 
+                  onChange={handleChange}
+                  required 
+                  className="cb-text-input" 
+                />
+              </div>
+            </div>
+
+            {/* 8. Transfer Mode */}
+            <div className="cb-form-row">
+              <div className="cb-number-badge cb-num-duesheet">8</div>
+              <div className="cb-label-wrap">
+                <div className="cb-field-label">Transfer Mode <span className="cb-req-star">*</span></div>
+              </div>
+              <div className="cb-control-wrap">
+                <select 
+                  name="dueSheetTransferMode"
+                  value={formData.dueSheetTransferMode} 
+                  onChange={handleChange}
+                  className="cb-select-input"
+                  required
+                >
+                  <option value="BANK">BANK</option>
+                  <option value="CASH">CASH</option>
+                  <option value="ONLINE">ONLINE</option>
+                </select>
+              </div>
+            </div>
+
+            {/* 9. Payment (₹) */}
+            <div className="cb-form-row">
+              <div className="cb-number-badge cb-num-duesheet">9</div>
+              <div className="cb-label-wrap">
+                <div className="cb-field-label">Payment (₹) <span className="cb-req-star">*</span></div>
+              </div>
+              <div className="cb-control-wrap">
+                <div className="cb-currency-wrap">
+                  <input 
+                    type="text" 
+                    inputMode="numeric"
+                    name="amount"
+                    placeholder="0 (Integer only, whole rupees)" 
+                    value={formData.amount} 
+                    onKeyDown={handleAmountKeyDown}
+                    onChange={handleAmountChange}
+                    required 
+                    className="cb-text-input cb-currency-input" 
                   />
+                  <span className="cb-rupee-symbol">₹</span>
                 </div>
               </div>
             </div>
-          </div>
+          </>
         )}
 
         {/* 4. FORM ACTIONS */}
-        <div className="cb-form-footer">
-          <div className="cb-footer-note">
-            <span>* All fields validated without decimals. Balances update immediately upon saving.</span>
-          </div>
+        <div className="cb-action-row">
+          <button 
+            type="submit" 
+            disabled={loading} 
+            className={'cb-btn-submit ' + 
+              (entryType === 'CHEQUE' ? 'btn-save-cheque' : 
+               entryType === 'ONLINE' ? 'btn-save-online' : 
+               entryType === 'DEPOSIT' ? 'btn-save-deposit' : 
+               entryType === 'DUESHEET' ? 'btn-save-duesheet' : 'btn-save-cash')}
+          >
+            <Save size={18} />
+            <span>
+              {loading ? 'Posting...' : 
+                (entryType === 'DUESHEET' ? 'Save 1st Input Entry (' + (formData.dueSheetNo || nextDueSheetNo) + ')' :
+                 entryType === 'DEPOSIT' ? 'Save Deposit' :
+                 entryType === 'ONLINE' ? 'Save Online Transaction' :
+                 entryType === 'CHEQUE' ? 'Save Cheque Entry' : 'Save Cash Entry')}
+            </span>
+          </button>
 
-          <div className="cb-footer-actions">
-            {onClose && (
-              <button
-                type="button"
-                onClick={onClose}
-                disabled={loading}
-                className="cb-btn-cancel"
-              >
-                Cancel
-              </button>
-            )}
-
-            <button
-              type="submit"
-              disabled={loading}
-              className={'cb-btn-save ' + 
-                (entryType === 'CHEQUE' ? 'btn-save-cheque' : 
-                 entryType === 'ONLINE' ? 'btn-save-online' : 
-                 entryType === 'DEPOSIT' ? 'btn-save-deposit' : 'btn-save-cash')}
+          {onClose && (
+            <button 
+              type="button" 
+              onClick={onClose} 
+              className="cb-btn-cancel"
             >
-              {loading ? (
-                <span>Saving Entry...</span>
-              ) : (
-                <>
-                  <Save size={16} />
-                  <span>
-                    {editTransaction ? 'Update ' : 'Save '} 
-                    {entryType === 'CASH' && 'Cash Entry'}
-                    {entryType === 'CHEQUE' && 'Cheque Entry'}
-                    {entryType === 'ONLINE' && 'Online Transaction'}
-                    {entryType === 'DEPOSIT' && 'Deposit to Bank'}
-                  </span>
-                </>
-              )}
+              <X size={18} />
+              <span>Cancel</span>
             </button>
-          </div>
+          )}
         </div>
       </form>
     </div>
