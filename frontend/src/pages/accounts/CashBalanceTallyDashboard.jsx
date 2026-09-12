@@ -15,62 +15,20 @@ import StrictDateInput from './StrictDateInput';
 import './CashBalanceTallyDashboard.css';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
-export const GHVDM_CASH_FLOW_STORAGE_KEY = 'ghvdm_office_cash_flow_v2';
+export const GHVDM_CASH_FLOW_STORAGE_KEY = 'ghvdm_office_cash_flow_v3';
+
+// Purge previous cached cash flow mock data from browser storage
+['ghvdm_office_cash_flow_v1', 'ghvdm_office_cash_flow_v2'].forEach(k => {
+  try { localStorage.removeItem(k); } catch (e) {}
+});
 
 const formatINR = (val) => {
   const num = Number(val) || 0;
   return '₹ ' + num.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 };
 
-// Initial default due sheet records (Cheque Book & Cash Receipts Book)
-const DEFAULT_DUE_SHEETS = [
-  {
-    id: 1,
-    dueSheetNo: 'DS-0001',
-    date: '01-09-2026',
-    particulars: 'Emergency Patient Welfare Assistance',
-    details: 'Emergency Patient Welfare Assistance',
-    referenceType: 'Cash',
-    referenceNumber: 'CR-001',
-    transferMode: 'CASH',
-    transactionType: 'Payment',
-    dueAmount: 20000.00,
-    paidAmount: 20000.00,
-    expenditureAmount: 20000.00,
-    route: 'DUE_SHEET_EXPENSE'
-  },
-  {
-    id: 2,
-    dueSheetNo: 'DS-0002',
-    date: '05-09-2026',
-    particulars: 'Patient Food & Special Diet Welfare',
-    details: 'Patient Food & Special Diet Welfare',
-    referenceType: 'Cash',
-    referenceNumber: 'CR-002',
-    transferMode: 'CASH',
-    transactionType: 'Payment',
-    dueAmount: 15000.00,
-    paidAmount: 15000.00,
-    expenditureAmount: 15000.00,
-    route: 'DUE_SHEET_EXPENSE'
-  },
-  {
-    id: 3,
-    dueSheetNo: 'DS-0003',
-    date: '08-09-2026',
-    particulars: 'Hospital Lab Consumables & Reagents',
-    details: 'Hospital Lab Consumables & Reagents',
-    referenceType: 'Cheque',
-    referenceNumber: '582101',
-    transferMode: 'BANK',
-    transactionType: 'Payment',
-    bankAccount: 'SBI - General Account (A/C: 10923847291)',
-    dueAmount: 25000.00,
-    paidAmount: 25000.00,
-    expenditureAmount: 25000.00,
-    route: 'DUE_SHEET_BANK_EXPENSE'
-  }
-];
+// Initial default due sheet records: Empty by default (Petty Cash Temporary Advance records removed)
+const DEFAULT_DUE_SHEETS = [];
 
 const CashBalanceTallyDashboard = ({ onBackHome }) => {
   const navigate = useNavigate();
@@ -357,7 +315,7 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
   // Helper to sync to Petty Cash master register storage & backend
   const syncDueSheetToPettyCash = (newEntry, mode, amt, refNum, details) => {
     try {
-      const pcKey = 'petty_cash_temporary_advance_data_v4';
+      const pcKey = 'petty_cash_temporary_advance_data_v5';
       const existing = localStorage.getItem(pcKey);
       let list = existing ? JSON.parse(existing) : [];
       list.unshift({

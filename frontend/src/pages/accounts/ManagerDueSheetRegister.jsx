@@ -64,11 +64,11 @@ const formatCurrency = (val) => {
 };
 
 // Purge previous cached mock/demo data from browser storage
-['petty_cash_temporary_advance_data_v1', 'petty_cash_temporary_advance_data_v2', 'petty_cash_temporary_advance_data_v3'].forEach(k => {
+['petty_cash_temporary_advance_data_v1', 'petty_cash_temporary_advance_data_v2', 'petty_cash_temporary_advance_data_v3', 'petty_cash_temporary_advance_data_v4'].forEach(k => {
   try { localStorage.removeItem(k); } catch (e) {}
 });
 
-const LOCAL_STORAGE_KEY = 'petty_cash_temporary_advance_data_v4';
+const LOCAL_STORAGE_KEY = 'petty_cash_temporary_advance_data_v5';
 
 const ManagerDueSheetRegister = () => {
   const navigate = useNavigate();
