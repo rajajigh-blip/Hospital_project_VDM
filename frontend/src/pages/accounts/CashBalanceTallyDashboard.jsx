@@ -1028,115 +1028,94 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
       {/* Main Workspace Body */}
       <div className="tally-main-body">
         
-        {/* LEFT COLUMN: 1. Grand Total Sidebar */}
-        <aside className="tally-sidebar">
-          <div className="grand-total-card">
-            <div className="gt-header">
-              <div className="gt-header-title">
-                <span>📊 Dashboard Grand Total</span>
+        {/* Main Content Area */}
+        <main className="tally-content-area">
+          
+          {/* LIVE REPORT ON TOP */}
+          <div className="live-report-top-bar">
+            {/* 1. Cash Balance */}
+            <div 
+              className="gt-clickable-card gt-cash-card live-report-card" 
+              onClick={scrollToCashMgmt}
+              title="Click to manage office locker cash balance"
+            >
+              <div className="gt-card-left" style={{ color: '#15803d' }}>
+                <Wallet size={18} /> <span>Cash Balance</span>
+              </div>
+              <div className="gt-card-right" style={{ color: '#15803d' }}>
+                <span>{formatINR(cashBalance)}</span>
+                <ChevronRight size={16} />
               </div>
             </div>
 
-            <div className="gt-content">
-              <div className="gt-section-title">Grand Total Summary</div>
+            {/* 2. Bank Balance */}
+            <div 
+              className="gt-clickable-card gt-bank-card live-report-card"
+              onClick={() => bankDepositRef.current?.scrollIntoView({ behavior: 'smooth' })}
+              title="General Bank Account Balance"
+            >
+              <div className="gt-card-left" style={{ color: '#1d4ed8' }}>
+                <Landmark size={18} /> <span>Bank Balance</span>
+              </div>
+              <div className="gt-card-right" style={{ color: '#1d4ed8' }}>
+                <span>{formatINR(bankBalance)}</span>
+                <ChevronRight size={16} />
+              </div>
+            </div>
 
-              <div className="gt-row">
-                <span className="gt-label">Opening Balance</span>
-                <span className="gt-value">{formatINR(openingBalance)}</span>
+            {/* 3. Total (Cash + Bank) */}
+            <div 
+              className="gt-clickable-card gt-total-card live-report-card" 
+              onClick={() => setTallyModalOpen(true)}
+              title="Click to open Account Book Tally Statement report"
+            >
+              <div className="gt-card-left" style={{ color: '#0f172a', fontWeight: '800' }}>
+                <span>Total (Cash + Bank)</span>
               </div>
-              <div className="gt-row">
-                <span className="gt-label">Total Receipt</span>
-                <span className="gt-value">{formatINR(totalReceipt)}</span>
+              <div className="gt-card-right" style={{ color: '#1e3a8a', fontWeight: '800' }}>
+                <span>{formatINR(totalCashAndBank)}</span>
               </div>
-              <div className="gt-row">
-                <span className="gt-label">Total Expenditure</span>
-                <span className="gt-value">{formatINR(totalExpenditure)}</span>
-              </div>
-              <div className="gt-row" style={{ borderBottom: '2px solid #cbd5e1', paddingBottom: '8px' }}>
-                <span className="gt-label" style={{ color: '#1e3a8a', fontWeight: '800' }}>Closing Balance</span>
-                <span className="gt-value" style={{ color: '#1e3a8a', fontWeight: '800' }}>{formatINR(closingBalance)}</span>
-              </div>
+            </div>
 
-              {/* Cash Balance Box (Clickable -> Focus Cash Management) */}
+            {/* 4. Due Sheet Pending */}
+            <div 
+              className="gt-clickable-card gt-due-card live-report-card" 
+              onClick={() => setDueSheetModalOpen(true)}
+              title="Click to view live Due Sheet register report"
+            >
+              <div className="gt-card-left" style={{ color: '#7e22ce' }}>
+                <FileText size={18} /> <span>Due Sheet Pending</span>
+              </div>
+              <div className="gt-card-right" style={{ color: '#7e22ce' }}>
+                <span>{formatINR(totalDuePending)}</span>
+                <ChevronRight size={16} />
+              </div>
+            </div>
+
+            {dueSheetExpenseTotal > 0 && (
               <div 
-                className="gt-clickable-card gt-cash-card" 
-                onClick={scrollToCashMgmt}
-                title="Click to manage office locker cash balance"
-              >
-                <div className="gt-card-left" style={{ color: '#15803d' }}>
-                  <Wallet size={18} /> Cash Balance
-                </div>
-                <div className="gt-card-right" style={{ color: '#15803d' }}>
-                  <span>{formatINR(cashBalance)}</span>
-                  <ChevronRight size={16} />
-                </div>
-              </div>
-
-              {/* Bank Balance Box */}
-              <div 
-                className="gt-clickable-card gt-bank-card"
-                onClick={() => bankDepositRef.current?.scrollIntoView({ behavior: 'smooth' })}
-                title="General Bank Account Balance"
-              >
-                <div className="gt-card-left" style={{ color: '#1d4ed8' }}>
-                  <Landmark size={18} /> Bank Balance
-                </div>
-                <div className="gt-card-right" style={{ color: '#1d4ed8' }}>
-                  <span>{formatINR(bankBalance)}</span>
-                  <ChevronRight size={16} />
-                </div>
-              </div>
-
-              {/* Due Sheet Expense Indicator */}
-              {dueSheetExpenseTotal > 0 && (
-                <div className="gt-clickable-card" style={{ background: '#fff1f2', border: '1.5px solid #fca5a5' }} onClick={() => setDueSheetModalOpen(true)}>
-                  <div className="gt-card-left" style={{ color: '#dc2626' }}>
-                    <HeartPulse size={18} /> Due Sheet Expense
-                  </div>
-                  <div className="gt-card-right" style={{ color: '#dc2626' }}>
-                    <span>{formatINR(dueSheetExpenseTotal)}</span>
-                    <ChevronRight size={16} />
-                  </div>
-                </div>
-              )}
-
-              {/* Due Sheet Pending Box (Clickable -> Opens Due Sheet Modal) */}
-              <div 
-                className="gt-clickable-card gt-due-card" 
+                className="gt-clickable-card live-report-card" 
+                style={{ margin: 0, background: '#fff1f2', border: '1.5px solid #fca5a5' }} 
                 onClick={() => setDueSheetModalOpen(true)}
-                title="Click to view live Due Sheet register report"
+                title="Due Sheet Expense"
               >
-                <div className="gt-card-left" style={{ color: '#7e22ce' }}>
-                  <FileText size={18} /> Due Sheet Pending
+                <div className="gt-card-left" style={{ color: '#dc2626' }}>
+                  <HeartPulse size={18} /> <span>Due Sheet Expense</span>
                 </div>
-                <div className="gt-card-right" style={{ color: '#7e22ce' }}>
-                  <span>{formatINR(totalDuePending)}</span>
+                <div className="gt-card-right" style={{ color: '#dc2626' }}>
+                  <span>{formatINR(dueSheetExpenseTotal)}</span>
                   <ChevronRight size={16} />
                 </div>
               </div>
+            )}
 
-              {/* Total (Cash + Bank) - Clickable -> Opens Tally Statement Modal */}
-              <div 
-                className="gt-total-box" 
-                style={{ flexDirection: 'column', alignItems: 'stretch', gap: '4px', cursor: 'pointer' }}
-                onClick={() => setTallyModalOpen(true)}
-                title="Click to open Account Book Tally Statement report"
-              >
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <span>Total (Cash + Bank)</span>
-                  <span style={{ fontSize: '1.1rem', color: '#1e3a8a' }}>{formatINR(totalCashAndBank)}</span>
-                </div>
-                
-              </div>
-
+            {/* Live Report Tag */}
+            <div className="live-report-tag" title="Real-time Account Balances">
+              <span className="live-report-dot"></span>
+              <span>Live Report</span>
             </div>
           </div>
 
-          </aside>
-
-        {/* RIGHT COLUMN: Pure Cash Transaction Data Input (All Reports open separately via buttons) */}
-        <main className="tally-content-area">
-          
           {/* Top Report Buttons Bar: Only Data Input accepted on page; All reports open separately via buttons */}
           <div className="report-launch-bar">
             <button 
