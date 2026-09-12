@@ -188,11 +188,12 @@ export default function CashBookEntryForm({
     setFormData(prev => ({ ...prev, amount: sanitized }));
   };
 
-  const handleKeyDownAmount = (e) => {
+  const handleAmountKeyDown = (e) => {
     if (['.', ',', '-', '+', 'e', 'E'].includes(e.key)) {
       e.preventDefault();
     }
   };
+  const handleKeyDownAmount = handleAmountKeyDown;
 
   // Automatic Ledger Posting and Balance Update Handler
   const handleSubmit = async (e) => {
