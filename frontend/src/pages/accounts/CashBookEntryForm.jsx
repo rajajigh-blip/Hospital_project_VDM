@@ -168,6 +168,56 @@ export default function CashBookEntryForm({
     return String(maxNum + 1).padStart(6, '0');
   }, [transactions]);
 
+  // Form State
+  const [formData, setFormData] = useState({
+    // Common
+    date: getTodayISO(),
+    head: defaultLedger && defaultLedger !== 'All' ? defaultLedger : (accountHeads[0]?.ledgerName || 'UDPR'),
+    amount: '',
+    
+    // Cash Specific (5 fields)
+    paidToReceivedFrom: '',
+    purposeParticulars: '',
+    cashFlowType: 'Payment', // 'Payment' or 'Received'
+
+    // Cheque Specific (11 fields)
+    chequeNo: '',
+    drawingOfficer: 'Medical Superintendent / Issuing Officer',
+    payee: '',
+    accountChequeDetails: 'SBI A/C: 11074361834 / Treasury Code: 0401',
+    chequeDate: getTodayISO(),
+    bankDetails: 'State Bank of India - 11074361834',
+    paymentDetails: 'Payment (Out)',
+    chequePurpose: '',
+
+    // Online Transaction Specific (11 fields)
+    refUtrNo: '',
+    onlineDrawingOfficer: 'Medical Superintendent / DDO',
+    onlinePayee: '',
+    onlineAccountTreasury: 'SBI A/C: 11074361834 / Treasury Code: 0401',
+    onlineBankDate: getTodayISO(),
+    onlineBankDetails: 'SBI Main Branch - Account: 11074361834',
+    onlinePaymentDetails: 'Online Transfer (NEFT/RTGS/IMPS)',
+    onlinePurpose: '',
+
+    // Cash Deposit to General Bank (5 fields)
+    depositDate: getTodayISO(),
+    depositBankLedger: 'General Bank',
+    depositAmount: '',
+    depositChallanRef: '',
+    depositRemarks: 'Cash deposited to General Bank SBI A/C: 11074361834',
+
+    // Due Sheet Entry Specific (1st Input - 9 fields)
+    dueSheetNo: '',
+    dueSheetReceivedPayment: 'Payment',
+    dueSheetInvoiceStatus: 'Invoice received',
+    dueSheetEntryDate: getTodayISO(),
+    dueSheetReferenceType: 'Cheque',
+    dueSheetReferenceNumber: '',
+    dueSheetDetails: '',
+    dueSheetTransferMode: 'BANK'
+  });
+
   // Live balance snapshot for deposit & ledger calculation
   const [currentBalances, setCurrentBalances] = useState({
     cashBalance: initialCashBalance !== undefined ? initialCashBalance : 0,
@@ -259,56 +309,6 @@ export default function CashBookEntryForm({
       window.removeEventListener('petty_cash_data_updated', syncBalances);
     };
   }, [initialCashBalance, initialBankBalance, initialGenAccountBankBalance, formData?.date]);
-
-  // Form State
-  const [formData, setFormData] = useState({
-    // Common
-    date: getTodayISO(),
-    head: defaultLedger && defaultLedger !== 'All' ? defaultLedger : (accountHeads[0]?.ledgerName || 'UDPR'),
-    amount: '',
-    
-    // Cash Specific (5 fields)
-    paidToReceivedFrom: '',
-    purposeParticulars: '',
-    cashFlowType: 'Payment', // 'Payment' or 'Received'
-
-    // Cheque Specific (11 fields)
-    chequeNo: '',
-    drawingOfficer: 'Medical Superintendent / Issuing Officer',
-    payee: '',
-    accountChequeDetails: 'SBI A/C: 11074361834 / Treasury Code: 0401',
-    chequeDate: getTodayISO(),
-    bankDetails: 'State Bank of India - 11074361834',
-    paymentDetails: 'Payment (Out)',
-    chequePurpose: '',
-
-    // Online Transaction Specific (11 fields)
-    refUtrNo: '',
-    onlineDrawingOfficer: 'Medical Superintendent / DDO',
-    onlinePayee: '',
-    onlineAccountTreasury: 'SBI A/C: 11074361834 / Treasury Code: 0401',
-    onlineBankDate: getTodayISO(),
-    onlineBankDetails: 'SBI Main Branch - Account: 11074361834',
-    onlinePaymentDetails: 'Online Transfer (NEFT/RTGS/IMPS)',
-    onlinePurpose: '',
-
-    // Cash Deposit to General Bank (5 fields)
-    depositDate: getTodayISO(),
-    depositBankLedger: 'General Bank',
-    depositAmount: '',
-    depositChallanRef: '',
-    depositRemarks: 'Cash deposited to General Bank SBI A/C: 11074361834',
-
-    // Due Sheet Entry Specific (1st Input - 9 fields)
-    dueSheetNo: '',
-    dueSheetReceivedPayment: 'Payment',
-    dueSheetInvoiceStatus: 'Invoice received',
-    dueSheetEntryDate: getTodayISO(),
-    dueSheetReferenceType: 'Cheque',
-    dueSheetReferenceNumber: '',
-    dueSheetDetails: '',
-    dueSheetTransferMode: 'BANK'
-  });
 
   // Check if current mode and selection is Received Type
   const isCurrentModeReceipt = useMemo(() => {
