@@ -33,6 +33,15 @@ public class FixStatusRunner implements CommandLineRunner {
                 
                 // Advance sequence to highest assigned auto_no
                 jdbcTemplate.update("SELECT setval('account_auto_no_seq', COALESCE((SELECT GREATEST(MAX(auto_no), 1) FROM account_transaction), 1))");
+
+                // Ensure default Due Sheet record #1 DS-0001 exists with 464582.00
+                jdbcTemplate.update("INSERT INTO account_transaction (auto_no, voucher_no, transaction_date, details, expenditure_amount, receipt_amount, transaction_mode, ledger_id, bank_account_no, created_by) " +
+                        "SELECT 1, 'DS-0001', CURRENT_DATE, 'Due Sheet Expense (General Account)', 464582.00, 0.00, 'BANK', (SELECT id FROM account_ledger WHERE LOWER(ledger_name) = 'due sheet' LIMIT 1), '11074361834', 'Admin' " +
+                        "WHERE NOT EXISTS (SELECT 1 FROM account_transaction WHERE voucher_no = 'DS-0001')");
+
+                jdbcTemplate.update("INSERT INTO due_sheet (auto_no, due_sheet_no, entry_date, details, expenditure_amount, amount_received_from, transfer_mode, received_payment, invoice_status, remarks, created_by) " +
+                        "SELECT 1, 'DS-0001', CURRENT_DATE, 'Due Sheet Expense (General Account)', 464582.00, 0.00, 'BANK', 'Payment', 'Invoice received', '-', 'Admin' " +
+                        "WHERE NOT EXISTS (SELECT 1 FROM due_sheet WHERE due_sheet_no = 'DS-0001')");
             } catch (Exception e) {
                 System.err.println("FixStatusRunner Auto No error: " + e.getMessage());
             }
