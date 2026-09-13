@@ -8,7 +8,12 @@ import {
   Layers, 
   CheckCircle2,
   Calendar,
-  Building2
+  Building2,
+  Landmark,
+  Wallet,
+  Calculator,
+  Info,
+  Receipt
 } from 'lucide-react';
 import './LiveLedgerReport.css';
 import { GHVDM_CASH_FLOW_STORAGE_KEY } from './CashBalanceTallyDashboard';
@@ -42,6 +47,8 @@ export default function LiveLedgerReport({
   isCurrentModeReceipt = false,
   editTransaction = null,
   transactions = [],
+  entryType = 'CASH',
+  currentBalances = {},
   onRefresh
 }) {
   const [localTxList, setLocalTxList] = useState([]);
@@ -217,6 +224,156 @@ export default function LiveLedgerReport({
 
   // Ledger details
   const accountType = isCurrentModeReceipt ? 'Income / Receipt' : 'Expense / Payment';
+
+  // ─────────────────────────────────────────────────────────────
+  // SPECIAL DUE SHEET MODE: LIVE GENERAL ACCOUNT REPORT
+  // (Deducted ONLY from General Account Grand Total; never from individual ledgers)
+  // ─────────────────────────────────────────────────────────────
+  if (entryType === 'DUESHEET') {
+    const genBankOB = Number(
+      currentBalances?.genAccountBankBalance !== undefined
+        ? currentBalances.genAccountBankBalance
+        : (currentBalances?.bankBalance || 0)
+    );
+    const genCashOB = Number(currentBalances?.cashBalance || 0);
+
+    const rawTypedAmt = currentFormData?.amount;
+    const typedPaymentAmt = parseFloat(String(rawTypedAmt || '').replace(/[^0-9.]/g, '')) || 0;
+    const transferMode = (currentFormData?.dueSheetTransferMode || 'BANK').toUpperCase();
+    const isReceiptDue = String(currentFormData?.dueSheetReceivedPayment || '').toLowerCase() === 'received';
+
+    const paidBank = !isReceiptDue && transferMode !== 'CASH' ? typedPaymentAmt : 0;
+    const paidCash = !isReceiptDue && transferMode === 'CASH' ? typedPaymentAmt : 0;
+    const receivedBank = isReceiptDue && transferMode !== 'CASH' ? typedPaymentAmt : 0;
+    const receivedCash = isReceiptDue && transferMode === 'CASH' ? typedPaymentAmt : 0;
+
+    const currentBankBal = Math.max(0, genBankOB + receivedBank - paidBank);
+    const currentCashBal = Math.max(0, genCashOB + receivedCash - paidCash);
+    const totalAvailableBal = currentBankBal + currentCashBal;
+
+    return (
+      <div className="llr-container llr-duesheet-container">
+        {/* 1. Header Bar */}
+        <div className="llr-header-bar llr-header-general">
+          <div className="llr-header-title">
+            <div className="llr-header-icon-pill" style={{ background: 'rgba(255, 255, 255, 0.25)' }}>
+              <Receipt size={20} color="#ffffff" />
+            </div>
+            <div>
+              <h3 className="llr-main-title">Live General Account Report</h3>
+              <span className="llr-live-indicator">
+                <span className="llr-pulse-dot"></span> Live Instant Sync
+              </span>
+            </div>
+          </div>
+
+          <button 
+            type="button" 
+            className="llr-btn-auto-refresh"
+            onClick={handleRefresh}
+            title="Refresh General Account data"
+          >
+            <RefreshCw size={14} className={isRefreshing ? 'llr-spin' : ''} />
+            <span>Auto Refresh (10s)</span>
+          </button>
+        </div>
+
+        {/* 2. General Account Particulars Table (Matching User Screenshot 2) */}
+        <div className="llr-table-wrapper llr-general-table-card">
+          <table className="llr-general-table">
+            <thead>
+              <tr>
+                <th style={{ textAlign: 'left', width: '38%' }}>Particulars</th>
+                <th style={{ textAlign: 'right', width: '31%' }}>Bank (₹)</th>
+                <th style={{ textAlign: 'right', width: '31%' }}>Cash (₹)</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td style={{ fontWeight: '700', color: '#334155' }}>Opening Balance (OB)</td>
+                <td style={{ textAlign: 'right', fontWeight: '800', fontSize: '1.15rem', color: '#1d4ed8' }}>
+                  {formatINR(genBankOB)}
+                </td>
+                <td style={{ textAlign: 'right', fontWeight: '800', fontSize: '1.15rem', color: '#15803d' }}>
+                  {formatINR(genCashOB)}
+                </td>
+              </tr>
+              <tr style={{ background: typedPaymentAmt > 0 ? '#fef2f2' : '#ffffff' }}>
+                <td style={{ fontWeight: '700', color: '#991b1b' }}>
+                  {isReceiptDue ? 'Received (Total)' : 'Paid (Total)'}
+                  {typedPaymentAmt > 0 && <span className="llr-live-tag">LIVE</span>}
+                </td>
+                <td style={{ textAlign: 'right', fontWeight: '800', fontSize: '1.15rem', color: '#dc2626' }}>
+                  {paidBank > 0 ? formatINR(paidBank) : '0.00'}
+                </td>
+                <td style={{ textAlign: 'right', fontWeight: '800', fontSize: '1.15rem', color: '#dc2626' }}>
+                  {paidCash > 0 ? formatINR(paidCash) : '0.00'}
+                </td>
+              </tr>
+              <tr style={{ background: '#f8fafc', borderTop: '2px solid #cbd5e1' }}>
+                <td style={{ fontWeight: '800', color: '#0f172a' }}>Current Balance</td>
+                <td style={{ textAlign: 'right', fontWeight: '900', fontSize: '1.25rem', color: '#1d4ed8' }}>
+                  {formatINR(currentBankBal)}
+                </td>
+                <td style={{ textAlign: 'right', fontWeight: '900', fontSize: '1.25rem', color: '#15803d' }}>
+                  {formatINR(currentCashBal)}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        {/* 3. Balances Cards (Bank & Cash) */}
+        <div className="llr-duesheet-cards-grid">
+          <div className="llr-card-bank-box">
+            <div className="llr-box-header">
+              <Landmark size={24} color="#2563eb" />
+              <span className="llr-box-title">Current Bank Balance</span>
+            </div>
+            <div className="llr-box-amount text-bank">
+              ₹ {formatINR(currentBankBal)}
+            </div>
+          </div>
+
+          <div className="llr-card-cash-box">
+            <div className="llr-box-header">
+              <Wallet size={24} color="#16a34a" />
+              <span className="llr-box-title">Current Cash Balance</span>
+            </div>
+            <div className="llr-box-amount text-cash">
+              ₹ {formatINR(currentCashBal)}
+            </div>
+          </div>
+        </div>
+
+        {/* 4. Total Available Balance Highlight Banner */}
+        <div className="llr-total-avail-card">
+          <div className="llr-avail-icon-wrap">
+            <Calculator size={34} color="#854d0e" />
+          </div>
+          <div className="llr-avail-content">
+            <div className="llr-avail-label">Total Available Balance (Cash + Bank)</div>
+            <div className="llr-avail-amount">₹ {formatINR(totalAvailableBal)}</div>
+          </div>
+        </div>
+
+        {/* 5. Informative Accounting Rule Note Box (User requirement) */}
+        <div className="llr-note-card">
+          <div className="llr-note-header">
+            <Info size={16} color="#d97706" />
+            <span>Note:</span>
+          </div>
+          <ul className="llr-note-list">
+            <li>Opening Balance, Paid and Balance are shown separately for Bank and Cash from the <strong>General Account Grand Total</strong>.</li>
+            <li>Total Available Balance = Bank Balance + Cash Balance.</li>
+            <li>Due Sheet Expense is deducted <strong>ONLY</strong> from the General Account Cash + Bank balance.</li>
+            <li><strong>Individual Ledger Balances (UDPR, PA GEN, Blood Bank, etc.) remain untouched</strong> and are NOT used as the funding source.</li>
+            <li>Each transaction is updated automatically upon typing.</li>
+          </ul>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="llr-container">

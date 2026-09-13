@@ -310,3 +310,167 @@
     grid-template-columns: repeat(2, 1fr);
   }
 }
+
+/* ─────────────────────────────────────────────────────────────
+   SPECIAL DUE SHEET GENERAL ACCOUNT REPORT STYLES (Screenshot 2)
+   ───────────────────────────────────────────────────────────── */
+.llr-header-general {
+  background: linear-gradient(135deg, #1e3a8a 0%, #1e40af 100%) !important;
+  box-shadow: 0 4px 12px rgba(30, 58, 138, 0.25) !important;
+}
+
+.llr-general-table-card {
+  background: #ffffff;
+  border: 1.5px solid #cbd5e1;
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
+}
+
+.llr-general-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: inherit;
+}
+
+.llr-general-table th {
+  background: #f1f5f9;
+  color: #1e293b;
+  font-weight: 800;
+  font-size: 0.92rem;
+  padding: 12px 16px;
+  border-bottom: 2px solid #cbd5e1;
+}
+
+.llr-general-table td {
+  padding: 12px 16px;
+  border-bottom: 1px solid #e2e8f0;
+  font-size: 0.98rem;
+}
+
+/* 2-Card Grid for Bank and Cash */
+.llr-duesheet-cards-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+
+.llr-card-bank-box {
+  background: #eff6ff;
+  border: 1.5px solid #93c5fd;
+  border-radius: 12px;
+  padding: 14px 18px;
+  box-shadow: 0 2px 6px rgba(37, 99, 235, 0.08);
+}
+
+.llr-card-cash-box {
+  background: #f0fdf4;
+  border: 1.5px solid #86efac;
+  border-radius: 12px;
+  padding: 14px 18px;
+  box-shadow: 0 2px 6px rgba(22, 163, 74, 0.08);
+}
+
+.llr-box-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+
+.llr-box-title {
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: #334155;
+}
+
+.llr-box-amount {
+  font-size: 1.5rem;
+  font-weight: 900;
+  font-family: 'Consolas', monospace;
+  margin-top: 4px;
+}
+
+.text-bank {
+  color: #1d4ed8;
+}
+
+.text-cash {
+  color: #15803d;
+}
+
+/* Total Available Balance Highlight Banner */
+.llr-total-avail-card {
+  background: linear-gradient(135deg, #fefce8 0%, #fef08a 100%);
+  border: 2px solid #eab308;
+  border-radius: 14px;
+  padding: 16px 20px;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  box-shadow: 0 4px 14px rgba(234, 179, 8, 0.2);
+}
+
+.llr-avail-icon-wrap {
+  width: 52px;
+  height: 52px;
+  background: #ffffff;
+  border: 1.5px solid #fde047;
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.06);
+}
+
+.llr-avail-content {
+  flex: 1;
+}
+
+.llr-avail-label {
+  font-size: 0.92rem;
+  font-weight: 800;
+  color: #854d0e;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.llr-avail-amount {
+  font-size: 1.85rem;
+  font-weight: 900;
+  color: #15803d;
+  font-family: 'Consolas', monospace;
+  margin-top: 2px;
+}
+
+/* Informative Accounting Rule Note Card */
+.llr-note-card {
+  background: #fffbeb;
+  border: 1.5px solid #fde68a;
+  border-radius: 12px;
+  padding: 14px 18px;
+}
+
+.llr-note-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 800;
+  font-size: 0.92rem;
+  color: #b45309;
+  margin-bottom: 8px;
+}
+
+.llr-note-list {
+  margin: 0;
+  padding-left: 20px;
+  font-size: 0.85rem;
+  color: #78350f;
+  line-height: 1.6;
+}
+
+.llr-note-list li {
+  margin-bottom: 4px;
+}
+

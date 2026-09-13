@@ -10,5 +10,6 @@ import java.util.List;
 @Repository
 public interface DueSheetRepository extends JpaRepository<DueSheet, Long> {
     List<DueSheet> findByEntryDateBetweenOrderByEntryDateAsc(LocalDate startDate, LocalDate endDate);
+    List<DueSheet> findByEntryDateBeforeOrderByEntryDateAsc(LocalDate date);
     List<DueSheet> findByStatus(DueSheet.DueSheetStatus status);
 }

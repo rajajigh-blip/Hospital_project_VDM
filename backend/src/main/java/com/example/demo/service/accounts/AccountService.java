@@ -5,6 +5,7 @@ import com.example.demo.dto.accounts.LedgerSummaryDTO;
 import com.example.demo.entity.accounts.AccountLedger;
 import com.example.demo.entity.accounts.AccountTransaction;
 import com.example.demo.entity.accounts.ClosingLog;
+import com.example.demo.entity.accounts.DueSheet;
 import com.example.demo.repository.accounts.AccountLedgerRepository;
 import com.example.demo.repository.accounts.AccountTransactionRepository;
 import com.example.demo.repository.accounts.ClosingLogRepository;
@@ -176,12 +177,21 @@ public class AccountService {
         return transactionRepository.save(transaction);
     }
     
+    // Helper to identify Due Sheet transactions that must NOT be assigned to individual ledgers
+    private boolean isDueSheetTx(AccountTransaction t) {
+        if (t == null) return false;
+        if (t.getVoucherNo() != null && t.getVoucherNo().toUpperCase().startsWith("DS-")) return true;
+        if (t.getDetails() != null && t.getDetails().toLowerCase().contains("due sheet")) return true;
+        return false;
+    }
+
     // Generates the massive Abstract FRS report
     public AbstractReportDTO getAbstractReport(LocalDate startDate, LocalDate endDate) {
         AbstractReportDTO report = new AbstractReportDTO();
         List<LedgerSummaryDTO> ledgerSummaries = new ArrayList<>();
         List<AccountLedger> allLedgers = accountLedgerRepository.findAll();
         
+        BigDecimal grandTotalOpening = BigDecimal.ZERO;
         BigDecimal grandTotalReceived = BigDecimal.ZERO;
         BigDecimal grandTotalExpenditure = BigDecimal.ZERO;
         BigDecimal grandTotalClosing = BigDecimal.ZERO;
@@ -195,6 +205,7 @@ public class AccountService {
             summary.setGeneralBankComponent(ledger.isGeneralBankComponent());
             
             // 1. Calculate Opening Balance (Sum of all transactions BEFORE startDate)
+            // Due Sheet payments must NEVER be deducted from any individual ledger!
             List<AccountTransaction> priorTransactions = transactionRepository.findByLedgerIdAndTransactionDateBetweenOrderByTransactionDateAsc(
                     ledger.getId(), LocalDate.of(2000, 1, 1), startDate.minusDays(1));
             
@@ -203,6 +214,9 @@ public class AccountService {
             BigDecimal openingBank = BigDecimal.ZERO;
             
             for (AccountTransaction pt : priorTransactions) {
+                if (isDueSheetTx(pt)) {
+                    continue; // Skip Due Sheet entries from individual ledger calculations
+                }
                 BigDecimal net = pt.getReceiptAmount().subtract(pt.getExpenditureAmount());
                 openingBalance = openingBalance.add(net);
                 
@@ -216,6 +230,7 @@ public class AccountService {
             summary.setOpeningBalance(openingBalance);
             
             // 2. Calculate Current Period Transactions
+            // Due Sheet payments must NEVER be deducted from any individual ledger!
             List<AccountTransaction> currentTransactions = transactionRepository.findByLedgerIdAndTransactionDateBetweenOrderByTransactionDateAsc(
                     ledger.getId(), startDate, endDate);
             
@@ -225,6 +240,9 @@ public class AccountService {
             BigDecimal bankBalance = BigDecimal.ZERO;
             
             for (AccountTransaction t : currentTransactions) {
+                if (isDueSheetTx(t)) {
+                    continue; // Skip Due Sheet entries from individual ledger calculations
+                }
                 received = received.add(t.getReceiptAmount());
                 expenditure = expenditure.add(t.getExpenditureAmount());
                 
@@ -248,6 +266,7 @@ public class AccountService {
             summary.setBank(finalBank);
             
             // Update Grand Totals
+            grandTotalOpening = grandTotalOpening.add(openingBalance);
             grandTotalReceived = grandTotalReceived.add(received);
             grandTotalExpenditure = grandTotalExpenditure.add(expenditure);
             grandTotalClosing = grandTotalClosing.add(closingBalance);
@@ -260,12 +279,57 @@ public class AccountService {
             ledgerSummaries.add(summary);
         }
         
+        // 3. Due Sheet Expenses: MUST be deducted ONLY from General Account Grand Total (Cash + Bank),
+        // and NEVER from any individual ledger (UDPR, PA GEN, etc.).
+        BigDecimal dueSheetExpPeriod = BigDecimal.ZERO;
+        BigDecimal dueSheetCashPeriod = BigDecimal.ZERO;
+        BigDecimal dueSheetBankPeriod = BigDecimal.ZERO;
+        
+        List<DueSheet> periodDueSheets = dueSheetRepository.findByEntryDateBetweenOrderByEntryDateAsc(startDate, endDate);
+        for (DueSheet ds : periodDueSheets) {
+            BigDecimal amt = ds.getExpenditureAmount() != null ? ds.getExpenditureAmount() : BigDecimal.ZERO;
+            dueSheetExpPeriod = dueSheetExpPeriod.add(amt);
+            if ("CASH".equalsIgnoreCase(ds.getTransferMode())) {
+                dueSheetCashPeriod = dueSheetCashPeriod.add(amt);
+            } else {
+                dueSheetBankPeriod = dueSheetBankPeriod.add(amt);
+            }
+        }
+        
+        // Check for any legacy Due Sheet transactions saved directly into account_transaction table
+        List<AccountTransaction> allPeriodTx = transactionRepository.findByTransactionDateBetweenOrderByTransactionDateAsc(startDate, endDate);
+        for (AccountTransaction t : allPeriodTx) {
+            if (isDueSheetTx(t)) {
+                boolean alreadyCounted = periodDueSheets.stream().anyMatch(ds -> 
+                    (ds.getDueSheetNo() != null && ds.getDueSheetNo().equalsIgnoreCase(t.getVoucherNo())) ||
+                    (ds.getExpenditureAmount() != null && ds.getExpenditureAmount().compareTo(t.getExpenditureAmount()) == 0)
+                );
+                if (!alreadyCounted) {
+                    BigDecimal amt = t.getExpenditureAmount() != null ? t.getExpenditureAmount() : BigDecimal.ZERO;
+                    dueSheetExpPeriod = dueSheetExpPeriod.add(amt);
+                    if (t.getTransactionMode() == AccountTransaction.TransactionMode.CASH) {
+                        dueSheetCashPeriod = dueSheetCashPeriod.add(amt);
+                    } else {
+                        dueSheetBankPeriod = dueSheetBankPeriod.add(amt);
+                    }
+                }
+            }
+        }
+        
+        // Apply Due Sheet deduction to Grand Total
+        grandTotalExpenditure = grandTotalExpenditure.add(dueSheetExpPeriod);
+        grandTotalClosing = grandTotalClosing.subtract(dueSheetExpPeriod);
+        grandTotalCash = grandTotalCash.subtract(dueSheetCashPeriod).max(BigDecimal.ZERO);
+        grandGeneralBank = grandGeneralBank.subtract(dueSheetBankPeriod).max(BigDecimal.ZERO);
+        
         report.setLedgers(ledgerSummaries);
+        report.setTotalOpeningBalance(grandTotalOpening);
         report.setTotalReceived(grandTotalReceived);
         report.setTotalExpenditure(grandTotalExpenditure);
         report.setTotalClosingBalance(grandTotalClosing);
         report.setTotalCashBalance(grandTotalCash);
         report.setGeneralBankBalance(grandGeneralBank);
+        report.setDueSheetExpense(dueSheetExpPeriod);
         report.setOverallTotal(grandTotalCash.add(grandGeneralBank));
         
         // Due Sheet balance

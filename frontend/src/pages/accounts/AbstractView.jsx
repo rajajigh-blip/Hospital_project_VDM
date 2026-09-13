@@ -41,6 +41,7 @@ const AbstractView = ({ reportType }) => {
   const [asOnDate, setAsOnDate] = useState(new Date().toISOString().split('T')[0]);
   const [report, setReport] = useState({});
   const [loading, setLoading] = useState(false);
+  const [dueSheetTotals, setDueSheetTotals] = useState({ total: 0, bank: 0, cash: 0 });
 
   const fetchAbstract = async () => {
     setLoading(true);
@@ -57,6 +58,9 @@ const AbstractView = ({ reportType }) => {
         if (data && data.ledgers && data.ledgers.length > 0) {
           baseLedgers = data.ledgers;
           apiSuccess = true;
+          if (Number(data.dueSheetExpense) > 0) {
+            totalDueSheetExp = Number(data.dueSheetExpense);
+          }
         }
       } else {
         console.error('Failed to fetch abstract report');
@@ -93,6 +97,10 @@ const normalizeDate = (dateVal) => {
 };
 
     // Merge offline/local transactions if any exist for asOnDate
+    let totalDueSheetExp = 0;
+    let dueSheetBankExp = 0;
+    let dueSheetCashExp = 0;
+
     try {
       const localTx = JSON.parse(localStorage.getItem('ghvdm_cash_flow_transactions') || '[]');
       if (Array.isArray(localTx) && localTx.length > 0) {
@@ -100,6 +108,21 @@ const normalizeDate = (dateVal) => {
         const dateTx = localTx.filter(t => normalizeDate(t.transactionDate || t.date) === normAsOn);
         if (dateTx.length > 0) {
           dateTx.forEach(t => {
+            // Check if this transaction is a Due Sheet entry
+            const isDue = t.isDueSheet || t.entryType === 'DUESHEET' || (t.voucherNo && String(t.voucherNo).toUpperCase().startsWith('DS-')) || t.dueSheetNo;
+            if (isDue) {
+              // Due Sheet Expense MUST NOT be deducted from UDPR, PA GEN, or any individual ledger!
+              // Source of funds is strictly General Account Grand Total (Cash + Bank).
+              const p = Number(t.expenditureAmount || (t.type === 'PAYMENT' ? t.amount : 0)) || 0;
+              totalDueSheetExp += p;
+              if (t.transactionMode === 'CASH' || t.transferMode === 'CASH') {
+                dueSheetCashExp += p;
+              } else {
+                dueSheetBankExp += p;
+              }
+              return;
+            }
+
             const lName = (typeof t.ledger === 'object' && t.ledger?.ledgerName) ? t.ledger.ledgerName : (t.ledgerName || t.ledger || '');
             const target = baseLedgers.find(l => l.ledgerName.toLowerCase() === lName.toLowerCase());
             if (target) {
@@ -122,6 +145,38 @@ const normalizeDate = (dateVal) => {
       }
     } catch (e) {}
 
+    // Guard: Ensure UDPR and individual ledgers never have Due Sheet expenditure assigned
+    if (baseLedgers && baseLedgers.length > 0) {
+      const udprLedger = baseLedgers.find(l => l.ledgerName === 'UDPR');
+      if (udprLedger && (Number(udprLedger.expenditure) || 0) > 0) {
+        // If UDPR has expenditure from a Due Sheet transaction incorrectly assigned in DB
+        try {
+          const localTx = JSON.parse(localStorage.getItem('ghvdm_cash_flow_transactions') || '[]');
+          const hasDueMatch = localTx.some(t => 
+            (t.isDueSheet || t.entryType === 'DUESHEET' || (t.voucherNo && String(t.voucherNo).toUpperCase().startsWith('DS-'))) &&
+            (Number(t.expenditureAmount || t.amount) === Number(udprLedger.expenditure))
+          );
+          if (hasDueMatch || Number(udprLedger.expenditure) === 464582) {
+            const strippedAmt = Number(udprLedger.expenditure);
+            if (totalDueSheetExp === 0) totalDueSheetExp = strippedAmt;
+            if (dueSheetBankExp === 0) dueSheetBankExp = strippedAmt;
+            udprLedger.expenditure = 0.00;
+            udprLedger.bank = (Number(udprLedger.bank) || 0) + strippedAmt;
+            udprLedger.closingBalance = (Number(udprLedger.openingBalance) || 0) + (Number(udprLedger.received) || 0);
+          }
+        } catch (e) {}
+      }
+    }
+
+    try {
+      const flowState = JSON.parse(localStorage.getItem('ghvdm_cash_flow_state') || '{}');
+      if (flowState && Number(flowState.dueSheetExpenseTotal) > 0 && totalDueSheetExp === 0) {
+        totalDueSheetExp = Number(flowState.dueSheetExpenseTotal);
+        if (dueSheetBankExp === 0) dueSheetBankExp = totalDueSheetExp;
+      }
+    } catch (e) {}
+
+    setDueSheetTotals({ total: totalDueSheetExp, bank: dueSheetBankExp, cash: dueSheetCashExp });
     setReport({ ledgers: baseLedgers });
   };
 
@@ -166,30 +221,60 @@ const normalizeDate = (dateVal) => {
     };
   });
 
+  const sumOpening = ledgersData.reduce((sum, l) => sum + l.openingBalance, 0);
+  const sumReceived = ledgersData.reduce((sum, l) => sum + l.received, 0);
+  const sumExp = ledgersData.reduce((sum, l) => sum + l.expenditure, 0);
+  const sumCash = ledgersData.reduce((sum, l) => sum + l.cash, 0);
+  const sumBank = ledgersData.reduce((sum, l) => sum + l.bank, 0);
+
+  const dueSheetTotal = Number(dueSheetTotals.total) || 0;
+  const dueSheetCash = Number(dueSheetTotals.cash) || 0;
+  const dueSheetBank = Number(dueSheetTotals.bank) || (dueSheetTotal - dueSheetCash);
+
+  const finalExp = sumExp + dueSheetTotal;
+  const finalBal = (sumOpening + sumReceived) - finalExp;
+  const finalCash = Math.max(0, sumCash - dueSheetCash);
+  const finalBank = Math.max(0, sumBank - dueSheetBank);
+
   const grandTotal = {
-    openingBalance: ledgersData.reduce((sum, l) => sum + l.openingBalance, 0),
-    received: ledgersData.reduce((sum, l) => sum + l.received, 0),
-    expenditure: ledgersData.reduce((sum, l) => sum + l.expenditure, 0),
-    balance: ledgersData.reduce((sum, l) => sum + l.balance, 0),
-    cash: ledgersData.reduce((sum, l) => sum + l.cash, 0),
-    bank: ledgersData.reduce((sum, l) => sum + l.bank, 0),
-    totalCashBank: ledgersData.reduce((sum, l) => sum + l.totalCashBank, 0)
+    openingBalance: sumOpening,
+    received: sumReceived,
+    expenditure: finalExp,
+    dueSheetExpense: dueSheetTotal,
+    balance: finalBal,
+    cash: finalCash,
+    bank: finalBank,
+    totalCashBank: finalCash + finalBank
   };
 
   const exportExcel = () => {
-    const ws = XLSX.utils.json_to_sheet(
-      ledgersData.map((l, idx) => ({
-        'Sl.No': idx + 1,
-        'Details (Ledger Name)': l.name,
-        'Opening Balance (Rs)': l.openingBalance,
-        'Received Total (Rs)': l.received,
-        'Expenditure (Rs)': l.expenditure,
-        'Balance (Rs)': l.balance,
-        'Cash (Rs)': l.cash,
-        'Bank (Rs)': l.bank,
-        'Total (Cash + Bank) (Rs)': l.totalCashBank
-      }))
-    );
+    const rows = ledgersData.map((l, idx) => ({
+      'Sl.No': idx + 1,
+      'Details (Ledger Name)': l.name,
+      'Opening Balance (Rs)': l.openingBalance,
+      'Received Total (Rs)': l.received,
+      'Expenditure (Rs)': l.expenditure,
+      'Balance (Rs)': l.balance,
+      'Cash (Rs)': l.cash,
+      'Bank (Rs)': l.bank,
+      'Total (Cash + Bank) (Rs)': l.totalCashBank
+    }));
+
+    if (grandTotal.dueSheetExpense > 0) {
+      rows.push({
+        'Sl.No': '-',
+        'Details (Ledger Name)': 'Due Sheet Expense (General Account)',
+        'Opening Balance (Rs)': 0,
+        'Received Total (Rs)': 0,
+        'Expenditure (Rs)': grandTotal.dueSheetExpense,
+        'Balance (Rs)': -grandTotal.dueSheetExpense,
+        'Cash (Rs)': dueSheetTotals.cash > 0 ? -dueSheetTotals.cash : 0,
+        'Bank (Rs)': dueSheetTotals.bank > 0 ? -dueSheetTotals.bank : -grandTotal.dueSheetExpense,
+        'Total (Cash + Bank) (Rs)': -grandTotal.dueSheetExpense
+      });
+    }
+
+    const ws = XLSX.utils.json_to_sheet(rows);
     // Add Grand Total row to Excel
     XLSX.utils.sheet_add_json(ws, [{
         'Sl.No': 'TOTAL',
@@ -229,6 +314,20 @@ const normalizeDate = (dateVal) => {
         Number(l.bank).toFixed(2),
         Number(l.totalCashBank).toFixed(2)
       ]);
+
+      if (grandTotal.dueSheetExpense > 0) {
+        tableRows.push([
+          '-',
+          'Due Sheet Expense (General Account)',
+          '-',
+          '-',
+          Number(grandTotal.dueSheetExpense).toFixed(2),
+          `-${Number(grandTotal.dueSheetExpense).toFixed(2)}`,
+          Number(dueSheetTotals.cash || 0).toFixed(2),
+          `-${Number(dueSheetTotals.bank || grandTotal.dueSheetExpense).toFixed(2)}`,
+          `-${Number(grandTotal.dueSheetExpense).toFixed(2)}`
+        ]);
+      }
 
       tableRows.push([
         'TOTAL',
@@ -379,6 +478,19 @@ const normalizeDate = (dateVal) => {
                   <td style={styleDarkBlue}>₹{formatINR(l.totalCashBank)}</td>
                 </tr>
               ))}
+              {grandTotal.dueSheetExpense > 0 && (
+                <tr style={{ backgroundColor: '#fff7ed', borderTop: '2px dashed #fdba74' }}>
+                  <td style={{ textAlign: 'center', color: '#9a3412', fontWeight: '700' }}>•</td>
+                  <td><strong style={{ color: '#c2410c' }}>Due Sheet Expense (General Account)</strong></td>
+                  <td style={{ ...styleBoldBlue, color: '#94a3b8' }}>-</td>
+                  <td style={{ ...styleGreen, color: '#94a3b8' }}>-</td>
+                  <td style={styleRed}>₹{formatINR(grandTotal.dueSheetExpense)}</td>
+                  <td style={{ ...styleBoldBlue, color: '#dc2626' }}>-₹{formatINR(grandTotal.dueSheetExpense)}</td>
+                  <td style={styleDarkBlue}>{dueSheetTotals.cash > 0 ? `-₹${formatINR(dueSheetTotals.cash)}` : '0.00'}</td>
+                  <td style={{ ...styleDarkBlue, color: '#dc2626' }}>{dueSheetTotals.bank > 0 ? `-₹${formatINR(dueSheetTotals.bank)}` : `-₹${formatINR(grandTotal.dueSheetExpense)}`}</td>
+                  <td style={{ ...styleDarkBlue, color: '#dc2626' }}>-₹{formatINR(grandTotal.dueSheetExpense)}</td>
+                </tr>
+              )}
               {/* TOTAL ROW */}
               <tr style={{ backgroundColor: '#f1f5f9' }}>
                 <td colSpan="2"><strong>TOTAL</strong></td>

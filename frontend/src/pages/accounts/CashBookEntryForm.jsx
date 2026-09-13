@@ -21,7 +21,8 @@ import {
   Receipt,
   FileSpreadsheet,
   ArrowUp,
-  ArrowDown
+  ArrowDown,
+  Calculator
 } from 'lucide-react';
 import './CashBookEntryModal.css';
 import LiveLedgerReport from './LiveLedgerReport';
@@ -496,7 +497,7 @@ export default function CashBookEntryForm({
       return;
     }
 
-    // Non-blocking validations
+    // Validation: DEPOSIT
     if (entryType === 'DEPOSIT') {
       if (numericAmount > currentBalances.cashBalance && currentBalances.cashBalance > 0) {
         setMsg({ 
@@ -504,6 +505,35 @@ export default function CashBookEntryForm({
           text: 'Deposit amount (₹' + numericAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ') cannot exceed available Cash in Hand (₹' + Number(currentBalances.cashBalance).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ').' 
         });
         return;
+      }
+    }
+
+    // Validation: DUESHEET (Requested Due Sheet Amount <= General Account Available Balance)
+    if (entryType === 'DUESHEET') {
+      const isPayment = String(formData.dueSheetReceivedPayment || '').toLowerCase() !== 'received';
+      if (isPayment) {
+        const bankAvail = Number(currentBalances.genAccountBankBalance || currentBalances.bankBalance || 0);
+        const cashAvail = Number(currentBalances.cashBalance || 0);
+        const totalAvail = bankAvail + cashAvail;
+
+        if (formData.dueSheetTransferMode === 'CASH') {
+          if (numericAmount > cashAvail && cashAvail > 0) {
+            setMsg({
+              type: 'error',
+              text: `Insufficient General Account Cash Balance! Requested: ₹${numericAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}, Available Cash: ₹${cashAvail.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}.`
+            });
+            return;
+          }
+        } else {
+          // BANK or ONLINE
+          if (numericAmount > totalAvail && totalAvail > 0) {
+            setMsg({
+              type: 'error',
+              text: `Insufficient General Account Available Balance! Requested: ₹${numericAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}, Available Total (Cash + Bank): ₹${totalAvail.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}.`
+            });
+            return;
+          }
+        }
       }
     }
 
@@ -516,8 +546,15 @@ export default function CashBookEntryForm({
         ...(token ? { 'Authorization': 'Bearer ' + token } : {})
       };
 
-      const matchedLedger = accountHeads.find(h => h.ledgerName === formData.head) || accountHeads[0];
-      const ledgerObj = matchedLedger?.id ? { id: matchedLedger.id, ledgerName: matchedLedger.ledgerName } : { id: 1, ledgerName: formData.head };
+      let ledgerObj;
+      if (entryType === 'DUESHEET') {
+        // Due Sheet Expense is funded strictly from General Account Grand Total (Cash + Bank).
+        // It must NEVER be deducted from UDPR or any individual ledger.
+        ledgerObj = { id: 0, ledgerName: 'General Account' };
+      } else {
+        const matchedLedger = accountHeads.find(h => h.ledgerName === formData.head) || accountHeads[0];
+        ledgerObj = matchedLedger?.id ? { id: matchedLedger.id, ledgerName: matchedLedger.ledgerName } : { id: 1, ledgerName: formData.head };
+      }
 
       let isReceipt = false;
       if (entryType === 'CASH') {
@@ -612,67 +649,107 @@ export default function CashBookEntryForm({
 
       // 1. Post or Put to Backend API
       let savedFromApi = null;
-      let endpoint = numericId 
-        ? `${API_BASE_URL}/api/accounts/transactions/${numericId}` 
-        : `${API_BASE_URL}/api/accounts/transactions`;
-      let method = numericId ? 'PUT' : 'POST';
+      if (entryType === 'DUESHEET') {
+        const currentDueSheetNo = formData.dueSheetNo || nextDueSheetNo;
+        const duePayload = {
+          ...(numericId ? { id: numericId } : {}),
+          dueSheetNo: currentDueSheetNo,
+          receivedPayment: formData.dueSheetReceivedPayment || 'Payment',
+          invoiceStatus: formData.dueSheetInvoiceStatus || 'Invoice received',
+          entryDate: formData.dueSheetEntryDate || formData.date || getTodayISO(),
+          referenceType: formData.dueSheetReferenceType || 'Cheque',
+          referenceNumber: formData.dueSheetReferenceNumber || '-',
+          details: formData.dueSheetDetails || 'General total due',
+          transferMode: formData.dueSheetTransferMode || 'BANK',
+          expenditureAmount: !isReceipt ? numericAmount : 0,
+          amountReceivedFrom: isReceipt ? numericAmount : 0,
+          chequeNo: (formData.dueSheetReferenceType === 'Cheque' ? formData.dueSheetReferenceNumber : null),
+          chequeDate: formData.dueSheetEntryDate || formData.date,
+          remarks: formData.dueSheetReferenceNumber || '-'
+        };
+        const dueEndpoint = numericId 
+          ? `${API_BASE_URL}/api/accounts/duesheet/${numericId}` 
+          : `${API_BASE_URL}/api/accounts/duesheet`;
+        const dueMethod = numericId ? 'PUT' : 'POST';
 
-      let apiRes = await fetch(endpoint, {
-        method,
-        headers,
-        body: JSON.stringify(apiPayload)
-      });
-
-      // If POST was rejected due to existing duplicate cheque/voucher, look up server ID and PUT
-      if (!apiRes.ok && !numericId) {
         try {
-          const lookupRes = await fetch(`${API_BASE_URL}/api/accounts/transactions?startDate=2000-01-01&endDate=2099-12-31`, { headers });
-          if (lookupRes.ok) {
-            const serverList = await lookupRes.json();
-            const foundMatch = (Array.isArray(serverList) ? serverList : []).find(st => 
-              (effectiveChequeNo && effectiveChequeNo !== '-' && st.chequeNo === effectiveChequeNo) ||
-              (txVoucherNo && st.voucherNo === txVoucherNo)
-            );
-            if (foundMatch && foundMatch.id) {
-              numericId = Number(foundMatch.id);
-              apiPayload.id = numericId;
-              endpoint = `${API_BASE_URL}/api/accounts/transactions/${numericId}`;
-              method = 'PUT';
-              apiRes = await fetch(endpoint, {
-                method: 'PUT',
-                headers,
-                body: JSON.stringify(apiPayload)
-              });
-            }
+          const apiRes = await fetch(dueEndpoint, {
+            method: dueMethod,
+            headers,
+            body: JSON.stringify(duePayload)
+          });
+          if (apiRes.ok) {
+            savedFromApi = await apiRes.json();
           }
-        } catch (lookupErr) {
-          console.warn('Cheque/voucher fallback lookup failed:', lookupErr);
+        } catch (dueErr) {
+          console.warn('DueSheet API save error:', dueErr);
+        }
+      } else {
+        let endpoint = numericId 
+          ? `${API_BASE_URL}/api/accounts/transactions/${numericId}` 
+          : `${API_BASE_URL}/api/accounts/transactions`;
+        let method = numericId ? 'PUT' : 'POST';
+
+        let apiRes = await fetch(endpoint, {
+          method,
+          headers,
+          body: JSON.stringify(apiPayload)
+        });
+
+        // If POST was rejected due to existing duplicate cheque/voucher, look up server ID and PUT
+        if (!apiRes.ok && !numericId) {
+          try {
+            const lookupRes = await fetch(`${API_BASE_URL}/api/accounts/transactions?startDate=2000-01-01&endDate=2099-12-31`, { headers });
+            if (lookupRes.ok) {
+              const serverList = await lookupRes.json();
+              const foundMatch = (Array.isArray(serverList) ? serverList : []).find(st => 
+                (effectiveChequeNo && effectiveChequeNo !== '-' && st.chequeNo === effectiveChequeNo) ||
+                (txVoucherNo && st.voucherNo === txVoucherNo)
+              );
+              if (foundMatch && foundMatch.id) {
+                numericId = Number(foundMatch.id);
+                apiPayload.id = numericId;
+                endpoint = `${API_BASE_URL}/api/accounts/transactions/${numericId}`;
+                method = 'PUT';
+                apiRes = await fetch(endpoint, {
+                  method: 'PUT',
+                  headers,
+                  body: JSON.stringify(apiPayload)
+                });
+              }
+            }
+          } catch (lookupErr) {
+            console.warn('Cheque/voucher fallback lookup failed:', lookupErr);
+          }
+        }
+
+        if (apiRes.ok) {
+          savedFromApi = await apiRes.json();
+        } else {
+          const errText = await apiRes.text();
+          throw new Error(errText || `Failed to save transaction (Status ${apiRes.status})`);
         }
       }
 
-      if (apiRes.ok) {
-        savedFromApi = await apiRes.json();
-      } else {
-        const errText = await apiRes.text();
-        throw new Error(errText || `Failed to save transaction (Status ${apiRes.status})`);
-      }
-
       // 2. Build local authoritative transaction record
-      const finalId = savedFromApi?.id || (numericId ? numericId : (editTransaction?.id || editTransaction?._id || ('TXN-' + Date.now())));
+      const finalId = savedFromApi?.id || (numericId ? numericId : (editTransaction?.id || editTransaction?._id || ((entryType === 'DUESHEET' ? 'DS-' : 'TXN-') + Date.now())));
       const savedTxRecord = {
         ...apiPayload,
         ...(savedFromApi || {}),
         id: finalId,
         _id: finalId,
-        voucherNo: savedFromApi?.voucherNo || txVoucherNo,
-        ledger: ledgerObj,
-        ledgerName: formData.head,
+        voucherNo: (entryType === 'DUESHEET') ? (formData.dueSheetNo || nextDueSheetNo) : (savedFromApi?.voucherNo || txVoucherNo),
+        dueSheetNo: (entryType === 'DUESHEET') ? (formData.dueSheetNo || nextDueSheetNo) : undefined,
+        ledger: (entryType === 'DUESHEET') ? { id: 0, ledgerName: 'General Account' } : ledgerObj,
+        ledgerName: (entryType === 'DUESHEET') ? 'General Account' : formData.head,
         particulars: descriptionText,
         details: descriptionText,
         amount: numericAmount,
         type: isReceipt ? 'RECEIPT' : 'PAYMENT',
         cashFlowType: isReceipt ? 'Received' : 'Payment',
         paymentDetails: formData.paymentDetails || (isReceipt ? 'Receipt (In)' : 'Payment (Out)'),
+        isDueSheet: entryType === 'DUESHEET',
+        entryType: entryType,
         autoNumber: editTransaction?.autoNumber,
         user: editTransaction?.user || 'Admin',
         _updated: true,
@@ -809,6 +886,21 @@ export default function CashBookEntryForm({
             liveState.cashBalance = Math.max(0, (Number(liveState.cashBalance) || 0) - numericAmount);
             liveState.totalExpenditure = (Number(liveState.totalExpenditure) || 0) + numericAmount;
           }
+          if (entryType === 'DUESHEET') {
+            liveState.dueSheetExpenseTotal = (Number(liveState.dueSheetExpenseTotal) || 0) + numericAmount;
+          }
+        } else if (entryType === 'DUESHEET') {
+          // Due Sheet via BANK or ONLINE mode
+          if (isReceipt) {
+            liveState.bankBalance = (Number(liveState.bankBalance) || 0) + numericAmount;
+            liveState.genAccountBankBalance = (Number(liveState.genAccountBankBalance) || 0) + numericAmount;
+            liveState.totalReceipt = (Number(liveState.totalReceipt) || 0) + numericAmount;
+          } else {
+            liveState.bankBalance = Math.max(0, (Number(liveState.bankBalance) || 0) - numericAmount);
+            liveState.genAccountBankBalance = Math.max(0, (Number(liveState.genAccountBankBalance) || 0) - numericAmount);
+            liveState.totalExpenditure = (Number(liveState.totalExpenditure) || 0) + numericAmount;
+          }
+          liveState.dueSheetExpenseTotal = (Number(liveState.dueSheetExpenseTotal) || 0) + numericAmount;
         } else {
           if (isReceipt) {
             liveState.bankBalance = (Number(liveState.bankBalance) || 0) + numericAmount;
@@ -821,10 +913,15 @@ export default function CashBookEntryForm({
           }
         }
 
+        // Recalculate General Account Closing Balance and Total Available Balance
+        liveState.closingBalance = (Number(liveState.openingBalance) || 0) + (Number(liveState.totalReceipt) || 0) - (Number(liveState.totalExpenditure) || 0);
+        liveState.totalCashBank = (Number(liveState.cashBalance) || 0) + (Number(liveState.bankBalance) || 0);
+
         liveState.entries = [savedTxRecord, ...(liveState.entries || [])];
         localStorage.setItem(GHVDM_CASH_FLOW_STORAGE_KEY, JSON.stringify(liveState));
         window.dispatchEvent(new Event('storage'));
         window.dispatchEvent(new CustomEvent('ghvdm-cashflow-updated', { detail: liveState }));
+        window.dispatchEvent(new CustomEvent('ghvdm_ledger_updated', { detail: liveState }));
         window.dispatchEvent(new CustomEvent('ghvdm-transactions-updated', { detail: savedTxRecord }));
       } catch (storageErr) {
         console.error('Storage write error:', storageErr);
@@ -908,25 +1005,39 @@ export default function CashBookEntryForm({
               </div>
             )}
 
-            <div className="cb-header-balance-chip chip-bank" title="General Bank SBI A/C: 11074361834">
-              <div className="cb-chip-label">
-                <Landmark size={12} />
-                <span>Balance Bank ₹ Genaral</span>
+            {entryType === 'DUESHEET' ? (
+              <div className="cb-header-balance-chip" style={{ background: 'rgba(0, 0, 0, 0.35)', border: '1.5px solid #fde047' }} title="General Account Available Balance (Cash + Bank)">
+                <div className="cb-chip-label" style={{ color: '#fde047', fontWeight: '800' }}>
+                  <Calculator size={13} />
+                  <span>General Account Available Balance</span>
+                </div>
+                <div className="cb-chip-amount" style={{ color: '#ffffff', fontWeight: '900', fontSize: '1.08rem' }}>
+                  ₹ {Number((currentBalances.genAccountBankBalance || currentBalances.bankBalance || 0) + (currentBalances.cashBalance || 0)).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                </div>
               </div>
-              <div className="cb-chip-amount">
-                ₹ {Number(currentBalances.genAccountBankBalance || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-              </div>
-            </div>
+            ) : (
+              <>
+                <div className="cb-header-balance-chip chip-bank" title="General Bank SBI A/C: 11074361834">
+                  <div className="cb-chip-label">
+                    <Landmark size={12} />
+                    <span>Balance Bank ₹ Genaral</span>
+                  </div>
+                  <div className="cb-chip-amount">
+                    ₹ {Number(currentBalances.genAccountBankBalance || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  </div>
+                </div>
 
-            <div className="cb-header-balance-chip chip-cash" title="General Cash in Hand">
-              <div className="cb-chip-label">
-                <Wallet size={12} />
-                <span>Cash ₹ Genaral</span>
-              </div>
-              <div className="cb-chip-amount">
-                ₹ {Number(currentBalances.cashBalance || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-              </div>
-            </div>
+                <div className="cb-header-balance-chip chip-cash" title="General Cash in Hand">
+                  <div className="cb-chip-label">
+                    <Wallet size={12} />
+                    <span>Cash ₹ Genaral</span>
+                  </div>
+                  <div className="cb-chip-amount">
+                    ₹ {Number(currentBalances.cashBalance || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  </div>
+                </div>
+              </>
+            )}
           </div>
 
           {onClose && (
@@ -2049,12 +2160,14 @@ export default function CashBookEntryForm({
         {/* RIGHT PANE: LIVE LEDGER REPORT */}
         <div className="cb-report-pane">
           <LiveLedgerReport 
-            ledgerName={formData.head || defaultLedger || 'UDPR'}
+            ledgerName={entryType === 'DUESHEET' ? 'General Account' : (formData.head || defaultLedger || 'UDPR')}
             ledgers={accountHeads}
             currentFormData={formData}
             isCurrentModeReceipt={isCurrentModeReceipt}
             editTransaction={editTransaction}
             transactions={transactions}
+            entryType={entryType}
+            currentBalances={currentBalances}
           />
         </div>
       </div>
