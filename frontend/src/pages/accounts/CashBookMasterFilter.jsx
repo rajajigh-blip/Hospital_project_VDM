@@ -93,9 +93,9 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
   }, []);
 
   useEffect(() => {
-    if (ledgerFilter !== 'All' && ledgers.length === 0) return;
+    if (ledgerFilter !== 'All' && ledgerFilter !== 'Due Sheet' && ledgers.length === 0) return;
     fetchData();
-  }, [startDate, endDate, ledgers]);
+  }, [startDate, endDate, ledgers, ledgerFilter]);
 
   useEffect(() => {
     const handleUpdate = () => {
@@ -120,14 +120,14 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
   };
 
   const fetchData = async () => {
-    if (ledgerFilter !== 'All' && ledgers.length === 0) return;
+    if (ledgerFilter !== 'All' && ledgerFilter !== 'Due Sheet' && ledgers.length === 0) return;
     if (isFetchingRef.current) return;
     isFetchingRef.current = true;
     setLoading(true);
 
     try {
       let targetLedgerId = null;
-      if (ledgerFilter !== 'All') {
+      if (ledgerFilter !== 'All' && ledgerFilter !== 'Due Sheet') {
         const normalized = ledgerFilter.replace(' + ECG', '').replace(' Act Bank', '').toLowerCase();
         const found = ledgers.find(l => 
           l.ledgerName.toLowerCase() === ledgerFilter.toLowerCase() ||
@@ -143,16 +143,19 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
 
       const headers = { 'Authorization': `Bearer ${localStorage.getItem('accountsToken') || ''}` };
 
-      // Fetch Abstract & Transactions in parallel with Promise.all to cut loading time in half
-      const [abstractRes, txRes] = await Promise.all([
+      // Fetch Abstract, Transactions & DueSheet in parallel
+      const [abstractRes, txRes, dueRes] = await Promise.all([
         fetch(`${API_BASE_URL}/api/accounts/abstract?startDate=${startDate}&endDate=${endDate}&t=${Date.now()}`, { headers }).catch(() => null),
-        fetch(txUrl, { headers }).catch(() => null)
+        (ledgerFilter === 'Due Sheet') ? Promise.resolve(null) : fetch(txUrl, { headers }).catch(() => null),
+        fetch(`${API_BASE_URL}/api/accounts/duesheet?startDate=${startDate}&endDate=${endDate}&t=${Date.now()}`, { headers }).catch(() => null)
       ]);
 
       let calculatedOpening = 0;
       if (abstractRes && abstractRes.ok) {
         const abstractData = await abstractRes.json();
-        if (ledgerFilter !== 'All') {
+        if (ledgerFilter === 'Due Sheet') {
+          calculatedOpening = Number(abstractData.dueSheetBalance) || 0;
+        } else if (ledgerFilter !== 'All') {
           const normalized = ledgerFilter.replace(' + ECG', '').replace(' Act Bank', '').toLowerCase();
           const specificLedger = abstractData.ledgers?.find(l => 
             l.ledgerName.toLowerCase() === ledgerFilter.toLowerCase() ||
@@ -169,6 +172,13 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
       if (txRes && txRes.ok) {
         try {
           fetched = await txRes.json();
+        } catch (e) {}
+      }
+
+      let fetchedDue = [];
+      if (dueRes && dueRes.ok) {
+        try {
+          fetchedDue = await dueRes.json();
         } catch (e) {}
       }
 
@@ -194,6 +204,59 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
         });
       }
 
+      // 1b. Due Sheet records from backend
+      if (Array.isArray(fetchedDue)) {
+        fetchedDue.forEach(ds => {
+          if (!ds) return;
+          const idStr = ds.id !== undefined && ds.id !== null ? ('ds-' + ds.id) : '';
+          const vNo = (ds.dueSheetNo || ('DS-' + ds.id)).toLowerCase().trim();
+          const cNo = (ds.chequeNo || ds.referenceNumber || '').toLowerCase().trim();
+
+          const isDuplicate = 
+            (idStr && seenIds.has(idStr)) ||
+            (vNo && vNo !== '-' && seenVouchers.has(vNo)) ||
+            (cNo && cNo !== '-' && seenCheques.has(cNo));
+
+          if (!isDuplicate) {
+            if (idStr) seenIds.add(idStr);
+            if (vNo && vNo !== '-') seenVouchers.add(vNo);
+            if (cNo && cNo !== '-') seenCheques.add(cNo);
+
+            const isRec = String(ds.receivedPayment || '').toLowerCase() === 'received';
+            const expAmt = Number(ds.expenditureAmount) || 0;
+            const recAmt = Number(ds.amountReceivedFrom || (isRec ? ds.expenditureAmount : 0)) || 0;
+
+            combined.push({
+              id: ds.id,
+              _id: ds.id,
+              isDueSheet: true,
+              entryType: 'DUESHEET',
+              dueSheetNo: ds.dueSheetNo,
+              voucherNo: ds.dueSheetNo || ('DS-' + ds.id),
+              transactionDate: ds.entryDate,
+              date: ds.entryDate,
+              details: ds.details || ds.remarks || 'Due Sheet Expense',
+              particulars: ds.details || ds.remarks || 'Due Sheet Expense',
+              receiptAmount: isRec ? (recAmt || expAmt) : 0,
+              expenditureAmount: !isRec ? expAmt : 0,
+              amount: !isRec ? expAmt : (recAmt || expAmt),
+              transactionMode: (ds.transferMode || 'BANK').toUpperCase(),
+              chequeNo: ds.chequeNo || ds.referenceNumber || '-',
+              chequeDate: ds.chequeDate || ds.entryDate,
+              referenceNumber: ds.referenceNumber,
+              referenceType: ds.referenceType,
+              invoiceStatus: ds.invoiceStatus,
+              receivedPayment: ds.receivedPayment,
+              transferMode: ds.transferMode,
+              remarks: ds.remarks,
+              ledger: { id: 0, ledgerName: 'Due Sheet' },
+              ledgerName: 'Due Sheet',
+              createdBy: ds.createdBy || 'Admin'
+            });
+          }
+        });
+      }
+
       // 2. Only add offline local transactions if not already received from server
       //    STRICT: local transactions MUST fall within the selected date range
       try {
@@ -216,6 +279,15 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
             }
             if (!txDateISO || txDateISO < startDate || txDateISO > endDate) {
               return; // SKIP: this local transaction is outside the filtered date range
+            }
+
+            // Tag Due Sheet records
+            const isDue = lt.isDueSheet || lt.entryType === 'DUESHEET' || (lt.voucherNo && String(lt.voucherNo).toUpperCase().startsWith('DS-')) || lt.dueSheetNo;
+            if (isDue) {
+              lt.isDueSheet = true;
+              lt.entryType = 'DUESHEET';
+              lt.ledger = { id: 0, ledgerName: 'Due Sheet' };
+              lt.ledgerName = 'Due Sheet';
             }
 
             // --- NORMALIZE field names: map 'amount' → 'receiptAmount' ---
@@ -254,8 +326,57 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
               if (cNo && cNo !== '-') seenCheques.add(cNo);
               combined.push(lt);
             }
-            // NOTE: We no longer overwrite server records with local copies.
-            // Server data is the single source of truth.
+          });
+        }
+      } catch (e) {}
+
+      // 2b. Also load any offline due sheets from petty cash storage
+      try {
+        const storedDue = JSON.parse(localStorage.getItem('petty_cash_temporary_advance_data_v5') || '[]');
+        if (Array.isArray(storedDue)) {
+          storedDue.forEach(ds => {
+            if (!ds) return;
+            const dsDate = ds.entryDate || ds.date || '';
+            if (dsDate && (dsDate < startDate || dsDate > endDate)) return;
+
+            const idStr = ds.id !== undefined && ds.id !== null ? ('ds-pc-' + ds.id) : '';
+            const vNo = (ds.dueSheetNo || ('DS-' + (ds.id || ''))).toLowerCase().trim();
+            const cNo = (ds.chequeNo || ds.referenceNumber || '').toLowerCase().trim();
+
+            if ((idStr && seenIds.has(idStr)) || (vNo && vNo !== '-' && seenVouchers.has(vNo))) return;
+            if (idStr) seenIds.add(idStr);
+            if (vNo && vNo !== '-') seenVouchers.add(vNo);
+
+            const isRec = String(ds.receivedPayment || '').toLowerCase() === 'received';
+            const expAmt = Number(ds.expenditureAmount || ds.amount) || 0;
+
+            combined.push({
+              id: ds.id || Date.now(),
+              _id: ds.id || Date.now(),
+              isDueSheet: true,
+              entryType: 'DUESHEET',
+              dueSheetNo: ds.dueSheetNo,
+              voucherNo: ds.dueSheetNo || ('DS-' + (ds.id || '')),
+              transactionDate: dsDate,
+              date: dsDate,
+              details: ds.details || ds.employeeName || 'Due Sheet Expense',
+              particulars: ds.details || ds.employeeName || 'Due Sheet Expense',
+              receiptAmount: isRec ? expAmt : 0,
+              expenditureAmount: !isRec ? expAmt : 0,
+              amount: expAmt,
+              transactionMode: (ds.transferMode || 'BANK').toUpperCase(),
+              chequeNo: ds.chequeNo || ds.referenceNumber || '-',
+              chequeDate: ds.chequeDate || dsDate,
+              referenceNumber: ds.referenceNumber,
+              referenceType: ds.referenceType,
+              invoiceStatus: ds.invoiceStatus,
+              receivedPayment: ds.receivedPayment,
+              transferMode: ds.transferMode,
+              remarks: ds.remarks,
+              ledger: { id: 0, ledgerName: 'Due Sheet' },
+              ledgerName: 'Due Sheet',
+              createdBy: ds.createdBy || 'Admin'
+            });
           });
         }
       } catch (e) {}
@@ -277,8 +398,19 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
   const filteredData = transactions.filter(tx => {
     let match = true;
     if (ledgerFilter !== 'All') {
-      const lName = getLedgerName(tx.ledger);
-      if (lName.toLowerCase() !== ledgerFilter.toLowerCase()) match = false;
+      const lName = (getLedgerName(tx.ledger) || tx.ledgerName || '').trim();
+      const isDueTx = Boolean(
+        tx.isDueSheet || 
+        tx.entryType === 'DUESHEET' || 
+        tx.dueSheetNo || 
+        (tx.voucherNo && String(tx.voucherNo).toUpperCase().startsWith('DS-')) ||
+        lName.toLowerCase().includes('due sheet')
+      );
+      if (ledgerFilter.toLowerCase().includes('due sheet') || ledgerFilter.toLowerCase() === 'duesheet') {
+        if (!isDueTx) match = false;
+      } else {
+        if (isDueTx || lName.toLowerCase() !== ledgerFilter.toLowerCase()) match = false;
+      }
     }
     if (typeFilter === 'Receipt' && !(tx.receiptAmount > 0)) match = false;
     if (typeFilter === 'Payment' && !(tx.expenditureAmount > 0)) match = false;
@@ -529,6 +661,9 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
               {ledgers.map(l => (
                 <option key={l.id} value={l.ledgerName}>{l.ledgerName}</option>
               ))}
+              {!ledgers.some(l => l.ledgerName?.toLowerCase().includes('due sheet')) && (
+                <option value="Due Sheet">Due Sheet</option>
+              )}
             </select>
           </div>
 

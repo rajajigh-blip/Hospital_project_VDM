@@ -43,7 +43,8 @@ const ACCOUNTS_MANAGEMENT_TABS = [
   "HMF Bank",
   "PCPNDT Act Bank",
   "DNB",
-  "PWS"
+  "PWS",
+  "Due Sheet"
 ];
 
 const AccountsDashboard = ({ initialTab = 'Cash Book' }) => {
@@ -81,6 +82,7 @@ const AccountsDashboard = ({ initialTab = 'Cash Book' }) => {
       case 'PCPNDT Act Bank':
       case 'DNB':
       case 'PWS':
+      case 'Due Sheet':
       case 'General Bank':
         return <CashBookMasterFilter initialLedger={activeTab} key={activeTab} />;
       case 'Daily Abstract':
@@ -94,7 +96,6 @@ const AccountsDashboard = ({ initialTab = 'Cash Book' }) => {
         return <CashBalanceTallyDashboard onBackHome={() => setActiveTab('Cash Book')} />;
       case 'Bank Reconciliation':
         return <BankReconciliation />;
-      case 'Due Sheet':
       case 'Petty Cash':
         return <DueSheetView />;
       case 'Ledger Register':

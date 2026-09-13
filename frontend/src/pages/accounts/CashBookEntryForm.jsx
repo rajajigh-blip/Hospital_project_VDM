@@ -59,15 +59,23 @@ export default function CashBookEntryForm({
   initialGenAccountBankBalance,
   initialBankBalance
 }) {
-  // 5 Modes in ONE FORM: 'CASH', 'CHEQUE', 'ONLINE', 'DEPOSIT', 'DUESHEET'
   const [entryType, setEntryType] = useState(() => {
     if (editTransaction) {
-      if (editTransaction.isDueSheet || editTransaction.dueSheetNo) return 'DUESHEET';
+      const isDue = Boolean(
+        editTransaction.isDueSheet || 
+        editTransaction.dueSheetNo || 
+        editTransaction.entryType === 'DUESHEET' || 
+        (editTransaction.voucherNo && String(editTransaction.voucherNo).toUpperCase().startsWith('DS-')) || 
+        String(editTransaction.ledgerName || '').toLowerCase().includes('due sheet') ||
+        (typeof editTransaction.ledger === 'object' && String(editTransaction.ledger?.ledgerName || '').toLowerCase().includes('due sheet'))
+      );
+      if (isDue) return 'DUESHEET';
       if (editTransaction.paymentMode === 'ONLINE' || editTransaction.refNo || editTransaction.utrNo) return 'ONLINE';
       if (editTransaction.isContra || editTransaction.entryType === 'DEPOSIT') return 'DEPOSIT';
       if (editTransaction.chequeNo || editTransaction.transactionMode === 'BANK') return 'CHEQUE';
       return 'CASH';
     }
+    if (defaultLedger && defaultLedger.toLowerCase().includes('due sheet')) return 'DUESHEET';
     return initialEntryType || 'CASH';
   });
 
@@ -327,26 +335,34 @@ export default function CashBookEntryForm({
   // If editing an existing transaction
   useEffect(() => {
     if (editTransaction) {
-      const isDue = Boolean(editTransaction.isDueSheet || editTransaction.dueSheetNo);
-      const isOnline = editTransaction.paymentMode === 'ONLINE' || editTransaction.refNo || editTransaction.utrNo;
-      const isDep = editTransaction.isContra || editTransaction.entryType === 'DEPOSIT';
+      const isDue = Boolean(
+        editTransaction.isDueSheet || 
+        editTransaction.dueSheetNo || 
+        editTransaction.entryType === 'DUESHEET' ||
+        (editTransaction.voucherNo && String(editTransaction.voucherNo).toUpperCase().startsWith('DS-')) ||
+        String(editTransaction.ledgerName || '').toLowerCase().includes('due sheet') ||
+        (typeof editTransaction.ledger === 'object' && String(editTransaction.ledger?.ledgerName || '').toLowerCase().includes('due sheet'))
+      );
+      const isOnline = !isDue && (editTransaction.paymentMode === 'ONLINE' || editTransaction.refNo || editTransaction.utrNo);
+      const isDep = !isDue && (editTransaction.isContra || editTransaction.entryType === 'DEPOSIT');
       const isChq = !isOnline && !isDep && !isDue && (editTransaction.chequeNo || editTransaction.transactionMode === 'BANK');
       
       setEntryType(isDue ? 'DUESHEET' : isOnline ? 'ONLINE' : isDep ? 'DEPOSIT' : isChq ? 'CHEQUE' : 'CASH');
       
       // Accurately resolve transaction date
-      const rawDate = editTransaction.transactionDate || editTransaction.date || editTransaction.chequeDate;
+      const rawDate = editTransaction.transactionDate || editTransaction.date || editTransaction.chequeDate || editTransaction.entryDate;
       const formattedDate = rawDate ? (String(rawDate).includes('T') ? rawDate.split('T')[0] : String(rawDate).slice(0, 10)) : getTodayISO();
 
       // Accurately resolve ledger name
       const ledgerNameResolved = (typeof editTransaction.ledger === 'object' && editTransaction.ledger?.ledgerName)
         ? editTransaction.ledger.ledgerName
-        : (editTransaction.ledgerName || (typeof editTransaction.ledger === 'string' ? editTransaction.ledger : '') || editTransaction.head || 'UDPR');
+        : (editTransaction.ledgerName || (typeof editTransaction.ledger === 'string' ? editTransaction.ledger : '') || editTransaction.head || (isDue ? 'Due Sheet' : 'UDPR'));
 
       // Accurately resolve Receipt vs Payment
       const isReceipt = editTransaction.type === 'RECEIPT' ||
         editTransaction.cashFlowType === 'Received' ||
-        (Number(editTransaction.receiptAmount) > 0) ||
+        (Number(editTransaction.receiptAmount) > 0 && Number(editTransaction.expenditureAmount) === 0) ||
+        String(editTransaction.receivedPayment || '').toLowerCase() === 'received' ||
         String(editTransaction.details || '').toUpperCase().startsWith('RECEIVED') ||
         String(editTransaction.particulars || '').toUpperCase().startsWith('RECEIVED') ||
         String(editTransaction.paymentDetails || '').includes('Receipt');
@@ -354,12 +370,12 @@ export default function CashBookEntryForm({
       // Accurately resolve amount
       const amountVal = (editTransaction.amount !== undefined && editTransaction.amount !== null && String(editTransaction.amount) !== '')
         ? String(editTransaction.amount)
-        : (editTransaction.receiptAmount ? String(editTransaction.receiptAmount) : (editTransaction.expenditureAmount ? String(editTransaction.expenditureAmount) : ''));
+        : (editTransaction.expenditureAmount ? String(editTransaction.expenditureAmount) : (editTransaction.receiptAmount ? String(editTransaction.receiptAmount) : ''));
 
       // Accurately resolve description / particulars / notes
-      const particularsVal = editTransaction.details || editTransaction.particulars || editTransaction.payee || editTransaction.paidTo || '';
+      const particularsVal = editTransaction.details || editTransaction.particulars || editTransaction.payee || editTransaction.paidTo || editTransaction.employeeName || '';
       const purposeVal = editTransaction.notes || editTransaction.purpose || editTransaction.chequePurpose || editTransaction.details || '';
-      const chequeNoVal = editTransaction.chequeNo || editTransaction.refNo || '';
+      const chequeNoVal = editTransaction.chequeNo || editTransaction.referenceNumber || editTransaction.refNo || '';
       
       setFormData(prev => ({
         ...prev,
@@ -395,24 +411,32 @@ export default function CashBookEntryForm({
         payInSlipNo: editTransaction.challanNo || chequeNoVal || '',
         depositPurpose: editTransaction.notes || purposeVal || prev.depositPurpose,
 
-        dueSheetNo: editTransaction.dueSheetNo || prev.dueSheetNo,
-        dueSheetReceivedPayment: isReceipt ? 'Receipt' : (editTransaction.receivedPayment || prev.dueSheetReceivedPayment),
-        dueSheetInvoiceStatus: editTransaction.invoiceStatus || prev.dueSheetInvoiceStatus,
+        dueSheetNo: editTransaction.dueSheetNo || editTransaction.voucherNo || prev.dueSheetNo,
+        dueSheetReceivedPayment: editTransaction.receivedPayment || (isReceipt ? 'Received' : 'Payment'),
+        dueSheetInvoiceStatus: editTransaction.invoiceStatus || prev.dueSheetInvoiceStatus || 'Invoice received',
         dueSheetEntryDate: formattedDate,
-        dueSheetReferenceType: editTransaction.referenceType || (chequeNoVal ? 'Cheque' : 'TRF'),
-        dueSheetReferenceNumber: editTransaction.referenceNumber || chequeNoVal || prev.dueSheetReferenceNumber,
+        dueSheetReferenceType: editTransaction.referenceType || (chequeNoVal && chequeNoVal !== '-' ? 'Cheque' : 'Transfer'),
+        dueSheetReferenceNumber: editTransaction.referenceNumber || (chequeNoVal !== '-' ? chequeNoVal : '') || prev.dueSheetReferenceNumber,
         dueSheetDetails: particularsVal || purposeVal || prev.dueSheetDetails,
-        dueSheetTransferMode: editTransaction.transferMode || editTransaction.transactionMode || prev.dueSheetTransferMode
+        dueSheetTransferMode: (editTransaction.transferMode || editTransaction.transactionMode || prev.dueSheetTransferMode || 'BANK').toUpperCase()
       }));
     }
   }, [editTransaction]);
 
   const handleChange = (e) => {
     const { name, value } = e.target;
-    setFormData(prev => ({
-      ...prev,
-      [name]: value
-    }));
+    setFormData(prev => {
+      const updated = {
+        ...prev,
+        [name]: value
+      };
+      if (name === 'dueSheetEntryDate') {
+        updated.date = value;
+      } else if (name === 'date' && entryType === 'DUESHEET') {
+        updated.dueSheetEntryDate = value;
+      }
+      return updated;
+    });
   };
 
   // Amount Handling: Support decimal values up to 2 digits across all modes (e.g. 3,44,56,456.56)
@@ -660,10 +684,15 @@ export default function CashBookEntryForm({
         ? (rawParticulars ? `RECEIVED - ${rawParticulars}` : 'RECEIVED')
         : (rawParticulars || 'PAYMENT');
 
-      // Resolve numeric ID for SQL database
       const rawId = editTransaction?.id || editTransaction?._id;
       const isNumericId = rawId !== undefined && rawId !== null && !isNaN(Number(rawId)) && Number(rawId) > 0;
       let numericId = isNumericId ? Number(rawId) : null;
+      if (!numericId && typeof rawId === 'string') {
+        const cleanedId = rawId.replace(/[^0-9]/g, '');
+        if (cleanedId && !isNaN(Number(cleanedId)) && Number(cleanedId) > 0) {
+          numericId = Number(cleanedId);
+        }
+      }
 
       // If not yet numeric ID, check local transactions or cached lists
       if (!numericId) {
