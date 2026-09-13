@@ -63,6 +63,12 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
     openingTotal: 554489
   });
 
+  const isDueSheetView = Boolean(
+    ledgerFilter === 'Due Sheet' ||
+    ledgerFilter?.toLowerCase().includes('due sheet') ||
+    initialLedger?.toLowerCase().includes('due sheet')
+  );
+
   // Pagination
   const [page, setPage] = useState(0);
   const [rowsPerPage, setRowsPerPage] = useState(50);
@@ -927,111 +933,47 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
         </div>
       </div>
 
-      {/* Compact Summary Cards */}
-      <div className="stats-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: '12px', marginBottom: '14px' }}>
-        <div className="stat-card" style={{ backgroundColor: '#f8fafc', padding: '10px 14px', borderRadius: '8px', borderLeft: '4px solid #64748b', display: 'flex', alignItems: 'center', gap: '12px', boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}>
-          <div className="stat-icon" style={{ backgroundColor: '#e2e8f0', color: '#475569', width: '32px', height: '32px', borderRadius: '6px', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-            <Calendar size={16} />
+      {/* Compact Summary Cards (Hidden in Due Sheet view as per user instruction) */}
+      {!isDueSheetView && (
+        <div className="stats-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: '12px', marginBottom: '14px' }}>
+          <div className="stat-card" style={{ backgroundColor: '#f8fafc', padding: '10px 14px', borderRadius: '8px', borderLeft: '4px solid #64748b', display: 'flex', alignItems: 'center', gap: '12px', boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}>
+            <div className="stat-icon" style={{ backgroundColor: '#e2e8f0', color: '#475569', width: '32px', height: '32px', borderRadius: '6px', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+              <Calendar size={16} />
+            </div>
+            <div className="stat-details" style={{ overflow: 'hidden' }}>
+              <h3 style={{ fontSize: '0.75rem', fontWeight: '600', color: '#64748b', margin: 0, textTransform: 'uppercase', letterSpacing: '0.02em', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>Opening Balance</h3>
+              <p className="stat-number" style={{ fontSize: '1.75rem', fontWeight: '800', color: '#1e293b', margin: '2px 0 0 0', lineHeight: 1.2 }}>₹ {formatINR(openingBalance)}</p>
+            </div>
           </div>
-          <div className="stat-details" style={{ overflow: 'hidden' }}>
-            <h3 style={{ fontSize: '0.75rem', fontWeight: '600', color: '#64748b', margin: 0, textTransform: 'uppercase', letterSpacing: '0.02em', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>Opening Balance</h3>
-            <p className="stat-number" style={{ fontSize: '1.75rem', fontWeight: '800', color: '#1e293b', margin: '2px 0 0 0', lineHeight: 1.2 }}>₹ {formatINR(openingBalance)}</p>
+          
+          <div className="stat-card" style={{ backgroundColor: '#f0fdf4', padding: '10px 14px', borderRadius: '8px', borderLeft: '4px solid #22c55e', display: 'flex', alignItems: 'center', gap: '12px', boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}>
+            <div className="stat-icon" style={{ backgroundColor: '#dcfce7', color: '#16a34a', width: '32px', height: '32px', borderRadius: '6px', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+              <IndianRupee size={16} />
+            </div>
+            <div className="stat-details" style={{ overflow: 'hidden' }}>
+              <h3 style={{ fontSize: '0.75rem', fontWeight: '600', color: '#166534', margin: 0, textTransform: 'uppercase', letterSpacing: '0.02em', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>Total Receipts</h3>
+              <p className="stat-number" style={{ fontSize: '1.75rem', fontWeight: '800', color: '#15803d', margin: '2px 0 0 0', lineHeight: 1.2 }}>₹ {formatINR(totalReceipts)}</p>
+            </div>
           </div>
-        </div>
-        
-        <div className="stat-card" style={{ backgroundColor: '#f0fdf4', padding: '10px 14px', borderRadius: '8px', borderLeft: '4px solid #22c55e', display: 'flex', alignItems: 'center', gap: '12px', boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}>
-          <div className="stat-icon" style={{ backgroundColor: '#dcfce7', color: '#16a34a', width: '32px', height: '32px', borderRadius: '6px', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-            <IndianRupee size={16} />
-          </div>
-          <div className="stat-details" style={{ overflow: 'hidden' }}>
-            <h3 style={{ fontSize: '0.75rem', fontWeight: '600', color: '#166534', margin: 0, textTransform: 'uppercase', letterSpacing: '0.02em', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>Total Receipts</h3>
-            <p className="stat-number" style={{ fontSize: '1.75rem', fontWeight: '800', color: '#15803d', margin: '2px 0 0 0', lineHeight: 1.2 }}>₹ {formatINR(totalReceipts)}</p>
-          </div>
-        </div>
 
-        <div className="stat-card" style={{ backgroundColor: '#fef2f2', padding: '10px 14px', borderRadius: '8px', borderLeft: '4px solid #ef4444', display: 'flex', alignItems: 'center', gap: '12px', boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}>
-          <div className="stat-icon" style={{ backgroundColor: '#fee2e2', color: '#dc2626', width: '32px', height: '32px', borderRadius: '6px', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-            <IndianRupee size={16} />
+          <div className="stat-card" style={{ backgroundColor: '#fef2f2', padding: '10px 14px', borderRadius: '8px', borderLeft: '4px solid #ef4444', display: 'flex', alignItems: 'center', gap: '12px', boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}>
+            <div className="stat-icon" style={{ backgroundColor: '#fee2e2', color: '#dc2626', width: '32px', height: '32px', borderRadius: '6px', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+              <IndianRupee size={16} />
+            </div>
+            <div className="stat-details" style={{ overflow: 'hidden' }}>
+              <h3 style={{ fontSize: '0.75rem', fontWeight: '600', color: '#991b1b', margin: 0, textTransform: 'uppercase', letterSpacing: '0.02em', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>Total Payments</h3>
+              <p className="stat-number" style={{ fontSize: '1.75rem', fontWeight: '800', color: '#b91c1c', margin: '2px 0 0 0', lineHeight: 1.2 }}>₹ {formatINR(totalPayments)}</p>
+            </div>
           </div>
-          <div className="stat-details" style={{ overflow: 'hidden' }}>
-            <h3 style={{ fontSize: '0.75rem', fontWeight: '600', color: '#991b1b', margin: 0, textTransform: 'uppercase', letterSpacing: '0.02em', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>Total Payments</h3>
-            <p className="stat-number" style={{ fontSize: '1.75rem', fontWeight: '800', color: '#b91c1c', margin: '2px 0 0 0', lineHeight: 1.2 }}>₹ {formatINR(totalPayments)}</p>
-          </div>
-        </div>
 
-        <div className="stat-card" style={{ backgroundColor: '#f0f9ff', padding: '10px 14px', borderRadius: '8px', borderLeft: '4px solid #0ea5e9', display: 'flex', alignItems: 'center', gap: '12px', boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}>
-          <div className="stat-icon" style={{ backgroundColor: '#e0f2fe', color: '#0284c7', width: '32px', height: '32px', borderRadius: '6px', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-            <Calendar size={16} />
-          </div>
-          <div className="stat-details" style={{ overflow: 'hidden' }}>
-            <h3 style={{ fontSize: '0.75rem', fontWeight: '600', color: '#075985', margin: 0, textTransform: 'uppercase', letterSpacing: '0.02em', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>Closing Balance</h3>
-            <p className="stat-number" style={{ fontSize: '1.75rem', fontWeight: '800', color: '#0369a1', margin: '2px 0 0 0', lineHeight: 1.2 }}>₹ {formatINR(closingBalance)}</p>
-          </div>
-        </div>
-      </div>
-
-      {/* Due Sheet 1 to 8 Ledgers Breakdown Table (Exact match to requested report) */}
-      {(ledgerFilter === 'Due Sheet' || ledgerFilter?.toLowerCase().includes('due sheet') || initialLedger?.toLowerCase().includes('due sheet')) && (
-        <div style={{ 
-          backgroundColor: '#ffffff', 
-          borderRadius: '8px', 
-          border: '1.5px solid #0f172a', 
-          boxShadow: '0 4px 12px rgba(0,0,0,0.08)', 
-          marginBottom: '16px',
-          overflow: 'hidden',
-          maxWidth: '850px'
-        }}>
-          <div style={{ backgroundColor: '#f1f5f9', padding: '10px 16px', borderBottom: '1.5px solid #0f172a', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-            <span style={{ fontWeight: '800', color: '#0f172a', fontSize: '1rem', display: 'flex', alignItems: 'center', gap: '8px' }}>
-              📊 General Account (Ledgers 1 to 8) Details Report / லெட்ஜர் 1 முதல் 8 வரை அறிக்கை
-            </span>
-            <span style={{ fontSize: '0.75rem', fontWeight: '700', backgroundColor: '#e2e8f0', color: '#334155', padding: '3px 8px', borderRadius: '4px' }}>
-              1 - 8 Ledgers Only
-            </span>
-          </div>
-          <div style={{ overflowX: 'auto' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'right', fontSize: '0.95rem' }}>
-              <thead>
-                <tr style={{ backgroundColor: '#f8fafc', borderBottom: '2px solid #0f172a' }}>
-                  <th style={{ padding: '8px 14px', textAlign: 'left', fontWeight: '800', color: '#0f172a', borderRight: '1px solid #cbd5e1' }}>Details Report</th>
-                  <th style={{ padding: '8px 14px', textAlign: 'right', fontWeight: '800', color: '#0f172a', borderRight: '1px solid #cbd5e1' }}>Cash (Rs)</th>
-                  <th style={{ padding: '8px 14px', textAlign: 'right', fontWeight: '800', color: '#0f172a', borderRight: '1px solid #cbd5e1' }}>Bank (Rs)</th>
-                  <th style={{ padding: '8px 14px', textAlign: 'right', fontWeight: '800', color: '#0f172a' }}>Total</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr style={{ borderBottom: '1px solid #cbd5e1' }}>
-                  <td style={{ padding: '8px 14px', textAlign: 'left', fontWeight: '700', color: '#1e293b', borderRight: '1px solid #cbd5e1' }}>Opening Balance</td>
-                  <td style={{ padding: '8px 14px', fontWeight: '700', color: '#0f172a', borderRight: '1px solid #cbd5e1' }}>{formatReportAmt(dueSheetDetailsReport.openingCash)}</td>
-                  <td style={{ padding: '8px 14px', fontWeight: '700', color: '#0f172a', borderRight: '1px solid #cbd5e1' }}>{formatReportAmt(dueSheetDetailsReport.openingBank)}</td>
-                  <td style={{ padding: '8px 14px', fontWeight: '800', color: '#0369a1' }}>{formatReportAmt(dueSheetDetailsReport.openingTotal)}</td>
-                </tr>
-                <tr style={{ borderBottom: '1px solid #cbd5e1' }}>
-                  <td style={{ padding: '8px 14px', textAlign: 'left', fontWeight: '700', color: '#1e293b', borderRight: '1px solid #cbd5e1' }}>Received</td>
-                  <td style={{ padding: '8px 14px', fontWeight: '700', color: '#15803d', borderRight: '1px solid #cbd5e1' }}>{formatReportAmt(dueSheetDetailsReport.receivedCash)}</td>
-                  <td style={{ padding: '8px 14px', fontWeight: '700', color: '#15803d', borderRight: '1px solid #cbd5e1' }}>{formatReportAmt(dueSheetDetailsReport.receivedBank)}</td>
-                  <td style={{ padding: '8px 14px', fontWeight: '800', color: '#15803d' }}>{formatReportAmt(dueSheetDetailsReport.receivedTotal)}</td>
-                </tr>
-                <tr style={{ borderBottom: '1px solid #cbd5e1', backgroundColor: '#f8fafc' }}>
-                  <td style={{ padding: '8px 14px', textAlign: 'left', fontWeight: '800', color: '#0f172a', borderRight: '1px solid #cbd5e1' }}>Grand</td>
-                  <td style={{ padding: '8px 14px', fontWeight: '800', color: '#0f172a', borderRight: '1px solid #cbd5e1' }}>{formatReportAmt(dueSheetDetailsReport.grandCash)}</td>
-                  <td style={{ padding: '8px 14px', fontWeight: '800', color: '#0f172a', borderRight: '1px solid #cbd5e1' }}>{formatReportAmt(dueSheetDetailsReport.grandBank)}</td>
-                  <td style={{ padding: '8px 14px', fontWeight: '900', color: '#0f172a' }}>{formatReportAmt(dueSheetDetailsReport.grandTotal)}</td>
-                </tr>
-                <tr style={{ borderBottom: '1px solid #cbd5e1', backgroundColor: '#fff5f5' }}>
-                  <td style={{ padding: '8px 14px', textAlign: 'left', fontWeight: '800', color: '#b91c1c', borderRight: '1px solid #cbd5e1' }}>Payments</td>
-                  <td style={{ padding: '8px 14px', fontWeight: '700', color: '#b91c1c', borderRight: '1px solid #cbd5e1' }}>{formatReportAmt(dueSheetDetailsReport.paymentsCash)}</td>
-                  <td style={{ padding: '8px 14px', fontWeight: '700', color: '#b91c1c', borderRight: '1px solid #cbd5e1' }}>{formatReportAmt(dueSheetDetailsReport.paymentsBank)}</td>
-                  <td style={{ padding: '8px 14px', fontWeight: '800', color: '#b91c1c' }}>{formatReportAmt(dueSheetDetailsReport.paymentsTotal)}</td>
-                </tr>
-                <tr style={{ backgroundColor: '#ecfdf5', borderTop: '2px solid #059669' }}>
-                  <td style={{ padding: '10px 14px', textAlign: 'left', fontWeight: '800', color: '#047857', borderRight: '1px solid #a7f3d0' }}>Balance Now</td>
-                  <td style={{ padding: '10px 14px', fontWeight: '800', color: '#047857', borderRight: '1px solid #a7f3d0' }}>{formatReportAmt(dueSheetDetailsReport.balanceCash)}</td>
-                  <td style={{ padding: '10px 14px', fontWeight: '800', color: '#047857', borderRight: '1px solid #a7f3d0' }}>{formatReportAmt(dueSheetDetailsReport.balanceBank)}</td>
-                  <td style={{ padding: '10px 14px', fontWeight: '900', fontSize: '1.05rem', color: '#047857' }}>{formatReportAmt(dueSheetDetailsReport.balanceTotal)}</td>
-                </tr>
-              </tbody>
-            </table>
+          <div className="stat-card" style={{ backgroundColor: '#f0f9ff', padding: '10px 14px', borderRadius: '8px', borderLeft: '4px solid #0ea5e9', display: 'flex', alignItems: 'center', gap: '12px', boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}>
+            <div className="stat-icon" style={{ backgroundColor: '#e0f2fe', color: '#0284c7', width: '32px', height: '32px', borderRadius: '6px', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+              <Calendar size={16} />
+            </div>
+            <div className="stat-details" style={{ overflow: 'hidden' }}>
+              <h3 style={{ fontSize: '0.75rem', fontWeight: '600', color: '#075985', margin: 0, textTransform: 'uppercase', letterSpacing: '0.02em', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>Closing Balance</h3>
+              <p className="stat-number" style={{ fontSize: '1.75rem', fontWeight: '800', color: '#0369a1', margin: '2px 0 0 0', lineHeight: 1.2 }}>₹ {formatINR(closingBalance)}</p>
+            </div>
           </div>
         </div>
       )}
@@ -1172,6 +1114,66 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
           </div>
         )}
       </div>
+
+      {/* Due Sheet 1 to 8 Ledgers Breakdown Table at the Bottom (Exact match to requested report) */}
+      {isDueSheetView && (
+        <div style={{ 
+          marginTop: '20px',
+          marginBottom: '24px',
+          maxWidth: '850px'
+        }}>
+          <div style={{ 
+            backgroundColor: '#ffffff', 
+            borderRadius: '8px', 
+            border: '2px solid #0f172a', 
+            boxShadow: '0 4px 12px rgba(0,0,0,0.08)', 
+            overflow: 'hidden' 
+          }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'right', fontSize: '0.95rem' }}>
+              <thead>
+                <tr style={{ backgroundColor: '#f1f5f9', borderBottom: '2px solid #0f172a' }}>
+                  <th style={{ padding: '10px 16px', textAlign: 'left', fontWeight: '800', color: '#0f172a', borderRight: '1px solid #cbd5e1' }}>Details Report</th>
+                  <th style={{ padding: '10px 16px', textAlign: 'right', fontWeight: '800', color: '#0f172a', borderRight: '1px solid #cbd5e1' }}>Cash (Rs)</th>
+                  <th style={{ padding: '10px 16px', textAlign: 'right', fontWeight: '800', color: '#0f172a', borderRight: '1px solid #cbd5e1' }}>Bank (Rs)</th>
+                  <th style={{ padding: '10px 16px', textAlign: 'right', fontWeight: '800', color: '#0f172a' }}>Total</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr style={{ borderBottom: '1px solid #cbd5e1' }}>
+                  <td style={{ padding: '10px 16px', textAlign: 'left', fontWeight: '700', color: '#1e293b', borderRight: '1px solid #cbd5e1' }}>Opening Balance</td>
+                  <td style={{ padding: '10px 16px', fontWeight: '700', color: '#0f172a', borderRight: '1px solid #cbd5e1' }}>{formatReportAmt(dueSheetDetailsReport.openingCash)}</td>
+                  <td style={{ padding: '10px 16px', fontWeight: '700', color: '#0f172a', borderRight: '1px solid #cbd5e1' }}>{formatReportAmt(dueSheetDetailsReport.openingBank)}</td>
+                  <td style={{ padding: '10px 16px', fontWeight: '800', color: '#0369a1' }}>{formatReportAmt(dueSheetDetailsReport.openingTotal)}</td>
+                </tr>
+                <tr style={{ borderBottom: '1px solid #cbd5e1' }}>
+                  <td style={{ padding: '10px 16px', textAlign: 'left', fontWeight: '700', color: '#1e293b', borderRight: '1px solid #cbd5e1' }}>Received</td>
+                  <td style={{ padding: '10px 16px', fontWeight: '700', color: '#15803d', borderRight: '1px solid #cbd5e1' }}>{formatReportAmt(dueSheetDetailsReport.receivedCash)}</td>
+                  <td style={{ padding: '10px 16px', fontWeight: '700', color: '#15803d', borderRight: '1px solid #cbd5e1' }}>{formatReportAmt(dueSheetDetailsReport.receivedBank)}</td>
+                  <td style={{ padding: '10px 16px', fontWeight: '800', color: '#15803d' }}>{formatReportAmt(dueSheetDetailsReport.receivedTotal)}</td>
+                </tr>
+                <tr style={{ borderBottom: '1px solid #cbd5e1', backgroundColor: '#f8fafc' }}>
+                  <td style={{ padding: '10px 16px', textAlign: 'left', fontWeight: '800', color: '#0f172a', borderRight: '1px solid #cbd5e1' }}>Grand</td>
+                  <td style={{ padding: '10px 16px', fontWeight: '800', color: '#0f172a', borderRight: '1px solid #cbd5e1' }}>{formatReportAmt(dueSheetDetailsReport.grandCash)}</td>
+                  <td style={{ padding: '10px 16px', fontWeight: '800', color: '#0f172a', borderRight: '1px solid #cbd5e1' }}>{formatReportAmt(dueSheetDetailsReport.grandBank)}</td>
+                  <td style={{ padding: '10px 16px', fontWeight: '900', color: '#0f172a' }}>{formatReportAmt(dueSheetDetailsReport.grandTotal)}</td>
+                </tr>
+                <tr style={{ borderBottom: '1px solid #cbd5e1', backgroundColor: '#fff5f5' }}>
+                  <td style={{ padding: '10px 16px', textAlign: 'left', fontWeight: '800', color: '#b91c1c', borderRight: '1px solid #cbd5e1' }}>Payments</td>
+                  <td style={{ padding: '10px 16px', fontWeight: '700', color: '#b91c1c', borderRight: '1px solid #cbd5e1' }}>{formatReportAmt(dueSheetDetailsReport.paymentsCash)}</td>
+                  <td style={{ padding: '10px 16px', fontWeight: '700', color: '#b91c1c', borderRight: '1px solid #cbd5e1' }}>{formatReportAmt(dueSheetDetailsReport.paymentsBank)}</td>
+                  <td style={{ padding: '10px 16px', fontWeight: '800', color: '#b91c1c' }}>{formatReportAmt(dueSheetDetailsReport.paymentsTotal)}</td>
+                </tr>
+                <tr style={{ backgroundColor: '#ecfdf5', borderTop: '2px solid #059669' }}>
+                  <td style={{ padding: '12px 16px', textAlign: 'left', fontWeight: '800', color: '#047857', borderRight: '1px solid #a7f3d0' }}>Balance Now</td>
+                  <td style={{ padding: '12px 16px', fontWeight: '800', color: '#047857', borderRight: '1px solid #a7f3d0' }}>{formatReportAmt(dueSheetDetailsReport.balanceCash)}</td>
+                  <td style={{ padding: '12px 16px', fontWeight: '800', color: '#047857', borderRight: '1px solid #a7f3d0' }}>{formatReportAmt(dueSheetDetailsReport.balanceBank)}</td>
+                  <td style={{ padding: '12px 16px', fontWeight: '900', fontSize: '1.1rem', color: '#047857' }}>{formatReportAmt(dueSheetDetailsReport.balanceTotal)}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
 
       {/* New Entry Modal */}
       {showEntryModal && (
