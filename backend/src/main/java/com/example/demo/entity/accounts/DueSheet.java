@@ -133,4 +133,10 @@ public class DueSheet {
     public void setFinalStatus(String finalStatus) { this.finalStatus = finalStatus; }
     public String getInvoicesJson() { return invoicesJson; }
     public void setInvoicesJson(String invoicesJson) { this.invoicesJson = invoicesJson; }
+
+    @Column(name = "auto_no")
+    private Long autoNo;
+
+    public Long getAutoNo() { return autoNo; }
+    public void setAutoNo(Long autoNo) { this.autoNo = autoNo; }
 }

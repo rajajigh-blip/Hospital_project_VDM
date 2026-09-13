@@ -419,6 +419,8 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
             combined.push({
               id: ds.id || Date.now(),
               _id: ds.id || Date.now(),
+              autoNo: ds.autoNo || ds.autoNumber,
+              autoNumber: ds.autoNo || ds.autoNumber,
               isDueSheet: true,
               entryType: 'DUESHEET',
               dueSheetNo: ds.dueSheetNo,
@@ -483,10 +485,13 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
     if (modeFilter !== 'All' && tx.transactionMode !== modeFilter) match = false;
     
     if (searchTerm) {
-      const term = searchTerm.toLowerCase();
+      const term = searchTerm.toLowerCase().trim();
+      const cleanTerm = term.replace(/^#/, '');
       const details = (tx.details || '').toLowerCase();
       const refNo = (tx.chequeNo || tx.voucherNo || '').toLowerCase();
-      if (!details.includes(term) && !refNo.includes(term) && !tx.id.toString().includes(term)) {
+      const autoNoStr = (tx.autoNo || tx.autoNumber || '').toString();
+      const idStr = (tx.id || '').toString();
+      if (!details.includes(term) && !refNo.includes(term) && !idStr.includes(term) && !autoNoStr.includes(cleanTerm)) {
         match = false;
       }
     }
@@ -670,13 +675,13 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
           {/* Search */}
           <div className="filter-group" style={{ flex: '1 1 220px' }}>
             <label style={{ fontSize: '0.95rem', fontWeight: '700', color: '#0f172a', marginBottom: '6px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <Search size={15} color="#2563eb" /> Search (Particulars/Ref No)
+              <Search size={15} color="#2563eb" /> Search (Auto No / Particulars / Ref No)
             </label>
             <div style={{ position: 'relative' }}>
               <input 
                 type="text" 
                 className="form-control" 
-                placeholder="Search..." 
+                placeholder="Search by #Auto No, particulars, ref no..." 
                 value={searchTerm}
                 onChange={e => setSearchTerm(e.target.value)}
                 style={{ 
@@ -1003,7 +1008,7 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
                 </tr>
               ) : (
                 paginatedData.map((tx, idx) => {
-                  const autoNo = page * rowsPerPage + idx + 1;
+                  const autoNo = tx.autoNo || tx.autoNumber || (page * rowsPerPage + idx + 1);
                   return (
                   <tr key={tx.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
                     <td style={{ padding: '8px 10px', textAlign: 'center', fontWeight: '800', color: '#1e40af', backgroundColor: '#f8fafc', whiteSpace: 'nowrap' }}>
@@ -1013,7 +1018,7 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
                       <button 
                         className="btn btn-sm btn-outline-primary" 
                         style={{ padding: '3px 10px', fontSize: '0.76rem', fontWeight: '600', borderRadius: '6px' }}
-                        onClick={() => { setEditingTx({ ...tx, autoNumber: autoNo }); setShowEntryModal(true); }}
+                        onClick={() => { setEditingTx({ ...tx, autoNo, autoNumber: autoNo }); setShowEntryModal(true); }}
                         title={`Edit Entry #${autoNo}`}
                       >
                         Edit

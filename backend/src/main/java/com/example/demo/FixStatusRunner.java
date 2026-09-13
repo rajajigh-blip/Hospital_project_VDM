@@ -20,8 +20,21 @@ public class FixStatusRunner implements CommandLineRunner {
             try {
                 jdbcTemplate.update("INSERT INTO account_ledger (ledger_name, ledger_number, is_general_bank_component) SELECT 'Due Sheet', 'L013', false WHERE NOT EXISTS (SELECT 1 FROM account_ledger WHERE LOWER(ledger_name) = 'due sheet')");
                 jdbcTemplate.update("UPDATE account_transaction SET ledger_id = (SELECT id FROM account_ledger WHERE LOWER(ledger_name) = 'due sheet' LIMIT 1), details = 'Due Sheet Expense (General Account)' WHERE voucher_no LIKE 'DS-%' OR LOWER(details) LIKE '%due sheet%'");
+                
+                // Initialize auto_no columns and sequence for common auto numbering starting at 1
+                jdbcTemplate.update("ALTER TABLE account_transaction ADD COLUMN IF NOT EXISTS auto_no BIGINT");
+                jdbcTemplate.update("ALTER TABLE due_sheet ADD COLUMN IF NOT EXISTS auto_no BIGINT");
+                jdbcTemplate.update("CREATE SEQUENCE IF NOT EXISTS account_auto_no_seq START WITH 1 INCREMENT BY 1");
+                
+                // Assign sequential auto_no for existing transactions where auto_no is null
+                jdbcTemplate.update("UPDATE account_transaction SET auto_no = sub.rn FROM (" +
+                        "SELECT id, ROW_NUMBER() OVER (ORDER BY id ASC) as rn FROM account_transaction" +
+                        ") sub WHERE account_transaction.id = sub.id AND account_transaction.auto_no IS NULL");
+                
+                // Advance sequence to highest assigned auto_no
+                jdbcTemplate.update("SELECT setval('account_auto_no_seq', COALESCE((SELECT GREATEST(MAX(auto_no), 1) FROM account_transaction), 1))");
             } catch (Exception e) {
-                System.err.println("FixStatusRunner Due Sheet error: " + e.getMessage());
+                System.err.println("FixStatusRunner Auto No error: " + e.getMessage());
             }
             System.out.println("STATUS FIX COMPLETE");
         } catch (Exception e) {

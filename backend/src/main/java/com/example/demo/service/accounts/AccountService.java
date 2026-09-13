@@ -35,6 +35,29 @@ public class AccountService {
     @Autowired
     private ClosingLogRepository closingLogRepository;
 
+    @Autowired
+    private org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
+
+    public synchronized Long getNextAutoNo() {
+        try {
+            Long nextSeq = jdbcTemplate.queryForObject("SELECT nextval('account_auto_no_seq')", Long.class);
+            if (nextSeq != null && nextSeq > 0) {
+                return nextSeq;
+            }
+        } catch (Exception e) {}
+        Long maxTx = transactionRepository.findMaxAutoNo();
+        Long maxDue = dueSheetRepository.findMaxAutoNo();
+        long max = Math.max(maxTx != null ? maxTx : 0, maxDue != null ? maxDue : 0);
+        return max + 1;
+    }
+
+    public synchronized void advanceSequenceIfGreater(Long usedAutoNo) {
+        if (usedAutoNo == null || usedAutoNo <= 0) return;
+        try {
+            jdbcTemplate.update("SELECT setval('account_auto_no_seq', GREATEST(COALESCE((SELECT last_value FROM account_auto_no_seq), 1), ?))", usedAutoNo);
+        } catch (Exception e) {}
+    }
+
     @PostConstruct
     public void initLedgers() {
         if (accountLedgerRepository.count() == 0) {
@@ -123,6 +146,15 @@ public class AccountService {
         if (incoming.getBankAccountNo() != null) existing.setBankAccountNo(incoming.getBankAccountNo());
         if (incoming.getCreatedBy() != null) existing.setCreatedBy(incoming.getCreatedBy());
 
+        // Auto Number update & duplicate prevention
+        if (incoming.getAutoNo() != null && incoming.getAutoNo() > 0) {
+            if (transactionRepository.existsByAutoNoAndIdNot(incoming.getAutoNo(), id)) {
+                throw new RuntimeException("Duplicate Auto Number: #" + incoming.getAutoNo() + " is already assigned to another transaction.");
+            }
+            existing.setAutoNo(incoming.getAutoNo());
+            advanceSequenceIfGreater(incoming.getAutoNo());
+        }
+
         // Validate duplicates excluding current record
         if (existing.getChequeNo() != null && !existing.getChequeNo().trim().isEmpty() && !"-".equals(existing.getChequeNo().trim())) {
             if (transactionRepository.existsByChequeNoAndIdNot(existing.getChequeNo(), id)) {
@@ -140,6 +172,16 @@ public class AccountService {
 
     @Transactional
     public AccountTransaction addTransaction(AccountTransaction transaction) {
+        // Unified sequential Auto Number across all ledgers
+        if (transaction.getAutoNo() == null || transaction.getAutoNo() <= 0) {
+            transaction.setAutoNo(getNextAutoNo());
+        } else {
+            if (transactionRepository.existsByAutoNo(transaction.getAutoNo())) {
+                throw new RuntimeException("Duplicate Auto Number: #" + transaction.getAutoNo() + " is already assigned to another transaction.");
+            }
+            advanceSequenceIfGreater(transaction.getAutoNo());
+        }
+
         if (transaction.getVoucherNo() != null && transaction.getVoucherNo().trim().isEmpty()) {
             transaction.setVoucherNo(null);
         }

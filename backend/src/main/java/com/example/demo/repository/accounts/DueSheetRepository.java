@@ -12,4 +12,11 @@ public interface DueSheetRepository extends JpaRepository<DueSheet, Long> {
     List<DueSheet> findByEntryDateBetweenOrderByEntryDateAsc(LocalDate startDate, LocalDate endDate);
     List<DueSheet> findByEntryDateBeforeOrderByEntryDateAsc(LocalDate date);
     List<DueSheet> findByStatus(DueSheet.DueSheetStatus status);
+
+    @org.springframework.data.jpa.repository.Query("SELECT MAX(d.autoNo) FROM DueSheet d")
+    Long findMaxAutoNo();
+
+    boolean existsByAutoNo(Long autoNo);
+    boolean existsByAutoNoAndIdNot(Long autoNo, Long id);
+    java.util.Optional<DueSheet> findByAutoNo(Long autoNo);
 }

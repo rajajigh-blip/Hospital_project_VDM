@@ -67,6 +67,11 @@ public class AccountController {
         ));
     }
 
+    @GetMapping("/next-auto-no")
+    public ResponseEntity<Map<String, Long>> getNextAutoNo() {
+        return ResponseEntity.ok(Map.of("nextAutoNo", accountService.getNextAutoNo()));
+    }
+
     @GetMapping("/ledgers")
     public ResponseEntity<List<AccountLedger>> getLedgers() {
         return ResponseEntity.ok(accountService.getAllLedgers());
@@ -130,12 +135,21 @@ public class AccountController {
         if (dueSheet.getBalance() == null) {
             dueSheet.setBalance(dueSheet.getExpenditureAmount().subtract(dueSheet.getAdjustedAmount()));
         }
+        if (dueSheet.getAutoNo() == null || dueSheet.getAutoNo() <= 0) {
+            dueSheet.setAutoNo(accountService.getNextAutoNo());
+        } else {
+            accountService.advanceSequenceIfGreater(dueSheet.getAutoNo());
+        }
         return ResponseEntity.ok(dueSheetRepository.save(dueSheet));
     }
 
     @PutMapping("/duesheet/{id}")
     public ResponseEntity<DueSheet> updateDueSheet(@PathVariable Long id, @RequestBody DueSheet incoming) {
         return dueSheetRepository.findById(id).map(existing -> {
+            if (incoming.getAutoNo() != null && incoming.getAutoNo() > 0) {
+                existing.setAutoNo(incoming.getAutoNo());
+                accountService.advanceSequenceIfGreater(incoming.getAutoNo());
+            }
             if (incoming.getDueSheetNo() != null) existing.setDueSheetNo(incoming.getDueSheetNo());
             if (incoming.getReceivedPayment() != null) existing.setReceivedPayment(incoming.getReceivedPayment());
             if (incoming.getInvoiceStatus() != null) existing.setInvoiceStatus(incoming.getInvoiceStatus());

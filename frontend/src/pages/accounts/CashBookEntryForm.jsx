@@ -168,9 +168,33 @@ export default function CashBookEntryForm({
     return String(maxNum + 1).padStart(6, '0');
   }, [transactions]);
 
+  // Auto Number calculation and sequence sync (Cross-Ledger Scope 1 -> 2 -> 3 ...)
+  const calculateNextAutoNo = () => {
+    let max = 0;
+    const highestStored = Number(localStorage.getItem('ghvdm_highest_auto_no') || 0);
+    if (highestStored > max) max = highestStored;
+
+    const combined = [
+      ...(Array.isArray(transactions) ? transactions : []),
+      ...(JSON.parse(localStorage.getItem('ghvdm_cash_flow_transactions') || '[]')),
+      ...(existingDueSheets || []),
+      ...(JSON.parse(localStorage.getItem('petty_cash_temporary_advance_data_v5') || '[]'))
+    ];
+
+    combined.forEach(t => {
+      const n = Number(t.autoNo || t.autoNumber);
+      if (!isNaN(n) && n > max) {
+        max = n;
+      }
+    });
+
+    return max + 1;
+  };
+
   // Form State
   const [formData, setFormData] = useState({
     // Common
+    autoNo: '',
     date: getTodayISO(),
     head: defaultLedger && defaultLedger !== 'All' ? defaultLedger : (accountHeads[0]?.ledgerName || 'UDPR'),
     amount: '',
@@ -217,6 +241,38 @@ export default function CashBookEntryForm({
     dueSheetDetails: '',
     dueSheetTransferMode: 'BANK'
   });
+
+  // Sync next Auto Number from local sequence and API sequence
+  useEffect(() => {
+    if (editTransaction) {
+      const num = editTransaction.autoNo || editTransaction.autoNumber || editTransaction.id || '';
+      setFormData(prev => ({ ...prev, autoNo: num }));
+    } else {
+      const localNext = calculateNextAutoNo();
+      setFormData(prev => ({ ...prev, autoNo: localNext }));
+
+      // Authoritative sequence sync from PostgreSQL backend
+      const token = localStorage.getItem('token') || localStorage.getItem('accountsToken') || '';
+      fetch(`${API_BASE_URL}/api/accounts/next-auto-no`, {
+        headers: { ...(token ? { 'Authorization': `Bearer ${token}` } : {}) }
+      })
+        .then(res => res.ok ? res.json() : null)
+        .then(data => {
+          if (data && data.nextAutoNo) {
+            const serverNum = Number(data.nextAutoNo);
+            const finalNum = Math.max(serverNum, localNext);
+            localStorage.setItem('ghvdm_highest_auto_no', finalNum);
+            setFormData(prev => {
+              if (!editTransaction) {
+                return { ...prev, autoNo: finalNum };
+              }
+              return prev;
+            });
+          }
+        })
+        .catch(err => console.warn('Could not fetch next autoNo:', err));
+    }
+  }, [editTransaction, transactions, existingDueSheets]);
 
   // Live balance snapshot for deposit & ledger calculation
   const [currentBalances, setCurrentBalances] = useState({
@@ -378,6 +434,7 @@ export default function CashBookEntryForm({
       
       setFormData(prev => ({
         ...prev,
+        autoNo: editTransaction.autoNo || editTransaction.autoNumber || editTransaction.id || prev.autoNo,
         date: formattedDate,
         head: ledgerNameResolved,
         amount: amountVal,
@@ -574,7 +631,53 @@ export default function CashBookEntryForm({
     e.preventDefault();
     setMsg({ type: '', text: '' });
 
-    // Strict validation
+    // Strict Auto Number validation
+    const parsedAutoNo = Number(formData.autoNo);
+    if (!parsedAutoNo || isNaN(parsedAutoNo) || parsedAutoNo <= 0) {
+      setMsg({ type: 'error', text: 'Please enter a valid positive Auto Number (வரிசை எண்).' });
+      return;
+    }
+
+    // Duplicate check across all records (No duplicate Auto Number allowed)
+    const allKnownTransactions = [
+      ...(Array.isArray(transactions) ? transactions : []),
+      ...(JSON.parse(localStorage.getItem('ghvdm_cash_flow_transactions') || '[]')),
+      ...(existingDueSheets || []),
+      ...(JSON.parse(localStorage.getItem('petty_cash_temporary_advance_data_v5') || '[]'))
+    ];
+
+    const currentEditId = editTransaction?.id || editTransaction?._id;
+    const currentVoucher = editTransaction?.voucherNo;
+    const currentDueSheetNo = editTransaction?.dueSheetNo;
+
+    const dupRecord = allKnownTransactions.find(t => {
+      const itemAutoNo = Number(t.autoNo || t.autoNumber);
+      if (!itemAutoNo || itemAutoNo !== parsedAutoNo) return false;
+
+      // Check if it's the exact same entry currently being edited
+      if (editTransaction) {
+        if (currentEditId && (String(t.id) === String(currentEditId) || String(t._id) === String(currentEditId))) {
+          return false;
+        }
+        if (currentVoucher && t.voucherNo === currentVoucher) {
+          return false;
+        }
+        if (currentDueSheetNo && t.dueSheetNo === currentDueSheetNo) {
+          return false;
+        }
+      }
+      return true;
+    });
+
+    if (dupRecord) {
+      setMsg({
+        type: 'error',
+        text: `Duplicate Auto Number #${parsedAutoNo} is already assigned to another entry (${dupRecord.voucherNo || dupRecord.details || 'Entry'})! Duplicate numbers are not allowed.`
+      });
+      return;
+    }
+
+    // Strict Amount validation
     if (formData.amount === '' || formData.amount === null || formData.amount === undefined) {
       setMsg({ type: 'error', text: 'Please enter a valid amount (e.g. 3,44,56,456.56).' });
       return;
@@ -729,6 +832,7 @@ export default function CashBookEntryForm({
 
       const apiPayload = {
         ...(numericId ? { id: numericId } : {}),
+        autoNo: parsedAutoNo,
         ledger: ledgerObj,
         transactionDate: formData.date || getTodayISO(),
         voucherNo: txVoucherNo,
@@ -748,6 +852,7 @@ export default function CashBookEntryForm({
         const currentDueSheetNo = formData.dueSheetNo || nextDueSheetNo;
         const duePayload = {
           ...(numericId ? { id: numericId } : {}),
+          autoNo: parsedAutoNo,
           dueSheetNo: currentDueSheetNo,
           receivedPayment: formData.dueSheetReceivedPayment || 'Payment',
           invoiceStatus: formData.dueSheetInvoiceStatus || 'Invoice received',
@@ -826,6 +931,10 @@ export default function CashBookEntryForm({
         }
       }
 
+      // Update highest auto number in localStorage to prevent number reuse across all sessions
+      const prevHighestAuto = Number(localStorage.getItem('ghvdm_highest_auto_no') || 0);
+      localStorage.setItem('ghvdm_highest_auto_no', Math.max(prevHighestAuto, parsedAutoNo));
+
       // 2. Build local authoritative transaction record
       const finalId = savedFromApi?.id || (numericId ? numericId : (editTransaction?.id || editTransaction?._id || ((entryType === 'DUESHEET' ? 'DS-' : 'TXN-') + Date.now())));
       const savedTxRecord = {
@@ -833,6 +942,8 @@ export default function CashBookEntryForm({
         ...(savedFromApi || {}),
         id: finalId,
         _id: finalId,
+        autoNo: parsedAutoNo,
+        autoNumber: parsedAutoNo,
         voucherNo: (entryType === 'DUESHEET') ? (formData.dueSheetNo || nextDueSheetNo) : (savedFromApi?.voucherNo || txVoucherNo),
         dueSheetNo: (entryType === 'DUESHEET') ? (formData.dueSheetNo || nextDueSheetNo) : undefined,
         ledger: (entryType === 'DUESHEET') ? { id: 0, ledgerName: 'General Account' } : ledgerObj,
@@ -845,7 +956,6 @@ export default function CashBookEntryForm({
         paymentDetails: formData.paymentDetails || (isReceipt ? 'Receipt (In)' : 'Payment (Out)'),
         isDueSheet: entryType === 'DUESHEET',
         entryType: entryType,
-        autoNumber: editTransaction?.autoNumber,
         user: editTransaction?.user || 'Admin',
         _updated: true,
         timestamp: new Date().toISOString()
@@ -891,6 +1001,8 @@ export default function CashBookEntryForm({
           const currentList = storedDue ? JSON.parse(storedDue) : [];
           const newDueRecord = {
             id: editTransaction ? editTransaction.id : Date.now(),
+            autoNo: parsedAutoNo,
+            autoNumber: parsedAutoNo,
             dueSheetNo: currentDueSheetNo,
             receivedPayment: formData.dueSheetReceivedPayment,
             invoiceStatus: formData.dueSheetInvoiceStatus,
@@ -1173,7 +1285,7 @@ export default function CashBookEntryForm({
             }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                 <Hash size={16} color="#2563eb" />
-                <span>Auto Number: <strong style={{ color: '#1d4ed8', fontSize: '1.05rem' }}>#{editTransaction.autoNumber || 1}</strong></span>
+                <span>Auto Number: <strong style={{ color: '#1d4ed8', fontSize: '1.05rem' }}>#{formData.autoNo || editTransaction.autoNo || editTransaction.autoNumber || 1}</strong></span>
                 <span style={{ color: '#93c5fd' }}>|</span>
                 <span>Voucher No: <strong style={{ color: '#0f172a' }}>{editTransaction.voucherNo || editTransaction.id || 'N/A'}</strong></span>
                 <span style={{ backgroundColor: '#dcfce7', color: '#15803d', padding: '2px 8px', borderRadius: '6px', fontSize: '0.75rem', fontWeight: '700' }}>
@@ -1312,6 +1424,45 @@ export default function CashBookEntryForm({
       {/* FORM BODY */}
       <form id="cb-active-form" onSubmit={handleSubmit} className="cb-modal-form">
         <div ref={formScrollRef} className="cb-form-scrollable">
+
+          {/* Universal Common Auto Number Row (Across all 13 Ledgers & Modes) */}
+          <div className="cb-form-row" style={{ backgroundColor: '#f0fdf4', border: '1.5px solid #86efac', borderRadius: '8px', padding: '10px 14px', marginBottom: '14px' }}>
+            <div className="cb-number-badge" style={{ backgroundColor: '#16a34a', color: '#ffffff', fontWeight: '800' }}>#</div>
+            <div className="cb-label-wrap">
+              <div className="cb-field-label" style={{ color: '#166534', fontWeight: '700' }}>
+                Auto Number / வரிசை எண் <span className="cb-req-star">*</span>
+              </div>
+              <div style={{ fontSize: '0.74rem', color: '#15803d' }}>
+                Common sequential number across all 13 Ledgers (Editable)
+              </div>
+            </div>
+            <div className="cb-control-wrap" style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+              <div style={{ position: 'relative', width: '180px' }}>
+                <span style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', fontWeight: '800', color: '#16a34a', fontSize: '1rem' }}>#</span>
+                <input 
+                  type="number" 
+                  min="1"
+                  name="autoNo"
+                  value={formData.autoNo || ''} 
+                  onChange={handleChange} 
+                  required 
+                  className="cb-text-input" 
+                  style={{ paddingLeft: '28px', fontWeight: '800', fontSize: '1.05rem', color: '#14532d', borderColor: '#86efac', backgroundColor: '#ffffff' }}
+                  placeholder="Auto No (e.g. 1)"
+                  title="Sequential Auto Number across all ledgers (Editable)"
+                />
+              </div>
+              {editTransaction ? (
+                <span style={{ fontSize: '0.78rem', color: '#1e40af', backgroundColor: '#dbeafe', padding: '4px 10px', borderRadius: '6px', fontWeight: '600' }}>
+                  Editing Entry #{formData.autoNo || editTransaction.autoNo || editTransaction.autoNumber}
+                </span>
+              ) : (
+                <span style={{ fontSize: '0.78rem', color: '#15803d', backgroundColor: '#dcfce7', padding: '4px 10px', borderRadius: '6px', fontWeight: '600' }}>
+                  Next Sequential Number
+                </span>
+              )}
+            </div>
+          </div>
 
         {/* ========================================================= */}
         {/* MODE 1: CASH ENTRY FORM (5 QUESTIONS) */}

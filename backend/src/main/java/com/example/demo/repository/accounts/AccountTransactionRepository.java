@@ -17,4 +17,11 @@ public interface AccountTransactionRepository extends JpaRepository<AccountTrans
     boolean existsByVoucherNoAndIdNot(String voucherNo, Long id);
     List<AccountTransaction> findByChequeNo(String chequeNo);
     List<AccountTransaction> findByVoucherNo(String voucherNo);
+
+    @org.springframework.data.jpa.repository.Query("SELECT MAX(t.autoNo) FROM AccountTransaction t")
+    Long findMaxAutoNo();
+
+    boolean existsByAutoNo(Long autoNo);
+    boolean existsByAutoNoAndIdNot(Long autoNo, Long id);
+    java.util.Optional<AccountTransaction> findByAutoNo(Long autoNo);
 }
