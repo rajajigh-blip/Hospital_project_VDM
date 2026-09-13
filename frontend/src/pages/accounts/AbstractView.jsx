@@ -221,73 +221,147 @@ const normalizeDate = (dateVal) => {
     };
   });
 
-  const sumOpening = ledgersData.reduce((sum, l) => sum + l.openingBalance, 0);
-  const sumReceived = ledgersData.reduce((sum, l) => sum + l.received, 0);
-  const sumExp = ledgersData.reduce((sum, l) => sum + l.expenditure, 0);
-  const sumCash = ledgersData.reduce((sum, l) => sum + l.cash, 0);
-  const sumBank = ledgersData.reduce((sum, l) => sum + l.bank, 0);
+  const ledgers1to8 = ledgersData.slice(0, 8);
+  const ledgers9to12 = ledgersData.slice(8);
+
+  const subtotal1to8 = {
+    openingBalance: ledgers1to8.reduce((sum, l) => sum + l.openingBalance, 0),
+    received: ledgers1to8.reduce((sum, l) => sum + l.received, 0),
+    expenditure: ledgers1to8.reduce((sum, l) => sum + l.expenditure, 0),
+    balance: ledgers1to8.reduce((sum, l) => sum + l.balance, 0),
+    cash: ledgers1to8.reduce((sum, l) => sum + l.cash, 0),
+    bank: ledgers1to8.reduce((sum, l) => sum + l.bank, 0),
+    totalCashBank: ledgers1to8.reduce((sum, l) => sum + l.totalCashBank, 0)
+  };
 
   const dueSheetTotal = Number(dueSheetTotals.total) || 0;
   const dueSheetCash = Number(dueSheetTotals.cash) || 0;
   const dueSheetBank = Number(dueSheetTotals.bank) || (dueSheetTotal - dueSheetCash);
 
-  const finalExp = sumExp + dueSheetTotal;
-  const finalBal = (sumOpening + sumReceived) - finalExp;
-  const finalCash = Math.max(0, sumCash - dueSheetCash);
-  const finalBank = Math.max(0, sumBank - dueSheetBank);
+  const balance1to8AfterDue = {
+    openingBalance: subtotal1to8.openingBalance,
+    received: subtotal1to8.received,
+    expenditure: subtotal1to8.expenditure + dueSheetTotal,
+    balance: subtotal1to8.balance - dueSheetTotal,
+    cash: Math.max(0, subtotal1to8.cash - dueSheetCash),
+    bank: Math.max(0, subtotal1to8.bank - dueSheetBank),
+    totalCashBank: Math.max(0, subtotal1to8.cash - dueSheetCash) + Math.max(0, subtotal1to8.bank - dueSheetBank)
+  };
+
+  const total1to12LedgersOnly = {
+    openingBalance: ledgersData.reduce((sum, l) => sum + l.openingBalance, 0),
+    received: ledgersData.reduce((sum, l) => sum + l.received, 0),
+    expenditure: ledgersData.reduce((sum, l) => sum + l.expenditure, 0),
+    balance: ledgersData.reduce((sum, l) => sum + l.balance, 0),
+    cash: ledgersData.reduce((sum, l) => sum + l.cash, 0),
+    bank: ledgersData.reduce((sum, l) => sum + l.bank, 0),
+    totalCashBank: ledgersData.reduce((sum, l) => sum + l.totalCashBank, 0)
+  };
 
   const grandTotal = {
-    openingBalance: sumOpening,
-    received: sumReceived,
-    expenditure: finalExp,
+    openingBalance: total1to12LedgersOnly.openingBalance,
+    received: total1to12LedgersOnly.received,
+    expenditure: total1to12LedgersOnly.expenditure + dueSheetTotal,
     dueSheetExpense: dueSheetTotal,
-    balance: finalBal,
-    cash: finalCash,
-    bank: finalBank,
-    totalCashBank: finalCash + finalBank
+    balance: total1to12LedgersOnly.balance - dueSheetTotal,
+    cash: Math.max(0, total1to12LedgersOnly.cash - dueSheetCash),
+    bank: Math.max(0, total1to12LedgersOnly.bank - dueSheetBank),
+    totalCashBank: Math.max(0, total1to12LedgersOnly.cash - dueSheetCash) + Math.max(0, total1to12LedgersOnly.bank - dueSheetBank)
   };
 
   const exportExcel = () => {
-    const rows = ledgersData.map((l, idx) => ({
-      'Sl.No': idx + 1,
-      'Details (Ledger Name)': l.name,
-      'Opening Balance (Rs)': l.openingBalance,
-      'Received Total (Rs)': l.received,
-      'Expenditure (Rs)': l.expenditure,
-      'Balance (Rs)': l.balance,
-      'Cash (Rs)': l.cash,
-      'Bank (Rs)': l.bank,
-      'Total (Cash + Bank) (Rs)': l.totalCashBank
-    }));
-
-    if (grandTotal.dueSheetExpense > 0) {
+    const rows = [];
+    ledgers1to8.forEach((l, idx) => {
       rows.push({
-        'Sl.No': '-',
+        'Sl.No': idx + 1,
+        'Details (Ledger Name)': l.name,
+        'Opening Balance (Rs)': l.openingBalance,
+        'Received Total (Rs)': l.received,
+        'Expenditure (Rs)': l.expenditure,
+        'Balance (Rs)': l.balance,
+        'Cash (Rs)': l.cash,
+        'Bank (Rs)': l.bank,
+        'Total (Cash + Bank) (Rs)': l.totalCashBank
+      });
+    });
+
+    rows.push({
+      'Sl.No': '-',
+      'Details (Ledger Name)': 'TOTAL (1-8)',
+      'Opening Balance (Rs)': subtotal1to8.openingBalance,
+      'Received Total (Rs)': subtotal1to8.received,
+      'Expenditure (Rs)': subtotal1to8.expenditure,
+      'Balance (Rs)': subtotal1to8.balance,
+      'Cash (Rs)': subtotal1to8.cash,
+      'Bank (Rs)': subtotal1to8.bank,
+      'Total (Cash + Bank) (Rs)': subtotal1to8.totalCashBank
+    });
+
+    if (dueSheetTotal > 0) {
+      rows.push({
+        'Sl.No': '•',
         'Details (Ledger Name)': 'Due Sheet Expense (General Account)',
         'Opening Balance (Rs)': 0,
         'Received Total (Rs)': 0,
-        'Expenditure (Rs)': grandTotal.dueSheetExpense,
-        'Balance (Rs)': -grandTotal.dueSheetExpense,
-        'Cash (Rs)': dueSheetTotals.cash > 0 ? -dueSheetTotals.cash : 0,
-        'Bank (Rs)': dueSheetTotals.bank > 0 ? -dueSheetTotals.bank : -grandTotal.dueSheetExpense,
-        'Total (Cash + Bank) (Rs)': -grandTotal.dueSheetExpense
+        'Expenditure (Rs)': dueSheetTotal,
+        'Balance (Rs)': -dueSheetTotal,
+        'Cash (Rs)': dueSheetCash > 0 ? -dueSheetCash : 0,
+        'Bank (Rs)': dueSheetBank > 0 ? -dueSheetBank : -dueSheetTotal,
+        'Total (Cash + Bank) (Rs)': -dueSheetTotal
+      });
+
+      rows.push({
+        'Sl.No': '-',
+        'Details (Ledger Name)': 'BALANCE',
+        'Opening Balance (Rs)': balance1to8AfterDue.openingBalance,
+        'Received Total (Rs)': balance1to8AfterDue.received,
+        'Expenditure (Rs)': balance1to8AfterDue.expenditure,
+        'Balance (Rs)': balance1to8AfterDue.balance,
+        'Cash (Rs)': balance1to8AfterDue.cash,
+        'Bank (Rs)': balance1to8AfterDue.bank,
+        'Total (Cash + Bank) (Rs)': balance1to8AfterDue.totalCashBank
       });
     }
 
-    const ws = XLSX.utils.json_to_sheet(rows);
-    // Add Grand Total row to Excel
-    XLSX.utils.sheet_add_json(ws, [{
-        'Sl.No': 'TOTAL',
-        'Details (Ledger Name)': '',
-        'Opening Balance (Rs)': grandTotal.openingBalance,
-        'Received Total (Rs)': grandTotal.received,
-        'Expenditure (Rs)': grandTotal.expenditure,
-        'Balance (Rs)': grandTotal.balance,
-        'Cash (Rs)': grandTotal.cash,
-        'Bank (Rs)': grandTotal.bank,
-        'Total (Cash + Bank) (Rs)': grandTotal.totalCashBank
-    }], { skipHeader: true, origin: -1 });
+    ledgers9to12.forEach((l, idx) => {
+      rows.push({
+        'Sl.No': idx + 9,
+        'Details (Ledger Name)': l.name,
+        'Opening Balance (Rs)': l.openingBalance,
+        'Received Total (Rs)': l.received,
+        'Expenditure (Rs)': l.expenditure,
+        'Balance (Rs)': l.balance,
+        'Cash (Rs)': l.cash,
+        'Bank (Rs)': l.bank,
+        'Total (Cash + Bank) (Rs)': l.totalCashBank
+      });
+    });
 
+    rows.push({
+      'Sl.No': '-',
+      'Details (Ledger Name)': 'TOTAL (1-12 LEDGERS ONLY)',
+      'Opening Balance (Rs)': total1to12LedgersOnly.openingBalance,
+      'Received Total (Rs)': total1to12LedgersOnly.received,
+      'Expenditure (Rs)': total1to12LedgersOnly.expenditure,
+      'Balance (Rs)': total1to12LedgersOnly.balance,
+      'Cash (Rs)': total1to12LedgersOnly.cash,
+      'Bank (Rs)': total1to12LedgersOnly.bank,
+      'Total (Cash + Bank) (Rs)': total1to12LedgersOnly.totalCashBank
+    });
+
+    rows.push({
+      'Sl.No': 'TOTAL',
+      'Details (Ledger Name)': '(1-12)',
+      'Opening Balance (Rs)': grandTotal.openingBalance,
+      'Received Total (Rs)': grandTotal.received,
+      'Expenditure (Rs)': grandTotal.expenditure,
+      'Balance (Rs)': grandTotal.balance,
+      'Cash (Rs)': grandTotal.cash,
+      'Bank (Rs)': grandTotal.bank,
+      'Total (Cash + Bank) (Rs)': grandTotal.totalCashBank
+    });
+
+    const ws = XLSX.utils.json_to_sheet(rows);
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, "Cash Book Abstract");
     XLSX.writeFile(wb, `${reportType}.xlsx`);
@@ -303,35 +377,88 @@ const normalizeDate = (dateVal) => {
       doc.setFont('helvetica', 'normal');
       doc.text(`As on Date: ${asOnDate || new Date().toISOString().split('T')[0]} | Report Type: ${reportType || 'Daily Abstract'}`, 14, 21);
 
-      const tableRows = ledgersData.map((l, idx) => [
-        idx + 1,
-        l.name,
-        Number(l.openingBalance).toFixed(2),
-        Number(l.received).toFixed(2),
-        Number(l.expenditure).toFixed(2),
-        Number(l.balance).toFixed(2),
-        Number(l.cash).toFixed(2),
-        Number(l.bank).toFixed(2),
-        Number(l.totalCashBank).toFixed(2)
+      const tableRows = [];
+      ledgers1to8.forEach((l, idx) => {
+        tableRows.push([
+          idx + 1,
+          l.name,
+          Number(l.openingBalance).toFixed(2),
+          Number(l.received).toFixed(2),
+          Number(l.expenditure).toFixed(2),
+          Number(l.balance).toFixed(2),
+          Number(l.cash).toFixed(2),
+          Number(l.bank).toFixed(2),
+          Number(l.totalCashBank).toFixed(2)
+        ]);
+      });
+
+      tableRows.push([
+        '-',
+        'TOTAL (1-8)',
+        Number(subtotal1to8.openingBalance).toFixed(2),
+        Number(subtotal1to8.received).toFixed(2),
+        Number(subtotal1to8.expenditure).toFixed(2),
+        Number(subtotal1to8.balance).toFixed(2),
+        Number(subtotal1to8.cash).toFixed(2),
+        Number(subtotal1to8.bank).toFixed(2),
+        Number(subtotal1to8.totalCashBank).toFixed(2)
       ]);
 
-      if (grandTotal.dueSheetExpense > 0) {
+      if (dueSheetTotal > 0) {
         tableRows.push([
-          '-',
+          '•',
           'Due Sheet Expense (General Account)',
           '-',
           '-',
-          Number(grandTotal.dueSheetExpense).toFixed(2),
-          `-${Number(grandTotal.dueSheetExpense).toFixed(2)}`,
-          Number(dueSheetTotals.cash || 0).toFixed(2),
-          `-${Number(dueSheetTotals.bank || grandTotal.dueSheetExpense).toFixed(2)}`,
-          `-${Number(grandTotal.dueSheetExpense).toFixed(2)}`
+          Number(dueSheetTotal).toFixed(2),
+          `-${Number(dueSheetTotal).toFixed(2)}`,
+          Number(dueSheetCash || 0).toFixed(2),
+          `-${Number(dueSheetBank || dueSheetTotal).toFixed(2)}`,
+          `-${Number(dueSheetTotal).toFixed(2)}`
+        ]);
+
+        tableRows.push([
+          '-',
+          'BALANCE',
+          Number(balance1to8AfterDue.openingBalance).toFixed(2),
+          Number(balance1to8AfterDue.received).toFixed(2),
+          Number(balance1to8AfterDue.expenditure).toFixed(2),
+          Number(balance1to8AfterDue.balance).toFixed(2),
+          Number(balance1to8AfterDue.cash).toFixed(2),
+          Number(balance1to8AfterDue.bank).toFixed(2),
+          Number(balance1to8AfterDue.totalCashBank).toFixed(2)
         ]);
       }
 
+      ledgers9to12.forEach((l, idx) => {
+        tableRows.push([
+          idx + 9,
+          l.name,
+          Number(l.openingBalance).toFixed(2),
+          Number(l.received).toFixed(2),
+          Number(l.expenditure).toFixed(2),
+          Number(l.balance).toFixed(2),
+          Number(l.cash).toFixed(2),
+          Number(l.bank).toFixed(2),
+          Number(l.totalCashBank).toFixed(2)
+        ]);
+      });
+
+      tableRows.push([
+        '-',
+        'TOTAL (1-12 LEDGERS ONLY)',
+        Number(total1to12LedgersOnly.openingBalance).toFixed(2),
+        Number(total1to12LedgersOnly.received).toFixed(2),
+        Number(total1to12LedgersOnly.expenditure).toFixed(2),
+        Number(total1to12LedgersOnly.balance).toFixed(2),
+        Number(total1to12LedgersOnly.cash).toFixed(2),
+        Number(total1to12LedgersOnly.bank).toFixed(2),
+        Number(total1to12LedgersOnly.totalCashBank).toFixed(2)
+      ]);
+
       tableRows.push([
         'TOTAL',
-        '',
+        '(1-12)',
         Number(grandTotal.openingBalance).toFixed(2),
         Number(grandTotal.received).toFixed(2),
         Number(grandTotal.expenditure).toFixed(2),
@@ -465,7 +592,8 @@ const normalizeDate = (dateVal) => {
               </tr>
             </thead>
             <tbody>
-              {ledgersData.map((l, index) => (
+              {/* LEDGERS 1 TO 8 */}
+              {ledgers1to8.map((l, index) => (
                 <tr key={l.name}>
                   <td>{index + 1}</td>
                   <td><strong>{l.name}</strong></td>
@@ -478,65 +606,138 @@ const normalizeDate = (dateVal) => {
                   <td style={styleDarkBlue}>₹{formatINR(l.totalCashBank)}</td>
                 </tr>
               ))}
-              {grandTotal.dueSheetExpense > 0 && (
-                <tr style={{ backgroundColor: '#fff7ed', borderTop: '2px dashed #fdba74' }}>
-                  <td style={{ textAlign: 'center', color: '#9a3412', fontWeight: '700' }}>•</td>
-                  <td><strong style={{ color: '#c2410c' }}>Due Sheet Expense (General Account)</strong></td>
-                  <td style={{ ...styleBoldBlue, color: '#94a3b8' }}>-</td>
-                  <td style={{ ...styleGreen, color: '#94a3b8' }}>-</td>
-                  <td style={styleRed}>₹{formatINR(grandTotal.dueSheetExpense)}</td>
-                  <td style={{ ...styleBoldBlue, color: '#dc2626' }}>-₹{formatINR(grandTotal.dueSheetExpense)}</td>
-                  <td style={styleDarkBlue}>{dueSheetTotals.cash > 0 ? `-₹${formatINR(dueSheetTotals.cash)}` : '0.00'}</td>
-                  <td style={{ ...styleDarkBlue, color: '#dc2626' }}>{dueSheetTotals.bank > 0 ? `-₹${formatINR(dueSheetTotals.bank)}` : `-₹${formatINR(grandTotal.dueSheetExpense)}`}</td>
-                  <td style={{ ...styleDarkBlue, color: '#dc2626' }}>-₹{formatINR(grandTotal.dueSheetExpense)}</td>
-                </tr>
+
+              {/* TOTAL (1-8) ROW */}
+              <tr style={{ backgroundColor: '#f1f5f9', borderTop: '2px solid #cbd5e1', borderBottom: '1px solid #cbd5e1' }}>
+                <td colSpan="2"><strong>TOTAL (1-8)</strong></td>
+                <td style={styleBoldBlue}>₹{formatINR(subtotal1to8.openingBalance)}</td>
+                <td style={styleGreen}>₹{formatINR(subtotal1to8.received)}</td>
+                <td style={styleRed}>₹{formatINR(subtotal1to8.expenditure)}</td>
+                <td style={styleBoldBlue}>₹{formatINR(subtotal1to8.balance)}</td>
+                <td style={styleDarkBlue}>₹{formatINR(subtotal1to8.cash)}</td>
+                <td style={styleDarkBlue}>₹{formatINR(subtotal1to8.bank)}</td>
+                <td style={styleDarkBlue}>₹{formatINR(subtotal1to8.totalCashBank)}</td>
+              </tr>
+
+              {/* DUESHEET EXPENSE ROW */}
+              {dueSheetTotal > 0 && (
+                <>
+                  <tr style={{ backgroundColor: '#fff7ed', borderTop: '1px dashed #fdba74' }}>
+                    <td style={{ textAlign: 'center', color: '#9a3412', fontWeight: '700' }}>•</td>
+                    <td><strong style={{ color: '#c2410c' }}>Due Sheet Expense (General Account)</strong></td>
+                    <td style={{ ...styleBoldBlue, color: '#94a3b8' }}>-</td>
+                    <td style={{ ...styleGreen, color: '#94a3b8' }}>-</td>
+                    <td style={styleRed}>₹{formatINR(dueSheetTotal)}</td>
+                    <td style={{ ...styleBoldBlue, color: '#dc2626' }}>-₹{formatINR(dueSheetTotal)}</td>
+                    <td style={styleDarkBlue}>{dueSheetCash > 0 ? `-₹${formatINR(dueSheetCash)}` : '0.00'}</td>
+                    <td style={{ ...styleDarkBlue, color: '#dc2626' }}>{dueSheetBank > 0 ? `-₹${formatINR(dueSheetBank)}` : `-₹${formatINR(dueSheetTotal)}`}</td>
+                    <td style={{ ...styleDarkBlue, color: '#dc2626' }}>-₹{formatINR(dueSheetTotal)}</td>
+                  </tr>
+
+                  {/* BALANCE ROW (1-8 AFTER DUESHEET) */}
+                  <tr style={{ backgroundColor: '#ecfdf5', borderTop: '1.5px solid #a7f3d0', borderBottom: '2px solid #059669' }}>
+                    <td colSpan="2"><strong style={{ color: '#047857' }}>BALANCE</strong></td>
+                    <td style={styleBoldBlue}>₹{formatINR(balance1to8AfterDue.openingBalance)}</td>
+                    <td style={styleGreen}>₹{formatINR(balance1to8AfterDue.received)}</td>
+                    <td style={styleRed}>₹{formatINR(balance1to8AfterDue.expenditure)}</td>
+                    <td style={styleBoldBlue}>₹{formatINR(balance1to8AfterDue.balance)}</td>
+                    <td style={styleDarkBlue}>₹{formatINR(balance1to8AfterDue.cash)}</td>
+                    <td style={styleDarkBlue}>₹{formatINR(balance1to8AfterDue.bank)}</td>
+                    <td style={{ ...styleDarkBlue, fontWeight: '800' }}>₹{formatINR(balance1to8AfterDue.totalCashBank)}</td>
+                  </tr>
+                </>
               )}
-              {/* TOTAL ROW */}
-              <tr style={{ backgroundColor: '#f1f5f9' }}>
-                <td colSpan="2"><strong>TOTAL</strong></td>
-                <td style={styleBoldBlue}>₹{formatINR(grandTotal.openingBalance)}</td>
-                <td style={styleGreen}>₹{formatINR(grandTotal.received)}</td>
-                <td style={styleRed}>₹{formatINR(grandTotal.expenditure)}</td>
-                <td style={styleBoldBlue}>₹{formatINR(grandTotal.balance)}</td>
-                <td style={styleDarkBlue}>₹{formatINR(grandTotal.cash)}</td>
-                <td style={styleDarkBlue}>₹{formatINR(grandTotal.bank)}</td>
-                <td style={styleDarkBlue}>₹{formatINR(grandTotal.totalCashBank)}</td>
+
+              {/* LEDGERS 9 TO 12 */}
+              {ledgers9to12.map((l, index) => (
+                <tr key={l.name}>
+                  <td>{index + 9}</td>
+                  <td><strong>{l.name}</strong></td>
+                  <td style={styleBoldBlue}>₹{formatINR(l.openingBalance)}</td>
+                  <td style={styleGreen}>{l.received > 0 ? ('₹' + formatINR(l.received)) : '0.00'}</td>
+                  <td style={styleRed}>{l.expenditure > 0 ? ('₹' + formatINR(l.expenditure)) : '0.00'}</td>
+                  <td style={styleBoldBlue}>₹{formatINR(l.balance)}</td>
+                  <td style={styleDarkBlue}>₹{formatINR(l.cash)}</td>
+                  <td style={styleDarkBlue}>₹{formatINR(l.bank)}</td>
+                  <td style={styleDarkBlue}>₹{formatINR(l.totalCashBank)}</td>
+                </tr>
+              ))}
+
+              {/* TOTAL (1-12 LEDGERS ONLY) */}
+              <tr style={{ backgroundColor: '#f8fafc', borderTop: '1px solid #cbd5e1' }}>
+                <td colSpan="2"><strong style={{ color: '#334155' }}>TOTAL (1-12 LEDGERS ONLY)</strong></td>
+                <td style={styleBoldBlue}>₹{formatINR(total1to12LedgersOnly.openingBalance)}</td>
+                <td style={styleGreen}>₹{formatINR(total1to12LedgersOnly.received)}</td>
+                <td style={styleRed}>₹{formatINR(total1to12LedgersOnly.expenditure)}</td>
+                <td style={styleBoldBlue}>₹{formatINR(total1to12LedgersOnly.balance)}</td>
+                <td style={styleDarkBlue}>₹{formatINR(total1to12LedgersOnly.cash)}</td>
+                <td style={styleDarkBlue}>₹{formatINR(total1to12LedgersOnly.bank)}</td>
+                <td style={styleDarkBlue}>₹{formatINR(total1to12LedgersOnly.totalCashBank)}</td>
+              </tr>
+
+              {/* TOTAL (1-12) FINAL ROW */}
+              <tr style={{ backgroundColor: '#e2e8f0', borderTop: '2px solid #0f172a', borderBottom: '2px solid #0f172a' }}>
+                <td><strong>TOTAL</strong></td>
+                <td><strong>(1-12)</strong></td>
+                <td style={{ ...styleBoldBlue, fontWeight: '800' }}>₹{formatINR(grandTotal.openingBalance)}</td>
+                <td style={{ ...styleGreen, fontWeight: '800' }}>₹{formatINR(grandTotal.received)}</td>
+                <td style={{ ...styleRed, fontWeight: '800' }}>₹{formatINR(grandTotal.expenditure)}</td>
+                <td style={{ ...styleBoldBlue, fontWeight: '800' }}>₹{formatINR(grandTotal.balance)}</td>
+                <td style={{ ...styleDarkBlue, fontWeight: '800' }}>₹{formatINR(grandTotal.cash)}</td>
+                <td style={{ ...styleDarkBlue, fontWeight: '800' }}>₹{formatINR(grandTotal.bank)}</td>
+                <td style={{ ...styleDarkBlue, fontWeight: '800' }}>₹{formatINR(grandTotal.totalCashBank)}</td>
               </tr>
             </tbody>
           </table>
         </div>
         
         {/* Report Footer */}
-        <div style={{ marginTop: '40px', padding: '20px', backgroundColor: '#f8fafc', borderRadius: '8px', border: '1px solid #e2e8f0', maxWidth: '500px' }}>
+        <div style={{ marginTop: '40px', padding: '20px', backgroundColor: '#f8fafc', borderRadius: '8px', border: '1px solid #e2e8f0', maxWidth: '560px' }}>
           <h3 style={{ borderBottom: '2px solid #cbd5e1', paddingBottom: '10px', marginBottom: '15px', color: '#1e293b' }}>Grand Total</h3>
           
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', rowGap: '6px', fontSize: '0.95rem', marginBottom: '16px' }}>
+          {/* Section 1: Abstract Total */}
+          <div style={{ fontSize: '0.82rem', fontWeight: '800', color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '8px' }}>
+            Abstract Total (1–12 Ledgers Only)
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', rowGap: '6px', fontSize: '0.92rem', marginBottom: '14px', paddingLeft: '6px' }}>
             <div>Opening Balance</div>
-            <div style={{ textAlign: 'right', fontWeight: '700', fontSize: '1.05rem', color: '#19539d' }}>: ₹ {formatINR(grandTotal.openingBalance)}</div>
+            <div style={{ textAlign: 'right', fontWeight: '700', fontSize: '1.02rem', color: '#19539d' }}>: ₹ {formatINR(total1to12LedgersOnly.openingBalance)}</div>
             
             <div>Total Receipt</div>
-            <div style={{ textAlign: 'right', fontWeight: '700', fontSize: '1.05rem', color: '#16a34a' }}>: ₹ {formatINR(grandTotal.received)}</div>
+            <div style={{ textAlign: 'right', fontWeight: '700', fontSize: '1.02rem', color: '#16a34a' }}>: ₹ {formatINR(total1to12LedgersOnly.received)}</div>
             
-            <div>Total Expenditure</div>
+            <div>Ledger Expenditure</div>
+            <div style={{ textAlign: 'right', fontWeight: '700', fontSize: '1.02rem', color: '#dc2626' }}>: ₹ {formatINR(total1to12LedgersOnly.expenditure)}</div>
+            
+            <div>Ledger Balance</div>
+            <div style={{ textAlign: 'right', fontWeight: '700', fontSize: '1.02rem', color: '#19539d' }}>: ₹ {formatINR(total1to12LedgersOnly.balance)}</div>
+          </div>
+
+          {/* Section 2: Abstract Due Sheet Total */}
+          <div style={{ fontSize: '0.82rem', fontWeight: '800', color: '#c2410c', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '8px', borderTop: '1px dashed #fdba74', paddingTop: '10px' }}>
+            Abstract Due Sheet Total
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', rowGap: '6px', fontSize: '0.92rem', marginBottom: '14px', paddingLeft: '6px' }}>
+            <div style={{ color: '#dc2626', fontWeight: '600' }}>Due Sheet Expense (General Account)</div>
+            <div style={{ textAlign: 'right', fontWeight: '800', fontSize: '1.05rem', color: '#dc2626' }}>: ₹ {formatINR(grandTotal.dueSheetExpense)}</div>
+          </div>
+
+          {/* Section 3: Final Grand Total */}
+          <div style={{ fontSize: '0.82rem', fontWeight: '800', color: '#047857', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '8px', borderTop: '2px solid #cbd5e1', paddingTop: '10px' }}>
+            Final Net Total (After Due Sheet)
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', rowGap: '6px', fontSize: '0.92rem', marginBottom: '14px', paddingLeft: '6px' }}>
+            <div>Total Expenditure (Ledgers + Due Sheet)</div>
             <div style={{ textAlign: 'right', fontWeight: '700', fontSize: '1.05rem', color: '#dc2626' }}>: ₹ {formatINR(grandTotal.expenditure)}</div>
             
             <div style={{ fontWeight: 'bold' }}>Closing Balance</div>
             <div style={{ textAlign: 'right', fontWeight: '800', fontSize: '1.12rem', color: '#19539d' }}>: ₹ {formatINR(grandTotal.balance)}</div>
-          </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', rowGap: '6px', fontSize: '0.95rem', marginBottom: '16px' }}>
             <div>Cash Balance</div>
             <div style={{ textAlign: 'right', fontWeight: '700', fontSize: '1.05rem', color: '#15803d' }}>: ₹ {formatINR(grandTotal.cash)}</div>
             
             <div>Bank Balance</div>
             <div style={{ textAlign: 'right', fontWeight: '700', fontSize: '1.05rem', color: '#1d4ed8' }}>: ₹ {formatINR(grandTotal.bank)}</div>
-
-            {grandTotal.dueSheetExpense > 0 && (
-              <>
-                <div style={{ color: '#dc2626' }}>Due Sheet Expense</div>
-                <div style={{ textAlign: 'right', fontWeight: '700', fontSize: '1.05rem', color: '#dc2626' }}>: ₹ {formatINR(grandTotal.dueSheetExpense)}</div>
-              </>
-            )}
           </div>
 
           <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', rowGap: '6px', fontSize: '1.02rem', fontWeight: 'bold', color: '#19539d', borderTop: '2px solid #cbd5e1', paddingTop: '10px' }}>
