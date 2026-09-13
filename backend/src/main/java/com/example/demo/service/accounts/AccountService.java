@@ -50,8 +50,30 @@ public class AccountService {
                     new AccountLedger("HMF Bank", "L009", false),
                     new AccountLedger("PCPNDT Act Bank", "L010", false),
                     new AccountLedger("DNB", "L011", false),
-                    new AccountLedger("PWS", "L012", false)
+                    new AccountLedger("PWS", "L012", false),
+                    new AccountLedger("Due Sheet", "L013", false)
             ));
+        } else {
+            if (!accountLedgerRepository.existsByLedgerName("Due Sheet")) {
+                accountLedgerRepository.save(new AccountLedger("Due Sheet", "L013", false));
+            }
+        }
+
+        // Re-assign any Due Sheet transactions pointing to other ledgers (e.g. UDPR) to Due Sheet ledger
+        try {
+            AccountLedger dueLedger = accountLedgerRepository.findByLedgerName("Due Sheet").orElse(null);
+            if (dueLedger != null) {
+                List<AccountTransaction> txs = transactionRepository.findAll();
+                for (AccountTransaction tx : txs) {
+                    if (isDueSheetTx(tx)) {
+                        tx.setLedger(dueLedger);
+                        tx.setDetails("Due Sheet Expense (General Account)");
+                        transactionRepository.save(tx);
+                    }
+                }
+            }
+        } catch (Exception e) {
+            System.err.println("Error re-assigning Due Sheet transactions: " + e.getMessage());
         }
     }
 

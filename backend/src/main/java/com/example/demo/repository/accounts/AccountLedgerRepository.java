@@ -10,4 +10,5 @@ import java.util.Optional;
 public interface AccountLedgerRepository extends JpaRepository<AccountLedger, Long> {
     Optional<AccountLedger> findByLedgerName(String ledgerName);
     Optional<AccountLedger> findByLedgerNumber(String ledgerNumber);
+    boolean existsByLedgerName(String ledgerName);
 }

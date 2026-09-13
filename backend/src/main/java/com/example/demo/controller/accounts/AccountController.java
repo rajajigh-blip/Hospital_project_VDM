@@ -4,6 +4,7 @@ import com.example.demo.dto.accounts.AbstractReportDTO;
 import com.example.demo.entity.accounts.AccountLedger;
 import com.example.demo.entity.accounts.AccountTransaction;
 import com.example.demo.entity.accounts.DueSheet;
+import com.example.demo.repository.accounts.AccountLedgerRepository;
 import com.example.demo.repository.accounts.AccountTransactionRepository;
 import com.example.demo.repository.accounts.ClosingLogRepository;
 import com.example.demo.repository.accounts.DueSheetRepository;
@@ -27,6 +28,9 @@ public class AccountController {
     private AccountService accountService;
     
     @Autowired
+    private AccountLedgerRepository accountLedgerRepository;
+
+    @Autowired
     private DueSheetRepository dueSheetRepository;
 
     @Autowired
@@ -34,6 +38,34 @@ public class AccountController {
 
     @Autowired
     private ClosingLogRepository closingLogRepository;
+
+    @GetMapping("/init-due-sheet-ledger")
+    @PostMapping("/init-due-sheet-ledger")
+    public ResponseEntity<?> initDueSheetLedger() {
+        AccountLedger dueLedger = accountLedgerRepository.findByLedgerName("Due Sheet").orElse(null);
+        if (dueLedger == null) {
+            dueLedger = new AccountLedger("Due Sheet", "L013", false);
+            dueLedger = accountLedgerRepository.save(dueLedger);
+        }
+        final AccountLedger targetLedger = dueLedger;
+        List<AccountTransaction> allTx = accountTransactionRepository.findAll();
+        int updatedCount = 0;
+        for (AccountTransaction tx : allTx) {
+            boolean isDue = (tx.getVoucherNo() != null && tx.getVoucherNo().toUpperCase().startsWith("DS-")) ||
+                            (tx.getDetails() != null && tx.getDetails().toLowerCase().contains("due sheet"));
+            if (isDue) {
+                tx.setLedger(targetLedger);
+                tx.setDetails("Due Sheet Expense (General Account)");
+                accountTransactionRepository.save(tx);
+                updatedCount++;
+            }
+        }
+        return ResponseEntity.ok(Map.of(
+            "status", "SUCCESS",
+            "ledger", dueLedger,
+            "updatedTransactions", updatedCount
+        ));
+    }
 
     @GetMapping("/ledgers")
     public ResponseEntity<List<AccountLedger>> getLedgers() {
