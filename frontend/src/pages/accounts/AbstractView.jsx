@@ -396,11 +396,11 @@ const normalizeDate = (dateVal) => {
     }
   };
 
-  // Styling helpers: bold and 50% larger font size (1.3rem)
-  const styleBoldBlue = { fontWeight: '800', fontSize: '1.3rem', color: '#19539d', textAlign: 'right', whiteSpace: 'nowrap' };
-  const styleGreen = { fontWeight: '800', fontSize: '1.3rem', color: '#16a34a', textAlign: 'right', whiteSpace: 'nowrap' };
-  const styleRed = { fontWeight: '800', fontSize: '1.3rem', color: '#dc2626', textAlign: 'right', whiteSpace: 'nowrap' };
-  const styleDarkBlue = { fontWeight: '800', fontSize: '1.3rem', color: '#0f172a', textAlign: 'right', whiteSpace: 'nowrap' };
+  // Styling helpers: clean normal font size and weights
+  const styleBoldBlue = { fontWeight: '700', fontSize: '0.92rem', color: '#19539d', textAlign: 'right', whiteSpace: 'nowrap' };
+  const styleGreen = { fontWeight: '700', fontSize: '0.92rem', color: '#16a34a', textAlign: 'right', whiteSpace: 'nowrap' };
+  const styleRed = { fontWeight: '700', fontSize: '0.92rem', color: '#dc2626', textAlign: 'right', whiteSpace: 'nowrap' };
+  const styleDarkBlue = { fontWeight: '700', fontSize: '0.92rem', color: '#0f172a', textAlign: 'right', whiteSpace: 'nowrap' };
 
   return (
     <div className="ledger-container">
@@ -510,38 +510,38 @@ const normalizeDate = (dateVal) => {
         <div style={{ marginTop: '40px', padding: '20px', backgroundColor: '#f8fafc', borderRadius: '8px', border: '1px solid #e2e8f0', maxWidth: '500px' }}>
           <h3 style={{ borderBottom: '2px solid #cbd5e1', paddingBottom: '10px', marginBottom: '15px', color: '#1e293b' }}>Grand Total</h3>
           
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', rowGap: '8px', fontSize: '1.1rem', marginBottom: '20px' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', rowGap: '6px', fontSize: '0.95rem', marginBottom: '16px' }}>
             <div>Opening Balance</div>
-            <div style={{ textAlign: 'right', fontWeight: '800', fontSize: '1.3rem', color: '#19539d' }}>: ₹ {formatINR(grandTotal.openingBalance)}</div>
+            <div style={{ textAlign: 'right', fontWeight: '700', fontSize: '1.05rem', color: '#19539d' }}>: ₹ {formatINR(grandTotal.openingBalance)}</div>
             
             <div>Total Receipt</div>
-            <div style={{ textAlign: 'right', fontWeight: '800', fontSize: '1.3rem', color: '#16a34a' }}>: ₹ {formatINR(grandTotal.received)}</div>
+            <div style={{ textAlign: 'right', fontWeight: '700', fontSize: '1.05rem', color: '#16a34a' }}>: ₹ {formatINR(grandTotal.received)}</div>
             
             <div>Total Expenditure</div>
-            <div style={{ textAlign: 'right', fontWeight: '800', fontSize: '1.3rem', color: '#dc2626' }}>: ₹ {formatINR(grandTotal.expenditure)}</div>
+            <div style={{ textAlign: 'right', fontWeight: '700', fontSize: '1.05rem', color: '#dc2626' }}>: ₹ {formatINR(grandTotal.expenditure)}</div>
             
             <div style={{ fontWeight: 'bold' }}>Closing Balance</div>
-            <div style={{ textAlign: 'right', fontWeight: '900', fontSize: '1.35rem', color: '#19539d' }}>: ₹ {formatINR(grandTotal.balance)}</div>
+            <div style={{ textAlign: 'right', fontWeight: '800', fontSize: '1.12rem', color: '#19539d' }}>: ₹ {formatINR(grandTotal.balance)}</div>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', rowGap: '8px', fontSize: '1.1rem', marginBottom: '20px' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', rowGap: '6px', fontSize: '0.95rem', marginBottom: '16px' }}>
             <div>Cash Balance</div>
-            <div style={{ textAlign: 'right', fontWeight: '800', fontSize: '1.3rem', color: '#15803d' }}>: ₹ {formatINR(grandTotal.cash)}</div>
+            <div style={{ textAlign: 'right', fontWeight: '700', fontSize: '1.05rem', color: '#15803d' }}>: ₹ {formatINR(grandTotal.cash)}</div>
             
             <div>Bank Balance</div>
-            <div style={{ textAlign: 'right', fontWeight: '800', fontSize: '1.3rem', color: '#1d4ed8' }}>: ₹ {formatINR(grandTotal.bank)}</div>
+            <div style={{ textAlign: 'right', fontWeight: '700', fontSize: '1.05rem', color: '#1d4ed8' }}>: ₹ {formatINR(grandTotal.bank)}</div>
 
             {grandTotal.dueSheetExpense > 0 && (
               <>
                 <div style={{ color: '#dc2626' }}>Due Sheet Expense</div>
-                <div style={{ textAlign: 'right', fontWeight: '800', fontSize: '1.3rem', color: '#dc2626' }}>: ₹ {formatINR(grandTotal.dueSheetExpense)}</div>
+                <div style={{ textAlign: 'right', fontWeight: '700', fontSize: '1.05rem', color: '#dc2626' }}>: ₹ {formatINR(grandTotal.dueSheetExpense)}</div>
               </>
             )}
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', rowGap: '8px', fontSize: '1.2rem', fontWeight: 'bold', color: '#19539d', borderTop: '2px solid #cbd5e1', paddingTop: '10px' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', rowGap: '6px', fontSize: '1.02rem', fontWeight: 'bold', color: '#19539d', borderTop: '2px solid #cbd5e1', paddingTop: '10px' }}>
             <div>Total (Cash + Bank)</div>
-            <div style={{ textAlign: 'right', fontWeight: '900', fontSize: '1.4rem' }}>: ₹ {formatINR(grandTotal.totalCashBank)}</div>
+            <div style={{ textAlign: 'right', fontWeight: '800', fontSize: '1.18rem' }}>: ₹ {formatINR(grandTotal.totalCashBank)}</div>
           </div>
         </div>
 

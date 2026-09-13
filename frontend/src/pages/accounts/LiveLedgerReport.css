@@ -128,10 +128,13 @@
 }
 
 .llr-card-amount {
-  font-size: 1.8rem !important; /* +50% increase */
-  font-weight: 900 !important;
+  font-size: 1.05rem;
+  font-weight: 700;
   font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .card-opening {
@@ -385,10 +388,11 @@
 }
 
 .llr-box-amount {
-  font-size: 1.5rem;
-  font-weight: 900;
-  font-family: 'Consolas', monospace;
+  font-size: 1.12rem;
+  font-weight: 700;
+  font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
   margin-top: 4px;
+  white-space: nowrap;
 }
 
 .text-bank {
@@ -437,11 +441,12 @@
 }
 
 .llr-avail-amount {
-  font-size: 1.85rem;
-  font-weight: 900;
+  font-size: 1.25rem;
+  font-weight: 800;
   color: #15803d;
-  font-family: 'Consolas', monospace;
+  font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
   margin-top: 2px;
+  white-space: nowrap;
 }
 
 /* Informative Accounting Rule Note Card */

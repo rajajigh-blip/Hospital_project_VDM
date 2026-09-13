@@ -100,6 +100,10 @@ export default function LiveLedgerReport({
   const existingLedgerTx = useMemo(() => {
     return (localTxList || []).filter(t => {
       if (!t) return false;
+      // Exclude Due Sheet transactions from individual ledger preview (UDPR, etc.)
+      const isDue = t.isDueSheet || t.entryType === 'DUESHEET' || (t.voucherNo && String(t.voucherNo).toUpperCase().startsWith('DS-')) || t.dueSheetNo;
+      if (isDue) return false;
+
       // If in edit mode, exclude the one being edited from base list so we don't duplicate
       if (editTransaction) {
         const isMatchId = (editTransaction.id && (String(t.id) === String(editTransaction.id) || String(t._id) === String(editTransaction.id)));
@@ -291,10 +295,10 @@ export default function LiveLedgerReport({
             <tbody>
               <tr>
                 <td style={{ fontWeight: '700', color: '#334155' }}>Opening Balance (OB)</td>
-                <td style={{ textAlign: 'right', fontWeight: '800', fontSize: '1.15rem', color: '#1d4ed8' }}>
+                <td style={{ textAlign: 'right', fontWeight: '700', fontSize: '0.88rem', color: '#1d4ed8' }}>
                   {formatINR(genBankOB)}
                 </td>
-                <td style={{ textAlign: 'right', fontWeight: '800', fontSize: '1.15rem', color: '#15803d' }}>
+                <td style={{ textAlign: 'right', fontWeight: '700', fontSize: '0.88rem', color: '#15803d' }}>
                   {formatINR(genCashOB)}
                 </td>
               </tr>
@@ -303,19 +307,19 @@ export default function LiveLedgerReport({
                   {isReceiptDue ? 'Received (Total)' : 'Paid (Total)'}
                   {typedPaymentAmt > 0 && <span className="llr-live-tag">LIVE</span>}
                 </td>
-                <td style={{ textAlign: 'right', fontWeight: '800', fontSize: '1.15rem', color: '#dc2626' }}>
+                <td style={{ textAlign: 'right', fontWeight: '700', fontSize: '0.88rem', color: '#dc2626' }}>
                   {paidBank > 0 ? formatINR(paidBank) : '0.00'}
                 </td>
-                <td style={{ textAlign: 'right', fontWeight: '800', fontSize: '1.15rem', color: '#dc2626' }}>
+                <td style={{ textAlign: 'right', fontWeight: '700', fontSize: '0.88rem', color: '#dc2626' }}>
                   {paidCash > 0 ? formatINR(paidCash) : '0.00'}
                 </td>
               </tr>
               <tr style={{ background: '#f8fafc', borderTop: '2px solid #cbd5e1' }}>
                 <td style={{ fontWeight: '800', color: '#0f172a' }}>Current Balance</td>
-                <td style={{ textAlign: 'right', fontWeight: '900', fontSize: '1.25rem', color: '#1d4ed8' }}>
+                <td style={{ textAlign: 'right', fontWeight: '800', fontSize: '0.92rem', color: '#1d4ed8' }}>
                   {formatINR(currentBankBal)}
                 </td>
-                <td style={{ textAlign: 'right', fontWeight: '900', fontSize: '1.25rem', color: '#15803d' }}>
+                <td style={{ textAlign: 'right', fontWeight: '800', fontSize: '0.92rem', color: '#15803d' }}>
                   {formatINR(currentCashBal)}
                 </td>
               </tr>
@@ -486,13 +490,13 @@ export default function LiveLedgerReport({
                     <td style={{ maxWidth: '220px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={row.particulars}>
                       {row.particulars || '-'}
                     </td>
-                    <td style={{ textAlign: 'right', fontWeight: '800', fontSize: '1.25rem', color: '#15803d', whiteSpace: 'nowrap' }}>
+                    <td style={{ textAlign: 'right', fontWeight: '600', fontSize: '0.85rem', color: '#15803d', whiteSpace: 'nowrap' }}>
                       {Number(row.receiptAmount) > 0 ? `₹${formatINR(row.receiptAmount)}` : '-'}
                     </td>
-                    <td style={{ textAlign: 'right', fontWeight: '800', fontSize: '1.25rem', color: '#dc2626', whiteSpace: 'nowrap' }}>
+                    <td style={{ textAlign: 'right', fontWeight: '600', fontSize: '0.85rem', color: '#dc2626', whiteSpace: 'nowrap' }}>
                       {Number(row.expenditureAmount) > 0 ? `₹${formatINR(row.expenditureAmount)}` : '-'}
                     </td>
-                    <td style={{ textAlign: 'right', fontWeight: '800', fontSize: '1.25rem', color: '#0369a1', whiteSpace: 'nowrap' }}>
+                    <td style={{ textAlign: 'right', fontWeight: '700', fontSize: '0.85rem', color: '#0369a1', whiteSpace: 'nowrap' }}>
                       ₹{formatINR(row.runningBalance)}
                     </td>
                   </tr>
@@ -504,13 +508,13 @@ export default function LiveLedgerReport({
                 <td colSpan="4" style={{ textAlign: 'right', fontWeight: '800', letterSpacing: '0.5px' }}>
                   Total
                 </td>
-                <td style={{ textAlign: 'right', fontWeight: '900', fontSize: '1.35rem', color: '#15803d', whiteSpace: 'nowrap' }}>
+                <td style={{ textAlign: 'right', fontWeight: '800', fontSize: '0.90rem', color: '#15803d', whiteSpace: 'nowrap' }}>
                   ₹{formatINR(totalReceipts)}
                 </td>
-                <td style={{ textAlign: 'right', fontWeight: '900', fontSize: '1.35rem', color: '#dc2626', whiteSpace: 'nowrap' }}>
+                <td style={{ textAlign: 'right', fontWeight: '800', fontSize: '0.90rem', color: '#dc2626', whiteSpace: 'nowrap' }}>
                   ₹{formatINR(totalPayments)}
                 </td>
-                <td style={{ textAlign: 'right', fontWeight: '900', fontSize: '1.35rem', color: '#0369a1', whiteSpace: 'nowrap' }}>
+                <td style={{ textAlign: 'right', fontWeight: '800', fontSize: '0.90rem', color: '#0369a1', whiteSpace: 'nowrap' }}>
                   ₹{formatINR(closingBalance)}
                 </td>
               </tr>
