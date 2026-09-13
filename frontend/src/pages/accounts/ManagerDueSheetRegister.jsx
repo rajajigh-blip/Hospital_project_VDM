@@ -2245,25 +2245,30 @@ const ManagerDueSheetRegister = () => {
                   </div>
 
                   {/* 5. Reference Type */}
-                  <div className="stage1-field-col" style={{ width: '115px' }}>
-                    <label>Reference Type</label>
+                  <div className="stage1-field-col" style={{ minWidth: '130px' }}>
+                    <label>Reference Type / குறிப்பு</label>
                     <select 
                       value={stage1Form.referenceType} 
-                      onChange={(e) => setStage1Form({ ...stage1Form, referenceType: e.target.value })}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        const newMode = (val === 'Cash') ? 'CASH' : (val === 'Cheque' ? 'BANK' : stage1Form.transferMode);
+                        setStage1Form({ ...stage1Form, referenceType: val, transferMode: newMode });
+                      }}
                     >
-                      <option value="Cheque">Cheque</option>
-                      <option value="Cash">Cash</option>
-                      <option value="Transfer">Transfer</option>
-                      <option value="Others">Others</option>
+                      <option value="Cheque">Cheque (காசோலை)</option>
+                      <option value="Cash">Cash (ரொக்கம்)</option>
+                      <option value="Transfer">Bank Transfer (வங்கி பரிமாற்றம்)</option>
+                      <option value="Online">Online / UPI (ஆன்லைன்)</option>
+                      <option value="Others">Others (மற்றவை)</option>
                     </select>
                   </div>
 
                   {/* 6. Reference Number */}
                   <div className="stage1-field-col" style={{ width: '140px' }}>
-                    <label>Reference Number</label>
+                    <label>{stage1Form.referenceType === 'Cheque' ? 'Cheque No (காசோலை எண்)' : (stage1Form.referenceType === 'Cash' ? 'Voucher Ref' : 'Ref / UTR No')}</label>
                     <input 
                       type="text" 
-                      placeholder="e.g. 456123 or TRF789"
+                      placeholder={stage1Form.referenceType === 'Cheque' ? 'e.g. 456123' : (stage1Form.referenceType === 'Cash' ? 'e.g. CASH / -' : 'e.g. TRF789')}
                       value={stage1Form.referenceNumber}
                       onChange={(e) => setStage1Form({ ...stage1Form, referenceNumber: e.target.value })}
                     />
@@ -2283,15 +2288,19 @@ const ManagerDueSheetRegister = () => {
                   </div>
 
                   {/* 8. Transfer Mode */}
-                  <div className="stage1-field-col" style={{ width: '105px' }}>
-                    <label>Transfer Mode</label>
+                  <div className="stage1-field-col" style={{ minWidth: '125px' }}>
+                    <label>Transfer Mode / முறை</label>
                     <select 
                       value={stage1Form.transferMode} 
-                      onChange={(e) => setStage1Form({ ...stage1Form, transferMode: e.target.value })}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        const newRef = (val === 'CASH') ? 'Cash' : (stage1Form.referenceType === 'Cash' ? 'Cheque' : stage1Form.referenceType);
+                        setStage1Form({ ...stage1Form, transferMode: val, referenceType: newRef });
+                      }}
                     >
-                      <option value="BANK">BANK</option>
-                      <option value="CASH">CASH</option>
-                      <option value="ONLINE">ONLINE</option>
+                      <option value="BANK">Cheque / BANK (காசோலை)</option>
+                      <option value="CASH">Cash (ரொக்கம்)</option>
+                      <option value="ONLINE">Online (ஆன்லைன்)</option>
                     </select>
                   </div>
 

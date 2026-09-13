@@ -26,10 +26,9 @@ import {
 } from 'lucide-react';
 import './CashBookEntryModal.css';
 import LiveLedgerReport from './LiveLedgerReport';
-import { GHVDM_CASH_FLOW_STORAGE_KEY } from './CashBalanceTallyDashboard';
+import { GHVDM_CASH_FLOW_STORAGE_KEY, DUE_SHEET_STORAGE_KEY } from './accountsConstants';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
-const DUE_SHEET_STORAGE_KEY = 'petty_cash_temporary_advance_data_v5';
 
 const DEFAULT_ACCOUNT_HEADS = [
   { id: 1, ledgerName: 'UDPR' },
@@ -434,6 +433,22 @@ export default function CashBookEntryForm({
         updated.date = value;
       } else if (name === 'date' && entryType === 'DUESHEET') {
         updated.dueSheetEntryDate = value;
+      } else if (name === 'dueSheetReferenceType') {
+        if (value === 'Cash') {
+          updated.dueSheetTransferMode = 'CASH';
+        } else if (value === 'Cheque') {
+          updated.dueSheetTransferMode = 'BANK';
+        } else if (value === 'Online' || value === 'Transfer') {
+          updated.dueSheetTransferMode = 'ONLINE';
+        }
+      } else if (name === 'dueSheetTransferMode') {
+        if (value === 'CASH') {
+          updated.dueSheetReferenceType = 'Cash';
+        } else if (value === 'BANK' && updated.dueSheetReferenceType === 'Cash') {
+          updated.dueSheetReferenceType = 'Cheque';
+        } else if (value === 'ONLINE' && updated.dueSheetReferenceType === 'Cash') {
+          updated.dueSheetReferenceType = 'Online';
+        }
       }
       return updated;
     });
@@ -2043,7 +2058,7 @@ export default function CashBookEntryForm({
             <div className="cb-form-row">
               <div className="cb-number-badge cb-num-duesheet">5</div>
               <div className="cb-label-wrap">
-                <div className="cb-field-label">Reference Type <span className="cb-req-star">*</span></div>
+                <div className="cb-field-label">Reference Type / குறிப்பு வகை <span className="cb-req-star">*</span></div>
               </div>
               <div className="cb-control-wrap">
                 <select 
@@ -2053,10 +2068,11 @@ export default function CashBookEntryForm({
                   className="cb-select-input"
                   required
                 >
-                  <option value="Cheque">Cheque</option>
-                  <option value="Cash">Cash</option>
-                  <option value="Transfer">Transfer</option>
-                  <option value="Others">Others</option>
+                  <option value="Cheque">Cheque (காசோலை)</option>
+                  <option value="Cash">Cash (ரொக்கம்)</option>
+                  <option value="Transfer">Bank Transfer (வங்கி பரிமாற்றம்)</option>
+                  <option value="Online">Online / NEFT / UPI (ஆன்லைன்)</option>
+                  <option value="Others">Others (மற்றவை)</option>
                 </select>
               </div>
             </div>
@@ -2065,13 +2081,15 @@ export default function CashBookEntryForm({
             <div className="cb-form-row">
               <div className="cb-number-badge cb-num-duesheet">6</div>
               <div className="cb-label-wrap">
-                <div className="cb-field-label">Reference Number</div>
+                <div className="cb-field-label">
+                  {formData.dueSheetReferenceType === 'Cheque' ? 'Cheque No. / காசோலை எண்' : (formData.dueSheetReferenceType === 'Cash' ? 'Voucher / Receipt Ref' : 'Reference Number / UTR')}
+                </div>
               </div>
               <div className="cb-control-wrap">
                 <input 
                   type="text" 
                   name="dueSheetReferenceNumber"
-                  placeholder="e.g. 456123 or TRF" 
+                  placeholder={formData.dueSheetReferenceType === 'Cheque' ? 'e.g. 456123' : (formData.dueSheetReferenceType === 'Cash' ? 'e.g. CASH-VOUCHER / -' : 'e.g. TRF789 / UTR')} 
                   value={formData.dueSheetReferenceNumber} 
                   onChange={handleChange}
                   className="cb-text-input" 
@@ -2102,7 +2120,7 @@ export default function CashBookEntryForm({
             <div className="cb-form-row">
               <div className="cb-number-badge cb-num-duesheet">8</div>
               <div className="cb-label-wrap">
-                <div className="cb-field-label">Transfer Mode <span className="cb-req-star">*</span></div>
+                <div className="cb-field-label">Transfer Mode / பரிமாற்ற முறை <span className="cb-req-star">*</span></div>
               </div>
               <div className="cb-control-wrap">
                 <select 
@@ -2112,9 +2130,9 @@ export default function CashBookEntryForm({
                   className="cb-select-input"
                   required
                 >
-                  <option value="BANK">BANK</option>
-                  <option value="CASH">CASH</option>
-                  <option value="ONLINE">ONLINE</option>
+                  <option value="BANK">Cheque / காசோலை (வங்கி - BANK)</option>
+                  <option value="CASH">Cash / ரொக்கம் (CASH)</option>
+                  <option value="ONLINE">Online / NEFT / RTGS / UPI (ஆன்லைன்)</option>
                 </select>
               </div>
             </div>

@@ -6,7 +6,7 @@ import {
   ArrowDown, ArrowUp, Edit3, ClipboardList, BookOpen, BarChart2, FileDigit, CalendarDays, CalendarRange,
   Wallet, HeartPulse, CheckCircle2, ArrowRight, ArrowDownRight, Layers, ArrowLeft, Database, Check, ExternalLink
 } from 'lucide-react';
-import { GHVDM_CASH_FLOW_STORAGE_KEY } from './CashBalanceTallyDashboard';
+import { GHVDM_CASH_FLOW_STORAGE_KEY } from './accountsConstants';
 
 const formatINR = (val) => {
   const num = Number(val) || 0;

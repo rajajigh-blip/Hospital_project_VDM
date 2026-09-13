@@ -51,6 +51,7 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
   // Helper to resolve ledger name (handles lazy-loaded ledger objects that only have an ID)
   const getLedgerName = (ledgerObj) => {
     if (!ledgerObj) return '';
+    if (typeof ledgerObj === 'string') return ledgerObj;
     if (ledgerObj.ledgerName) return ledgerObj.ledgerName;
     const found = ledgers.find(l => l.id === ledgerObj.id);
     return found ? found.ledgerName : '';
@@ -146,7 +147,7 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
       // Fetch Abstract, Transactions & DueSheet in parallel
       const [abstractRes, txRes, dueRes] = await Promise.all([
         fetch(`${API_BASE_URL}/api/accounts/abstract?startDate=${startDate}&endDate=${endDate}&t=${Date.now()}`, { headers }).catch(() => null),
-        (ledgerFilter === 'Due Sheet') ? Promise.resolve(null) : fetch(txUrl, { headers }).catch(() => null),
+        fetch(txUrl, { headers }).catch(() => null),
         fetch(`${API_BASE_URL}/api/accounts/duesheet?startDate=${startDate}&endDate=${endDate}&t=${Date.now()}`, { headers }).catch(() => null)
       ]);
 
@@ -196,6 +197,19 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
           const idStr = t.id !== undefined && t.id !== null ? String(t.id) : '';
           const vNo = (t.voucherNo || '').toLowerCase().trim();
           const cNo = (t.chequeNo || '').toLowerCase().trim();
+
+          const isDue = (t.voucherNo && String(t.voucherNo).toUpperCase().startsWith('DS-')) ||
+                        (t.details && (t.details.toLowerCase().includes('due sheet') || t.details.toLowerCase().includes('general total due'))) ||
+                        t.isDueSheet || t.entryType === 'DUESHEET' || t.dueSheetNo;
+
+          if (isDue) {
+            t.isDueSheet = true;
+            t.entryType = 'DUESHEET';
+            t.ledger = { id: 0, ledgerName: 'Due Sheet' };
+            t.ledgerName = 'Due Sheet';
+            t.details = 'Due Sheet Expense (General Account)';
+            t.particulars = 'Due Sheet Expense (General Account)';
+          }
 
           if (idStr) seenIds.add(idStr);
           if (vNo && vNo !== '-') seenVouchers.add(vNo);
@@ -478,7 +492,7 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
     const rows = displayData.map(tx => [
       tx.id,
       tx.transactionDate,
-      tx.ledger?.ledgerName || '-',
+      tx.ledgerName || getLedgerName(tx.ledger) || '-',
       tx.details || '-',
       tx.receiptAmount || 0,
       tx.expenditureAmount || 0,
@@ -505,7 +519,7 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
       body: displayData.map(tx => [
         tx.id,
         tx.transactionDate,
-        tx.ledger?.ledgerName || '-',
+        tx.ledgerName || getLedgerName(tx.ledger) || '-',
         tx.details || '-',
         (tx.receiptAmount || 0).toFixed(2),
         (tx.expenditureAmount || 0).toFixed(2),
@@ -848,8 +862,12 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
                     <td style={{ padding: '8px 10px', fontWeight: '500', whiteSpace: 'nowrap' }}>{tx.voucherNo || tx.id}</td>
                     <td style={{ padding: '8px 10px', whiteSpace: 'nowrap', fontWeight: '600' }}>{formatDateDMY(tx.transactionDate)}</td>
                     <td style={{ padding: '8px 10px', whiteSpace: 'nowrap' }}>
-                      <span style={{ backgroundColor: '#e2e8f0', padding: '3px 8px', borderRadius: '12px', fontSize: '0.8rem', fontWeight: '600' }}>
-                        {getLedgerName(tx.ledger) || '-'}
+                      <span style={{ 
+                        backgroundColor: (tx.ledgerName || getLedgerName(tx.ledger)) === 'Due Sheet' ? '#ede9fe' : '#e2e8f0', 
+                        color: (tx.ledgerName || getLedgerName(tx.ledger)) === 'Due Sheet' ? '#6d28d9' : '#1e293b',
+                        padding: '3px 8px', borderRadius: '12px', fontSize: '0.8rem', fontWeight: '600' 
+                      }}>
+                        {tx.ledgerName || getLedgerName(tx.ledger) || '-'}
                       </span>
                     </td>
                     <td style={{ padding: '8px 10px', maxWidth: '250px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={tx.details}>

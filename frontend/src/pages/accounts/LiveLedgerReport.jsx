@@ -15,7 +15,7 @@ import {
   Receipt
 } from 'lucide-react';
 import './LiveLedgerReport.css';
-import { GHVDM_CASH_FLOW_STORAGE_KEY } from './CashBalanceTallyDashboard';
+import { GHVDM_CASH_FLOW_STORAGE_KEY } from './accountsConstants';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
 

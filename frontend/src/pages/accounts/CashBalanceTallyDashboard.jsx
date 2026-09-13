@@ -17,7 +17,8 @@ import BankStatementRequestModal from './BankStatementRequestModal';
 import './CashBalanceTallyDashboard.css';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
-export const GHVDM_CASH_FLOW_STORAGE_KEY = 'ghvdm_office_cash_flow_v3';
+import { GHVDM_CASH_FLOW_STORAGE_KEY } from './accountsConstants';
+export { GHVDM_CASH_FLOW_STORAGE_KEY };
 
 // Purge previous cached cash flow mock data from browser storage
 ['ghvdm_office_cash_flow_v1', 'ghvdm_office_cash_flow_v2'].forEach(k => {
