@@ -165,42 +165,93 @@ export default function CashBookEntryForm({
   const [currentBalances, setCurrentBalances] = useState({
     cashBalance: initialCashBalance !== undefined ? initialCashBalance : 0,
     bankBalance: initialBankBalance !== undefined ? initialBankBalance : 0,
-    genAccountBankBalance: initialGenAccountBankBalance !== undefined ? initialGenAccountBankBalance : 0
+    genAccountBankBalance: initialGenAccountBankBalance !== undefined ? initialGenAccountBankBalance : 0,
+    totalClosingBalance: 0,
+    totalOpeningBalance: 0,
+    dueSheetExpense: 0,
+    ledgers: []
   });
 
+  const fetchLiveBalancesFromSQL = async (targetDate) => {
+    try {
+      const qDate = targetDate || formData?.date || getTodayISO();
+      const token = localStorage.getItem('accountsToken') || localStorage.getItem('token') || '';
+      const res = await fetch(`${API_BASE_URL}/api/accounts/abstract?startDate=${qDate}&endDate=${qDate}&t=${Date.now()}`, {
+        headers: { ...(token ? { 'Authorization': `Bearer ${token}` } : {}) }
+      });
+      if (res.ok) {
+        const data = await res.json();
+        const cashBal = Number(data.totalCashBalance) || 0;
+        const bankBal = Number(data.generalBankBalance) || 0;
+        const closingBal = Number(data.totalClosingBalance) || 0;
+        const opBal = Number(data.totalOpeningBalance) || 0;
+        const dueExp = Number(data.dueSheetExpense) || 0;
+
+        const newBalances = {
+          cashBalance: initialCashBalance !== undefined ? initialCashBalance : cashBal,
+          bankBalance: initialBankBalance !== undefined ? initialBankBalance : bankBal,
+          genAccountBankBalance: initialGenAccountBankBalance !== undefined ? initialGenAccountBankBalance : bankBal,
+          totalClosingBalance: closingBal,
+          totalOpeningBalance: opBal,
+          dueSheetExpense: dueExp,
+          ledgers: data.ledgers || []
+        };
+
+        setCurrentBalances(prev => ({
+          ...prev,
+          ...newBalances
+        }));
+
+        try {
+          const stored = localStorage.getItem(GHVDM_CASH_FLOW_STORAGE_KEY);
+          const parsed = stored ? JSON.parse(stored) : {};
+          localStorage.setItem(GHVDM_CASH_FLOW_STORAGE_KEY, JSON.stringify({
+            ...parsed,
+            ...newBalances,
+            lastUpdated: new Date().toISOString()
+          }));
+        } catch (e) {}
+      }
+    } catch (err) {
+      console.warn('fetchLiveBalancesFromSQL error:', err);
+    }
+  };
+
+  // Sync balances on mount, date change, and external events
   useEffect(() => {
     const syncBalances = () => {
       try {
         const storedData = localStorage.getItem(GHVDM_CASH_FLOW_STORAGE_KEY);
         if (storedData) {
           const parsed = JSON.parse(storedData);
-          setCurrentBalances({
+          setCurrentBalances(prev => ({
+            ...prev,
             cashBalance: initialCashBalance !== undefined ? initialCashBalance : (Number(parsed.cashBalance) || 0),
             bankBalance: initialBankBalance !== undefined ? initialBankBalance : (Number(parsed.bankBalance) || 0),
             genAccountBankBalance: initialGenAccountBankBalance !== undefined ? initialGenAccountBankBalance : (Number(parsed.genAccountBankBalance) || 0)
-          });
-          return;
+          }));
         }
       } catch (e) {
         console.warn('Error reading balances for form:', e);
       }
-      if (initialCashBalance !== undefined || initialGenAccountBankBalance !== undefined) {
-        setCurrentBalances({
-          cashBalance: initialCashBalance || 0,
-          bankBalance: initialBankBalance || 0,
-          genAccountBankBalance: initialGenAccountBankBalance || 0
-        });
-      }
+      fetchLiveBalancesFromSQL(formData?.date);
     };
 
     syncBalances();
     window.addEventListener('storage', syncBalances);
     window.addEventListener('ghvdm-cashflow-updated', syncBalances);
+    window.addEventListener('ghvdm_ledger_updated', syncBalances);
+    window.addEventListener('ghvdm-transactions-updated', syncBalances);
+    window.addEventListener('petty_cash_data_updated', syncBalances);
+
     return () => {
       window.removeEventListener('storage', syncBalances);
       window.removeEventListener('ghvdm-cashflow-updated', syncBalances);
+      window.removeEventListener('ghvdm_ledger_updated', syncBalances);
+      window.removeEventListener('ghvdm-transactions-updated', syncBalances);
+      window.removeEventListener('petty_cash_data_updated', syncBalances);
     };
-  }, [initialCashBalance, initialBankBalance, initialGenAccountBankBalance]);
+  }, [initialCashBalance, initialBankBalance, initialGenAccountBankBalance, formData?.date]);
 
   // Form State
   const [formData, setFormData] = useState({
@@ -941,6 +992,9 @@ export default function CashBookEntryForm({
             ? 'Cheque Entry of ₹' + numericAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' saved successfully!'
             : 'Cash Entry of ₹' + numericAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' saved successfully!')
       });
+
+      // Instantly sync live balances with SQL table
+      fetchLiveBalancesFromSQL(formData.date);
 
       setTimeout(() => {
         if (onSuccess) onSuccess(formData.date, savedTxRecord);
@@ -2168,6 +2222,7 @@ export default function CashBookEntryForm({
             transactions={transactions}
             entryType={entryType}
             currentBalances={currentBalances}
+            onRefresh={() => fetchLiveBalancesFromSQL(formData.date)}
           />
         </div>
       </div>

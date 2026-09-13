@@ -12,11 +12,12 @@ import {
   Landmark,
   Wallet,
   Calculator,
-  Info,
   Receipt
 } from 'lucide-react';
 import './LiveLedgerReport.css';
 import { GHVDM_CASH_FLOW_STORAGE_KEY } from './CashBalanceTallyDashboard';
+
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
 
 const formatINR = (val) => {
   const num = Number(val) || 0;
@@ -53,6 +54,24 @@ export default function LiveLedgerReport({
 }) {
   const [localTxList, setLocalTxList] = useState([]);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [sqlBalances, setSqlBalances] = useState(null);
+
+  // Fetch Authoritative Balances from backend SQL Abstract endpoint
+  const fetchLiveSQLReport = async () => {
+    try {
+      const qDate = currentFormData?.date || currentFormData?.dueSheetEntryDate || new Date().toISOString().split('T')[0];
+      const token = localStorage.getItem('accountsToken') || localStorage.getItem('token') || '';
+      const res = await fetch(`${API_BASE_URL}/api/accounts/abstract?startDate=${qDate}&endDate=${qDate}&t=${Date.now()}`, {
+        headers: { ...(token ? { 'Authorization': `Bearer ${token}` } : {}) }
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setSqlBalances(data);
+      }
+    } catch (e) {
+      console.warn('LiveLedgerReport error fetching SQL balances:', e);
+    }
+  };
 
   // Read stored transactions from local storage or API
   const loadTransactions = () => {
@@ -76,7 +95,11 @@ export default function LiveLedgerReport({
 
   useEffect(() => {
     loadTransactions();
-    const handleSync = () => loadTransactions();
+    fetchLiveSQLReport();
+    const handleSync = () => {
+      loadTransactions();
+      fetchLiveSQLReport();
+    };
     window.addEventListener('storage', handleSync);
     window.addEventListener('ghvdm-cashflow-updated', handleSync);
     window.addEventListener('ghvdm-transactions-updated', handleSync);
@@ -85,11 +108,21 @@ export default function LiveLedgerReport({
       window.removeEventListener('ghvdm-cashflow-updated', handleSync);
       window.removeEventListener('ghvdm-transactions-updated', handleSync);
     };
-  }, [transactions]);
+  }, [transactions, currentFormData?.date]);
 
-  const handleRefresh = () => {
+  // 10s Auto Refresh Live Balances directly from SQL
+  useEffect(() => {
+    const timer = setInterval(() => {
+      fetchLiveSQLReport();
+      if (onRefresh) onRefresh();
+    }, 10000);
+    return () => clearInterval(timer);
+  }, [onRefresh, currentFormData?.date]);
+
+  const handleRefresh = async () => {
     setIsRefreshing(true);
     loadTransactions();
+    await fetchLiveSQLReport();
     if (onRefresh) onRefresh();
     setTimeout(() => setIsRefreshing(false), 500);
   };
@@ -187,6 +220,13 @@ export default function LiveLedgerReport({
   // 4. Calculate Live Running Totals
   const { openingBalance, totalReceipts, totalPayments, closingBalance, calculatedRows } = useMemo(() => {
     let opBal = 0.00;
+    const ledgerFromSQL = (currentBalances?.ledgers || sqlBalances?.ledgers || []).find(l => 
+      l.ledgerName && l.ledgerName.toLowerCase() === effectiveLedger.toLowerCase()
+    );
+    if (ledgerFromSQL && ledgerFromSQL.openingBalance !== undefined) {
+      opBal = Number(ledgerFromSQL.openingBalance) || 0;
+    }
+
     let totRec = 0.00;
     let totPay = 0.00;
 
@@ -232,14 +272,24 @@ export default function LiveLedgerReport({
   // ─────────────────────────────────────────────────────────────
   // SPECIAL DUE SHEET MODE: LIVE GENERAL ACCOUNT REPORT
   // (Deducted ONLY from General Account Grand Total; never from individual ledgers)
-  // ─────────────────────────────────────────────────────────────
   if (entryType === 'DUESHEET') {
-    const genBankOB = Number(
-      currentBalances?.genAccountBankBalance !== undefined
-        ? currentBalances.genAccountBankBalance
-        : (currentBalances?.bankBalance || 0)
-    );
-    const genCashOB = Number(currentBalances?.cashBalance || 0);
+    let genBankOB = 0;
+    if (currentBalances?.genAccountBankBalance !== undefined && Number(currentBalances.genAccountBankBalance) > 0) {
+      genBankOB = Number(currentBalances.genAccountBankBalance);
+    } else if (sqlBalances?.generalBankBalance !== undefined && Number(sqlBalances.generalBankBalance) > 0) {
+      genBankOB = Number(sqlBalances.generalBankBalance);
+    } else if (currentBalances?.bankBalance !== undefined && Number(currentBalances.bankBalance) > 0) {
+      genBankOB = Number(currentBalances.bankBalance);
+    }
+
+    let genCashOB = 0;
+    if (currentBalances?.cashBalance !== undefined && Number(currentBalances.cashBalance) > 0) {
+      genCashOB = Number(currentBalances.cashBalance);
+    } else if (sqlBalances?.totalCashBalance !== undefined && Number(sqlBalances.totalCashBalance) > 0) {
+      genCashOB = Number(sqlBalances.totalCashBalance);
+    } else if (currentBalances?.cashBalance !== undefined) {
+      genCashOB = Number(currentBalances.cashBalance) || 0;
+    }
 
     const rawTypedAmt = currentFormData?.amount;
     const typedPaymentAmt = parseFloat(String(rawTypedAmt || '').replace(/[^0-9.]/g, '')) || 0;
@@ -359,21 +409,6 @@ export default function LiveLedgerReport({
             <div className="llr-avail-label">Total Available Balance (Cash + Bank)</div>
             <div className="llr-avail-amount">₹ {formatINR(totalAvailableBal)}</div>
           </div>
-        </div>
-
-        {/* 5. Informative Accounting Rule Note Box (User requirement) */}
-        <div className="llr-note-card">
-          <div className="llr-note-header">
-            <Info size={16} color="#d97706" />
-            <span>Note:</span>
-          </div>
-          <ul className="llr-note-list">
-            <li>Opening Balance, Paid and Balance are shown separately for Bank and Cash from the <strong>General Account Grand Total</strong>.</li>
-            <li>Total Available Balance = Bank Balance + Cash Balance.</li>
-            <li>Due Sheet Expense is deducted <strong>ONLY</strong> from the General Account Cash + Bank balance.</li>
-            <li><strong>Individual Ledger Balances (UDPR, PA GEN, Blood Bank, etc.) remain untouched</strong> and are NOT used as the funding source.</li>
-            <li>Each transaction is updated automatically upon typing.</li>
-          </ul>
         </div>
       </div>
     );
