@@ -40,6 +40,10 @@ public class AbstractReportDTO {
     private BigDecimal dueSheetCashBalance = BigDecimal.ZERO;
     private BigDecimal dueSheetBankBalance = BigDecimal.ZERO;
 
+    // Date-based Cash In Hand Opening Balance & Period Deposit Total
+    private BigDecimal openingCashBalance = BigDecimal.ZERO;
+    private BigDecimal cashDepositTotal = BigDecimal.ZERO;
+
     public AbstractReportDTO() {}
 
     // Getters and Setters
@@ -82,4 +86,10 @@ public class AbstractReportDTO {
     public void setDueSheetCashBalance(BigDecimal dueSheetCashBalance) { this.dueSheetCashBalance = dueSheetCashBalance; }
     public BigDecimal getDueSheetBankBalance() { return dueSheetBankBalance; }
     public void setDueSheetBankBalance(BigDecimal dueSheetBankBalance) { this.dueSheetBankBalance = dueSheetBankBalance; }
+
+    public BigDecimal getOpeningCashBalance() { return openingCashBalance; }
+    public void setOpeningCashBalance(BigDecimal openingCashBalance) { this.openingCashBalance = openingCashBalance; }
+
+    public BigDecimal getCashDepositTotal() { return cashDepositTotal; }
+    public void setCashDepositTotal(BigDecimal cashDepositTotal) { this.cashDepositTotal = cashDepositTotal; }
 }

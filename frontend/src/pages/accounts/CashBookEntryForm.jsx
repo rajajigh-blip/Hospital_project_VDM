@@ -43,7 +43,8 @@ const DEFAULT_ACCOUNT_HEADS = [
   { id: 10, ledgerName: 'PCPNDT Act Bank' },
   { id: 11, ledgerName: 'DNB' },
   { id: 12, ledgerName: 'PWS' },
-  { id: 13, ledgerName: 'General Bank' }
+  { id: 13, ledgerName: 'Due Sheet' },
+  { id: 14, ledgerName: 'Cash Deposit (To Bank)' }
 ];
 
 export default function CashBookEntryForm({ 
@@ -60,6 +61,13 @@ export default function CashBookEntryForm({
 }) {
   const [entryType, setEntryType] = useState(() => {
     if (editTransaction) {
+      const isDep = Boolean(
+        editTransaction.isContra || 
+        editTransaction.entryType === 'DEPOSIT' ||
+        (editTransaction.voucherNo && String(editTransaction.voucherNo).toUpperCase().startsWith('DEP-')) ||
+        (editTransaction.details && (String(editTransaction.details).toUpperCase().includes('CASH DEPOSIT') || String(editTransaction.details).toLowerCase().includes('cash deposited')))
+      );
+      if (isDep) return 'DEPOSIT';
       const isDue = Boolean(
         editTransaction.isDueSheet || 
         editTransaction.dueSheetNo || 
@@ -70,7 +78,6 @@ export default function CashBookEntryForm({
       );
       if (isDue) return 'DUESHEET';
       if (editTransaction.paymentMode === 'ONLINE' || editTransaction.refNo || editTransaction.utrNo) return 'ONLINE';
-      if (editTransaction.isContra || editTransaction.entryType === 'DEPOSIT') return 'DEPOSIT';
       if (editTransaction.chequeNo || editTransaction.transactionMode === 'BANK') return 'CHEQUE';
       return 'CASH';
     }
@@ -104,7 +111,16 @@ export default function CashBookEntryForm({
   const getTodayISO = () => new Date().toISOString().split('T')[0];
 
   // Combined Account Heads (from API ledgers or defaults)
-  const accountHeads = ledgers && ledgers.length > 0 ? ledgers : DEFAULT_ACCOUNT_HEADS;
+  const accountHeads = useMemo(() => {
+    const list = ledgers && ledgers.length > 0 ? [...ledgers] : [...DEFAULT_ACCOUNT_HEADS];
+    if (!list.some(h => (h.ledgerName || '').toLowerCase().includes('due sheet'))) {
+      list.push({ id: 13, ledgerName: 'Due Sheet' });
+    }
+    if (!list.some(h => (h.ledgerName || '').toLowerCase().includes('deposit'))) {
+      list.push({ id: 14, ledgerName: 'Cash Deposit (To Bank)' });
+    }
+    return list;
+  }, [ledgers]);
 
   // Calculate Next Due Sheet Number from local storage / state
   const [existingDueSheets, setExistingDueSheets] = useState([]);
@@ -391,7 +407,13 @@ export default function CashBookEntryForm({
   // If editing an existing transaction
   useEffect(() => {
     if (editTransaction) {
-      const isDue = Boolean(
+      const isDep = Boolean(
+        editTransaction.isContra || 
+        editTransaction.entryType === 'DEPOSIT' ||
+        (editTransaction.voucherNo && String(editTransaction.voucherNo).toUpperCase().startsWith('DEP-')) ||
+        (editTransaction.details && (String(editTransaction.details).toUpperCase().includes('CASH DEPOSIT') || String(editTransaction.details).toLowerCase().includes('cash deposited')))
+      );
+      const isDue = !isDep && Boolean(
         editTransaction.isDueSheet || 
         editTransaction.dueSheetNo || 
         editTransaction.entryType === 'DUESHEET' ||
@@ -399,11 +421,10 @@ export default function CashBookEntryForm({
         String(editTransaction.ledgerName || '').toLowerCase().includes('due sheet') ||
         (typeof editTransaction.ledger === 'object' && String(editTransaction.ledger?.ledgerName || '').toLowerCase().includes('due sheet'))
       );
-      const isOnline = !isDue && (editTransaction.paymentMode === 'ONLINE' || editTransaction.refNo || editTransaction.utrNo);
-      const isDep = !isDue && (editTransaction.isContra || editTransaction.entryType === 'DEPOSIT');
-      const isChq = !isOnline && !isDep && !isDue && (editTransaction.chequeNo || editTransaction.transactionMode === 'BANK');
+      const isOnline = !isDep && !isDue && (editTransaction.paymentMode === 'ONLINE' || editTransaction.refNo || editTransaction.utrNo);
+      const isChq = !isDep && !isOnline && !isDue && (editTransaction.chequeNo || editTransaction.transactionMode === 'BANK');
       
-      setEntryType(isDue ? 'DUESHEET' : isOnline ? 'ONLINE' : isDep ? 'DEPOSIT' : isChq ? 'CHEQUE' : 'CASH');
+      setEntryType(isDep ? 'DEPOSIT' : isDue ? 'DUESHEET' : isOnline ? 'ONLINE' : isChq ? 'CHEQUE' : 'CASH');
       
       // Accurately resolve transaction date
       const rawDate = editTransaction.transactionDate || editTransaction.date || editTransaction.chequeDate || editTransaction.entryDate;
@@ -792,8 +813,11 @@ export default function CashBookEntryForm({
         // It must NEVER be deducted from UDPR or any individual ledger.
         ledgerObj = { id: 0, ledgerName: 'General Account' };
       } else if (entryType === 'DEPOSIT') {
-        // Cash Deposit (Contra) transfers cash from Blood Bank / Cash in Hand to General Bank
-        ledgerObj = { id: 3, ledgerName: 'Blood Bank' };
+        const depHead = accountHeads.find(h => 
+          h.ledgerName === 'Cash Deposit (To Bank)' || 
+          h.ledgerName?.toLowerCase().includes('deposit')
+        );
+        ledgerObj = depHead ? { id: depHead.id, ledgerName: depHead.ledgerName } : { id: 14, ledgerName: 'Cash Deposit (To Bank)' };
       } else {
         const matchedLedger = accountHeads.find(h => h.ledgerName === formData.head) || accountHeads[0];
         ledgerObj = matchedLedger?.id ? { id: matchedLedger.id, ledgerName: matchedLedger.ledgerName } : { id: 1, ledgerName: formData.head };
@@ -850,7 +874,7 @@ export default function CashBookEntryForm({
       }
 
       const descriptionText = entryType === 'DEPOSIT'
-        ? `CASH DEPOSIT (CONTRA): ${rawParticulars} [Amount: ${numericAmount}] [Challan: ${formData.payInSlipNo || '-'}]`
+        ? `CASH DEPOSIT (CONTRA): ${rawParticulars} [Amount: Rs. ${numericAmount}] [Challan: ${formData.payInSlipNo || '-'}]`
         : (isReceipt 
             ? (rawParticulars ? `RECEIVED - ${rawParticulars}` : 'RECEIVED')
             : (rawParticulars || 'PAYMENT'));
@@ -1027,7 +1051,7 @@ export default function CashBookEntryForm({
         voucherNo: (entryType === 'DUESHEET') ? (formData.dueSheetNo || nextDueSheetNo) : (savedFromApi?.voucherNo || txVoucherNo),
         dueSheetNo: (entryType === 'DUESHEET') ? (formData.dueSheetNo || nextDueSheetNo) : undefined,
         ledger: (entryType === 'DUESHEET') ? { id: 0, ledgerName: 'General Account' } : ledgerObj,
-        ledgerName: (entryType === 'DUESHEET') ? 'General Account' : formData.head,
+        ledgerName: (entryType === 'DUESHEET') ? 'General Account' : (entryType === 'DEPOSIT' ? 'Cash Deposit (To Bank)' : formData.head),
         particulars: descriptionText,
         details: descriptionText,
         amount: numericAmount,

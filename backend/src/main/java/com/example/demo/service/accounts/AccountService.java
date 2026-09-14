@@ -82,6 +82,10 @@ public class AccountService {
             }
         }
 
+        if (!accountLedgerRepository.existsByLedgerName("Cash Deposit (To Bank)")) {
+            accountLedgerRepository.save(new AccountLedger("Cash Deposit (To Bank)", "L014", false));
+        }
+
         // Re-assign any Due Sheet transactions pointing to other ledgers (e.g. UDPR) to Due Sheet ledger
         try {
             AccountLedger dueLedger = accountLedgerRepository.findByLedgerName("Due Sheet").orElse(null);
@@ -97,6 +101,22 @@ public class AccountService {
             }
         } catch (Exception e) {
             System.err.println("Error re-assigning Due Sheet transactions: " + e.getMessage());
+        }
+
+        // Re-assign any Cash Deposit transactions pointing to other ledgers (e.g. Due Sheet or Blood Bank) to Cash Deposit (To Bank) ledger
+        try {
+            AccountLedger depositLedger = accountLedgerRepository.findByLedgerName("Cash Deposit (To Bank)").orElse(null);
+            if (depositLedger != null) {
+                List<AccountTransaction> txs = transactionRepository.findAll();
+                for (AccountTransaction tx : txs) {
+                    if (isCashDepositTx(tx)) {
+                        tx.setLedger(depositLedger);
+                        transactionRepository.save(tx);
+                    }
+                }
+            }
+        } catch (Exception e) {
+            System.err.println("Error re-assigning Cash Deposit transactions: " + e.getMessage());
         }
     }
 
@@ -242,11 +262,45 @@ public class AccountService {
     }
     
     // Helper to identify Due Sheet transactions that must NOT be assigned to individual ledgers
-    private boolean isDueSheetTx(AccountTransaction t) {
+    public boolean isDueSheetTx(AccountTransaction t) {
         if (t == null) return false;
         if (t.getVoucherNo() != null && t.getVoucherNo().toUpperCase().startsWith("DS-")) return true;
         if (t.getDetails() != null && t.getDetails().toLowerCase().contains("due sheet")) return true;
         return false;
+    }
+
+    // Helper to identify Cash Deposit (Contra) transactions that must NOT be counted as normal ledger income/expenditure
+    public boolean isCashDepositTx(AccountTransaction t) {
+        if (t == null) return false;
+        if (t.getVoucherNo() != null && t.getVoucherNo().toUpperCase().startsWith("DEP-")) return true;
+        if (t.getDetails() != null) {
+            String d = t.getDetails().toUpperCase();
+            if (d.contains("CASH DEPOSIT") || d.contains("CASH DEPOSITED") || d.contains("CONTRA")) return true;
+        }
+        if (t.getLedger() != null && t.getLedger().getLedgerName() != null) {
+            String lName = t.getLedger().getLedgerName().toLowerCase();
+            if (lName.contains("deposit")) return true;
+        }
+        return false;
+    }
+
+    public BigDecimal getDepositAmount(AccountTransaction t) {
+        if (t == null) return BigDecimal.ZERO;
+        if (t.getReceiptAmount() != null && t.getReceiptAmount().compareTo(BigDecimal.ZERO) > 0) {
+            return t.getReceiptAmount();
+        }
+        if (t.getExpenditureAmount() != null && t.getExpenditureAmount().compareTo(BigDecimal.ZERO) > 0) {
+            return t.getExpenditureAmount();
+        }
+        if (t.getDetails() != null) {
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("\\[Amount:\\s*([0-9.]+)\\]", java.util.regex.Pattern.CASE_INSENSITIVE).matcher(t.getDetails());
+            if (m.find()) {
+                try {
+                    return new BigDecimal(m.group(1));
+                } catch (Exception e) {}
+            }
+        }
+        return BigDecimal.ZERO;
     }
 
     // Generates the massive Abstract FRS report
@@ -260,16 +314,32 @@ public class AccountService {
         BigDecimal grandTotalExpenditure = BigDecimal.ZERO;
         BigDecimal grandTotalClosing = BigDecimal.ZERO;
         BigDecimal grandTotalCash = BigDecimal.ZERO;
+        BigDecimal grandTotalOpeningCash = BigDecimal.ZERO;
         BigDecimal grandGeneralBank = BigDecimal.ZERO;
         
         for (AccountLedger ledger : allLedgers) {
+            boolean isDepositLedger = ledger.getLedgerName() != null && 
+                ledger.getLedgerName().toLowerCase().contains("deposit");
+
             LedgerSummaryDTO summary = new LedgerSummaryDTO();
             summary.setLedgerName(ledger.getLedgerName());
             summary.setLedgerNumber(ledger.getLedgerNumber());
             summary.setGeneralBankComponent(ledger.isGeneralBankComponent());
+
+            if (isDepositLedger) {
+                // Deposit ledger is contra internal transfer, handled at summary level
+                summary.setOpeningBalance(BigDecimal.ZERO);
+                summary.setReceived(BigDecimal.ZERO);
+                summary.setExpenditure(BigDecimal.ZERO);
+                summary.setClosingBalance(BigDecimal.ZERO);
+                summary.setCash(BigDecimal.ZERO);
+                summary.setBank(BigDecimal.ZERO);
+                ledgerSummaries.add(summary);
+                continue;
+            }
             
             // 1. Calculate Opening Balance (Sum of all transactions BEFORE startDate)
-            // Due Sheet payments must NEVER be deducted from any individual ledger!
+            // Due Sheet and Cash Deposit payments must NEVER be deducted from any individual ledger!
             List<AccountTransaction> priorTransactions = transactionRepository.findByLedgerIdAndTransactionDateBetweenOrderByTransactionDateAsc(
                     ledger.getId(), LocalDate.of(2000, 1, 1), startDate.minusDays(1));
             
@@ -278,8 +348,8 @@ public class AccountService {
             BigDecimal openingBank = BigDecimal.ZERO;
             
             for (AccountTransaction pt : priorTransactions) {
-                if (isDueSheetTx(pt)) {
-                    continue; // Skip Due Sheet entries from individual ledger calculations
+                if (isDueSheetTx(pt) || isCashDepositTx(pt)) {
+                    continue; // Skip Due Sheet and Cash Deposit entries from individual ledger calculations
                 }
                 BigDecimal net = pt.getReceiptAmount().subtract(pt.getExpenditureAmount());
                 openingBalance = openingBalance.add(net);
@@ -292,9 +362,10 @@ public class AccountService {
             }
             
             summary.setOpeningBalance(openingBalance);
+            grandTotalOpeningCash = grandTotalOpeningCash.add(openingCash);
             
             // 2. Calculate Current Period Transactions
-            // Due Sheet payments must NEVER be deducted from any individual ledger!
+            // Due Sheet and Cash Deposit payments must NEVER be deducted from any individual ledger!
             List<AccountTransaction> currentTransactions = transactionRepository.findByLedgerIdAndTransactionDateBetweenOrderByTransactionDateAsc(
                     ledger.getId(), startDate, endDate);
             
@@ -304,8 +375,8 @@ public class AccountService {
             BigDecimal bankBalance = BigDecimal.ZERO;
             
             for (AccountTransaction t : currentTransactions) {
-                if (isDueSheetTx(t)) {
-                    continue; // Skip Due Sheet entries from individual ledger calculations
+                if (isDueSheetTx(t) || isCashDepositTx(t)) {
+                    continue; // Skip Due Sheet and Cash Deposit entries from individual ledger calculations
                 }
                 received = received.add(t.getReceiptAmount());
                 expenditure = expenditure.add(t.getExpenditureAmount());
@@ -414,6 +485,49 @@ public class AccountService {
         grandTotalClosing = grandTotalClosing.subtract(dueSheetExpPeriod);
         grandTotalCash = grandTotalCash.subtract(dueSheetCashPeriod).max(BigDecimal.ZERO);
         grandGeneralBank = grandGeneralBank.subtract(dueSheetBankPeriod).max(BigDecimal.ZERO);
+
+        // 4. Cash Deposit (Contra Transfer: Cash -> Bank)
+        // Internal transfer: Cash decreases, Bank increases, Total Cash + Bank unchanged.
+        List<AccountTransaction> allPriorTxForDeposit = transactionRepository.findByTransactionDateBetweenOrderByTransactionDateAsc(
+                LocalDate.of(2000, 1, 1), startDate.minusDays(1));
+        BigDecimal priorDepositSum = BigDecimal.ZERO;
+        for (AccountTransaction pt : allPriorTxForDeposit) {
+            if (isCashDepositTx(pt)) {
+                priorDepositSum = priorDepositSum.add(getDepositAmount(pt));
+            }
+        }
+
+        List<AccountTransaction> allPeriodTxForDeposit = transactionRepository.findByTransactionDateBetweenOrderByTransactionDateAsc(
+                startDate, endDate);
+        BigDecimal periodDepositSum = BigDecimal.ZERO;
+        for (AccountTransaction t : allPeriodTxForDeposit) {
+            if (isCashDepositTx(t)) {
+                periodDepositSum = periodDepositSum.add(getDepositAmount(t));
+            }
+        }
+
+        List<DueSheet> priorDueSheets = dueSheetRepository.findByEntryDateBetweenOrderByEntryDateAsc(
+                LocalDate.of(2000, 1, 1), startDate.minusDays(1));
+        BigDecimal priorDueSheetCash = BigDecimal.ZERO;
+        for (DueSheet pds : priorDueSheets) {
+            if ("CASH".equalsIgnoreCase(pds.getTransferMode())) {
+                BigDecimal expAmt = pds.getExpenditureAmount() != null ? pds.getExpenditureAmount() : BigDecimal.ZERO;
+                BigDecimal recAmt = pds.getAmountReceivedFrom() != null ? pds.getAmountReceivedFrom() : BigDecimal.ZERO;
+                priorDueSheetCash = priorDueSheetCash.add(expAmt).subtract(recAmt);
+            }
+        }
+
+        // Opening Cash Balance immediately before startDate (after prior deposits and prior due sheet cash)
+        BigDecimal openingCashBalance = grandTotalOpeningCash
+                .subtract(priorDueSheetCash)
+                .subtract(priorDepositSum)
+                .max(BigDecimal.ZERO);
+        report.setOpeningCashBalance(openingCashBalance);
+        report.setCashDepositTotal(periodDepositSum);
+
+        // Current Cash Balance after period deposits
+        grandTotalCash = grandTotalCash.subtract(periodDepositSum).max(BigDecimal.ZERO);
+        grandGeneralBank = grandGeneralBank.add(priorDepositSum).add(periodDepositSum);
         
         report.setLedgers(ledgerSummaries);
         report.setTotalOpeningBalance(grandTotalOpening);

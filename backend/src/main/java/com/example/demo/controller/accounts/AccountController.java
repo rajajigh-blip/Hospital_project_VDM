@@ -67,6 +67,31 @@ public class AccountController {
         ));
     }
 
+    @GetMapping("/init-cash-deposit-ledger")
+    @PostMapping("/init-cash-deposit-ledger")
+    public ResponseEntity<?> initCashDepositLedger() {
+        AccountLedger depositLedger = accountLedgerRepository.findByLedgerName("Cash Deposit (To Bank)").orElse(null);
+        if (depositLedger == null) {
+            depositLedger = new AccountLedger("Cash Deposit (To Bank)", "L014", false);
+            depositLedger = accountLedgerRepository.save(depositLedger);
+        }
+        final AccountLedger targetLedger = depositLedger;
+        List<AccountTransaction> allTx = accountTransactionRepository.findAll();
+        int updatedCount = 0;
+        for (AccountTransaction tx : allTx) {
+            if (accountService.isCashDepositTx(tx)) {
+                tx.setLedger(targetLedger);
+                accountTransactionRepository.save(tx);
+                updatedCount++;
+            }
+        }
+        return ResponseEntity.ok(Map.of(
+            "status", "SUCCESS",
+            "ledger", depositLedger,
+            "updatedTransactions", updatedCount
+        ));
+    }
+
     @GetMapping("/next-auto-no")
     public ResponseEntity<Map<String, Long>> getNextAutoNo() {
         return ResponseEntity.ok(Map.of("nextAutoNo", accountService.getNextAutoNo()));
