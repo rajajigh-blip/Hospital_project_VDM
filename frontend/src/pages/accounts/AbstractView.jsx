@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Printer, FileSpreadsheet, FileIcon, Layers, Landmark, ChevronDown, ChevronUp } from 'lucide-react';
+import { Printer, FileSpreadsheet, FileIcon, Layers, Landmark, ChevronDown, ChevronUp, ClipboardList } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
@@ -82,9 +82,10 @@ const AbstractView = ({ reportType = 'Daily Abstract' }) => {
       const headers = {
         'Authorization': `Bearer ${localStorage.getItem('accountsToken') || ''}`
       };
-      const [abstractRes, dueRes] = await Promise.all([
+      const [abstractRes, dueRes, txRes] = await Promise.all([
         fetch(`${API_BASE_URL}/api/accounts/abstract?startDate=${asOnDate}&endDate=${asOnDate}&t=${Date.now()}`, { headers }).catch(() => null),
-        fetch(`${API_BASE_URL}/api/accounts/duesheet?startDate=${asOnDate}&endDate=${asOnDate}&t=${Date.now()}`, { headers }).catch(() => null)
+        fetch(`${API_BASE_URL}/api/accounts/duesheet?startDate=2000-01-01&endDate=${asOnDate}&t=${Date.now()}`, { headers }).catch(() => null),
+        fetch(`${API_BASE_URL}/api/accounts/transactions?startDate=2000-01-01&endDate=${asOnDate}&t=${Date.now()}`, { headers }).catch(() => null)
       ]);
 
       if (abstractRes && abstractRes.ok) {
@@ -105,24 +106,23 @@ const AbstractView = ({ reportType = 'Daily Abstract' }) => {
         }
       }
 
-      // Check backend Due Sheet entries for asOnDate
+      // Check backend Due Sheet entries up to asOnDate
       if (dueRes && dueRes.ok) {
         const dueData = await dueRes.json();
         if (Array.isArray(dueData) && dueData.length > 0) {
           const normAsOn = normalizeDate(asOnDate);
-          const dateDueSheets = dueData.filter(d => normalizeDate(d.entryDate || d.date) === normAsOn);
+          const dateDueSheets = dueData.filter(d => {
+            const dDate = normalizeDate(d.entryDate || d.chequeDate || d.date);
+            return !dDate || dDate <= normAsOn;
+          });
           if (dateDueSheets.length > 0) {
-            let sumExp = 0;
             let sumBankExp = 0;
             let sumCashExp = 0;
-            let sumRec = 0;
             let sumBankRec = 0;
             let sumCashRec = 0;
             dateDueSheets.forEach(ds => {
               const exp = Number(ds.expenditureAmount || 0);
               const rec = Number(ds.amountReceivedFrom || ds.adjustedAmount || 0);
-              sumExp += exp;
-              sumRec += rec;
               const isCash = (ds.transferMode || ds.referenceType || '').toUpperCase().includes('CASH');
               if (isCash) {
                 sumCashExp += exp;
@@ -132,10 +132,52 @@ const AbstractView = ({ reportType = 'Daily Abstract' }) => {
                 sumBankRec += rec;
               }
             });
-            totalDueSheetExp = sumExp;
+            totalDueSheetExp = sumBankExp + sumCashExp;
             dueSheetBankExp = sumBankExp;
             dueSheetCashExp = sumCashExp;
-            dueSheetRecTotal = sumRec;
+            dueSheetRecTotal = sumBankRec + sumCashRec;
+            dueSheetRecBank = sumBankRec;
+            dueSheetRecCash = sumCashRec;
+          }
+        }
+      }
+
+      // Check transactions from account_transaction table if needed
+      if (txRes && txRes.ok && totalDueSheetExp === 0) {
+        const txData = await txRes.json();
+        if (Array.isArray(txData) && txData.length > 0) {
+          const normAsOn = normalizeDate(asOnDate);
+          const dueTx = txData.filter(t => {
+            const tDate = normalizeDate(t.transactionDate || t.date);
+            if (tDate && tDate > normAsOn) return false;
+            const lName = (typeof t.ledger === 'object' && t.ledger?.ledgerName) ? t.ledger.ledgerName : (t.ledgerName || t.ledger || '');
+            return Boolean(
+              t.isDueSheet ||
+              t.entryType === 'DUESHEET' ||
+              (t.voucherNo && String(t.voucherNo).toUpperCase().startsWith('DS-')) ||
+              lName.toLowerCase() === 'due sheet'
+            );
+          });
+          if (dueTx.length > 0) {
+            let sumBankExp = 0;
+            let sumCashExp = 0;
+            let sumBankRec = 0;
+            let sumCashRec = 0;
+            dueTx.forEach(t => {
+              const exp = Number(t.expenditureAmount || (t.type === 'PAYMENT' ? t.amount : 0)) || 0;
+              const rec = Number(t.receiptAmount || (t.type === 'RECEIPT' ? t.amount : 0)) || 0;
+              if (t.transactionMode === 'CASH' || t.transferMode === 'CASH') {
+                sumCashExp += exp;
+                sumCashRec += rec;
+              } else {
+                sumBankExp += exp;
+                sumBankRec += rec;
+              }
+            });
+            totalDueSheetExp = sumBankExp + sumCashExp;
+            dueSheetBankExp = sumBankExp;
+            dueSheetCashExp = sumCashExp;
+            dueSheetRecTotal = sumBankRec + sumCashRec;
             dueSheetRecBank = sumBankRec;
             dueSheetRecCash = sumCashRec;
           }
@@ -162,21 +204,20 @@ const AbstractView = ({ reportType = 'Daily Abstract' }) => {
     // Check localStorage Manager Due Sheet Register entries
     try {
       const localDueSheets = JSON.parse(localStorage.getItem('petty_cash_temporary_advance_data_v5') || '[]');
-      if (Array.isArray(localDueSheets) && localDueSheets.length > 0) {
+      if (Array.isArray(localDueSheets) && localDueSheets.length > 0 && totalDueSheetExp === 0) {
         const normAsOn = normalizeDate(asOnDate);
-        const dateDueSheets = localDueSheets.filter(d => normalizeDate(d.entryDate || d.date) === normAsOn);
+        const dateDueSheets = localDueSheets.filter(d => {
+          const dDate = normalizeDate(d.entryDate || d.chequeDate || d.date);
+          return !dDate || dDate <= normAsOn;
+        });
         if (dateDueSheets.length > 0) {
-          let sumExp = 0;
           let sumBankExp = 0;
           let sumCashExp = 0;
-          let sumRec = 0;
           let sumBankRec = 0;
           let sumCashRec = 0;
           dateDueSheets.forEach(ds => {
             const exp = Number(ds.expenditureAmount || 0);
             const rec = Number(ds.amountReceivedFrom || ds.adjustedAmount || 0);
-            sumExp += exp;
-            sumRec += rec;
             const isCash = (ds.transferMode || ds.referenceType || '').toUpperCase().includes('CASH');
             if (isCash) {
               sumCashExp += exp;
@@ -186,10 +227,10 @@ const AbstractView = ({ reportType = 'Daily Abstract' }) => {
               sumBankRec += rec;
             }
           });
-          totalDueSheetExp = sumExp;
+          totalDueSheetExp = sumBankExp + sumCashExp;
           dueSheetBankExp = sumBankExp;
           dueSheetCashExp = sumCashExp;
-          dueSheetRecTotal = sumRec;
+          dueSheetRecTotal = sumBankRec + sumCashRec;
           dueSheetRecBank = sumBankRec;
           dueSheetRecCash = sumCashRec;
         }
@@ -275,9 +316,9 @@ const AbstractView = ({ reportType = 'Daily Abstract' }) => {
       }
     }
 
-    const netDueSheetTotal = Math.max(0, totalDueSheetExp - dueSheetRecTotal);
-    const netDueSheetCash = Math.max(0, dueSheetCashExp - dueSheetRecCash);
     const netDueSheetBank = Math.max(0, dueSheetBankExp - dueSheetRecBank);
+    const netDueSheetCash = Math.max(0, dueSheetCashExp - dueSheetRecCash);
+    const netDueSheetTotal = netDueSheetBank + netDueSheetCash;
 
     setDueSheetTotals({
       total: netDueSheetTotal,
@@ -771,6 +812,14 @@ const AbstractView = ({ reportType = 'Daily Abstract' }) => {
             style={{ color: '#0369a1', borderColor: '#bae6fd', backgroundColor: '#e0f2fe' }}
           >
             <Landmark size={14} /> Tally & Cash
+          </button>
+          <button 
+            className="daily-btn daily-btn-nav" 
+            onClick={() => window.location.href = '/accounts?tab=Due%20Sheet'}
+            style={{ color: '#047857', borderColor: '#a7f3d0', backgroundColor: '#ecfdf5' }}
+            title="Open Due Sheet Ledger"
+          >
+            <ClipboardList size={14} /> Due Sheet Ledger
           </button>
           <button 
             className="daily-btn"
