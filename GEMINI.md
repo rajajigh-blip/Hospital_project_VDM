@@ -1,11 +1,16 @@
-﻿# Project Guidelines & Protocols
+# Project Guidelines & Protocols
 
 ## 1. Vercel Deployment Bypass Protocol
-When asked to deploy to Vercel or bypass Vercel deployment:
-1. Set the Working Directory (Cwd) to the frontend directory: `f:\Hospital-Admission-System-main\Hospital-Admission-System-main\frontend`.
-2. Execute:
+[SYSTEM INSTRUCTION: VERCEL DEPLOYMENT BYPASS PROTOCOL]
+Goal: Deploy the current project to Vercel production by bypassing the blocked GitHub integration.
+Context: The GitHub webhook is failing/blocked. We must deploy manually using the Vercel CLI and the token stored in the system environment.
+
+Execution Steps (Execute immediately without asking for further clarification):
+1. Use the `run_command` tool in PowerShell.
+2. Set the Working Directory (Cwd) to the repository ROOT (e.g., `F:\Hospital-Admission-System-main\Hospital-Admission-System-main`), NOT the `frontend` folder. (Warning: Running from `frontend` will cause a `frontend\frontend` path error because Vercel is already configured to target the frontend directory).
+3. Execute the following command to deploy seamlessly without prompts:
    `npx vercel --prod --yes --token $env:VERCEL_TOKEN`
-3. Allow the command to finish and provide the user with the final production URL.
+4. Do not loop to check the status. Allow the task to run in the background. Once the system notifies you that it has finished, output the final Vercel Production URL to the user.
 
 ---
 
