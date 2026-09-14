@@ -7,7 +7,7 @@ import { useTranslation } from 'react-i18next';
 import './LedgerView.css';
 import './DailyAbstractReport.css';
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
+const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org').trim().replace(/[\r\n]/g, '');
 
 const ABSTRACT_ROWS = [
   'UDPR', 'PA GEN', 'Blood Bank', 'Training Fee', 'Hospital Service', 
@@ -42,9 +42,13 @@ const normalizeDate = (dateVal) => {
   const str = String(dateVal).trim();
   if (!str || str === '-') return '';
   if (str.includes('T')) return str.split('T')[0];
-  if (/^\d{2}-\d{2}-\d{4}$/.test(str)) {
-    const [d, m, y] = str.split('-');
-    return `${y}-${m}-${d}`;
+  if (/^\d{2}[-./]\d{2}[-./]\d{4}$/.test(str)) {
+    const [d, m, y] = str.split(/[-./]/);
+    return `${y}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`;
+  }
+  if (/^\d{4}[-./]\d{2}[-./]\d{2}$/.test(str)) {
+    const [y, m, d] = str.split(/[-./]/);
+    return `${y}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`;
   }
   return str.slice(0, 10);
 };
@@ -78,14 +82,19 @@ const AbstractView = ({ reportType = 'Daily Abstract' }) => {
     let dueSheetRecBank = 0.00;
     let dueSheetRecCash = 0.00;
 
+    const normAsOn = normalizeDate(asOnDate) || new Date().toISOString().split('T')[0];
+    let allTxData = null;
+
     try {
-      const headers = {
-        'Authorization': `Bearer ${localStorage.getItem('accountsToken') || ''}`
-      };
+      const token = localStorage.getItem('accountsToken');
+      const headers = (token && token.trim() && token !== 'null' && token !== 'undefined')
+        ? { 'Authorization': `Bearer ${token.trim()}` }
+        : {};
+
       const [abstractRes, dueRes, txRes] = await Promise.all([
-        fetch(`${API_BASE_URL}/api/accounts/abstract?startDate=${asOnDate}&endDate=${asOnDate}&t=${Date.now()}`, { headers }).catch(() => null),
-        fetch(`${API_BASE_URL}/api/accounts/duesheet?startDate=2000-01-01&endDate=${asOnDate}&t=${Date.now()}`, { headers }).catch(() => null),
-        fetch(`${API_BASE_URL}/api/accounts/transactions?startDate=2000-01-01&endDate=${asOnDate}&t=${Date.now()}`, { headers }).catch(() => null)
+        fetch(`${API_BASE_URL}/api/accounts/abstract?startDate=${normAsOn}&endDate=${normAsOn}&t=${Date.now()}`, { headers }).catch(() => null),
+        fetch(`${API_BASE_URL}/api/accounts/duesheet?startDate=2000-01-01&endDate=${normAsOn}&t=${Date.now()}`, { headers }).catch(() => null),
+        fetch(`${API_BASE_URL}/api/accounts/transactions?startDate=2000-01-01&endDate=${normAsOn}&t=${Date.now()}`, { headers }).catch(() => null)
       ]);
 
       if (abstractRes && abstractRes.ok) {
@@ -112,12 +121,12 @@ const AbstractView = ({ reportType = 'Daily Abstract' }) => {
       let sumBankRec = 0;
       let sumCashRec = 0;
       const seenDueKeys = new Set();
-      const normAsOn = normalizeDate(asOnDate);
 
       // 1. Process account_transaction table (txRes)
       if (txRes && txRes.ok) {
         const txData = await txRes.json();
         if (Array.isArray(txData) && txData.length > 0) {
+          allTxData = txData;
           const dueTx = txData.filter(t => {
             const tDate = normalizeDate(t.transactionDate || t.date);
             if (tDate && tDate > normAsOn) return false;
@@ -188,16 +197,74 @@ const AbstractView = ({ reportType = 'Daily Abstract' }) => {
       setLoading(false);
     }
 
-    if (!apiSuccess || baseLedgers.length === 0) {
-      baseLedgers = ABSTRACT_ROWS.map(name => ({
-        ledgerName: name,
-        openingBalance: 0.00,
-        received: 0,
-        expenditure: 0,
-        closingBalance: 0.00,
-        cash: 0.00,
-        bank: 0.00
-      }));
+    // CRITICAL: If abstract API failed or returned all zeros, compute directly from all transactions (txRes / local)
+    const hasValidData = baseLedgers.length > 0 && baseLedgers.some(l => 
+      Number(l.openingBalance || 0) > 0 || Number(l.received || 0) > 0 || Number(l.closingBalance || 0) > 0
+    );
+
+    if (!hasValidData) {
+      let sourceTx = (allTxData && Array.isArray(allTxData) && allTxData.length > 0) ? allTxData : [];
+      if (sourceTx.length === 0) {
+        try {
+          sourceTx = JSON.parse(localStorage.getItem('ghvdm_cash_flow_transactions') || localStorage.getItem('ghvdm_transactions') || '[]');
+        } catch (e) {
+          sourceTx = [];
+        }
+      }
+
+      if (Array.isArray(sourceTx) && sourceTx.length > 0) {
+        baseLedgers = ABSTRACT_ROWS.map(name => {
+          let ob = 0, obCash = 0, obBank = 0;
+          let rec = 0, exp = 0, curCash = 0, curBank = 0;
+
+          sourceTx.forEach(t => {
+            const lName = (typeof t.ledger === 'object' && t.ledger?.ledgerName) ? t.ledger.ledgerName : (t.ledgerName || t.ledger || '');
+            const match = lName.toLowerCase() === name.toLowerCase() ||
+              (name === 'Sale of X-Ray Films' && lName.toLowerCase().includes('sale of x-ray')) ||
+              (name === 'PCPNDT' && lName.toLowerCase().includes('pcpndt'));
+            if (!match) return;
+            if (t.isDueSheet || t.entryType === 'DUESHEET' || (t.voucherNo && String(t.voucherNo).toUpperCase().startsWith('DS-')) || lName.toLowerCase() === 'due sheet') return;
+
+            const r = Number(t.receiptAmount || (t.type === 'RECEIPT' ? t.amount : 0)) || 0;
+            const e = Number(t.expenditureAmount || (t.type === 'PAYMENT' ? t.amount : 0)) || 0;
+            const isCash = (t.transactionMode === 'CASH' || t.transferMode === 'CASH');
+            const net = r - e;
+            const tDate = normalizeDate(t.transactionDate || t.date);
+
+            if (tDate && tDate < normAsOn) {
+              ob += net;
+              if (isCash) obCash += net; else obBank += net;
+            } else if (tDate && tDate === normAsOn) {
+              rec += r;
+              exp += e;
+              if (isCash) curCash += net; else curBank += net;
+            }
+          });
+
+          const cb = ob + rec - exp;
+          const cash = obCash + curCash;
+          const bank = obBank + curBank;
+          return {
+            ledgerName: name,
+            openingBalance: ob,
+            received: rec,
+            expenditure: exp,
+            closingBalance: cb,
+            cash: cash,
+            bank: bank
+          };
+        });
+      } else {
+        baseLedgers = ABSTRACT_ROWS.map(name => ({
+          ledgerName: name,
+          openingBalance: 0.00,
+          received: 0,
+          expenditure: 0,
+          closingBalance: 0.00,
+          cash: 0.00,
+          bank: 0.00
+        }));
+      }
     }
 
     // Check localStorage Manager Due Sheet Register entries
@@ -783,7 +850,7 @@ const AbstractView = ({ reportType = 'Daily Abstract' }) => {
           <strong>{t('as_on_date', 'As on Date')}:</strong>
           <input 
             type="date" 
-            value={asOnDate} 
+            value={normalizeDate(asOnDate) || asOnDate} 
             onChange={e => setAsOnDate(e.target.value)} 
           />
           <span style={{ fontWeight: '700', color: '#0e4b8a', fontSize: '13px' }}>
