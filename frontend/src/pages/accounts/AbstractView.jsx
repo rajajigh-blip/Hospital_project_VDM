@@ -602,7 +602,7 @@ const AbstractView = ({ reportType = 'Daily Abstract' }) => {
 
     rows.push({
       'Sl. No.': '•',
-      'Ledger': 'Cash Transfer',
+      'Ledger': 'Cash Transfer to Bank (Deposit)',
       'Opening Balance (Rs.)': '-',
       'Total Received (Rs.)': '-',
       'Total Expenditure (Rs.)': 0,
@@ -743,7 +743,7 @@ const AbstractView = ({ reportType = 'Daily Abstract' }) => {
 
       tableRows.push([
         '•',
-        'Cash Transfer',
+        'Cash Transfer to Bank (Deposit)',
         '-',
         '-',
         '0.00',
@@ -1095,7 +1095,7 @@ const AbstractView = ({ reportType = 'Daily Abstract' }) => {
               {/* CASH TRANSFER (CONTRA) ROW - EXACT MATCHING USER SCREENSHOT */}
               <tr className="row-cash-transfer" style={{ background: '#f0fdf4', fontWeight: '600' }}>
                 <td className="col-center">•</td>
-                <td className="col-left" style={{ fontWeight: '700', color: '#166534' }}>Cash Transfer</td>
+                <td className="col-left" style={{ fontWeight: '700', color: '#166534' }}>Cash Transfer to Bank (Deposit)</td>
                 <td className="col-right">-</td>
                 <td className="col-right">-</td>
                 <td className="col-right">0.00</td>

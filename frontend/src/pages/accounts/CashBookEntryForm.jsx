@@ -1290,14 +1290,14 @@ export default function CashBookEntryForm({
               {entryType === 'CASH' && (editTransaction ? `Cash Book Entry Form (Edit Mode - Auto #${editTransaction.autoNumber || 1})` : 'Cash Book Entry Form')}
               {entryType === 'CHEQUE' && (editTransaction ? `Cheque Entry Form (Edit Mode - Auto #${editTransaction.autoNumber || 1})` : 'Cheque Entry Form')}
               {entryType === 'ONLINE' && (editTransaction ? `Online Transaction Form (Edit Mode - Auto #${editTransaction.autoNumber || 1})` : 'Online Transaction Form')}
-              {entryType === 'DEPOSIT' && (editTransaction ? `Cash Deposit to General Bank (Edit Mode - Auto #${editTransaction.autoNumber || 1})` : 'Cash Deposit to General Bank')}
+              {entryType === 'DEPOSIT' && (editTransaction ? `Cash Deposit to General Bank (Edit Mode - Auto #${editTransaction.autoNumber || 1})` : 'Cash Deposit to General Bank (Contra Entry)')}
               {entryType === 'DUESHEET' && (editTransaction ? `Due Sheet Entry Form (Edit Mode - Auto #${editTransaction.autoNumber || 1})` : 'Due Sheet Entry Form (1st Input)')}
             </h2>
             <p className="cb-modal-sub-title">
               {entryType === 'CASH' && 'Sequential 5-Step Cash Registration (Integer Only)'}
               {entryType === 'CHEQUE' && 'Standard 11-Step Treasury Cheque Registration'}
               {entryType === 'ONLINE' && '11-Step Digital UTR / NEFT / RTGS Transfer Registration'}
-              {entryType === 'DEPOSIT' && 'General Bank Deposit Contra Entry (Cash to Bank)'}
+              {entryType === 'DEPOSIT' && 'Cash Deposit: Cash balance ===>>> Bank balance (Total remains unchanged)'}
               {entryType === 'DUESHEET' && 'Payment / Due Sheet Entry with Primary Key ' + (formData.dueSheetNo || nextDueSheetNo)}
             </p>
           </div>
@@ -1500,7 +1500,7 @@ export default function CashBookEntryForm({
             onClick={() => { setEntryType('DEPOSIT'); setMsg({ type: '', text: '' }); }}
           >
             <input type="radio" checked={entryType === 'DEPOSIT'} readOnly />
-            <span>Cash Deposit</span>
+            <span>Cash Deposit (To Bank)</span>
           </button>
 
           <button
@@ -2476,7 +2476,7 @@ export default function CashBookEntryForm({
                 {loading ? 'Posting...' : 
                   editTransaction ? 'Update Entry' :
                   (entryType === 'DUESHEET' ? 'Save 1st Input Entry (' + (formData.dueSheetNo || nextDueSheetNo) + ')' :
-                   entryType === 'DEPOSIT' ? 'Save Deposit' :
+                   entryType === 'DEPOSIT' ? 'Save Deposit to Bank' :
                    entryType === 'ONLINE' ? 'Save Online Transaction' :
                    entryType === 'CHEQUE' ? 'Save Cheque Entry' : 'Save Cash Entry')}
               </span>

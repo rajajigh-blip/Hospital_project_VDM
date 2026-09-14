@@ -131,7 +131,7 @@ export default function LiveLedgerReport({
     setTimeout(() => setIsRefreshing(false), 500);
   };
 
-  const effectiveLedger = entryType === 'DEPOSIT' ? 'CASH DEPOSIT' : (ledgerName || 'UDPR');
+  const effectiveLedger = entryType === 'DEPOSIT' ? 'Cash Deposit to Bank' : (ledgerName || 'UDPR');
 
   // 1. Filter existing transactions for this ledger
   const existingLedgerTx = useMemo(() => {
