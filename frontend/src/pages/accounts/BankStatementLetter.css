@@ -1,0 +1,399 @@
+/* Bank Statement Letter Stylesheet */
+
+.bsl-container {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  background-color: #f1f5f9;
+  font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+  overflow: hidden;
+}
+
+/* Top Toolbar */
+.bsl-toolbar {
+  background-color: #ffffff;
+  border-bottom: 2px solid #0e4b8a;
+  padding: 0.75rem 1.5rem;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 1rem;
+  z-index: 50;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.06);
+}
+
+.bsl-toolbar-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 16px;
+  font-weight: 700;
+  color: #0e4b8a;
+}
+
+.bsl-toolbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.bsl-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 14px;
+  border-radius: 4px;
+  border: 1px solid #cbd5e1;
+  background-color: #ffffff;
+  color: #1e293b;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.bsl-btn:hover {
+  background-color: #f8fafc;
+  color: #0f172a;
+}
+
+.bsl-btn-primary {
+  background-color: #0e4b8a;
+  color: #ffffff;
+  border-color: #0e4b8a;
+}
+.bsl-btn-primary:hover {
+  background-color: #0a3a6b;
+}
+
+.bsl-btn-word {
+  background-color: #2b579a;
+  color: #ffffff;
+  border-color: #1e3f70;
+}
+.bsl-btn-word:hover {
+  background-color: #1e3f70;
+}
+
+.bsl-btn-pdf {
+  background-color: #dc2626;
+  color: #ffffff;
+  border-color: #b91c1c;
+}
+.bsl-btn-pdf:hover {
+  background-color: #b91c1c;
+}
+
+/* Scroll Area */
+.bsl-scroll {
+  flex: 1;
+  overflow-y: auto;
+  padding: 1.5rem;
+}
+
+/* Quick Edit Panel (Collapsible / Top) */
+.bsl-edit-panel {
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  padding: 16px 20px;
+  max-width: 900px;
+  margin: 0 auto 20px auto;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+}
+
+.bsl-edit-panel h4 {
+  margin: 0 0 12px 0;
+  color: #0e4b8a;
+  font-size: 14px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.bsl-edit-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 12px;
+}
+
+.bsl-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.bsl-field label {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #475569;
+}
+
+.bsl-field input, .bsl-field select {
+  padding: 6px 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 4px;
+  font-size: 12.5px;
+  color: #0f172a;
+  outline: none;
+}
+
+.bsl-field input:focus, .bsl-field select:focus {
+  border-color: #0e4b8a;
+}
+
+/* =========================================================
+   A4 Government Office Style Letter Sheet
+   ========================================================= */
+.bsl-a4-sheet {
+  background: #ffffff;
+  width: 210mm;
+  min-height: 297mm;
+  margin: 0 auto 40px auto;
+  padding: 18mm 20mm;
+  box-sizing: border-box;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12);
+  border-radius: 2px;
+  font-family: 'Times New Roman', Times, serif;
+  color: #000000;
+  line-height: 1.45;
+  font-size: 13.5px;
+  position: relative;
+}
+
+/* Outer Border of the Letter (Matching Image 1) */
+.bsl-letter-border {
+  border: 2px solid #0e4b8a;
+  padding: 14mm 16mm;
+  min-height: calc(297mm - 36mm);
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+}
+
+/* 1. Header Title */
+.bsl-header-center {
+  text-align: center;
+  margin-bottom: 12px;
+}
+
+.bsl-hospital-name {
+  font-size: 19px;
+  font-weight: 800;
+  color: #0e4b8a;
+  letter-spacing: 0.5px;
+  margin: 0 0 3px 0;
+  text-transform: uppercase;
+}
+
+.bsl-sub-official {
+  font-size: 11px;
+  font-weight: 700;
+  color: #334155;
+  letter-spacing: 1.2px;
+  margin: 0;
+  text-transform: uppercase;
+}
+
+/* 2. From & To Dotted Box */
+.bsl-from-to-box {
+  border: 1px dashed #64748b;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  padding: 8px 12px;
+  margin-bottom: 14px;
+  gap: 16px;
+}
+
+.bsl-from-col, .bsl-to-col {
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+.bsl-section-label {
+  font-weight: 800;
+  font-size: 13.5px;
+  margin-bottom: 2px;
+  text-decoration: underline;
+}
+
+.bsl-name-bold {
+  font-weight: 800;
+  font-size: 13.5px;
+}
+
+/* 3. Reference No & Date Line */
+.bsl-ref-date-row {
+  text-align: center;
+  font-size: 13.5px;
+  font-weight: 800;
+  margin: 10px 0 14px 0;
+  word-spacing: 2px;
+}
+
+.bsl-ref-date-row u {
+  text-decoration: underline;
+}
+
+/* 4. Salutation */
+.bsl-salutation {
+  font-weight: 800;
+  font-size: 13.5px;
+  margin-bottom: 10px;
+}
+
+/* 5. Subject & Reference */
+.bsl-subject-block {
+  margin: 0 auto 12px auto;
+  max-width: 95%;
+  text-align: left;
+}
+
+.bsl-subject-text {
+  font-weight: 800;
+  color: #0e4b8a;
+  font-size: 13.5px;
+  line-height: 1.4;
+  margin-bottom: 6px;
+}
+
+.bsl-ref-text {
+  font-weight: 800;
+  color: #0e4b8a;
+  font-size: 13px;
+  margin-bottom: 4px;
+}
+
+.bsl-stars {
+  letter-spacing: 2px;
+  color: #0e4b8a;
+  font-weight: 700;
+  font-size: 12px;
+  margin-bottom: 10px;
+}
+
+/* 6. Body Paragraphs */
+.bsl-body-p {
+  text-align: justify;
+  margin-bottom: 12px;
+  font-size: 13.5px;
+  line-height: 1.5;
+  text-indent: 25px;
+}
+
+.bsl-body-p-noindent {
+  text-align: justify;
+  margin-bottom: 12px;
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+
+/* 7. Account Details Table */
+.bsl-details-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 10px 0 14px 0;
+  font-size: 13px;
+  border: 1.5px solid #0e4b8a;
+}
+
+.bsl-details-table td {
+  padding: 6px 12px;
+  border: 1px solid #0e4b8a;
+  vertical-align: middle;
+}
+
+.bsl-td-label {
+  font-weight: 800;
+  color: #0e4b8a;
+  background-color: #e0f2fe;
+  width: 32%;
+}
+
+.bsl-td-value {
+  color: #000000;
+  font-weight: 500;
+}
+
+/* 8. Signature Block */
+.bsl-signature-block {
+  margin-top: auto;
+  padding-top: 25px;
+  text-align: right;
+  line-height: 1.4;
+}
+
+.bsl-sig-designation {
+  font-weight: 800;
+  font-size: 13.5px;
+}
+
+.bsl-sig-hospital {
+  font-size: 13px;
+}
+
+/* =========================================================
+   Print Styles (A4 Portrait with Exact Colors & Borders)
+   ========================================================= */
+@page {
+  size: A4 portrait;
+  margin: 10mm;
+}
+
+@media print {
+  body, html {
+    background-color: #ffffff !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  .bsl-toolbar,
+  .bsl-edit-panel,
+  .no-print {
+    display: none !important;
+  }
+
+  .bsl-container {
+    height: auto !important;
+    overflow: visible !important;
+    background-color: transparent !important;
+  }
+
+  .bsl-scroll {
+    overflow: visible !important;
+    padding: 0 !important;
+  }
+
+  .bsl-a4-sheet {
+    box-shadow: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    width: 100% !important;
+    min-height: auto !important;
+  }
+
+  .bsl-letter-border {
+    border: 2px solid #0e4b8a !important;
+    padding: 10mm 12mm !important;
+    min-height: 265mm !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  .bsl-hospital-name,
+  .bsl-subject-text,
+  .bsl-ref-text,
+  .bsl-td-label {
+    color: #0e4b8a !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  .bsl-td-label {
+    background-color: #e0f2fe !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+}

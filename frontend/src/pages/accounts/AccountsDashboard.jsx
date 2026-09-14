@@ -29,6 +29,7 @@ import LedgerEntry from './LedgerEntry';
 import BankReconciliation from './BankReconciliation';
 import DayClosingView from './DayClosingView';
 import CashBalanceTallyDashboard from './CashBalanceTallyDashboard';
+import BankStatementLetterView from './BankStatementLetterView';
 import './AccountsDashboard.css';
 
 const ACCOUNTS_MANAGEMENT_TABS = [
@@ -102,6 +103,8 @@ const AccountsDashboard = ({ initialTab = 'Cash Book' }) => {
         return <div className="placeholder-view"><h2>Ledger Register</h2><p>View all ledger entries and filter by date.</p></div>;
       case 'Day Closing':
         return <DayClosingView />;
+      case 'Bank Statement Letter':
+        return <BankStatementLetterView />;
       default:
         if (ACCOUNTS_MANAGEMENT_TABS.includes(activeTab)) {
           return <CashBookMasterFilter initialLedger={activeTab} key={activeTab} />;
@@ -197,7 +200,7 @@ const AccountsDashboard = ({ initialTab = 'Cash Book' }) => {
           <div className="nav-item-group" style={{ marginTop: '0.5rem' }}>
             <a 
               href="#" 
-              className={`nav-item ${['Day Closing', 'Month Closing', 'Year Closing'].includes(activeTab) ? 'active' : ''}`} 
+              className={`nav-item ${['Day Closing', 'Month Closing', 'Year Closing', 'Bank Statement Letter'].includes(activeTab) ? 'active' : ''}`} 
               onClick={(e) => { e.preventDefault(); setIsReportsOpen(!isReportsOpen); }}
               style={{ justifyContent: 'space-between' }}
             >
@@ -231,6 +234,14 @@ const AccountsDashboard = ({ initialTab = 'Cash Book' }) => {
                   onClick={(e) => { e.preventDefault(); setActiveTab('Year Closing'); }}
                 >
                   <CalendarRange size={16} /> Year Closing
+                </a>
+                <a 
+                  href="#" 
+                  className={`nav-item ${activeTab === 'Bank Statement Letter' ? 'active' : ''}`} 
+                  style={{ padding: '0.5rem', fontSize: '0.85rem' }} 
+                  onClick={(e) => { e.preventDefault(); setActiveTab('Bank Statement Letter'); }}
+                >
+                  <FileText size={16} /> Bank Statement Letter
                 </a>
               </div>
             )}
