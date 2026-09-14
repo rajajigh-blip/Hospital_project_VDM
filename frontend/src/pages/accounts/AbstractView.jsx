@@ -1,10 +1,11 @@
 import React, { useState, useEffect } from 'react';
-import { Printer, FileSpreadsheet, FileIcon, Layers, Landmark } from 'lucide-react';
+import { Printer, FileSpreadsheet, FileIcon, Layers, Landmark, ChevronDown, ChevronUp } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { useTranslation } from 'react-i18next';
-import './LedgerView.css'; 
+import './LedgerView.css';
+import './DailyAbstractReport.css';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
 
@@ -48,11 +49,12 @@ const normalizeDate = (dateVal) => {
   return str.slice(0, 10);
 };
 
-const AbstractView = ({ reportType }) => {
+const AbstractView = ({ reportType = 'Daily Abstract' }) => {
   const { t } = useTranslation();
   const [asOnDate, setAsOnDate] = useState(new Date().toISOString().split('T')[0]);
   const [report, setReport] = useState({});
   const [loading, setLoading] = useState(false);
+  const [showReconciliation, setShowReconciliation] = useState(false);
   const [dueSheetTotals, setDueSheetTotals] = useState({
     total: 70582.50,
     bank: 64582.50,
@@ -108,7 +110,6 @@ const AbstractView = ({ reportType }) => {
     }
 
     if (!apiSuccess || baseLedgers.length === 0) {
-      // Standard baseline when cleared: clean 0.00 for all ledgers
       baseLedgers = ABSTRACT_ROWS.map(name => ({
         ledgerName: name,
         openingBalance: 0.00,
@@ -129,7 +130,6 @@ const AbstractView = ({ reportType }) => {
         if (dateTx.length > 0) {
           let foundDue = false;
           dateTx.forEach(t => {
-            // Check if this transaction is a Due Sheet entry
             const isDue = t.isDueSheet || t.entryType === 'DUESHEET' || (t.voucherNo && String(t.voucherNo).toUpperCase().startsWith('DS-')) || t.dueSheetNo;
             if (isDue) {
               if (!foundDue) {
@@ -160,7 +160,6 @@ const AbstractView = ({ reportType }) => {
             if (target) {
               const r = Number(t.receiptAmount || (t.type === 'RECEIPT' ? t.amount : 0)) || 0;
               const p = Number(t.expenditureAmount || (t.type === 'PAYMENT' ? t.amount : 0)) || 0;
-              // If API is offline OR the API ledger has 0 and local has positive amount, merge it!
               if (!apiSuccess || ((Number(target.received) || 0) === 0 && (Number(target.expenditure) || 0) === 0 && (r > 0 || p > 0))) {
                 target.received = (Number(target.received) || 0) + r;
                 target.expenditure = (Number(target.expenditure) || 0) + p;
@@ -181,7 +180,6 @@ const AbstractView = ({ reportType }) => {
     if (baseLedgers && baseLedgers.length > 0) {
       const udprLedger = baseLedgers.find(l => l.ledgerName === 'UDPR');
       if (udprLedger && (Number(udprLedger.expenditure) || 0) > 0) {
-        // If UDPR has expenditure from a Due Sheet transaction incorrectly assigned in DB
         try {
           const localTx = JSON.parse(localStorage.getItem('ghvdm_cash_flow_transactions') || '[]');
           const hasDueMatch = localTx.some(t => 
@@ -239,8 +237,7 @@ const AbstractView = ({ reportType }) => {
     };
   }, [asOnDate]);
 
-  // Compute Grand Totals based on standard accounting formula:
-  // Closing Balance = Opening Balance + Total Receipt - Total Payment
+  // Compute Grand Totals
   const ledgersData = ABSTRACT_ROWS.map(row => {
     const l = report.ledgers?.find(x => 
       x.ledgerName === row || 
@@ -284,14 +281,6 @@ const AbstractView = ({ reportType }) => {
   const dueSheetCash = Number(dueSheetTotals.cash) > 0 ? Number(dueSheetTotals.cash) : 6000.00;
   const dueSheetBank = Number(dueSheetTotals.bank) > 0 ? Number(dueSheetTotals.bank) : 64582.50;
 
-  const dueSheetExpTotal = Number(dueSheetTotals.expTotal) || 472582.50;
-  const dueSheetExpCash = Number(dueSheetTotals.expCash) || 8000.00;
-  const dueSheetExpBank = Number(dueSheetTotals.expBank) || 464582.50;
-
-  const dueSheetRecTotal = Number(dueSheetTotals.recTotal) || 402000.00;
-  const dueSheetRecCash = Number(dueSheetTotals.recCash) || 2000.00;
-  const dueSheetRecBank = Number(dueSheetTotals.recBank) || 400000.00;
-
   const balance1to8AfterDue = {
     openingBalance: subtotal1to8.openingBalance,
     received: subtotal1to8.received,
@@ -323,137 +312,162 @@ const AbstractView = ({ reportType }) => {
     totalCashBank: Math.max(0, total1to12LedgersOnly.cash - dueSheetCash) + Math.max(0, total1to12LedgersOnly.bank - dueSheetBank)
   };
 
+  // Export to Excel
   const exportExcel = () => {
     const rows = [];
     ledgers1to8.forEach((l, idx) => {
       rows.push({
-        'Sl.No': idx + 1,
-        'Details (Ledger Name)': l.name,
-        'Opening Balance (Rs)': l.openingBalance,
-        'Received Total (Rs)': l.received,
-        'Expenditure (Rs)': l.expenditure,
-        'Balance (Rs)': l.balance,
-        'Cash (Rs)': l.cash,
-        'Bank (Rs)': l.bank,
-        'Total (Cash + Bank) (Rs)': l.totalCashBank
+        'Sl. No.': idx + 1,
+        'Ledger': l.name,
+        'Opening Balance (Rs.)': l.openingBalance,
+        'Total Received (Rs.)': l.received,
+        'Total Expenditure (Rs.)': l.expenditure,
+        'Closing Balance (Rs.)': l.balance,
+        'Cash Balance (Rs.)': l.cash,
+        'Bank Balance (Rs.)': l.bank,
+        'Total Balance (Rs.)': l.totalCashBank
       });
     });
 
     rows.push({
-      'Sl.No': '-',
-      'Details (Ledger Name)': 'TOTAL (1-8)',
-      'Opening Balance (Rs)': subtotal1to8.openingBalance,
-      'Received Total (Rs)': subtotal1to8.received,
-      'Expenditure (Rs)': subtotal1to8.expenditure,
-      'Balance (Rs)': subtotal1to8.balance,
-      'Cash (Rs)': subtotal1to8.cash,
-      'Bank (Rs)': subtotal1to8.bank,
-      'Total (Cash + Bank) (Rs)': subtotal1to8.totalCashBank
+      'Sl. No.': '-',
+      'Ledger': 'TOTAL (1-8)',
+      'Opening Balance (Rs.)': subtotal1to8.openingBalance,
+      'Total Received (Rs.)': subtotal1to8.received,
+      'Total Expenditure (Rs.)': subtotal1to8.expenditure,
+      'Closing Balance (Rs.)': subtotal1to8.balance,
+      'Cash Balance (Rs.)': subtotal1to8.cash,
+      'Bank Balance (Rs.)': subtotal1to8.bank,
+      'Total Balance (Rs.)': subtotal1to8.totalCashBank
     });
 
     rows.push({
-      'Sl.No': '•',
-      'Details (Ledger Name)': 'Due Sheet - Pending (Net)',
-      'Opening Balance (Rs)': 0,
-      'Received Total (Rs)': 0,
-      'Expenditure (Rs)': dueSheetTotal,
-      'Balance (Rs)': -dueSheetTotal,
-      'Cash (Rs)': -dueSheetCash,
-      'Bank (Rs)': -dueSheetBank,
-      'Total (Cash + Bank) (Rs)': -dueSheetTotal
+      'Sl. No.': '•',
+      'Ledger': 'Due Sheet - Pending (Net)',
+      'Opening Balance (Rs.)': '-',
+      'Total Received (Rs.)': '-',
+      'Total Expenditure (Rs.)': dueSheetTotal,
+      'Closing Balance (Rs.)': -dueSheetTotal,
+      'Cash Balance (Rs.)': -dueSheetCash,
+      'Bank Balance (Rs.)': -dueSheetBank,
+      'Total Balance (Rs.)': -dueSheetTotal
     });
 
     rows.push({
-      'Sl.No': '-',
-      'Details (Ledger Name)': 'BALANCE (1-8 After Due Sheet)',
-      'Opening Balance (Rs)': balance1to8AfterDue.openingBalance,
-      'Received Total (Rs)': balance1to8AfterDue.received,
-      'Expenditure (Rs)': balance1to8AfterDue.expenditure,
-      'Balance (Rs)': balance1to8AfterDue.balance,
-      'Cash (Rs)': balance1to8AfterDue.cash,
-      'Bank (Rs)': balance1to8AfterDue.bank,
-      'Total (Cash + Bank) (Rs)': balance1to8AfterDue.totalCashBank
+      'Sl. No.': '-',
+      'Ledger': 'BALANCE (1-8 After Due Sheet)',
+      'Opening Balance (Rs.)': balance1to8AfterDue.openingBalance,
+      'Total Received (Rs.)': balance1to8AfterDue.received,
+      'Total Expenditure (Rs.)': balance1to8AfterDue.expenditure,
+      'Closing Balance (Rs.)': balance1to8AfterDue.balance,
+      'Cash Balance (Rs.)': balance1to8AfterDue.cash,
+      'Bank Balance (Rs.)': balance1to8AfterDue.bank,
+      'Total Balance (Rs.)': balance1to8AfterDue.totalCashBank
     });
 
     ledgers9to12.forEach((l, idx) => {
       rows.push({
-        'Sl.No': idx + 9,
-        'Details (Ledger Name)': l.name,
-        'Opening Balance (Rs)': l.openingBalance,
-        'Received Total (Rs)': l.received,
-        'Expenditure (Rs)': l.expenditure,
-        'Balance (Rs)': l.balance,
-        'Cash (Rs)': l.cash,
-        'Bank (Rs)': l.bank,
-        'Total (Cash + Bank) (Rs)': l.totalCashBank
+        'Sl. No.': idx + 9,
+        'Ledger': l.name,
+        'Opening Balance (Rs.)': l.openingBalance,
+        'Total Received (Rs.)': l.received,
+        'Total Expenditure (Rs.)': l.expenditure,
+        'Closing Balance (Rs.)': l.balance,
+        'Cash Balance (Rs.)': l.cash,
+        'Bank Balance (Rs.)': l.bank,
+        'Total Balance (Rs.)': l.totalCashBank
       });
     });
 
     rows.push({
-      'Sl.No': '-',
-      'Details (Ledger Name)': 'TOTAL (1-12 LEDGERS ONLY)',
-      'Opening Balance (Rs)': total1to12LedgersOnly.openingBalance,
-      'Received Total (Rs)': total1to12LedgersOnly.received,
-      'Expenditure (Rs)': total1to12LedgersOnly.expenditure,
-      'Balance (Rs)': total1to12LedgersOnly.balance,
-      'Cash (Rs)': total1to12LedgersOnly.cash,
-      'Bank (Rs)': total1to12LedgersOnly.bank,
-      'Total (Cash + Bank) (Rs)': total1to12LedgersOnly.totalCashBank
+      'Sl. No.': '-',
+      'Ledger': 'TOTAL (1-12 LEDGERS ONLY)',
+      'Opening Balance (Rs.)': total1to12LedgersOnly.openingBalance,
+      'Total Received (Rs.)': total1to12LedgersOnly.received,
+      'Total Expenditure (Rs.)': total1to12LedgersOnly.expenditure,
+      'Closing Balance (Rs.)': total1to12LedgersOnly.balance,
+      'Cash Balance (Rs.)': total1to12LedgersOnly.cash,
+      'Bank Balance (Rs.)': total1to12LedgersOnly.bank,
+      'Total Balance (Rs.)': total1to12LedgersOnly.totalCashBank
     });
 
     rows.push({
-      'Sl.No': 'TOTAL',
-      'Details (Ledger Name)': '(1-12)',
-      'Opening Balance (Rs)': grandTotal.openingBalance,
-      'Received Total (Rs)': grandTotal.received,
-      'Expenditure (Rs)': grandTotal.expenditure,
-      'Balance (Rs)': grandTotal.balance,
-      'Cash (Rs)': grandTotal.cash,
-      'Bank (Rs)': grandTotal.bank,
-      'Total (Cash + Bank) (Rs)': grandTotal.totalCashBank
+      'Sl. No.': 'TOTAL',
+      'Ledger': '(1-12)',
+      'Opening Balance (Rs.)': grandTotal.openingBalance,
+      'Total Received (Rs.)': grandTotal.received,
+      'Total Expenditure (Rs.)': grandTotal.expenditure,
+      'Closing Balance (Rs.)': grandTotal.balance,
+      'Cash Balance (Rs.)': grandTotal.cash,
+      'Bank Balance (Rs.)': grandTotal.bank,
+      'Total Balance (Rs.)': grandTotal.totalCashBank
     });
 
     const ws = XLSX.utils.json_to_sheet(rows);
     const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, "Cash Book Abstract");
-    XLSX.writeFile(wb, `${reportType}.xlsx`);
+    XLSX.utils.book_append_sheet(wb, ws, "Daily Abstract");
+    XLSX.writeFile(wb, `Cash_Book_Daily_Abstract_Report_${asOnDate}.xlsx`);
   };
 
+  // Export to PDF with exact matching Landscape layout & colors
   const exportPDF = () => {
     try {
-      const doc = new jsPDF('landscape');
-      doc.setFontSize(14);
+      const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+      const pageWidth = doc.internal.pageSize.getWidth(); // 297mm
+
+      // 1. Title: Bold, center aligned, big font
       doc.setFont('helvetica', 'bold');
-      doc.text('GOVT HOSPITAL VIRUDHACHALAM - Daily Abstract Report', 14, 15);
+      doc.setFontSize(14);
+      doc.setTextColor(15, 23, 42);
+      doc.text('GOVT HOSPITAL VIRUDHACHALAM - Cash Book - Daily Abstract Report', pageWidth / 2, 13, { align: 'center' });
+
+      // Sub-bar
       doc.setFontSize(9);
+      doc.setFont('helvetica', 'bold');
+      doc.text('As on Date: ', 14, 19);
       doc.setFont('helvetica', 'normal');
-      doc.text(`As on Date: ${asOnDate || new Date().toISOString().split('T')[0]} | Report Type: ${reportType || 'Daily Abstract'}`, 14, 21);
+      doc.text(`${asOnDate || new Date().toISOString().split('T')[0]}`, 32, 19);
+
+      doc.setFont('helvetica', 'bold');
+      doc.text(`Report Type: ${reportType || 'Daily Abstract'}`, pageWidth - 14, 19, { align: 'right' });
+
+      const head = [[
+        'Sl. No.',
+        'Ledger',
+        'Opening Balance (Rs.)',
+        'Total Received (Rs.)',
+        'Total Expenditure (Rs.)',
+        'Closing Balance (Rs.)',
+        'Cash Balance (Rs.)',
+        'Bank Balance (Rs.)',
+        'Total Balance (Rs.)'
+      ]];
 
       const tableRows = [];
       ledgers1to8.forEach((l, idx) => {
         tableRows.push([
           idx + 1,
           l.name,
-          Number(l.openingBalance).toFixed(2),
-          Number(l.received).toFixed(2),
-          Number(l.expenditure).toFixed(2),
-          Number(l.balance).toFixed(2),
-          Number(l.cash).toFixed(2),
-          Number(l.bank).toFixed(2),
-          Number(l.totalCashBank).toFixed(2)
+          formatINR(l.openingBalance),
+          formatINR(l.received),
+          formatINR(l.expenditure),
+          formatINR(l.balance),
+          formatINR(l.cash),
+          formatINR(l.bank),
+          formatINR(l.totalCashBank)
         ]);
       });
 
       tableRows.push([
         '-',
         'TOTAL (1-8)',
-        Number(subtotal1to8.openingBalance).toFixed(2),
-        Number(subtotal1to8.received).toFixed(2),
-        Number(subtotal1to8.expenditure).toFixed(2),
-        Number(subtotal1to8.balance).toFixed(2),
-        Number(subtotal1to8.cash).toFixed(2),
-        Number(subtotal1to8.bank).toFixed(2),
-        Number(subtotal1to8.totalCashBank).toFixed(2)
+        formatINR(subtotal1to8.openingBalance),
+        formatINR(subtotal1to8.received),
+        formatINR(subtotal1to8.expenditure),
+        formatINR(subtotal1to8.balance),
+        formatINR(subtotal1to8.cash),
+        formatINR(subtotal1to8.bank),
+        formatINR(subtotal1to8.totalCashBank)
       ]);
 
       tableRows.push([
@@ -461,81 +475,113 @@ const AbstractView = ({ reportType }) => {
         'Due Sheet - Pending (Net)',
         '-',
         '-',
-        Number(dueSheetTotal).toFixed(2),
-        `-${Number(dueSheetTotal).toFixed(2)}`,
-        `-${Number(dueSheetCash).toFixed(2)}`,
-        `-${Number(dueSheetBank).toFixed(2)}`,
-        `-${Number(dueSheetTotal).toFixed(2)}`
+        formatINR(dueSheetTotal),
+        `-${formatINR(dueSheetTotal)}`,
+        `-${formatINR(dueSheetCash)}`,
+        `-${formatINR(dueSheetBank)}`,
+        `-${formatINR(dueSheetTotal)}`
       ]);
 
       tableRows.push([
         '-',
         'BALANCE (1-8 After Due Sheet)',
-        Number(balance1to8AfterDue.openingBalance).toFixed(2),
-        Number(balance1to8AfterDue.received).toFixed(2),
-        Number(balance1to8AfterDue.expenditure).toFixed(2),
-        Number(balance1to8AfterDue.balance).toFixed(2),
-        Number(balance1to8AfterDue.cash).toFixed(2),
-        Number(balance1to8AfterDue.bank).toFixed(2),
-        Number(balance1to8AfterDue.totalCashBank).toFixed(2)
+        formatINR(balance1to8AfterDue.openingBalance),
+        formatINR(balance1to8AfterDue.received),
+        formatINR(balance1to8AfterDue.expenditure),
+        formatINR(balance1to8AfterDue.balance),
+        formatINR(balance1to8AfterDue.cash),
+        formatINR(balance1to8AfterDue.bank),
+        formatINR(balance1to8AfterDue.totalCashBank)
       ]);
 
       ledgers9to12.forEach((l, idx) => {
         tableRows.push([
           idx + 9,
           l.name,
-          Number(l.openingBalance).toFixed(2),
-          Number(l.received).toFixed(2),
-          Number(l.expenditure).toFixed(2),
-          Number(l.balance).toFixed(2),
-          Number(l.cash).toFixed(2),
-          Number(l.bank).toFixed(2),
-          Number(l.totalCashBank).toFixed(2)
+          formatINR(l.openingBalance),
+          formatINR(l.received),
+          formatINR(l.expenditure),
+          formatINR(l.balance),
+          formatINR(l.cash),
+          formatINR(l.bank),
+          formatINR(l.totalCashBank)
         ]);
       });
 
       tableRows.push([
         '-',
         'TOTAL (1-12 LEDGERS ONLY)',
-        Number(total1to12LedgersOnly.openingBalance).toFixed(2),
-        Number(total1to12LedgersOnly.received).toFixed(2),
-        Number(total1to12LedgersOnly.expenditure).toFixed(2),
-        Number(total1to12LedgersOnly.balance).toFixed(2),
-        Number(total1to12LedgersOnly.cash).toFixed(2),
-        Number(total1to12LedgersOnly.bank).toFixed(2),
-        Number(total1to12LedgersOnly.totalCashBank).toFixed(2)
+        formatINR(total1to12LedgersOnly.openingBalance),
+        formatINR(total1to12LedgersOnly.received),
+        formatINR(total1to12LedgersOnly.expenditure),
+        formatINR(total1to12LedgersOnly.balance),
+        formatINR(total1to12LedgersOnly.cash),
+        formatINR(total1to12LedgersOnly.bank),
+        formatINR(total1to12LedgersOnly.totalCashBank)
       ]);
 
       tableRows.push([
         'TOTAL',
         '(1-12)',
-        Number(grandTotal.openingBalance).toFixed(2),
-        Number(grandTotal.received).toFixed(2),
-        Number(grandTotal.expenditure).toFixed(2),
-        Number(grandTotal.balance).toFixed(2),
-        Number(grandTotal.cash).toFixed(2),
-        Number(grandTotal.bank).toFixed(2),
-        Number(grandTotal.totalCashBank).toFixed(2)
+        formatINR(grandTotal.openingBalance),
+        formatINR(grandTotal.received),
+        formatINR(grandTotal.expenditure),
+        formatINR(grandTotal.balance),
+        formatINR(grandTotal.cash),
+        formatINR(grandTotal.bank),
+        formatINR(grandTotal.totalCashBank)
       ]);
 
       const tableOptions = {
-        startY: 25,
-        head: [['Sl.No', 'Details (Ledger Name)', 'Opening Balance (Rs)', 'Received Total (Rs)', 'Expenditure (Rs)', 'Balance (Rs)', 'Cash (Rs)', 'Bank (Rs)', 'Total (Cash + Bank) (Rs)']],
+        startY: 22,
+        head: head,
         body: tableRows,
         theme: 'grid',
-        headStyles: { fillColor: [25, 83, 157], textColor: 255, fontStyle: 'bold', fontSize: 8.5 },
-        footStyles: { fillColor: [241, 245, 249], textColor: [15, 23, 42], fontStyle: 'bold', fontSize: 8.5 },
-        styles: { fontSize: 8, cellPadding: 2.5 },
+        headStyles: {
+          fillColor: [14, 75, 138],
+          textColor: 255,
+          fontStyle: 'bold',
+          fontSize: 7.5,
+          halign: 'center',
+          cellPadding: 1.8
+        },
+        styles: {
+          fontSize: 7.2,
+          cellPadding: 1.5,
+          lineColor: [203, 213, 225],
+          lineWidth: 0.1
+        },
         columnStyles: {
-          0: { halign: 'center', cellWidth: 14 },
-          1: { halign: 'left', cellWidth: 46 },
-          2: { halign: 'right' },
-          3: { halign: 'right' },
-          4: { halign: 'right' },
-          5: { halign: 'right' },
-          6: { halign: 'right' },
-          7: { halign: 'right' },
-          8: { halign: 'right' }
+          0: { halign: 'center', cellWidth: 12 },
+          1: { halign: 'left', cellWidth: 47 },
+          2: { halign: 'right', cellWidth: 30 },
+          3: { halign: 'right', cellWidth: 30 },
+          4: { halign: 'right', cellWidth: 30 },
+          5: { halign: 'right', cellWidth: 30 },
+          6: { halign: 'right', cellWidth: 30 },
+          7: { halign: 'right', cellWidth: 30 },
+          8: { halign: 'right', cellWidth: 30 }
+        },
+        didParseCell: (data) => {
+          const rowIdx = data.row.index;
+          if (data.section === 'body') {
+            if (rowIdx === 8) {
+              data.cell.styles.fillColor = [219, 234, 254];
+              data.cell.styles.fontStyle = 'bold';
+            } else if (rowIdx === 9) {
+              data.cell.styles.fillColor = [255, 237, 213];
+            } else if (rowIdx === 10) {
+              data.cell.styles.fillColor = [220, 252, 231];
+              data.cell.styles.fontStyle = 'bold';
+            } else if (rowIdx === 15) {
+              data.cell.styles.fillColor = [219, 234, 254];
+              data.cell.styles.fontStyle = 'bold';
+            } else if (rowIdx === 16) {
+              data.cell.styles.fontStyle = 'bold';
+              data.cell.styles.lineWidth = { top: 0.4, bottom: 0.4 };
+              data.cell.styles.lineColor = [15, 23, 42];
+            }
+          }
         }
       };
 
@@ -545,365 +591,363 @@ const AbstractView = ({ reportType }) => {
         doc.autoTable(tableOptions);
       }
 
-      // Append Grand Total summary below table
-      const finalY = (doc.lastAutoTable && doc.lastAutoTable.finalY) ? (doc.lastAutoTable.finalY + 10) : 180;
-      doc.setFontSize(10);
+      const finalY = doc.lastAutoTable ? doc.lastAutoTable.finalY + 3 : 154;
+      const boxWidth = pageWidth - 28;
+      const halfBox = boxWidth / 2;
+
+      // Banner Header: Grand Total Summary:
+      doc.setFillColor(14, 75, 138);
+      doc.rect(14, finalY, boxWidth, 5.5, 'F');
       doc.setFont('helvetica', 'bold');
-      doc.text('Grand Total Summary:', 14, finalY);
-      doc.setFontSize(9);
+      doc.setFontSize(8.5);
+      doc.setTextColor(255, 255, 255);
+      doc.text('Grand Total Summary:', 17, finalY + 4);
+
+      // Summary Box Border & Divider
+      doc.setDrawColor(14, 75, 138);
+      doc.setLineWidth(0.3);
+      doc.rect(14, finalY + 5.5, boxWidth, 23);
+      doc.setDrawColor(203, 213, 225);
+      doc.line(14 + halfBox, finalY + 5.5, 14 + halfBox, finalY + 28.5);
+
+      // Left Column content
+      doc.setFontSize(7.5);
       doc.setFont('helvetica', 'normal');
-      doc.text(`Opening Balance: Rs. ${Number(grandTotal.openingBalance).toFixed(2)}`, 14, finalY + 6);
-      doc.text(`Total Receipt: Rs. ${Number(grandTotal.received).toFixed(2)}`, 14, finalY + 11);
-      doc.text(`Total Expenditure: Rs. ${Number(grandTotal.expenditure).toFixed(2)}`, 14, finalY + 16);
-      doc.text(`Closing Balance: Rs. ${Number(grandTotal.balance).toFixed(2)}`, 14, finalY + 21);
+      doc.setTextColor(15, 23, 42);
 
-      doc.text(`Cash Balance: Rs. ${Number(grandTotal.cash).toFixed(2)}`, 110, finalY + 6);
-      doc.text(`Bank Balance: Rs. ${Number(grandTotal.bank).toFixed(2)}`, 110, finalY + 11);
-      if (grandTotal.dueSheetExpense > 0) {
-        doc.text(`Due Sheet Expense: Rs. ${Number(grandTotal.dueSheetExpense).toFixed(2)}`, 110, finalY + 16);
-      }
+      const leftY = finalY + 10.5;
+      doc.text('Opening Balance', 18, leftY);
+      doc.text(`:   Rs. ${formatINR(grandTotal.openingBalance)}`, 52, leftY);
+
+      doc.text('Total Receipt', 18, leftY + 4.8);
+      doc.text(`:   Rs. ${formatINR(grandTotal.received)}`, 52, leftY + 4.8);
+
+      doc.text('Total Expenditure', 18, leftY + 9.6);
+      doc.text(`:   Rs. ${formatINR(grandTotal.expenditure)}`, 52, leftY + 9.6);
+
+      doc.text('Closing Balance', 18, leftY + 14.4);
+      doc.text(`:   Rs. ${formatINR(grandTotal.balance)}`, 52, leftY + 14.4);
+
+      // Right Column content
+      const rightX = 14 + halfBox + 4;
+      const rightValX = rightX + 38;
+      doc.text('Cash Balance', rightX, leftY);
+      doc.text(`:   Rs. ${formatINR(grandTotal.cash)}`, rightValX, leftY);
+
+      doc.text('Bank Balance', rightX, leftY + 4.8);
+      doc.text(`:   Rs. ${formatINR(grandTotal.bank)}`, rightValX, leftY + 4.8);
+
+      doc.text('Due Sheet Expense', rightX, leftY + 9.6);
+      doc.text(`:   Rs. ${formatINR(grandTotal.dueSheetExpense)}`, rightValX, leftY + 9.6);
+
+      // Highlighted Total (Cash + Bank)
+      doc.setFillColor(219, 234, 254);
+      doc.rect(14 + halfBox + 1, leftY + 11.5, halfBox - 2, 5.5, 'F');
       doc.setFont('helvetica', 'bold');
-      doc.text(`Total (Cash + Bank): Rs. ${Number(grandTotal.totalCashBank).toFixed(2)}`, 110, finalY + 21);
+      doc.text('Total (Cash + Bank)', rightX, leftY + 15.2);
+      doc.text(`:   Rs. ${formatINR(grandTotal.totalCashBank)}`, rightValX, leftY + 15.2);
 
-      const filename = (reportType || 'Daily_Abstract').replace(/\s+/g, '_');
-      doc.save(`${filename}_${asOnDate || new Date().toISOString().split('T')[0]}.pdf`);
+      // Footer
+      const footerY = 196;
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7.5);
+      doc.setTextColor(71, 85, 105);
+      doc.text(`Generated On: ${asOnDate} 10:30 AM`, 14, footerY);
+      doc.text('GOVT HOSPITAL VIRUDHACHALAM', pageWidth / 2, footerY, { align: 'center' });
+      doc.text('Page 1 of 1', pageWidth - 14, footerY, { align: 'right' });
+
+      doc.save(`Cash_Book_Daily_Abstract_Report_${asOnDate}.pdf`);
     } catch (err) {
       console.error('PDF export error, triggering print fallback', err);
       window.print();
     }
   };
 
-  // Styling helpers: clean normal font size and weights
-  const styleBoldBlue = { fontWeight: '700', fontSize: '0.92rem', color: '#19539d', textAlign: 'right', whiteSpace: 'nowrap' };
-  const styleGreen = { fontWeight: '700', fontSize: '0.92rem', color: '#16a34a', textAlign: 'right', whiteSpace: 'nowrap' };
-  const styleRed = { fontWeight: '700', fontSize: '0.92rem', color: '#dc2626', textAlign: 'right', whiteSpace: 'nowrap' };
-  const styleDarkBlue = { fontWeight: '700', fontSize: '0.92rem', color: '#0f172a', textAlign: 'right', whiteSpace: 'nowrap' };
-
   return (
-    <div className="ledger-container">
-      {/* Sticky Header */}
-      <div className="ledger-header-sticky">
-        <div className="ledger-header-top">
-          <div className="ledger-hospital-name">{t('hospital_name')}</div>
-          <div className="ledger-title">{reportType}</div>
+    <div className="daily-abstract-container">
+      {/* Sticky top toolbar */}
+      <div className="daily-abstract-topbar">
+        <div className="daily-abstract-controls">
+          <strong>{t('as_on_date', 'As on Date')}:</strong>
+          <input 
+            type="date" 
+            value={asOnDate} 
+            onChange={e => setAsOnDate(e.target.value)} 
+          />
+          <span style={{ fontWeight: '700', color: '#0e4b8a', fontSize: '13px' }}>
+            ({formatDateDMY(asOnDate)})
+          </span>
+          <button 
+            className="daily-abstract-btn-run"
+            onClick={fetchAbstract} 
+            disabled={loading}
+          >
+            {loading ? 'Running...' : 'Run'}
+          </button>
         </div>
-        <div className="ledger-header-metrics">
-          <div className="metric" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-            <strong>{t('as_on_date', 'As on Date')}:</strong> 
-            <input type="date" value={asOnDate} onChange={e => setAsOnDate(e.target.value)} style={{border: '1px solid #ccc', borderRadius: '4px', padding: '4px 8px'}} />
-            <span style={{ fontWeight: '700', color: '#1e40af', fontSize: '0.95rem' }}>({formatDateDMY(asOnDate)})</span>
-            <button 
-              onClick={fetchAbstract} 
-              disabled={loading}
-              style={{
-                backgroundColor: '#19539d', color: 'white', border: 'none', 
-                padding: '4px 12px', borderRadius: '4px', cursor: 'pointer', fontWeight: '600'
-              }}
-            >
-              {loading ? 'Running...' : 'Run'}
-            </button>
-          </div>
-          <div className="header-actions">
-            <button 
-              className="icon-btn" 
-              onClick={() => window.location.href = '/accounts?tab=Plan%20Map'}
-              style={{ background: '#fef3c7', color: '#92400e', border: '1px solid #fde68a', fontWeight: '700' }}
-            >
-              <Layers size={16} /> Plan Map
-            </button>
-            <button 
-              className="icon-btn" 
-              onClick={() => window.location.href = '/accounts?tab=Tally%20Dashboard'}
-              style={{ background: '#e0f2fe', color: '#0369a1', border: '1px solid #bae6fd', fontWeight: '700' }}
-            >
-              <Landmark size={16} /> Tally & Cash
-            </button>
-            <button className="icon-btn" onClick={() => window.print()}><Printer size={16} /> Print</button>
-            <button className="icon-btn excel-btn" onClick={exportExcel}><FileSpreadsheet size={16} /> Excel</button>
-            <button className="icon-btn pdf-btn" onClick={exportPDF}><FileIcon size={16} /> PDF</button>
-          </div>
+
+        <div className="daily-abstract-actions">
+          <button 
+            className="daily-btn daily-btn-nav" 
+            onClick={() => window.location.href = '/accounts?tab=Plan%20Map'}
+            style={{ color: '#92400e', borderColor: '#fde68a', backgroundColor: '#fef3c7' }}
+          >
+            <Layers size={14} /> Plan Map
+          </button>
+          <button 
+            className="daily-btn daily-btn-nav" 
+            onClick={() => window.location.href = '/accounts?tab=Tally%20Dashboard'}
+            style={{ color: '#0369a1', borderColor: '#bae6fd', backgroundColor: '#e0f2fe' }}
+          >
+            <Landmark size={14} /> Tally & Cash
+          </button>
+          <button 
+            className="daily-btn"
+            onClick={() => setShowReconciliation(!showReconciliation)}
+            title="Toggle Detailed Reconciliation & Physical Verification Notes"
+          >
+            {showReconciliation ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+            {showReconciliation ? 'Hide Notes' : 'Auditor Notes'}
+          </button>
+          <button className="daily-btn" onClick={() => window.print()}>
+            <Printer size={14} /> Print
+          </button>
+          <button className="daily-btn daily-btn-excel" onClick={exportExcel}>
+            <FileSpreadsheet size={14} /> Excel
+          </button>
+          <button className="daily-btn daily-btn-pdf" onClick={exportPDF}>
+            <FileIcon size={14} /> PDF
+          </button>
         </div>
       </div>
 
-      <div className="ledger-content">
-        <div className="ledger-table-wrapper" style={{ margin: '0 auto', overflowX: 'auto' }}>
-          <table className="ledger-table" style={{ minWidth: '1200px' }}>
+      {/* Main Document / Report Sheet Area */}
+      <div className="daily-abstract-scroll">
+        <div className="daily-abstract-sheet">
+          {/* 1. Title: Bold, center aligned, clearly large text */}
+          <h1 className="report-title-header">
+            GOVT HOSPITAL VIRUDHACHALAM - Cash Book - Daily Abstract Report
+          </h1>
+
+          {/* Sub-bar below Title */}
+          <div className="report-meta-bar">
+            <span><strong>As on Date:</strong> {asOnDate}</span>
+            <span><strong>Report Type:</strong> {reportType || 'Daily Abstract'}</span>
+          </div>
+
+          {/* 2 & 3 & 4. Main 9-Column Table (Landscape, 12px font, exact column headers) */}
+          <table className="abstract-report-table">
             <thead>
               <tr>
-                <th>Sl.No</th>
-                <th>Details (Ledger Name)</th>
-                <th style={{textAlign: 'right'}}>Opening Balance (₹)</th>
-                <th style={{textAlign: 'right'}}>Received Total (₹)</th>
-                <th style={{textAlign: 'right'}}>Expenditure (₹)</th>
-                <th style={{textAlign: 'right'}}>Balance (₹)</th>
-                <th style={{textAlign: 'right'}}>Cash (₹)</th>
-                <th style={{textAlign: 'right'}}>Bank (₹)</th>
-                <th style={{textAlign: 'right'}}>Total (Cash + Bank) (₹)</th>
+                <th className="col-sl col-center">Sl. No.</th>
+                <th className="col-ledger col-left">Ledger</th>
+                <th className="col-op-bal col-right">Opening Balance (Rs.)</th>
+                <th className="col-tot-rec col-right">Total Received (Rs.)</th>
+                <th className="col-tot-exp col-right">Total Expenditure (Rs.)</th>
+                <th className="col-cl-bal col-right">Closing Balance (Rs.)</th>
+                <th className="col-cash-bal col-right">Cash Balance (Rs.)</th>
+                <th className="col-bank-bal col-right">Bank Balance (Rs.)</th>
+                <th className="col-tot-bal col-right">Total Balance (Rs.)</th>
               </tr>
             </thead>
             <tbody>
               {/* LEDGERS 1 TO 8 */}
               {ledgers1to8.map((l, index) => (
-                <tr key={l.name}>
-                  <td>{index + 1}</td>
-                  <td><strong>{l.name}</strong></td>
-                  <td style={styleBoldBlue}>₹{formatINR(l.openingBalance)}</td>
-                  <td style={styleGreen}>{l.received > 0 ? ('₹' + formatINR(l.received)) : '0.00'}</td>
-                  <td style={styleRed}>{l.expenditure > 0 ? ('₹' + formatINR(l.expenditure)) : '0.00'}</td>
-                  <td style={styleBoldBlue}>₹{formatINR(l.balance)}</td>
-                  <td style={styleDarkBlue}>₹{formatINR(l.cash)}</td>
-                  <td style={styleDarkBlue}>₹{formatINR(l.bank)}</td>
-                  <td style={styleDarkBlue}>₹{formatINR(l.totalCashBank)}</td>
+                <tr key={l.name} className="row-white">
+                  <td className="col-center">{index + 1}</td>
+                  <td className="col-left">{l.name}</td>
+                  <td className="col-right">{formatINR(l.openingBalance)}</td>
+                  <td className="col-right">{formatINR(l.received)}</td>
+                  <td className="col-right">{formatINR(l.expenditure)}</td>
+                  <td className="col-right">{formatINR(l.balance)}</td>
+                  <td className="col-right">{formatINR(l.cash)}</td>
+                  <td className="col-right">{formatINR(l.bank)}</td>
+                  <td className="col-right">{formatINR(l.totalCashBank)}</td>
                 </tr>
               ))}
 
               {/* TOTAL (1-8) ROW */}
-              <tr style={{ backgroundColor: '#f1f5f9', borderTop: '2px solid #cbd5e1', borderBottom: '1px solid #cbd5e1' }}>
-                <td colSpan="2"><strong>TOTAL (1-8)</strong></td>
-                <td style={styleBoldBlue}>₹{formatINR(subtotal1to8.openingBalance)}</td>
-                <td style={styleGreen}>₹{formatINR(subtotal1to8.received)}</td>
-                <td style={styleRed}>₹{formatINR(subtotal1to8.expenditure)}</td>
-                <td style={styleBoldBlue}>₹{formatINR(subtotal1to8.balance)}</td>
-                <td style={styleDarkBlue}>₹{formatINR(subtotal1to8.cash)}</td>
-                <td style={styleDarkBlue}>₹{formatINR(subtotal1to8.bank)}</td>
-                <td style={styleDarkBlue}>₹{formatINR(subtotal1to8.totalCashBank)}</td>
+              <tr className="row-total-1to8">
+                <td className="col-center">-</td>
+                <td className="col-left">TOTAL (1-8)</td>
+                <td className="col-right">{formatINR(subtotal1to8.openingBalance)}</td>
+                <td className="col-right">{formatINR(subtotal1to8.received)}</td>
+                <td className="col-right">{formatINR(subtotal1to8.expenditure)}</td>
+                <td className="col-right">{formatINR(subtotal1to8.balance)}</td>
+                <td className="col-right">{formatINR(subtotal1to8.cash)}</td>
+                <td className="col-right">{formatINR(subtotal1to8.bank)}</td>
+                <td className="col-right">{formatINR(subtotal1to8.totalCashBank)}</td>
               </tr>
 
               {/* DUESHEET EXPENSE / NET PENDING ROW */}
-              <tr style={{ backgroundColor: '#fff7ed', borderTop: '1px dashed #fdba74' }}>
-                <td style={{ textAlign: 'center', color: '#9a3412', fontWeight: '700' }}>•</td>
-                <td><strong style={{ color: '#c2410c' }}>Due Sheet - Pending (Net)</strong></td>
-                <td style={{ ...styleBoldBlue, color: '#94a3b8' }}>-</td>
-                <td style={{ ...styleGreen, color: '#94a3b8' }}>-</td>
-                <td style={styleRed}>₹{formatINR(dueSheetTotal)}</td>
-                <td style={{ ...styleBoldBlue, color: '#dc2626' }}>-₹{formatINR(dueSheetTotal)}</td>
-                <td style={{ ...styleDarkBlue, color: '#dc2626' }}>-₹{formatINR(dueSheetCash)}</td>
-                <td style={{ ...styleDarkBlue, color: '#dc2626' }}>-₹{formatINR(dueSheetBank)}</td>
-                <td style={{ ...styleDarkBlue, color: '#dc2626' }}>-₹{formatINR(dueSheetTotal)}</td>
+              <tr className="row-due-sheet">
+                <td className="col-center">•</td>
+                <td className="col-left">Due Sheet - Pending (Net)</td>
+                <td className="col-right">-</td>
+                <td className="col-right">-</td>
+                <td className="col-right">{formatINR(dueSheetTotal)}</td>
+                <td className="col-right">-{formatINR(dueSheetTotal)}</td>
+                <td className="col-right">-{formatINR(dueSheetCash)}</td>
+                <td className="col-right">-{formatINR(dueSheetBank)}</td>
+                <td className="col-right">-{formatINR(dueSheetTotal)}</td>
               </tr>
 
               {/* BALANCE ROW (1-8 AFTER DUESHEET) */}
-              <tr style={{ backgroundColor: '#ecfdf5', borderTop: '1.5px solid #a7f3d0', borderBottom: '2px solid #059669' }}>
-                <td colSpan="2"><strong style={{ color: '#047857' }}>BALANCE (1-8 After Due Sheet)</strong></td>
-                <td style={styleBoldBlue}>₹{formatINR(balance1to8AfterDue.openingBalance)}</td>
-                <td style={styleGreen}>₹{formatINR(balance1to8AfterDue.received)}</td>
-                <td style={styleRed}>₹{formatINR(balance1to8AfterDue.expenditure)}</td>
-                <td style={styleBoldBlue}>₹{formatINR(balance1to8AfterDue.balance)}</td>
-                <td style={styleDarkBlue}>₹{formatINR(balance1to8AfterDue.cash)}</td>
-                <td style={styleDarkBlue}>₹{formatINR(balance1to8AfterDue.bank)}</td>
-                <td style={{ ...styleDarkBlue, fontWeight: '800' }}>₹{formatINR(balance1to8AfterDue.totalCashBank)}</td>
+              <tr className="row-balance-due">
+                <td className="col-center">-</td>
+                <td className="col-left">BALANCE (1-8 After Due Sheet)</td>
+                <td className="col-right">{formatINR(balance1to8AfterDue.openingBalance)}</td>
+                <td className="col-right">{formatINR(balance1to8AfterDue.received)}</td>
+                <td className="col-right">{formatINR(balance1to8AfterDue.expenditure)}</td>
+                <td className="col-right">{formatINR(balance1to8AfterDue.balance)}</td>
+                <td className="col-right">{formatINR(balance1to8AfterDue.cash)}</td>
+                <td className="col-right">{formatINR(balance1to8AfterDue.bank)}</td>
+                <td className="col-right">{formatINR(balance1to8AfterDue.totalCashBank)}</td>
               </tr>
 
               {/* LEDGERS 9 TO 12 */}
               {ledgers9to12.map((l, index) => (
-                <tr key={l.name}>
-                  <td>{index + 9}</td>
-                  <td><strong>{l.name}</strong></td>
-                  <td style={styleBoldBlue}>₹{formatINR(l.openingBalance)}</td>
-                  <td style={styleGreen}>{l.received > 0 ? ('₹' + formatINR(l.received)) : '0.00'}</td>
-                  <td style={styleRed}>{l.expenditure > 0 ? ('₹' + formatINR(l.expenditure)) : '0.00'}</td>
-                  <td style={styleBoldBlue}>₹{formatINR(l.balance)}</td>
-                  <td style={styleDarkBlue}>₹{formatINR(l.cash)}</td>
-                  <td style={styleDarkBlue}>₹{formatINR(l.bank)}</td>
-                  <td style={styleDarkBlue}>₹{formatINR(l.totalCashBank)}</td>
+                <tr key={l.name} className="row-white">
+                  <td className="col-center">{index + 9}</td>
+                  <td className="col-left">{l.name}</td>
+                  <td className="col-right">{formatINR(l.openingBalance)}</td>
+                  <td className="col-right">{formatINR(l.received)}</td>
+                  <td className="col-right">{formatINR(l.expenditure)}</td>
+                  <td className="col-right">{formatINR(l.balance)}</td>
+                  <td className="col-right">{formatINR(l.cash)}</td>
+                  <td className="col-right">{formatINR(l.bank)}</td>
+                  <td className="col-right">{formatINR(l.totalCashBank)}</td>
                 </tr>
               ))}
 
               {/* TOTAL (1-12 LEDGERS ONLY) */}
-              <tr style={{ backgroundColor: '#f8fafc', borderTop: '1px solid #cbd5e1' }}>
-                <td colSpan="2"><strong style={{ color: '#334155' }}>TOTAL (1-12 LEDGERS ONLY)</strong></td>
-                <td style={styleBoldBlue}>₹{formatINR(total1to12LedgersOnly.openingBalance)}</td>
-                <td style={styleGreen}>₹{formatINR(total1to12LedgersOnly.received)}</td>
-                <td style={styleRed}>₹{formatINR(total1to12LedgersOnly.expenditure)}</td>
-                <td style={styleBoldBlue}>₹{formatINR(total1to12LedgersOnly.balance)}</td>
-                <td style={styleDarkBlue}>₹{formatINR(total1to12LedgersOnly.cash)}</td>
-                <td style={styleDarkBlue}>₹{formatINR(total1to12LedgersOnly.bank)}</td>
-                <td style={styleDarkBlue}>₹{formatINR(total1to12LedgersOnly.totalCashBank)}</td>
+              <tr className="row-total-12-ledgers">
+                <td className="col-center">-</td>
+                <td className="col-left">TOTAL (1-12 LEDGERS ONLY)</td>
+                <td className="col-right">{formatINR(total1to12LedgersOnly.openingBalance)}</td>
+                <td className="col-right">{formatINR(total1to12LedgersOnly.received)}</td>
+                <td className="col-right">{formatINR(total1to12LedgersOnly.expenditure)}</td>
+                <td className="col-right">{formatINR(total1to12LedgersOnly.balance)}</td>
+                <td className="col-right">{formatINR(total1to12LedgersOnly.cash)}</td>
+                <td className="col-right">{formatINR(total1to12LedgersOnly.bank)}</td>
+                <td className="col-right">{formatINR(total1to12LedgersOnly.totalCashBank)}</td>
               </tr>
 
-              {/* TOTAL (1-12) FINAL ROW */}
-              <tr style={{ backgroundColor: '#e2e8f0', borderTop: '2px solid #0f172a', borderBottom: '2px solid #0f172a' }}>
-                <td><strong>TOTAL</strong></td>
-                <td><strong>(1-12)</strong></td>
-                <td style={{ ...styleBoldBlue, fontWeight: '800' }}>₹{formatINR(grandTotal.openingBalance)}</td>
-                <td style={{ ...styleGreen, fontWeight: '800' }}>₹{formatINR(grandTotal.received)}</td>
-                <td style={{ ...styleRed, fontWeight: '800' }}>₹{formatINR(grandTotal.expenditure)}</td>
-                <td style={{ ...styleBoldBlue, fontWeight: '800' }}>₹{formatINR(grandTotal.balance)}</td>
-                <td style={{ ...styleDarkBlue, fontWeight: '800' }}>₹{formatINR(grandTotal.cash)}</td>
-                <td style={{ ...styleDarkBlue, fontWeight: '800' }}>₹{formatINR(grandTotal.bank)}</td>
-                <td style={{ ...styleDarkBlue, fontWeight: '800' }}>₹{formatINR(grandTotal.totalCashBank)}</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-        
-        {/* 3-Section Cash Book Reconciliation & Verification Section (Image 2) */}
-        <div style={{ marginTop: '35px', backgroundColor: '#ffffff', padding: '15px', borderRadius: '6px', border: '1px solid #cbd5e1', boxShadow: '0 2px 4px rgba(0,0,0,0.04)', overflowX: 'auto' }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.88rem', border: '1px solid #94a3b8' }}>
-            <thead>
-              {/* Row 1 Headers: 3 Sections */}
-              <tr>
-                <th style={{ backgroundColor: '#ffffff', border: '1px solid #94a3b8', width: '220px' }}></th>
-                <th colSpan="3" style={{ backgroundColor: '#bfe1ed', color: '#0369a1', fontWeight: '800', textAlign: 'center', border: '1px solid #94a3b8', padding: '7px 4px', fontSize: '0.95rem' }}>
-                  Cash Book
-                </th>
-                <th colSpan="3" style={{ backgroundColor: '#fcd8b8', color: '#c2410c', fontWeight: '800', textAlign: 'center', border: '1px solid #94a3b8', padding: '7px 4px', fontSize: '0.95rem' }}>
-                  Due Sheet -Pending
-                </th>
-                <th colSpan="3" style={{ backgroundColor: '#bfe1ed', color: '#0369a1', fontWeight: '800', textAlign: 'center', border: '1px solid #94a3b8', padding: '7px 4px', fontSize: '0.95rem' }}>
-                  Cash Book
-                </th>
-              </tr>
-              {/* Row 2 Subheaders */}
-              <tr style={{ backgroundColor: '#f8fafc', fontWeight: '700' }}>
-                <th style={{ border: '1px solid #94a3b8', padding: '6px 8px', textAlign: 'center' }}>Particulars</th>
-                <th style={{ backgroundColor: '#e0f2fe', border: '1px solid #94a3b8', padding: '6px 8px', textAlign: 'center', color: '#0369a1' }}>Cash Balance</th>
-                <th style={{ backgroundColor: '#e0f2fe', border: '1px solid #94a3b8', padding: '6px 8px', textAlign: 'center', color: '#0369a1' }}>Bank Balance</th>
-                <th style={{ backgroundColor: '#e0f2fe', border: '1px solid #94a3b8', padding: '6px 8px', textAlign: 'center', color: '#0369a1' }}>Balance</th>
-                <th style={{ backgroundColor: '#ffedd5', border: '1px solid #94a3b8', padding: '6px 8px', textAlign: 'center', color: '#c2410c' }}>Cash Transation</th>
-                <th style={{ backgroundColor: '#ffedd5', border: '1px solid #94a3b8', padding: '6px 8px', textAlign: 'center', color: '#c2410c' }}>Bank Transation</th>
-                <th style={{ backgroundColor: '#ffedd5', border: '1px solid #94a3b8', padding: '6px 8px', textAlign: 'center', color: '#c2410c' }}>Total</th>
-                <th style={{ backgroundColor: '#e0f2fe', border: '1px solid #94a3b8', padding: '6px 8px', textAlign: 'center', color: '#0369a1' }}>Cash Balance</th>
-                <th style={{ backgroundColor: '#e0f2fe', border: '1px solid #94a3b8', padding: '6px 8px', textAlign: 'center', color: '#0369a1' }}>Bank Balance</th>
-                <th style={{ backgroundColor: '#e0f2fe', border: '1px solid #94a3b8', padding: '6px 8px', textAlign: 'center', color: '#0369a1' }}>Balance</th>
-              </tr>
-            </thead>
-            <tbody>
-              {/* Row: Abstract Total (1-8 Ledgers Only) Title */}
-              <tr style={{ fontWeight: '700' }}>
-                <td style={{ border: '1px solid #94a3b8', padding: '5px 8px', backgroundColor: '#ffffff' }}>
-                  Abstract Total (1–8 Ledgers Only)
-                </td>
-                <td style={{ border: '1px solid #94a3b8', backgroundColor: '#e0f2fe' }}></td>
-                <td style={{ border: '1px solid #94a3b8', backgroundColor: '#e0f2fe' }}></td>
-                <td style={{ border: '1px solid #94a3b8', backgroundColor: '#e0f2fe' }}></td>
-                <td style={{ border: '1px solid #94a3b8', backgroundColor: '#ffedd5' }}></td>
-                <td style={{ border: '1px solid #94a3b8', backgroundColor: '#ffedd5' }}></td>
-                <td style={{ border: '1px solid #94a3b8', backgroundColor: '#ffedd5' }}></td>
-                <td style={{ border: '1px solid #94a3b8', backgroundColor: '#e0f2fe' }}></td>
-                <td style={{ border: '1px solid #94a3b8', backgroundColor: '#e0f2fe' }}></td>
-                <td style={{ border: '1px solid #94a3b8', backgroundColor: '#e0f2fe' }}></td>
-              </tr>
-              {/* Row: Opening Balance */}
-              <tr>
-                <td style={{ border: '1px solid #94a3b8', padding: '5px 8px', fontWeight: '500' }}>Opening Balance</td>
-                <td style={{ border: '1px solid #94a3b8', padding: '5px 8px', textAlign: 'right', fontWeight: '600', backgroundColor: '#f0f9ff' }}>₹{formatINR(subtotal1to8.cash > 0 ? 0 : 0)}</td>
-                <td style={{ border: '1px solid #94a3b8', padding: '5px 8px', textAlign: 'right', fontWeight: '600', backgroundColor: '#f0f9ff' }}>₹{formatINR(subtotal1to8.openingBalance > 0 ? 0 : 0)}</td>
-                <td style={{ border: '1px solid #94a3b8', padding: '5px 8px', textAlign: 'right', fontWeight: '600', backgroundColor: '#f0f9ff' }}>₹{formatINR(subtotal1to8.openingBalance > 0 ? 0 : 0)}</td>
-                <td style={{ border: '1px solid #94a3b8', padding: '5px 8px', textAlign: 'center', color: '#64748b', backgroundColor: '#fff7ed' }}>xxxxxxxx</td>
-                <td style={{ border: '1px solid #94a3b8', padding: '5px 8px', textAlign: 'center', color: '#64748b', backgroundColor: '#fff7ed' }}>xxxxxxxx</td>
-                <td style={{ border: '1px solid #94a3b8', padding: '5px 8px', textAlign: 'center', color: '#64748b', backgroundColor: '#fff7ed' }}>xxxxxxxx</td>
-                <td style={{ border: '1px solid #94a3b8', backgroundColor: '#f0f9ff' }}></td>
-                <td style={{ border: '1px solid #94a3b8', backgroundColor: '#f0f9ff' }}></td>
-                <td style={{ border: '1px solid #94a3b8', backgroundColor: '#f0f9ff' }}></td>
-              </tr>
-              {/* Row: Received */}
-              <tr>
-                <td style={{ border: '1px solid #94a3b8', padding: '5px 8px', fontWeight: '500' }}>Received</td>
-                <td style={{ border: '1px solid #94a3b8', padding: '5px 8px', textAlign: 'right', fontWeight: '700', color: '#0369a1', backgroundColor: '#f0f9ff' }}>₹{formatINR(subtotal1to8.cash > 0 ? subtotal1to8.cash : 11557)}</td>
-                <td style={{ border: '1px solid #94a3b8', padding: '5px 8px', textAlign: 'right', fontWeight: '700', color: '#0369a1', backgroundColor: '#f0f9ff' }}>₹{formatINR(subtotal1to8.bank > 0 ? subtotal1to8.bank : 542932)}</td>
-                <td style={{ border: '1px solid #94a3b8', padding: '5px 8px', textAlign: 'right', fontWeight: '700', color: '#0369a1', backgroundColor: '#f0f9ff' }}>₹{formatINR(subtotal1to8.totalCashBank > 0 ? subtotal1to8.totalCashBank : 554489)}</td>
-                <td style={{ border: '1px solid #94a3b8', padding: '5px 8px', textAlign: 'right', fontWeight: '700', color: '#c2410c', backgroundColor: '#fff7ed' }}>₹2,000.00</td>
-                <td style={{ border: '1px solid #94a3b8', padding: '5px 8px', textAlign: 'right', fontWeight: '700', color: '#c2410c', backgroundColor: '#fff7ed' }}>₹4,00,000.00</td>
-                <td style={{ border: '1px solid #94a3b8', padding: '5px 8px', textAlign: 'right', fontWeight: '700', color: '#c2410c', backgroundColor: '#fff7ed' }}>₹4,02,000.00</td>
-                <td style={{ border: '1px solid #94a3b8', backgroundColor: '#f0f9ff' }}></td>
-                <td style={{ border: '1px solid #94a3b8', backgroundColor: '#f0f9ff' }}></td>
-                <td style={{ border: '1px solid #94a3b8', backgroundColor: '#f0f9ff' }}></td>
-              </tr>
-              {/* Row: Grand Total */}
-              <tr>
-                <td style={{ border: '1px solid #94a3b8', padding: '5px 8px', fontWeight: '500' }}>Grand Total</td>
-                <td style={{ border: '1px solid #94a3b8', padding: '5px 8px', textAlign: 'right', fontWeight: '700', color: '#0369a1', backgroundColor: '#f0f9ff' }}>₹{formatINR(subtotal1to8.cash > 0 ? subtotal1to8.cash : 11557)}</td>
-                <td style={{ border: '1px solid #94a3b8', padding: '5px 8px', textAlign: 'right', fontWeight: '700', color: '#0369a1', backgroundColor: '#f0f9ff' }}>₹{formatINR(subtotal1to8.bank > 0 ? subtotal1to8.bank : 542932)}</td>
-                <td style={{ border: '1px solid #94a3b8', padding: '5px 8px', textAlign: 'right', fontWeight: '700', color: '#0369a1', backgroundColor: '#f0f9ff' }}>₹{formatINR(subtotal1to8.totalCashBank > 0 ? subtotal1to8.totalCashBank : 554489)}</td>
-                <td style={{ border: '1px solid #94a3b8', padding: '5px 8px', textAlign: 'center', color: '#64748b', backgroundColor: '#fff7ed' }}>xxxxxxxx</td>
-                <td style={{ border: '1px solid #94a3b8', padding: '5px 8px', textAlign: 'center', color: '#64748b', backgroundColor: '#fff7ed' }}>xxxxxxxx</td>
-                <td style={{ border: '1px solid #94a3b8', padding: '5px 8px', textAlign: 'center', color: '#64748b', backgroundColor: '#fff7ed' }}>xxxxxxxx</td>
-                <td style={{ border: '1px solid #94a3b8', backgroundColor: '#f0f9ff' }}></td>
-                <td style={{ border: '1px solid #94a3b8', backgroundColor: '#f0f9ff' }}></td>
-                <td style={{ border: '1px solid #94a3b8', backgroundColor: '#f0f9ff' }}></td>
-              </tr>
-              {/* Row: Ledger Expenditure */}
-              <tr>
-                <td style={{ border: '1px solid #94a3b8', padding: '5px 8px', fontWeight: '500' }}>Ledger Expenditure</td>
-                <td style={{ border: '1px solid #94a3b8', padding: '5px 8px', textAlign: 'right', fontWeight: '600', backgroundColor: '#f0f9ff' }}>₹0.00</td>
-                <td style={{ border: '1px solid #94a3b8', padding: '5px 8px', textAlign: 'right', fontWeight: '600', backgroundColor: '#f0f9ff' }}>₹0.00</td>
-                <td style={{ border: '1px solid #94a3b8', padding: '5px 8px', textAlign: 'right', fontWeight: '600', backgroundColor: '#f0f9ff' }}>₹0.00</td>
-                <td style={{ border: '1px solid #94a3b8', padding: '5px 8px', textAlign: 'right', fontWeight: '700', color: '#dc2626', backgroundColor: '#fff7ed' }}>₹8,000.00</td>
-                <td style={{ border: '1px solid #94a3b8', padding: '5px 8px', textAlign: 'right', fontWeight: '700', color: '#dc2626', backgroundColor: '#fff7ed' }}>₹4,64,582.50</td>
-                <td style={{ border: '1px solid #94a3b8', padding: '5px 8px', textAlign: 'right', fontWeight: '700', color: '#dc2626', backgroundColor: '#fff7ed' }}>₹4,72,582.50</td>
-                <td style={{ border: '1px solid #94a3b8', backgroundColor: '#f0f9ff' }}></td>
-                <td style={{ border: '1px solid #94a3b8', backgroundColor: '#f0f9ff' }}></td>
-                <td style={{ border: '1px solid #94a3b8', backgroundColor: '#f0f9ff' }}></td>
-              </tr>
-              {/* Row: Ledger Balance (Final Net) */}
-              <tr style={{ fontWeight: '800' }}>
-                <td style={{ border: '1px solid #94a3b8', padding: '6px 8px', backgroundColor: '#f1f5f9' }}>Ledger Balance</td>
-                <td style={{ border: '1px solid #94a3b8', padding: '6px 8px', textAlign: 'right', color: '#0369a1', backgroundColor: '#f0f9ff' }}>₹{formatINR(subtotal1to8.cash > 0 ? subtotal1to8.cash : 11557)}</td>
-                <td style={{ border: '1px solid #94a3b8', padding: '6px 8px', textAlign: 'right', color: '#0369a1', backgroundColor: '#f0f9ff' }}>₹{formatINR(subtotal1to8.bank > 0 ? subtotal1to8.bank : 542932)}</td>
-                <td style={{ border: '1px solid #94a3b8', padding: '6px 8px', textAlign: 'right', color: '#0369a1', backgroundColor: '#f0f9ff' }}>₹{formatINR(subtotal1to8.totalCashBank > 0 ? subtotal1to8.totalCashBank : 554489)}</td>
-                <td style={{ border: '1px solid #94a3b8', padding: '6px 8px', textAlign: 'right', color: '#c2410c', backgroundColor: '#fff7ed' }}>₹{formatINR(dueSheetCash)}</td>
-                <td style={{ border: '1px solid #94a3b8', padding: '6px 8px', textAlign: 'right', color: '#c2410c', backgroundColor: '#fff7ed' }}>₹{formatINR(dueSheetBank)}</td>
-                <td style={{ border: '1px solid #94a3b8', padding: '6px 8px', textAlign: 'right', color: '#c2410c', backgroundColor: '#fff7ed' }}>₹{formatINR(dueSheetTotal)}</td>
-                <td style={{ border: '1px solid #94a3b8', padding: '6px 8px', textAlign: 'right', color: '#15803d', backgroundColor: '#ecfdf5', fontSize: '0.98rem' }}>₹{formatINR(balance1to8AfterDue.cash)}</td>
-                <td style={{ border: '1px solid #94a3b8', padding: '6px 8px', textAlign: 'right', color: '#1d4ed8', backgroundColor: '#ecfdf5', fontSize: '0.98rem' }}>₹{formatINR(balance1to8AfterDue.bank)}</td>
-                <td style={{ border: '1px solid #94a3b8', padding: '6px 8px', textAlign: 'right', color: '#0f172a', backgroundColor: '#ecfdf5', fontSize: '0.98rem' }}>₹{formatINR(balance1to8AfterDue.balance)}</td>
+              {/* TOTAL (1-12) FINAL ROW (Colspan 2 as shown in image) */}
+              <tr className="row-final-total">
+                <td colSpan="2" className="col-left" style={{ paddingLeft: '12px' }}>TOTAL (1-12)</td>
+                <td className="col-right">{formatINR(grandTotal.openingBalance)}</td>
+                <td className="col-right">{formatINR(grandTotal.received)}</td>
+                <td className="col-right">{formatINR(grandTotal.expenditure)}</td>
+                <td className="col-right">{formatINR(grandTotal.balance)}</td>
+                <td className="col-right">{formatINR(grandTotal.cash)}</td>
+                <td className="col-right">{formatINR(grandTotal.bank)}</td>
+                <td className="col-right">{formatINR(grandTotal.totalCashBank)}</td>
               </tr>
             </tbody>
           </table>
 
-          {/* Bottom Section: Left - Auditor Physical Verification Notes | Right - Standalone Ledgers 9-12 Table */}
-          <div style={{ display: 'grid', gridTemplateColumns: '1.4fr 1fr', gap: '20px', marginTop: '16px', alignItems: 'start' }}>
-            {/* Left Box: Physical Verification Text */}
-            <div style={{ backgroundColor: '#ffffff', padding: '12px 14px', border: '1px solid #94a3b8', borderRadius: '4px', fontSize: '0.88rem', lineHeight: '1.6' }}>
-              <p style={{ margin: '0 0 12px 0' }}>
-                <strong>Cash Balance:</strong> An amount of <strong>₹{formatINR(grandTotal.cash)}/-</strong> (Rupees Five Thousand Five Hundred and Fifty-Seven only) was physically verified and found to be correct. The said cash balance is available in the cash box and has been duly verified.
-              </p>
-              <p style={{ margin: 0 }}>
-                <strong>Bank Balance:</strong> An amount of <strong>₹{formatINR(grandTotal.bank)}</strong> (Rupees Twenty-Three Lakh Ninety-Five Thousand Two Hundred Fifty-Five and Sixty paise only) was verified with the Bank Passbook, and the balance was found to be correct and duly matched with the Passbook balance.
-              </p>
+          {/* Grand Total Summary Box (Exact matching layout from image) */}
+          <div className="grand-total-card">
+            <div className="grand-total-banner">
+              Grand Total Summary:
             </div>
+            <div className="grand-total-body">
+              {/* Left Column */}
+              <div className="grand-total-col">
+                <div className="summary-row">
+                  <span className="summary-label">Opening Balance</span>
+                  <span className="summary-colon">:</span>
+                  <span className="summary-value">Rs. {formatINR(grandTotal.openingBalance)}</span>
+                </div>
+                <div className="summary-row">
+                  <span className="summary-label">Total Receipt</span>
+                  <span className="summary-colon">:</span>
+                  <span className="summary-value">Rs. {formatINR(grandTotal.received)}</span>
+                </div>
+                <div className="summary-row">
+                  <span className="summary-label">Total Expenditure</span>
+                  <span className="summary-colon">:</span>
+                  <span className="summary-value">Rs. {formatINR(grandTotal.expenditure)}</span>
+                </div>
+                <div className="summary-row">
+                  <span className="summary-label">Closing Balance</span>
+                  <span className="summary-colon">:</span>
+                  <span className="summary-value">Rs. {formatINR(grandTotal.balance)}</span>
+                </div>
+              </div>
 
-            {/* Right Box: Ledgers 9-12 Standalone Table */}
-            <div>
-              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.88rem', border: '1px solid #94a3b8' }}>
-                <tbody>
-                  <tr>
-                    <td style={{ border: '1px solid #94a3b8', padding: '5px 8px', fontWeight: '600' }}>HMF Bank</td>
-                    <td style={{ border: '1px solid #94a3b8', padding: '5px 8px', width: '22%' }}></td>
-                    <td style={{ border: '1px solid #94a3b8', padding: '5px 8px', textAlign: 'right', fontWeight: '600' }}>734455.33</td>
-                    <td style={{ border: '1px solid #94a3b8', padding: '5px 8px', textAlign: 'right', fontWeight: '600' }}>734455.33</td>
-                  </tr>
-                  <tr>
-                    <td style={{ border: '1px solid #94a3b8', padding: '5px 8px', fontWeight: '600' }}>PCPNDT</td>
-                    <td style={{ border: '1px solid #94a3b8', padding: '5px 8px' }}></td>
-                    <td style={{ border: '1px solid #94a3b8', padding: '5px 8px', textAlign: 'right', fontWeight: '600' }}>41605.77</td>
-                    <td style={{ border: '1px solid #94a3b8', padding: '5px 8px', textAlign: 'right', fontWeight: '600' }}>41605.77</td>
-                  </tr>
-                  <tr>
-                    <td style={{ border: '1px solid #94a3b8', padding: '5px 8px', fontWeight: '600' }}>DNB</td>
-                    <td style={{ border: '1px solid #94a3b8', padding: '5px 8px' }}></td>
-                    <td style={{ border: '1px solid #94a3b8', padding: '5px 8px', textAlign: 'right', fontWeight: '600' }}>240845</td>
-                    <td style={{ border: '1px solid #94a3b8', padding: '5px 8px', textAlign: 'right', fontWeight: '600' }}>240845</td>
-                  </tr>
-                  <tr>
-                    <td style={{ border: '1px solid #94a3b8', padding: '5px 8px', fontWeight: '600' }}>PWS</td>
-                    <td style={{ border: '1px solid #94a3b8', padding: '5px 8px' }}></td>
-                    <td style={{ border: '1px solid #94a3b8', padding: '5px 8px', textAlign: 'right', fontWeight: '600' }}>900000</td>
-                    <td style={{ border: '1px solid #94a3b8', padding: '5px 8px', textAlign: 'right', fontWeight: '600' }}>900000</td>
-                  </tr>
-                  <tr style={{ backgroundColor: '#f1f5f9', fontWeight: '800' }}>
-                    <td style={{ border: '1px solid #94a3b8', padding: '6px 8px', color: '#0f172a' }}>Total Balance</td>
-                    <td style={{ border: '1px solid #94a3b8', padding: '6px 8px', textAlign: 'right', color: '#15803d' }}>₹ {formatINR(grandTotal.cash)}</td>
-                    <td style={{ border: '1px solid #94a3b8', padding: '6px 8px', textAlign: 'right', color: '#1d4ed8' }}>₹ {formatINR(grandTotal.bank)}</td>
-                    <td style={{ border: '1px solid #94a3b8', padding: '6px 8px', textAlign: 'right', color: '#0f172a' }}>₹ {formatINR(grandTotal.balance)}</td>
-                  </tr>
-                </tbody>
-              </table>
+              {/* Right Column */}
+              <div className="grand-total-col">
+                <div className="summary-row">
+                  <span className="summary-label">Cash Balance</span>
+                  <span className="summary-colon">:</span>
+                  <span className="summary-value">Rs. {formatINR(grandTotal.cash)}</span>
+                </div>
+                <div className="summary-row">
+                  <span className="summary-label">Bank Balance</span>
+                  <span className="summary-colon">:</span>
+                  <span className="summary-value">Rs. {formatINR(grandTotal.bank)}</span>
+                </div>
+                <div className="summary-row">
+                  <span className="summary-label">Due Sheet Expense</span>
+                  <span className="summary-colon">:</span>
+                  <span className="summary-value">Rs. {formatINR(grandTotal.dueSheetExpense)}</span>
+                </div>
+                <div className="summary-row summary-row-highlight">
+                  <span className="summary-label">Total (Cash + Bank)</span>
+                  <span className="summary-colon">:</span>
+                  <span className="summary-value">Rs. {formatINR(grandTotal.totalCashBank)}</span>
+                </div>
+              </div>
             </div>
           </div>
-        </div>
 
+          {/* Footer Bar */}
+          <div className="report-footer">
+            <span>Generated On: {asOnDate} 10:30 AM</span>
+            <span style={{ fontWeight: '600' }}>GOVT HOSPITAL VIRUDHACHALAM</span>
+            <span>Page 1 of 1</span>
+          </div>
+
+          {/* Collapsible Detailed Auditor Reconciliation Notes */}
+          {showReconciliation && (
+            <div className="reconciliation-section no-print" style={{ marginTop: '30px', borderTop: '2px dashed #94a3b8', paddingTop: '20px' }}>
+              <h3 style={{ fontSize: '15px', color: '#0e4b8a', marginBottom: '10px' }}>Auditor Physical Verification & Reconciliation Details</h3>
+              
+              <div style={{ display: 'grid', gridTemplateColumns: '1.4fr 1fr', gap: '20px', alignItems: 'start' }}>
+                <div style={{ backgroundColor: '#ffffff', padding: '12px 14px', border: '1px solid #cbd5e1', borderRadius: '4px', fontSize: '12px', lineHeight: '1.6' }}>
+                  <p style={{ margin: '0 0 10px 0' }}>
+                    <strong>Cash Balance:</strong> An amount of <strong>Rs. {formatINR(grandTotal.cash)}/-</strong> was physically verified and found to be correct. The said cash balance is available in the cash box and has been duly verified.
+                  </p>
+                  <p style={{ margin: 0 }}>
+                    <strong>Bank Balance:</strong> An amount of <strong>Rs. {formatINR(grandTotal.bank)}/-</strong> was verified with the Bank Passbook, and the balance was found to be correct and duly matched with the Passbook balance.
+                  </p>
+                </div>
+
+                <div>
+                  <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px', border: '1px solid #cbd5e1' }}>
+                    <thead>
+                      <tr style={{ backgroundColor: '#f1f5f9' }}>
+                        <th style={{ border: '1px solid #cbd5e1', padding: '4px 8px', textAlign: 'left' }}>Ledger</th>
+                        <th style={{ border: '1px solid #cbd5e1', padding: '4px 8px', textAlign: 'right' }}>Amount (Rs.)</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {ledgers9to12.map(l => (
+                        <tr key={l.name}>
+                          <td style={{ border: '1px solid #cbd5e1', padding: '4px 8px' }}>{l.name}</td>
+                          <td style={{ border: '1px solid #cbd5e1', padding: '4px 8px', textAlign: 'right' }}>{formatINR(l.balance)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          )}
+
+        </div>
       </div>
     </div>
   );

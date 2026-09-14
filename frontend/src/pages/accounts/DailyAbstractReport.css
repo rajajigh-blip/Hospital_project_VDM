@@ -1,0 +1,411 @@
+/* Daily Abstract Report Landscape Stylesheet */
+
+.daily-abstract-container {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  background-color: #f1f5f9;
+  font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+  overflow: hidden;
+}
+
+/* Sticky top toolbar */
+.daily-abstract-topbar {
+  background-color: #ffffff;
+  border-bottom: 2px solid #0e4b8a;
+  padding: 0.65rem 1.5rem;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.05);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  z-index: 50;
+}
+
+.daily-abstract-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: #1e293b;
+}
+
+.daily-abstract-controls input[type="date"] {
+  border: 1px solid #cbd5e1;
+  border-radius: 4px;
+  padding: 4px 8px;
+  font-size: 13px;
+  color: #0f172a;
+}
+
+.daily-abstract-btn-run {
+  background-color: #0e4b8a;
+  color: #ffffff;
+  border: none;
+  padding: 5px 14px;
+  border-radius: 4px;
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 13px;
+  transition: background-color 0.2s;
+}
+
+.daily-abstract-btn-run:hover {
+  background-color: #093766;
+}
+
+.daily-abstract-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.daily-abstract-scroll {
+  flex: 1;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 1.25rem 1.5rem;
+}
+
+/* White Sheet / Document Area */
+.daily-abstract-sheet {
+  background-color: #ffffff;
+  border: 1px solid #cbd5e1;
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.06);
+  border-radius: 4px;
+  padding: 20px 24px;
+  max-width: 1440px;
+  margin: 0 auto;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+/* Report Title */
+.report-title-header {
+  text-align: center;
+  font-size: 21px;
+  font-weight: 800;
+  color: #000000;
+  letter-spacing: 0.3px;
+  margin: 0 0 10px 0;
+  text-transform: none;
+}
+
+/* Sub-bar below Title */
+.report-meta-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 13px;
+  color: #0f172a;
+  margin-bottom: 8px;
+  padding: 0 2px;
+}
+
+.report-meta-bar strong {
+  font-weight: 800;
+  color: #000000;
+}
+
+/* 9-Column Main Table */
+.abstract-report-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 12px;
+  border: 1.5px solid #0e4b8a;
+  margin-bottom: 16px;
+}
+
+.abstract-report-table th {
+  background-color: #0e4b8a;
+  color: #ffffff;
+  font-weight: 700;
+  font-size: 12px;
+  padding: 7px 6px;
+  border: 1px solid #2563eb;
+  white-space: nowrap;
+  vertical-align: middle;
+  line-height: 1.2;
+}
+
+.abstract-report-table td {
+  font-size: 12px;
+  padding: 5px 8px;
+  border: 1px solid #cbd5e1;
+  vertical-align: middle;
+  line-height: 1.35;
+  color: #0f172a;
+  white-space: nowrap;
+}
+
+/* Column Alignments */
+.abstract-report-table .col-center {
+  text-align: center;
+}
+
+.abstract-report-table .col-left {
+  text-align: left;
+}
+
+.abstract-report-table .col-right {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Column Widths (Fixed Proportions across 9 Columns) */
+.col-sl { width: 4.5%; }
+.col-ledger { width: 17.5%; }
+.col-op-bal { width: 11%; }
+.col-tot-rec { width: 11%; }
+.col-tot-exp { width: 11%; }
+.col-cl-bal { width: 11%; }
+.col-cash-bal { width: 11%; }
+.col-bank-bal { width: 11%; }
+.col-tot-bal { width: 12%; }
+
+/* Table Special Rows */
+.row-white {
+  background-color: #ffffff;
+}
+
+.row-total-1to8 {
+  background-color: #dbeafe !important;
+  font-weight: 700;
+}
+
+.row-due-sheet {
+  background-color: #ffedd5 !important;
+  font-weight: 500;
+}
+
+.row-balance-due {
+  background-color: #dcfce7 !important;
+  font-weight: 700;
+}
+
+.row-total-12-ledgers {
+  background-color: #dbeafe !important;
+  font-weight: 700;
+}
+
+.row-final-total {
+  background-color: #ffffff !important;
+  font-weight: 800;
+  border-top: 2px solid #0f172a !important;
+}
+
+.row-final-total td {
+  font-weight: 800;
+}
+
+/* Grand Total Summary Box */
+.grand-total-card {
+  border: 1.5px solid #0e4b8a;
+  border-radius: 3px;
+  overflow: hidden;
+  margin-bottom: 16px;
+}
+
+.grand-total-banner {
+  background-color: #0e4b8a;
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 700;
+  padding: 6px 12px;
+}
+
+.grand-total-body {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  background-color: #ffffff;
+}
+
+.grand-total-col {
+  padding: 8px 16px;
+  font-size: 12px;
+  color: #0f172a;
+}
+
+.grand-total-col:first-child {
+  border-right: 1px solid #cbd5e1;
+}
+
+.summary-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 3px 0;
+  line-height: 1.4;
+}
+
+.summary-label {
+  font-weight: 500;
+  color: #334155;
+  min-width: 140px;
+}
+
+.summary-colon {
+  margin: 0 8px;
+}
+
+.summary-value {
+  font-weight: 600;
+  color: #0f172a;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  flex: 1;
+}
+
+.summary-row-highlight {
+  background-color: #dbeafe;
+  font-weight: 800;
+  padding: 4px 8px;
+  margin: 2px -8px 0 -8px;
+  border-radius: 2px;
+}
+
+.summary-row-highlight .summary-label {
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.summary-row-highlight .summary-value {
+  font-weight: 800;
+  font-size: 13px;
+  color: #000000;
+}
+
+/* Footer */
+.report-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 11px;
+  color: #334155;
+  font-weight: 500;
+  padding-top: 4px;
+}
+
+/* Action button styles */
+.daily-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 12px;
+  border-radius: 4px;
+  border: 1px solid #cbd5e1;
+  background-color: #ffffff;
+  color: #334155;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.daily-btn:hover {
+  background-color: #f1f5f9;
+  color: #0f172a;
+}
+
+.daily-btn-excel {
+  color: #16a34a;
+  border-color: #bbf7d0;
+}
+.daily-btn-excel:hover {
+  background-color: #dcfce7;
+}
+
+.daily-btn-pdf {
+  color: #dc2626;
+  border-color: #fecaca;
+}
+.daily-btn-pdf:hover {
+  background-color: #fee2e2;
+}
+
+.daily-btn-nav {
+  background-color: #f8fafc;
+  border-color: #cbd5e1;
+}
+
+/* Print Rules */
+@page {
+  size: landscape;
+  margin: 6mm 8mm;
+}
+
+@media print {
+  body, html {
+    background-color: #ffffff !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  .daily-abstract-topbar,
+  .reconciliation-section,
+  .no-print {
+    display: none !important;
+  }
+
+  .daily-abstract-container {
+    height: auto !important;
+    background-color: transparent !important;
+    overflow: visible !important;
+  }
+
+  .daily-abstract-scroll {
+    overflow: visible !important;
+    padding: 0 !important;
+  }
+
+  .daily-abstract-sheet {
+    border: none !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    max-width: 100% !important;
+    width: 100% !important;
+  }
+
+  .abstract-report-table {
+    border: 1.5px solid #0e4b8a !important;
+    margin-bottom: 12px !important;
+  }
+
+  .abstract-report-table th,
+  .abstract-report-table td,
+  .grand-total-banner,
+  .grand-total-card,
+  .row-total-1to8,
+  .row-due-sheet,
+  .row-balance-due,
+  .row-total-12-ledgers,
+  .row-final-total,
+  .summary-row-highlight {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  .abstract-report-table th {
+    background-color: #0e4b8a !important;
+    color: #ffffff !important;
+  }
+
+  .row-total-1to8, .row-total-12-ledgers {
+    background-color: #dbeafe !important;
+  }
+
+  .row-due-sheet {
+    background-color: #ffedd5 !important;
+  }
+
+  .row-balance-due {
+    background-color: #dcfce7 !important;
+  }
+
+  .summary-row-highlight {
+    background-color: #dbeafe !important;
+  }
+}
