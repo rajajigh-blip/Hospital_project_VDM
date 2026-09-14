@@ -52,7 +52,12 @@ const ALL_MASTER_LEDGERS = [
 
 const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
   // Filters
-  const [startDate, setStartDate] = useState(new Date().toISOString().split('T')[0]);
+  const isInitialDeposit = Boolean(
+    initialLedger === 'Cash Deposit (To Bank)' ||
+    initialLedger === 'Cash Deposit' ||
+    initialLedger?.toLowerCase().includes('deposit')
+  );
+  const [startDate, setStartDate] = useState(isInitialDeposit ? '2026-07-01' : new Date().toISOString().split('T')[0]);
   const [endDate, setEndDate] = useState(new Date().toISOString().split('T')[0]);
   const [searchTerm, setSearchTerm] = useState('');
   const [ledgerFilter, setLedgerFilter] = useState(initialLedger);
@@ -92,6 +97,12 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
     ledgerFilter?.toLowerCase().includes('deposit') ||
     initialLedger?.toLowerCase().includes('deposit')
   );
+
+  useEffect(() => {
+    if (isDepositView && startDate > '2026-07-01') {
+      setStartDate('2026-07-01');
+    }
+  }, [ledgerFilter, isDepositView]);
 
   // Pagination
   const [page, setPage] = useState(0);
@@ -184,8 +195,9 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
         if (found) targetLedgerId = found.id;
       }
 
-      let txUrl = `${API_BASE_URL}/api/accounts/transactions?startDate=${startDate}&endDate=${endDate}&t=${Date.now()}`;
-      if (targetLedgerId) {
+      const effectiveStart = isDepositView ? (startDate > '2026-07-01' ? '2026-07-01' : startDate) : startDate;
+      let txUrl = `${API_BASE_URL}/api/accounts/transactions?startDate=${effectiveStart}&endDate=${endDate}&t=${Date.now()}`;
+      if (targetLedgerId && !isDepositView) {
         txUrl += `&ledgerId=${targetLedgerId}`;
       }
 
@@ -577,33 +589,34 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
           storedContra.forEach(cd => {
             if (!cd) return;
             const cdDate = cd.date || cd.transactionDate || '';
-            if (cdDate && (cdDate < startDate || cdDate > endDate)) return;
+            const minDate = isDepositView ? (startDate > '2026-07-01' ? '2026-07-01' : startDate) : startDate;
+            if (cdDate && (cdDate < minDate || cdDate > endDate)) return;
 
             const idStr = cd.id ? String(cd.id) : '';
-            const vNo = (cd.voucherNo || '').toLowerCase().trim();
+            const vNo = (cd.voucherNo || (cd.payInSlipNo ? `DEP-${cd.payInSlipNo}` : '')).toLowerCase().trim();
             if ((idStr && seenIds.has(idStr)) || (vNo && vNo !== '-' && seenVouchers.has(vNo))) return;
             if (idStr) seenIds.add(idStr);
             if (vNo && vNo !== '-') seenVouchers.add(vNo);
 
-            const depAmt = Number(cd.amount) || 0;
+            const depAmt = Number(cd.amount) || Number(cd.depositAmount) || 0;
             combined.push({
-              id: cd.id,
+              id: cd.id || `CONTRA_${vNo || Date.now()}`,
               _id: cd.id,
               isContra: true,
               entryType: 'DEPOSIT',
               voucherNo: cd.voucherNo || (cd.payInSlipNo ? `DEP-${cd.payInSlipNo}` : 'DEP-000001'),
               transactionDate: cdDate,
               date: cdDate,
-              details: cd.details || `CASH DEPOSIT (CONTRA): ${cd.purpose || 'Cash Deposit to General Bank'} [Amount: ${depAmt}]`,
+              details: cd.details || `CASH DEPOSIT (CONTRA): ${cd.purpose || 'Cash Deposit to General Bank'} [Amount: Rs. ${depAmt}]`,
               particulars: cd.details || `CASH DEPOSIT: ${cd.purpose || 'Cash Deposit to General Bank'}`,
               receiptAmount: 0,
               expenditureAmount: depAmt,
               amount: depAmt,
-              transactionMode: 'BANK',
+              transactionMode: 'CASH',
               chequeNo: cd.payInSlipNo || '-',
               chequeDate: cdDate,
-              ledger: { id: 3, ledgerName: 'Blood Bank' },
-              ledgerName: 'Cash Deposit',
+              ledger: { id: 14, ledgerName: 'Cash Deposit (To Bank)' },
+              ledgerName: 'Cash Deposit (To Bank)',
               createdBy: cd.createdBy || 'Admin'
             });
           });
@@ -650,9 +663,10 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
       } else if (ledgerFilter.toLowerCase().includes('deposit') || ledgerFilter.toLowerCase().includes('contra')) {
         const isDep = tx.entryType === 'DEPOSIT' || tx.isContra || 
           (tx.voucherNo && String(tx.voucherNo).toUpperCase().startsWith('DEP-')) || 
-          (tx.details && String(tx.details).toUpperCase().includes('CASH DEPOSIT')) ||
-          (tx.details && String(tx.details).toLowerCase().includes('cash deposited')) ||
-          (tx.ledgerName && tx.ledgerName.toLowerCase().includes('deposit'));
+          (tx.details && (String(tx.details).toUpperCase().includes('CASH DEPOSIT') || String(tx.details).toLowerCase().includes('cash deposited'))) ||
+          (tx.particulars && (String(tx.particulars).toUpperCase().includes('CASH DEPOSIT') || String(tx.particulars).toLowerCase().includes('cash deposited'))) ||
+          (tx.ledgerName && tx.ledgerName.toLowerCase().includes('deposit')) ||
+          (tx.ledger && typeof tx.ledger === 'object' && String(tx.ledger.ledgerName || '').toLowerCase().includes('deposit'));
         if (!isDep) match = false;
       } else {
         if (isDueTx || lName.toLowerCase() !== ledgerFilter.toLowerCase()) match = false;
@@ -832,7 +846,101 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
       styles: { fontSize: 8 },
       headStyles: { fillColor: [41, 128, 185] }
     });
-    doc.save(`CashBook_Master_${startDate}_to_${endDate}.pdf`);
+  };
+
+  const handleDeleteTransaction = async (tx) => {
+    if (!tx) return;
+    const vNo = tx.voucherNo || tx.chequeNo || tx.id || 'this transaction';
+    if (!window.confirm(`Are you sure you want to delete entry ${vNo}? This action cannot be undone.`)) {
+      return;
+    }
+
+    try {
+      const token = localStorage.getItem('token') || localStorage.getItem('accountsToken') || '';
+      const headers = {
+        'Content-Type': 'application/json',
+        ...(token ? { 'Authorization': 'Bearer ' + token } : {})
+      };
+
+      // 1. If numeric server ID exists, delete from server
+      const rawId = tx.id || tx._id;
+      const numericId = !isNaN(Number(rawId)) && Number(rawId) > 0 ? Number(rawId) : null;
+      if (numericId) {
+        try {
+          await fetch(`${API_BASE_URL}/api/accounts/transactions/${numericId}`, {
+            method: 'DELETE',
+            headers
+          });
+        } catch (e) {
+          console.warn('Server delete error:', e);
+        }
+        if (tx.isDueSheet || (tx.voucherNo && String(tx.voucherNo).toUpperCase().startsWith('DS-'))) {
+          try {
+            await fetch(`${API_BASE_URL}/api/accounts/duesheet/${numericId}`, {
+              method: 'DELETE',
+              headers
+            });
+          } catch (e) {}
+        }
+      }
+
+      // 2. Remove from ghvdm_cash_flow_transactions
+      try {
+        const localTx = JSON.parse(localStorage.getItem('ghvdm_cash_flow_transactions') || '[]');
+        const updated = localTx.filter(item => {
+          if (!item) return false;
+          if (tx.id && (String(item.id) === String(tx.id) || String(item._id) === String(tx.id))) return false;
+          if (tx.voucherNo && item.voucherNo === tx.voucherNo) return false;
+          return true;
+        });
+        localStorage.setItem('ghvdm_cash_flow_transactions', JSON.stringify(updated));
+      } catch (e) {}
+
+      // 3. Remove from ghvdm_contra_deposits
+      try {
+        const contra = JSON.parse(localStorage.getItem('ghvdm_contra_deposits') || '[]');
+        const updatedContra = contra.filter(item => {
+          if (!item) return false;
+          if (tx.id && (String(item.id) === String(tx.id) || String(item._id) === String(tx.id))) return false;
+          if (tx.voucherNo && (item.voucherNo === tx.voucherNo || (item.payInSlipNo && `DEP-${item.payInSlipNo}` === tx.voucherNo))) return false;
+          return true;
+        });
+        localStorage.setItem('ghvdm_contra_deposits', JSON.stringify(updatedContra));
+      } catch (e) {}
+
+      // 4. Remove from petty cash
+      try {
+        const petty = JSON.parse(localStorage.getItem('petty_cash_temporary_advance_data_v5') || '[]');
+        const updatedPetty = petty.filter(item => {
+          if (!item) return false;
+          if (tx.id && String(item.id) === String(tx.id)) return false;
+          if (tx.voucherNo && item.voucherNo === tx.voucherNo) return false;
+          return true;
+        });
+        localStorage.setItem('petty_cash_temporary_advance_data_v5', JSON.stringify(updatedPetty));
+      } catch (e) {}
+
+      // 5. Update local state immediately
+      setTransactions(prev => prev.filter(item => {
+        if (!item) return false;
+        if (tx.id && (String(item.id) === String(tx.id) || String(item._id) === String(tx.id))) return false;
+        if (tx.voucherNo && item.voucherNo === tx.voucherNo) return false;
+        return true;
+      }));
+
+      // 6. Fire sync events across app
+      window.dispatchEvent(new Event('ghvdm-contra-updated'));
+      window.dispatchEvent(new Event('ghvdm-cashflow-updated'));
+      window.dispatchEvent(new Event('ghvdm-transactions-updated'));
+      window.dispatchEvent(new Event('ghvdm_ledger_updated'));
+      window.dispatchEvent(new Event('storage'));
+
+      // 7. Refresh view
+      fetchData();
+    } catch (err) {
+      console.error('Delete error:', err);
+      alert('Failed to delete transaction: ' + err.message);
+    }
   };
 
   return (
@@ -1180,14 +1288,33 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
                       #{autoNo}
                     </td>
                     <td style={{ padding: '8px 10px', whiteSpace: 'nowrap', textAlign: 'center' }}>
-                      <button 
-                        className="btn btn-sm btn-outline-primary" 
-                        style={{ padding: '3px 10px', fontSize: '0.76rem', fontWeight: '600', borderRadius: '6px' }}
-                        onClick={() => { setEditingTx({ ...tx, autoNo, autoNumber: autoNo }); setShowEntryModal(true); }}
-                        title={`Edit Entry #${autoNo}`}
-                      >
-                        Edit
-                      </button>
+                      <div style={{ display: 'inline-flex', gap: '6px', alignItems: 'center', justifyContent: 'center' }}>
+                        <button 
+                          className="btn btn-sm btn-outline-primary" 
+                          style={{ padding: '3px 8px', fontSize: '0.76rem', fontWeight: '600', borderRadius: '6px' }}
+                          onClick={() => { setEditingTx({ ...tx, autoNo, autoNumber: autoNo }); setShowEntryModal(true); }}
+                          title={`Edit Entry #${autoNo}`}
+                        >
+                          Edit
+                        </button>
+                        <button 
+                          className="btn btn-sm" 
+                          style={{ 
+                            padding: '3px 8px', 
+                            fontSize: '0.76rem', 
+                            fontWeight: '600', 
+                            borderRadius: '6px',
+                            backgroundColor: '#fef2f2',
+                            color: '#dc2626',
+                            border: '1px solid #fca5a5',
+                            cursor: 'pointer'
+                          }}
+                          onClick={() => handleDeleteTransaction(tx)}
+                          title={`Delete Entry #${autoNo}`}
+                        >
+                          Delete
+                        </button>
+                      </div>
                     </td>
                     <td style={{ padding: '8px 10px', fontWeight: '500', whiteSpace: 'nowrap' }}>{tx.voucherNo || tx.id}</td>
                     <td style={{ padding: '8px 10px', whiteSpace: 'nowrap', fontWeight: '600' }}>{formatDateDMY(tx.transactionDate)}</td>

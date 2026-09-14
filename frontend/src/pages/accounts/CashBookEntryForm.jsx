@@ -445,9 +445,15 @@ export default function CashBookEntryForm({
         String(editTransaction.paymentDetails || '').includes('Receipt');
 
       // Accurately resolve amount
-      const amountVal = (editTransaction.amount !== undefined && editTransaction.amount !== null && String(editTransaction.amount) !== '')
+      let amountVal = (editTransaction.amount !== undefined && editTransaction.amount !== null && String(editTransaction.amount) !== '')
         ? String(editTransaction.amount)
         : (editTransaction.expenditureAmount ? String(editTransaction.expenditureAmount) : (editTransaction.receiptAmount ? String(editTransaction.receiptAmount) : ''));
+      if (isDep && (!amountVal || Number(amountVal) <= 0.01)) {
+        const match = String(editTransaction.details || editTransaction.particulars || '').match(/(?:\[Amount:\s*([0-9.]+)|(?:rs\.?|₹)\s*([0-9,]+(?:\.[0-9]{1,2})?))/i);
+        if (match) {
+          amountVal = match[1] || match[2]?.replace(/,/g, '') || amountVal;
+        }
+      }
 
       // Accurately resolve description / particulars / notes
       const particularsVal = editTransaction.details || editTransaction.particulars || editTransaction.payee || editTransaction.paidTo || editTransaction.employeeName || '';
