@@ -103,10 +103,14 @@ export default function LiveLedgerReport({
     window.addEventListener('storage', handleSync);
     window.addEventListener('ghvdm-cashflow-updated', handleSync);
     window.addEventListener('ghvdm-transactions-updated', handleSync);
+    window.addEventListener('ghvdm-duesheet-updated', handleSync);
+    window.addEventListener('ghvdm_ledger_updated', handleSync);
     return () => {
       window.removeEventListener('storage', handleSync);
       window.removeEventListener('ghvdm-cashflow-updated', handleSync);
       window.removeEventListener('ghvdm-transactions-updated', handleSync);
+      window.removeEventListener('ghvdm-duesheet-updated', handleSync);
+      window.removeEventListener('ghvdm_ledger_updated', handleSync);
     };
   }, [transactions, currentFormData?.date]);
 

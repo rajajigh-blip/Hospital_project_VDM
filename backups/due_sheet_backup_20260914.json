@@ -1,0 +1,29 @@
+[
+    {
+        "id": 8,
+        "entryDate": "2026-07-01",
+        "details": "Due Sheet Expense (General Account)",
+        "chequeNo": "-",
+        "chequeDate": "2026-09-13",
+        "expenditureAmount": 464582.5,
+        "adjustedBillDetails": "TRF789 / UTR",
+        "adjustedAmount": 0,
+        "balance": 0,
+        "status": "PENDING",
+        "createdAt": "2026-09-13T11:42:08.968292",
+        "createdBy": null,
+        "dueSheetNo": "DS-0001",
+        "receivedPayment": "Payment",
+        "invoiceStatus": "Invoice received",
+        "referenceType": "Cheque",
+        "referenceNumber": "TRF789 / UTR",
+        "transferMode": "BANK",
+        "adjustedDate": null,
+        "amountReceivedFrom": 0,
+        "referenceScheme": "CMCHIS",
+        "remarks": "TRF789 / UTR",
+        "finalStatus": "Partially Adjusted",
+        "invoicesJson": null,
+        "autoNo": 12
+    }
+]

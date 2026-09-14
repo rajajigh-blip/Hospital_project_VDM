@@ -655,6 +655,9 @@ export default function CashBookEntryForm({
         localStorage.setItem(GHVDM_CASH_FLOW_STORAGE_KEY, JSON.stringify(liveState));
         window.dispatchEvent(new Event('storage'));
         window.dispatchEvent(new CustomEvent('ghvdm-cashflow-updated', { detail: liveState }));
+        window.dispatchEvent(new CustomEvent('ghvdm_ledger_updated', { detail: liveState }));
+        window.dispatchEvent(new CustomEvent('ghvdm-transactions-updated', { detail: editTransaction }));
+        window.dispatchEvent(new CustomEvent('ghvdm-duesheet-updated', { detail: editTransaction }));
       }
 
       if (onSuccess) {
@@ -1200,6 +1203,7 @@ export default function CashBookEntryForm({
         window.dispatchEvent(new CustomEvent('ghvdm-cashflow-updated', { detail: liveState }));
         window.dispatchEvent(new CustomEvent('ghvdm_ledger_updated', { detail: liveState }));
         window.dispatchEvent(new CustomEvent('ghvdm-transactions-updated', { detail: savedTxRecord }));
+        window.dispatchEvent(new CustomEvent('ghvdm-duesheet-updated', { detail: savedTxRecord }));
       } catch (storageErr) {
         console.error('Storage write error:', storageErr);
       }

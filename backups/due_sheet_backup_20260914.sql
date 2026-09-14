@@ -1,0 +1,3 @@
+-- Backup of due_sheet table created on 2026-09-14
+-- Total records: 1
+INSERT INTO due_sheet (id, entry_date, details, cheque_no, cheque_date, expenditure_amount, adjusted_bill_details, adjusted_amount, balance, status, created_at, created_by, due_sheet_no, received_payment, invoice_status, reference_type, reference_number, transfer_mode, adjusted_date, amount_received_from, reference_scheme, remarks, final_status) VALUES (8, '2026-07-01', 'Due Sheet Expense (General Account)', '-', '2026-09-13', 464582.50, 'TRF789 / UTR', 0.00, 0.00, 'PENDING', '2026-09-13T11:42:08.968292', NULL, 'DS-0001', 'Payment', 'Invoice received', 'Cheque', 'TRF789 / UTR', 'BANK', NULL, 0.00, 'CMCHIS', 'TRF789 / UTR', 'Partially Adjusted');

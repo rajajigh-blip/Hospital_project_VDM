@@ -114,7 +114,17 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
       fetchData();
     };
     window.addEventListener('ghvdm_ledger_updated', handleUpdate);
-    return () => window.removeEventListener('ghvdm_ledger_updated', handleUpdate);
+    window.addEventListener('ghvdm-transactions-updated', handleUpdate);
+    window.addEventListener('ghvdm-duesheet-updated', handleUpdate);
+    window.addEventListener('ghvdm-cashflow-updated', handleUpdate);
+    window.addEventListener('storage', handleUpdate);
+    return () => {
+      window.removeEventListener('ghvdm_ledger_updated', handleUpdate);
+      window.removeEventListener('ghvdm-transactions-updated', handleUpdate);
+      window.removeEventListener('ghvdm-duesheet-updated', handleUpdate);
+      window.removeEventListener('ghvdm-cashflow-updated', handleUpdate);
+      window.removeEventListener('storage', handleUpdate);
+    };
   }, [startDate, endDate, ledgerFilter]);
 
   const fetchLedgers = async () => {
