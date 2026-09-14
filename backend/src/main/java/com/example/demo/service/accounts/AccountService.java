@@ -343,20 +343,38 @@ public class AccountService {
             ledgerSummaries.add(summary);
         }
         
-        // 3. Due Sheet Expenses: MUST be deducted ONLY from General Account Grand Total (Cash + Bank),
-        // and NEVER from any individual ledger (UDPR, PA GEN, etc.).
+        // 3. Due Sheet Expenses & Receipts:
+        // Source of funds for expenses is General Account Grand Total (Cash + Bank),
+        // and NEVER any individual ledger (UDPR, PA GEN, etc.).
         BigDecimal dueSheetExpPeriod = BigDecimal.ZERO;
         BigDecimal dueSheetCashPeriod = BigDecimal.ZERO;
         BigDecimal dueSheetBankPeriod = BigDecimal.ZERO;
+
+        BigDecimal dueSheetRecPeriod = BigDecimal.ZERO;
+        BigDecimal dueSheetCashRecPeriod = BigDecimal.ZERO;
+        BigDecimal dueSheetBankRecPeriod = BigDecimal.ZERO;
         
         List<DueSheet> periodDueSheets = dueSheetRepository.findByEntryDateBetweenOrderByEntryDateAsc(startDate, endDate);
         for (DueSheet ds : periodDueSheets) {
-            BigDecimal amt = ds.getExpenditureAmount() != null ? ds.getExpenditureAmount() : BigDecimal.ZERO;
-            dueSheetExpPeriod = dueSheetExpPeriod.add(amt);
-            if ("CASH".equalsIgnoreCase(ds.getTransferMode())) {
-                dueSheetCashPeriod = dueSheetCashPeriod.add(amt);
-            } else {
-                dueSheetBankPeriod = dueSheetBankPeriod.add(amt);
+            BigDecimal expAmt = ds.getExpenditureAmount() != null ? ds.getExpenditureAmount() : BigDecimal.ZERO;
+            BigDecimal recAmt = ds.getAmountReceivedFrom() != null ? ds.getAmountReceivedFrom() : BigDecimal.ZERO;
+
+            if (expAmt.compareTo(BigDecimal.ZERO) > 0) {
+                dueSheetExpPeriod = dueSheetExpPeriod.add(expAmt);
+                if ("CASH".equalsIgnoreCase(ds.getTransferMode())) {
+                    dueSheetCashPeriod = dueSheetCashPeriod.add(expAmt);
+                } else {
+                    dueSheetBankPeriod = dueSheetBankPeriod.add(expAmt);
+                }
+            }
+
+            if (recAmt.compareTo(BigDecimal.ZERO) > 0) {
+                dueSheetRecPeriod = dueSheetRecPeriod.add(recAmt);
+                if ("CASH".equalsIgnoreCase(ds.getTransferMode())) {
+                    dueSheetCashRecPeriod = dueSheetCashRecPeriod.add(recAmt);
+                } else {
+                    dueSheetBankRecPeriod = dueSheetBankRecPeriod.add(recAmt);
+                }
             }
         }
         
@@ -369,12 +387,23 @@ public class AccountService {
                     (ds.getExpenditureAmount() != null && ds.getExpenditureAmount().compareTo(t.getExpenditureAmount()) == 0)
                 );
                 if (!alreadyCounted) {
-                    BigDecimal amt = t.getExpenditureAmount() != null ? t.getExpenditureAmount() : BigDecimal.ZERO;
-                    dueSheetExpPeriod = dueSheetExpPeriod.add(amt);
-                    if (t.getTransactionMode() == AccountTransaction.TransactionMode.CASH) {
-                        dueSheetCashPeriod = dueSheetCashPeriod.add(amt);
-                    } else {
-                        dueSheetBankPeriod = dueSheetBankPeriod.add(amt);
+                    BigDecimal expAmt = t.getExpenditureAmount() != null ? t.getExpenditureAmount() : BigDecimal.ZERO;
+                    BigDecimal recAmt = t.getReceiptAmount() != null ? t.getReceiptAmount() : BigDecimal.ZERO;
+                    if (expAmt.compareTo(BigDecimal.ZERO) > 0) {
+                        dueSheetExpPeriod = dueSheetExpPeriod.add(expAmt);
+                        if (t.getTransactionMode() == AccountTransaction.TransactionMode.CASH) {
+                            dueSheetCashPeriod = dueSheetCashPeriod.add(expAmt);
+                        } else {
+                            dueSheetBankPeriod = dueSheetBankPeriod.add(expAmt);
+                        }
+                    }
+                    if (recAmt.compareTo(BigDecimal.ZERO) > 0) {
+                        dueSheetRecPeriod = dueSheetRecPeriod.add(recAmt);
+                        if (t.getTransactionMode() == AccountTransaction.TransactionMode.CASH) {
+                            dueSheetCashRecPeriod = dueSheetCashRecPeriod.add(recAmt);
+                        } else {
+                            dueSheetBankRecPeriod = dueSheetBankRecPeriod.add(recAmt);
+                        }
                     }
                 }
             }
@@ -396,6 +425,20 @@ public class AccountService {
         report.setDueSheetExpense(dueSheetExpPeriod);
         report.setOverallTotal(grandTotalCash.add(grandGeneralBank));
         
+        // Due Sheet breakdown fields
+        report.setDueSheetCashReceived(dueSheetCashRecPeriod);
+        report.setDueSheetBankReceived(dueSheetBankRecPeriod);
+        report.setDueSheetTotalReceived(dueSheetRecPeriod);
+
+        report.setDueSheetCashExpenditure(dueSheetCashPeriod);
+        report.setDueSheetBankExpenditure(dueSheetBankPeriod);
+        report.setDueSheetTotalExpenditure(dueSheetExpPeriod);
+
+        BigDecimal dueSheetCashBal = dueSheetCashPeriod.subtract(dueSheetCashRecPeriod).abs();
+        BigDecimal dueSheetBankBal = dueSheetBankPeriod.subtract(dueSheetBankRecPeriod).abs();
+        report.setDueSheetCashBalance(dueSheetCashBal);
+        report.setDueSheetBankBalance(dueSheetBankBal);
+
         // Due Sheet balance
         BigDecimal dueSheetBalance = dueSheetRepository.findAll().stream()
             .map(d -> d.getBalance() != null ? d.getBalance() : d.getExpenditureAmount().subtract(d.getAdjustedAmount()))

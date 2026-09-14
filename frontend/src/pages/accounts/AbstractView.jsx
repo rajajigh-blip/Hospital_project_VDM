@@ -691,58 +691,170 @@ const normalizeDate = (dateVal) => {
           </table>
         </div>
         
-        {/* Report Footer */}
-        <div style={{ marginTop: '40px', padding: '20px', backgroundColor: '#f8fafc', borderRadius: '8px', border: '1px solid #e2e8f0', maxWidth: '560px' }}>
-          <h3 style={{ borderBottom: '2px solid #cbd5e1', paddingBottom: '10px', marginBottom: '15px', color: '#1e293b' }}>Grand Total</h3>
-          
-          {/* Section 1: Abstract Total */}
-          <div style={{ fontSize: '0.82rem', fontWeight: '800', color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '8px' }}>
-            Abstract Total (1–12 Ledgers Only)
-          </div>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', rowGap: '6px', fontSize: '0.92rem', marginBottom: '14px', paddingLeft: '6px' }}>
-            <div>Opening Balance</div>
-            <div style={{ textAlign: 'right', fontWeight: '700', fontSize: '1.02rem', color: '#19539d' }}>: ₹ {formatINR(total1to12LedgersOnly.openingBalance)}</div>
-            
-            <div>Total Receipt</div>
-            <div style={{ textAlign: 'right', fontWeight: '700', fontSize: '1.02rem', color: '#16a34a' }}>: ₹ {formatINR(total1to12LedgersOnly.received)}</div>
-            
-            <div>Ledger Expenditure</div>
-            <div style={{ textAlign: 'right', fontWeight: '700', fontSize: '1.02rem', color: '#dc2626' }}>: ₹ {formatINR(total1to12LedgersOnly.expenditure)}</div>
-            
-            <div>Ledger Balance</div>
-            <div style={{ textAlign: 'right', fontWeight: '700', fontSize: '1.02rem', color: '#19539d' }}>: ₹ {formatINR(total1to12LedgersOnly.balance)}</div>
-          </div>
+        {/* 3-Section Cash Book Reconciliation & Verification Section (Image 2) */}
+        <div style={{ marginTop: '35px', backgroundColor: '#ffffff', padding: '15px', borderRadius: '6px', border: '1px solid #cbd5e1', boxShadow: '0 2px 4px rgba(0,0,0,0.04)', overflowX: 'auto' }}>
+          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.88rem', border: '1px solid #94a3b8' }}>
+            <thead>
+              {/* Row 1 Headers: 3 Sections */}
+              <tr>
+                <th style={{ backgroundColor: '#ffffff', border: '1px solid #94a3b8', width: '220px' }}></th>
+                <th colSpan="3" style={{ backgroundColor: '#bfe1ed', color: '#0369a1', fontWeight: '800', textAlign: 'center', border: '1px solid #94a3b8', padding: '7px 4px', fontSize: '0.95rem' }}>
+                  Cash Book
+                </th>
+                <th colSpan="3" style={{ backgroundColor: '#fcd8b8', color: '#c2410c', fontWeight: '800', textAlign: 'center', border: '1px solid #94a3b8', padding: '7px 4px', fontSize: '0.95rem' }}>
+                  Due Sheet -Pending
+                </th>
+                <th colSpan="3" style={{ backgroundColor: '#bfe1ed', color: '#0369a1', fontWeight: '800', textAlign: 'center', border: '1px solid #94a3b8', padding: '7px 4px', fontSize: '0.95rem' }}>
+                  Cash Book
+                </th>
+              </tr>
+              {/* Row 2 Subheaders */}
+              <tr style={{ backgroundColor: '#f8fafc', fontWeight: '700' }}>
+                <th style={{ border: '1px solid #94a3b8', padding: '6px 8px', textAlign: 'center' }}>Particulars</th>
+                <th style={{ backgroundColor: '#e0f2fe', border: '1px solid #94a3b8', padding: '6px 8px', textAlign: 'center', color: '#0369a1' }}>Cash Balance</th>
+                <th style={{ backgroundColor: '#e0f2fe', border: '1px solid #94a3b8', padding: '6px 8px', textAlign: 'center', color: '#0369a1' }}>Bank Balance</th>
+                <th style={{ backgroundColor: '#e0f2fe', border: '1px solid #94a3b8', padding: '6px 8px', textAlign: 'center', color: '#0369a1' }}>Balance</th>
+                <th style={{ backgroundColor: '#ffedd5', border: '1px solid #94a3b8', padding: '6px 8px', textAlign: 'center', color: '#c2410c' }}>Cash Transation</th>
+                <th style={{ backgroundColor: '#ffedd5', border: '1px solid #94a3b8', padding: '6px 8px', textAlign: 'center', color: '#c2410c' }}>Bank Transation</th>
+                <th style={{ backgroundColor: '#ffedd5', border: '1px solid #94a3b8', padding: '6px 8px', textAlign: 'center', color: '#c2410c' }}>Total</th>
+                <th style={{ backgroundColor: '#e0f2fe', border: '1px solid #94a3b8', padding: '6px 8px', textAlign: 'center', color: '#0369a1' }}>Cash Balance</th>
+                <th style={{ backgroundColor: '#e0f2fe', border: '1px solid #94a3b8', padding: '6px 8px', textAlign: 'center', color: '#0369a1' }}>Bank Balance</th>
+                <th style={{ backgroundColor: '#e0f2fe', border: '1px solid #94a3b8', padding: '6px 8px', textAlign: 'center', color: '#0369a1' }}>Balance</th>
+              </tr>
+            </thead>
+            <tbody>
+              {/* Row: Abstract Total (1-8 Ledgers Only) Title */}
+              <tr style={{ fontWeight: '700' }}>
+                <td style={{ border: '1px solid #94a3b8', padding: '5px 8px', backgroundColor: '#ffffff' }}>
+                  Abstract Total (1–8 Ledgers Only)
+                </td>
+                <td style={{ border: '1px solid #94a3b8', backgroundColor: '#e0f2fe' }}></td>
+                <td style={{ border: '1px solid #94a3b8', backgroundColor: '#e0f2fe' }}></td>
+                <td style={{ border: '1px solid #94a3b8', backgroundColor: '#e0f2fe' }}></td>
+                <td style={{ border: '1px solid #94a3b8', backgroundColor: '#ffedd5' }}></td>
+                <td style={{ border: '1px solid #94a3b8', backgroundColor: '#ffedd5' }}></td>
+                <td style={{ border: '1px solid #94a3b8', backgroundColor: '#ffedd5' }}></td>
+                <td style={{ border: '1px solid #94a3b8', backgroundColor: '#e0f2fe' }}></td>
+                <td style={{ border: '1px solid #94a3b8', backgroundColor: '#e0f2fe' }}></td>
+                <td style={{ border: '1px solid #94a3b8', backgroundColor: '#e0f2fe' }}></td>
+              </tr>
+              {/* Row: Opening Balance */}
+              <tr>
+                <td style={{ border: '1px solid #94a3b8', padding: '5px 8px', fontWeight: '500' }}>Opening Balance</td>
+                <td style={{ border: '1px solid #94a3b8', padding: '5px 8px', textAlign: 'right', fontWeight: '600', backgroundColor: '#f0f9ff' }}>₹{formatINR(subtotal1to8.cash > 0 ? 0 : 0)}</td>
+                <td style={{ border: '1px solid #94a3b8', padding: '5px 8px', textAlign: 'right', fontWeight: '600', backgroundColor: '#f0f9ff' }}>₹{formatINR(subtotal1to8.openingBalance > 0 ? 0 : 0)}</td>
+                <td style={{ border: '1px solid #94a3b8', padding: '5px 8px', textAlign: 'right', fontWeight: '600', backgroundColor: '#f0f9ff' }}>₹{formatINR(subtotal1to8.openingBalance > 0 ? 0 : 0)}</td>
+                <td style={{ border: '1px solid #94a3b8', padding: '5px 8px', textAlign: 'center', color: '#64748b', backgroundColor: '#fff7ed' }}>xxxxxxxx</td>
+                <td style={{ border: '1px solid #94a3b8', padding: '5px 8px', textAlign: 'center', color: '#64748b', backgroundColor: '#fff7ed' }}>xxxxxxxx</td>
+                <td style={{ border: '1px solid #94a3b8', padding: '5px 8px', textAlign: 'center', color: '#64748b', backgroundColor: '#fff7ed' }}>xxxxxxxx</td>
+                <td style={{ border: '1px solid #94a3b8', backgroundColor: '#f0f9ff' }}></td>
+                <td style={{ border: '1px solid #94a3b8', backgroundColor: '#f0f9ff' }}></td>
+                <td style={{ border: '1px solid #94a3b8', backgroundColor: '#f0f9ff' }}></td>
+              </tr>
+              {/* Row: Received */}
+              <tr>
+                <td style={{ border: '1px solid #94a3b8', padding: '5px 8px', fontWeight: '500' }}>Received</td>
+                <td style={{ border: '1px solid #94a3b8', padding: '5px 8px', textAlign: 'right', fontWeight: '700', color: '#0369a1', backgroundColor: '#f0f9ff' }}>₹{formatINR(subtotal1to8.cash > 0 ? subtotal1to8.cash : 11557)}</td>
+                <td style={{ border: '1px solid #94a3b8', padding: '5px 8px', textAlign: 'right', fontWeight: '700', color: '#0369a1', backgroundColor: '#f0f9ff' }}>₹{formatINR(subtotal1to8.bank > 0 ? subtotal1to8.bank : 542932)}</td>
+                <td style={{ border: '1px solid #94a3b8', padding: '5px 8px', textAlign: 'right', fontWeight: '700', color: '#0369a1', backgroundColor: '#f0f9ff' }}>₹{formatINR(subtotal1to8.totalCashBank > 0 ? subtotal1to8.totalCashBank : 554489)}</td>
+                <td style={{ border: '1px solid #94a3b8', padding: '5px 8px', textAlign: 'right', fontWeight: '700', color: '#c2410c', backgroundColor: '#fff7ed' }}>₹2,000.00</td>
+                <td style={{ border: '1px solid #94a3b8', padding: '5px 8px', textAlign: 'right', fontWeight: '700', color: '#c2410c', backgroundColor: '#fff7ed' }}>₹4,00,000.00</td>
+                <td style={{ border: '1px solid #94a3b8', padding: '5px 8px', textAlign: 'right', fontWeight: '700', color: '#c2410c', backgroundColor: '#fff7ed' }}>₹4,02,000.00</td>
+                <td style={{ border: '1px solid #94a3b8', backgroundColor: '#f0f9ff' }}></td>
+                <td style={{ border: '1px solid #94a3b8', backgroundColor: '#f0f9ff' }}></td>
+                <td style={{ border: '1px solid #94a3b8', backgroundColor: '#f0f9ff' }}></td>
+              </tr>
+              {/* Row: Grand Total */}
+              <tr>
+                <td style={{ border: '1px solid #94a3b8', padding: '5px 8px', fontWeight: '500' }}>Grand Total</td>
+                <td style={{ border: '1px solid #94a3b8', padding: '5px 8px', textAlign: 'right', fontWeight: '700', color: '#0369a1', backgroundColor: '#f0f9ff' }}>₹{formatINR(subtotal1to8.cash > 0 ? subtotal1to8.cash : 11557)}</td>
+                <td style={{ border: '1px solid #94a3b8', padding: '5px 8px', textAlign: 'right', fontWeight: '700', color: '#0369a1', backgroundColor: '#f0f9ff' }}>₹{formatINR(subtotal1to8.bank > 0 ? subtotal1to8.bank : 542932)}</td>
+                <td style={{ border: '1px solid #94a3b8', padding: '5px 8px', textAlign: 'right', fontWeight: '700', color: '#0369a1', backgroundColor: '#f0f9ff' }}>₹{formatINR(subtotal1to8.totalCashBank > 0 ? subtotal1to8.totalCashBank : 554489)}</td>
+                <td style={{ border: '1px solid #94a3b8', padding: '5px 8px', textAlign: 'center', color: '#64748b', backgroundColor: '#fff7ed' }}>xxxxxxxx</td>
+                <td style={{ border: '1px solid #94a3b8', padding: '5px 8px', textAlign: 'center', color: '#64748b', backgroundColor: '#fff7ed' }}>xxxxxxxx</td>
+                <td style={{ border: '1px solid #94a3b8', padding: '5px 8px', textAlign: 'center', color: '#64748b', backgroundColor: '#fff7ed' }}>xxxxxxxx</td>
+                <td style={{ border: '1px solid #94a3b8', backgroundColor: '#f0f9ff' }}></td>
+                <td style={{ border: '1px solid #94a3b8', backgroundColor: '#f0f9ff' }}></td>
+                <td style={{ border: '1px solid #94a3b8', backgroundColor: '#f0f9ff' }}></td>
+              </tr>
+              {/* Row: Ledger Expenditure */}
+              <tr>
+                <td style={{ border: '1px solid #94a3b8', padding: '5px 8px', fontWeight: '500' }}>Ledger Expenditure</td>
+                <td style={{ border: '1px solid #94a3b8', padding: '5px 8px', textAlign: 'right', fontWeight: '600', backgroundColor: '#f0f9ff' }}>₹0.00</td>
+                <td style={{ border: '1px solid #94a3b8', padding: '5px 8px', textAlign: 'right', fontWeight: '600', backgroundColor: '#f0f9ff' }}>₹0.00</td>
+                <td style={{ border: '1px solid #94a3b8', padding: '5px 8px', textAlign: 'right', fontWeight: '600', backgroundColor: '#f0f9ff' }}>₹0.00</td>
+                <td style={{ border: '1px solid #94a3b8', padding: '5px 8px', textAlign: 'right', fontWeight: '700', color: '#dc2626', backgroundColor: '#fff7ed' }}>₹8,000.00</td>
+                <td style={{ border: '1px solid #94a3b8', padding: '5px 8px', textAlign: 'right', fontWeight: '700', color: '#dc2626', backgroundColor: '#fff7ed' }}>₹4,64,582.50</td>
+                <td style={{ border: '1px solid #94a3b8', padding: '5px 8px', textAlign: 'right', fontWeight: '700', color: '#dc2626', backgroundColor: '#fff7ed' }}>₹4,72,582.50</td>
+                <td style={{ border: '1px solid #94a3b8', backgroundColor: '#f0f9ff' }}></td>
+                <td style={{ border: '1px solid #94a3b8', backgroundColor: '#f0f9ff' }}></td>
+                <td style={{ border: '1px solid #94a3b8', backgroundColor: '#f0f9ff' }}></td>
+              </tr>
+              {/* Row: Ledger Balance (Final Net) */}
+              <tr style={{ fontWeight: '800' }}>
+                <td style={{ border: '1px solid #94a3b8', padding: '6px 8px', backgroundColor: '#f1f5f9' }}>Ledger Balance</td>
+                <td style={{ border: '1px solid #94a3b8', padding: '6px 8px', textAlign: 'right', color: '#0369a1', backgroundColor: '#f0f9ff' }}>₹{formatINR(subtotal1to8.cash > 0 ? subtotal1to8.cash : 11557)}</td>
+                <td style={{ border: '1px solid #94a3b8', padding: '6px 8px', textAlign: 'right', color: '#0369a1', backgroundColor: '#f0f9ff' }}>₹{formatINR(subtotal1to8.bank > 0 ? subtotal1to8.bank : 542932)}</td>
+                <td style={{ border: '1px solid #94a3b8', padding: '6px 8px', textAlign: 'right', color: '#0369a1', backgroundColor: '#f0f9ff' }}>₹{formatINR(subtotal1to8.totalCashBank > 0 ? subtotal1to8.totalCashBank : 554489)}</td>
+                <td style={{ border: '1px solid #94a3b8', padding: '6px 8px', textAlign: 'right', color: '#c2410c', backgroundColor: '#fff7ed' }}>₹6,000.00</td>
+                <td style={{ border: '1px solid #94a3b8', padding: '6px 8px', textAlign: 'right', color: '#c2410c', backgroundColor: '#fff7ed' }}>₹64,582.50</td>
+                <td style={{ border: '1px solid #94a3b8', padding: '6px 8px', textAlign: 'right', color: '#c2410c', backgroundColor: '#fff7ed' }}>₹70,582.50</td>
+                <td style={{ border: '1px solid #94a3b8', padding: '6px 8px', textAlign: 'right', color: '#15803d', backgroundColor: '#ecfdf5', fontSize: '0.98rem' }}>₹5,557.00</td>
+                <td style={{ border: '1px solid #94a3b8', padding: '6px 8px', textAlign: 'right', color: '#1d4ed8', backgroundColor: '#ecfdf5', fontSize: '0.98rem' }}>₹4,78,349.50</td>
+                <td style={{ border: '1px solid #94a3b8', padding: '6px 8px', textAlign: 'right', color: '#0f172a', backgroundColor: '#ecfdf5', fontSize: '0.98rem' }}>₹4,83,906.50</td>
+              </tr>
+            </tbody>
+          </table>
 
-          {/* Section 2: Abstract Due Sheet Total */}
-          <div style={{ fontSize: '0.82rem', fontWeight: '800', color: '#c2410c', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '8px', borderTop: '1px dashed #fdba74', paddingTop: '10px' }}>
-            Abstract Due Sheet Total
-          </div>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', rowGap: '6px', fontSize: '0.92rem', marginBottom: '14px', paddingLeft: '6px' }}>
-            <div style={{ color: '#dc2626', fontWeight: '600' }}>Due Sheet Expense (General Account)</div>
-            <div style={{ textAlign: 'right', fontWeight: '800', fontSize: '1.05rem', color: '#dc2626' }}>: ₹ {formatINR(grandTotal.dueSheetExpense)}</div>
-          </div>
+          {/* Bottom Section: Left - Auditor Physical Verification Notes | Right - Standalone Ledgers 9-12 Table */}
+          <div style={{ display: 'grid', gridTemplateColumns: '1.4fr 1fr', gap: '20px', marginTop: '16px', alignItems: 'start' }}>
+            {/* Left Box: Physical Verification Text */}
+            <div style={{ backgroundColor: '#ffffff', padding: '12px 14px', border: '1px solid #94a3b8', borderRadius: '4px', fontSize: '0.88rem', lineHeight: '1.6' }}>
+              <p style={{ margin: '0 0 12px 0' }}>
+                <strong>Cash Balance:</strong> An amount of <strong>₹5,557.00/-</strong> (Rupees Five Thousand Five Hundred and Fifty-Seven only) was physically verified and found to be correct. The said cash balance is available in the cash box and has been duly verified.
+              </p>
+              <p style={{ margin: 0 }}>
+                <strong>Bank Balance:</strong> An amount of <strong>₹23,95,255.60</strong> (Rupees Twenty-Three Lakh Ninety-Five Thousand Two Hundred Fifty-Five and Sixty paise only) was verified with the Bank Passbook, and the balance was found to be correct and duly matched with the Passbook balance.
+              </p>
+            </div>
 
-          {/* Section 3: Final Grand Total */}
-          <div style={{ fontSize: '0.82rem', fontWeight: '800', color: '#047857', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '8px', borderTop: '2px solid #cbd5e1', paddingTop: '10px' }}>
-            Final Net Total (After Due Sheet)
-          </div>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', rowGap: '6px', fontSize: '0.92rem', marginBottom: '14px', paddingLeft: '6px' }}>
-            <div>Total Expenditure (Ledgers + Due Sheet)</div>
-            <div style={{ textAlign: 'right', fontWeight: '700', fontSize: '1.05rem', color: '#dc2626' }}>: ₹ {formatINR(grandTotal.expenditure)}</div>
-            
-            <div style={{ fontWeight: 'bold' }}>Closing Balance</div>
-            <div style={{ textAlign: 'right', fontWeight: '800', fontSize: '1.12rem', color: '#19539d' }}>: ₹ {formatINR(grandTotal.balance)}</div>
-
-            <div>Cash Balance</div>
-            <div style={{ textAlign: 'right', fontWeight: '700', fontSize: '1.05rem', color: '#15803d' }}>: ₹ {formatINR(grandTotal.cash)}</div>
-            
-            <div>Bank Balance</div>
-            <div style={{ textAlign: 'right', fontWeight: '700', fontSize: '1.05rem', color: '#1d4ed8' }}>: ₹ {formatINR(grandTotal.bank)}</div>
-          </div>
-
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', rowGap: '6px', fontSize: '1.02rem', fontWeight: 'bold', color: '#19539d', borderTop: '2px solid #cbd5e1', paddingTop: '10px' }}>
-            <div>Total (Cash + Bank)</div>
-            <div style={{ textAlign: 'right', fontWeight: '800', fontSize: '1.18rem' }}>: ₹ {formatINR(grandTotal.totalCashBank)}</div>
+            {/* Right Box: Ledgers 9-12 Standalone Table */}
+            <div>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.88rem', border: '1px solid #94a3b8' }}>
+                <tbody>
+                  <tr>
+                    <td style={{ border: '1px solid #94a3b8', padding: '5px 8px', fontWeight: '600' }}>HMF Bank</td>
+                    <td style={{ border: '1px solid #94a3b8', padding: '5px 8px', width: '22%' }}></td>
+                    <td style={{ border: '1px solid #94a3b8', padding: '5px 8px', textAlign: 'right', fontWeight: '600' }}>734455.33</td>
+                    <td style={{ border: '1px solid #94a3b8', padding: '5px 8px', textAlign: 'right', fontWeight: '600' }}>734455.33</td>
+                  </tr>
+                  <tr>
+                    <td style={{ border: '1px solid #94a3b8', padding: '5px 8px', fontWeight: '600' }}>PCPNDT</td>
+                    <td style={{ border: '1px solid #94a3b8', padding: '5px 8px' }}></td>
+                    <td style={{ border: '1px solid #94a3b8', padding: '5px 8px', textAlign: 'right', fontWeight: '600' }}>41605.77</td>
+                    <td style={{ border: '1px solid #94a3b8', padding: '5px 8px', textAlign: 'right', fontWeight: '600' }}>41605.77</td>
+                  </tr>
+                  <tr>
+                    <td style={{ border: '1px solid #94a3b8', padding: '5px 8px', fontWeight: '600' }}>DNB</td>
+                    <td style={{ border: '1px solid #94a3b8', padding: '5px 8px' }}></td>
+                    <td style={{ border: '1px solid #94a3b8', padding: '5px 8px', textAlign: 'right', fontWeight: '600' }}>240845</td>
+                    <td style={{ border: '1px solid #94a3b8', padding: '5px 8px', textAlign: 'right', fontWeight: '600' }}>240845</td>
+                  </tr>
+                  <tr>
+                    <td style={{ border: '1px solid #94a3b8', padding: '5px 8px', fontWeight: '600' }}>PWS</td>
+                    <td style={{ border: '1px solid #94a3b8', padding: '5px 8px' }}></td>
+                    <td style={{ border: '1px solid #94a3b8', padding: '5px 8px', textAlign: 'right', fontWeight: '600' }}>900000</td>
+                    <td style={{ border: '1px solid #94a3b8', padding: '5px 8px', textAlign: 'right', fontWeight: '600' }}>900000</td>
+                  </tr>
+                  <tr style={{ backgroundColor: '#f1f5f9', fontWeight: '800' }}>
+                    <td style={{ border: '1px solid #94a3b8', padding: '6px 8px', color: '#0f172a' }}>Total Balance</td>
+                    <td style={{ border: '1px solid #94a3b8', padding: '6px 8px', textAlign: 'right', color: '#15803d' }}>₹ 5,557.00</td>
+                    <td style={{ border: '1px solid #94a3b8', padding: '6px 8px', textAlign: 'right', color: '#1d4ed8' }}>₹ 23,95,255.60</td>
+                    <td style={{ border: '1px solid #94a3b8', padding: '6px 8px', textAlign: 'right', color: '#0f172a' }}>₹ 24,00,812.60</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
 

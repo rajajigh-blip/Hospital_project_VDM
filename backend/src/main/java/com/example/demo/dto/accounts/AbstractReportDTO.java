@@ -28,6 +28,18 @@ public class AbstractReportDTO {
     private BigDecimal totalOpeningBalance = BigDecimal.ZERO;
     private BigDecimal dueSheetExpense = BigDecimal.ZERO;
 
+    // Enhanced Due Sheet Breakdown for Cash Book Reconciliation (Section 2)
+    private BigDecimal dueSheetCashReceived = BigDecimal.ZERO;
+    private BigDecimal dueSheetBankReceived = BigDecimal.ZERO;
+    private BigDecimal dueSheetTotalReceived = BigDecimal.ZERO;
+
+    private BigDecimal dueSheetCashExpenditure = BigDecimal.ZERO;
+    private BigDecimal dueSheetBankExpenditure = BigDecimal.ZERO;
+    private BigDecimal dueSheetTotalExpenditure = BigDecimal.ZERO;
+
+    private BigDecimal dueSheetCashBalance = BigDecimal.ZERO;
+    private BigDecimal dueSheetBankBalance = BigDecimal.ZERO;
+
     public AbstractReportDTO() {}
 
     // Getters and Setters
@@ -51,4 +63,23 @@ public class AbstractReportDTO {
     public void setDueSheetBalance(BigDecimal dueSheetBalance) { this.dueSheetBalance = dueSheetBalance; }
     public BigDecimal getOverallTotal() { return overallTotal; }
     public void setOverallTotal(BigDecimal overallTotal) { this.overallTotal = overallTotal; }
+
+    public BigDecimal getDueSheetCashReceived() { return dueSheetCashReceived; }
+    public void setDueSheetCashReceived(BigDecimal dueSheetCashReceived) { this.dueSheetCashReceived = dueSheetCashReceived; }
+    public BigDecimal getDueSheetBankReceived() { return dueSheetBankReceived; }
+    public void setDueSheetBankReceived(BigDecimal dueSheetBankReceived) { this.dueSheetBankReceived = dueSheetBankReceived; }
+    public BigDecimal getDueSheetTotalReceived() { return dueSheetTotalReceived; }
+    public void setDueSheetTotalReceived(BigDecimal dueSheetTotalReceived) { this.dueSheetTotalReceived = dueSheetTotalReceived; }
+
+    public BigDecimal getDueSheetCashExpenditure() { return dueSheetCashExpenditure; }
+    public void setDueSheetCashExpenditure(BigDecimal dueSheetCashExpenditure) { this.dueSheetCashExpenditure = dueSheetCashExpenditure; }
+    public BigDecimal getDueSheetBankExpenditure() { return dueSheetBankExpenditure; }
+    public void setDueSheetBankExpenditure(BigDecimal dueSheetBankExpenditure) { this.dueSheetBankExpenditure = dueSheetBankExpenditure; }
+    public BigDecimal getDueSheetTotalExpenditure() { return dueSheetTotalExpenditure; }
+    public void setDueSheetTotalExpenditure(BigDecimal dueSheetTotalExpenditure) { this.dueSheetTotalExpenditure = dueSheetTotalExpenditure; }
+
+    public BigDecimal getDueSheetCashBalance() { return dueSheetCashBalance; }
+    public void setDueSheetCashBalance(BigDecimal dueSheetCashBalance) { this.dueSheetCashBalance = dueSheetCashBalance; }
+    public BigDecimal getDueSheetBankBalance() { return dueSheetBankBalance; }
+    public void setDueSheetBankBalance(BigDecimal dueSheetBankBalance) { this.dueSheetBankBalance = dueSheetBankBalance; }
 }
