@@ -432,15 +432,15 @@ const AbstractView = ({ reportType = 'Daily Abstract' }) => {
       doc.text(`Report Type: ${reportType || 'Daily Abstract'}`, pageWidth - 14, 19, { align: 'right' });
 
       const head = [[
-        'Sl. No.',
+        'Sl.\nNo.',
         'Ledger',
-        'Opening Balance (Rs.)',
-        'Total Received (Rs.)',
-        'Total Expenditure (Rs.)',
-        'Closing Balance (Rs.)',
-        'Cash Balance (Rs.)',
-        'Bank Balance (Rs.)',
-        'Total Balance (Rs.)'
+        'Opening\nBalance\n(Rs.)',
+        'Total\nReceived\n(Rs.)',
+        'Total\nExpenditure\n(Rs.)',
+        'Closing\nBalance\n(Rs.)',
+        'Cash\nBalance\n(Rs.)',
+        'Bank\nBalance\n(Rs.)',
+        'Total\nBalance\n(Rs.)'
       ]];
 
       const tableRows = [];
@@ -739,15 +739,33 @@ const AbstractView = ({ reportType = 'Daily Abstract' }) => {
           <table className="abstract-report-table">
             <thead>
               <tr>
-                <th className="col-sl col-center">Sl. No.</th>
-                <th className="col-ledger col-left">Ledger</th>
-                <th className="col-op-bal col-right">Opening Balance (Rs.)</th>
-                <th className="col-tot-rec col-right">Total Received (Rs.)</th>
-                <th className="col-tot-exp col-right">Total Expenditure (Rs.)</th>
-                <th className="col-cl-bal col-right">Closing Balance (Rs.)</th>
-                <th className="col-cash-bal col-right">Cash Balance (Rs.)</th>
-                <th className="col-bank-bal col-right">Bank Balance (Rs.)</th>
-                <th className="col-tot-bal col-right">Total Balance (Rs.)</th>
+                <th className="col-sl col-center">
+                  Sl.<br />No.
+                </th>
+                <th className="col-ledger col-left">
+                  Ledger
+                </th>
+                <th className="col-op-bal col-right">
+                  Opening<br />Balance<br />(Rs.)
+                </th>
+                <th className="col-tot-rec col-right">
+                  Total<br />Received<br />(Rs.)
+                </th>
+                <th className="col-tot-exp col-right">
+                  Total<br />Expenditure<br />(Rs.)
+                </th>
+                <th className="col-cl-bal col-right">
+                  Closing<br />Balance<br />(Rs.)
+                </th>
+                <th className="col-cash-bal col-right">
+                  Cash<br />Balance<br />(Rs.)
+                </th>
+                <th className="col-bank-bal col-right">
+                  Bank<br />Balance<br />(Rs.)
+                </th>
+                <th className="col-tot-bal col-right">
+                  Total<br />Balance<br />(Rs.)
+                </th>
               </tr>
             </thead>
             <tbody>

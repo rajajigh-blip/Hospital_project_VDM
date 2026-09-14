@@ -123,11 +123,14 @@
   color: #ffffff;
   font-weight: 700;
   font-size: 12px;
-  padding: 7px 6px;
+  padding: 6px 5px;
   border: 1px solid #2563eb;
-  white-space: nowrap;
+  white-space: normal !important;
+  word-wrap: break-word;
+  overflow-wrap: break-word;
+  word-break: normal;
   vertical-align: middle;
-  line-height: 1.2;
+  line-height: 1.25;
 }
 
 .abstract-report-table td {
