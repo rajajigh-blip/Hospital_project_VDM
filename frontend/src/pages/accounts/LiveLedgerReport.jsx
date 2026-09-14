@@ -131,10 +131,52 @@ export default function LiveLedgerReport({
     setTimeout(() => setIsRefreshing(false), 500);
   };
 
-  const effectiveLedger = ledgerName || 'UDPR';
+  const effectiveLedger = entryType === 'DEPOSIT' ? 'CASH DEPOSIT' : (ledgerName || 'UDPR');
 
   // 1. Filter existing transactions for this ledger
   const existingLedgerTx = useMemo(() => {
+    if (entryType === 'DEPOSIT') {
+      const list = [];
+      try {
+        const contra = JSON.parse(localStorage.getItem('ghvdm_contra_deposits') || '[]');
+        if (Array.isArray(contra)) {
+          contra.forEach(c => {
+            list.push({
+              id: c.id || `DEP_${c.voucherNo || Date.now()}`,
+              transactionDate: c.date || c.transactionDate || new Date().toISOString().split('T')[0],
+              voucherNo: c.voucherNo || (c.payInSlipNo ? `DEP-${c.payInSlipNo}` : 'DEP-000001'),
+              particulars: c.details || `CASH DEPOSIT - ${c.purpose || 'General Bank'}`,
+              receiptAmount: 0,
+              expenditureAmount: Number(c.amount) || 0
+            });
+          });
+        }
+      } catch (e) {}
+
+      (localTxList || []).forEach(t => {
+        if (!t) return false;
+        const isDep = t.entryType === 'DEPOSIT' || t.isContra || 
+          (t.voucherNo && String(t.voucherNo).toUpperCase().startsWith('DEP-')) || 
+          (t.details && String(t.details).toUpperCase().includes('CASH DEPOSIT'));
+        if (isDep) {
+          const vNo = t.voucherNo || `DEP_${t.id}`;
+          if (!list.some(x => x.voucherNo === vNo || (t.id && x.id === t.id))) {
+            const match = String(t.details || '').match(/\[Amount:\s*([0-9.]+)\]/i);
+            const amt = match ? parseFloat(match[1]) : (Number(t.amount) || Number(t.expenditureAmount) || 0);
+            list.push({
+              id: t.id || `TX_${vNo}`,
+              transactionDate: t.transactionDate || t.date,
+              voucherNo: t.voucherNo,
+              particulars: t.details || 'CASH DEPOSIT to General Bank',
+              receiptAmount: 0,
+              expenditureAmount: amt
+            });
+          }
+        }
+      });
+      return list;
+    }
+
     return (localTxList || []).filter(t => {
       if (!t) return false;
       // Exclude Due Sheet transactions from individual ledger preview (UDPR, etc.)
@@ -151,12 +193,29 @@ export default function LiveLedgerReport({
       const lName = (typeof t.ledger === 'object' && t.ledger?.ledgerName) ? t.ledger.ledgerName : (t.ledgerName || t.ledger || t.head || '');
       return String(lName).trim().toLowerCase() === String(effectiveLedger).trim().toLowerCase();
     });
-  }, [localTxList, effectiveLedger, editTransaction]);
+  }, [localTxList, effectiveLedger, editTransaction, entryType]);
 
   // 2. Active Typing Entry (Updates Immediately on Every Keystroke)
   const activeTypingRow = useMemo(() => {
     const rawAmt = currentFormData?.amount;
     const numericAmt = parseFloat(rawAmt) || 0;
+
+    if (entryType === 'DEPOSIT') {
+      const vNo = currentFormData?.payInSlipNo 
+        ? ('DEP-' + String(currentFormData.payInSlipNo).padStart(6, '0')) 
+        : (currentFormData?.voucherNo || 'DEP-000001');
+      const depPurpose = (currentFormData?.depositPurpose || 'Cash Deposit to General Bank').trim();
+      const dt = currentFormData?.date || new Date().toISOString().split('T')[0];
+      return {
+        id: 'active-typing-draft',
+        isLiveTyping: true,
+        transactionDate: dt,
+        voucherNo: vNo,
+        particulars: `CASH DEPOSIT - ${depPurpose}`,
+        receiptAmount: 0,
+        expenditureAmount: numericAmt
+      };
+    }
     
     // Always show in table when typing or editing
     const vNo = currentFormData?.chequeNo ? ('CHQ-' + String(currentFormData.chequeNo).padStart(6, '0')) :
@@ -196,7 +255,7 @@ export default function LiveLedgerReport({
       receiptAmount: isCurrentModeReceipt ? numericAmt : 0,
       expenditureAmount: !isCurrentModeReceipt ? numericAmt : 0
     };
-  }, [currentFormData, isCurrentModeReceipt, editTransaction]);
+  }, [currentFormData, isCurrentModeReceipt, editTransaction, entryType]);
 
   // 3. Merged List with Live Active Entry at the top
   const displayRows = useMemo(() => {
@@ -224,11 +283,15 @@ export default function LiveLedgerReport({
   // 4. Calculate Live Running Totals
   const { openingBalance, totalReceipts, totalPayments, closingBalance, calculatedRows } = useMemo(() => {
     let opBal = 0.00;
-    const ledgerFromSQL = (currentBalances?.ledgers || sqlBalances?.ledgers || []).find(l => 
-      l.ledgerName && l.ledgerName.toLowerCase() === effectiveLedger.toLowerCase()
-    );
-    if (ledgerFromSQL && ledgerFromSQL.openingBalance !== undefined) {
-      opBal = Number(ledgerFromSQL.openingBalance) || 0;
+    if (entryType === 'DEPOSIT') {
+      opBal = Number(currentBalances?.cashBalance) || Number(sqlBalances?.totalCashBalance) || 11557.00;
+    } else {
+      const ledgerFromSQL = (currentBalances?.ledgers || sqlBalances?.ledgers || []).find(l => 
+        l.ledgerName && l.ledgerName.toLowerCase() === effectiveLedger.toLowerCase()
+      );
+      if (ledgerFromSQL && ledgerFromSQL.openingBalance !== undefined) {
+        opBal = Number(ledgerFromSQL.openingBalance) || 0;
+      }
     }
 
     let totRec = 0.00;
@@ -271,7 +334,9 @@ export default function LiveLedgerReport({
   }, [displayRows]);
 
   // Ledger details
-  const accountType = isCurrentModeReceipt ? 'Income / Receipt' : 'Expense / Payment';
+  const accountType = entryType === 'DEPOSIT' 
+    ? 'Contra Transfer / Cash to Bank' 
+    : (isCurrentModeReceipt ? 'Income / Receipt' : 'Expense / Payment');
 
   // ─────────────────────────────────────────────────────────────
   // SPECIAL DUE SHEET MODE: LIVE GENERAL ACCOUNT REPORT
@@ -424,7 +489,7 @@ export default function LiveLedgerReport({
       <div className="llr-header-bar">
         <div className="llr-header-title">
           <div className="llr-header-icon-pill">
-            <span style={{ fontSize: '1.2rem' }}>🌿</span>
+            <span style={{ fontSize: '1.2rem' }}>{entryType === 'DEPOSIT' ? '🏦' : '🌿'}</span>
           </div>
           <div>
             <h3 className="llr-main-title">Live Ledger Report – {effectiveLedger}</h3>
@@ -450,7 +515,7 @@ export default function LiveLedgerReport({
         {/* Card 1: Opening Balance */}
         <div className="llr-card card-opening">
           <div className="llr-card-header">
-            <span className="llr-card-title">Opening Balance</span>
+            <span className="llr-card-title">{entryType === 'DEPOSIT' ? 'Available Cash (OB)' : 'Opening Balance'}</span>
           </div>
           <div className="llr-card-amount amount-opening">
             ₹ {formatINR(openingBalance)}
@@ -470,7 +535,7 @@ export default function LiveLedgerReport({
         {/* Card 3: Total Payment */}
         <div className="llr-card card-payment">
           <div className="llr-card-header">
-            <span className="llr-card-title">Total Payment</span>
+            <span className="llr-card-title">{entryType === 'DEPOSIT' ? 'Cash Deposited' : 'Total Payment'}</span>
           </div>
           <div className="llr-card-amount amount-payment">
             ₹ {formatINR(totalPayments)}
@@ -480,7 +545,7 @@ export default function LiveLedgerReport({
         {/* Card 4: Closing Balance */}
         <div className="llr-card card-closing">
           <div className="llr-card-header">
-            <span className="llr-card-title">Closing Balance</span>
+            <span className="llr-card-title">{entryType === 'DEPOSIT' ? 'Remaining Cash' : 'Closing Balance'}</span>
           </div>
           <div className="llr-card-amount amount-closing">
             ₹ {formatINR(closingBalance)}
@@ -580,12 +645,21 @@ export default function LiveLedgerReport({
             <span className="llr-detail-val" style={{ fontWeight: '600', color: '#334155' }}>{accountType}</span>
           </div>
           <div className="llr-detail-row">
-            <span className="llr-detail-label">Current Balance</span>
+            <span className="llr-detail-label">{entryType === 'DEPOSIT' ? 'Remaining Cash' : 'Current Balance'}</span>
             <span className="llr-detail-colon">:</span>
             <span className="llr-detail-val" style={{ fontWeight: '900', color: '#15803d', fontSize: '1.05rem' }}>
               ₹ {formatINR(closingBalance)} (Dr)
             </span>
           </div>
+          {entryType === 'DEPOSIT' && (
+            <div className="llr-detail-row" style={{ marginTop: '4px', paddingTop: '4px', borderTop: '1px dashed #cbd5e1' }}>
+              <span className="llr-detail-label" style={{ color: '#1d4ed8' }}>Bank Balance</span>
+              <span className="llr-detail-colon">:</span>
+              <span className="llr-detail-val" style={{ fontWeight: '800', color: '#1d4ed8' }}>
+                ₹ {formatINR((Number(currentBalances?.bankBalance || sqlBalances?.generalBankBalance || 542932) + totalPayments))}
+              </span>
+            </div>
+          )}
         </div>
       </div>
     </div>

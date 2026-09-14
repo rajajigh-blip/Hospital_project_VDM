@@ -70,6 +70,7 @@ const AbstractView = ({ reportType = 'Daily Abstract' }) => {
     recBank: 0.00,
     recCash: 0.00
   });
+  const [cashTransferTotal, setCashTransferTotal] = useState(0.00);
 
   const fetchAbstract = async () => {
     setLoading(true);
@@ -87,6 +88,9 @@ const AbstractView = ({ reportType = 'Daily Abstract' }) => {
     let sumBankRec = 0;
     let sumCashRec = 0;
     const seenDueKeys = new Set();
+
+    let sumCashTransfer = 0.00;
+    const seenContraKeys = new Set();
 
     const normAsOn = normalizeDate(asOnDate) || new Date().toISOString().split('T')[0];
     let allTxData = null;
@@ -381,6 +385,66 @@ const AbstractView = ({ reportType = 'Daily Abstract' }) => {
       }
     }
 
+    // Scan Cash Transfer / Contra Deposit transactions up to normAsOn
+    if (allTxData && Array.isArray(allTxData)) {
+      allTxData.forEach(t => {
+        const tDate = normalizeDate(t.transactionDate || t.date);
+        if (tDate && tDate > normAsOn) return;
+        const vNo = String(t.voucherNo || '').trim().toUpperCase();
+        const details = String(t.details || t.particulars || '').toUpperCase();
+        const isDep = t.entryType === 'DEPOSIT' || t.isContra || vNo.startsWith('DEP-') || details.includes('CASH DEPOSIT');
+        if (isDep) {
+          const key = vNo || `CTX_${t.id}`;
+          if (!seenContraKeys.has(key)) {
+            seenContraKeys.add(key);
+            const match = String(t.details || t.particulars || '').match(/\[Amount:\s*([0-9.]+)\]/i);
+            const amt = match ? parseFloat(match[1]) : (Number(t.amount) || Number(t.expenditureAmount) || 0);
+            sumCashTransfer += amt;
+          }
+        }
+      });
+    }
+
+    try {
+      const localContra = JSON.parse(localStorage.getItem('ghvdm_contra_deposits') || '[]');
+      if (Array.isArray(localContra)) {
+        localContra.forEach(c => {
+          const cDate = normalizeDate(c.date || c.transactionDate);
+          if (cDate && cDate > normAsOn) return;
+          const vNo = String(c.voucherNo || '').trim().toUpperCase();
+          const key = vNo || `LCD_${c.id}`;
+          if (!seenContraKeys.has(key)) {
+            seenContraKeys.add(key);
+            sumCashTransfer += Number(c.amount || 0);
+          }
+        });
+      }
+    } catch (e) {}
+
+    try {
+      const localTx = JSON.parse(localStorage.getItem('ghvdm_cash_flow_transactions') || '[]');
+      if (Array.isArray(localTx)) {
+        localTx.forEach(t => {
+          const tDate = normalizeDate(t.transactionDate || t.date);
+          if (tDate && tDate > normAsOn) return;
+          const vNo = String(t.voucherNo || '').trim().toUpperCase();
+          const details = String(t.details || t.particulars || '').toUpperCase();
+          const isDep = t.entryType === 'DEPOSIT' || t.isContra || vNo.startsWith('DEP-') || details.includes('CASH DEPOSIT');
+          if (isDep) {
+            const key = vNo || `LTX_${t.id}`;
+            if (!seenContraKeys.has(key)) {
+              seenContraKeys.add(key);
+              const match = String(t.details || t.particulars || '').match(/\[Amount:\s*([0-9.]+)\]/i);
+              const amt = match ? parseFloat(match[1]) : (Number(t.amount) || Number(t.expenditureAmount) || 0);
+              sumCashTransfer += amt;
+            }
+          }
+        });
+      }
+    } catch (e) {}
+
+    setCashTransferTotal(sumCashTransfer);
+
     const netDueSheetBank = dueSheetBankExp - dueSheetRecBank;
     const netDueSheetCash = dueSheetCashExp - dueSheetRecCash;
     const netDueSheetTotal = netDueSheetBank + netDueSheetCash;
@@ -406,11 +470,13 @@ const AbstractView = ({ reportType = 'Daily Abstract' }) => {
     window.addEventListener('ghvdm-cashflow-updated', handleLiveSync);
     window.addEventListener('ghvdm-transactions-updated', handleLiveSync);
     window.addEventListener('ghvdm-duesheet-updated', handleLiveSync);
+    window.addEventListener('ghvdm-contra-updated', handleLiveSync);
     return () => {
       window.removeEventListener('storage', handleLiveSync);
       window.removeEventListener('ghvdm-cashflow-updated', handleLiveSync);
       window.removeEventListener('ghvdm-transactions-updated', handleLiveSync);
       window.removeEventListener('ghvdm-duesheet-updated', handleLiveSync);
+      window.removeEventListener('ghvdm-contra-updated', handleLiveSync);
     };
   }, [asOnDate]);
 
@@ -459,15 +525,16 @@ const AbstractView = ({ reportType = 'Daily Abstract' }) => {
   const dueSheetBank = Number(dueSheetTotals.bank) || 0;
   const dueSheetExp = Number(dueSheetTotals.expTotal) || dueSheetTotal;
   const dueSheetRec = Number(dueSheetTotals.recTotal) || 0;
+  const cashTransferAmt = Number(cashTransferTotal) || 0;
 
   const balance1to8AfterDue = {
     openingBalance: subtotal1to8.openingBalance,
     received: subtotal1to8.received + dueSheetRec,
     expenditure: subtotal1to8.expenditure + dueSheetExp,
     balance: subtotal1to8.openingBalance + (subtotal1to8.received + dueSheetRec) - (subtotal1to8.expenditure + dueSheetExp),
-    cash: subtotal1to8.cash - dueSheetCash,
-    bank: subtotal1to8.bank - dueSheetBank,
-    totalCashBank: (subtotal1to8.cash - dueSheetCash) + (subtotal1to8.bank - dueSheetBank)
+    cash: subtotal1to8.cash - dueSheetCash - cashTransferAmt,
+    bank: subtotal1to8.bank - dueSheetBank + cashTransferAmt,
+    totalCashBank: (subtotal1to8.cash - dueSheetCash - cashTransferAmt) + (subtotal1to8.bank - dueSheetBank + cashTransferAmt)
   };
 
   const total1to12LedgersOnly = {
@@ -485,10 +552,11 @@ const AbstractView = ({ reportType = 'Daily Abstract' }) => {
     received: total1to12LedgersOnly.received + dueSheetRec,
     expenditure: total1to12LedgersOnly.expenditure + dueSheetExp,
     dueSheetExpense: dueSheetExp,
+    cashTransfer: cashTransferAmt,
     balance: total1to12LedgersOnly.openingBalance + (total1to12LedgersOnly.received + dueSheetRec) - (total1to12LedgersOnly.expenditure + dueSheetExp),
-    cash: total1to12LedgersOnly.cash - dueSheetCash,
-    bank: total1to12LedgersOnly.bank - dueSheetBank,
-    totalCashBank: (total1to12LedgersOnly.cash - dueSheetCash) + (total1to12LedgersOnly.bank - dueSheetBank)
+    cash: total1to12LedgersOnly.cash - dueSheetCash - cashTransferAmt,
+    bank: total1to12LedgersOnly.bank - dueSheetBank + cashTransferAmt,
+    totalCashBank: (total1to12LedgersOnly.cash - dueSheetCash - cashTransferAmt) + (total1to12LedgersOnly.bank - dueSheetBank + cashTransferAmt)
   };
 
   // Export to Excel
@@ -530,6 +598,18 @@ const AbstractView = ({ reportType = 'Daily Abstract' }) => {
       'Cash Balance (Rs.)': dueSheetCash > 0 ? -dueSheetCash : (dueSheetCash < 0 ? -dueSheetCash : 0),
       'Bank Balance (Rs.)': dueSheetBank > 0 ? -dueSheetBank : (dueSheetBank < 0 ? -dueSheetBank : 0),
       'Total Balance (Rs.)': dueSheetTotal > 0 ? -dueSheetTotal : (dueSheetTotal < 0 ? -dueSheetTotal : 0)
+    });
+
+    rows.push({
+      'Sl. No.': '•',
+      'Ledger': 'Cash Transfer',
+      'Opening Balance (Rs.)': '-',
+      'Total Received (Rs.)': '-',
+      'Total Expenditure (Rs.)': 0,
+      'Closing Balance (Rs.)': 0,
+      'Cash Balance (Rs.)': cashTransferAmt > 0 ? -cashTransferAmt : 0,
+      'Bank Balance (Rs.)': cashTransferAmt > 0 ? cashTransferAmt : 0,
+      'Total Balance (Rs.)': 0
     });
 
     rows.push({
@@ -662,6 +742,18 @@ const AbstractView = ({ reportType = 'Daily Abstract' }) => {
       ]);
 
       tableRows.push([
+        '•',
+        'Cash Transfer',
+        '-',
+        '-',
+        '0.00',
+        '0.00',
+        cashTransferAmt > 0 ? `-${formatINR(cashTransferAmt)}` : '0.00',
+        cashTransferAmt > 0 ? `+${formatINR(cashTransferAmt)}` : '0.00',
+        '0.00'
+      ]);
+
+      tableRows.push([
         '-',
         'BALANCE (1-8 After Due Sheet)',
         formatINR(balance1to8AfterDue.openingBalance),
@@ -750,12 +842,15 @@ const AbstractView = ({ reportType = 'Daily Abstract' }) => {
             } else if (rowIdx === 9) {
               data.cell.styles.fillColor = [255, 237, 213];
             } else if (rowIdx === 10) {
+              data.cell.styles.fillColor = [240, 253, 244];
+              data.cell.styles.fontStyle = 'bold';
+            } else if (rowIdx === 11) {
               data.cell.styles.fillColor = [220, 252, 231];
               data.cell.styles.fontStyle = 'bold';
-            } else if (rowIdx === 15) {
+            } else if (rowIdx === 16) {
               data.cell.styles.fillColor = [219, 234, 254];
               data.cell.styles.fontStyle = 'bold';
-            } else if (rowIdx === 16) {
+            } else if (rowIdx === 17) {
               data.cell.styles.fontStyle = 'bold';
               data.cell.styles.lineWidth = { top: 0.4, bottom: 0.4 };
               data.cell.styles.lineColor = [15, 23, 42];
@@ -995,6 +1090,25 @@ const AbstractView = ({ reportType = 'Daily Abstract' }) => {
                 <td className="col-right">{dueSheetCash > 0 ? `-${formatINR(dueSheetCash)}` : (dueSheetCash < 0 ? formatINR(-dueSheetCash) : '0.00')}</td>
                 <td className="col-right">{dueSheetBank > 0 ? `-${formatINR(dueSheetBank)}` : (dueSheetBank < 0 ? formatINR(-dueSheetBank) : '0.00')}</td>
                 <td className="col-right">{dueSheetTotal > 0 ? `-${formatINR(dueSheetTotal)}` : (dueSheetTotal < 0 ? formatINR(-dueSheetTotal) : '0.00')}</td>
+              </tr>
+
+              {/* CASH TRANSFER (CONTRA) ROW - EXACT MATCHING USER SCREENSHOT */}
+              <tr className="row-cash-transfer" style={{ background: '#f0fdf4', fontWeight: '600' }}>
+                <td className="col-center">•</td>
+                <td className="col-left" style={{ fontWeight: '700', color: '#166534' }}>Cash Transfer</td>
+                <td className="col-right">-</td>
+                <td className="col-right">-</td>
+                <td className="col-right">0.00</td>
+                <td className="col-right">0.00</td>
+                <td className="col-right" style={{ color: '#dc2626', fontWeight: '700' }}>
+                  {cashTransferAmt > 0 ? `-${formatINR(cashTransferAmt)}` : '0.00'}
+                </td>
+                <td className="col-right" style={{ color: '#16a34a', fontWeight: '700' }}>
+                  {cashTransferAmt > 0 ? `+${formatINR(cashTransferAmt)}` : '0.00'}
+                </td>
+                <td className="col-right" style={{ color: '#0f172a', fontWeight: '700' }}>
+                  0.00
+                </td>
               </tr>
 
               {/* BALANCE ROW (1-8 AFTER DUESHEET) */}

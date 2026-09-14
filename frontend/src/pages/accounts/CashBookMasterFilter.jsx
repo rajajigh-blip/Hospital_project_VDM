@@ -117,12 +117,14 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
     window.addEventListener('ghvdm-transactions-updated', handleUpdate);
     window.addEventListener('ghvdm-duesheet-updated', handleUpdate);
     window.addEventListener('ghvdm-cashflow-updated', handleUpdate);
+    window.addEventListener('ghvdm-contra-updated', handleUpdate);
     window.addEventListener('storage', handleUpdate);
     return () => {
       window.removeEventListener('ghvdm_ledger_updated', handleUpdate);
       window.removeEventListener('ghvdm-transactions-updated', handleUpdate);
       window.removeEventListener('ghvdm-duesheet-updated', handleUpdate);
       window.removeEventListener('ghvdm-cashflow-updated', handleUpdate);
+      window.removeEventListener('ghvdm-contra-updated', handleUpdate);
       window.removeEventListener('storage', handleUpdate);
     };
   }, [startDate, endDate, ledgerFilter]);
@@ -483,6 +485,46 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
         }
       } catch (e) {}
 
+      // 2c. Also load contra deposits from storage
+      try {
+        const storedContra = JSON.parse(localStorage.getItem('ghvdm_contra_deposits') || '[]');
+        if (Array.isArray(storedContra)) {
+          storedContra.forEach(cd => {
+            if (!cd) return;
+            const cdDate = cd.date || cd.transactionDate || '';
+            if (cdDate && (cdDate < startDate || cdDate > endDate)) return;
+
+            const idStr = cd.id ? String(cd.id) : '';
+            const vNo = (cd.voucherNo || '').toLowerCase().trim();
+            if ((idStr && seenIds.has(idStr)) || (vNo && vNo !== '-' && seenVouchers.has(vNo))) return;
+            if (idStr) seenIds.add(idStr);
+            if (vNo && vNo !== '-') seenVouchers.add(vNo);
+
+            const depAmt = Number(cd.amount) || 0;
+            combined.push({
+              id: cd.id,
+              _id: cd.id,
+              isContra: true,
+              entryType: 'DEPOSIT',
+              voucherNo: cd.voucherNo || (cd.payInSlipNo ? `DEP-${cd.payInSlipNo}` : 'DEP-000001'),
+              transactionDate: cdDate,
+              date: cdDate,
+              details: cd.details || `CASH DEPOSIT (CONTRA): ${cd.purpose || 'Cash Deposit to General Bank'} [Amount: ${depAmt}]`,
+              particulars: cd.details || `CASH DEPOSIT: ${cd.purpose || 'Cash Deposit to General Bank'}`,
+              receiptAmount: 0,
+              expenditureAmount: depAmt,
+              amount: depAmt,
+              transactionMode: 'BANK',
+              chequeNo: cd.payInSlipNo || '-',
+              chequeDate: cdDate,
+              ledger: { id: 3, ledgerName: 'Blood Bank' },
+              ledgerName: 'Cash Deposit',
+              createdBy: cd.createdBy || 'Admin'
+            });
+          });
+        }
+      } catch (e) {}
+
       const isDueSheetMode = Boolean(
         ledgerFilter === 'Due Sheet' ||
         ledgerFilter?.toLowerCase().includes('due sheet') ||
@@ -520,6 +562,11 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
       );
       if (ledgerFilter.toLowerCase().includes('due sheet') || ledgerFilter.toLowerCase() === 'duesheet') {
         if (!isDueTx) match = false;
+      } else if (ledgerFilter.toLowerCase().includes('deposit') || ledgerFilter.toLowerCase().includes('contra')) {
+        const isDep = tx.entryType === 'DEPOSIT' || tx.isContra || 
+          (tx.voucherNo && String(tx.voucherNo).toUpperCase().startsWith('DEP-')) || 
+          (tx.details && String(tx.details).toUpperCase().includes('CASH DEPOSIT'));
+        if (!isDep) match = false;
       } else {
         if (isDueTx || lName.toLowerCase() !== ledgerFilter.toLowerCase()) match = false;
       }

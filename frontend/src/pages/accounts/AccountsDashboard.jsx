@@ -45,7 +45,8 @@ const ACCOUNTS_MANAGEMENT_TABS = [
   "PCPNDT Act Bank",
   "DNB",
   "PWS",
-  "Due Sheet"
+  "Due Sheet",
+  "Cash Deposit"
 ];
 
 const AccountsDashboard = ({ initialTab = 'Cash Book' }) => {
@@ -84,6 +85,7 @@ const AccountsDashboard = ({ initialTab = 'Cash Book' }) => {
       case 'DNB':
       case 'PWS':
       case 'Due Sheet':
+      case 'Cash Deposit':
       case 'General Bank':
         return <CashBookMasterFilter initialLedger={activeTab} key={activeTab} />;
       case 'Daily Abstract':
