@@ -100,7 +100,16 @@ public class AccountController {
     @DeleteMapping("/transactions/{id}")
     public ResponseEntity<?> deleteTransaction(@PathVariable Long id) {
         if (accountTransactionRepository.existsById(id)) {
+            AccountTransaction tx = accountTransactionRepository.findById(id).orElse(null);
+            String vNo = tx != null ? tx.getVoucherNo() : null;
             accountTransactionRepository.deleteById(id);
+            accountTransactionRepository.flush();
+            if (vNo != null && vNo.toUpperCase().startsWith("DS-")) {
+                dueSheetRepository.findByDueSheetNoIgnoreCase(vNo).forEach(ds -> {
+                    dueSheetRepository.delete(ds);
+                    dueSheetRepository.flush();
+                });
+            }
             return ResponseEntity.ok().build();
         }
         return ResponseEntity.notFound().build();
@@ -144,43 +153,26 @@ public class AccountController {
     }
 
     @PutMapping("/duesheet/{id}")
-    public ResponseEntity<DueSheet> updateDueSheet(@PathVariable Long id, @RequestBody DueSheet incoming) {
-        return dueSheetRepository.findById(id).map(existing -> {
-            if (incoming.getAutoNo() != null && incoming.getAutoNo() > 0) {
-                existing.setAutoNo(incoming.getAutoNo());
-                accountService.advanceSequenceIfGreater(incoming.getAutoNo());
-            }
-            if (incoming.getDueSheetNo() != null) existing.setDueSheetNo(incoming.getDueSheetNo());
-            if (incoming.getReceivedPayment() != null) existing.setReceivedPayment(incoming.getReceivedPayment());
-            if (incoming.getInvoiceStatus() != null) existing.setInvoiceStatus(incoming.getInvoiceStatus());
-            if (incoming.getEntryDate() != null) existing.setEntryDate(incoming.getEntryDate());
-            if (incoming.getReferenceType() != null) existing.setReferenceType(incoming.getReferenceType());
-            if (incoming.getReferenceNumber() != null) existing.setReferenceNumber(incoming.getReferenceNumber());
-            if (incoming.getDetails() != null) existing.setDetails(incoming.getDetails());
-            if (incoming.getTransferMode() != null) existing.setTransferMode(incoming.getTransferMode());
-            if (incoming.getExpenditureAmount() != null) existing.setExpenditureAmount(incoming.getExpenditureAmount());
-            if (incoming.getChequeNo() != null) existing.setChequeNo(incoming.getChequeNo());
-            if (incoming.getChequeDate() != null) existing.setChequeDate(incoming.getChequeDate());
-            if (incoming.getAdjustedDate() != null) existing.setAdjustedDate(incoming.getAdjustedDate());
-            if (incoming.getAmountReceivedFrom() != null) existing.setAmountReceivedFrom(incoming.getAmountReceivedFrom());
-            if (incoming.getReferenceScheme() != null) existing.setReferenceScheme(incoming.getReferenceScheme());
-            if (incoming.getRemarks() != null) existing.setRemarks(incoming.getRemarks());
-            if (incoming.getInvoicesJson() != null) existing.setInvoicesJson(incoming.getInvoicesJson());
-            if (incoming.getFinalStatus() != null) existing.setFinalStatus(incoming.getFinalStatus());
-            if (incoming.getStatus() != null) existing.setStatus(incoming.getStatus());
-            if (incoming.getAdjustedAmount() != null) existing.setAdjustedAmount(incoming.getAdjustedAmount());
-            if (incoming.getBalance() != null) existing.setBalance(incoming.getBalance());
-            return ResponseEntity.ok(dueSheetRepository.save(existing));
-        }).orElse(ResponseEntity.notFound().build());
+    public ResponseEntity<?> updateDueSheet(@PathVariable Long id, @RequestBody DueSheet incoming) {
+        try {
+            DueSheet updated = accountService.updateDueSheet(id, incoming);
+            return ResponseEntity.ok(updated);
+        } catch (Exception e) {
+            return ResponseEntity.status(500).body(java.util.Map.of("error", e.getMessage(), "success", false));
+        }
     }
 
     @DeleteMapping("/duesheet/{id}")
     public ResponseEntity<?> deleteDueSheet(@PathVariable Long id) {
-        if (dueSheetRepository.existsById(id)) {
-            dueSheetRepository.deleteById(id);
-            return ResponseEntity.ok().build();
+        try {
+            boolean deleted = accountService.deleteDueSheetRecord(id);
+            if (deleted) {
+                return ResponseEntity.ok(java.util.Map.of("success", true, "message", "Deleted successfully"));
+            }
+            return ResponseEntity.notFound().build();
+        } catch (Exception e) {
+            return ResponseEntity.status(500).body(java.util.Map.of("error", e.getMessage(), "success", false));
         }
-        return ResponseEntity.notFound().build();
     }
 
     @DeleteMapping("/duesheet/petty-cash-temporary-advance")

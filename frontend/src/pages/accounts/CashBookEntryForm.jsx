@@ -560,16 +560,36 @@ export default function CashBookEntryForm({
     try {
       const txId = editTransaction._id || editTransaction.id;
       if (txId && !String(txId).startsWith('local-')) {
+        const token = localStorage.getItem('accountsToken') || localStorage.getItem('token') || '';
+        const endpoint = editTransaction.isDueSheet 
+          ? `${API_BASE_URL}/api/accounts/duesheet/${txId}`
+          : `${API_BASE_URL}/api/accounts/transactions/${txId}`;
+        const delRes = await fetch(endpoint, {
+          method: 'DELETE',
+          headers: { ...(token ? { 'Authorization': `Bearer ${token}` } : {}) }
+        });
+        if (!delRes.ok && delRes.status !== 404) {
+          const errText = await delRes.text();
+          throw new Error(errText || `Server delete failed with status ${delRes.status}`);
+        }
+      }
+
+      // Revert in DUE_SHEET_STORAGE_KEY if DueSheet
+      if (editTransaction.isDueSheet || entryType === 'DUESHEET') {
         try {
-          const endpoint = editTransaction.isDueSheet 
-            ? `${API_BASE_URL}/api/accounts/duesheet/${txId}`
-            : `${API_BASE_URL}/api/accounts/transactions/${txId}`;
-          await fetch(endpoint, {
-            method: 'DELETE',
-            headers: { 'Authorization': `Bearer ${localStorage.getItem('accountsToken')}` }
-          });
-        } catch (apiErr) {
-          console.warn('API delete error:', apiErr);
+          const storedDue = localStorage.getItem(DUE_SHEET_STORAGE_KEY);
+          if (storedDue) {
+            const parsedDue = JSON.parse(storedDue);
+            const filteredDue = (Array.isArray(parsedDue) ? parsedDue : []).filter(item => {
+              const matchId = (item.id && (String(item.id) === String(editTransaction.id) || String(item.id) === String(editTransaction._id)));
+              const matchNo = item.dueSheetNo && (item.dueSheetNo === editTransaction.dueSheetNo || item.dueSheetNo === editTransaction.voucherNo);
+              return !matchId && !matchNo;
+            });
+            localStorage.setItem(DUE_SHEET_STORAGE_KEY, JSON.stringify(filteredDue));
+            window.dispatchEvent(new CustomEvent('petty_cash_data_updated', { detail: filteredDue }));
+          }
+        } catch (dueCleanErr) {
+          console.warn('Error clearing due sheet storage:', dueCleanErr);
         }
       }
 
@@ -872,17 +892,16 @@ export default function CashBookEntryForm({
           : `${API_BASE_URL}/api/accounts/duesheet`;
         const dueMethod = numericId ? 'PUT' : 'POST';
 
-        try {
-          const apiRes = await fetch(dueEndpoint, {
-            method: dueMethod,
-            headers,
-            body: JSON.stringify(duePayload)
-          });
-          if (apiRes.ok) {
-            savedFromApi = await apiRes.json();
-          }
-        } catch (dueErr) {
-          console.warn('DueSheet API save error:', dueErr);
+        const apiRes = await fetch(dueEndpoint, {
+          method: dueMethod,
+          headers,
+          body: JSON.stringify(duePayload)
+        });
+        if (apiRes.ok) {
+          savedFromApi = await apiRes.json();
+        } else {
+          const errText = await apiRes.text();
+          throw new Error(errText || `Failed to save Due Sheet entry in SQL (Status ${apiRes.status})`);
         }
       } else {
         let endpoint = numericId 
@@ -1137,9 +1156,11 @@ export default function CashBookEntryForm({
       setMsg({ 
         type: 'success', 
         text: editTransaction
-          ? `Entry #${editTransaction.autoNumber || ''} updated successfully!`
+          ? (entryType === 'DUESHEET'
+            ? `Due Sheet Entry (${formData.dueSheetNo || editTransaction.dueSheetNo || 'DS-0001'}) updated successfully in SQL database!`
+            : `Entry #${editTransaction.autoNumber || editTransaction.autoNo || ''} updated successfully!`)
           : (entryType === 'DUESHEET'
-            ? 'Due Sheet Entry (' + (formData.dueSheetNo || nextDueSheetNo) + ') for ₹' + numericAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' recorded successfully!'
+            ? 'Due Sheet Entry (' + (formData.dueSheetNo || nextDueSheetNo) + ') for ₹' + numericAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' recorded and verified in SQL successfully!'
             : entryType === 'DEPOSIT' 
             ? 'Cash Deposit of ₹' + numericAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' recorded successfully!' 
             : entryType === 'ONLINE'

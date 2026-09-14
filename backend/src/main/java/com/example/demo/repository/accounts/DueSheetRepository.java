@@ -19,4 +19,6 @@ public interface DueSheetRepository extends JpaRepository<DueSheet, Long> {
     boolean existsByAutoNo(Long autoNo);
     boolean existsByAutoNoAndIdNot(Long autoNo, Long id);
     java.util.Optional<DueSheet> findByAutoNo(Long autoNo);
+    java.util.Optional<DueSheet> findByDueSheetNo(String dueSheetNo);
+    List<DueSheet> findByDueSheetNoIgnoreCase(String dueSheetNo);
 }

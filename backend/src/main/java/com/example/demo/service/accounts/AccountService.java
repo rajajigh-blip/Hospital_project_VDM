@@ -404,4 +404,212 @@ public class AccountService {
         
         return report;
     }
+
+    @Transactional(rollbackFor = Exception.class)
+    public DueSheet updateDueSheet(Long id, DueSheet incoming) {
+        if (incoming == null) {
+            throw new IllegalArgumentException("Incoming DueSheet payload cannot be null");
+        }
+
+        // 1. Resolve existing DueSheet record
+        DueSheet existing = null;
+        if (id != null && id > 0) {
+            existing = dueSheetRepository.findById(id).orElse(null);
+            if (existing == null) {
+                existing = dueSheetRepository.findByAutoNo(id).orElse(null);
+            }
+        }
+        if (existing == null && incoming.getDueSheetNo() != null && !incoming.getDueSheetNo().trim().isEmpty()) {
+            existing = dueSheetRepository.findByDueSheetNoIgnoreCase(incoming.getDueSheetNo().trim()).stream().findFirst().orElse(null);
+        }
+        if (existing == null && incoming.getAutoNo() != null && incoming.getAutoNo() > 0) {
+            existing = dueSheetRepository.findByAutoNo(incoming.getAutoNo()).orElse(null);
+        }
+        if (existing == null && id != null && id > 0) {
+            // Check if id is an account_transaction id
+            AccountTransaction tx = transactionRepository.findById(id).orElse(null);
+            if (tx != null && tx.getVoucherNo() != null) {
+                existing = dueSheetRepository.findByDueSheetNoIgnoreCase(tx.getVoucherNo()).stream().findFirst().orElse(null);
+            }
+        }
+
+        if (existing == null) {
+            existing = new DueSheet();
+            existing.setCreatedAt(java.time.LocalDateTime.now());
+            existing.setCreatedBy(incoming.getCreatedBy() != null ? incoming.getCreatedBy() : "Admin");
+        }
+
+        // 2. Update Fields 1-8 and related fields
+        // 1. Received / Payment
+        if (incoming.getReceivedPayment() != null && !incoming.getReceivedPayment().trim().isEmpty()) {
+            existing.setReceivedPayment(incoming.getReceivedPayment().trim());
+        }
+        // 2. Invoice Status
+        if (incoming.getInvoiceStatus() != null && !incoming.getInvoiceStatus().trim().isEmpty()) {
+            existing.setInvoiceStatus(incoming.getInvoiceStatus().trim());
+        }
+        // 3. Date (Must be stored as proper DATE)
+        if (incoming.getEntryDate() != null) {
+            existing.setEntryDate(incoming.getEntryDate());
+        } else if (existing.getEntryDate() == null) {
+            existing.setEntryDate(LocalDate.now());
+        }
+        // 4. Reference Type
+        if (incoming.getReferenceType() != null && !incoming.getReferenceType().trim().isEmpty()) {
+            existing.setReferenceType(incoming.getReferenceType().trim());
+        }
+        // 5. Reference Number / UTR
+        if (incoming.getReferenceNumber() != null) {
+            existing.setReferenceNumber(incoming.getReferenceNumber().trim());
+            existing.setRemarks(incoming.getReferenceNumber().trim());
+        }
+        // 6. Details / Reasons
+        if (incoming.getDetails() != null && !incoming.getDetails().trim().isEmpty()) {
+            existing.setDetails(incoming.getDetails().trim());
+        }
+        // 7. Transfer Mode
+        if (incoming.getTransferMode() != null && !incoming.getTransferMode().trim().isEmpty()) {
+            existing.setTransferMode(incoming.getTransferMode().trim().toUpperCase());
+        }
+        // 8. Payment Amount (Supports decimals e.g. 464582.50)
+        BigDecimal expAmt = incoming.getExpenditureAmount() != null ? incoming.getExpenditureAmount() : existing.getExpenditureAmount();
+        if (expAmt == null) expAmt = BigDecimal.ZERO;
+        existing.setExpenditureAmount(expAmt);
+
+        if (incoming.getAmountReceivedFrom() != null) {
+            existing.setAmountReceivedFrom(incoming.getAmountReceivedFrom());
+        }
+        if (incoming.getAutoNo() != null && incoming.getAutoNo() > 0) {
+            existing.setAutoNo(incoming.getAutoNo());
+            advanceSequenceIfGreater(incoming.getAutoNo());
+        }
+        if (incoming.getDueSheetNo() != null && !incoming.getDueSheetNo().trim().isEmpty()) {
+            existing.setDueSheetNo(incoming.getDueSheetNo().trim());
+        }
+        if (existing.getStatus() == null) {
+            existing.setStatus(DueSheet.DueSheetStatus.PENDING);
+        }
+        if (existing.getAdjustedAmount() == null) {
+            existing.setAdjustedAmount(BigDecimal.ZERO);
+        }
+        if (existing.getBalance() == null) {
+            existing.setBalance(existing.getExpenditureAmount().subtract(existing.getAdjustedAmount()));
+        }
+
+        // Save DueSheet and flush to ensure SQL execution
+        existing = dueSheetRepository.saveAndFlush(existing);
+
+        // 3. Re-select and verify saved values from database
+        DueSheet verifiedDue = dueSheetRepository.findById(existing.getId()).orElseThrow(
+            () -> new IllegalStateException("Verification failed: DueSheet record could not be re-selected after update")
+        );
+        if (incoming.getEntryDate() != null && !incoming.getEntryDate().equals(verifiedDue.getEntryDate())) {
+            throw new IllegalStateException("SQL Verification Failed: Date was not updated. Expected " + incoming.getEntryDate() + " but got " + verifiedDue.getEntryDate());
+        }
+        if (incoming.getExpenditureAmount() != null && incoming.getExpenditureAmount().compareTo(verifiedDue.getExpenditureAmount()) != 0) {
+            throw new IllegalStateException("SQL Verification Failed: Amount was not updated. Expected " + incoming.getExpenditureAmount() + " but got " + verifiedDue.getExpenditureAmount());
+        }
+
+        // 4. Critical Ledger Rule: Synchronize linked AccountTransaction
+        AccountTransaction linkedTx = null;
+        if (verifiedDue.getDueSheetNo() != null && !verifiedDue.getDueSheetNo().trim().isEmpty()) {
+            List<AccountTransaction> txs = transactionRepository.findByVoucherNo(verifiedDue.getDueSheetNo().trim());
+            if (txs != null && !txs.isEmpty()) {
+                linkedTx = txs.get(0);
+            }
+        }
+        if (linkedTx == null && verifiedDue.getAutoNo() != null && verifiedDue.getAutoNo() > 0) {
+            linkedTx = transactionRepository.findByAutoNo(verifiedDue.getAutoNo()).orElse(null);
+        }
+        if (linkedTx == null && id != null && id > 0) {
+            linkedTx = transactionRepository.findById(id).orElse(null);
+        }
+
+        AccountLedger dueLedger = accountLedgerRepository.findByLedgerName("Due Sheet").orElseGet(() -> {
+            return accountLedgerRepository.save(new AccountLedger("Due Sheet", "L013", false));
+        });
+
+        if (linkedTx == null) {
+            linkedTx = new AccountTransaction();
+            linkedTx.setCreatedAt(java.time.LocalDateTime.now());
+            linkedTx.setCreatedBy(verifiedDue.getCreatedBy() != null ? verifiedDue.getCreatedBy() : "Admin");
+        }
+
+        boolean isRec = "Received".equalsIgnoreCase(verifiedDue.getReceivedPayment());
+        BigDecimal finalAmt = verifiedDue.getExpenditureAmount() != null ? verifiedDue.getExpenditureAmount() : BigDecimal.ZERO;
+        AccountTransaction.TransactionMode txMode = "CASH".equalsIgnoreCase(verifiedDue.getTransferMode())
+                ? AccountTransaction.TransactionMode.CASH
+                : AccountTransaction.TransactionMode.BANK;
+
+        linkedTx.setLedger(dueLedger);
+        linkedTx.setAutoNo(verifiedDue.getAutoNo());
+        linkedTx.setVoucherNo(verifiedDue.getDueSheetNo());
+        linkedTx.setTransactionDate(verifiedDue.getEntryDate());
+        linkedTx.setDetails(verifiedDue.getDetails() != null ? verifiedDue.getDetails() : "Due Sheet Expense (General Account)");
+        linkedTx.setChequeNo(verifiedDue.getReferenceNumber() != null ? verifiedDue.getReferenceNumber() : "-");
+        linkedTx.setChequeDate(verifiedDue.getEntryDate());
+        linkedTx.setTransactionMode(txMode);
+        linkedTx.setBankAccountNo("11074361834");
+
+        if (isRec) {
+            linkedTx.setReceiptAmount(finalAmt);
+            linkedTx.setExpenditureAmount(BigDecimal.ZERO);
+        } else {
+            linkedTx.setReceiptAmount(BigDecimal.ZERO);
+            linkedTx.setExpenditureAmount(finalAmt);
+        }
+
+        linkedTx = transactionRepository.saveAndFlush(linkedTx);
+
+        // Verify linked transaction in database
+        AccountTransaction verifiedTx = transactionRepository.findById(linkedTx.getId()).orElseThrow(
+            () -> new IllegalStateException("Verification failed: Linked AccountTransaction could not be re-selected after update")
+        );
+        if (verifiedDue.getEntryDate() != null && !verifiedDue.getEntryDate().equals(verifiedTx.getTransactionDate())) {
+            throw new IllegalStateException("SQL Verification Failed: Linked transaction date mismatch");
+        }
+
+        return verifiedDue;
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public boolean deleteDueSheetRecord(Long id) {
+        DueSheet existing = null;
+        if (id != null && id > 0) {
+            existing = dueSheetRepository.findById(id).orElse(null);
+            if (existing == null) {
+                existing = dueSheetRepository.findByAutoNo(id).orElse(null);
+            }
+        }
+        if (existing == null && id != null && id > 0) {
+            AccountTransaction tx = transactionRepository.findById(id).orElse(null);
+            if (tx != null && tx.getVoucherNo() != null) {
+                existing = dueSheetRepository.findByDueSheetNoIgnoreCase(tx.getVoucherNo()).stream().findFirst().orElse(null);
+            }
+        }
+
+        String voucherNo = existing != null ? existing.getDueSheetNo() : null;
+        Long autoNo = existing != null ? existing.getAutoNo() : null;
+
+        if (existing != null) {
+            dueSheetRepository.delete(existing);
+            dueSheetRepository.flush();
+        }
+
+        // Delete ONLY the linked AccountTransaction
+        if (voucherNo != null && !voucherNo.trim().isEmpty()) {
+            List<AccountTransaction> txs = transactionRepository.findByVoucherNo(voucherNo.trim());
+            if (txs != null && !txs.isEmpty()) {
+                transactionRepository.deleteAll(txs);
+                transactionRepository.flush();
+            }
+        } else if (autoNo != null && autoNo > 0) {
+            transactionRepository.findByAutoNo(autoNo).ifPresent(tx -> {
+                transactionRepository.delete(tx);
+                transactionRepository.flush();
+            });
+        }
+
+        return true;
+    }
 }

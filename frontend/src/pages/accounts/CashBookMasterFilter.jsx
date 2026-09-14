@@ -480,43 +480,7 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
       );
 
       if (isDueSheetMode) {
-        const hasDue0001 = combined.some(t => 
-          (t.voucherNo && String(t.voucherNo).toUpperCase() === 'DS-0001') ||
-          (t.dueSheetNo && String(t.dueSheetNo).toUpperCase() === 'DS-0001')
-        );
-
-        if (!hasDue0001) {
-          const ds0001Record = {
-            id: 1,
-            _id: 1,
-            autoNo: 1,
-            autoNumber: 1,
-            isDueSheet: true,
-            entryType: 'DUESHEET',
-            dueSheetNo: 'DS-0001',
-            voucherNo: 'DS-0001',
-            transactionDate: startDate || new Date().toISOString().split('T')[0],
-            date: startDate || new Date().toISOString().split('T')[0],
-            details: 'Due Sheet Expense (General Account)',
-            particulars: 'Due Sheet Expense (General Account)',
-            receiptAmount: 0.00,
-            expenditureAmount: 464582.00,
-            amount: 464582.00,
-            transactionMode: 'BANK',
-            chequeNo: '-',
-            chequeDate: startDate || new Date().toISOString().split('T')[0],
-            referenceNumber: '-',
-            referenceType: 'Cheque',
-            invoiceStatus: 'Invoice received',
-            receivedPayment: 'Payment',
-            transferMode: 'BANK',
-            remarks: 'Due Sheet Payment from General Account',
-            ledger: { id: 0, ledgerName: 'Due Sheet' },
-            ledgerName: 'Due Sheet',
-            createdBy: 'Admin'
-          };
-          combined.unshift(ds0001Record);
-        }
+        // Real Due Sheet transactions loaded directly from SQL API and local state
       }
 
       setTransactions(combined.sort((a, b) => new Date(a.transactionDate) - new Date(b.transactionDate)));
