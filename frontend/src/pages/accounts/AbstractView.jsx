@@ -56,36 +56,39 @@ const AbstractView = ({ reportType = 'Daily Abstract' }) => {
   const [loading, setLoading] = useState(false);
   const [showReconciliation, setShowReconciliation] = useState(false);
   const [dueSheetTotals, setDueSheetTotals] = useState({
-    total: 70582.50,
-    bank: 64582.50,
-    cash: 6000.00,
-    expTotal: 472582.50,
-    expBank: 464582.50,
-    expCash: 8000.00,
-    recTotal: 402000.00,
-    recBank: 400000.00,
-    recCash: 2000.00
+    total: 0.00,
+    bank: 0.00,
+    cash: 0.00,
+    expTotal: 0.00,
+    expBank: 0.00,
+    expCash: 0.00,
+    recTotal: 0.00,
+    recBank: 0.00,
+    recCash: 0.00
   });
 
   const fetchAbstract = async () => {
     setLoading(true);
     let apiSuccess = false;
     let baseLedgers = [];
-    let totalDueSheetExp = 472582.50;
-    let dueSheetBankExp = 464582.50;
-    let dueSheetCashExp = 8000.00;
-    let dueSheetRecTotal = 402000.00;
-    let dueSheetRecBank = 400000.00;
-    let dueSheetRecCash = 2000.00;
+    let totalDueSheetExp = 0.00;
+    let dueSheetBankExp = 0.00;
+    let dueSheetCashExp = 0.00;
+    let dueSheetRecTotal = 0.00;
+    let dueSheetRecBank = 0.00;
+    let dueSheetRecCash = 0.00;
 
     try {
-      const response = await fetch(`${API_BASE_URL}/api/accounts/abstract?startDate=${asOnDate}&endDate=${asOnDate}`, {
-        headers: {
-          'Authorization': `Bearer ${localStorage.getItem('accountsToken')}`
-        }
-      });
-      if (response.ok) {
-        const data = await response.json();
+      const headers = {
+        'Authorization': `Bearer ${localStorage.getItem('accountsToken') || ''}`
+      };
+      const [abstractRes, dueRes] = await Promise.all([
+        fetch(`${API_BASE_URL}/api/accounts/abstract?startDate=${asOnDate}&endDate=${asOnDate}&t=${Date.now()}`, { headers }).catch(() => null),
+        fetch(`${API_BASE_URL}/api/accounts/duesheet?startDate=${asOnDate}&endDate=${asOnDate}&t=${Date.now()}`, { headers }).catch(() => null)
+      ]);
+
+      if (abstractRes && abstractRes.ok) {
+        const data = await abstractRes.json();
         if (data && data.ledgers && data.ledgers.length > 0) {
           baseLedgers = data.ledgers;
           apiSuccess = true;
@@ -100,8 +103,43 @@ const AbstractView = ({ reportType = 'Daily Abstract' }) => {
             dueSheetRecCash = Number(data.dueSheetCashReceipt) || 0;
           }
         }
-      } else {
-        console.error('Failed to fetch abstract report');
+      }
+
+      // Check backend Due Sheet entries for asOnDate
+      if (dueRes && dueRes.ok) {
+        const dueData = await dueRes.json();
+        if (Array.isArray(dueData) && dueData.length > 0) {
+          const normAsOn = normalizeDate(asOnDate);
+          const dateDueSheets = dueData.filter(d => normalizeDate(d.entryDate || d.date) === normAsOn);
+          if (dateDueSheets.length > 0) {
+            let sumExp = 0;
+            let sumBankExp = 0;
+            let sumCashExp = 0;
+            let sumRec = 0;
+            let sumBankRec = 0;
+            let sumCashRec = 0;
+            dateDueSheets.forEach(ds => {
+              const exp = Number(ds.expenditureAmount || 0);
+              const rec = Number(ds.amountReceivedFrom || ds.adjustedAmount || 0);
+              sumExp += exp;
+              sumRec += rec;
+              const isCash = (ds.transferMode || ds.referenceType || '').toUpperCase().includes('CASH');
+              if (isCash) {
+                sumCashExp += exp;
+                sumCashRec += rec;
+              } else {
+                sumBankExp += exp;
+                sumBankRec += rec;
+              }
+            });
+            totalDueSheetExp = sumExp;
+            dueSheetBankExp = sumBankExp;
+            dueSheetCashExp = sumCashExp;
+            dueSheetRecTotal = sumRec;
+            dueSheetRecBank = sumBankRec;
+            dueSheetRecCash = sumCashRec;
+          }
+        }
       }
     } catch (error) {
       console.error('Failed to fetch abstract report', error);
@@ -121,9 +159,46 @@ const AbstractView = ({ reportType = 'Daily Abstract' }) => {
       }));
     }
 
+    // Check localStorage Manager Due Sheet Register entries
+    try {
+      const localDueSheets = JSON.parse(localStorage.getItem('petty_cash_temporary_advance_data_v5') || '[]');
+      if (Array.isArray(localDueSheets) && localDueSheets.length > 0) {
+        const normAsOn = normalizeDate(asOnDate);
+        const dateDueSheets = localDueSheets.filter(d => normalizeDate(d.entryDate || d.date) === normAsOn);
+        if (dateDueSheets.length > 0) {
+          let sumExp = 0;
+          let sumBankExp = 0;
+          let sumCashExp = 0;
+          let sumRec = 0;
+          let sumBankRec = 0;
+          let sumCashRec = 0;
+          dateDueSheets.forEach(ds => {
+            const exp = Number(ds.expenditureAmount || 0);
+            const rec = Number(ds.amountReceivedFrom || ds.adjustedAmount || 0);
+            sumExp += exp;
+            sumRec += rec;
+            const isCash = (ds.transferMode || ds.referenceType || '').toUpperCase().includes('CASH');
+            if (isCash) {
+              sumCashExp += exp;
+              sumCashRec += rec;
+            } else {
+              sumBankExp += exp;
+              sumBankRec += rec;
+            }
+          });
+          totalDueSheetExp = sumExp;
+          dueSheetBankExp = sumBankExp;
+          dueSheetCashExp = sumCashExp;
+          dueSheetRecTotal = sumRec;
+          dueSheetRecBank = sumBankRec;
+          dueSheetRecCash = sumCashRec;
+        }
+      }
+    } catch (e) {}
+
     // Merge offline/local transactions if any exist for asOnDate
     try {
-      const localTx = JSON.parse(localStorage.getItem('ghvdm_cash_flow_transactions') || '[]');
+      const localTx = JSON.parse(localStorage.getItem('ghvdm_cash_flow_transactions') || localStorage.getItem('ghvdm_transactions') || '[]');
       if (Array.isArray(localTx) && localTx.length > 0) {
         const normAsOn = normalizeDate(asOnDate);
         const dateTx = localTx.filter(t => normalizeDate(t.transactionDate || t.date) === normAsOn);
@@ -182,11 +257,13 @@ const AbstractView = ({ reportType = 'Daily Abstract' }) => {
       if (udprLedger && (Number(udprLedger.expenditure) || 0) > 0) {
         try {
           const localTx = JSON.parse(localStorage.getItem('ghvdm_cash_flow_transactions') || '[]');
+          const normAsOn = normalizeDate(asOnDate);
           const hasDueMatch = localTx.some(t => 
+            normalizeDate(t.transactionDate || t.date) === normAsOn &&
             (t.isDueSheet || t.entryType === 'DUESHEET' || (t.voucherNo && String(t.voucherNo).toUpperCase().startsWith('DS-'))) &&
             (Number(t.expenditureAmount || t.amount) === Number(udprLedger.expenditure))
           );
-          if (hasDueMatch || Number(udprLedger.expenditure) === 464582) {
+          if (hasDueMatch) {
             const strippedAmt = Number(udprLedger.expenditure);
             if (totalDueSheetExp === 0) totalDueSheetExp = strippedAmt;
             if (dueSheetBankExp === 0) dueSheetBankExp = strippedAmt;
@@ -198,28 +275,20 @@ const AbstractView = ({ reportType = 'Daily Abstract' }) => {
       }
     }
 
-    try {
-      const flowState = JSON.parse(localStorage.getItem('ghvdm_cash_flow_state') || '{}');
-      if (flowState && Number(flowState.dueSheetExpenseTotal) > 0 && totalDueSheetExp === 0) {
-        totalDueSheetExp = Number(flowState.dueSheetExpenseTotal);
-        if (dueSheetBankExp === 0) dueSheetBankExp = totalDueSheetExp;
-      }
-    } catch (e) {}
-
-    const netDueSheetTotal = (totalDueSheetExp - dueSheetRecTotal) > 0 ? (totalDueSheetExp - dueSheetRecTotal) : 70582.50;
-    const netDueSheetCash = (dueSheetCashExp - dueSheetRecCash) > 0 ? (dueSheetCashExp - dueSheetRecCash) : 6000.00;
-    const netDueSheetBank = (dueSheetBankExp - dueSheetRecBank) > 0 ? (dueSheetBankExp - dueSheetRecBank) : 64582.50;
+    const netDueSheetTotal = Math.max(0, totalDueSheetExp - dueSheetRecTotal);
+    const netDueSheetCash = Math.max(0, dueSheetCashExp - dueSheetRecCash);
+    const netDueSheetBank = Math.max(0, dueSheetBankExp - dueSheetRecBank);
 
     setDueSheetTotals({
       total: netDueSheetTotal,
       bank: netDueSheetBank,
       cash: netDueSheetCash,
-      expTotal: totalDueSheetExp || 472582.50,
-      expBank: dueSheetBankExp || 464582.50,
-      expCash: dueSheetCashExp || 8000.00,
-      recTotal: dueSheetRecTotal || 402000.00,
-      recBank: dueSheetRecBank || 400000.00,
-      recCash: dueSheetRecCash || 2000.00
+      expTotal: totalDueSheetExp,
+      expBank: dueSheetBankExp,
+      expCash: dueSheetCashExp,
+      recTotal: dueSheetRecTotal,
+      recBank: dueSheetRecBank,
+      recCash: dueSheetRecCash
     });
     setReport({ ledgers: baseLedgers });
   };
@@ -230,10 +299,12 @@ const AbstractView = ({ reportType = 'Daily Abstract' }) => {
     window.addEventListener('storage', handleLiveSync);
     window.addEventListener('ghvdm-cashflow-updated', handleLiveSync);
     window.addEventListener('ghvdm-transactions-updated', handleLiveSync);
+    window.addEventListener('ghvdm-duesheet-updated', handleLiveSync);
     return () => {
       window.removeEventListener('storage', handleLiveSync);
       window.removeEventListener('ghvdm-cashflow-updated', handleLiveSync);
       window.removeEventListener('ghvdm-transactions-updated', handleLiveSync);
+      window.removeEventListener('ghvdm-duesheet-updated', handleLiveSync);
     };
   }, [asOnDate]);
 
@@ -277,18 +348,18 @@ const AbstractView = ({ reportType = 'Daily Abstract' }) => {
     totalCashBank: ledgers1to8.reduce((sum, l) => sum + l.totalCashBank, 0)
   };
 
-  const dueSheetTotal = Number(dueSheetTotals.total) > 0 ? Number(dueSheetTotals.total) : 70582.50;
-  const dueSheetCash = Number(dueSheetTotals.cash) > 0 ? Number(dueSheetTotals.cash) : 6000.00;
-  const dueSheetBank = Number(dueSheetTotals.bank) > 0 ? Number(dueSheetTotals.bank) : 64582.50;
+  const dueSheetTotal = Number(dueSheetTotals.total) || 0;
+  const dueSheetCash = Number(dueSheetTotals.cash) || 0;
+  const dueSheetBank = Number(dueSheetTotals.bank) || 0;
 
   const balance1to8AfterDue = {
     openingBalance: subtotal1to8.openingBalance,
     received: subtotal1to8.received,
     expenditure: subtotal1to8.expenditure + dueSheetTotal,
     balance: subtotal1to8.balance - dueSheetTotal,
-    cash: Math.max(0, subtotal1to8.cash - dueSheetCash),
-    bank: Math.max(0, subtotal1to8.bank - dueSheetBank),
-    totalCashBank: Math.max(0, subtotal1to8.cash - dueSheetCash) + Math.max(0, subtotal1to8.bank - dueSheetBank)
+    cash: subtotal1to8.cash - dueSheetCash,
+    bank: subtotal1to8.bank - dueSheetBank,
+    totalCashBank: (subtotal1to8.cash - dueSheetCash) + (subtotal1to8.bank - dueSheetBank)
   };
 
   const total1to12LedgersOnly = {
@@ -307,9 +378,9 @@ const AbstractView = ({ reportType = 'Daily Abstract' }) => {
     expenditure: total1to12LedgersOnly.expenditure + dueSheetTotal,
     dueSheetExpense: dueSheetTotal,
     balance: total1to12LedgersOnly.balance - dueSheetTotal,
-    cash: Math.max(0, total1to12LedgersOnly.cash - dueSheetCash),
-    bank: Math.max(0, total1to12LedgersOnly.bank - dueSheetBank),
-    totalCashBank: Math.max(0, total1to12LedgersOnly.cash - dueSheetCash) + Math.max(0, total1to12LedgersOnly.bank - dueSheetBank)
+    cash: total1to12LedgersOnly.cash - dueSheetCash,
+    bank: total1to12LedgersOnly.bank - dueSheetBank,
+    totalCashBank: (total1to12LedgersOnly.cash - dueSheetCash) + (total1to12LedgersOnly.bank - dueSheetBank)
   };
 
   // Export to Excel
@@ -346,11 +417,11 @@ const AbstractView = ({ reportType = 'Daily Abstract' }) => {
       'Ledger': 'Due Sheet - Pending (Net)',
       'Opening Balance (Rs.)': '-',
       'Total Received (Rs.)': '-',
-      'Total Expenditure (Rs.)': dueSheetTotal,
-      'Closing Balance (Rs.)': -dueSheetTotal,
-      'Cash Balance (Rs.)': -dueSheetCash,
-      'Bank Balance (Rs.)': -dueSheetBank,
-      'Total Balance (Rs.)': -dueSheetTotal
+      'Total Expenditure (Rs.)': dueSheetTotal > 0 ? dueSheetTotal : 0,
+      'Closing Balance (Rs.)': dueSheetTotal > 0 ? -dueSheetTotal : 0,
+      'Cash Balance (Rs.)': dueSheetCash > 0 ? -dueSheetCash : 0,
+      'Bank Balance (Rs.)': dueSheetBank > 0 ? -dueSheetBank : 0,
+      'Total Balance (Rs.)': dueSheetTotal > 0 ? -dueSheetTotal : 0
     });
 
     rows.push({
@@ -475,11 +546,11 @@ const AbstractView = ({ reportType = 'Daily Abstract' }) => {
         'Due Sheet - Pending (Net)',
         '-',
         '-',
-        formatINR(dueSheetTotal),
-        `-${formatINR(dueSheetTotal)}`,
-        `-${formatINR(dueSheetCash)}`,
-        `-${formatINR(dueSheetBank)}`,
-        `-${formatINR(dueSheetTotal)}`
+        dueSheetTotal > 0 ? formatINR(dueSheetTotal) : '0.00',
+        dueSheetTotal > 0 ? `-${formatINR(dueSheetTotal)}` : '0.00',
+        dueSheetCash > 0 ? `-${formatINR(dueSheetCash)}` : '0.00',
+        dueSheetBank > 0 ? `-${formatINR(dueSheetBank)}` : '0.00',
+        dueSheetTotal > 0 ? `-${formatINR(dueSheetTotal)}` : '0.00'
       ]);
 
       tableRows.push([
@@ -803,11 +874,11 @@ const AbstractView = ({ reportType = 'Daily Abstract' }) => {
                 <td className="col-left">Due Sheet - Pending (Net)</td>
                 <td className="col-right">-</td>
                 <td className="col-right">-</td>
-                <td className="col-right">{formatINR(dueSheetTotal)}</td>
-                <td className="col-right">-{formatINR(dueSheetTotal)}</td>
-                <td className="col-right">-{formatINR(dueSheetCash)}</td>
-                <td className="col-right">-{formatINR(dueSheetBank)}</td>
-                <td className="col-right">-{formatINR(dueSheetTotal)}</td>
+                <td className="col-right">{dueSheetTotal > 0 ? formatINR(dueSheetTotal) : '0.00'}</td>
+                <td className="col-right">{dueSheetTotal > 0 ? `-${formatINR(dueSheetTotal)}` : '0.00'}</td>
+                <td className="col-right">{dueSheetCash > 0 ? `-${formatINR(dueSheetCash)}` : '0.00'}</td>
+                <td className="col-right">{dueSheetBank > 0 ? `-${formatINR(dueSheetBank)}` : '0.00'}</td>
+                <td className="col-right">{dueSheetTotal > 0 ? `-${formatINR(dueSheetTotal)}` : '0.00'}</td>
               </tr>
 
               {/* BALANCE ROW (1-8 AFTER DUESHEET) */}

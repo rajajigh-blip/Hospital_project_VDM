@@ -283,6 +283,9 @@ const ManagerDueSheetRegister = () => {
 
   const saveToLocalStorage = (data) => {
     localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(data));
+    window.dispatchEvent(new CustomEvent('ghvdm-duesheet-updated', { detail: data }));
+    window.dispatchEvent(new CustomEvent('ghvdm-transactions-updated', { detail: data }));
+    window.dispatchEvent(new CustomEvent('ghvdm-cashflow-updated', { detail: data }));
   };
 
   const showToast = (type, message, title = '') => {
@@ -583,6 +586,14 @@ const ManagerDueSheetRegister = () => {
   const handleDeleteDueSheet = (dueSheetNo) => {
     executeWithAdminPermission(`Delete Due Sheet ${dueSheetNo}`, () => {
       if (window.confirm(`Are you sure you want to delete Due Sheet ${dueSheetNo}?`)) {
+        const target = dueSheets.find(d => d.dueSheetNo === dueSheetNo);
+        if (target && target.id) {
+          const token = localStorage.getItem('accountsToken');
+          fetch(`${API_BASE_URL}/api/accounts/duesheet/${target.id}`, {
+            method: 'DELETE',
+            headers: token ? { 'Authorization': `Bearer ${token}` } : {}
+          }).catch(err => console.warn('Backend DELETE error', err));
+        }
         const updated = dueSheets.filter(d => d.dueSheetNo !== dueSheetNo);
         setDueSheets(updated);
         saveToLocalStorage(updated);
