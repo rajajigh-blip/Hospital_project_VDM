@@ -82,6 +82,12 @@ const AbstractView = ({ reportType = 'Daily Abstract' }) => {
     let dueSheetRecBank = 0.00;
     let dueSheetRecCash = 0.00;
 
+    let sumBankExp = 0;
+    let sumCashExp = 0;
+    let sumBankRec = 0;
+    let sumCashRec = 0;
+    const seenDueKeys = new Set();
+
     const normAsOn = normalizeDate(asOnDate) || new Date().toISOString().split('T')[0];
     let allTxData = null;
 
@@ -116,12 +122,6 @@ const AbstractView = ({ reportType = 'Daily Abstract' }) => {
       }
 
       // Accumulate Due Sheet entries up to asOnDate from txRes, dueRes, and localStorage with deduplication
-      let sumBankExp = 0;
-      let sumCashExp = 0;
-      let sumBankRec = 0;
-      let sumCashRec = 0;
-      const seenDueKeys = new Set();
-
       // 1. Process account_transaction table (txRes)
       if (txRes && txRes.ok) {
         const txData = await txRes.json();
