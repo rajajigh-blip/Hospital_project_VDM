@@ -574,6 +574,29 @@ export default function CashBookEntryForm({
         }
       }
 
+      // Also delete linked transaction from account_transaction if DueSheet
+      if (editTransaction.isDueSheet || entryType === 'DUESHEET') {
+        try {
+          const token = localStorage.getItem('accountsToken') || localStorage.getItem('token') || '';
+          const headers = { ...(token ? { 'Authorization': `Bearer ${token}` } : {}) };
+          const lookupRes = await fetch(`${API_BASE_URL}/api/accounts/transactions?startDate=2000-01-01&endDate=2099-12-31`, { headers });
+          if (lookupRes.ok) {
+            const list = await lookupRes.json();
+            const vNo = editTransaction.dueSheetNo || editTransaction.voucherNo;
+            const aNo = editTransaction.autoNo || editTransaction.autoNumber;
+            const match = (Array.isArray(list) ? list : []).find(st => 
+              (vNo && st.voucherNo === vNo) ||
+              (aNo && st.autoNo && Number(st.autoNo) === Number(aNo))
+            );
+            if (match && match.id && String(match.id) !== String(txId)) {
+              await fetch(`${API_BASE_URL}/api/accounts/transactions/${match.id}`, { method: 'DELETE', headers });
+            }
+          }
+        } catch (linkDelErr) {
+          console.warn('Linked transaction delete notice:', linkDelErr);
+        }
+      }
+
       // Revert in DUE_SHEET_STORAGE_KEY if DueSheet
       if (editTransaction.isDueSheet || entryType === 'DUESHEET') {
         try {
@@ -902,6 +925,34 @@ export default function CashBookEntryForm({
         } else {
           const errText = await apiRes.text();
           throw new Error(errText || `Failed to save Due Sheet entry in SQL (Status ${apiRes.status})`);
+        }
+
+        // Also ensure linked transaction in account_transaction table is updated
+        try {
+          const txLookupRes = await fetch(`${API_BASE_URL}/api/accounts/transactions?startDate=2000-01-01&endDate=2099-12-31`, { headers });
+          if (txLookupRes.ok) {
+            const serverList = await txLookupRes.json();
+            const foundMatch = (Array.isArray(serverList) ? serverList : []).find(st => 
+              (st.voucherNo && st.voucherNo === currentDueSheetNo) ||
+              (st.autoNo && parsedAutoNo && Number(st.autoNo) === Number(parsedAutoNo)) ||
+              (numericId && Number(st.id) === Number(numericId))
+            );
+            if (foundMatch && foundMatch.id) {
+              await fetch(`${API_BASE_URL}/api/accounts/transactions/${foundMatch.id}`, {
+                method: 'PUT',
+                headers,
+                body: JSON.stringify({ ...apiPayload, id: foundMatch.id, voucherNo: currentDueSheetNo })
+              });
+            } else {
+              await fetch(`${API_BASE_URL}/api/accounts/transactions`, {
+                method: 'POST',
+                headers,
+                body: JSON.stringify({ ...apiPayload, voucherNo: currentDueSheetNo })
+              });
+            }
+          }
+        } catch (syncTxErr) {
+          console.warn('Account transaction sync notice:', syncTxErr);
         }
       } else {
         let endpoint = numericId 
