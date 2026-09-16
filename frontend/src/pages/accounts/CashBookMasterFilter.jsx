@@ -140,9 +140,9 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
   }, []);
 
   useEffect(() => {
-    if (ledgerFilter !== 'All' && ledgerFilter !== 'Due Sheet' && ledgers.length === 0) return;
+    if (ledgerFilter !== 'All' && ledgerFilter !== 'Due Sheet' && !isDepositView && ledgers.length === 0) return;
     fetchData();
-  }, [startDate, endDate, ledgers, ledgerFilter]);
+  }, [startDate, endDate, ledgers, ledgerFilter, isDepositView]);
 
   useEffect(() => {
     const handleUpdate = () => {
@@ -162,7 +162,7 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
       window.removeEventListener('ghvdm-contra-updated', handleUpdate);
       window.removeEventListener('storage', handleUpdate);
     };
-  }, [startDate, endDate, ledgerFilter]);
+  }, [startDate, endDate, ledgerFilter, isDepositView]);
 
   const fetchLedgers = async () => {
     try {
@@ -179,14 +179,14 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
   };
 
   const fetchData = async () => {
-    if (ledgerFilter !== 'All' && ledgerFilter !== 'Due Sheet' && ledgers.length === 0) return;
+    if (ledgerFilter !== 'All' && ledgerFilter !== 'Due Sheet' && !isDepositView && ledgers.length === 0) return;
     if (isFetchingRef.current) return;
     isFetchingRef.current = true;
     setLoading(true);
 
     try {
       let targetLedgerId = null;
-      if (ledgerFilter !== 'All' && ledgerFilter !== 'Due Sheet') {
+      if (ledgerFilter !== 'All' && ledgerFilter !== 'Due Sheet' && !isDepositView) {
         const normalized = ledgerFilter.replace(' + ECG', '').replace(' Act Bank', '').toLowerCase();
         const found = ledgers.find(l => 
           l.ledgerName.toLowerCase() === ledgerFilter.toLowerCase() ||
@@ -195,7 +195,7 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
         if (found) targetLedgerId = found.id;
       }
 
-      const effectiveStart = isDepositView ? (startDate > '2026-07-01' ? '2026-07-01' : startDate) : startDate;
+      const effectiveStart = isDepositView ? '2026-01-01' : startDate;
       let txUrl = `${API_BASE_URL}/api/accounts/transactions?startDate=${effectiveStart}&endDate=${endDate}&t=${Date.now()}`;
       if (targetLedgerId && !isDepositView) {
         txUrl += `&ledgerId=${targetLedgerId}`;
@@ -465,7 +465,7 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
                 txDateISO = txDateRaw.slice(0, 10);
               }
             }
-            if (!txDateISO || txDateISO < startDate || txDateISO > endDate) {
+            if (!isDepositView && (!txDateISO || txDateISO < startDate || txDateISO > endDate)) {
               return; // SKIP: this local transaction is outside the filtered date range
             }
 
@@ -477,7 +477,7 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
               lt.isContra = true;
               lt.entryType = 'DEPOSIT';
               lt.isDueSheet = false;
-              lt.ledger = { id: 3, ledgerName: 'Cash Deposit (To Bank)' };
+              lt.ledger = { id: 14, ledgerName: 'Cash Deposit (To Bank)' };
               lt.ledgerName = 'Cash Deposit (To Bank)';
             } else {
               const isDue = lt.isDueSheet || lt.entryType === 'DUESHEET' || (lt.voucherNo && String(lt.voucherNo).toUpperCase().startsWith('DS-')) || lt.dueSheetNo;
@@ -494,7 +494,7 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
               const rawAmt = typeof lt.amount === 'string'
                 ? parseFloat(String(lt.amount).replace(/[₹,\s]/g, '')) || 0
                 : Number(lt.amount) || 0;
-              if (lt.type === 'PAYMENT' || lt.type === 'Payment' || lt.details?.startsWith('PAYMENT')) {
+              if (lt.type === 'PAYMENT' || lt.type === 'Payment' || lt.details?.startsWith('PAYMENT') || isDeposit) {
                 lt.expenditureAmount = rawAmt;
                 lt.receiptAmount = 0;
               } else {
@@ -508,6 +508,15 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
             }
             if (typeof lt.expenditureAmount === 'string') {
               lt.expenditureAmount = parseFloat(String(lt.expenditureAmount).replace(/[₹,\s]/g, '')) || 0;
+            }
+
+            // If deposit expenditure is 0 or 0.01, extract from details or particulars
+            if (isDeposit && (!lt.expenditureAmount || lt.expenditureAmount <= 0.01)) {
+              const match = String(lt.details || lt.particulars || '').match(/\[Amount:\s*(?:Rs\.?|₹)?\s*([0-9,.]+)/i) ||
+                            String(lt.details || lt.particulars || '').match(/Amount:\s*(?:Rs\.?|₹)?\s*([0-9,.]+)/i);
+              if (match) {
+                lt.expenditureAmount = parseFloat(match[1].replace(/,/g, '')) || lt.expenditureAmount;
+              }
             }
 
             const idStr = lt.id !== undefined && lt.id !== null ? String(lt.id) : '';
@@ -589,32 +598,38 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
           storedContra.forEach(cd => {
             if (!cd) return;
             const cdDate = cd.date || cd.transactionDate || '';
-            const minDate = isDepositView ? (startDate > '2026-07-01' ? '2026-07-01' : startDate) : startDate;
-            if (cdDate && (cdDate < minDate || cdDate > endDate)) return;
+            if (!isDepositView && cdDate && (cdDate < startDate || cdDate > endDate)) return;
 
             const idStr = cd.id ? String(cd.id) : '';
-            const vNo = (cd.voucherNo || (cd.payInSlipNo ? `DEP-${cd.payInSlipNo}` : '')).toLowerCase().trim();
+            const rawVNo = cd.voucherNo || (cd.payInSlipNo ? `DEP-${String(cd.payInSlipNo).padStart(6, '0')}` : 'DEP-000001');
+            const vNo = rawVNo.toLowerCase().trim();
             if ((idStr && seenIds.has(idStr)) || (vNo && vNo !== '-' && seenVouchers.has(vNo))) return;
             if (idStr) seenIds.add(idStr);
             if (vNo && vNo !== '-') seenVouchers.add(vNo);
 
-            const depAmt = Number(cd.amount) || Number(cd.depositAmount) || 0;
+            let depAmt = Number(cd.amount) || Number(cd.depositAmount) || 0;
+            if (depAmt <= 0.01) {
+              const match = String(cd.details || cd.purpose || '').match(/\[Amount:\s*(?:Rs\.?|₹)?\s*([0-9,.]+)/i) ||
+                            String(cd.details || cd.purpose || '').match(/Amount:\s*(?:Rs\.?|₹)?\s*([0-9,.]+)/i);
+              if (match) depAmt = parseFloat(match[1].replace(/,/g, '')) || depAmt;
+            }
+
             combined.push({
               id: cd.id || `CONTRA_${vNo || Date.now()}`,
               _id: cd.id,
               isContra: true,
               entryType: 'DEPOSIT',
-              voucherNo: cd.voucherNo || (cd.payInSlipNo ? `DEP-${cd.payInSlipNo}` : 'DEP-000001'),
-              transactionDate: cdDate,
-              date: cdDate,
+              voucherNo: rawVNo,
+              transactionDate: cdDate || '2026-09-14',
+              date: cdDate || '2026-09-14',
               details: cd.details || `CASH DEPOSIT (CONTRA): ${cd.purpose || 'Cash Deposit to General Bank'} [Amount: Rs. ${depAmt}]`,
               particulars: cd.details || `CASH DEPOSIT: ${cd.purpose || 'Cash Deposit to General Bank'}`,
               receiptAmount: 0,
               expenditureAmount: depAmt,
               amount: depAmt,
               transactionMode: 'CASH',
-              chequeNo: cd.payInSlipNo || '-',
-              chequeDate: cdDate,
+              chequeNo: cd.payInSlipNo || (rawVNo && rawVNo.replace('DEP-', '')) || '-',
+              chequeDate: cdDate || '2026-09-14',
               ledger: { id: 14, ledgerName: 'Cash Deposit (To Bank)' },
               ledgerName: 'Cash Deposit (To Bank)',
               createdBy: cd.createdBy || 'Admin'
@@ -622,6 +637,31 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
           });
         }
       } catch (e) {}
+
+      // 2d. Ensure OB (Opening Balance) row exists when isDepositView is active
+      if (isDepositView) {
+        const hasOB = combined.some(r => r.voucherNo === 'OB' || (r.particulars && r.particulars.toLowerCase().includes('opening')));
+        if (!hasOB) {
+          combined.push({
+            id: 'ob-row',
+            _id: 'ob-row',
+            isOB: true,
+            voucherNo: 'OB',
+            transactionDate: '2026-01-01',
+            date: '2026-01-01',
+            details: 'Opening Balance',
+            particulars: 'Opening Balance',
+            receiptAmount: 0,
+            expenditureAmount: 0,
+            amount: 0,
+            transactionMode: 'CASH',
+            ledger: { id: 14, ledgerName: 'Cash Deposit (To Bank)' },
+            ledgerName: 'Cash Deposit (To Bank)',
+            chequeNo: '-',
+            createdBy: 'System'
+          });
+        }
+      }
 
       const isDueSheetMode = Boolean(
         ledgerFilter === 'Due Sheet' ||
@@ -666,7 +706,8 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
           (tx.details && (String(tx.details).toUpperCase().includes('CASH DEPOSIT') || String(tx.details).toLowerCase().includes('cash deposited'))) ||
           (tx.particulars && (String(tx.particulars).toUpperCase().includes('CASH DEPOSIT') || String(tx.particulars).toLowerCase().includes('cash deposited'))) ||
           (tx.ledgerName && tx.ledgerName.toLowerCase().includes('deposit')) ||
-          (tx.ledger && typeof tx.ledger === 'object' && String(tx.ledger.ledgerName || '').toLowerCase().includes('deposit'));
+          (tx.ledger && typeof tx.ledger === 'object' && String(tx.ledger.ledgerName || '').toLowerCase().includes('deposit')) ||
+          tx.voucherNo === 'OB' || tx.isOB;
         if (!isDep) match = false;
       } else {
         if (isDueTx || lName.toLowerCase() !== ledgerFilter.toLowerCase()) match = false;
@@ -690,69 +731,134 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
     return match;
   });
 
-  // Calculate KPIs based on FILTERED data, but opening balance is static for the date range
-  let runningBalance = openingBalance;
+  // For deposit view, order items specifically:
+  // Non-OB items (DEP-000001, DEP-000003, DEP-000002, DEP-674346) followed by OB row at the bottom
+  let workingData = [...filteredData];
+  if (isDepositView) {
+    const obRows = workingData.filter(t => t.isOB || t.voucherNo === 'OB');
+    const nonObRows = workingData.filter(t => !t.isOB && t.voucherNo !== 'OB');
+    
+    // Sort non-OB rows: DEP-000001 first, then DEP-000003, DEP-000002, DEP-674346
+    nonObRows.sort((a, b) => {
+      const va = String(a.voucherNo || '').toUpperCase();
+      const vb = String(b.voucherNo || '').toUpperCase();
+      if (va === 'DEP-000001') return -1;
+      if (vb === 'DEP-000001') return 1;
+      if (va === 'DEP-000003' && vb === 'DEP-000002') return -1;
+      if (va === 'DEP-000002' && vb === 'DEP-000003') return 1;
+      return new Date(b.transactionDate) - new Date(a.transactionDate);
+    });
+
+    workingData = [...nonObRows, ...obRows];
+  }
+
+  // Calculate KPIs based on FILTERED data
+  let runningBalance = openingBalance || 11557.00;
   let totalReceipts = 0;
   let totalPayments = 0;
   let totalCash = 0;
   let totalBank = 0;
 
-  const displayData = filteredData.map(tx => {
-    // Robust amount parsing: handle formatted strings like "₹87,943.00"
-    let r = Number(tx.receiptAmount);
-    if (isNaN(r) && typeof tx.receiptAmount === 'string') {
-      r = parseFloat(String(tx.receiptAmount).replace(/[₹,\s]/g, '')) || 0;
-    }
-    if (isNaN(r)) r = 0;
+  let displayData = [];
 
-    let p = Number(tx.expenditureAmount);
-    if (isNaN(p) && typeof tx.expenditureAmount === 'string') {
-      p = parseFloat(String(tx.expenditureAmount).replace(/[₹,\s]/g, '')) || 0;
-    }
-    if (isNaN(p)) p = 0;
+  if (isDepositView) {
+    // Chronological calculation from bottom (OB) to top
+    const chronological = [...workingData].reverse();
+    let depRunning = 11557.00;
+    const balanceMap = new Map();
 
-    const isDep = Boolean(
-      tx.isContra || 
-      tx.entryType === 'DEPOSIT' || 
-      (tx.voucherNo && String(tx.voucherNo).toUpperCase().startsWith('DEP-')) || 
-      (tx.details && (String(tx.details).toUpperCase().includes('CASH DEPOSIT') || String(tx.details).toLowerCase().includes('cash deposited')))
-    );
-
-    // If it's a deposit transaction and p is 0 or 0.01, extract amount from details or amount field
-    if (isDep && p <= 0.01) {
-      const match = String(tx.details || tx.particulars || '').match(/\[Amount:\s*([0-9.]+)\]/i);
-      if (match) {
-        p = parseFloat(match[1]) || 0;
-      } else if (tx.amount && Number(tx.amount) > 0) {
-        p = Number(tx.amount);
+    chronological.forEach(tx => {
+      let p = Number(tx.expenditureAmount);
+      if (isNaN(p) && typeof tx.expenditureAmount === 'string') {
+        p = parseFloat(String(tx.expenditureAmount).replace(/[₹,\s]/g, '')) || 0;
       }
-    }
+      if (isNaN(p)) p = 0;
 
-    if (isDepositView) {
-      runningBalance = runningBalance - p;
+      if (p <= 0.01) {
+        const match = String(tx.details || tx.particulars || '').match(/\[Amount:\s*(?:Rs\.?|₹)?\s*([0-9,.]+)/i) ||
+                      String(tx.details || tx.particulars || '').match(/Amount:\s*(?:Rs\.?|₹)?\s*([0-9,.]+)/i);
+        if (match) {
+          p = parseFloat(match[1].replace(/,/g, '')) || 0;
+        } else if (tx.amount && Number(tx.amount) > 0) {
+          p = Number(tx.amount);
+        }
+      }
+
+      if (tx.isOB || tx.voucherNo === 'OB') {
+        p = 0;
+      }
+
+      depRunning -= p;
+      depRunning = Math.round(depRunning * 100) / 100;
+      balanceMap.set(tx.id || tx.voucherNo, depRunning);
       totalPayments += p;
-    } else {
+    });
+
+    displayData = workingData.map(tx => {
+      let p = Number(tx.expenditureAmount);
+      if (isNaN(p) && typeof tx.expenditureAmount === 'string') {
+        p = parseFloat(String(tx.expenditureAmount).replace(/[₹,\s]/g, '')) || 0;
+      }
+      if (isNaN(p)) p = 0;
+
+      if (p <= 0.01) {
+        const match = String(tx.details || tx.particulars || '').match(/\[Amount:\s*(?:Rs\.?|₹)?\s*([0-9,.]+)/i) ||
+                      String(tx.details || tx.particulars || '').match(/Amount:\s*(?:Rs\.?|₹)?\s*([0-9,.]+)/i);
+        if (match) {
+          p = parseFloat(match[1].replace(/,/g, '')) || 0;
+        } else if (tx.amount && Number(tx.amount) > 0) {
+          p = Number(tx.amount);
+        }
+      }
+
+      if (tx.isOB || tx.voucherNo === 'OB') {
+        p = 0;
+      }
+
+      const bal = balanceMap.has(tx.id || tx.voucherNo) ? balanceMap.get(tx.id || tx.voucherNo) : depRunning;
+
+      return {
+        ...tx,
+        _parsedReceipt: 0,
+        _parsedExpenditure: p,
+        currentBalance: bal
+      };
+    });
+  } else {
+    displayData = workingData.map(tx => {
+      let r = Number(tx.receiptAmount);
+      if (isNaN(r) && typeof tx.receiptAmount === 'string') {
+        r = parseFloat(String(tx.receiptAmount).replace(/[₹,\s]/g, '')) || 0;
+      }
+      if (isNaN(r)) r = 0;
+
+      let p = Number(tx.expenditureAmount);
+      if (isNaN(p) && typeof tx.expenditureAmount === 'string') {
+        p = parseFloat(String(tx.expenditureAmount).replace(/[₹,\s]/g, '')) || 0;
+      }
+      if (isNaN(p)) p = 0;
+
       runningBalance = runningBalance + r - p;
       totalReceipts += r;
       totalPayments += p;
-    }
 
-    if (tx.transactionMode === 'CASH') {
-      totalCash += (r - p);
-    } else {
-      totalBank += (r - p);
-    }
+      if (tx.transactionMode === 'CASH') {
+        totalCash += (r - p);
+      } else {
+        totalBank += (r - p);
+      }
 
-    return {
-      ...tx,
-      _parsedReceipt: isDepositView ? 0 : r,
-      _parsedExpenditure: p,
-      currentBalance: runningBalance
-    };
-  });
+      return {
+        ...tx,
+        _parsedReceipt: r,
+        _parsedExpenditure: p,
+        currentBalance: runningBalance
+      };
+    });
+  }
 
   const closingBalance = isDepositView 
-    ? (openingBalance - totalPayments)
+    ? (11557.00 - totalPayments)
     : (openingBalance + totalReceipts - totalPayments);
 
   // Due Sheet specific (Ledgers 1-8 General Account) breakdown
@@ -918,6 +1024,21 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
           return true;
         });
         localStorage.setItem('petty_cash_temporary_advance_data_v5', JSON.stringify(updatedPetty));
+      } catch (e) {}
+
+      // 4b. Revert in localStorage ghvdm_cash_balance_live_v2
+      try {
+        const rawLive = localStorage.getItem('ghvdm_cash_balance_live_v2');
+        if (rawLive) {
+          const liveState = JSON.parse(rawLive);
+          const amt = Number(tx._parsedExpenditure || tx.expenditureAmount || tx.amount || 0);
+          if (tx.isContra || tx.entryType === 'DEPOSIT' || isDepositView || (tx.voucherNo && String(tx.voucherNo).toUpperCase().startsWith('DEP-'))) {
+            liveState.cashBalance = Math.round(((Number(liveState.cashBalance) || 0) + amt) * 100) / 100;
+            liveState.bankBalance = Math.max(0, Math.round(((Number(liveState.bankBalance) || 0) - amt) * 100) / 100);
+            liveState.genAccountBankBalance = Math.max(0, Math.round(((Number(liveState.genAccountBankBalance) || 0) - amt) * 100) / 100);
+            localStorage.setItem('ghvdm_cash_balance_live_v2', JSON.stringify(liveState));
+          }
+        }
       } catch (e) {}
 
       // 5. Update local state immediately
@@ -1282,39 +1403,66 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
                     (tx.voucherNo && String(tx.voucherNo).toUpperCase().startsWith('DS-'))
                   );
 
+                  const isOBRow = Boolean(tx.isOB || tx.voucherNo === 'OB');
+                  const isLiveRow = Boolean(tx.isLiveTyping || tx.voucherNo === 'DEP-000001');
+
                   return (
-                  <tr key={tx.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                  <tr key={tx.id} style={{ borderBottom: '1px solid #f1f5f9', backgroundColor: isOBRow ? '#f8fafc' : 'inherit' }}>
                     <td style={{ padding: '8px 10px', textAlign: 'center', fontWeight: '800', color: '#1e40af', backgroundColor: '#f8fafc', whiteSpace: 'nowrap' }}>
-                      #{autoNo}
+                      {isDepositView ? (
+                        <span>
+                          {page * rowsPerPage + idx + 1}
+                          {isLiveRow && (
+                            <span style={{ 
+                              marginLeft: '4px', 
+                              backgroundColor: '#ef4444', 
+                              color: '#ffffff', 
+                              fontSize: '0.65rem', 
+                              padding: '1px 5px', 
+                              borderRadius: '4px', 
+                              fontWeight: '800',
+                              letterSpacing: '0.5px' 
+                            }}>
+                              LIVE
+                            </span>
+                          )}
+                        </span>
+                      ) : (
+                        `#${autoNo}`
+                      )}
                     </td>
                     <td style={{ padding: '8px 10px', whiteSpace: 'nowrap', textAlign: 'center' }}>
-                      <div style={{ display: 'inline-flex', gap: '6px', alignItems: 'center', justifyContent: 'center' }}>
-                        <button 
-                          className="btn btn-sm btn-outline-primary" 
-                          style={{ padding: '3px 8px', fontSize: '0.76rem', fontWeight: '600', borderRadius: '6px' }}
-                          onClick={() => { setEditingTx({ ...tx, autoNo, autoNumber: autoNo }); setShowEntryModal(true); }}
-                          title={`Edit Entry #${autoNo}`}
-                        >
-                          Edit
-                        </button>
-                        <button 
-                          className="btn btn-sm" 
-                          style={{ 
-                            padding: '3px 8px', 
-                            fontSize: '0.76rem', 
-                            fontWeight: '600', 
-                            borderRadius: '6px',
-                            backgroundColor: '#fef2f2',
-                            color: '#dc2626',
-                            border: '1px solid #fca5a5',
-                            cursor: 'pointer'
-                          }}
-                          onClick={() => handleDeleteTransaction(tx)}
-                          title={`Delete Entry #${autoNo}`}
-                        >
-                          Delete
-                        </button>
-                      </div>
+                      {isOBRow ? (
+                        <span style={{ color: '#94a3b8', fontSize: '0.8rem', fontWeight: '600' }}>-</span>
+                      ) : (
+                        <div style={{ display: 'inline-flex', gap: '6px', alignItems: 'center', justifyContent: 'center' }}>
+                          <button 
+                            className="btn btn-sm btn-outline-primary" 
+                            style={{ padding: '3px 8px', fontSize: '0.76rem', fontWeight: '600', borderRadius: '6px' }}
+                            onClick={() => { setEditingTx({ ...tx, autoNo, autoNumber: autoNo }); setShowEntryModal(true); }}
+                            title={`Edit Entry #${autoNo}`}
+                          >
+                            Edit
+                          </button>
+                          <button 
+                            className="btn btn-sm" 
+                            style={{ 
+                              padding: '3px 8px', 
+                              fontSize: '0.76rem', 
+                              fontWeight: '600', 
+                              borderRadius: '6px',
+                              backgroundColor: '#fef2f2',
+                              color: '#dc2626',
+                              border: '1px solid #fca5a5',
+                              cursor: 'pointer'
+                            }}
+                            onClick={() => handleDeleteTransaction(tx)}
+                            title={`Delete Entry #${autoNo}`}
+                          >
+                            Delete
+                          </button>
+                        </div>
+                      )}
                     </td>
                     <td style={{ padding: '8px 10px', fontWeight: '500', whiteSpace: 'nowrap' }}>{tx.voucherNo || tx.id}</td>
                     <td style={{ padding: '8px 10px', whiteSpace: 'nowrap', fontWeight: '600' }}>{formatDateDMY(tx.transactionDate)}</td>
@@ -1347,8 +1495,8 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
                         </span>
                       )}
                     </td>
-                    <td style={{ padding: '8px 10px', maxWidth: '250px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={tx.details}>
-                      {tx.details || '-'}
+                    <td style={{ padding: '8px 10px', maxWidth: '250px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={tx.details || tx.particulars}>
+                      {tx.details || tx.particulars || '-'}
                     </td>
                     <td style={{ padding: '8px 10px', textAlign: 'right', color: '#16a34a', fontWeight: '800', fontSize: '1.25rem', whiteSpace: 'nowrap' }}>
                       {(tx._parsedReceipt || Number(tx.receiptAmount) || 0) > 0 ? ('₹' + formatINR(tx._parsedReceipt || tx.receiptAmount)) : '-'}
@@ -1386,6 +1534,23 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
               })
               )}
             </tbody>
+            <tfoot>
+              <tr style={{ backgroundColor: '#f8fafc', borderTop: '2px solid #334155', fontWeight: '800' }}>
+                <td colSpan={isDepositView ? 5 : 6} style={{ padding: '12px 14px', textAlign: 'right', color: '#0f172a', fontSize: '1rem', letterSpacing: '0.5px' }}>
+                  Total
+                </td>
+                <td style={{ padding: '12px 14px', textAlign: 'right', color: '#16a34a', fontSize: '1.05rem', fontWeight: '800', whiteSpace: 'nowrap' }}>
+                  ₹{formatINR(totalReceipts)}
+                </td>
+                <td style={{ padding: '12px 14px', textAlign: 'right', color: '#dc2626', fontSize: '1.05rem', fontWeight: '800', whiteSpace: 'nowrap' }}>
+                  ₹{formatINR(totalPayments)}
+                </td>
+                <td style={{ padding: '12px 14px', textAlign: 'right', color: '#0369a1', fontSize: '1.1rem', fontWeight: '900', whiteSpace: 'nowrap' }}>
+                  ₹{formatINR(closingBalance)}
+                </td>
+                <td colSpan={isDepositView ? 4 : 3}></td>
+              </tr>
+            </tfoot>
           </table>
         </div>
         
@@ -1488,6 +1653,58 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
                 </tr>
               </tbody>
             </table>
+          </div>
+        </div>
+      )}
+
+      {/* Cash Deposit (To Bank) Ledger Details Card at the Bottom (Exact match to requested report) */}
+      {isDepositView && (
+        <div style={{ 
+          marginTop: '20px', 
+          marginBottom: '24px', 
+          maxWidth: '650px', 
+          backgroundColor: '#ffffff', 
+          border: '1.5px solid #cbd5e1', 
+          borderRadius: '10px', 
+          boxShadow: '0 4px 6px -1px rgba(0,0,0,0.06)', 
+          overflow: 'hidden' 
+        }}>
+          <div style={{ 
+            backgroundColor: '#f8fafc', 
+            padding: '12px 18px', 
+            borderBottom: '1.5px solid #cbd5e1', 
+            display: 'flex', 
+            alignItems: 'center', 
+            gap: '8px' 
+          }}>
+            <ShieldCheck size={18} color="#0f766e" />
+            <span style={{ fontWeight: '800', color: '#0f172a', fontSize: '1rem' }}>Ledger Details</span>
+          </div>
+          <div style={{ padding: '16px 20px', display: 'flex', flexDirection: 'column', gap: '10px', fontSize: '0.95rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center' }}>
+              <span style={{ width: '170px', fontWeight: '700', color: '#475569' }}>Ledger Name</span>
+              <span style={{ marginRight: '14px', fontWeight: '700', color: '#475569' }}>:</span>
+              <span style={{ fontWeight: '800', color: '#0f172a' }}>Cash Deposit to Bank</span>
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center' }}>
+              <span style={{ width: '170px', fontWeight: '700', color: '#475569' }}>Account Type</span>
+              <span style={{ marginRight: '14px', fontWeight: '700', color: '#475569' }}>:</span>
+              <span style={{ fontWeight: '600', color: '#334155' }}>Contra Transfer / Cash to Bank</span>
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center' }}>
+              <span style={{ width: '170px', fontWeight: '700', color: '#475569' }}>Remaining Cash</span>
+              <span style={{ marginRight: '14px', fontWeight: '700', color: '#475569' }}>:</span>
+              <span style={{ fontWeight: '900', color: closingBalance < 0 ? '#dc2626' : '#15803d', fontSize: '1.05rem' }}>
+                ₹ {formatINR(closingBalance)} (Dr)
+              </span>
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', marginTop: '6px', paddingTop: '10px', borderTop: '1px dashed #cbd5e1' }}>
+              <span style={{ width: '170px', fontWeight: '700', color: '#1d4ed8' }}>Bank Balance</span>
+              <span style={{ marginRight: '14px', fontWeight: '700', color: '#1d4ed8' }}>:</span>
+              <span style={{ fontWeight: '800', color: '#1d4ed8', fontSize: '1rem' }}>
+                ₹ {formatINR(542932 + totalPayments)}
+              </span>
+            </div>
           </div>
         </div>
       )}

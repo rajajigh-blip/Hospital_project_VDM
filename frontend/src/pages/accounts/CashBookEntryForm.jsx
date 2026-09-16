@@ -243,10 +243,14 @@ export default function CashBookEntryForm({
 
     // Cash Deposit to General Bank (5 fields)
     depositDate: getTodayISO(),
+    depositBank: 'General Bank (SBI A/C: 11074361834)',
+    depositFlowType: 'Receipt',
     depositBankLedger: 'General Bank',
     depositAmount: '',
+    payInSlipNo: '',
     depositChallanRef: '',
     depositRemarks: 'Cash deposited to General Bank SBI A/C: 11074361834',
+    depositPurpose: 'Cash deposited to General Bank SBI A/C: 11074361834',
 
     // Due Sheet Entry Specific (1st Input - 9 fields)
     dueSheetNo: '',
@@ -489,11 +493,12 @@ export default function CashBookEntryForm({
         onlinePaymentDetails: isReceipt ? 'Receipt (In)' : 'Online Transfer (NEFT/RTGS/IMPS)',
         onlinePurpose: purposeVal,
 
-        depositBank: editTransaction.bankDetails || prev.depositBank,
+        depositBank: editTransaction.bankDetails || prev.depositBank || 'General Bank (SBI A/C: 11074361834)',
+        depositFlowType: 'Receipt',
         depositDate: formattedDate,
         depositAmount: amountVal,
-        payInSlipNo: editTransaction.challanNo || chequeNoVal || '',
-        depositPurpose: editTransaction.notes || purposeVal || prev.depositPurpose,
+        payInSlipNo: editTransaction.challanNo || (chequeNoVal !== '-' ? chequeNoVal : '') || '',
+        depositPurpose: editTransaction.notes || purposeVal || prev.depositPurpose || 'Cash deposited to General Bank SBI A/C: 11074361834',
 
         dueSheetNo: editTransaction.dueSheetNo || editTransaction.voucherNo || prev.dueSheetNo,
         dueSheetReceivedPayment: editTransaction.receivedPayment || (isReceipt ? 'Received' : 'Payment'),
@@ -687,6 +692,31 @@ export default function CashBookEntryForm({
         window.dispatchEvent(new CustomEvent('ghvdm-transactions-updated', { detail: editTransaction }));
         window.dispatchEvent(new CustomEvent('ghvdm-duesheet-updated', { detail: editTransaction }));
       }
+
+      // Also clean from ghvdm_contra_deposits and ghvdm_cash_flow_transactions
+      try {
+        const contra = JSON.parse(localStorage.getItem('ghvdm_contra_deposits') || '[]');
+        const updatedContra = contra.filter(item => {
+          if (!item) return false;
+          if (editTransaction.id && (String(item.id) === String(editTransaction.id) || String(item._id) === String(editTransaction.id))) return false;
+          if (editTransaction.voucherNo && (item.voucherNo === editTransaction.voucherNo || (item.payInSlipNo && `DEP-${String(item.payInSlipNo).padStart(6, '0')}` === editTransaction.voucherNo))) return false;
+          return true;
+        });
+        localStorage.setItem('ghvdm_contra_deposits', JSON.stringify(updatedContra));
+        window.dispatchEvent(new Event('ghvdm-contra-updated'));
+      } catch (e) {}
+
+      try {
+        const localTx = JSON.parse(localStorage.getItem('ghvdm_cash_flow_transactions') || '[]');
+        const updatedTx = localTx.filter(item => {
+          if (!item) return false;
+          if (editTransaction.id && (String(item.id) === String(editTransaction.id) || String(item._id) === String(editTransaction.id))) return false;
+          if (editTransaction.voucherNo && item.voucherNo === editTransaction.voucherNo) return false;
+          return true;
+        });
+        localStorage.setItem('ghvdm_cash_flow_transactions', JSON.stringify(updatedTx));
+        window.dispatchEvent(new Event('ghvdm-cashflow-updated'));
+      } catch (e) {}
 
       if (onSuccess) {
         onSuccess(null, null, { deleted: true, id: editTransaction.id || editTransaction._id, voucherNo: editTransaction.voucherNo });
@@ -2171,19 +2201,80 @@ export default function CashBookEntryForm({
               </div>
             </div>
 
-            {/* 2. Deposit Bank */}
+            {/* 2. Deposit Bank & Type (Auto fitted to Receipt, Payment not allowed) */}
             <div className="cb-form-row">
               <div className="cb-number-badge cb-num-deposit">2</div>
               <div className="cb-label-wrap">
                 <div className="cb-field-label">Deposit To Bank <span className="cb-req-star">*</span></div>
               </div>
-              <div className="cb-control-wrap">
+              <div className="cb-control-wrap" style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+                  <label 
+                    style={{ 
+                      display: 'inline-flex', 
+                      alignItems: 'center', 
+                      gap: '6px', 
+                      fontWeight: '700', 
+                      color: '#15803d', 
+                      backgroundColor: '#dcfce7', 
+                      padding: '5px 12px', 
+                      borderRadius: '6px', 
+                      border: '1.5px solid #86efac',
+                      cursor: 'default'
+                    }}
+                    title="Auto fitted to Receipt for General Bank"
+                  >
+                    <input 
+                      type="radio" 
+                      name="depositFlowType" 
+                      value="Receipt"
+                      checked={true} 
+                      readOnly
+                      style={{ accentColor: '#16a34a', width: '15px', height: '15px' }}
+                    />
+                    <span style={{ fontSize: '0.9rem' }}>Receipt (₹)</span>
+                    <span style={{ fontSize: '0.7rem', backgroundColor: '#15803d', color: '#ffffff', padding: '1px 5px', borderRadius: '4px', fontWeight: '800' }}>
+                      Auto Fitted
+                    </span>
+                  </label>
+
+                  <label 
+                    style={{ 
+                      display: 'inline-flex', 
+                      alignItems: 'center', 
+                      gap: '6px', 
+                      fontWeight: '600', 
+                      color: '#94a3b8', 
+                      backgroundColor: '#f8fafc', 
+                      padding: '5px 12px', 
+                      borderRadius: '6px', 
+                      border: '1px dashed #cbd5e1',
+                      cursor: 'not-allowed',
+                      textDecoration: 'line-through'
+                    }}
+                    title="Payment option is not allowed for Cash Deposit"
+                  >
+                    <input 
+                      type="radio" 
+                      name="depositFlowType" 
+                      value="Payment"
+                      disabled
+                      style={{ width: '15px', height: '15px' }}
+                    />
+                    <span style={{ fontSize: '0.9rem' }}>Payment (₹)</span>
+                    <span style={{ fontSize: '0.7rem', color: '#ef4444', textDecoration: 'none', marginLeft: '4px', fontWeight: '700' }}>
+                      (Not Allowed)
+                    </span>
+                  </label>
+                </div>
+
                 <input 
                   type="text" 
                   name="depositBank"
-                  value={formData.depositBank} 
+                  value={formData.depositBank || 'General Bank (SBI A/C: 11074361834)'} 
                   onChange={handleChange}
                   className="cb-text-input" 
+                  placeholder="General Bank (SBI A/C: 11074361834)"
                   required
                 />
               </div>
@@ -2216,20 +2307,19 @@ export default function CashBookEntryForm({
               </div>
             </div>
 
-            {/* 4. Pay-in Slip / Challan No */}
+            {/* 4. Pay-in Slip / Challan No (NOT mandatory) */}
             <div className="cb-form-row">
               <div className="cb-number-badge cb-num-deposit">4</div>
               <div className="cb-label-wrap">
-                <div className="cb-field-label">Pay-in Slip / Challan No. <span className="cb-req-star">*</span></div>
+                <div className="cb-field-label">Pay-in Slip / Challan No.</div>
               </div>
               <div className="cb-control-wrap">
                 <input 
                   type="text" 
                   name="payInSlipNo"
-                  placeholder="e.g. CHAL-829102 / Slip #4821" 
+                  placeholder="e.g. CHAL-829102 / Slip #4821 (Optional)" 
                   value={formData.payInSlipNo} 
                   onChange={handleChange}
-                  required 
                   className="cb-text-input" 
                 />
               </div>
