@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { 
   Search, Printer, Download, RefreshCw, FileText, PlusCircle,
-  Filter, Calendar, IndianRupee, Book, ChevronLeft, ChevronRight, Check
+  Filter, Calendar, IndianRupee, Book, ChevronLeft, ChevronRight, Check, ShieldCheck
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import jsPDF from 'jspdf';
