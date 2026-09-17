@@ -155,7 +155,6 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
   }, []);
 
   useEffect(() => {
-    if (ledgerFilter !== 'All' && ledgerFilter !== 'Due Sheet' && !isDepositView && ledgers.length === 0) return;
     fetchData();
   }, [startDate, endDate, ledgers, ledgerFilter, isDepositView]);
 
@@ -194,7 +193,6 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
   };
 
   const fetchData = async () => {
-    if (ledgerFilter !== 'All' && ledgerFilter !== 'Due Sheet' && !isDepositView && ledgers.length === 0) return;
     if (isFetchingRef.current) return;
     isFetchingRef.current = true;
     setLoading(true);
