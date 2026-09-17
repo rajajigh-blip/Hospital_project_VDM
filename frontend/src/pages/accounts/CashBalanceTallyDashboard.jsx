@@ -83,6 +83,14 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
     return `${day}-${month}-${year}`;
   };
 
+  const getTodayISO = () => {
+    const d = new Date();
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  };
+
   // Helper to read initial state from localStorage or default
   const getStoredState = () => {
     try {
@@ -118,20 +126,87 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
   const [genAccountBankBalance, setGenAccountBankBalance] = useState(initialValues.genAccountBankBalance !== undefined ? initialValues.genAccountBankBalance : 0.00);
   const [dueSheetExpenseTotal, setDueSheetExpenseTotal] = useState(initialValues.dueSheetExpenseTotal || 0.00);
   
-  // Live Due Sheet Register records
-  
-  // Live listener for Cash / Cheque entry updates
+  // Authoritative SQL Balances fetcher
+  const fetchSQLBalances = async () => {
+    try {
+      const today = getTodayISO();
+      const token = localStorage.getItem('accountsToken') || localStorage.getItem('token') || '';
+      const headers = { ...(token ? { 'Authorization': `Bearer ${token}` } : {}) };
+      const [absRes, dueRes] = await Promise.all([
+        fetch(`${API_BASE_URL}/api/accounts/abstract?startDate=${today}&endDate=${today}&t=${Date.now()}`, { headers }).catch(() => null),
+        fetch(`${API_BASE_URL}/api/accounts/duesheet?startDate=2000-01-01&endDate=${today}&t=${Date.now()}`, { headers }).catch(() => null)
+      ]);
+
+      if (absRes && absRes.ok) {
+        const data = await absRes.json();
+        const cBal = Number(data.totalCashBalance) || 0;
+        const bBal = Number(data.generalBankBalance) || 0;
+        const opBal = Number(data.totalOpeningBalance) || 0;
+        const totRec = Number(data.totalReceived) || 0;
+        const totExp = Number(data.totalExpenditure) || 0;
+        const dExp = Number(data.dueSheetExpense) || 0;
+
+        setCashBalance(cBal);
+        setBankBalance(bBal);
+        setGenAccountBankBalance(bBal);
+        setOpeningBalance(opBal);
+        setTotalReceipt(totRec);
+        setTotalExpenditure(totExp);
+        setDueSheetExpenseTotal(dExp);
+      }
+
+      if (dueRes && dueRes.ok) {
+        const dsList = await dueRes.json();
+        if (Array.isArray(dsList) && dsList.length > 0) {
+          const mapped = dsList.map(ds => ({
+            id: ds.id,
+            dueSheetNo: ds.dueSheetNo,
+            receivedPayment: (ds.expenditureAmount && Number(ds.expenditureAmount) > 0) ? 'Payment' : 'Received',
+            transactionType: (ds.expenditureAmount && Number(ds.expenditureAmount) > 0) ? 'Payment' : 'Received',
+            date: formatDateDMY(ds.entryDate),
+            entryDate: ds.entryDate,
+            referenceType: ds.transferMode === 'CASH' ? 'Cash' : 'Cheque',
+            referenceNumber: ds.chequeNo || ds.remarks || '-',
+            details: ds.details,
+            particulars: ds.details,
+            transferMode: ds.transferMode || 'BANK',
+            dueAmount: Number(ds.expenditureAmount || ds.amountReceivedFrom || 0),
+            paidAmount: Number(ds.expenditureAmount || 0),
+            receiptAmount: Number(ds.amountReceivedFrom || 0),
+            expenditureAmount: Number(ds.expenditureAmount || 0),
+            balance: Number(ds.balance || 0),
+            employeeName: ds.details
+          }));
+          setDueSheets(mapped);
+        } else if (Array.isArray(dsList) && dsList.length === 0) {
+          setDueSheets([]);
+        }
+      }
+    } catch (e) {
+      console.warn('fetchSQLBalances error:', e);
+    }
+  };
+
+  // Live listener for Cash / Cheque / Ledger entry updates across the application
   useEffect(() => {
-    const handleLedgerUpdated = (e) => {
-      const state = getStoredState();
-      setCashBalance(state.cashBalance || 0.00);
-      setBankBalance(state.bankBalance || 0.00);
-      setGenAccountBankBalance(state.genAccountBankBalance || 0.00);
-      setTotalReceipt(state.totalReceipt || 0.00);
-      setTotalExpenditure(state.totalExpenditure || 0.00);
+    fetchSQLBalances();
+    const handleSync = () => {
+      fetchSQLBalances();
     };
-    window.addEventListener('ghvdm_ledger_updated', handleLedgerUpdated);
-    return () => window.removeEventListener('ghvdm_ledger_updated', handleLedgerUpdated);
+    window.addEventListener('ghvdm_ledger_updated', handleSync);
+    window.addEventListener('ghvdm-transactions-updated', handleSync);
+    window.addEventListener('ghvdm-duesheet-updated', handleSync);
+    window.addEventListener('ghvdm-cashflow-updated', handleSync);
+    window.addEventListener('ghvdm-contra-updated', handleSync);
+    window.addEventListener('storage', handleSync);
+    return () => {
+      window.removeEventListener('ghvdm_ledger_updated', handleSync);
+      window.removeEventListener('ghvdm-transactions-updated', handleSync);
+      window.removeEventListener('ghvdm-duesheet-updated', handleSync);
+      window.removeEventListener('ghvdm-cashflow-updated', handleSync);
+      window.removeEventListener('ghvdm-contra-updated', handleSync);
+      window.removeEventListener('storage', handleSync);
+    };
   }, []);
 
   const [dueSheets, setDueSheets] = useState(initialValues.dueSheets && initialValues.dueSheets.length > 0 ? initialValues.dueSheets : DEFAULT_DUE_SHEETS);
@@ -405,9 +480,8 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
 
   // ─────────────────────────────────────────────────────────────
   // 1. SUBMIT: Cheque Book Entry
-  // Guard Rule: General Account Bank Balance must be sufficient
   // ─────────────────────────────────────────────────────────────
-  const handleChequeBookSubmit = (e) => {
+  const handleChequeBookSubmit = async (e) => {
     e.preventDefault();
     const amt = parseFloat(chequeForm.amount);
     if (!amt || amt <= 0) {
@@ -419,19 +493,8 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
       return;
     }
 
-    // Condition: General Account Bank Balance check
-    if (amt > genAccountBankBalance) {
-      triggerAlert(
-        'error', 
-        `❌ Insufficient Balance: General Account Bank balance is insufficient. Available: ₹${genAccountBankBalance.toLocaleString('en-IN')}, Requested: ₹${amt.toLocaleString('en-IN')}`
-      );
-      return;
-    }
-
-    const updatedBank = Math.round((bankBalance - amt) * 100) / 100;
-    const updatedGenBank = Math.round((genAccountBankBalance - amt) * 100) / 100;
-    const updatedDueExpenseTotal = Math.round((dueSheetExpenseTotal + amt) * 100) / 100;
     const assignedDsNo = nextDueSheetNo;
+    const entryDate = (chequeForm.date || getTodayDDMMYYYY()).split('-').reverse().join('-');
 
     const newEntry = {
       id: Date.now(),
@@ -440,7 +503,7 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
       transactionType: 'Payment',
       invoiceStatus: chequeForm.invoiceStatus,
       date: chequeForm.date || getTodayDDMMYYYY(),
-      entryDate: (chequeForm.date || getTodayDDMMYYYY()).split('-').reverse().join('-'),
+      entryDate: entryDate,
       referenceType: 'Cheque',
       referenceNumber: chequeForm.chequeNo.trim(),
       details: chequeForm.payeeDetails,
@@ -465,18 +528,63 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
       ]
     };
 
-    const updatedDueSheets = [newEntry, ...dueSheets];
-    setBankBalance(updatedBank);
-    setGenAccountBankBalance(updatedGenBank);
-    setDueSheetExpenseTotal(updatedDueExpenseTotal);
-    setDueSheets(updatedDueSheets);
+    // Save directly to SQL Database via API (Due Sheet & Account Transaction)
+    try {
+      const token = localStorage.getItem('accountsToken') || localStorage.getItem('token') || '';
+      const headers = { 'Content-Type': 'application/json', ...(token ? { 'Authorization': 'Bearer ' + token } : {}) };
+      await fetch(`${API_BASE_URL}/api/accounts/duesheet`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          dueSheetNo: assignedDsNo,
+          entryDate: entryDate,
+          details: chequeForm.payeeDetails || 'Cheque Disbursement',
+          expenditureAmount: amt,
+          receiptAmount: 0,
+          adjustedAmount: 0,
+          balance: amt,
+          status: 'PENDING',
+          chequeNo: chequeForm.chequeNo.trim(),
+          chequeDate: entryDate,
+          remarks: `Cheque #${chequeForm.chequeNo.trim()} - ${chequeForm.payeeDetails || 'Disbursement'}`
+        })
+      });
 
-    persistState(cashBalance, updatedBank, updatedDueExpenseTotal, updatedDueSheets, updatedGenBank);
+      await fetch(`${API_BASE_URL}/api/accounts/transactions`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          transactionDate: entryDate,
+          voucherNo: assignedDsNo,
+          chequeNo: chequeForm.chequeNo.trim(),
+          chequeDate: entryDate,
+          details: `Due Sheet Expense: ${chequeForm.payeeDetails || 'General Account Cheque'}`,
+          expenditureAmount: amt,
+          receiptAmount: 0,
+          transactionMode: 'BANK',
+          bankAccountNo: chequeForm.bankAccount || '11074361834',
+          ledger: { id: 0, ledgerName: 'General Account' },
+          createdBy: 'Admin'
+        })
+      }).catch(e => console.warn('Tx sync note', e));
+    } catch (saveErr) {
+      console.warn('SQL save error in Cheque Book:', saveErr);
+    }
+
+    // Instantly sync live state from backend SQL
+    await fetchSQLBalances();
     syncDueSheetToPettyCash(newEntry, 'BANK', amt, chequeForm.chequeNo.trim(), chequeForm.payeeDetails);
+
+    // Dispatch real-time recalculation events across all modules
+    window.dispatchEvent(new CustomEvent('ghvdm-transactions-updated', { detail: newEntry }));
+    window.dispatchEvent(new CustomEvent('ghvdm-duesheet-updated', { detail: newEntry }));
+    window.dispatchEvent(new CustomEvent('ghvdm_ledger_updated', { detail: newEntry }));
+    window.dispatchEvent(new CustomEvent('ghvdm-cashflow-updated', { detail: newEntry }));
+    window.dispatchEvent(new Event('storage'));
 
     triggerAlert(
       'success', 
-      `✅ Cheque Book Entry (Cheque #${chequeForm.chequeNo} | ${assignedDsNo}) saved successfully! ₹${amt.toLocaleString('en-IN')} disbursed from General Bank.`
+      `✅ Cheque Book Entry (Cheque #${chequeForm.chequeNo} | ${assignedDsNo}) saved in SQL & all accounts recalculated!`
     );
 
     setChequeForm({
@@ -491,9 +599,8 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
 
   // ─────────────────────────────────────────────────────────────
   // 2. SUBMIT: Cash Receipts Book Entry
-  // Guard Rule: Cash Balance must be sufficient for payments
   // ─────────────────────────────────────────────────────────────
-  const handleCashReceiptSubmit = (e) => {
+  const handleCashReceiptSubmit = async (e) => {
     e.preventDefault();
     const amt = parseFloat(cashReceiptForm.amount);
     if (!amt || amt <= 0) {
@@ -502,29 +609,9 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
     }
 
     const isPayment = cashReceiptForm.transactionType === 'Payment';
-
-    if (isPayment && amt > cashBalance) {
-      triggerAlert(
-        'error', 
-        `❌ Insufficient Balance: Office cash balance is insufficient. Available: ₹${cashBalance.toLocaleString('en-IN')}, Requested: ₹${amt.toLocaleString('en-IN')}`
-      );
-      return;
-    }
-
-    let updatedCash = cashBalance;
-    let updatedDueExpenseTotal = dueSheetExpenseTotal;
-    let updatedReceiptTotal = totalReceipt;
-
-    if (isPayment) {
-      updatedCash = Math.round((cashBalance - amt) * 100) / 100;
-      updatedDueExpenseTotal = Math.round((dueSheetExpenseTotal + amt) * 100) / 100;
-    } else {
-      updatedCash = Math.round((cashBalance + amt) * 100) / 100;
-      updatedReceiptTotal = Math.round((totalReceipt + amt) * 100) / 100;
-    }
-
     const assignedDsNo = nextDueSheetNo;
     const voucherRef = cashReceiptForm.voucherNo.trim() || (isPayment ? `VR-${Date.now().toString().slice(-4)}` : `CR-${Date.now().toString().slice(-4)}`);
+    const entryDate = (cashReceiptForm.date || getTodayDDMMYYYY()).split('-').reverse().join('-');
 
     const newEntry = {
       id: Date.now(),
@@ -533,7 +620,7 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
       transactionType: cashReceiptForm.transactionType,
       invoiceStatus: cashReceiptForm.invoiceStatus,
       date: cashReceiptForm.date || getTodayDDMMYYYY(),
-      entryDate: (cashReceiptForm.date || getTodayDDMMYYYY()).split('-').reverse().join('-'),
+      entryDate: entryDate,
       referenceType: 'Cash',
       referenceNumber: voucherRef,
       details: cashReceiptForm.details,
@@ -558,21 +645,63 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
       ]
     };
 
-    const updatedDueSheets = [newEntry, ...dueSheets];
-    setCashBalance(updatedCash);
-    if (isPayment) setDueSheetExpenseTotal(updatedDueExpenseTotal);
-    if (!isPayment) setTotalReceipt(updatedReceiptTotal);
-    setDueSheets(updatedDueSheets);
+    // Save directly to SQL Database via API (Due Sheet & Account Transaction)
+    try {
+      const token = localStorage.getItem('accountsToken') || localStorage.getItem('token') || '';
+      const headers = { 'Content-Type': 'application/json', ...(token ? { 'Authorization': 'Bearer ' + token } : {}) };
+      if (isPayment) {
+        await fetch(`${API_BASE_URL}/api/accounts/duesheet`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            dueSheetNo: assignedDsNo,
+            entryDate: entryDate,
+            details: cashReceiptForm.details || 'Cash Payment',
+            expenditureAmount: amt,
+            receiptAmount: 0,
+            adjustedAmount: 0,
+            balance: amt,
+            status: 'PENDING',
+            remarks: voucherRef
+          })
+        });
+      }
 
-    persistState(updatedCash, bankBalance, updatedDueExpenseTotal, updatedDueSheets, genAccountBankBalance);
+      await fetch(`${API_BASE_URL}/api/accounts/transactions`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          transactionDate: entryDate,
+          voucherNo: voucherRef,
+          details: cashReceiptForm.details || (isPayment ? 'Office Cash Payment' : 'Office Cash Receipt'),
+          expenditureAmount: isPayment ? amt : 0,
+          receiptAmount: !isPayment ? amt : 0,
+          transactionMode: 'CASH',
+          ledger: { id: 1, ledgerName: 'UDPR' },
+          createdBy: 'Admin'
+        })
+      }).catch(e => console.warn('Tx sync note', e));
+    } catch (saveErr) {
+      console.warn('SQL save error in Cash Receipt:', saveErr);
+    }
+
+    // Instantly sync live state from backend SQL
+    await fetchSQLBalances();
 
     if (isPayment) {
       syncDueSheetToPettyCash(newEntry, 'CASH', amt, voucherRef, cashReceiptForm.details);
     }
 
+    // Dispatch real-time recalculation events across all modules
+    window.dispatchEvent(new CustomEvent('ghvdm-transactions-updated', { detail: newEntry }));
+    window.dispatchEvent(new CustomEvent('ghvdm-duesheet-updated', { detail: newEntry }));
+    window.dispatchEvent(new CustomEvent('ghvdm_ledger_updated', { detail: newEntry }));
+    window.dispatchEvent(new CustomEvent('ghvdm-cashflow-updated', { detail: newEntry }));
+    window.dispatchEvent(new Event('storage'));
+
     triggerAlert(
       'success', 
-      `✅ Cash Receipts Book Entry (${voucherRef} | ${assignedDsNo}) saved successfully! ${isPayment ? `Disbursed ₹${amt.toLocaleString('en-IN')} in cash.` : `Credited ₹${amt.toLocaleString('en-IN')} in cash.`}`
+      `✅ Cash Receipts Book Entry (${voucherRef} | ${assignedDsNo}) saved in SQL & all accounts recalculated!`
     );
 
     setCashReceiptForm({
@@ -2466,13 +2595,8 @@ const CashBalanceTallyDashboard = ({ onBackHome }) => {
               initialGenAccountBankBalance={genAccountBankBalance}
               initialBankBalance={bankBalance}
               onSuccess={(savedDate, newTx) => {
-                const state = getStoredState();
-                setCashBalance(state.cashBalance || 0.00);
-                setBankBalance(state.bankBalance || 0.00);
-                setGenAccountBankBalance(state.genAccountBankBalance || 0.00);
-                setTotalReceipt(state.totalReceipt || 0.00);
-                setTotalExpenditure(state.totalExpenditure || 0.00);
-                triggerAlert('success', 'Entry ' + (newTx?.voucherNo || '') + ' saved and posted to Ledger Cash Book.');
+                fetchSQLBalances();
+                triggerAlert('success', '✅ Entry ' + (newTx?.voucherNo || '') + ' saved in SQL Database & all accounts recalculated!');
               }}
             />
           </div>

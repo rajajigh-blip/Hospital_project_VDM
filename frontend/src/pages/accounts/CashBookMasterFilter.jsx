@@ -80,9 +80,9 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
   };
   const [openingBalance, setOpeningBalance] = useState(0);
   const [generalAccountDetails, setGeneralAccountDetails] = useState({
-    openingCash: 11557,
-    openingBank: 542932,
-    openingTotal: 554489
+    openingCash: 0,
+    openingBank: 0,
+    openingTotal: 0
   });
 
   const isDueSheetView = Boolean(
@@ -267,11 +267,11 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
         );
 
         if (isDueSheet) {
-          calculatedOpening = 554489.00;
+          calculatedOpening = totalOpen1to8;
           setGeneralAccountDetails({
-            openingCash: 11557,
-            openingBank: 542932,
-            openingTotal: 554489
+            openingCash: openCash1to8,
+            openingBank: openBank1to8,
+            openingTotal: totalOpen1to8
           });
         } else if (isDepositView) {
           // Cash in Hand opening balance immediately before startDate
@@ -284,9 +284,9 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
             liveCash = openCash1to8;
           } else {
             const bloodBank = allLedgers.find(l => (l.ledgerName || '').toLowerCase().includes('blood bank'));
-            liveCash = Number(bloodBank?.cash) || 11557.00;
+            liveCash = Number(bloodBank?.cash) || 0.00;
           }
-          calculatedOpening = liveCash || 11557.00;
+          calculatedOpening = liveCash || 0.00;
         } else if (ledgerFilter !== 'All') {
           const normalized = ledgerFilter.replace(' + ECG', '').replace(' Act Bank', '').toLowerCase();
           const specificLedger = allLedgers.find(l => 
@@ -312,11 +312,11 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
           initialLedger?.toLowerCase().includes('deposit')
         );
         if (isDueSheet) {
-          calculatedOpening = 554489.00;
+          calculatedOpening = 0.00;
           setGeneralAccountDetails({
-            openingCash: 11557,
-            openingBank: 542932,
-            openingTotal: 554489
+            openingCash: 0,
+            openingBank: 0,
+            openingTotal: 0
           });
         } else if (isDepositView) {
           calculatedOpening = 0.00;
@@ -326,12 +326,7 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
       }
 
       if (isDueSheet) {
-        calculatedOpening = 554489.00;
-        setGeneralAccountDetails({
-          openingCash: 11557,
-          openingBank: 542932,
-          openingTotal: 554489
-        });
+        // Dynamically set from SQL database calculations
       } else if (isDepositView) {
         if (!calculatedOpening) {
           calculatedOpening = 0.00;
@@ -776,7 +771,7 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
   if (isDepositView) {
     // Chronological calculation from bottom (OB) to top
     const chronological = [...workingData].reverse();
-    let depRunning = 11557.00;
+    let depRunning = openingBalance || 0;
     const balanceMap = new Map();
 
     chronological.forEach(tx => {
@@ -870,7 +865,7 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
   }
 
   const closingBalance = isDepositView 
-    ? (11557.00 - totalPayments)
+    ? (openingBalance - totalPayments)
     : (openingBalance + totalReceipts - totalPayments);
 
   // Due Sheet specific (Ledgers 1-8 General Account) breakdown

@@ -493,12 +493,14 @@ const AbstractView = ({ reportType = 'Daily Abstract' }) => {
     window.addEventListener('ghvdm-transactions-updated', handleLiveSync);
     window.addEventListener('ghvdm-duesheet-updated', handleLiveSync);
     window.addEventListener('ghvdm-contra-updated', handleLiveSync);
+    window.addEventListener('ghvdm_ledger_updated', handleLiveSync);
     return () => {
       window.removeEventListener('storage', handleLiveSync);
       window.removeEventListener('ghvdm-cashflow-updated', handleLiveSync);
       window.removeEventListener('ghvdm-transactions-updated', handleLiveSync);
       window.removeEventListener('ghvdm-duesheet-updated', handleLiveSync);
       window.removeEventListener('ghvdm-contra-updated', handleLiveSync);
+      window.removeEventListener('ghvdm_ledger_updated', handleLiveSync);
     };
   }, [asOnDate]);
 

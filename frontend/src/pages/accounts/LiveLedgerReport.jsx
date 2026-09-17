@@ -284,7 +284,7 @@ export default function LiveLedgerReport({
   const { openingBalance, totalReceipts, totalPayments, closingBalance, calculatedRows } = useMemo(() => {
     let opBal = 0.00;
     if (entryType === 'DEPOSIT') {
-      opBal = Number(currentBalances?.cashBalance) || Number(sqlBalances?.totalCashBalance) || 11557.00;
+      opBal = Number(currentBalances?.cashBalance) || Number(sqlBalances?.totalCashBalance) || 0.00;
     } else {
       const ledgerFromSQL = (currentBalances?.ledgers || sqlBalances?.ledgers || []).find(l => 
         l.ledgerName && l.ledgerName.toLowerCase() === effectiveLedger.toLowerCase()
