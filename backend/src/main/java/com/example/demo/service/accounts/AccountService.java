@@ -39,12 +39,6 @@ public class AccountService {
     private org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
 
     public synchronized Long getNextAutoNo() {
-        try {
-            Long nextSeq = jdbcTemplate.queryForObject("SELECT nextval('account_auto_no_seq')", Long.class);
-            if (nextSeq != null && nextSeq > 0) {
-                return nextSeq;
-            }
-        } catch (Exception e) {}
         Long maxTx = transactionRepository.findMaxAutoNo();
         Long maxDue = dueSheetRepository.findMaxAutoNo();
         long max = Math.max(maxTx != null ? maxTx : 0, maxDue != null ? maxDue : 0);

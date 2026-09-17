@@ -120,7 +120,8 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
       const clearedVouchers = new Set([
         'CHQ-000001', 'CHQ-000002', 'CHQ-000003', 'CHQ-000005', 'CHQ-000012', 
         'CHQ-000013', 'CHQ-000014', 'CHQ-000019', 'CHQ-000020', 'CHQ-000021',
-        'CSH-564538', 'DEP-000002', 'DEP-674346', 'DEP-000003'
+        'CSH-564538', 'DEP-000002', 'DEP-674346', 'DEP-000003',
+        'ONL-0000P1', 'ONL-0000P2', 'ONL-000001', 'ONL-000002'
       ]);
       const raw = localStorage.getItem('ghvdm_cash_flow_transactions');
       if (raw) {

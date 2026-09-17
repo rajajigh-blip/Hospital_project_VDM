@@ -276,7 +276,8 @@ export default function CashBookEntryForm({
         .then(data => {
           if (data && data.nextAutoNo) {
             const serverNum = Number(data.nextAutoNo);
-            const finalNum = Math.max(serverNum, localNext);
+            const isEmptyDB = (!transactions || transactions.length === 0) && (!existingDueSheets || existingDueSheets.length === 0);
+            const finalNum = isEmptyDB ? 1 : Math.max(serverNum, localNext);
             localStorage.setItem('ghvdm_highest_auto_no', finalNum);
             setFormData(prev => {
               if (!editTransaction) {
