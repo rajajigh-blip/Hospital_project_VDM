@@ -836,6 +836,18 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
       }
       if (isNaN(p)) p = 0;
 
+      // Ensure active records with 'amount' field never display as 0
+      if (r === 0 && p === 0 && tx.amount) {
+        const rawA = typeof tx.amount === 'string' ? parseFloat(String(tx.amount).replace(/[₹,\s]/g, '')) || 0 : Number(tx.amount) || 0;
+        if (rawA > 0) {
+          if (tx.type === 'RECEIPT' || tx.type === 'Receipt' || String(tx.details || '').toUpperCase().startsWith('RECEIVED')) {
+            r = rawA;
+          } else {
+            p = rawA;
+          }
+        }
+      }
+
       runningBalance = runningBalance + r - p;
       totalReceipts += r;
       totalPayments += p;

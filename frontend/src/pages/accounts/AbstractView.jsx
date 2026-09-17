@@ -99,7 +99,7 @@ const AbstractView = ({ reportType = 'Daily Abstract' }) => {
     let allTxData = null;
 
     try {
-      const token = localStorage.getItem('accountsToken');
+      const token = localStorage.getItem('accountsToken') || localStorage.getItem('token') || '';
       const headers = (token && token.trim() && token !== 'null' && token !== 'undefined')
         ? { 'Authorization': `Bearer ${token.trim()}` }
         : {};
@@ -505,11 +505,14 @@ const AbstractView = ({ reportType = 'Daily Abstract' }) => {
 
   // Compute Grand Totals
   const ledgersData = ABSTRACT_ROWS.map(row => {
-    const l = report.ledgers?.find(x => 
-      x.ledgerName === row || 
-      (row === 'Sale of X-Ray Films' && x.ledgerName?.includes('Sale of X-Ray')) ||
-      (row === 'PCPNDT' && x.ledgerName?.includes('PCPNDT'))
-    ) || {};
+    const rn = row.trim().toLowerCase();
+    const l = report.ledgers?.find(x => {
+      if (!x || !x.ledgerName) return false;
+      const xn = x.ledgerName.trim().toLowerCase();
+      return xn === rn ||
+        (rn.includes('sale of x-ray') && xn.includes('sale of x-ray')) ||
+        (rn.includes('pcpndt') && xn.includes('pcpndt'));
+    }) || {};
     const openingBalance = Number(l.openingBalance) || 0;
     const received = Number(l.received) || 0;
     const expenditure = Number(l.expenditure) || 0;
