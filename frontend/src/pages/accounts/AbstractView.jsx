@@ -464,6 +464,28 @@ const AbstractView = ({ reportType = 'Daily Abstract' }) => {
   };
 
   useEffect(() => {
+    try {
+      const clearedKeys = new Set(['DS-0001', 'CSH-998295', 'CSH-963643', 'DEP-674346', 'DEP-000002', 'DEP-000003']);
+      const raw = localStorage.getItem('petty_cash_temporary_advance_data_v5');
+      if (raw) {
+        const list = JSON.parse(raw);
+        if (Array.isArray(list)) {
+          const cleaned = list.filter(item => item && !clearedKeys.has(String(item.dueSheetNo || item.voucherNo || '').trim().toUpperCase()));
+          localStorage.setItem('petty_cash_temporary_advance_data_v5', JSON.stringify(cleaned));
+        }
+      }
+      const rawTx = localStorage.getItem('ghvdm_cash_flow_transactions');
+      if (rawTx) {
+        const list = JSON.parse(rawTx);
+        if (Array.isArray(list)) {
+          const cleaned = list.filter(item => item && !clearedKeys.has(String(item.dueSheetNo || item.voucherNo || '').trim().toUpperCase()));
+          localStorage.setItem('ghvdm_cash_flow_transactions', JSON.stringify(cleaned));
+        }
+      }
+    } catch (e) {}
+  }, []);
+
+  useEffect(() => {
     fetchAbstract();
     const handleLiveSync = () => fetchAbstract();
     window.addEventListener('storage', handleLiveSync);
