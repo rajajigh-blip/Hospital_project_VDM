@@ -57,8 +57,11 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
     initialLedger === 'Cash Deposit' ||
     initialLedger?.toLowerCase().includes('deposit')
   );
-  const [startDate, setStartDate] = useState('2026-07-01');
-  const [endDate, setEndDate] = useState(new Date().toISOString().split('T')[0]);
+  const [startDate, setStartDate] = useState('2026-01-01');
+  const [endDate, setEndDate] = useState(() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  });
   const [searchTerm, setSearchTerm] = useState('');
   const [ledgerFilter, setLedgerFilter] = useState(initialLedger);
   const [typeFilter, setTypeFilter] = useState('All'); // All, Receipt, Payment
@@ -99,8 +102,8 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
   );
 
   useEffect(() => {
-    if (isDepositView && startDate > '2026-07-01') {
-      setStartDate('2026-07-01');
+    if (isDepositView && startDate > '2026-01-01') {
+      setStartDate('2026-01-01');
     }
   }, [ledgerFilter, isDepositView]);
 
@@ -703,7 +706,9 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
           tx.voucherNo === 'OB' || tx.isOB;
         if (!isDep) match = false;
       } else {
-        if (isDueTx || lName.toLowerCase() !== ledgerFilter.toLowerCase()) match = false;
+        const normFilter = ledgerFilter.replace(' + ECG', '').replace(' Act Bank', '').toLowerCase().trim();
+        const normLName = lName.replace(' + ECG', '').replace(' Act Bank', '').toLowerCase().trim();
+        if (isDueTx || (normLName !== normFilter && lName.toLowerCase() !== ledgerFilter.toLowerCase())) match = false;
       }
     }
     if (typeFilter === 'Receipt' && !(tx.receiptAmount > 0)) match = false;

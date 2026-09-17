@@ -55,7 +55,10 @@ const normalizeDate = (dateVal) => {
 
 const AbstractView = ({ reportType = 'Daily Abstract' }) => {
   const { t } = useTranslation();
-  const [asOnDate, setAsOnDate] = useState(new Date().toISOString().split('T')[0]);
+  const [asOnDate, setAsOnDate] = useState(() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  });
   const [report, setReport] = useState({});
   const [loading, setLoading] = useState(false);
   const [showReconciliation, setShowReconciliation] = useState(false);
@@ -201,12 +204,8 @@ const AbstractView = ({ reportType = 'Daily Abstract' }) => {
       setLoading(false);
     }
 
-    // CRITICAL: If abstract API failed or returned all zeros, compute directly from all transactions (txRes / local)
-    const hasValidData = baseLedgers.length > 0 && baseLedgers.some(l => 
-      Number(l.openingBalance || 0) > 0 || Number(l.received || 0) > 0 || Number(l.closingBalance || 0) > 0
-    );
-
-    if (!hasValidData) {
+    // If backend abstract API failed or returned empty ledgers, compute from transactions
+    if (!apiSuccess || !baseLedgers || baseLedgers.length === 0) {
       let sourceTx = (allTxData && Array.isArray(allTxData) && allTxData.length > 0) ? allTxData : [];
       if (sourceTx.length === 0) {
         try {
