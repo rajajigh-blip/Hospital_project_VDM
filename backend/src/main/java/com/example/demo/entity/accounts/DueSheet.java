@@ -134,7 +134,7 @@ public class DueSheet {
     public String getInvoicesJson() { return invoicesJson; }
     public void setInvoicesJson(String invoicesJson) { this.invoicesJson = invoicesJson; }
 
-    @Column(name = "auto_no")
+    @Column(name = "auto_no", unique = true)
     private Long autoNo;
 
     public Long getAutoNo() { return autoNo; }

@@ -22,7 +22,8 @@ import {
   FileSpreadsheet,
   ArrowUp,
   ArrowDown,
-  Calculator
+  Calculator,
+  Lock
 } from 'lucide-react';
 import './CashBookEntryModal.css';
 import LiveLedgerReport from './LiveLedgerReport';
@@ -264,9 +265,6 @@ export default function CashBookEntryForm({
       const num = editTransaction.autoNo || editTransaction.autoNumber || editTransaction.id || '';
       setFormData(prev => ({ ...prev, autoNo: num }));
     } else {
-      const localNext = calculateNextAutoNo();
-      setFormData(prev => ({ ...prev, autoNo: localNext }));
-
       // Authoritative sequence sync from PostgreSQL backend
       const token = localStorage.getItem('token') || localStorage.getItem('accountsToken') || '';
       fetch(`${API_BASE_URL}/api/accounts/next-auto-no`, {
@@ -275,21 +273,22 @@ export default function CashBookEntryForm({
         .then(res => res.ok ? res.json() : null)
         .then(data => {
           if (data && data.nextAutoNo) {
-            const serverNum = Number(data.nextAutoNo);
-            const isEmptyDB = (!transactions || transactions.length === 0) && (!existingDueSheets || existingDueSheets.length === 0);
-            const finalNum = isEmptyDB ? 1 : Math.max(serverNum, localNext);
-            localStorage.setItem('ghvdm_highest_auto_no', finalNum);
+            const serverNum = Number(data.nextAutoNo) || 1;
             setFormData(prev => {
               if (!editTransaction) {
-                return { ...prev, autoNo: finalNum };
+                return { ...prev, autoNo: serverNum };
               }
               return prev;
             });
           }
         })
-        .catch(err => console.warn('Could not fetch next autoNo:', err));
+        .catch(err => {
+          console.warn('Could not fetch next autoNo:', err);
+          const localNext = calculateNextAutoNo();
+          setFormData(prev => ({ ...prev, autoNo: localNext }));
+        });
     }
-  }, [editTransaction, transactions, existingDueSheets]);
+  }, [editTransaction]);
 
   // Live balance snapshot for deposit & ledger calculation
   const [currentBalances, setCurrentBalances] = useState({
@@ -1587,42 +1586,48 @@ export default function CashBookEntryForm({
       <form id="cb-active-form" onSubmit={handleSubmit} className="cb-modal-form">
         <div ref={formScrollRef} className="cb-form-scrollable">
 
-          {/* Universal Common Auto Number Row (Across all 13 Ledgers & Modes) */}
-          <div className="cb-form-row" style={{ backgroundColor: '#f0fdf4', border: '1.5px solid #86efac', borderRadius: '8px', padding: '10px 14px', marginBottom: '14px' }}>
-            <div className="cb-number-badge" style={{ backgroundColor: '#16a34a', color: '#ffffff', fontWeight: '800' }}>#</div>
+          {/* Universal Common Auto Number Row (Across all 13 Ledgers & Modes) — System Generated & Read Only */}
+          <div className="cb-form-row" style={{ backgroundColor: '#f8fafc', border: '1.5px solid #cbd5e1', borderRadius: '8px', padding: '10px 14px', marginBottom: '14px' }}>
+            <div className="cb-number-badge" style={{ backgroundColor: '#475569', color: '#ffffff', fontWeight: '800' }}>#</div>
             <div className="cb-label-wrap">
-              <div className="cb-field-label" style={{ color: '#166534', fontWeight: '700' }}>
-                Auto Number / வரிசை எண் <span className="cb-req-star">*</span>
+              <div className="cb-field-label" style={{ color: '#0f172a', fontWeight: '700', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                Auto Number / வரிசை எண்
               </div>
-              <div style={{ fontSize: '0.74rem', color: '#15803d' }}>
-                Common sequential number across all 13 Ledgers (Editable)
+              <div style={{ fontSize: '0.74rem', color: '#64748b' }}>
+                Common sequential number across all 13 Ledgers
+              </div>
+              <div style={{ fontSize: '0.72rem', color: '#0369a1', fontWeight: '600', marginTop: '2px', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                <Lock size={11} /> System Generated — Cannot be edited
               </div>
             </div>
             <div className="cb-control-wrap" style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
               <div style={{ position: 'relative', width: '180px' }}>
-                <span style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', fontWeight: '800', color: '#16a34a', fontSize: '1rem' }}>#</span>
+                <span style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', fontWeight: '800', color: '#475569', fontSize: '1rem' }}>#</span>
                 <input 
-                  type="number" 
-                  min="1"
+                  type="text" 
                   name="autoNo"
-                  value={formData.autoNo || ''} 
-                  onChange={handleChange} 
-                  required 
+                  value={formData.autoNo || (editTransaction ? (editTransaction.autoNo || editTransaction.autoNumber) : 1)} 
+                  readOnly
+                  tabIndex={-1}
                   className="cb-text-input" 
-                  style={{ paddingLeft: '28px', fontWeight: '800', fontSize: '1.05rem', color: '#14532d', borderColor: '#86efac', backgroundColor: '#ffffff' }}
-                  placeholder="Auto No (e.g. 1)"
-                  title="Sequential Auto Number across all ledgers (Editable)"
+                  style={{ 
+                    paddingLeft: '28px', 
+                    fontWeight: '800', 
+                    fontSize: '1.1rem', 
+                    color: '#0f172a', 
+                    borderColor: '#cbd5e1', 
+                    backgroundColor: '#f1f5f9',
+                    cursor: 'not-allowed',
+                    userSelect: 'none',
+                    pointerEvents: 'none'
+                  }}
+                  placeholder="1"
+                  title="System Generated Sequential Auto Number — Cannot be edited"
                 />
               </div>
-              {editTransaction ? (
-                <span style={{ fontSize: '0.78rem', color: '#1e40af', backgroundColor: '#dbeafe', padding: '4px 10px', borderRadius: '6px', fontWeight: '600' }}>
-                  Editing Entry #{formData.autoNo || editTransaction.autoNo || editTransaction.autoNumber}
-                </span>
-              ) : (
-                <span style={{ fontSize: '0.78rem', color: '#15803d', backgroundColor: '#dcfce7', padding: '4px 10px', borderRadius: '6px', fontWeight: '600' }}>
-                  Next Sequential Number
-                </span>
-              )}
+              <span style={{ fontSize: '0.78rem', color: '#334155', backgroundColor: '#e2e8f0', border: '1px solid #cbd5e1', padding: '5px 12px', borderRadius: '6px', fontWeight: '700', display: 'flex', alignItems: 'center', gap: '5px' }}>
+                <Lock size={12} color="#475569" /> System Generated (Read Only)
+              </span>
             </div>
           </div>
 

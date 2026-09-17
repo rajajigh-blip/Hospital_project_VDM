@@ -169,11 +169,9 @@ public class AccountController {
         if (dueSheet.getBalance() == null) {
             dueSheet.setBalance(dueSheet.getExpenditureAmount().subtract(dueSheet.getAdjustedAmount()));
         }
-        if (dueSheet.getAutoNo() == null || dueSheet.getAutoNo() <= 0) {
-            dueSheet.setAutoNo(accountService.getNextAutoNo());
-        } else {
-            accountService.advanceSequenceIfGreater(dueSheet.getAutoNo());
-        }
+        // ALWAYS strictly system-generate sequential Auto Number across all 13 ledgers — user input is completely ignored
+        dueSheet.setAutoNo(accountService.getNextAutoNo());
+        accountService.advanceSequenceIfGreater(dueSheet.getAutoNo());
         return ResponseEntity.ok(dueSheetRepository.save(dueSheet));
     }
 

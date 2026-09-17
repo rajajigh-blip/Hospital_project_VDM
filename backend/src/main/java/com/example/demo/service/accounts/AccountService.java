@@ -160,13 +160,10 @@ public class AccountService {
         if (incoming.getBankAccountNo() != null) existing.setBankAccountNo(incoming.getBankAccountNo());
         if (incoming.getCreatedBy() != null) existing.setCreatedBy(incoming.getCreatedBy());
 
-        // Auto Number update & duplicate prevention
-        if (incoming.getAutoNo() != null && incoming.getAutoNo() > 0) {
-            if (transactionRepository.existsByAutoNoAndIdNot(incoming.getAutoNo(), id)) {
-                throw new RuntimeException("Duplicate Auto Number: #" + incoming.getAutoNo() + " is already assigned to another transaction.");
-            }
-            existing.setAutoNo(incoming.getAutoNo());
-            advanceSequenceIfGreater(incoming.getAutoNo());
+        // Auto Number is System Generated and Read Only — preserve existing number
+        if (existing.getAutoNo() == null || existing.getAutoNo() <= 0) {
+            existing.setAutoNo(incoming.getAutoNo() != null && incoming.getAutoNo() > 0 ? incoming.getAutoNo() : getNextAutoNo());
+            advanceSequenceIfGreater(existing.getAutoNo());
         }
 
         // Validate duplicates excluding current record
@@ -185,16 +182,10 @@ public class AccountService {
     }
 
     @Transactional
-    public AccountTransaction addTransaction(AccountTransaction transaction) {
-        // Unified sequential Auto Number across all ledgers
-        if (transaction.getAutoNo() == null || transaction.getAutoNo() <= 0) {
-            transaction.setAutoNo(getNextAutoNo());
-        } else {
-            if (transactionRepository.existsByAutoNo(transaction.getAutoNo())) {
-                throw new RuntimeException("Duplicate Auto Number: #" + transaction.getAutoNo() + " is already assigned to another transaction.");
-            }
-            advanceSequenceIfGreater(transaction.getAutoNo());
-        }
+    public synchronized AccountTransaction addTransaction(AccountTransaction transaction) {
+        // ALWAYS strictly system-generate sequential Auto Number across all 13 ledgers — user input is completely ignored
+        transaction.setAutoNo(getNextAutoNo());
+        advanceSequenceIfGreater(transaction.getAutoNo());
 
         if (transaction.getVoucherNo() != null && transaction.getVoucherNo().trim().isEmpty()) {
             transaction.setVoucherNo(null);

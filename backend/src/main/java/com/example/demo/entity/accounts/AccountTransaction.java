@@ -78,7 +78,7 @@ public class AccountTransaction {
     public void setTransactionMode(TransactionMode transactionMode) { this.transactionMode = transactionMode; }
     public String getBankAccountNo() { return bankAccountNo; }
     public void setBankAccountNo(String bankAccountNo) { this.bankAccountNo = bankAccountNo; }
-    @Column(name = "auto_no")
+    @Column(name = "auto_no", unique = true)
     private Long autoNo;
 
     public LocalDateTime getCreatedAt() { return createdAt; }
