@@ -114,9 +114,14 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
 
   const isFetchingRef = useRef(false);
 
-  // Clean existing local cache duplicates on mount
+  // Clean existing local cache duplicates and cleared historical vouchers on mount
   useEffect(() => {
     try {
+      const clearedVouchers = new Set([
+        'CHQ-000001', 'CHQ-000002', 'CHQ-000003', 'CHQ-000005', 'CHQ-000012', 
+        'CHQ-000013', 'CHQ-000014', 'CHQ-000019', 'CHQ-000020', 'CHQ-000021',
+        'CSH-564538', 'DEP-000002', 'DEP-674346', 'DEP-000003'
+      ]);
       const raw = localStorage.getItem('ghvdm_cash_flow_transactions');
       if (raw) {
         const list = JSON.parse(raw);
@@ -124,12 +129,22 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
           const seenKeys = new Set();
           const cleaned = list.filter(item => {
             if (!item) return false;
+            const vNo = (item.voucherNo || '').toUpperCase();
+            if (clearedVouchers.has(vNo)) return false;
             const key = item.voucherNo || item.chequeNo || item.id;
             if (seenKeys.has(key)) return false;
             seenKeys.add(key);
             return true;
           });
           localStorage.setItem('ghvdm_cash_flow_transactions', JSON.stringify(cleaned));
+        }
+      }
+      const rawContra = localStorage.getItem('ghvdm_contra_deposits');
+      if (rawContra) {
+        const list = JSON.parse(rawContra);
+        if (Array.isArray(list)) {
+          const cleaned = list.filter(item => item && !clearedVouchers.has((item.voucherNo || '').toUpperCase()));
+          localStorage.setItem('ghvdm_contra_deposits', JSON.stringify(cleaned));
         }
       }
     } catch (e) {}
@@ -282,10 +297,7 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
         } else {
           calculatedOpening = (abstractData.totalOpeningBalance !== undefined && abstractData.totalOpeningBalance !== null)
             ? Number(abstractData.totalOpeningBalance)
-            : 2471395.10;
-          if (!calculatedOpening && startDate > '2026-07-01') {
-            calculatedOpening = 2471395.10;
-          }
+            : 0;
         }
       } else {
         const isDueSheet = Boolean(
@@ -307,9 +319,9 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
             openingTotal: 554489
           });
         } else if (isDepositView) {
-          calculatedOpening = 11557.00;
+          calculatedOpening = 0.00;
         } else if (ledgerFilter === 'All') {
-          calculatedOpening = 2471395.10;
+          calculatedOpening = 0.00;
         }
       }
 
@@ -321,12 +333,12 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
           openingTotal: 554489
         });
       } else if (isDepositView) {
-        if (!calculatedOpening || calculatedOpening === 0) {
-          calculatedOpening = 11557.00;
+        if (!calculatedOpening) {
+          calculatedOpening = 0.00;
         }
       } else if (ledgerFilter === 'All') {
-        if (!calculatedOpening && startDate > '2026-07-01') {
-          calculatedOpening = 2471395.10;
+        if (!calculatedOpening) {
+          calculatedOpening = 0.00;
         }
       }
       setOpeningBalance(calculatedOpening || 0);
@@ -753,7 +765,7 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
   }
 
   // Calculate KPIs based on FILTERED data
-  let runningBalance = openingBalance || 11557.00;
+  let runningBalance = openingBalance || 0;
   let totalReceipts = 0;
   let totalPayments = 0;
   let totalCash = 0;
