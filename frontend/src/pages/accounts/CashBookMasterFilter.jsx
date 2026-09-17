@@ -57,7 +57,7 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
     initialLedger === 'Cash Deposit' ||
     initialLedger?.toLowerCase().includes('deposit')
   );
-  const [startDate, setStartDate] = useState(isInitialDeposit ? '2026-07-01' : new Date().toISOString().split('T')[0]);
+  const [startDate, setStartDate] = useState('2026-07-01');
   const [endDate, setEndDate] = useState(new Date().toISOString().split('T')[0]);
   const [searchTerm, setSearchTerm] = useState('');
   const [ledgerFilter, setLedgerFilter] = useState(initialLedger);
@@ -114,15 +114,9 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
 
   const isFetchingRef = useRef(false);
 
-  // Clean existing local cache duplicates and cleared historical vouchers on mount
+  // Clean duplicate keys in local cache on mount
   useEffect(() => {
     try {
-      const clearedVouchers = new Set([
-        'CHQ-000001', 'CHQ-000002', 'CHQ-000003', 'CHQ-000005', 'CHQ-000012', 
-        'CHQ-000013', 'CHQ-000014', 'CHQ-000019', 'CHQ-000020', 'CHQ-000021',
-        'CSH-564538', 'DEP-000002', 'DEP-674346', 'DEP-000003',
-        'ONL-0000P1', 'ONL-0000P2', 'ONL-000001', 'ONL-000002'
-      ]);
       const raw = localStorage.getItem('ghvdm_cash_flow_transactions');
       if (raw) {
         const list = JSON.parse(raw);
@@ -130,22 +124,12 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
           const seenKeys = new Set();
           const cleaned = list.filter(item => {
             if (!item) return false;
-            const vNo = (item.voucherNo || '').toUpperCase();
-            if (clearedVouchers.has(vNo)) return false;
             const key = item.voucherNo || item.chequeNo || item.id;
             if (seenKeys.has(key)) return false;
             seenKeys.add(key);
             return true;
           });
           localStorage.setItem('ghvdm_cash_flow_transactions', JSON.stringify(cleaned));
-        }
-      }
-      const rawContra = localStorage.getItem('ghvdm_contra_deposits');
-      if (rawContra) {
-        const list = JSON.parse(rawContra);
-        if (Array.isArray(list)) {
-          const cleaned = list.filter(item => item && !clearedVouchers.has((item.voucherNo || '').toUpperCase()));
-          localStorage.setItem('ghvdm_contra_deposits', JSON.stringify(cleaned));
         }
       }
     } catch (e) {}
@@ -193,12 +177,15 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
     }
   };
 
-  const fetchData = async () => {
+  const fetchData = async (customStart, customEnd) => {
     if (isFetchingRef.current) return;
     isFetchingRef.current = true;
     setLoading(true);
 
     try {
+      const activeStart = customStart || startDate;
+      const activeEnd = customEnd || endDate;
+
       let targetLedgerId = null;
       if (ledgerFilter !== 'All' && ledgerFilter !== 'Due Sheet' && !isDepositView) {
         const normalized = ledgerFilter.replace(' + ECG', '').replace(' Act Bank', '').toLowerCase();
@@ -209,8 +196,8 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
         if (found) targetLedgerId = found.id;
       }
 
-      const effectiveStart = isDepositView ? '2026-01-01' : startDate;
-      let txUrl = `${API_BASE_URL}/api/accounts/transactions?startDate=${effectiveStart}&endDate=${endDate}&t=${Date.now()}`;
+      const effectiveStart = isDepositView ? '2026-01-01' : activeStart;
+      let txUrl = `${API_BASE_URL}/api/accounts/transactions?startDate=${effectiveStart}&endDate=${activeEnd}&t=${Date.now()}`;
       if (targetLedgerId && !isDepositView) {
         txUrl += `&ledgerId=${targetLedgerId}`;
       }
@@ -219,9 +206,9 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
 
       // Fetch Abstract, Transactions & DueSheet in parallel
       const [abstractRes, txRes, dueRes] = await Promise.all([
-        fetch(`${API_BASE_URL}/api/accounts/abstract?startDate=${startDate}&endDate=${endDate}&t=${Date.now()}`, { headers }).catch(() => null),
+        fetch(`${API_BASE_URL}/api/accounts/abstract?startDate=${activeStart}&endDate=${activeEnd}&t=${Date.now()}`, { headers }).catch(() => null),
         fetch(txUrl, { headers }).catch(() => null),
-        fetch(`${API_BASE_URL}/api/accounts/duesheet?startDate=${startDate}&endDate=${endDate}&t=${Date.now()}`, { headers }).catch(() => null)
+        fetch(`${API_BASE_URL}/api/accounts/duesheet?startDate=${activeStart}&endDate=${activeEnd}&t=${Date.now()}`, { headers }).catch(() => null)
       ]);
 
       let calculatedOpening = 0;
@@ -1764,9 +1751,17 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
                   fetchData();
                   return;
                 }
+                let nextStart = startDate;
+                let nextEnd = endDate;
                 if (savedDate) {
-                  if (savedDate < startDate) setStartDate(savedDate);
-                  if (savedDate > endDate) setEndDate(savedDate);
+                  if (savedDate < startDate) {
+                    nextStart = savedDate;
+                    setStartDate(savedDate);
+                  }
+                  if (savedDate > endDate) {
+                    nextEnd = savedDate;
+                    setEndDate(savedDate);
+                  }
                 }
                 // Instant optimistic in-memory update - zero lag
                 if (savedTx) {
@@ -1781,7 +1776,7 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
                     return [...withoutExisting, savedTx].sort((a, b) => new Date(a.transactionDate) - new Date(b.transactionDate));
                   });
                 }
-                fetchData();
+                fetchData(nextStart, nextEnd);
               }} 
             />
           </div>
