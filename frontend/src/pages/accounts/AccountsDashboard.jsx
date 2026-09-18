@@ -55,9 +55,9 @@ const AccountsDashboard = ({ initialTab = 'Cash Book' }) => {
     try {
       const sp = new URLSearchParams(window.location.search);
       const urlTab = sp.get('tab');
-      if (urlTab) return urlTab;
+      if (urlTab && urlTab !== 'Tally Dashboard' && urlTab !== 'Tally & Cash Balance') return urlTab;
       const savedTab = sessionStorage.getItem('ghvdm_active_accounts_tab');
-      if (savedTab) return savedTab;
+      if (savedTab && savedTab !== 'Tally Dashboard' && savedTab !== 'Tally & Cash Balance') return savedTab;
     } catch (e) {}
     return initialTab || 'Cash Book';
   });
@@ -144,19 +144,6 @@ const AccountsDashboard = ({ initialTab = 'Cash Book' }) => {
             onClick={(e) => { e.preventDefault(); setActiveTab('Cash Book'); }}
           >
             <Book size={20} /> Cash Book (Home)
-          </a>
-
-          <a 
-            href="#" 
-            className={`nav-item ${activeTab === 'Tally Dashboard' ? 'active' : ''}`} 
-            onClick={(e) => { e.preventDefault(); setActiveTab('Tally Dashboard'); }}
-            style={{
-              background: activeTab === 'Tally Dashboard' ? '#e0f2fe' : 'transparent',
-              color: activeTab === 'Tally Dashboard' ? '#0369a1' : 'inherit',
-              fontWeight: activeTab === 'Tally Dashboard' ? '700' : 'normal'
-            }}
-          >
-            <Landmark size={20} /> Tally & Cash Balance
           </a>
 
           <div className="nav-section">TRANSACTIONS</div>

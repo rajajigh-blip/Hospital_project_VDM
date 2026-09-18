@@ -1001,13 +1001,6 @@ const AbstractView = ({ reportType = 'Daily Abstract' }) => {
           </button>
           <button 
             className="daily-btn daily-btn-nav" 
-            onClick={() => window.location.href = '/accounts?tab=Tally%20Dashboard'}
-            style={{ color: '#0369a1', borderColor: '#bae6fd', backgroundColor: '#e0f2fe' }}
-          >
-            <Landmark size={14} /> Tally & Cash
-          </button>
-          <button 
-            className="daily-btn daily-btn-nav" 
             onClick={() => window.location.href = '/accounts?tab=Due%20Sheet'}
             style={{ color: '#047857', borderColor: '#a7f3d0', backgroundColor: '#ecfdf5' }}
             title="Open Due Sheet Ledger"
