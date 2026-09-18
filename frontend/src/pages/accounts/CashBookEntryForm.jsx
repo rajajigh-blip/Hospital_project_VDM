@@ -259,6 +259,62 @@ export default function CashBookEntryForm({
     dueSheetTransferMode: 'BANK'
   });
 
+  // Clear ONLY the UI Form input values for next clean entry (Database records remain 100% untouched)
+  const resetFormInputs = (nextServerAutoNo) => {
+    setFormData(prev => ({
+      autoNo: nextServerAutoNo || (Number(prev.autoNo) ? Number(prev.autoNo) + 1 : ''),
+      date: getTodayISO(),
+      head: defaultLedger && defaultLedger !== 'All' ? defaultLedger : (prev.head || accountHeads[0]?.ledgerName || 'UDPR'),
+      amount: '',
+      
+      // Cash Specific
+      paidToReceivedFrom: '',
+      purposeParticulars: '',
+      cashFlowType: 'Payment',
+
+      // Cheque Specific
+      chequeNo: '',
+      drawingOfficer: 'Medical Superintendent / Issuing Officer',
+      payee: '',
+      accountChequeDetails: 'SBI A/C: 11074361834 / Treasury Code: 0401',
+      chequeDate: getTodayISO(),
+      bankDetails: 'State Bank of India - 11074361834',
+      paymentDetails: 'Payment (Out)',
+      chequePurpose: '',
+
+      // Online Transaction Specific
+      refUtrNo: '',
+      onlineDrawingOfficer: 'Medical Superintendent / DDO',
+      onlinePayee: '',
+      onlineAccountTreasury: 'SBI A/C: 11074361834 / Treasury Code: 0401',
+      onlineBankDate: getTodayISO(),
+      onlineBankDetails: 'SBI Main Branch - Account: 11074361834',
+      onlinePaymentDetails: 'Online Transfer (NEFT/RTGS/IMPS)',
+      onlinePurpose: '',
+
+      // Cash Deposit to General Bank
+      depositDate: getTodayISO(),
+      depositBank: 'General Bank (SBI A/C: 11074361834)',
+      depositFlowType: 'Receipt',
+      depositBankLedger: 'General Bank',
+      depositAmount: '',
+      payInSlipNo: '',
+      depositChallanRef: '',
+      depositRemarks: 'Cash deposited to General Bank SBI A/C: 11074361834',
+      depositPurpose: 'Cash deposited to General Bank SBI A/C: 11074361834',
+
+      // Due Sheet Entry Specific
+      dueSheetNo: '',
+      dueSheetReceivedPayment: 'Payment',
+      dueSheetInvoiceStatus: 'Invoice received',
+      dueSheetEntryDate: getTodayISO(),
+      dueSheetReferenceType: 'Cheque',
+      dueSheetReferenceNumber: '',
+      dueSheetDetails: '',
+      dueSheetTransferMode: 'BANK'
+    }));
+  };
+
   // Sync next Auto Number from local sequence and API sequence
   useEffect(() => {
     if (editTransaction) {
@@ -1312,6 +1368,9 @@ export default function CashBookEntryForm({
           ? `✅ Entry #${savedTxRecord.autoNo || ''} updated in SQL Database & all Ledgers/Abstracts recalculated!`
           : `✅ Entry (${savedTxRecord.voucherNo || '#' + (savedTxRecord.autoNo || '')}) saved in SQL Database & all Ledgers/Abstracts recalculated successfully!`
       });
+
+      // Clear ONLY the UI Form input values for next clean entry (Database records remain 100% untouched)
+      resetFormInputs();
 
       setTimeout(() => {
         if (onSuccess) onSuccess(formData.date, savedTxRecord, freshAbstract);
