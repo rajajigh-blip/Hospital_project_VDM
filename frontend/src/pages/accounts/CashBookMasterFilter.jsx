@@ -190,6 +190,8 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
   const isFetchingRef = useRef(false);
   const pendingFetchRef = useRef(null);
   const recentlySavedTxRef = useRef(new Map());
+  const activeRequestIdRef = useRef(0);
+  const abortControllerRef = useRef(null);
 
   // Clean duplicate keys in local cache on mount safely without wiping '-' vouchers/cheques
   useEffect(() => {
@@ -326,36 +328,50 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
   };
 
   const fetchData = async (customStart, customEnd) => {
-    if (isFetchingRef.current) {
-      pendingFetchRef.current = {
-        customStart: customStart || pendingFetchRef.current?.customStart,
-        customEnd: customEnd || pendingFetchRef.current?.customEnd
-      };
-      return;
+    // 7. Latest Request Wins: Assign sequential request ID & abort previous in-flight requests
+    const currentRequestId = ++activeRequestIdRef.current;
+    if (abortControllerRef.current) {
+      try {
+        abortControllerRef.current.abort();
+      } catch (e) {}
     }
-    isFetchingRef.current = true;
+    const abortController = new AbortController();
+    abortControllerRef.current = abortController;
+    const signal = abortController.signal;
+
     setLoading(true);
 
     try {
+      // 9. Request Snapshot: Immutable capture of current query bounds
       const activeStart = customStart || startDate;
       const activeEnd = customEnd || endDate;
-
-      let targetLedgerId = getTargetLedgerId(ledgerFilter);
-
+      const targetLedgerId = getTargetLedgerId(ledgerFilter);
       const effectiveStart = isDepositView ? '2026-01-01' : activeStart;
-      let txUrl = `${API_BASE_URL}/api/accounts/transactions?startDate=${effectiveStart}&endDate=${activeEnd}&t=${Date.now()}`;
+
+      let txUrl = `${API_BASE_URL}/api/accounts/transactions?startDate=${effectiveStart}&endDate=${activeEnd}&_t=${Date.now()}`;
       if (targetLedgerId && !isDepositView) {
         txUrl += `&ledgerId=${targetLedgerId}`;
       }
 
-      const headers = { 'Authorization': `Bearer ${localStorage.getItem('accountsToken') || ''}` };
+      // 12. Cache Must Not Return Stale Ledger Data: Strict no-cache headers & options
+      const headers = { 
+        'Authorization': `Bearer ${localStorage.getItem('accountsToken') || ''}`,
+        'Cache-Control': 'no-cache, no-store, must-revalidate',
+        'Pragma': 'no-cache'
+      };
+      const fetchOpts = { headers, signal, cache: 'no-store' };
 
       // Fetch Abstract, Transactions & DueSheet in parallel
       const [abstractRes, txRes, dueRes] = await Promise.all([
-        fetch(`${API_BASE_URL}/api/accounts/abstract?startDate=${activeStart}&endDate=${activeEnd}&t=${Date.now()}`, { headers }).catch(() => null),
-        fetch(txUrl, { headers }).catch(() => null),
-        fetch(`${API_BASE_URL}/api/accounts/duesheet?startDate=${activeStart}&endDate=${activeEnd}&t=${Date.now()}`, { headers }).catch(() => null)
+        fetch(`${API_BASE_URL}/api/accounts/abstract?startDate=${activeStart}&endDate=${activeEnd}&_t=${Date.now()}`, fetchOpts).catch(() => null),
+        fetch(txUrl, fetchOpts).catch(() => null),
+        fetch(`${API_BASE_URL}/api/accounts/duesheet?startDate=${activeStart}&endDate=${activeEnd}&_t=${Date.now()}`, fetchOpts).catch(() => null)
       ]);
+
+      // If a newer request was dispatched while this was in-flight, discard stale response!
+      if (currentRequestId !== activeRequestIdRef.current) {
+        return;
+      }
 
       let calculatedOpening = 0;
       if (abstractRes && abstractRes.ok) {
@@ -839,16 +855,21 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
         });
       }
 
-      setTransactions(combined.sort((a, b) => new Date(a.transactionDate) - new Date(b.transactionDate)));
+      // 10. Timezone-Safe Date Sorting (String comparison of YYYY-MM-DD prevents JS UTC timezone boundary issues)
+      combined.sort((a, b) => {
+        const da = String(a.transactionDate || a.date || '').slice(0, 10);
+        const db = String(b.transactionDate || b.date || '').slice(0, 10);
+        if (da !== db) return da.localeCompare(db);
+        return (Number(a.autoNo || a.id) || 0) - (Number(b.autoNo || b.id) || 0);
+      });
+
+      setTransactions(combined);
     } catch (err) {
+      if (err?.name === 'AbortError') return;
       console.error('Failed to fetch data', err);
     } finally {
-      setLoading(false);
-      isFetchingRef.current = false;
-      if (pendingFetchRef.current) {
-        const pending = pendingFetchRef.current;
-        pendingFetchRef.current = null;
-        fetchData(pending.customStart, pending.customEnd);
+      if (currentRequestId === activeRequestIdRef.current) {
+        setLoading(false);
       }
     }
   };
