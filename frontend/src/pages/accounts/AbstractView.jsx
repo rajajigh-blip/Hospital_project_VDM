@@ -91,6 +91,7 @@ const AbstractView = ({ reportType = 'Daily Abstract' }) => {
     let sumBankRec = 0;
     let sumCashRec = 0;
     const seenDueKeys = new Set();
+    const seenServerTxKeys = new Set();
 
     let sumCashTransfer = 0.00;
     const seenContraKeys = new Set();
@@ -134,6 +135,12 @@ const AbstractView = ({ reportType = 'Daily Abstract' }) => {
         const txData = await txRes.json();
         if (Array.isArray(txData) && txData.length > 0) {
           allTxData = txData;
+          txData.forEach(t => {
+            if (t.id) seenServerTxKeys.add(String(t.id));
+            if (t.voucherNo && t.voucherNo !== '-') seenServerTxKeys.add(String(t.voucherNo).trim().toUpperCase());
+            if (t.chequeNo && t.chequeNo !== '-') seenServerTxKeys.add(String(t.chequeNo).trim().toUpperCase());
+          });
+
           const dueTx = txData.filter(t => {
             const tDate = normalizeDate(t.transactionDate || t.date);
             if (tDate && tDate > normAsOn) return false;
@@ -333,17 +340,26 @@ const AbstractView = ({ reportType = 'Daily Abstract' }) => {
             const lName = (typeof t.ledger === 'object' && t.ledger?.ledgerName) ? t.ledger.ledgerName : (t.ledgerName || t.ledger || '');
             const target = baseLedgers.find(l => l.ledgerName.toLowerCase() === lName.toLowerCase());
             if (target) {
-              const r = Number(t.receiptAmount || (t.type === 'RECEIPT' ? t.amount : 0)) || 0;
-              const p = Number(t.expenditureAmount || (t.type === 'PAYMENT' ? t.amount : 0)) || 0;
-              if (!apiSuccess || ((Number(target.received) || 0) === 0 && (Number(target.expenditure) || 0) === 0 && (r > 0 || p > 0))) {
-                target.received = (Number(target.received) || 0) + r;
-                target.expenditure = (Number(target.expenditure) || 0) + p;
-                if (t.transactionMode === 'CASH') {
-                  target.cash = (Number(target.cash) || 0) + (r - p);
-                } else {
-                  target.bank = (Number(target.bank) || 0) + (r - p);
+              const vNo = String(t.voucherNo || '').trim().toUpperCase();
+              const cNo = String(t.chequeNo || '').trim().toUpperCase();
+              const idStr = (t.id !== undefined && t.id !== null) ? String(t.id) : '';
+              const isAlreadyOnServer = (idStr && seenServerTxKeys.has(idStr)) ||
+                                        (vNo && vNo !== '-' && seenServerTxKeys.has(vNo)) ||
+                                        (cNo && cNo !== '-' && seenServerTxKeys.has(cNo));
+
+              if (!isAlreadyOnServer) {
+                const r = Number(t.receiptAmount || (t.type === 'RECEIPT' ? t.amount : 0)) || 0;
+                const p = Number(t.expenditureAmount || (t.type === 'PAYMENT' ? t.amount : 0)) || 0;
+                if (r > 0 || p > 0) {
+                  target.received = (Number(target.received) || 0) + r;
+                  target.expenditure = (Number(target.expenditure) || 0) + p;
+                  if (t.transactionMode === 'CASH') {
+                    target.cash = (Number(target.cash) || 0) + (r - p);
+                  } else {
+                    target.bank = (Number(target.bank) || 0) + (r - p);
+                  }
+                  target.closingBalance = (Number(target.openingBalance) || 0) + target.received - target.expenditure;
                 }
-                target.closingBalance = (Number(target.openingBalance) || 0) + target.received - target.expenditure;
               }
             }
           });
@@ -463,30 +479,19 @@ const AbstractView = ({ reportType = 'Daily Abstract' }) => {
   };
 
   useEffect(() => {
-    try {
-      const clearedKeys = new Set(['DS-0001', 'CSH-998295', 'CSH-963643', 'DEP-674346', 'DEP-000002', 'DEP-000003']);
-      const raw = localStorage.getItem('petty_cash_temporary_advance_data_v5');
-      if (raw) {
-        const list = JSON.parse(raw);
-        if (Array.isArray(list)) {
-          const cleaned = list.filter(item => item && !clearedKeys.has(String(item.dueSheetNo || item.voucherNo || '').trim().toUpperCase()));
-          localStorage.setItem('petty_cash_temporary_advance_data_v5', JSON.stringify(cleaned));
-        }
-      }
-      const rawTx = localStorage.getItem('ghvdm_cash_flow_transactions');
-      if (rawTx) {
-        const list = JSON.parse(rawTx);
-        if (Array.isArray(list)) {
-          const cleaned = list.filter(item => item && !clearedKeys.has(String(item.dueSheetNo || item.voucherNo || '').trim().toUpperCase()));
-          localStorage.setItem('ghvdm_cash_flow_transactions', JSON.stringify(cleaned));
-        }
-      }
-    } catch (e) {}
-  }, []);
-
-  useEffect(() => {
     fetchAbstract();
-    const handleLiveSync = () => fetchAbstract();
+    const handleLiveSync = (event) => {
+      const savedTx = event?.detail?.savedTx;
+      if (savedTx) {
+        const txDate = savedTx.transactionDate || savedTx.date;
+        if (txDate && txDate !== asOnDate) {
+          setAsOnDate(txDate);
+          return;
+        }
+      }
+      fetchAbstract();
+    };
+
     window.addEventListener('storage', handleLiveSync);
     window.addEventListener('ghvdm-cashflow-updated', handleLiveSync);
     window.addEventListener('ghvdm-transactions-updated', handleLiveSync);

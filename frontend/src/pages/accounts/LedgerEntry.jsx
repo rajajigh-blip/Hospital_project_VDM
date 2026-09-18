@@ -89,7 +89,14 @@ const LedgerEntry = () => {
       });
 
       if (res.ok) {
+        let savedData = null;
+        try {
+          savedData = await res.json();
+        } catch (e) {}
         setSuccessMsg('Transaction saved successfully!');
+        window.dispatchEvent(new CustomEvent('ghvdm-transactions-updated', { detail: { savedTx: savedData } }));
+        window.dispatchEvent(new CustomEvent('ghvdm_ledger_updated', { detail: { savedTx: savedData } }));
+        window.dispatchEvent(new Event('storage'));
         // Reset form but keep date and type
         setFormData({
           ...formData,

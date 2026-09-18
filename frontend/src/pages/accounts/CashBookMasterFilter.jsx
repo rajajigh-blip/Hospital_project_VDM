@@ -116,8 +116,10 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
   const [editingTx, setEditingTx] = useState(null);
 
   const isFetchingRef = useRef(false);
+  const pendingFetchRef = useRef(null);
+  const recentlySavedTxRef = useRef(new Map());
 
-  // Clean duplicate keys in local cache on mount
+  // Clean duplicate keys in local cache on mount safely without wiping '-' vouchers/cheques
   useEffect(() => {
     try {
       const raw = localStorage.getItem('ghvdm_cash_flow_transactions');
@@ -127,7 +129,11 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
           const seenKeys = new Set();
           const cleaned = list.filter(item => {
             if (!item) return false;
-            const key = item.voucherNo || item.chequeNo || item.id;
+            const validId = (item.id !== undefined && item.id !== null && item.id !== '') ? String(item.id) : null;
+            const validVoucher = (item.voucherNo && item.voucherNo !== '-') ? item.voucherNo.toLowerCase().trim() : null;
+            const validCheque = (item.chequeNo && item.chequeNo !== '-') ? item.chequeNo.toLowerCase().trim() : null;
+            const key = validId || validVoucher || validCheque;
+            if (!key) return true; // Keep items without unique identifiers
             if (seenKeys.has(key)) return false;
             seenKeys.add(key);
             return true;
@@ -147,9 +153,55 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
   }, [startDate, endDate, ledgers, ledgerFilter, isDepositView]);
 
   useEffect(() => {
-    const handleUpdate = () => {
-      fetchData();
+    const handleUpdate = (event) => {
+      const savedTx = event?.detail?.savedTx;
+      const deleteInfo = event?.detail?.deleteInfo;
+
+      if (deleteInfo && deleteInfo.deleted) {
+        if (deleteInfo.id) recentlySavedTxRef.current.delete(String(deleteInfo.id));
+        if (deleteInfo.voucherNo) recentlySavedTxRef.current.delete(deleteInfo.voucherNo);
+        setTransactions(prev => (Array.isArray(prev) ? prev : []).filter(t => {
+          if (deleteInfo.id && (String(t.id) === String(deleteInfo.id) || String(t._id) === String(deleteInfo.id))) return false;
+          if (deleteInfo.voucherNo && t.voucherNo === deleteInfo.voucherNo) return false;
+          return true;
+        }));
+        fetchData();
+        return;
+      }
+
+      let nextStart = startDate;
+      let nextEnd = endDate;
+      if (savedTx) {
+        const txDate = savedTx.transactionDate || savedTx.date;
+        if (txDate) {
+          if (txDate < nextStart) {
+            nextStart = txDate;
+            setStartDate(txDate);
+          }
+          if (txDate > nextEnd) {
+            nextEnd = txDate;
+            setEndDate(txDate);
+          }
+        }
+        const key = (savedTx.id !== undefined && savedTx.id !== null) ? String(savedTx.id) : (savedTx.voucherNo || savedTx.chequeNo);
+        if (key) {
+          recentlySavedTxRef.current.set(key, savedTx);
+        }
+        // Immediate optimistic in-memory update
+        setTransactions(prev => {
+          const withoutExisting = (Array.isArray(prev) ? prev : []).filter(t => {
+            if (!t) return false;
+            if (savedTx.id && String(t.id) === String(savedTx.id)) return false;
+            if (savedTx.voucherNo && t.voucherNo === savedTx.voucherNo) return false;
+            if (savedTx.chequeNo && savedTx.chequeNo !== '-' && t.chequeNo === savedTx.chequeNo) return false;
+            return true;
+          });
+          return [...withoutExisting, savedTx].sort((a, b) => new Date(a.transactionDate) - new Date(b.transactionDate));
+        });
+      }
+      fetchData(nextStart, nextEnd);
     };
+
     window.addEventListener('ghvdm_ledger_updated', handleUpdate);
     window.addEventListener('ghvdm-transactions-updated', handleUpdate);
     window.addEventListener('ghvdm-duesheet-updated', handleUpdate);
@@ -181,7 +233,13 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
   };
 
   const fetchData = async (customStart, customEnd) => {
-    if (isFetchingRef.current) return;
+    if (isFetchingRef.current) {
+      pendingFetchRef.current = {
+        customStart: customStart || pendingFetchRef.current?.customStart,
+        customEnd: customEnd || pendingFetchRef.current?.customEnd
+      };
+      return;
+    }
     isFetchingRef.current = true;
     setLoading(true);
 
@@ -461,7 +519,7 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
                 txDateISO = txDateRaw.slice(0, 10);
               }
             }
-            if (!isDepositView && (!txDateISO || txDateISO < startDate || txDateISO > endDate)) {
+            if (!isDepositView && (!txDateISO || txDateISO < activeStart || txDateISO > activeEnd)) {
               return; // SKIP: this local transaction is outside the filtered date range
             }
 
@@ -541,7 +599,7 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
           storedDue.forEach(ds => {
             if (!ds) return;
             const dsDate = ds.entryDate || ds.date || '';
-            if (dsDate && (dsDate < startDate || dsDate > endDate)) return;
+            if (dsDate && (dsDate < activeStart || dsDate > activeEnd)) return;
 
             const idStr = ds.id !== undefined && ds.id !== null ? ('ds-pc-' + ds.id) : '';
             const vNo = (ds.dueSheetNo || ('DS-' + (ds.id || ''))).toLowerCase().trim();
@@ -594,7 +652,7 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
           storedContra.forEach(cd => {
             if (!cd) return;
             const cdDate = cd.date || cd.transactionDate || '';
-            if (!isDepositView && cdDate && (cdDate < startDate || cdDate > endDate)) return;
+            if (!isDepositView && cdDate && (cdDate < activeStart || cdDate > activeEnd)) return;
 
             const idStr = cd.id ? String(cd.id) : '';
             const rawVNo = cd.voucherNo || (cd.payInSlipNo ? `DEP-${String(cd.payInSlipNo).padStart(6, '0')}` : 'DEP-000001');
@@ -669,12 +727,42 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
         // Real Due Sheet transactions loaded directly from SQL API and local state
       }
 
+      // Authoritative merge of recently saved transactions in this session
+      if (recentlySavedTxRef.current.size > 0) {
+        recentlySavedTxRef.current.forEach((savedItem, key) => {
+          if (!savedItem) return;
+          const sId = savedItem.id !== undefined && savedItem.id !== null ? String(savedItem.id) : '';
+          const sVNo = (savedItem.voucherNo || '').toLowerCase().trim();
+          const sCNo = (savedItem.chequeNo || '').toLowerCase().trim();
+
+          const alreadyInCombined = combined.some(t => {
+            if (!t) return false;
+            if (sId && String(t.id) === sId) return true;
+            if (sVNo && sVNo !== '-' && (t.voucherNo || '').toLowerCase().trim() === sVNo) return true;
+            if (sCNo && sCNo !== '-' && (t.chequeNo || '').toLowerCase().trim() === sCNo) return true;
+            return false;
+          });
+
+          if (!alreadyInCombined) {
+            combined.push(savedItem);
+          } else {
+            // Record exists authoritatively in backend response
+            recentlySavedTxRef.current.delete(key);
+          }
+        });
+      }
+
       setTransactions(combined.sort((a, b) => new Date(a.transactionDate) - new Date(b.transactionDate)));
     } catch (err) {
       console.error('Failed to fetch data', err);
     } finally {
       setLoading(false);
       isFetchingRef.current = false;
+      if (pendingFetchRef.current) {
+        const pending = pendingFetchRef.current;
+        pendingFetchRef.current = null;
+        fetchData(pending.customStart, pending.customEnd);
+      }
     }
   };
 
@@ -1051,6 +1139,12 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
         }
       } catch (e) {}
 
+      // 4c. Remove from session cache
+      if (tx.id) recentlySavedTxRef.current.delete(String(tx.id));
+      if (tx._id) recentlySavedTxRef.current.delete(String(tx._id));
+      if (tx.voucherNo) recentlySavedTxRef.current.delete(tx.voucherNo);
+      if (tx.chequeNo) recentlySavedTxRef.current.delete(tx.chequeNo);
+
       // 5. Update local state immediately
       setTransactions(prev => prev.filter(item => {
         if (!item) return false;
@@ -1059,11 +1153,12 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
         return true;
       }));
 
-      // 6. Fire sync events across app
-      window.dispatchEvent(new Event('ghvdm-contra-updated'));
-      window.dispatchEvent(new Event('ghvdm-cashflow-updated'));
-      window.dispatchEvent(new Event('ghvdm-transactions-updated'));
-      window.dispatchEvent(new Event('ghvdm_ledger_updated'));
+      // 6. Fire sync events across app with delete payload
+      const delDetail = { deleteInfo: { deleted: true, id: tx.id || tx._id, voucherNo: tx.voucherNo } };
+      window.dispatchEvent(new CustomEvent('ghvdm-contra-updated', { detail: delDetail }));
+      window.dispatchEvent(new CustomEvent('ghvdm-cashflow-updated', { detail: delDetail }));
+      window.dispatchEvent(new CustomEvent('ghvdm-transactions-updated', { detail: delDetail }));
+      window.dispatchEvent(new CustomEvent('ghvdm_ledger_updated', { detail: delDetail }));
       window.dispatchEvent(new Event('storage'));
 
       // 7. Refresh view
@@ -1760,6 +1855,8 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
                 setShowEntryModal(false);
                 setEditingTx(null);
                 if (deleteInfo && deleteInfo.deleted) {
+                  if (deleteInfo.id) recentlySavedTxRef.current.delete(String(deleteInfo.id));
+                  if (deleteInfo.voucherNo) recentlySavedTxRef.current.delete(deleteInfo.voucherNo);
                   setTransactions(prev => (Array.isArray(prev) ? prev : []).filter(t => {
                     if (deleteInfo.id && (String(t.id) === String(deleteInfo.id) || String(t._id) === String(deleteInfo.id))) return false;
                     if (deleteInfo.voucherNo && t.voucherNo === deleteInfo.voucherNo) return false;
@@ -1782,12 +1879,16 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
                 }
                 // Instant optimistic in-memory update - zero lag
                 if (savedTx) {
+                  const key = (savedTx.id !== undefined && savedTx.id !== null) ? String(savedTx.id) : (savedTx.voucherNo || savedTx.chequeNo);
+                  if (key) {
+                    recentlySavedTxRef.current.set(key, savedTx);
+                  }
                   setTransactions(prev => {
                     const withoutExisting = (Array.isArray(prev) ? prev : []).filter(t => {
                       if (!t) return false;
                       if (savedTx.id && String(t.id) === String(savedTx.id)) return false;
                       if (savedTx.voucherNo && t.voucherNo === savedTx.voucherNo) return false;
-                      if (savedTx.chequeNo && t.chequeNo === savedTx.chequeNo) return false;
+                      if (savedTx.chequeNo && savedTx.chequeNo !== '-' && t.chequeNo === savedTx.chequeNo) return false;
                       return true;
                     });
                     return [...withoutExisting, savedTx].sort((a, b) => new Date(a.transactionDate) - new Date(b.transactionDate));
