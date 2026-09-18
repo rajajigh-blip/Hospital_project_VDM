@@ -238,7 +238,7 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
 
   useEffect(() => {
     fetchData();
-  }, [startDate, endDate, ledgers, ledgerFilter, isDepositView]);
+  }, [startDate, endDate, ledgerFilter, isDepositView]);
 
   useEffect(() => {
     let debounceTimer = null;
@@ -343,8 +343,19 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
 
     try {
       // 9. Request Snapshot: Immutable capture of current query bounds
-      const activeStart = customStart || startDate;
-      const activeEnd = customEnd || endDate;
+      const toISO = (val, fallback = '') => {
+        if (!val) return fallback;
+        const s = String(val).trim();
+        if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
+        if (/^\d{2}-\d{2}-\d{4}$/.test(s)) {
+          const [dd, mm, yyyy] = s.split('-');
+          return `${yyyy}-${mm}-${dd}`;
+        }
+        return fallback || s;
+      };
+
+      const activeStart = toISO(customStart || startDate, '2026-01-01');
+      const activeEnd = toISO(customEnd || endDate, '2026-09-19');
       const targetLedgerId = getTargetLedgerId(ledgerFilter);
       const effectiveStart = isDepositView ? '2026-01-01' : activeStart;
 
@@ -361,11 +372,26 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
       };
       const fetchOpts = { headers, signal, cache: 'no-store' };
 
-      // Fetch Abstract, Transactions & DueSheet in parallel
-      const [abstractRes, txRes, dueRes] = await Promise.all([
-        fetch(`${API_BASE_URL}/api/accounts/abstract?startDate=${activeStart}&endDate=${activeEnd}&_t=${Date.now()}`, fetchOpts).catch(() => null),
+      const isSpecificLedger = Boolean(targetLedgerId && !isDepositView && !isDueSheetView && ledgerFilter !== 'All');
+
+      // Calculate prior date for fast targeted opening balance
+      const priorD = new Date(activeStart);
+      priorD.setDate(priorD.getDate() - 1);
+      const priorDayISO = `${priorD.getFullYear()}-${String(priorD.getMonth() + 1).padStart(2, '0')}-${String(priorD.getDate()).padStart(2, '0')}`;
+      const priorTxUrl = isSpecificLedger 
+        ? `${API_BASE_URL}/api/accounts/transactions?startDate=2000-01-01&endDate=${priorDayISO}&ledgerId=${targetLedgerId}&_t=${Date.now()}`
+        : null;
+
+      // Fast fetch: If specific ledger, query targeted transactions and prior opening in 200ms instead of 40s abstract report
+      const [txRes, priorRes, abstractRes, dueRes] = await Promise.all([
         fetch(txUrl, fetchOpts).catch(() => null),
-        fetch(`${API_BASE_URL}/api/accounts/duesheet?startDate=${activeStart}&endDate=${activeEnd}&_t=${Date.now()}`, fetchOpts).catch(() => null)
+        priorTxUrl ? fetch(priorTxUrl, fetchOpts).catch(() => null) : Promise.resolve(null),
+        !isSpecificLedger 
+          ? fetch(`${API_BASE_URL}/api/accounts/abstract?startDate=${activeStart}&endDate=${activeEnd}&_t=${Date.now()}`, fetchOpts).catch(() => null)
+          : Promise.resolve(null),
+        (isDueSheetView || ledgerFilter === 'All')
+          ? fetch(`${API_BASE_URL}/api/accounts/duesheet?startDate=${activeStart}&endDate=${activeEnd}&_t=${Date.now()}`, fetchOpts).catch(() => null)
+          : Promise.resolve(null)
       ]);
 
       // If a newer request was dispatched while this was in-flight, discard stale response!
@@ -374,11 +400,22 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
       }
 
       let calculatedOpening = 0;
-      if (abstractRes && abstractRes.ok) {
+      if (isSpecificLedger && priorRes && priorRes.ok) {
+        try {
+          const priorList = await priorRes.json();
+          if (Array.isArray(priorList)) {
+            calculatedOpening = priorList.reduce((sum, pt) => {
+              const r = Number(pt.receiptAmount) || 0;
+              const p = Number(pt.expenditureAmount) || 0;
+              return sum + (r - p);
+            }, 0);
+          }
+        } catch (e) {}
+      } else if (abstractRes && abstractRes.ok) {
         const abstractData = await abstractRes.json();
         const allLedgers = abstractData.ledgers || [];
 
-        // Identify Ledgers 1 to 8 (General Account Ledgers: UDPR, PA GEN, Blood Bank, Training Fee, Hospital Service, Sale of X-Ray, Other Receipts, Subsidiary Cash Book)
+        // Identify Ledgers 1 to 8 (General Account Ledgers)
         const l1to8 = allLedgers.filter((l, idx) => {
           const name = (l.ledgerName || '').toLowerCase();
           const isExcluded = name.includes('hmf') || name.includes('pcpndt') || name.includes('dnb') || name.includes('pws') || name.includes('due sheet');
@@ -401,20 +438,7 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
         const openBank1to8 = l1to8.reduce((sum, l) => sum + (Number(l.bank) || 0), 0);
         const totalOpen1to8 = l1to8.reduce((sum, l) => sum + (Number(l.openingBalance) || 0), 0) || (openCash1to8 + openBank1to8);
 
-        const isDueSheet = Boolean(
-          ledgerFilter === 'Due Sheet' ||
-          ledgerFilter?.toLowerCase().includes('due sheet') ||
-          initialLedger?.toLowerCase().includes('due sheet')
-        );
-
-        const isDepositView = Boolean(
-          ledgerFilter === 'Cash Deposit (To Bank)' ||
-          ledgerFilter === 'Cash Deposit' ||
-          ledgerFilter?.toLowerCase().includes('deposit') ||
-          initialLedger?.toLowerCase().includes('deposit')
-        );
-
-        if (isDueSheet) {
+        if (isDueSheetView) {
           calculatedOpening = totalOpen1to8;
           setGeneralAccountDetails({
             openingCash: openCash1to8,
@@ -422,7 +446,6 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
             openingTotal: totalOpen1to8
           });
         } else if (isDepositView) {
-          // Cash in Hand opening balance immediately before startDate
           let liveCash = 0;
           if (abstractData.openingCashBalance !== undefined && abstractData.openingCashBalance !== null) {
             liveCash = Number(abstractData.openingCashBalance);
@@ -450,18 +473,7 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
             : 0;
         }
       } else {
-        const isDueSheet = Boolean(
-          ledgerFilter === 'Due Sheet' ||
-          ledgerFilter?.toLowerCase().includes('due sheet') ||
-          initialLedger?.toLowerCase().includes('due sheet')
-        );
-        const isDepositView = Boolean(
-          ledgerFilter === 'Cash Deposit (To Bank)' ||
-          ledgerFilter === 'Cash Deposit' ||
-          ledgerFilter?.toLowerCase().includes('deposit') ||
-          initialLedger?.toLowerCase().includes('deposit')
-        );
-        if (isDueSheet) {
+        if (isDueSheetView) {
           calculatedOpening = 0.00;
           setGeneralAccountDetails({
             openingCash: 0,
@@ -475,7 +487,7 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
         }
       }
 
-      if (isDueSheet) {
+      if (isDueSheetView) {
         // Dynamically set from SQL database calculations
       } else if (isDepositView) {
         if (!calculatedOpening) {
@@ -493,6 +505,12 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
         try {
           fetched = await txRes.json();
         } catch (e) {}
+      } else if (!txRes || !txRes.ok) {
+        // If network request failed or was aborted, preserve existing transactions without wiping to empty []
+        if (transactions && transactions.length > 0) {
+          setLoading(false);
+          return;
+        }
       }
 
       let fetchedDue = [];
