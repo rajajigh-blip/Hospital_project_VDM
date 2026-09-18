@@ -1362,11 +1362,12 @@ export default function CashBookEntryForm({
       window.dispatchEvent(new Event('storage'));
 
       // Verified confirmation message (Database -> API -> Calculation Engine -> Ledger -> Abstract -> Balance confirmed)
+      const confirmedDbId = savedTxRecord.id || savedFromApi?.id || numericId || '';
       setMsg({ 
         type: 'success', 
         text: editTransaction
-          ? `✅ Entry #${savedTxRecord.autoNo || ''} updated in SQL Database & all Ledgers/Abstracts recalculated!`
-          : `✅ Entry (${savedTxRecord.voucherNo || '#' + (savedTxRecord.autoNo || '')}) saved in SQL Database & all Ledgers/Abstracts recalculated successfully!`
+          ? `✅ Transaction #${savedTxRecord.autoNo || ''} (Transaction ID: ${confirmedDbId}) Updated Successfully!`
+          : `✅ Transaction Saved Successfully – Transaction ID: ${confirmedDbId}`
       });
 
       // Clear ONLY the UI Form input values for next clean entry (Database records remain 100% untouched)

@@ -565,6 +565,7 @@ export default function LiveLedgerReport({
             <thead>
               <tr>
                 <th style={{ width: '50px', textAlign: 'center' }}>S.No</th>
+                <th style={{ width: '70px', textAlign: 'center', color: '#1d4ed8' }}>Tx ID</th>
                 <th style={{ width: '105px', textAlign: 'center' }}>Date</th>
                 <th style={{ width: '120px' }}>Voucher No</th>
                 <th>Particulars</th>
@@ -584,6 +585,9 @@ export default function LiveLedgerReport({
                     <td style={{ textAlign: 'center', fontWeight: '600' }}>
                       {idx + 1}
                       {isLive && <span className="llr-live-tag">LIVE</span>}
+                    </td>
+                    <td style={{ textAlign: 'center', fontWeight: '800', color: '#1d4ed8' }}>
+                      {row.id || '-'}
                     </td>
                     <td style={{ textAlign: 'center', whiteSpace: 'nowrap', fontWeight: '600' }}>
                       {formatDateDMY(row.transactionDate)}
@@ -609,7 +613,7 @@ export default function LiveLedgerReport({
             </tbody>
             <tfoot>
               <tr className="llr-total-row">
-                <td colSpan="4" style={{ textAlign: 'right', fontWeight: '800', letterSpacing: '0.5px' }}>
+                <td colSpan="5" style={{ textAlign: 'right', fontWeight: '800', letterSpacing: '0.5px' }}>
                   Total
                 </td>
                 <td style={{ textAlign: 'right', fontWeight: '800', fontSize: '0.90rem', color: '#15803d', whiteSpace: 'nowrap' }}>

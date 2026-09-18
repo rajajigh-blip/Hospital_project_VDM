@@ -439,11 +439,11 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
         const totalOpen1to8 = l1to8.reduce((sum, l) => sum + (Number(l.openingBalance) || 0), 0) || (openCash1to8 + openBank1to8);
 
         if (isDueSheetView) {
-          calculatedOpening = totalOpen1to8;
+          calculatedOpening = 0.00;
           setGeneralAccountDetails({
-            openingCash: openCash1to8,
-            openingBank: openBank1to8,
-            openingTotal: totalOpen1to8
+            openingCash: 0,
+            openingBank: 0,
+            openingTotal: 0
           });
         } else if (isDepositView) {
           let liveCash = 0;
@@ -592,6 +592,8 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
             combined.push({
               id: ds.id,
               _id: ds.id,
+              autoNo: ds.autoNo || ds.autoNumber || ds.id,
+              autoNumber: ds.autoNo || ds.autoNumber || ds.id,
               isDueSheet: true,
               entryType: 'DUESHEET',
               dueSheetNo: ds.dueSheetNo,
@@ -1595,6 +1597,8 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
           <table className="patients-table" style={{ width: 'max-content', minWidth: '100%', borderCollapse: 'collapse' }}>
             <thead>
               <tr style={{ backgroundColor: '#f8fafc', borderBottom: '2px solid #e2e8f0' }}>
+                <th style={{ padding: '8px 10px', textAlign: 'center', color: '#1e293b', fontWeight: '700', whiteSpace: 'nowrap', width: '50px' }}>Sl. No</th>
+                <th style={{ padding: '8px 10px', textAlign: 'center', color: '#1d4ed8', fontWeight: '800', whiteSpace: 'nowrap', width: '90px' }}>Transaction ID</th>
                 <th style={{ padding: '8px 10px', textAlign: 'center', color: '#1e293b', fontWeight: '700', whiteSpace: 'nowrap', width: '60px' }}>Auto No</th>
                 <th style={{ padding: '8px 10px', textAlign: 'center', color: '#475569', fontWeight: '600', whiteSpace: 'nowrap' }}>Action</th>
                 <th style={{ padding: '8px 10px', textAlign: 'left', color: '#475569', fontWeight: '600', whiteSpace: 'nowrap' }}>Voucher No</th>
@@ -1612,14 +1616,14 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan="12" style={{ padding: '30px', textAlign: 'center', color: '#64748b' }}>
+                  <td colSpan="14" style={{ padding: '30px', textAlign: 'center', color: '#64748b' }}>
                     <RefreshCw size={24} className="spin" style={{ marginBottom: '10px' }} />
                     <p>Loading transactions...</p>
                   </td>
                 </tr>
               ) : paginatedData.length === 0 ? (
                 <tr>
-                  <td colSpan="12" style={{ padding: '30px', textAlign: 'center', color: '#64748b' }}>
+                  <td colSpan="14" style={{ padding: '30px', textAlign: 'center', color: '#64748b' }}>
                     No transactions found for the selected criteria.
                   </td>
                 </tr>
@@ -1645,7 +1649,13 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
                   const isLiveRow = Boolean(tx.isLiveTyping || tx.voucherNo === 'DEP-000001');
 
                   return (
-                  <tr key={tx.id} style={{ borderBottom: '1px solid #f1f5f9', backgroundColor: isOBRow ? '#f8fafc' : 'inherit' }}>
+                  <tr key={tx.id || idx} style={{ borderBottom: '1px solid #f1f5f9', backgroundColor: isOBRow ? '#f8fafc' : 'inherit' }}>
+                    <td style={{ padding: '8px 10px', textAlign: 'center', fontWeight: '600', color: '#475569', backgroundColor: '#f8fafc', whiteSpace: 'nowrap' }}>
+                      {page * rowsPerPage + idx + 1}
+                    </td>
+                    <td style={{ padding: '8px 10px', textAlign: 'center', fontWeight: '800', color: '#1d4ed8', backgroundColor: '#eff6ff', whiteSpace: 'nowrap' }}>
+                      {isOBRow ? '-' : (tx.id || tx._id || '-')}
+                    </td>
                     <td style={{ padding: '8px 10px', textAlign: 'center', fontWeight: '800', color: '#1e40af', backgroundColor: '#f8fafc', whiteSpace: 'nowrap' }}>
                       {isDepositView ? (
                         <span>
@@ -1748,20 +1758,20 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
                     <td style={{ padding: '8px 10px', textAlign: 'center', whiteSpace: 'nowrap' }}>
                       {isDepItem ? (
                         <span style={{ 
-                          backgroundColor: '#dbeafe', 
-                          color: '#1d4ed8', 
-                          border: '1px solid #bfdbfe',
-                          padding: '3px 8px', borderRadius: '4px', fontSize: '0.75rem', fontWeight: '700' 
+                          backgroundColor: '#fef3c7', 
+                          color: '#b45309', 
+                          border: '1px solid #fde68a',
+                          padding: '3px 8px', borderRadius: '12px', fontSize: '0.8rem', fontWeight: '700' 
                         }}>
-                          CASH → BANK
+                          Contra: Cash ➔ Bank
                         </span>
                       ) : (
                         <span style={{ 
-                          backgroundColor: tx.transactionMode === 'CASH' ? '#fef3c7' : '#e0e7ff',
-                          color: tx.transactionMode === 'CASH' ? '#d97706' : '#4338ca',
-                          padding: '3px 8px', borderRadius: '4px', fontSize: '0.75rem', fontWeight: '600'
+                          backgroundColor: tx.transactionMode === 'CASH' ? '#ecfdf5' : '#eff6ff', 
+                          color: tx.transactionMode === 'CASH' ? '#047857' : '#1d4ed8', 
+                          padding: '3px 8px', borderRadius: '12px', fontSize: '0.8rem', fontWeight: '600' 
                         }}>
-                          {tx.transactionMode}
+                          {tx.transactionMode || 'CASH'}
                         </span>
                       )}
                     </td>
@@ -1774,7 +1784,7 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
             </tbody>
             <tfoot>
               <tr style={{ backgroundColor: '#f8fafc', borderTop: '2px solid #334155', fontWeight: '800' }}>
-                <td colSpan={isDepositView ? 5 : 6} style={{ padding: '12px 14px', textAlign: 'right', color: '#0f172a', fontSize: '1rem', letterSpacing: '0.5px' }}>
+                <td colSpan={isDepositView ? 7 : 8} style={{ padding: '12px 14px', textAlign: 'right', color: '#0f172a', fontSize: '1rem', letterSpacing: '0.5px' }}>
                   Total
                 </td>
                 <td style={{ padding: '12px 14px', textAlign: 'right', color: '#16a34a', fontSize: '1.05rem', fontWeight: '800', whiteSpace: 'nowrap' }}>
