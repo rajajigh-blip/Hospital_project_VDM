@@ -54,13 +54,23 @@ const AccountsDashboard = ({ initialTab = 'Cash Book' }) => {
   const [activeTab, setActiveTab] = useState(() => {
     try {
       const sp = new URLSearchParams(window.location.search);
-      return sp.get('tab') || initialTab || 'Cash Book';
-    } catch (e) {
-      return initialTab || 'Cash Book';
-    }
+      const urlTab = sp.get('tab');
+      if (urlTab) return urlTab;
+      const savedTab = sessionStorage.getItem('ghvdm_active_accounts_tab');
+      if (savedTab) return savedTab;
+    } catch (e) {}
+    return initialTab || 'Cash Book';
   });
   const [isAccountsOpen, setIsAccountsOpen] = useState(true);
   const [isReportsOpen, setIsReportsOpen] = useState(false);
+
+  useEffect(() => {
+    try {
+      if (activeTab) {
+        sessionStorage.setItem('ghvdm_active_accounts_tab', activeTab);
+      }
+    } catch (e) {}
+  }, [activeTab]);
 
   const handleLogout = () => {
     localStorage.removeItem('accountsToken');

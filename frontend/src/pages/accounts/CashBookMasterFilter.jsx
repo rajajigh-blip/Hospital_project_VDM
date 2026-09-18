@@ -50,6 +50,45 @@ const ALL_MASTER_LEDGERS = [
   "Cash Deposit (To Bank)"
 ];
 
+const MASTER_LEDGER_ID_MAP = {
+  1: "UDPR",
+  2: "PA GEN",
+  3: "Blood Bank",
+  4: "Training Fee",
+  5: "Hospital Service",
+  6: "Sale of X-Ray Films + ECG",
+  7: "Other Receipts",
+  8: "Subsidiary Cash Book",
+  9: "HMF Bank",
+  10: "PCPNDT Act Bank",
+  11: "DNB",
+  12: "PWS",
+  13: "Due Sheet",
+  14: "Cash Deposit (To Bank)"
+};
+
+const MASTER_NAME_TO_ID = {
+  "udpr": 1,
+  "pa gen": 2,
+  "blood bank": 3,
+  "training fee": 4,
+  "hospital service": 5,
+  "sale of x-ray films + ecg": 6,
+  "sale of x-ray films": 6,
+  "other receipts": 7,
+  "subsidiary cash book": 8,
+  "hmf bank": 9,
+  "hmf": 9,
+  "pcpndt act bank": 10,
+  "pcpndt": 10,
+  "dnb": 11,
+  "pws": 12,
+  "due sheet": 13,
+  "duesheet": 13,
+  "cash deposit (to bank)": 14,
+  "cash deposit": 14
+};
+
 const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
   // Filters
   const isInitialDeposit = Boolean(
@@ -57,8 +96,22 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
     initialLedger === 'Cash Deposit' ||
     initialLedger?.toLowerCase().includes('deposit')
   );
-  const [startDate, setStartDate] = useState('2026-01-01');
+  const [startDate, setStartDate] = useState(() => {
+    try {
+      const saved = sessionStorage.getItem(`ghvdm_start_date_${initialLedger}`);
+      if (saved) return saved;
+      const globalSaved = sessionStorage.getItem('ghvdm_active_start_date');
+      if (globalSaved) return globalSaved;
+    } catch (e) {}
+    return '2026-01-01';
+  });
   const [endDate, setEndDate] = useState(() => {
+    try {
+      const saved = sessionStorage.getItem(`ghvdm_end_date_${initialLedger}`);
+      if (saved) return saved;
+      const globalSaved = sessionStorage.getItem('ghvdm_active_end_date');
+      if (globalSaved) return globalSaved;
+    } catch (e) {}
     const d = new Date();
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   });
@@ -73,13 +126,32 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
   const [loading, setLoading] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
 
+  // Helper to resolve target ledger ID from filter name
+  const getTargetLedgerId = (filterName) => {
+    if (!filterName || filterName === 'All' || filterName === 'Due Sheet') return null;
+    const clean = filterName.replace(' + ECG', '').replace(' Act Bank', '').toLowerCase().trim();
+    if (MASTER_NAME_TO_ID[clean]) return MASTER_NAME_TO_ID[clean];
+    if (MASTER_NAME_TO_ID[filterName.toLowerCase().trim()]) return MASTER_NAME_TO_ID[filterName.toLowerCase().trim()];
+    const found = ledgers.find(l => 
+      (l.ledgerName || '').toLowerCase().trim() === filterName.toLowerCase().trim() ||
+      (l.ledgerName || '').toLowerCase().trim() === clean
+    );
+    return found ? found.id : null;
+  };
+
   // Helper to resolve ledger name (handles lazy-loaded ledger objects that only have an ID)
   const getLedgerName = (ledgerObj) => {
     if (!ledgerObj) return '';
     if (typeof ledgerObj === 'string') return ledgerObj;
     if (ledgerObj.ledgerName) return ledgerObj.ledgerName;
-    const found = ledgers.find(l => l.id === ledgerObj.id);
-    return found ? found.ledgerName : '';
+    if (ledgerObj.name) return ledgerObj.name;
+    const lid = ledgerObj.id || ledgerObj._id;
+    if (lid) {
+      const found = ledgers.find(l => String(l.id) === String(lid));
+      if (found?.ledgerName) return found.ledgerName;
+      if (MASTER_LEDGER_ID_MAP[lid]) return MASTER_LEDGER_ID_MAP[lid];
+    }
+    return '';
   };
   const [openingBalance, setOpeningBalance] = useState(0);
   const [generalAccountDetails, setGeneralAccountDetails] = useState({
@@ -144,6 +216,20 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
     } catch (e) {}
   }, []);
 
+  // Persist active date range in sessionStorage across tab switches
+  useEffect(() => {
+    try {
+      if (startDate) {
+        sessionStorage.setItem(`ghvdm_start_date_${ledgerFilter}`, startDate);
+        sessionStorage.setItem('ghvdm_active_start_date', startDate);
+      }
+      if (endDate) {
+        sessionStorage.setItem(`ghvdm_end_date_${ledgerFilter}`, endDate);
+        sessionStorage.setItem('ghvdm_active_end_date', endDate);
+      }
+    } catch (e) {}
+  }, [startDate, endDate, ledgerFilter]);
+
   useEffect(() => {
     fetchLedgers();
   }, []);
@@ -153,6 +239,8 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
   }, [startDate, endDate, ledgers, ledgerFilter, isDepositView]);
 
   useEffect(() => {
+    let debounceTimer = null;
+
     const handleUpdate = (event) => {
       const savedTx = event?.detail?.savedTx;
       const deleteInfo = event?.detail?.deleteInfo;
@@ -199,7 +287,11 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
           return [...withoutExisting, savedTx].sort((a, b) => new Date(a.transactionDate) - new Date(b.transactionDate));
         });
       }
-      fetchData(nextStart, nextEnd);
+
+      clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(() => {
+        fetchData(nextStart, nextEnd);
+      }, 150);
     };
 
     window.addEventListener('ghvdm_ledger_updated', handleUpdate);
@@ -209,6 +301,7 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
     window.addEventListener('ghvdm-contra-updated', handleUpdate);
     window.addEventListener('storage', handleUpdate);
     return () => {
+      clearTimeout(debounceTimer);
       window.removeEventListener('ghvdm_ledger_updated', handleUpdate);
       window.removeEventListener('ghvdm-transactions-updated', handleUpdate);
       window.removeEventListener('ghvdm-duesheet-updated', handleUpdate);
@@ -247,15 +340,7 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
       const activeStart = customStart || startDate;
       const activeEnd = customEnd || endDate;
 
-      let targetLedgerId = null;
-      if (ledgerFilter !== 'All' && ledgerFilter !== 'Due Sheet' && !isDepositView) {
-        const normalized = ledgerFilter.replace(' + ECG', '').replace(' Act Bank', '').toLowerCase();
-        const found = ledgers.find(l => 
-          l.ledgerName.toLowerCase() === ledgerFilter.toLowerCase() ||
-          l.ledgerName.toLowerCase() === normalized
-        );
-        if (found) targetLedgerId = found.id;
-      }
+      let targetLedgerId = getTargetLedgerId(ledgerFilter);
 
       const effectiveStart = isDepositView ? '2026-01-01' : activeStart;
       let txUrl = `${API_BASE_URL}/api/accounts/transactions?startDate=${effectiveStart}&endDate=${activeEnd}&t=${Date.now()}`;
@@ -335,10 +420,12 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
           }
           calculatedOpening = liveCash || 0.00;
         } else if (ledgerFilter !== 'All') {
+          const targetId = getTargetLedgerId(ledgerFilter);
           const normalized = ledgerFilter.replace(' + ECG', '').replace(' Act Bank', '').toLowerCase();
           const specificLedger = allLedgers.find(l => 
-            l.ledgerName.toLowerCase() === ledgerFilter.toLowerCase() ||
-            l.ledgerName.toLowerCase() === normalized
+            (targetId && (l.id === targetId || l.ledgerNumber === `L00${targetId}` || l.ledgerNumber === `L0${targetId}`)) ||
+            (l.ledgerName && l.ledgerName.toLowerCase() === ledgerFilter.toLowerCase()) ||
+            (l.ledgerName && l.ledgerName.toLowerCase() === normalized)
           );
           calculatedOpening = specificLedger ? (Number(specificLedger.openingBalance) || 0) : 0;
         } else {
@@ -774,6 +861,8 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
   const filteredData = transactions.filter(tx => {
     let match = true;
     if (ledgerFilter !== 'All') {
+      const targetId = getTargetLedgerId(ledgerFilter);
+      const txLedgerId = tx.ledger?.id || tx.ledgerId;
       const lName = (getLedgerName(tx.ledger) || tx.ledgerName || '').trim();
       const isDueTx = Boolean(
         tx.isDueSheet || 
@@ -794,9 +883,14 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
           tx.voucherNo === 'OB' || tx.isOB;
         if (!isDep) match = false;
       } else {
-        const normFilter = ledgerFilter.replace(' + ECG', '').replace(' Act Bank', '').toLowerCase().trim();
-        const normLName = lName.replace(' + ECG', '').replace(' Act Bank', '').toLowerCase().trim();
-        if (isDueTx || (normLName !== normFilter && lName.toLowerCase() !== ledgerFilter.toLowerCase())) match = false;
+        // ID-FIRST PRECEDENCE: Authoritative relational match by Ledger ID
+        if (targetId && txLedgerId && Number(txLedgerId) === Number(targetId)) {
+          match = !isDueTx;
+        } else {
+          const normFilter = ledgerFilter.replace(' + ECG', '').replace(' Act Bank', '').toLowerCase().trim();
+          const normLName = lName.replace(' + ECG', '').replace(' Act Bank', '').toLowerCase().trim();
+          if (isDueTx || (normLName !== normFilter && lName.toLowerCase() !== ledgerFilter.toLowerCase())) match = false;
+        }
       }
     }
     if (typeFilter === 'Receipt' && !(tx.receiptAmount > 0)) match = false;
