@@ -24,7 +24,9 @@ import {
   Banknote,
   UserCheck,
   Copy,
-  ArrowRightCircle
+  ArrowRightCircle,
+  Search,
+  RotateCcw
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import jsPDF from 'jspdf';
@@ -54,6 +56,36 @@ const FILTER_COLUMNS = {
   'DISCHARGE_RECORDS': ['Discharge Number', 'Patient ID', 'Name', 'Age', 'Gender', 'Case Type', 'AR No', 'Admission Date', 'Discharge Date', 'Discharge Time', 'Discharge Type', 'Discharge Ward', 'Mobile', 'Aadhar No', 'Occupation', 'Income', 'Address', 'Summary', "Mother's Admission IP No", 'Baby Gender', 'Date of Birth', 'Time of Birth', 'Birth Weight (Kg)', 'Length (cm)', 'Head Circumference (cm)', 'Delivery Type', 'Place of Birth'],
   'DESTINATION_RECORDS': ['Patient ID', 'Name', 'Relation Name', 'Admission Date', 'Discharge Date', 'Income', 'Address', "Mother's Admission IP No", 'Baby Gender', 'Date of Birth', 'Time of Birth', 'Birth Weight (Kg)', 'Length (cm)', 'Head Circumference (cm)', 'Delivery Type', 'Place of Birth']
 };
+
+const DUPLICATE_SEARCH_FIELDS = [
+  'Patient ID',
+  'Name',
+  'Age',
+  'Gender',
+  'Case Type',
+  'AR No',
+  'Aadhar No',
+  'Mobile',
+  'Ward',
+  'Admission Date',
+  'Admission Time',
+  'Discharge Number',
+  'Discharge Date',
+  'Discharge Time',
+  'Occupation',
+  'Income',
+  'Relation Name',
+  "Mother's Admission IP No",
+  'Baby Gender',
+  'Date of Birth',
+  'Time of Birth',
+  'Birth Weight',
+  'Length',
+  'Head Circumference',
+  'Delivery Type',
+  'Place of Birth',
+  'Address'
+];
 
 import indiaData from '../utils/states-and-districts.json';
 import { Link, useNavigate } from 'react-router-dom';
@@ -586,7 +618,7 @@ const AdminDashboard = () => {
   };
 
   const downloadAsExcel = () => {
-    if (filteredPatients.length === 0) return;
+    if (sortedFilteredPatients.length === 0) return;
 
     // Define the headers
     const headers = [
@@ -598,7 +630,7 @@ const AdminDashboard = () => {
     ];
 
     // Map the filtered patients to rows
-    const rows = filteredPatients.map(p => [
+    const rows = sortedFilteredPatients.map(p => [
       p.patientId || '',
       p.patientName || '',
       p.age || '',
@@ -716,8 +748,8 @@ const AdminDashboard = () => {
 
   const downloadActiveAsExcel = () => {
     try {
-      const activeData = (filteredActivePatients && filteredActivePatients.length > 0)
-        ? filteredActivePatients
+      const activeData = (sortedFilteredActivePatients && sortedFilteredActivePatients.length > 0)
+        ? sortedFilteredActivePatients
         : (typeof getActiveReportFilteredData === 'function' ? getActiveReportFilteredData() : []);
 
       if (!activeData || activeData.length === 0) {
@@ -774,7 +806,7 @@ const AdminDashboard = () => {
   };
 
   const downloadDischargeAsExcel = () => {
-    if (filteredDischargeRecords.length === 0) return;
+    if (sortedFilteredDischargeRecords.length === 0) return;
 
     // Define the headers for discharge records
     const headers = [
@@ -787,7 +819,7 @@ const AdminDashboard = () => {
     ];
 
     // Map the filtered discharge records to rows
-    const rows = filteredDischargeRecords.map(p => [
+    const rows = sortedFilteredDischargeRecords.map(p => [
       p.dischargeNumber || 'N/A',
       p.customPatientId || p.patientId || '',
       p.patientName || '',
@@ -1203,13 +1235,15 @@ const AdminDashboard = () => {
   });
 
   const handleApplyDischargeFilters = () => {
-    setAppliedDischargeFilters({
+    const newFilters = {
       dateFrom: dischargeFilterDateFrom,
       dateTo: dischargeFilterDateTo,
       dischargeNo: dischargeFilterNo,
       patientId: dischargeFilterPatientId,
       name: dischargeFilterName
-    });
+    };
+    setAppliedDischargeFilters(newFilters);
+    startDischargeBatchLoading(newFilters);
   };
 
   const handleResetDischargeFilters = () => {
@@ -1218,13 +1252,15 @@ const AdminDashboard = () => {
     setDischargeFilterNo('');
     setDischargeFilterPatientId('');
     setDischargeFilterName('');
-    setAppliedDischargeFilters({
+    const emptyFilters = {
       dateFrom: '',
       dateTo: '',
       dischargeNo: '',
       patientId: '',
       name: ''
-    });
+    };
+    setAppliedDischargeFilters(emptyFilters);
+    startDischargeBatchLoading(emptyFilters);
   };
 
   const formatDateDDMMYYYY = (dateStr) => {
@@ -1621,6 +1657,13 @@ const AdminDashboard = () => {
   // Discharge Records State
   const [dischargeRecords, setDischargeRecords] = useState([]);
   const [loadingDischarges, setLoadingDischarges] = useState(false);
+  const [dischargeLoadingFirst50, setDischargeLoadingFirst50] = useState(false);
+  const [dischargeBatchLoading, setDischargeBatchLoading] = useState(false);
+  const [dischargeTotalElements, setDischargeTotalElements] = useState(0);
+  const [dischargeLoadedCount, setDischargeLoadedCount] = useState(0);
+  const [isDischargeBatchPaused, setIsDischargeBatchPaused] = useState(false);
+  const dischargeBatchAbortRef = React.useRef(null);
+  const isDischargeBatchPausedRef = React.useRef(false);
   const [dischargePage, setDischargePage] = useState(0);
   const [dischargeTotalPages, setDischargeTotalPages] = useState(1);
   const [dischargeQuery, setDischargeQuery] = useState('');
@@ -1631,6 +1674,223 @@ const AdminDashboard = () => {
   const [recordMovementQuery, setRecordMovementQuery] = useState('');
   const [selectedDischargeIds, setSelectedDischargeIds] = useState(new Set());
   const [isUndoing, setIsUndoing] = useState(false);
+
+  // Duplicate Search State (View Only across 3 modules)
+  const [showDuplicateSearchModal, setShowDuplicateSearchModal] = useState(false);
+  const [duplicateSearchModule, setDuplicateSearchModule] = useState('ACTIVE_PATIENTS');
+  const [duplicateSearchField, setDuplicateSearchField] = useState('Mobile');
+  const [duplicateSearchValue, setDuplicateSearchValue] = useState('');
+  const [duplicateSearchResults, setDuplicateSearchResults] = useState([]);
+  const [duplicateSearchCount, setDuplicateSearchCount] = useState(null);
+  const [loadingDuplicateSearch, setLoadingDuplicateSearch] = useState(false);
+  const [duplicateSearchedQuery, setDuplicateSearchedQuery] = useState(null);
+
+  const handleOpenDuplicateSearch = (moduleName) => {
+    let targetModule = 'ACTIVE_PATIENTS';
+    if (moduleName === 'RECORDS' || moduleName === 'ACTIVE_PATIENTS' || moduleName === 'DISCHARGE_RECORDS') {
+      targetModule = moduleName;
+    } else if (activeTab === 'RECORDS' || activeTab === 'ACTIVE_PATIENTS' || activeTab === 'DISCHARGE_RECORDS') {
+      targetModule = activeTab;
+    }
+    setDuplicateSearchModule(targetModule);
+    setShowDuplicateSearchModal(true);
+  };
+
+  const handleExecuteDuplicateSearch = async (e) => {
+    if (e && e.preventDefault) e.preventDefault();
+    if (!duplicateSearchValue.trim()) {
+      alert('Please enter a search value to find duplicates.');
+      return;
+    }
+    setLoadingDuplicateSearch(true);
+    setDuplicateSearchCount(null);
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/patients/duplicate-search?module=${duplicateSearchModule}&field=${encodeURIComponent(duplicateSearchField)}&value=${encodeURIComponent(duplicateSearchValue.trim())}`);
+      if (response.ok) {
+        const data = await response.json();
+        const rawRecords = data.records || [];
+        const sortedRecords = [...rawRecords].sort((a, b) => {
+          const valA = a.patientId || a.dischargeNumber || a.id;
+          const valB = b.patientId || b.dischargeNumber || b.id;
+          return naturalCompare(valA, valB, 'desc');
+        });
+        setDuplicateSearchResults(sortedRecords);
+        setDuplicateSearchCount(data.count ?? sortedRecords.length);
+        setDuplicateSearchedQuery({ field: duplicateSearchField, value: duplicateSearchValue.trim() });
+      } else {
+        alert('Failed to search duplicates. Server error.');
+      }
+    } catch (err) {
+      console.error('Error during duplicate search:', err);
+      alert('Network error while searching duplicates.');
+    } finally {
+      setLoadingDuplicateSearch(false);
+    }
+  };
+
+  const handleResetDuplicateSearch = () => {
+    setDuplicateSearchValue('');
+    setDuplicateSearchResults([]);
+    setDuplicateSearchCount(null);
+    setDuplicateSearchedQuery(null);
+  };
+
+  // Descending Sort States for 1. Active Patients, 2. Patient Records, 3. Discharge Records
+  const [activePatientsSort, setActivePatientsSort] = useState({ column: 'Patient ID', direction: 'desc' });
+  const [recordsSort, setRecordsSort] = useState({ column: 'Patient ID', direction: 'desc' });
+  const [dischargeSort, setDischargeSort] = useState({ column: 'Discharge Number', direction: 'desc' });
+
+  const naturalCompare = (a, b, direction = 'desc') => {
+    if (a === null || a === undefined || a === '') return direction === 'desc' ? 1 : -1;
+    if (b === null || b === undefined || b === '') return direction === 'desc' ? -1 : 1;
+
+    const numA = Number(a);
+    const numB = Number(b);
+    if (!isNaN(numA) && !isNaN(numB) && typeof a !== 'boolean' && typeof b !== 'boolean' && String(a).trim() !== '' && String(b).trim() !== '') {
+      return direction === 'desc' ? numB - numA : numA - numB;
+    }
+
+    const strA = String(a).trim();
+    const strB = String(b).trim();
+    const cmp = strA.localeCompare(strB, undefined, { numeric: true, sensitivity: 'base' });
+    return direction === 'desc' ? -cmp : cmp;
+  };
+
+  const handleSortActivePatients = (colName) => {
+    setActivePatientsSort(prev => {
+      if (prev.column === colName) {
+        return { column: colName, direction: prev.direction === 'desc' ? 'asc' : 'desc' };
+      }
+      return { column: colName, direction: 'desc' };
+    });
+  };
+
+  const handleSortRecords = (colName) => {
+    setRecordsSort(prev => {
+      if (prev.column === colName) {
+        return { column: colName, direction: prev.direction === 'desc' ? 'asc' : 'desc' };
+      }
+      return { column: colName, direction: 'desc' };
+    });
+  };
+
+  const handleSortDischarge = (colName) => {
+    setDischargeSort(prev => {
+      if (prev.column === colName) {
+        return { column: colName, direction: prev.direction === 'desc' ? 'asc' : 'desc' };
+      }
+      return { column: colName, direction: 'desc' };
+    });
+  };
+
+  const getRecordColumnValue = (patient, col) => {
+    if (!patient) return '';
+    switch (col) {
+      case 'Patient ID': return patient.patientId || '';
+      case 'Name': return patient.patientName || '';
+      case 'Age': return patient.age || '';
+      case 'Gender': return patient.gender || '';
+      case 'Case Type': return patient.caseType || '';
+      case 'AR No': return patient.arNo || '';
+      case 'Aadhar No': return patient.aadharNo || '';
+      case 'Mobile': return patient.mobileNo || '';
+      case 'Ward': return patient.wardName || '';
+      case 'Admission Date': return patient.admissionDate || '';
+      case 'Admission Time': return patient.admissionTime || '';
+      case 'Discharge Number': return patient.dischargeNumber || '';
+      case 'Discharge Date': return patient.dischargeDate || '';
+      case 'Discharge Time': return patient.dischargeTime || '';
+      case 'Occupation': return patient.occupation || '';
+      case 'Income': return patient.income || '';
+      case 'Relation Name': return patient.motherName || '';
+      case "Mother's Admission IP No": return patient.motherIpNo || '';
+      case 'Baby Gender': return patient.gender || '';
+      case 'Date of Birth': return patient.dateOfBirth || '';
+      case 'Time of Birth': return patient.timeOfBirth || '';
+      case 'Birth Weight (Kg)':
+      case 'Birth Weight': return patient.birthWeight || '';
+      case 'Length (cm)':
+      case 'Length': return patient.babyLength || '';
+      case 'Head Circumference (cm)':
+      case 'Head Circumference': return patient.headCircumference || '';
+      case 'Delivery Type': return patient.deliveryType || '';
+      case 'Place of Birth': return patient.placeOfBirth || '';
+      case 'Address': return patient.address || '';
+      case 'Status': return patient.status || '';
+      default: return patient[col] || '';
+    }
+  };
+
+  const getDischargeColumnValue = (record, col) => {
+    if (!record) return '';
+    switch (col) {
+      case 'Discharge Number': return record.dischargeNumber || '';
+      case 'Patient ID': return record.customPatientId || record.patientId || '';
+      case 'Name': return record.patientName || '';
+      case 'Age': return record.age || '';
+      case 'Gender': return record.gender || '';
+      case 'Case Type': return record.caseType || '';
+      case 'AR No': return record.arNo || '';
+      case 'Admission Date': return record.admissionDate || '';
+      case 'Admission Time': return record.admissionTime || '';
+      case 'Discharge Date': return record.dischargeDate || '';
+      case 'Discharge Time': return record.dischargeTime || '';
+      case 'Discharge Type': return record.dischargeType || '';
+      case 'Discharge Ward': return record.dischargeWard || '';
+      case 'Mobile': return record.mobileNo || '';
+      case 'Aadhar No': return record.aadharNo || '';
+      case 'Occupation': return record.occupation || '';
+      case 'Income': return record.income || '';
+      case 'Relation Name': return record.motherName || '';
+      case "Mother's Admission IP No": return record.motherIpNo || '';
+      case 'Baby Gender': return record.gender || '';
+      case 'Date of Birth': return record.dateOfBirth || '';
+      case 'Time of Birth': return record.timeOfBirth || '';
+      case 'Birth Weight (Kg)':
+      case 'Birth Weight': return record.birthWeight || '';
+      case 'Length (cm)':
+      case 'Length': return record.babyLength || '';
+      case 'Head Circumference (cm)':
+      case 'Head Circumference': return record.headCircumference || '';
+      case 'Delivery Type': return record.deliveryType || '';
+      case 'Place of Birth': return record.placeOfBirth || '';
+      case 'Address': return record.address || '';
+      case 'Summary': return record.summary || '';
+      default: return record[col] || '';
+    }
+  };
+
+  const renderSortTh = (colName, currentSort, onSort, extraStyle = {}) => {
+    const isSorted = currentSort.column === colName;
+    return (
+      <th
+        key={colName}
+        onClick={() => onSort(colName)}
+        style={{
+          padding: '1rem',
+          cursor: 'pointer',
+          userSelect: 'none',
+          backgroundColor: isSorted ? '#eff6ff' : undefined,
+          color: isSorted ? '#1d4ed8' : undefined,
+          transition: 'background-color 0.2s',
+          whiteSpace: 'nowrap',
+          ...extraStyle
+        }}
+        title={`Sort by ${colName} (இறங்கு வரிசை Z-A, 10-1 / ஏறு வரிசை A-Z, 1-10)`}
+      >
+        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
+          <span>{colName}</span>
+          {isSorted ? (
+            <span style={{ fontSize: '0.75rem', fontWeight: 'bold', backgroundColor: '#dbeafe', color: '#1e40af', padding: '0.1rem 0.35rem', borderRadius: '4px' }}>
+              {currentSort.direction === 'desc' ? '▼ Z-A' : '▲ A-Z'}
+            </span>
+          ) : (
+            <span style={{ fontSize: '0.75rem', opacity: 0.35 }}>⇅</span>
+          )}
+        </div>
+      </th>
+    );
+  };
 
   // Record Issue & Receipt Register State
   const [activeMovements, setActiveMovements] = useState([]);
@@ -1909,7 +2169,7 @@ const AdminDashboard = () => {
     if (activeTab === 'RECORDS') {
       fetchPatients(false);
     } else if (activeTab === 'DISCHARGE_RECORDS') {
-      fetchDischargeRecords();
+      startDischargeBatchLoading(appliedDischargeFilters);
       fetchActiveMovements();
     } else if (activeTab === 'ACTIVE_PATIENTS') {
       const fetchStats = async () => {
@@ -1958,6 +2218,9 @@ const AdminDashboard = () => {
     return () => {
       if (intervalId) {
         clearInterval(intervalId);
+      }
+      if (dischargeBatchAbortRef.current) {
+        dischargeBatchAbortRef.current.abort();
       }
     };
   }, [activeTab, patientsPage, patientsQuery, dischargePage, dischargeQuery, activePatientsPage, activePatientsQuery, recordMovementPage, recordMovementQuery, rowsPerPage]);
@@ -2047,7 +2310,15 @@ const AdminDashboard = () => {
       if (contentType && contentType.includes('application/json')) {
         const data = await response.json();
         setActivePatientsTotalPages(data.totalPages || 1);
-        setActivePatients(data.content || []);
+        const rawActive = data.content || [];
+        const sortedActive = [...rawActive].sort((a, b) => {
+          const pA = parsePatientId(a.patientId);
+          const pB = parsePatientId(b.patientId);
+          if (pB.year !== pA.year) return pB.year - pA.year;
+          if (pB.seq !== pA.seq) return pB.seq - pA.seq;
+          return (b.id || 0) - (a.id || 0);
+        });
+        setActivePatients(sortedActive);
       }
     } catch (err) {
       console.error('Failed to fetch active patients', err);
@@ -2058,23 +2329,104 @@ const AdminDashboard = () => {
     }
   };
 
-  const fetchDischargeRecords = async (isAutoRefresh = false, page = dischargePage, query = dischargeQuery) => {
-    if (!isAutoRefresh) {
-      setLoadingDischarges(true);
+  const startDischargeBatchLoading = async (filtersToUse = appliedDischargeFilters) => {
+    // 1. Cancel previous batch process if running
+    if (dischargeBatchAbortRef.current) {
+      dischargeBatchAbortRef.current.abort();
     }
+    const abortController = new AbortController();
+    dischargeBatchAbortRef.current = abortController;
+    isDischargeBatchPausedRef.current = false;
+    setIsDischargeBatchPaused(false);
+
+    setDischargeLoadingFirst50(true);
+    setLoadingDischarges(true);
+    setDischargeBatchLoading(true);
+    setDischargeRecords([]);
+    setDischargeLoadedCount(0);
+    setDischargeTotalElements(0);
+
+    const buildUrl = (pageIndex, pageSize = 50) => {
+      const params = new URLSearchParams();
+      params.append('page', pageIndex);
+      params.append('size', pageSize);
+      if (filtersToUse?.dateFrom) params.append('dateFrom', filtersToUse.dateFrom);
+      if (filtersToUse?.dateTo) params.append('dateTo', filtersToUse.dateTo);
+      if (filtersToUse?.dischargeNo) params.append('dischargeNo', filtersToUse.dischargeNo);
+      if (filtersToUse?.patientId) params.append('patientId', filtersToUse.patientId);
+      if (filtersToUse?.name) params.append('name', filtersToUse.name);
+      return `${API_BASE_URL}/api/patients/discharge-entries/paginated?${params.toString()}`;
+    };
+
     try {
-      const response = await fetch(`${API_BASE_URL}/api/patients/discharge-entries/paginated?page=${page}&size=${rowsPerPage}&query=${encodeURIComponent(query)}`);
-      const data = await response.json();
-      setDischargeTotalPages(data.totalPages || 1);
-      const newContent = (data.content || []).sort((a, b) => b.id - a.id);
-      setDischargeRecords(newContent);
+      // Step 1: Load FIRST 50 records
+      const firstRes = await fetch(buildUrl(0, 50), { signal: abortController.signal });
+      if (!firstRes.ok) throw new Error('Server error fetching first 50 records');
+      const firstData = await firstRes.json();
+      if (abortController.signal.aborted) return;
+
+      const firstBatch = (firstData.content || []).sort((a, b) => b.id - a.id);
+      const totalPages = firstData.totalPages || 1;
+      const totalElements = firstData.totalElements != null ? firstData.totalElements : firstBatch.length;
+
+      setDischargeRecords(firstBatch);
+      setDischargeLoadedCount(firstBatch.length);
+      setDischargeTotalElements(totalElements);
+      setDischargeTotalPages(totalPages);
+      setDischargeLoadingFirst50(false); // First 50 records rendered immediately!
+      setLoadingDischarges(false);
+
+      // Step 2: Sequentially fetch next 50 records (50 -> 100 -> 150 -> 200...)
+      for (let p = 1; p < totalPages; p++) {
+        if (abortController.signal.aborted) break;
+
+        // If user paused, wait until resumed
+        while (isDischargeBatchPausedRef.current) {
+          if (abortController.signal.aborted) break;
+          await new Promise(r => setTimeout(r, 200));
+        }
+        if (abortController.signal.aborted) break;
+
+        // Yield to browser event loop before next batch (ensures 100% fluid UI / zero freeze)
+        await new Promise(r => setTimeout(r, 120));
+        if (abortController.signal.aborted) break;
+
+        const nextRes = await fetch(buildUrl(p, 50), { signal: abortController.signal });
+        if (!nextRes.ok) break;
+        const nextData = await nextRes.json();
+        if (abortController.signal.aborted) break;
+
+        const nextBatch = nextData.content || [];
+        if (nextBatch.length === 0) break;
+
+        setDischargeRecords(prev => {
+          const existingIds = new Set(prev.map(item => item.id));
+          const fresh = nextBatch.filter(item => !existingIds.has(item.id));
+          const combined = [...prev, ...fresh].sort((a, b) => b.id - a.id);
+          setDischargeLoadedCount(combined.length);
+          return combined;
+        });
+      }
     } catch (err) {
-      console.error('Failed to fetch discharge records', err);
+      if (err.name !== 'AbortError') {
+        console.error('Failed to fetch discharge records batch:', err);
+      }
     } finally {
-      if (!isAutoRefresh) {
+      if (!abortController.signal.aborted) {
+        setDischargeLoadingFirst50(false);
         setLoadingDischarges(false);
+        setDischargeBatchLoading(false);
       }
     }
+  };
+
+  const togglePauseDischargeBatch = () => {
+    isDischargeBatchPausedRef.current = !isDischargeBatchPausedRef.current;
+    setIsDischargeBatchPaused(isDischargeBatchPausedRef.current);
+  };
+
+  const fetchDischargeRecords = async () => {
+    await startDischargeBatchLoading(appliedDischargeFilters);
   };
 
   const handleSelectAllDischarge = (e) => {
@@ -2445,31 +2797,38 @@ const isPatientActive = (p) => {
     });
   });
 
-  const filteredDischargeRecords = dischargeRecords.filter(record => {
-    if (appliedDischargeFilters.dateFrom) {
-      if (!record.dischargeDate) return false;
-      if (record.dischargeDate < appliedDischargeFilters.dateFrom) return false;
-    }
-    if (appliedDischargeFilters.dateTo) {
-      if (!record.dischargeDate) return false;
-      if (record.dischargeDate > appliedDischargeFilters.dateTo) return false;
-    }
-    if (appliedDischargeFilters.dischargeNo) {
-      if (!record.dischargeNumber) return false;
-      if (!record.dischargeNumber.toLowerCase().includes(appliedDischargeFilters.dischargeNo.toLowerCase())) return false;
-    }
-    if (appliedDischargeFilters.patientId) {
-      const pId = record.customPatientId || record.patient?.patientId || '';
-      if (!pId.toLowerCase().includes(appliedDischargeFilters.patientId.toLowerCase())) return false;
-    }
-    if (appliedDischargeFilters.name) {
-      const pName = record.patientName || '';
-      const rName = record.motherName || '';
-      const combined = `${pName} ${rName}`.toLowerCase();
-      if (!combined.includes(appliedDischargeFilters.name.toLowerCase())) return false;
-    }
-    return true;
-  });
+  const filteredDischargeRecords = dischargeRecords;
+
+  // Memoized datasets sorted in descending order (இறங்கு வரிசை Z-A, 10,9,8,7,6...)
+  const sortedFilteredPatients = React.useMemo(() => {
+    return [...filteredPatients].sort((a, b) => {
+      const valA = getRecordColumnValue(a, recordsSort.column);
+      const valB = getRecordColumnValue(b, recordsSort.column);
+      const cmp = naturalCompare(valA, valB, recordsSort.direction);
+      if (cmp !== 0) return cmp;
+      return recordsSort.direction === 'desc' ? (b.id || 0) - (a.id || 0) : (a.id || 0) - (b.id || 0);
+    });
+  }, [filteredPatients, recordsSort]);
+
+  const sortedFilteredActivePatients = React.useMemo(() => {
+    return [...filteredActivePatients].sort((a, b) => {
+      const valA = getRecordColumnValue(a, activePatientsSort.column);
+      const valB = getRecordColumnValue(b, activePatientsSort.column);
+      const cmp = naturalCompare(valA, valB, activePatientsSort.direction);
+      if (cmp !== 0) return cmp;
+      return activePatientsSort.direction === 'desc' ? (b.id || 0) - (a.id || 0) : (a.id || 0) - (b.id || 0);
+    });
+  }, [filteredActivePatients, activePatientsSort]);
+
+  const sortedFilteredDischargeRecords = React.useMemo(() => {
+    return [...filteredDischargeRecords].sort((a, b) => {
+      const valA = getDischargeColumnValue(a, dischargeSort.column);
+      const valB = getDischargeColumnValue(b, dischargeSort.column);
+      const cmp = naturalCompare(valA, valB, dischargeSort.direction);
+      if (cmp !== 0) return cmp;
+      return dischargeSort.direction === 'desc' ? (b.id || 0) - (a.id || 0) : (a.id || 0) - (b.id || 0);
+    });
+  }, [filteredDischargeRecords, dischargeSort]);
 
   const isFieldDisabled = (fieldName) => {
     if (fieldName === 'occupation') {
@@ -3278,7 +3637,34 @@ const isPatientActive = (p) => {
           )}
           </div>
           
-          <div style={{ display: 'flex', gap: '1rem', marginLeft: '1rem' }}>
+          <div style={{ display: 'flex', gap: '0.75rem', marginLeft: '1rem', alignItems: 'center', flexWrap: 'wrap' }}>
+            {(activeTab === 'ACTIVE_PATIENTS' || activeTab === 'RECORDS' || activeTab === 'DISCHARGE_RECORDS') && (
+              <div className="no-print" style={{ marginTop: '0.5rem' }}>
+                <button 
+                  type="button"
+                  className="btn"
+                  onClick={() => handleOpenDuplicateSearch(activeTab)}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '0.5rem',
+                    backgroundColor: '#4f46e5',
+                    color: '#ffffff',
+                    border: 'none',
+                    borderRadius: '6px',
+                    padding: '0.6rem 1.1rem',
+                    fontWeight: '600',
+                    fontSize: '0.9rem',
+                    cursor: 'pointer',
+                    boxShadow: '0 2px 4px rgba(79, 70, 229, 0.25)'
+                  }}
+                  title="Search Duplicate Records across 27 fields"
+                >
+                  <Copy size={17} />
+                  <span>Duplicate Search</span>
+                </button>
+              </div>
+            )}
             {activeTab === 'DISCHARGE_RECORDS' && (
               <div className="no-print" style={{ marginTop: '0.5rem' }}>
                 <button 
@@ -4082,52 +4468,80 @@ const isPatientActive = (p) => {
                     <p>No patient records found.</p>
                   ) : (
                     <>
-                      <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '1rem' }}>
-                        <button onClick={downloadAsExcel}  className="btn btn-primary" style={{ backgroundColor: '#107c41', borderColor: '#107c41', display: 'flex', alignItems: 'center', gap: '0.5rem', opacity: 1 }}>
-                          <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg> Download Excel
-                        </button>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', flexWrap: 'wrap', gap: '0.75rem' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+                          <span style={{ fontSize: '0.85rem', fontWeight: '700', color: '#1e40af', backgroundColor: '#eff6ff', padding: '0.4rem 0.75rem', borderRadius: '6px', border: '1px solid #bfdbfe' }}>
+                            வரிசை: <strong>{recordsSort.column}</strong> ({recordsSort.direction === 'desc' ? 'இறங்கு வரிசை Z-A, 10,9,8,7,6...' : 'ஏறு வரிசை A-Z, 1,2,3,4,5...'})
+                          </span>
+                        </div>
+                        <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
+                          <button 
+                            type="button"
+                            className="btn"
+                            onClick={() => handleOpenDuplicateSearch('RECORDS')}
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '0.5rem',
+                              backgroundColor: '#4f46e5',
+                              color: '#ffffff',
+                              border: 'none',
+                              borderRadius: '6px',
+                              padding: '0.55rem 1rem',
+                              fontWeight: '600',
+                              fontSize: '0.9rem',
+                              cursor: 'pointer',
+                              boxShadow: '0 2px 4px rgba(79, 70, 229, 0.25)'
+                            }}
+                            title="Duplicate Search in Patient Records"
+                          >
+                            <Copy size={18} />
+                            <span>Duplicate Search</span>
+                          </button>
+                          <button onClick={downloadAsExcel}  className="btn btn-primary" style={{ backgroundColor: '#107c41', borderColor: '#107c41', display: 'flex', alignItems: 'center', gap: '0.5rem', opacity: 1 }}>
+                            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg> Download Excel
+                          </button>
+                        </div>
                       </div>
-
-
 
                       <DragScrollContainer>
                         <table className="records-table" style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', whiteSpace: 'nowrap' }}>
                           <thead>
                             <tr style={{ backgroundColor: '#f8fafc', borderBottom: '2px solid var(--border-color)' }}>
-                              <th style={{ padding: '1rem' }}>Patient ID</th>
-                              <th style={{ padding: '1rem' }}>Name</th>
-                              <th style={{ padding: '1rem' }}>Age</th>
-                              <th style={{ padding: '1rem' }}>Gender</th>
-                              <th style={{ padding: '1rem' }}>Case Type</th>
-                              <th style={{ padding: '1rem' }}>AR No</th>
-                              <th style={{ padding: '1rem' }}>Aadhar No</th>
-                              <th style={{ padding: '1rem' }}>Mobile</th>
-                              <th style={{ padding: '1rem' }}>Ward</th>
-                              <th style={{ padding: '1rem' }}>Admission Date</th>
-                              <th style={{ padding: '1rem' }}>Admission Time</th>
-                              <th style={{ padding: '1rem' }}>Discharge Number</th>
-                              <th style={{ padding: '1rem' }}>Discharge Date</th>
-                              <th style={{ padding: '1rem' }}>Discharge Time</th>
-                              <th style={{ padding: '1rem' }}>Occupation</th>
-                              <th style={{ padding: '1rem' }}>Income</th>
-                              <th style={{ padding: '1rem' }}>Relation Name</th>
-                              <th style={{ padding: '1rem' }}>Mother's Admission IP No</th>
-                              <th style={{ padding: '1rem' }}>Baby Gender</th>
-                              <th style={{ padding: '1rem' }}>Date of Birth</th>
-                              <th style={{ padding: '1rem' }}>Time of Birth</th>
-                              <th style={{ padding: '1rem' }}>Birth Weight (Kg)</th>
-                              <th style={{ padding: '1rem' }}>Length (cm)</th>
-                              <th style={{ padding: '1rem' }}>Head Circumference (cm)</th>
-                              <th style={{ padding: '1rem' }}>Delivery Type</th>
-                              <th style={{ padding: '1rem' }}>Place of Birth</th>
+                              {renderSortTh('Patient ID', recordsSort, handleSortRecords)}
+                              {renderSortTh('Name', recordsSort, handleSortRecords)}
+                              {renderSortTh('Age', recordsSort, handleSortRecords)}
+                              {renderSortTh('Gender', recordsSort, handleSortRecords)}
+                              {renderSortTh('Case Type', recordsSort, handleSortRecords)}
+                              {renderSortTh('AR No', recordsSort, handleSortRecords)}
+                              {renderSortTh('Aadhar No', recordsSort, handleSortRecords)}
+                              {renderSortTh('Mobile', recordsSort, handleSortRecords)}
+                              {renderSortTh('Ward', recordsSort, handleSortRecords)}
+                              {renderSortTh('Admission Date', recordsSort, handleSortRecords)}
+                              {renderSortTh('Admission Time', recordsSort, handleSortRecords)}
+                              {renderSortTh('Discharge Number', recordsSort, handleSortRecords)}
+                              {renderSortTh('Discharge Date', recordsSort, handleSortRecords)}
+                              {renderSortTh('Discharge Time', recordsSort, handleSortRecords)}
+                              {renderSortTh('Occupation', recordsSort, handleSortRecords)}
+                              {renderSortTh('Income', recordsSort, handleSortRecords)}
+                              {renderSortTh('Relation Name', recordsSort, handleSortRecords)}
+                              {renderSortTh("Mother's Admission IP No", recordsSort, handleSortRecords)}
+                              {renderSortTh('Baby Gender', recordsSort, handleSortRecords)}
+                              {renderSortTh('Date of Birth', recordsSort, handleSortRecords)}
+                              {renderSortTh('Time of Birth', recordsSort, handleSortRecords)}
+                              {renderSortTh('Birth Weight (Kg)', recordsSort, handleSortRecords)}
+                              {renderSortTh('Length (cm)', recordsSort, handleSortRecords)}
+                              {renderSortTh('Head Circumference (cm)', recordsSort, handleSortRecords)}
+                              {renderSortTh('Delivery Type', recordsSort, handleSortRecords)}
+                              {renderSortTh('Place of Birth', recordsSort, handleSortRecords)}
 
-                              <th style={{ padding: '1rem' }}>Address</th>
-                              <th style={{ padding: '1rem' }}>Status</th>
+                              {renderSortTh('Address', recordsSort, handleSortRecords)}
+                              {renderSortTh('Status', recordsSort, handleSortRecords)}
                               <th style={{ padding: '1rem' }}>Case File</th>
                             </tr>
                           </thead>
                           <tbody>
-                            {filteredPatients.map(patient => (
+                            {sortedFilteredPatients.map(patient => (
                               <tr key={patient.id} style={{ borderBottom: '1px solid var(--border-color)' }}>
                                 <td style={{ padding: '1rem' }}>{patient.patientId || 'N/A'}</td>
                                 <td style={{ padding: '1rem', fontWeight: '500' }}>{patient.patientName}</td>
@@ -4334,11 +4748,39 @@ const isPatientActive = (p) => {
                         </div>
                       </div>
 
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
-                        <div style={{ fontWeight: '600', color: '#16a34a' }}>
-                          {filteredActivePatients.length} active patient{filteredActivePatients.length !== 1 ? 's' : ''} currently admitted
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', flexWrap: 'wrap', gap: '0.75rem' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+                          <div style={{ fontWeight: '600', color: '#16a34a' }}>
+                            {sortedFilteredActivePatients.length} active patient{sortedFilteredActivePatients.length !== 1 ? 's' : ''} currently admitted
+                          </div>
+                          <span style={{ fontSize: '0.85rem', fontWeight: '700', color: '#166534', backgroundColor: '#f0fdf4', padding: '0.4rem 0.75rem', borderRadius: '6px', border: '1px solid #bbf7d0' }}>
+                            வரிசை: <strong>{activePatientsSort.column}</strong> ({activePatientsSort.direction === 'desc' ? 'இறங்கு வரிசை Z-A, 10,9,8,7,6...' : 'ஏறு வரிசை A-Z, 1,2,3,4,5...'})
+                          </span>
                         </div>
-                        <div style={{ display: 'flex', gap: '0.5rem' }}>
+                        <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+                          <button 
+                            type="button"
+                            className="btn"
+                            onClick={() => handleOpenDuplicateSearch('ACTIVE_PATIENTS')}
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '0.5rem',
+                              backgroundColor: '#4f46e5',
+                              color: '#ffffff',
+                              border: 'none',
+                              borderRadius: '6px',
+                              padding: '0.55rem 1rem',
+                              fontWeight: '600',
+                              fontSize: '0.9rem',
+                              cursor: 'pointer',
+                              boxShadow: '0 2px 4px rgba(79, 70, 229, 0.25)'
+                            }}
+                            title="Duplicate Search in Active Patients"
+                          >
+                            <Copy size={18} />
+                            <span>Duplicate Search</span>
+                          </button>
                           <button onClick={generateActiveReportPDF} className="btn btn-primary" style={{ backgroundColor: '#2563eb', borderColor: '#2563eb', display: 'flex', alignItems: 'center', gap: '0.5rem', opacity: 1 }}>
                             📄 PDF Report (A4)
                           </button>
@@ -4348,41 +4790,40 @@ const isPatientActive = (p) => {
                         </div>
                       </div>
 
-
                       <DragScrollContainer>
                         <table className="records-table" style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', whiteSpace: 'nowrap' }}>
                           <thead>
                             <tr style={{ backgroundColor: '#f0fdf4', borderBottom: '2px solid #86efac' }}>
                               <th style={{ padding: '1rem', width: '80px', textAlign: 'center' }}>Action</th>
-                              <th style={{ padding: '1rem' }}>Patient ID</th>
-                              <th style={{ padding: '1rem' }}>Name</th>
-                              <th style={{ padding: '1rem' }}>Age</th>
-                              <th style={{ padding: '1rem' }}>Gender</th>
-                              <th style={{ padding: '1rem' }}>Case Type</th>
-                              <th style={{ padding: '1rem', backgroundColor: '#dcfce7', color: '#166534', fontWeight: '800' }}>Admission Date</th>
-                              <th style={{ padding: '1rem', backgroundColor: '#dcfce7', color: '#166534', fontWeight: '800' }}>Admission Time</th>
-                              <th style={{ padding: '1rem' }}>AR No</th>
-                              <th style={{ padding: '1rem' }}>Aadhar No</th>
-                              <th style={{ padding: '1rem' }}>Mobile</th>
-                              <th style={{ padding: '1rem' }}>Ward</th>
-                              <th style={{ padding: '1rem' }}>Occupation</th>
-                              <th style={{ padding: '1rem' }}>Income</th>
-                              <th style={{ padding: '1rem' }}>Relation Name</th>
-                              <th style={{ padding: '1rem' }}>Mother's Admission IP No</th>
-                              <th style={{ padding: '1rem' }}>Baby Gender</th>
-                              <th style={{ padding: '1rem' }}>Date of Birth</th>
-                              <th style={{ padding: '1rem' }}>Time of Birth</th>
-                              <th style={{ padding: '1rem' }}>Birth Weight (Kg)</th>
-                              <th style={{ padding: '1rem' }}>Length (cm)</th>
-                              <th style={{ padding: '1rem' }}>Head Circumference (cm)</th>
-                              <th style={{ padding: '1rem' }}>Delivery Type</th>
-                              <th style={{ padding: '1rem' }}>Place of Birth</th>
+                              {renderSortTh('Patient ID', activePatientsSort, handleSortActivePatients)}
+                              {renderSortTh('Name', activePatientsSort, handleSortActivePatients)}
+                              {renderSortTh('Age', activePatientsSort, handleSortActivePatients)}
+                              {renderSortTh('Gender', activePatientsSort, handleSortActivePatients)}
+                              {renderSortTh('Case Type', activePatientsSort, handleSortActivePatients)}
+                              {renderSortTh('Admission Date', activePatientsSort, handleSortActivePatients, { backgroundColor: '#dcfce7', color: '#166534', fontWeight: '800' })}
+                              {renderSortTh('Admission Time', activePatientsSort, handleSortActivePatients, { backgroundColor: '#dcfce7', color: '#166534', fontWeight: '800' })}
+                              {renderSortTh('AR No', activePatientsSort, handleSortActivePatients)}
+                              {renderSortTh('Aadhar No', activePatientsSort, handleSortActivePatients)}
+                              {renderSortTh('Mobile', activePatientsSort, handleSortActivePatients)}
+                              {renderSortTh('Ward', activePatientsSort, handleSortActivePatients)}
+                              {renderSortTh('Occupation', activePatientsSort, handleSortActivePatients)}
+                              {renderSortTh('Income', activePatientsSort, handleSortActivePatients)}
+                              {renderSortTh('Relation Name', activePatientsSort, handleSortActivePatients)}
+                              {renderSortTh("Mother's Admission IP No", activePatientsSort, handleSortActivePatients)}
+                              {renderSortTh('Baby Gender', activePatientsSort, handleSortActivePatients)}
+                              {renderSortTh('Date of Birth', activePatientsSort, handleSortActivePatients)}
+                              {renderSortTh('Time of Birth', activePatientsSort, handleSortActivePatients)}
+                              {renderSortTh('Birth Weight (Kg)', activePatientsSort, handleSortActivePatients)}
+                              {renderSortTh('Length (cm)', activePatientsSort, handleSortActivePatients)}
+                              {renderSortTh('Head Circumference (cm)', activePatientsSort, handleSortActivePatients)}
+                              {renderSortTh('Delivery Type', activePatientsSort, handleSortActivePatients)}
+                              {renderSortTh('Place of Birth', activePatientsSort, handleSortActivePatients)}
 
-                              <th style={{ padding: '1rem' }}>Address</th>
+                              {renderSortTh('Address', activePatientsSort, handleSortActivePatients)}
                             </tr>
                           </thead>
                           <tbody>
-                            {filteredActivePatients.map(patient => (
+                            {sortedFilteredActivePatients.map(patient => (
                               <tr key={patient.id} style={{ borderBottom: '1px solid var(--border-color)' }}>
                                 <td style={{ padding: '0.5rem', textAlign: 'center' }}>
                                   <button onClick={() => handleEditClick(patient)} style={{ padding: '0.4rem 0.8rem', backgroundColor: 'var(--primary)', color: 'white', border: 'none', borderRadius: '0.25rem', cursor: 'pointer', fontSize: '0.85rem', fontWeight: '500' }}>Edit</button>
@@ -4497,12 +4938,66 @@ const isPatientActive = (p) => {
 
               {activeTab === 'DISCHARGE_RECORDS' && (
                 <>
-                  {loadingDischarges ? (
-                    <p>Loading discharge records...</p>
+                  {dischargeLoadingFirst50 ? (
+                    <div style={{ textAlign: 'center', padding: '3.5rem 1.5rem', backgroundColor: '#f8fafc', borderRadius: '0.75rem', border: '1px solid #e2e8f0', margin: '1rem 0' }}>
+                      <div style={{ display: 'inline-block', width: '36px', height: '36px', border: '3px solid #e2e8f0', borderTop: '3px solid #3b82f6', borderRadius: '50%', animation: 'spin 1s linear infinite', marginBottom: '0.75rem' }}></div>
+                      <p style={{ fontWeight: '700', color: '#1e40af', fontSize: '1.15rem', margin: '0 0 0.35rem 0' }}>
+                        முதல் 50 பதிவுகள் Loading...
+                      </p>
+                      <span style={{ color: '#64748b', fontSize: '0.85rem' }}>Loading first 50 records from server...</span>
+                    </div>
                   ) : filteredDischargeRecords.length === 0 ? (
-                    <p>No discharge records found.</p>
+                    <div style={{ textAlign: 'center', padding: '3rem 1.5rem', backgroundColor: '#f8fafc', borderRadius: '0.75rem', border: '1px solid #e2e8f0', margin: '1rem 0' }}>
+                      <p style={{ fontWeight: '600', color: '#64748b', fontSize: '1rem', margin: 0 }}>No discharge records found.</p>
+                    </div>
                   ) : (
                     <>
+                      {dischargeBatchLoading && !dischargeLoadingFirst50 && (
+                        <div style={{ 
+                          display: 'flex', 
+                          alignItems: 'center', 
+                          justifyContent: 'space-between', 
+                          backgroundColor: '#eff6ff', 
+                          border: '1px solid #bfdbfe', 
+                          borderRadius: '0.5rem', 
+                          padding: '0.6rem 1rem', 
+                          marginBottom: '1rem',
+                          flexWrap: 'wrap',
+                          gap: '0.75rem'
+                        }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                            <div style={{ width: '18px', height: '18px', border: '2px solid #bfdbfe', borderTop: '2px solid #2563eb', borderRadius: '50%', animation: 'spin 1s linear infinite' }}></div>
+                            <span style={{ fontWeight: '600', color: '#1e40af', fontSize: '0.9rem' }}>
+                              அடுத்த 50 பதிவுகள் Load ஆகிறது... (காட்டப்படுவது: {dischargeLoadedCount} / மொத்தம்: {dischargeTotalElements})
+                            </span>
+                          </div>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                            <button 
+                              onClick={togglePauseDischargeBatch}
+                              style={{ 
+                                padding: '0.35rem 0.75rem', 
+                                backgroundColor: isDischargeBatchPaused ? '#16a34a' : '#ffffff', 
+                                color: isDischargeBatchPaused ? '#ffffff' : '#334155', 
+                                border: '1px solid #cbd5e1', 
+                                borderRadius: '4px', 
+                                fontSize: '0.8rem', 
+                                fontWeight: '600', 
+                                cursor: 'pointer' 
+                              }}
+                            >
+                              {isDischargeBatchPaused ? '▶ தொடர் (Resume)' : '⏸ இடைநிறுத்து (Pause)'}
+                            </button>
+                          </div>
+                        </div>
+                      )}
+
+                      {!dischargeBatchLoading && !dischargeLoadingFirst50 && dischargeLoadedCount > 0 && (
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', backgroundColor: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: '0.5rem', padding: '0.45rem 0.85rem', marginBottom: '1rem', fontSize: '0.825rem', color: '#166534', flexWrap: 'wrap', gap: '0.5rem' }}>
+                          <span>✓ காட்டப்படுவது: <strong>{dischargeLoadedCount}</strong> / மொத்தம்: <strong>{dischargeTotalElements || dischargeLoadedCount}</strong> பதிவுகள்</span>
+                          <span style={{ color: '#15803d', fontStyle: 'italic' }}>50 பதிவுகள் வீதம் Batch முறையில் Load செய்யப்பட்டது</span>
+                        </div>
+                      )}
+
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', flexWrap: 'wrap', gap: '1rem' }}>
                         {selectedDischargeIds.size > 0 ? (
                           <div style={{ display: 'flex', gap: '1rem', alignItems: 'center', backgroundColor: '#fffbeb', padding: '0.75rem 1rem', borderRadius: '0.5rem', border: '1px solid #fde68a', flexGrow: 1 }}>
@@ -4522,14 +5017,41 @@ const isPatientActive = (p) => {
                             </button>
                           </div>
                         ) : (
-                          <div style={{ flexGrow: 1 }}></div>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexGrow: 1 }}>
+                            <span style={{ fontSize: '0.85rem', fontWeight: '700', color: '#1e40af', backgroundColor: '#eff6ff', padding: '0.4rem 0.75rem', borderRadius: '6px', border: '1px solid #bfdbfe' }}>
+                              வரிசை: <strong>{dischargeSort.column}</strong> ({dischargeSort.direction === 'desc' ? 'இறங்கு வரிசை Z-A, 10,9,8,7,6...' : 'ஏறு வரிசை A-Z, 1,2,3,4,5...'})
+                            </span>
+                          </div>
                         )}
-                        <button onClick={downloadDischargeAsExcel}  className="btn btn-primary" style={{ backgroundColor: '#107c41', borderColor: '#107c41', display: 'flex', alignItems: 'center', gap: '0.5rem', opacity: 1 }}>
-                          <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg> Download Excel
-                        </button>
+                        <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+                          <button 
+                            type="button"
+                            className="btn"
+                            onClick={() => handleOpenDuplicateSearch('DISCHARGE_RECORDS')}
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '0.5rem',
+                              backgroundColor: '#4f46e5',
+                              color: '#ffffff',
+                              border: 'none',
+                              borderRadius: '6px',
+                              padding: '0.55rem 1rem',
+                              fontWeight: '600',
+                              fontSize: '0.9rem',
+                              cursor: 'pointer',
+                              boxShadow: '0 2px 4px rgba(79, 70, 229, 0.25)'
+                            }}
+                            title="Duplicate Search in Discharge Records"
+                          >
+                            <Copy size={18} />
+                            <span>Duplicate Search</span>
+                          </button>
+                          <button onClick={downloadDischargeAsExcel}  className="btn btn-primary" style={{ backgroundColor: '#107c41', borderColor: '#107c41', display: 'flex', alignItems: 'center', gap: '0.5rem', opacity: 1 }}>
+                            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg> Download Excel
+                          </button>
+                        </div>
                       </div>
-
-
 
                       <DragScrollContainer>
                         <table className="records-table" style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', whiteSpace: 'nowrap' }}>
@@ -4538,44 +5060,44 @@ const isPatientActive = (p) => {
                               <th style={{ padding: '1rem', width: '40px' }}>
                                 <input
                                   type="checkbox"
-                                  checked={filteredDischargeRecords.length > 0 && selectedDischargeIds.size === filteredDischargeRecords.length}
+                                  checked={sortedFilteredDischargeRecords.length > 0 && selectedDischargeIds.size === sortedFilteredDischargeRecords.length}
                                   onChange={handleSelectAllDischarge}
                                   style={{ width: '16px', height: '16px', cursor: 'pointer' }}
                                 />
                               </th>
-                              <th style={{ padding: '1rem' }}>Discharge Number</th>
+                              {renderSortTh('Discharge Number', dischargeSort, handleSortDischarge)}
                               <th style={{ padding: '1rem' }}>Record Room Status</th>
                               <th style={{ padding: '1rem' }}>Status / Remark</th>
-                              <th style={{ padding: '1rem' }}>Patient ID</th>
-                              <th style={{ padding: '1rem' }}>Name</th>
-                              <th style={{ padding: '1rem' }}>Age</th>
-                              <th style={{ padding: '1rem' }}>Gender</th>
-                              <th style={{ padding: '1rem' }}>Case Type</th>
-                              <th style={{ padding: '1rem' }}>AR No</th>
-                              <th style={{ padding: '1rem' }}>Admission Date</th>
-                              <th style={{ padding: '1rem' }}>Discharge Date</th>
-                              <th style={{ padding: '1rem' }}>Discharge Time</th>
-                              <th style={{ padding: '1rem' }}>Discharge Type</th>
-                              <th style={{ padding: '1rem' }}>Discharge Ward</th>
-                              <th style={{ padding: '1rem' }}>Mobile</th>
-                              <th style={{ padding: '1rem' }}>Aadhar No</th>
-                              <th style={{ padding: '1rem' }}>Occupation</th>
-                              <th style={{ padding: '1rem' }}>Income</th>
-                              <th style={{ padding: '1rem' }}>Mother's Admission IP No</th>
-                              <th style={{ padding: '1rem' }}>Baby Gender</th>
-                              <th style={{ padding: '1rem' }}>Date of Birth</th>
-                              <th style={{ padding: '1rem' }}>Time of Birth</th>
-                              <th style={{ padding: '1rem' }}>Birth Weight (Kg)</th>
-                              <th style={{ padding: '1rem' }}>Length (cm)</th>
-                              <th style={{ padding: '1rem' }}>Head Circumference (cm)</th>
-                              <th style={{ padding: '1rem' }}>Delivery Type</th>
-                              <th style={{ padding: '1rem' }}>Place of Birth</th>
-                              <th style={{ padding: '1rem' }}>Address</th>
-                              <th style={{ padding: '1rem', minWidth: '200px' }}>Summary</th>
+                              {renderSortTh('Patient ID', dischargeSort, handleSortDischarge)}
+                              {renderSortTh('Name', dischargeSort, handleSortDischarge)}
+                              {renderSortTh('Age', dischargeSort, handleSortDischarge)}
+                              {renderSortTh('Gender', dischargeSort, handleSortDischarge)}
+                              {renderSortTh('Case Type', dischargeSort, handleSortDischarge)}
+                              {renderSortTh('AR No', dischargeSort, handleSortDischarge)}
+                              {renderSortTh('Admission Date', dischargeSort, handleSortDischarge)}
+                              {renderSortTh('Discharge Date', dischargeSort, handleSortDischarge)}
+                              {renderSortTh('Discharge Time', dischargeSort, handleSortDischarge)}
+                              {renderSortTh('Discharge Type', dischargeSort, handleSortDischarge)}
+                              {renderSortTh('Discharge Ward', dischargeSort, handleSortDischarge)}
+                              {renderSortTh('Mobile', dischargeSort, handleSortDischarge)}
+                              {renderSortTh('Aadhar No', dischargeSort, handleSortDischarge)}
+                              {renderSortTh('Occupation', dischargeSort, handleSortDischarge)}
+                              {renderSortTh('Income', dischargeSort, handleSortDischarge)}
+                              {renderSortTh("Mother's Admission IP No", dischargeSort, handleSortDischarge)}
+                              {renderSortTh('Baby Gender', dischargeSort, handleSortDischarge)}
+                              {renderSortTh('Date of Birth', dischargeSort, handleSortDischarge)}
+                              {renderSortTh('Time of Birth', dischargeSort, handleSortDischarge)}
+                              {renderSortTh('Birth Weight (Kg)', dischargeSort, handleSortDischarge)}
+                              {renderSortTh('Length (cm)', dischargeSort, handleSortDischarge)}
+                              {renderSortTh('Head Circumference (cm)', dischargeSort, handleSortDischarge)}
+                              {renderSortTh('Delivery Type', dischargeSort, handleSortDischarge)}
+                              {renderSortTh('Place of Birth', dischargeSort, handleSortDischarge)}
+                              {renderSortTh('Address', dischargeSort, handleSortDischarge)}
+                              {renderSortTh('Summary', dischargeSort, handleSortDischarge, { minWidth: '200px' })}
                             </tr>
                           </thead>
                           <tbody>
-                            {filteredDischargeRecords.map((record, i) => {
+                            {sortedFilteredDischargeRecords.map((record, i) => {
                               const patientActiveMvs = activeMovements.filter(m => m.dischargeEntry?.id === record.id);
                               const activeMv = patientActiveMvs.length > 0 
                                 ? [...patientActiveMvs].sort((a, b) => new Date(a.issueDate) - new Date(b.issueDate))[0]
@@ -4683,45 +5205,26 @@ const isPatientActive = (p) => {
                           </tbody>
                         </table>
                       </DragScrollContainer>
-                      {dischargeRecords.length > 0 && (
-                        <div className="no-print" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '1.5rem', marginBottom: '1.5rem', padding: '1rem', backgroundColor: '#f8fafc', borderRadius: '0.5rem', border: '1px solid #e2e8f0', flexWrap: 'wrap', gap: '1rem' }}>
-                          <div style={{ display: 'flex', gap: '1rem' }}>
-                            <button 
-                              onClick={() => setDischargePage(prev => Math.max(prev - 1, 0))} 
-                              disabled={dischargePage === 0}
-                              style={{ padding: '0.5rem 1.25rem', backgroundColor: dischargePage === 0 ? '#f1f5f9' : '#e2e8f0', color: dischargePage === 0 ? '#94a3b8' : '#334155', border: '1px solid #cbd5e1', borderRadius: '6px', fontWeight: 'bold', cursor: dischargePage === 0 ? 'not-allowed' : 'pointer' }}
-                            >
-                              Previous
-                            </button>
-                            <button 
-                              onClick={() => setDischargePage(prev => Math.min(prev + 1, dischargeTotalPages - 1))} 
-                              disabled={dischargePage >= dischargeTotalPages - 1}
-                              style={{ padding: '0.5rem 1.25rem', backgroundColor: dischargePage >= dischargeTotalPages - 1 ? '#f1f5f9' : '#e2e8f0', color: dischargePage >= dischargeTotalPages - 1 ? '#94a3b8' : '#334155', border: '1px solid #cbd5e1', borderRadius: '6px', fontWeight: 'bold', cursor: dischargePage >= dischargeTotalPages - 1 ? 'not-allowed' : 'pointer' }}
-                            >
-                              Next
-                            </button>
-                          </div>
-                          <span style={{ color: '#475569', fontWeight: '500' }}>
-                            Page {dischargePage + 1} of {dischargeTotalPages || 1}
+                      {dischargeBatchLoading && !dischargeLoadingFirst50 && (
+                        <div className="no-print" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.75rem', marginTop: '1.5rem', marginBottom: '1.5rem', padding: '1rem', backgroundColor: '#eff6ff', borderRadius: '0.5rem', border: '1px dashed #93c5fd' }}>
+                          <div style={{ width: '20px', height: '20px', border: '2px solid #bfdbfe', borderTop: '2px solid #2563eb', borderRadius: '50%', animation: 'spin 1s linear infinite' }}></div>
+                          <span style={{ fontWeight: '600', color: '#1e40af', fontSize: '0.95rem' }}>
+                            அடுத்த 50 பதிவுகள் Load ஆகிறது... (காட்டப்படுவது: {dischargeLoadedCount} / மொத்தம்: {dischargeTotalElements})
                           </span>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                            <label style={{ fontSize: '0.85rem', color: '#475569', fontWeight: 'bold' }}>Records per page:</label>
-                            <select 
-                              value={rowsPerPage} 
-                              onChange={(e) => { 
-                                setRowsPerPage(Number(e.target.value)); 
-                                setPatientsPage(0); setActivePatientsPage(0); setDischargePage(0); setRecordMovementPage(0); setDestinationPage(0);
-                              }}
-                              style={{ padding: '0.35rem', borderRadius: '4px', border: '1px solid #cbd5e1', cursor: 'pointer' }}
-                            >
-                              <option value={10}>10 (Load Less)</option>
-                              <option value={25}>25</option>
-                              <option value={50}>50</option>
-                              <option value={100}>100</option>
-                              <option value={500}>500</option>
-                              <option value={10000}>All</option>
-                            </select>
-                          </div>
+                        </div>
+                      )}
+
+                      {!dischargeBatchLoading && dischargeRecords.length > 0 && (
+                        <div className="no-print" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '1.5rem', marginBottom: '1.5rem', padding: '1rem', backgroundColor: '#f8fafc', borderRadius: '0.5rem', border: '1px solid #e2e8f0', flexWrap: 'wrap', gap: '1rem' }}>
+                          <span style={{ color: '#475569', fontWeight: '600', fontSize: '0.9rem' }}>
+                            மொத்தம் <strong>{dischargeLoadedCount}</strong> பதிவுகள் திரையில் உள்ளன (50 பதிவுகள் வீதம் Batch முறையில் பெறப்பட்டது)
+                          </span>
+                          <button 
+                            onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+                            style={{ padding: '0.5rem 1.25rem', backgroundColor: '#ffffff', color: '#334155', border: '1px solid #cbd5e1', borderRadius: '6px', fontWeight: 'bold', cursor: 'pointer' }}
+                          >
+                            ↑ மேல் செல்லவும் (Scroll to Top)
+                          </button>
                         </div>
                       )}
 
@@ -8094,6 +8597,380 @@ const DietListSection = () => {
             <div style={{ textAlign: 'center' }}>
               <p style={{ fontWeight: 'bold', margin: 0, fontSize: '1rem', color: '#1e293b' }}>Signature of Nursing Superintendent</p>
               <div style={{ marginTop: '2.5rem', borderBottom: '1px dotted #1e293b', width: '220px' }}></div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* DUPLICATE SEARCH MODAL (View-Only across 3 modules with 27 fields & Descending Sort) */}
+      {showDuplicateSearchModal && (
+        <div 
+          className="no-print"
+          style={{
+            position: 'fixed',
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            backgroundColor: 'rgba(15, 23, 42, 0.65)',
+            backdropFilter: 'blur(4px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 99999,
+            padding: '1.25rem'
+          }}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setShowDuplicateSearchModal(false);
+          }}
+        >
+          <div 
+            style={{
+              backgroundColor: '#ffffff',
+              borderRadius: '12px',
+              width: '96vw',
+              maxWidth: '1400px',
+              maxHeight: '92vh',
+              display: 'flex',
+              flexDirection: 'column',
+              boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.35)',
+              overflow: 'hidden',
+              border: '1px solid #e2e8f0'
+            }}
+          >
+            {/* Modal Header */}
+            <div style={{
+              padding: '1.25rem 1.75rem',
+              borderBottom: '1px solid #e2e8f0',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              backgroundColor: '#1e293b',
+              color: '#ffffff'
+            }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                <div style={{
+                  backgroundColor: '#4f46e5',
+                  padding: '0.55rem',
+                  borderRadius: '8px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center'
+                }}>
+                  <Copy size={22} color="#ffffff" />
+                </div>
+                <div>
+                  <h3 style={{ margin: 0, fontSize: '1.25rem', fontWeight: '700', color: '#ffffff', display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
+                    Duplicate Search (நகல் தேடல்)
+                    <span style={{ fontSize: '0.75rem', backgroundColor: '#3b82f6', color: '#ffffff', padding: '0.2rem 0.6rem', borderRadius: '999px', fontWeight: '600' }}>
+                      🔒 View Only
+                    </span>
+                    <span style={{ fontSize: '0.75rem', backgroundColor: '#059669', color: '#ffffff', padding: '0.2rem 0.6rem', borderRadius: '999px', fontWeight: '600' }}>
+                      வரிசை: இறங்கு வரிசை Z-A, 10,9,8,7,6...
+                    </span>
+                  </h3>
+                  <p style={{ margin: '0.25rem 0 0 0', fontSize: '0.85rem', color: '#94a3b8' }}>
+                    தேர்ந்தெடுத்த field-ல் உள்ள நகல் பதிவுகளை உடனுக்குடன் கண்டறியும் வசதி (அசல் தரவு மாற்றப்படாது / அழிக்கப்படாது)
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowDuplicateSearchModal(false)}
+                style={{
+                  background: 'none',
+                  border: 'none',
+                  color: '#94a3b8',
+                  cursor: 'pointer',
+                  padding: '0.4rem',
+                  borderRadius: '6px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center'
+                }}
+                title="Close Modal"
+              >
+                <X size={24} />
+              </button>
+            </div>
+
+            {/* Module Switcher Tabs */}
+            <div style={{
+              display: 'flex',
+              gap: '0.5rem',
+              padding: '0.75rem 1.75rem',
+              backgroundColor: '#f8fafc',
+              borderBottom: '1px solid #e2e8f0',
+              flexWrap: 'wrap'
+            }}>
+              {[
+                { key: 'ACTIVE_PATIENTS', label: '1. Active Patients (தற்போதுள்ள நோயாளிகள்)' },
+                { key: 'RECORDS', label: '2. Patient Records (அனைத்து சேர்க்கை பதிவுகள்)' },
+                { key: 'DISCHARGE_RECORDS', label: '3. Discharge Records (டிஸ்சார்ஜ் பதிவுகள்)' }
+              ].map(tab => (
+                <button
+                  key={tab.key}
+                  type="button"
+                  onClick={() => {
+                    setDuplicateSearchModule(tab.key);
+                    if (duplicateSearchValue.trim()) {
+                      setTimeout(() => handleExecuteDuplicateSearch(), 50);
+                    }
+                  }}
+                  style={{
+                    padding: '0.5rem 1rem',
+                    borderRadius: '6px',
+                    border: duplicateSearchModule === tab.key ? '2px solid #4f46e5' : '1px solid #cbd5e1',
+                    backgroundColor: duplicateSearchModule === tab.key ? '#eef2ff' : '#ffffff',
+                    color: duplicateSearchModule === tab.key ? '#4338ca' : '#475569',
+                    fontWeight: duplicateSearchModule === tab.key ? '700' : '500',
+                    fontSize: '0.9rem',
+                    cursor: 'pointer'
+                  }}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+
+            {/* Search Form */}
+            <form 
+              onSubmit={handleExecuteDuplicateSearch}
+              style={{
+                padding: '1.25rem 1.75rem',
+                backgroundColor: '#ffffff',
+                borderBottom: '1px solid #e2e8f0',
+                display: 'flex',
+                gap: '1rem',
+                alignItems: 'flex-end',
+                flexWrap: 'wrap'
+              }}
+            >
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem', minWidth: '220px' }}>
+                <label style={{ fontSize: '0.85rem', fontWeight: '600', color: '#334155' }}>
+                  Select Search Field (27 Fields)
+                </label>
+                <select
+                  value={duplicateSearchField}
+                  onChange={(e) => setDuplicateSearchField(e.target.value)}
+                  style={{
+                    padding: '0.65rem 0.85rem',
+                    borderRadius: '6px',
+                    border: '1px solid #cbd5e1',
+                    fontSize: '0.9rem',
+                    backgroundColor: '#ffffff',
+                    color: '#1e293b',
+                    fontWeight: '500'
+                  }}
+                >
+                  {DUPLICATE_SEARCH_FIELDS.map(f => (
+                    <option key={f} value={f}>{f}</option>
+                  ))}
+                </select>
+              </div>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem', flexGrow: 1, minWidth: '260px' }}>
+                <label style={{ fontSize: '0.85rem', fontWeight: '600', color: '#334155' }}>
+                  Search Value (தேட வேண்டிய மதிப்பு)
+                </label>
+                <input
+                  type="text"
+                  value={duplicateSearchValue}
+                  onChange={(e) => setDuplicateSearchValue(e.target.value)}
+                  placeholder={`Enter ${duplicateSearchField} value (e.g. 9843422848, 2026-1001, etc.)...`}
+                  style={{
+                    padding: '0.65rem 0.85rem',
+                    borderRadius: '6px',
+                    border: '1px solid #cbd5e1',
+                    fontSize: '0.9rem',
+                    color: '#1e293b'
+                  }}
+                />
+              </div>
+
+              <div style={{ display: 'flex', gap: '0.5rem' }}>
+                <button
+                  type="submit"
+                  disabled={loadingDuplicateSearch}
+                  style={{
+                    padding: '0.65rem 1.4rem',
+                    backgroundColor: '#4f46e5',
+                    color: '#ffffff',
+                    border: 'none',
+                    borderRadius: '6px',
+                    fontSize: '0.9rem',
+                    fontWeight: '600',
+                    cursor: loadingDuplicateSearch ? 'wait' : 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '0.5rem'
+                  }}
+                >
+                  <Search size={17} />
+                  {loadingDuplicateSearch ? 'Searching...' : 'Search / தேடு'}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleResetDuplicateSearch}
+                  style={{
+                    padding: '0.65rem 1.1rem',
+                    backgroundColor: '#f1f5f9',
+                    color: '#475569',
+                    border: '1px solid #cbd5e1',
+                    borderRadius: '6px',
+                    fontSize: '0.9rem',
+                    fontWeight: '600',
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '0.5rem'
+                  }}
+                >
+                  <RotateCcw size={17} />
+                  Reset / மீட்டமை
+                </button>
+              </div>
+            </form>
+
+            {/* Duplicate Count & Status Banner */}
+            {duplicateSearchCount !== null && (
+              <div style={{
+                padding: '0.75rem 1.75rem',
+                backgroundColor: duplicateSearchCount > 0 ? '#fef3c7' : '#f1f5f9',
+                borderBottom: '1px solid #e2e8f0',
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                flexWrap: 'wrap',
+                gap: '0.5rem'
+              }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+                  <span style={{
+                    backgroundColor: duplicateSearchCount > 1 ? '#dc2626' : (duplicateSearchCount === 1 ? '#d97706' : '#64748b'),
+                    color: '#ffffff',
+                    fontWeight: '700',
+                    fontSize: '0.85rem',
+                    padding: '0.2rem 0.65rem',
+                    borderRadius: '999px'
+                  }}>
+                    Duplicate Count: {duplicateSearchCount} record{duplicateSearchCount !== 1 ? 's' : ''} found
+                  </span>
+                  <span style={{ fontSize: '0.9rem', color: '#334155' }}>
+                    Field: <strong>{duplicateSearchedQuery?.field}</strong> | Value: "<strong>{duplicateSearchedQuery?.value}</strong>"
+                  </span>
+                </div>
+                <span style={{ fontSize: '0.825rem', color: '#166534', fontWeight: '600', backgroundColor: '#dcfce7', padding: '0.2rem 0.6rem', borderRadius: '4px' }}>
+                  ✓ வரிசை: இறங்கு வரிசை Z-A, 10,9,8,7,6...
+                </span>
+              </div>
+            )}
+
+            {/* Results Table Area (Strict View Only) */}
+            <div style={{ flexGrow: 1, overflowY: 'auto', padding: '1rem 1.75rem' }}>
+              {loadingDuplicateSearch ? (
+                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '4rem 1rem', gap: '1rem' }}>
+                  <div style={{ width: '36px', height: '36px', border: '3px solid #cbd5e1', borderTop: '3px solid #4f46e5', borderRadius: '50%', animation: 'spin 1s linear infinite' }}></div>
+                  <span style={{ fontWeight: '600', color: '#475569' }}>Searching for duplicate records across {duplicateSearchModule}...</span>
+                </div>
+              ) : duplicateSearchResults.length > 0 ? (
+                <DragScrollContainer>
+                  <table className="records-table" style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', whiteSpace: 'nowrap', fontSize: '0.875rem' }}>
+                    <thead>
+                      <tr style={{ backgroundColor: '#f1f5f9', borderBottom: '2px solid #cbd5e1' }}>
+                        {DUPLICATE_SEARCH_FIELDS.map(f => (
+                          <th 
+                            key={f} 
+                            style={{ 
+                              padding: '0.85rem 1rem', 
+                              backgroundColor: duplicateSearchField === f ? '#fef3c7' : '#f1f5f9',
+                              color: duplicateSearchField === f ? '#92400e' : '#1e293b',
+                              fontWeight: '700',
+                              borderRight: '1px solid #e2e8f0'
+                            }}
+                          >
+                            {f}
+                            {duplicateSearchField === f && ' ★'}
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {duplicateSearchResults.map((rec, idx) => (
+                        <tr key={rec.id || idx} style={{ borderBottom: '1px solid #e2e8f0', backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
+                          <td style={{ padding: '0.75rem 1rem', fontWeight: '700', color: '#1e40af' }}>{rec.patientId || '—'}</td>
+                          <td style={{ padding: '0.75rem 1rem', fontWeight: '600' }}>{rec.patientName || '—'}</td>
+                          <td style={{ padding: '0.75rem 1rem' }}>{rec.age ?? '—'}</td>
+                          <td style={{ padding: '0.75rem 1rem' }}>{rec.gender || '—'}</td>
+                          <td style={{ padding: '0.75rem 1rem' }}>{rec.caseType || '—'}</td>
+                          <td style={{ padding: '0.75rem 1rem' }}>{rec.arNo || '—'}</td>
+                          <td style={{ padding: '0.75rem 1rem' }}>{rec.aadharNo || '—'}</td>
+                          <td style={{ padding: '0.75rem 1rem', fontWeight: duplicateSearchField === 'Mobile' ? '700' : 'normal', backgroundColor: duplicateSearchField === 'Mobile' ? '#fef9c3' : undefined }}>{rec.mobileNo || '—'}</td>
+                          <td style={{ padding: '0.75rem 1rem' }}>{rec.wardName || '—'}</td>
+                          <td style={{ padding: '0.75rem 1rem' }}>{rec.admissionDate || '—'}</td>
+                          <td style={{ padding: '0.75rem 1rem' }}>{rec.admissionTime ? formatTime12Hour(rec.admissionTime) : '—'}</td>
+                          <td style={{ padding: '0.75rem 1rem', color: '#b45309', fontWeight: '600' }}>{rec.dischargeNumber || '—'}</td>
+                          <td style={{ padding: '0.75rem 1rem' }}>{rec.dischargeDate || '—'}</td>
+                          <td style={{ padding: '0.75rem 1rem' }}>{rec.dischargeTime ? formatTime12Hour(rec.dischargeTime) : '—'}</td>
+                          <td style={{ padding: '0.75rem 1rem' }}>{rec.occupation || '—'}</td>
+                          <td style={{ padding: '0.75rem 1rem' }}>{rec.income || '—'}</td>
+                          <td style={{ padding: '0.75rem 1rem' }}>{rec.motherName || '—'}</td>
+                          <td style={{ padding: '0.75rem 1rem' }}>{rec.motherIpNo || '—'}</td>
+                          <td style={{ padding: '0.75rem 1rem' }}>{rec.isNewborn ? (rec.gender || '—') : '—'}</td>
+                          <td style={{ padding: '0.75rem 1rem' }}>{rec.dateOfBirth || '—'}</td>
+                          <td style={{ padding: '0.75rem 1rem' }}>{rec.timeOfBirth || '—'}</td>
+                          <td style={{ padding: '0.75rem 1rem' }}>{rec.birthWeight || '—'}</td>
+                          <td style={{ padding: '0.75rem 1rem' }}>{rec.babyLength || '—'}</td>
+                          <td style={{ padding: '0.75rem 1rem' }}>{rec.headCircumference || '—'}</td>
+                          <td style={{ padding: '0.75rem 1rem' }}>{rec.deliveryType || '—'}</td>
+                          <td style={{ padding: '0.75rem 1rem' }}>{rec.placeOfBirth || '—'}</td>
+                          <td style={{ padding: '0.75rem 1rem' }}>{rec.address || '—'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </DragScrollContainer>
+              ) : duplicateSearchCount === 0 ? (
+                <div style={{ textAlign: 'center', padding: '3.5rem 1rem', color: '#64748b' }}>
+                  <p style={{ fontSize: '1.1rem', fontWeight: '600', margin: '0 0 0.5rem 0' }}>எந்த நகல் பதிவும் காணப்படவில்லை (No duplicate records found)</p>
+                  <p style={{ fontSize: '0.9rem', margin: 0 }}>The searched value is unique or does not exist in {duplicateSearchModule}.</p>
+                </div>
+              ) : (
+                <div style={{ textAlign: 'center', padding: '3.5rem 1rem', color: '#64748b' }}>
+                  <p style={{ fontSize: '1rem', fontWeight: '500', margin: 0 }}>
+                    Select a field and enter a value above to search for duplicate records across all entries.
+                  </p>
+                </div>
+              )}
+            </div>
+
+            {/* Modal Footer */}
+            <div style={{
+              padding: '1rem 1.75rem',
+              borderTop: '1px solid #e2e8f0',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              backgroundColor: '#f8fafc'
+            }}>
+              <span style={{ fontSize: '0.85rem', color: '#64748b', fontStyle: 'italic' }}>
+                🔒 View-Only Mode: நோயாளிகளின் அசல் தரவு எந்த வகையிலும் மாற்றப்படவோ அழிக்கப்படவோ மாட்டாது.
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowDuplicateSearchModal(false)}
+                style={{
+                  padding: '0.5rem 1.25rem',
+                  backgroundColor: '#ffffff',
+                  color: '#334155',
+                  border: '1px solid #cbd5e1',
+                  borderRadius: '6px',
+                  fontSize: '0.9rem',
+                  fontWeight: '600',
+                  cursor: 'pointer'
+                }}
+              >
+                Close (மூடு)
+              </button>
             </div>
           </div>
         </div>

@@ -22,6 +22,24 @@ public interface DischargeEntryRepository extends JpaRepository<DischargeEntry, 
            "ORDER BY d.id DESC")
     org.springframework.data.domain.Page<DischargeEntry> searchDischarges(@org.springframework.data.repository.query.Param("query") String query, org.springframework.data.domain.Pageable pageable);
 
+    @org.springframework.data.jpa.repository.Query("SELECT d FROM DischargeEntry d WHERE " +
+           "(:startDate IS NULL OR d.dischargeDate >= :startDate) AND " +
+           "(:endDate IS NULL OR d.dischargeDate <= :endDate) AND " +
+           "(:dischargeNo IS NULL OR :dischargeNo = '' OR LOWER(d.dischargeNumber) LIKE LOWER(CONCAT('%', :dischargeNo, '%'))) AND " +
+           "(:patientId IS NULL OR :patientId = '' OR LOWER(d.customPatientId) LIKE LOWER(CONCAT('%', :patientId, '%'))) AND " +
+           "(:name IS NULL OR :name = '' OR LOWER(d.patientName) LIKE LOWER(CONCAT('%', :name, '%')) OR (d.motherName IS NOT NULL AND LOWER(d.motherName) LIKE LOWER(CONCAT('%', :name, '%')))) AND " +
+           "(:query IS NULL OR :query = '' OR LOWER(d.customPatientId) LIKE LOWER(CONCAT('%', :query, '%')) OR LOWER(d.patientName) LIKE LOWER(CONCAT('%', :query, '%')) OR LOWER(d.dischargeNumber) LIKE LOWER(CONCAT('%', :query, '%'))) " +
+           "ORDER BY d.id DESC")
+    org.springframework.data.domain.Page<DischargeEntry> searchDischargesWithFilters(
+        @org.springframework.data.repository.query.Param("startDate") java.time.LocalDate startDate,
+        @org.springframework.data.repository.query.Param("endDate") java.time.LocalDate endDate,
+        @org.springframework.data.repository.query.Param("dischargeNo") String dischargeNo,
+        @org.springframework.data.repository.query.Param("patientId") String patientId,
+        @org.springframework.data.repository.query.Param("name") String name,
+        @org.springframework.data.repository.query.Param("query") String query,
+        org.springframework.data.domain.Pageable pageable
+    );
+
     @org.springframework.data.jpa.repository.Query("SELECT d FROM DischargeEntry d WHERE d.destinationTable = :tableName AND (" +
            "LOWER(d.customPatientId) LIKE LOWER(CONCAT('%', :query, '%')) OR " +
            "LOWER(d.patientName) LIKE LOWER(CONCAT('%', :query, '%'))" +

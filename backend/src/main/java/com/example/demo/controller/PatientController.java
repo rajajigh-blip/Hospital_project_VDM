@@ -125,12 +125,33 @@ public class PatientController {
     @GetMapping("/discharge-entries/paginated")
     public ResponseEntity<org.springframework.data.domain.Page<DischargeEntry>> getDischargeEntriesPaginated(
             @org.springframework.web.bind.annotation.RequestParam(required = false) String query,
+            @org.springframework.web.bind.annotation.RequestParam(required = false) @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE) java.time.LocalDate dateFrom,
+            @org.springframework.web.bind.annotation.RequestParam(required = false) @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE) java.time.LocalDate dateTo,
+            @org.springframework.web.bind.annotation.RequestParam(required = false) String dischargeNo,
+            @org.springframework.web.bind.annotation.RequestParam(required = false) String patientId,
+            @org.springframework.web.bind.annotation.RequestParam(required = false) String name,
             @org.springframework.web.bind.annotation.RequestParam(defaultValue = "0") int page,
             @org.springframework.web.bind.annotation.RequestParam(defaultValue = "50") int size) {
         try {
-            org.springframework.data.domain.Page<DischargeEntry> entries = patientService.getDischargeEntriesPaginated(query, page, size);
+            org.springframework.data.domain.Page<DischargeEntry> entries = patientService.getDischargeEntriesPaginated(
+                query, dateFrom, dateTo, dischargeNo, patientId, name, page, size);
             return new ResponseEntity<>(entries, HttpStatus.OK);
         } catch (Exception e) {
+            e.printStackTrace();
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();
+        }
+    }
+
+    @GetMapping("/duplicate-search")
+    public ResponseEntity<java.util.Map<String, Object>> searchDuplicates(
+            @org.springframework.web.bind.annotation.RequestParam String module,
+            @org.springframework.web.bind.annotation.RequestParam String field,
+            @org.springframework.web.bind.annotation.RequestParam String value) {
+        try {
+            java.util.Map<String, Object> result = patientService.searchDuplicates(module, field, value);
+            return ResponseEntity.ok(result);
+        } catch (Exception e) {
+            e.printStackTrace();
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();
         }
     }

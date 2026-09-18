@@ -428,9 +428,32 @@ public class PatientService {
     }
 
     public org.springframework.data.domain.Page<DischargeEntry> getDischargeEntriesPaginated(String query, int page, int size) {
+        return getDischargeEntriesPaginated(query, null, null, null, null, null, page, size);
+    }
+
+    public org.springframework.data.domain.Page<DischargeEntry> getDischargeEntriesPaginated(
+            String query,
+            java.time.LocalDate startDate,
+            java.time.LocalDate endDate,
+            String dischargeNo,
+            String patientId,
+            String name,
+            int page,
+            int size) {
         org.springframework.data.domain.Pageable pageable = org.springframework.data.domain.PageRequest.of(page, size);
-        if (query != null && !query.trim().isEmpty()) {
-            return dischargeEntryRepository.searchDischarges(query, pageable);
+        boolean hasFilters = (query != null && !query.trim().isEmpty())
+                || startDate != null
+                || endDate != null
+                || (dischargeNo != null && !dischargeNo.trim().isEmpty())
+                || (patientId != null && !patientId.trim().isEmpty())
+                || (name != null && !name.trim().isEmpty());
+
+        if (hasFilters) {
+            String q = (query != null && !query.trim().isEmpty()) ? query.trim() : null;
+            String dNo = (dischargeNo != null && !dischargeNo.trim().isEmpty()) ? dischargeNo.trim() : null;
+            String pId = (patientId != null && !patientId.trim().isEmpty()) ? patientId.trim() : null;
+            String pName = (name != null && !name.trim().isEmpty()) ? name.trim() : null;
+            return dischargeEntryRepository.searchDischargesWithFilters(startDate, endDate, dNo, pId, pName, q, pageable);
         }
         return dischargeEntryRepository.findAllOrderByIdDesc(pageable);
     }
@@ -1233,6 +1256,119 @@ public class PatientService {
 
         String updateActiveSql = "UPDATE active_patients SET diet_required = ?, self_food = ?, egg_required = ?, diet_remarks = ? WHERE patient_id = ?";
         jdbcTemplate.update(updateActiveSql, dietRequired, selfFood, eggRequired, dietRemarks, patientId);
+    }
+
+    private static final java.util.Map<String, String> DUPLICATE_SEARCH_FIELD_MAP = new java.util.HashMap<>();
+    static {
+        DUPLICATE_SEARCH_FIELD_MAP.put("patient id", "patient_id");
+        DUPLICATE_SEARCH_FIELD_MAP.put("name", "patient_name");
+        DUPLICATE_SEARCH_FIELD_MAP.put("age", "age");
+        DUPLICATE_SEARCH_FIELD_MAP.put("gender", "gender");
+        DUPLICATE_SEARCH_FIELD_MAP.put("case type", "case_type");
+        DUPLICATE_SEARCH_FIELD_MAP.put("ar no", "ar_no");
+        DUPLICATE_SEARCH_FIELD_MAP.put("aadhar no", "aadhar_no");
+        DUPLICATE_SEARCH_FIELD_MAP.put("mobile", "mobile_no");
+        DUPLICATE_SEARCH_FIELD_MAP.put("ward", "ward_name");
+        DUPLICATE_SEARCH_FIELD_MAP.put("admission date", "admission_date");
+        DUPLICATE_SEARCH_FIELD_MAP.put("admission time", "admission_time");
+        DUPLICATE_SEARCH_FIELD_MAP.put("discharge number", "discharge_number");
+        DUPLICATE_SEARCH_FIELD_MAP.put("discharge date", "discharge_date");
+        DUPLICATE_SEARCH_FIELD_MAP.put("discharge time", "discharge_time");
+        DUPLICATE_SEARCH_FIELD_MAP.put("occupation", "occupation");
+        DUPLICATE_SEARCH_FIELD_MAP.put("income", "income");
+        DUPLICATE_SEARCH_FIELD_MAP.put("relation name", "mother_name");
+        DUPLICATE_SEARCH_FIELD_MAP.put("mother's admission ip no", "mother_ip_no");
+        DUPLICATE_SEARCH_FIELD_MAP.put("baby gender", "gender");
+        DUPLICATE_SEARCH_FIELD_MAP.put("date of birth", "date_of_birth");
+        DUPLICATE_SEARCH_FIELD_MAP.put("time of birth", "time_of_birth");
+        DUPLICATE_SEARCH_FIELD_MAP.put("birth weight", "birth_weight");
+        DUPLICATE_SEARCH_FIELD_MAP.put("length", "baby_length");
+        DUPLICATE_SEARCH_FIELD_MAP.put("head circumference", "head_circumference");
+        DUPLICATE_SEARCH_FIELD_MAP.put("delivery type", "delivery_type");
+        DUPLICATE_SEARCH_FIELD_MAP.put("place of birth", "place_of_birth");
+        DUPLICATE_SEARCH_FIELD_MAP.put("address", "address");
+    }
+
+    public java.util.Map<String, Object> searchDuplicates(String module, String field, String value) {
+        java.util.Map<String, Object> result = new java.util.HashMap<>();
+        if (field == null || field.trim().isEmpty() || value == null || value.trim().isEmpty()) {
+            result.put("count", 0);
+            result.put("records", java.util.Collections.emptyList());
+            return result;
+        }
+
+        String table = "master_admission_table_of_patients";
+        if ("ACTIVE".equalsIgnoreCase(module) || "ACTIVE_PATIENTS".equalsIgnoreCase(module)) {
+            table = "active_patients";
+        } else if ("DISCHARGE".equalsIgnoreCase(module) || "DISCHARGE_RECORDS".equalsIgnoreCase(module)) {
+            table = "discharge_entry";
+        }
+
+        String normalizedKey = field.trim().toLowerCase();
+        String colName = DUPLICATE_SEARCH_FIELD_MAP.get(normalizedKey);
+        if (colName == null) {
+            result.put("count", 0);
+            result.put("records", java.util.Collections.emptyList());
+            return result;
+        }
+
+        if ("discharge_entry".equals(table)) {
+            if ("patient_id".equals(colName)) {
+                colName = "custom_patient_id";
+            } else if ("ward_name".equals(colName)) {
+                colName = "discharge_ward";
+            }
+        }
+
+        String sql = "SELECT * FROM " + table + " WHERE LOWER(CAST(" + colName + " AS VARCHAR)) LIKE ? ORDER BY id DESC LIMIT 500";
+        String searchPattern = "%" + value.trim().toLowerCase() + "%";
+
+        try {
+            java.util.List<java.util.Map<String, Object>> rows = jdbcTemplate.queryForList(sql, searchPattern);
+            java.util.List<java.util.Map<String, Object>> sanitized = new java.util.ArrayList<>();
+            for (java.util.Map<String, Object> row : rows) {
+                java.util.Map<String, Object> norm = new java.util.HashMap<>();
+                norm.put("id", row.get("id"));
+                norm.put("patientId", row.getOrDefault("patient_id", row.get("custom_patient_id")));
+                norm.put("patientName", row.get("patient_name"));
+                norm.put("age", row.get("age"));
+                norm.put("gender", row.get("gender"));
+                norm.put("caseType", row.get("case_type"));
+                norm.put("arNo", row.get("ar_no"));
+                norm.put("aadharNo", row.get("aadhar_no"));
+                norm.put("mobileNo", row.get("mobile_no"));
+                norm.put("wardName", row.getOrDefault("ward_name", row.getOrDefault("discharge_ward", row.get("admission_ward"))));
+                norm.put("admissionDate", row.get("admission_date") != null ? row.get("admission_date").toString() : "");
+                norm.put("admissionTime", row.get("admission_time") != null ? row.get("admission_time").toString() : "");
+                norm.put("dischargeNumber", row.get("discharge_number"));
+                norm.put("dischargeDate", row.get("discharge_date") != null ? row.get("discharge_date").toString() : "");
+                norm.put("dischargeTime", row.get("discharge_time") != null ? row.get("discharge_time").toString() : "");
+                norm.put("occupation", row.get("occupation"));
+                norm.put("income", row.get("income"));
+                norm.put("motherName", row.get("mother_name"));
+                norm.put("motherIpNo", row.get("mother_ip_no"));
+                norm.put("isNewborn", row.get("is_newborn"));
+                norm.put("dateOfBirth", row.get("date_of_birth"));
+                norm.put("timeOfBirth", row.get("time_of_birth"));
+                norm.put("birthWeight", row.get("birth_weight"));
+                norm.put("babyLength", row.get("baby_length"));
+                norm.put("headCircumference", row.get("head_circumference"));
+                norm.put("deliveryType", row.get("delivery_type"));
+                norm.put("placeOfBirth", row.get("place_of_birth"));
+                norm.put("address", row.get("address"));
+                norm.put("summary", row.get("summary"));
+                sanitized.add(norm);
+            }
+            result.put("count", sanitized.size());
+            result.put("records", sanitized);
+        } catch (Exception e) {
+            System.err.println("Error executing duplicate search on " + table + " column " + colName + ": " + e.getMessage());
+            result.put("count", 0);
+            result.put("records", java.util.Collections.emptyList());
+            result.put("error", e.getMessage());
+        }
+
+        return result;
     }
 }
 
