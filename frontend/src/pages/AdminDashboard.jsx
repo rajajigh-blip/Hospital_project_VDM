@@ -5301,7 +5301,7 @@ const isPatientActive = (p) => {
           ) : activeTab === 'TEMPORARY_ACTIVE_PATIENTS' ? (
             <div>
               <h1>Temporary Active Patients</h1>
-              <p className="subtitle">Temporary active patients — review or move to Active Patients.</p>
+              <p className="subtitle">Search and view temporary active patients — review or move to Active Patients.</p>
             </div>
           ) : (
             <div>
