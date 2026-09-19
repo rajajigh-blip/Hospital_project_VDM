@@ -1740,6 +1740,16 @@ const AdminDashboard = () => {
   const [recordsSort, setRecordsSort] = useState({ column: 'Patient ID', direction: 'desc' });
   const [dischargeSort, setDischargeSort] = useState({ column: 'Discharge Number', direction: 'desc' });
 
+  // Helper to parse patientId like '2026-27272' for numeric descending sort
+  const parsePatientId = (id) => {
+    if (!id) return { year: 0, seq: 0 };
+    const parts = String(id).trim().split('-');
+    if (parts.length === 2) {
+      return { year: parseInt(parts[0], 10) || 0, seq: parseInt(parts[1], 10) || 0 };
+    }
+    return { year: 0, seq: parseInt(id, 10) || 0 };
+  };
+
   const naturalCompare = (a, b, direction = 'desc') => {
     if (a === null || a === undefined || a === '') return direction === 'desc' ? 1 : -1;
     if (b === null || b === undefined || b === '') return direction === 'desc' ? -1 : 1;
@@ -2271,15 +2281,6 @@ const AdminDashboard = () => {
       const pageContent = data.content || [];
       setPatientsTotalPages(data.totalPages || 1);
       
-      const parsePatientId = (id) => {
-        if (!id) return { year: 0, seq: 0 };
-        const parts = id.split('-');
-        if (parts.length === 2) {
-          return { year: parseInt(parts[0], 10) || 0, seq: parseInt(parts[1], 10) || 0 };
-        }
-        return { year: 0, seq: parseInt(id, 10) || 0 };
-      };
-
       const sortedData = pageContent.sort((a, b) => {
         const pA = parsePatientId(a.patientId);
         const pB = parsePatientId(b.patientId);
@@ -2310,15 +2311,7 @@ const AdminDashboard = () => {
       if (contentType && contentType.includes('application/json')) {
         const data = await response.json();
         setActivePatientsTotalPages(data.totalPages || 1);
-        const rawActive = data.content || [];
-        const sortedActive = [...rawActive].sort((a, b) => {
-          const pA = parsePatientId(a.patientId);
-          const pB = parsePatientId(b.patientId);
-          if (pB.year !== pA.year) return pB.year - pA.year;
-          if (pB.seq !== pA.seq) return pB.seq - pA.seq;
-          return (b.id || 0) - (a.id || 0);
-        });
-        setActivePatients(sortedActive);
+        setActivePatients(data.content || []);
       }
     } catch (err) {
       console.error('Failed to fetch active patients', err);
@@ -4672,12 +4665,6 @@ const isPatientActive = (p) => {
 
               {activeTab === 'ACTIVE_PATIENTS' && (
                 <>
-                  {loadingActivePatients ? (
-                    <p>Loading active patients...</p>
-                  ) : filteredActivePatients.length === 0 ? (
-                    <p>No active patients found.</p>
-                  ) : (
-                    <>
 
 
                       {/* RESTORED ACTIVE PATIENTS FILTER UI */}
@@ -4823,7 +4810,20 @@ const isPatientActive = (p) => {
                             </tr>
                           </thead>
                           <tbody>
-                            {sortedFilteredActivePatients.map(patient => (
+                            {loadingActivePatients ? (
+                              <tr>
+                                <td colSpan={26} style={{ textAlign: 'center', padding: '2.5rem', color: '#64748b' }}>
+                                  Loading active patients...
+                                </td>
+                              </tr>
+                            ) : sortedFilteredActivePatients.length === 0 ? (
+                              <tr>
+                                <td colSpan={26} style={{ textAlign: 'center', padding: '2.5rem', color: '#64748b', fontSize: '1rem' }}>
+                                  No active patients found.
+                                </td>
+                              </tr>
+                            ) : (
+                              sortedFilteredActivePatients.map(patient => (
                               <tr key={patient.id} style={{ borderBottom: '1px solid var(--border-color)' }}>
                                 <td style={{ padding: '0.5rem', textAlign: 'center' }}>
                                   <button onClick={() => handleEditClick(patient)} style={{ padding: '0.4rem 0.8rem', backgroundColor: 'var(--primary)', color: 'white', border: 'none', borderRadius: '0.25rem', cursor: 'pointer', fontSize: '0.85rem', fontWeight: '500' }}>Edit</button>
@@ -4854,7 +4854,8 @@ const isPatientActive = (p) => {
 
                                 <td style={{ padding: '1rem', maxWidth: '250px', overflow: 'hidden', textOverflow: 'ellipsis' }} title={patient.address}>{patient.address || 'N/A'}</td>
                               </tr>
-                            ))}
+                            ))
+                          )}
                           </tbody>
                         </table>
                       </DragScrollContainer>
@@ -4931,8 +4932,6 @@ const isPatientActive = (p) => {
                           <strong>Filter Applied:</strong> Showing only <strong>ACTIVE</strong> status records. Discharged completed records are removed from Active Patient List. List is clean, accurate and easy to manage.
                         </div>
                       </div>
-                    </>
-                  )}
                 </>
               )}
 
