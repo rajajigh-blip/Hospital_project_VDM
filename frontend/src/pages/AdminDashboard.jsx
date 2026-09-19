@@ -246,6 +246,21 @@ const parsePatientIp = (patientOrId) => {
   return parsePatientId(patientOrId);
 };
 
+const ALLOWED_WARDS = [
+  'Male Ward-1',
+  'Male Ward-2',
+  'Female Ward-1',
+  'Female Ward-2',
+  'Children Ward',
+  'Labour Ward',
+  'Eye Ward',
+  'CMCHIS Male Ward',
+  'CMCHIS Female Ward',
+  'Dialysis Patient admitted in AE Ward',
+  'PS Ward',
+  'SNCU'
+];
+
 const DUPLICATE_SEARCH_FIELDS = [
   'Patient ID',
   'Name',
@@ -2206,6 +2221,52 @@ const AdminDashboard = () => {
   const [pdfDownloading, setPdfDownloading] = useState(false);
   // Full Details Expandable Row State (Patient Records, Active Patients, Temporary Active Patients)
   const [expandedPatientIds, setExpandedPatientIds] = useState(new Set());
+  const [selectedPatientForFullDetails, setSelectedPatientForFullDetails] = useState(null);
+  const [isFullDetailsModalOpen, setIsFullDetailsModalOpen] = useState(false);
+  const [loadingFullDetails, setLoadingFullDetails] = useState(false);
+
+  const openPatientFullDetailsModal = async (patient) => {
+    if (!patient) return;
+    setSelectedPatientForFullDetails(patient);
+    setIsFullDetailsModalOpen(true);
+    setLoadingFullDetails(true);
+    const pId = String(patient.patientId || patient.customPatientId || patient.id || '').trim();
+    try {
+      const [resMaster, resDischarge] = await Promise.allSettled([
+        fetch(`${API_BASE_URL}/api/patients/master-admissions/by-patient-id/${encodeURIComponent(pId)}`),
+        fetch(`${API_BASE_URL}/api/patients/discharge-entry/${encodeURIComponent(pId)}`)
+      ]);
+      let merged = { ...patient };
+      if (resMaster.status === 'fulfilled' && resMaster.value && resMaster.value.ok) {
+        try {
+          const masterData = await resMaster.value.json();
+          if (masterData) merged = { ...masterData, ...merged };
+        } catch(e){}
+      }
+      if (resDischarge.status === 'fulfilled' && resDischarge.value && resDischarge.value.ok) {
+        try {
+          const dischargeData = await resDischarge.value.json();
+          if (dischargeData) {
+            merged = {
+              ...merged,
+              dischargeDate: dischargeData.dischargeDate || merged.dischargeDate,
+              dischargeTime: dischargeData.dischargeTime || merged.dischargeTime,
+              dischargeNumber: dischargeData.dischargeNumber || merged.dischargeNumber,
+              dischargeStatus: dischargeData.dischargeStatus || dischargeData.conditionAtDischarge || merged.dischargeStatus,
+              dischargeType: dischargeData.dischargeType || merged.dischargeType,
+              finalDiagnosis: dischargeData.finalDiagnosis || dischargeData.diagnosis || merged.finalDiagnosis,
+              advice: dischargeData.advice || dischargeData.treatmentSummary || merged.advice
+            };
+          }
+        } catch(e){}
+      }
+      setSelectedPatientForFullDetails(merged);
+    } catch(err) {
+      console.error('Error fetching full details for modal:', err);
+    } finally {
+      setLoadingFullDetails(false);
+    }
+  };
   const togglePatientFullDetails = (patientId) => {
     if (!patientId) return;
     const strId = String(patientId).trim();
@@ -4575,7 +4636,7 @@ const isPatientActive = (p) => {
   };
 
   const getActiveReportFilteredData = () => {
-    return activePatients.filter(isPatientActive).filter(p => {
+    return activePatients.filter(isPatientInActiveList).filter(p => {
       let match = true;
       if (activeReportWard && p.wardName !== activeReportWard) match = false;
       
@@ -6797,21 +6858,24 @@ const isPatientActive = (p) => {
                         <table className="records-table" style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', whiteSpace: 'nowrap' }}>
                           <thead>
                             <tr style={{ backgroundColor: '#f8fafc', borderBottom: '2px solid var(--border-color)' }}>
+                              <th style={{ padding: '1rem', width: '70px', textAlign: 'center', fontWeight: 'bold', color: '#1e3a8a' }}>Sl.No</th>
                               {renderSortTh('Patient ID', recordsSort, handleSortRecords)}
                               {renderSortTh('Name', recordsSort, handleSortRecords)}
                               {renderSortTh('Age', recordsSort, handleSortRecords)}
                               {renderSortTh('Gender', recordsSort, handleSortRecords)}
                               {renderSortTh('Case Type', recordsSort, handleSortRecords)}
                               {renderSortTh('Admission Date', recordsSort, handleSortRecords)}
-                              <th style={{ padding: '1rem', fontWeight: 'bold', color: '#b91c1c', textAlign: 'center' }}>Full Details</th>
-                              <th style={{ padding: '1rem', fontWeight: 'bold' }}>Case File / Actions</th>
+                              <th style={{ padding: '1rem', fontWeight: 'bold', color: '#1e40af', textAlign: 'center' }}>Full Details</th>
+                              <th style={{ padding: '1rem', fontWeight: 'bold', textAlign: 'center' }}>Actions</th>
                             </tr>
                           </thead>
                           <tbody>
-                            {sortedFilteredPatients.map(patient => {
+                            {sortedFilteredPatients.map((patient, pIdx) => {
+                              const slNo = (totalRangeRecords || sortedFilteredPatients.length) - (patientsPage * (rowsPerPage || 50) + pIdx);
                               if (patient.isMissingRecord) {
                                 return (
                                   <tr key={patient.id} style={{ borderBottom: '2px solid #fde68a', backgroundColor: '#fffbeb' }}>
+                                    <td style={{ padding: '0.85rem 1rem', fontWeight: '700', color: '#94a3b8', textAlign: 'center' }}>{slNo}</td>
                                     <td style={{ padding: '0.85rem 1rem', fontWeight: '800', color: '#dc2626', fontFamily: 'monospace', fontSize: '1.05rem' }}>
                                       {patient.patientId} ⚠️
                                     </td>
@@ -6823,7 +6887,7 @@ const isPatientActive = (p) => {
                                     <td style={{ padding: '0.85rem 1rem', color: '#94a3b8' }}>—</td>
                                     <td style={{ padding: '0.85rem 1rem', color: '#b45309', fontWeight: '700' }}>{patient.admissionDate}</td>
                                     <td style={{ padding: '0.85rem 1rem', textAlign: 'center', color: '#94a3b8' }}>—</td>
-                                    <td style={{ padding: '0.85rem 1rem' }}>
+                                    <td style={{ padding: '0.85rem 1rem', textAlign: 'center' }}>
                                       <span style={{
                                         padding: '0.25rem 0.65rem',
                                         borderRadius: '999px',
@@ -6842,6 +6906,9 @@ const isPatientActive = (p) => {
 
                               return (
                                 <tr key={patient.id} style={{ borderBottom: '1px solid var(--border-color)' }}>
+                                  <td style={{ padding: '0.85rem 1rem', fontWeight: '700', color: '#64748b', textAlign: 'center', backgroundColor: '#f8fafc' }}>
+                                    {slNo}
+                                  </td>
                                   <td style={{ padding: '0.85rem 1rem', fontWeight: '700', fontFamily: 'monospace', color: '#1e40af' }}>
                                     {patient.patientId || 'N/A'}
                                   </td>
@@ -6863,39 +6930,44 @@ const isPatientActive = (p) => {
                                     </span>
                                   </td>
                                   <td style={{ padding: '0.85rem 1rem' }}>{patient.admissionDate}</td>
-                                  <td style={{ padding: '0.85rem 1rem' }}>
+                                  <td style={{ padding: '0.65rem 1rem', textAlign: 'center' }}>
+                                    <button
+                                      type="button"
+                                      onClick={() => openPatientFullDetailsModal(patient)}
+                                      style={{
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                        gap: '0.35rem',
+                                        backgroundColor: '#2563eb',
+                                        color: '#ffffff',
+                                        border: 'none',
+                                        borderRadius: '6px',
+                                        padding: '0.4rem 0.85rem',
+                                        fontWeight: '700',
+                                        fontSize: '0.84rem',
+                                        cursor: 'pointer',
+                                        boxShadow: '0 1px 3px rgba(37, 99, 235, 0.3)'
+                                      }}
+                                      title="Click to view complete patient details in popup"
+                                    >
+                                      📄 Full Details
+                                    </button>
+                                  </td>
+                                  <td style={{ padding: '0.85rem 1rem', textAlign: 'center' }}>
                                     {patient.caseFileName ? (
-                                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                                        <button 
-                                          onClick={() => handleViewCaseFile(patient.patientId)}
-                                          style={{ padding: '0.35rem 0.7rem', backgroundColor: '#3b82f6', color: 'white', border: 'none', borderRadius: '0.25rem', cursor: 'pointer', fontSize: '0.8rem', fontWeight: '500' }}
-                                        >
-                                          View PDF
-                                        </button>
-                                        <button
-                                          onClick={() => handleDeleteCaseFile(patient.patientId)}
-                                          style={{ padding: '0.35rem 0.55rem', backgroundColor: '#ef4444', color: 'white', border: 'none', borderRadius: '0.25rem', cursor: 'pointer', fontSize: '0.8rem', fontWeight: 'bold' }}
-                                          title="Delete Case File"
-                                        >
-                                          X
-                                        </button>
-                                      </div>
+                                      <button 
+                                        onClick={() => handleViewCaseFile(patient.patientId)}
+                                        style={{ padding: '0.35rem 0.7rem', backgroundColor: '#3b82f6', color: 'white', border: 'none', borderRadius: '0.25rem', cursor: 'pointer', fontSize: '0.8rem', fontWeight: '500' }}
+                                      >
+                                        View Case File
+                                      </button>
                                     ) : (
-                                      <>
-                                        <input 
-                                          type="file" 
-                                          id={`upload-case-${patient.patientId}`} 
-                                          style={{ display: 'none' }} 
-                                          accept="application/pdf"
-                                          onChange={(e) => handleUploadCaseFile(patient.patientId, e.target.files[0])}
-                                        />
-                                        <button 
-                                          onClick={() => document.getElementById(`upload-case-${patient.patientId}`).click()}
-                                          style={{ padding: '0.35rem 0.7rem', backgroundColor: '#e2e8f0', color: '#475569', border: '1px solid #cbd5e1', borderRadius: '0.25rem', cursor: 'pointer', fontSize: '0.8rem', fontWeight: '500' }}
-                                        >
-                                          Upload PDF
-                                        </button>
-                                      </>
+                                      <button 
+                                        onClick={() => handleEditClick(patient)}
+                                        style={{ padding: '0.35rem 0.7rem', backgroundColor: '#f1f5f9', color: '#475569', border: '1px solid #cbd5e1', borderRadius: '0.25rem', cursor: 'pointer', fontSize: '0.8rem', fontWeight: '600' }}
+                                      >
+                                        Edit
+                                      </button>
                                     )}
                                   </td>
                                 </tr>
@@ -7226,35 +7298,7 @@ const isPatientActive = (p) => {
                             <span style={{ color: '#312e81', fontWeight: 'bold', fontSize: '1.1rem', marginBottom: '4px' }}>Ward Name</span>
                             <select value={activeReportWard} onChange={(e) => setActiveReportWard(e.target.value)} style={{ padding: '0.4rem', border: '1px solid #cbd5e1', borderRadius: '4px', outline: 'none' }}>
                               <option value="">All Wards</option>
-                              <optgroup label="General Wards">
-                                <option value="Male Ward 1">M1-Male Ward-1</option>
-                                <option value="Male Ward 2">M2-Male Ward-2</option>
-                                <option value="Female Ward 1">F1-Female Ward-1</option>
-                                <option value="Female Ward 2">F2-Female Ward-2</option>
-                                <option value="Children Ward">CH-Children Ward</option>
-                                <option value="Triage Ward">TR-Triage Ward</option>
-                              </optgroup>
-                              <optgroup label="Special Wards">
-                                <option value="Maternity Ward">MT-Maternity Ward</option>
-                                <option value="Post Operative Ward">PO-Post Operative Ward</option>
-                                <option value="Surgical Ward">SU-Surgical Ward</option>
-                                <option value="Trauma Ward">TA-Trauma Ward</option>
-                                <option value="Dialysis Ward">DL-Dialysis Ward</option>
-                                <option value="Burns Ward">BR-Burns Ward</option>
-                              </optgroup>
-                              <optgroup label="ICU / Emergency">
-                                <option value="ICU">ICU-Intensive Care Unit</option>
-                                <option value="NICU">NICU-Neonatal ICU</option>
-                                <option value="PICU">PICU-Pediatric ICU</option>
-                                <option value="Emergency Room">ER-Emergency Room</option>
-                              </optgroup>
-                              <optgroup label="CMCHIS">
-                                <option value="CMCHIS Female Ward">CMCHIS Female Ward</option>
-                                <option value="CMCHIS Male Ward">CMCHIS Male Ward</option>
-                              </optgroup>
-                              <optgroup label="Others">
-                                <option value="Others">Others</option>
-                              </optgroup>
+                              {ALLOWED_WARDS.map(w => <option key={w} value={w}>{w}</option>)}
                             </select>
                           </div>
 
@@ -7345,7 +7389,7 @@ const isPatientActive = (p) => {
                         <table className="records-table" style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', whiteSpace: 'nowrap' }}>
                           <thead>
                             <tr style={{ backgroundColor: '#f0fdf4', borderBottom: '2px solid #86efac' }}>
-                              <th style={{ padding: '1rem', width: '80px', textAlign: 'center' }}>Action</th>
+                              <th style={{ padding: '1rem', width: '70px', textAlign: 'center', fontWeight: 'bold', color: '#166534' }}>Sl.No</th>
                               {renderSortTh('Patient ID', activePatientsSort, handleSortActivePatients)}
                               {renderSortTh('Name', activePatientsSort, handleSortActivePatients)}
                               {renderSortTh('Age', activePatientsSort, handleSortActivePatients)}
@@ -7353,6 +7397,7 @@ const isPatientActive = (p) => {
                               {renderSortTh('Case Type', activePatientsSort, handleSortActivePatients)}
                               {renderSortTh('Admission Date', activePatientsSort, handleSortActivePatients, { backgroundColor: '#dcfce7', color: '#166534', fontWeight: '800' })}
                               <th style={{ padding: '1rem', fontWeight: 'bold', color: '#15803d', textAlign: 'center' }}>Full Details</th>
+                              <th style={{ padding: '1rem', width: '90px', textAlign: 'center', fontWeight: 'bold' }}>Actions</th>
                             </tr>
                           </thead>
                           <tbody>
@@ -7371,13 +7416,13 @@ const isPatientActive = (p) => {
                             ) : (
                               sortedFilteredActivePatients
                               .slice(activePatientsPage * (rowsPerPage || 50), (activePatientsPage + 1) * (rowsPerPage || 50))
-                              .map(patient => {
-                                const isActExpanded = expandedPatientIds.has(String(patient.patientId || patient.customPatientId || patient.id).trim());
+                              .map((patient, pIdx) => {
+                                const slNo = sortedFilteredActivePatients.length - (activePatientsPage * (rowsPerPage || 50) + pIdx);
                                 return (
                                   <React.Fragment key={patient.id || patient.patientId}>
                                     <tr key={patient.id} style={{ borderBottom: '1px solid var(--border-color)' }}>
-                                      <td style={{ padding: '0.5rem', textAlign: 'center' }}>
-                                        <button onClick={() => handleEditClick(patient)} style={{ padding: '0.4rem 0.8rem', backgroundColor: 'var(--primary)', color: 'white', border: 'none', borderRadius: '0.25rem', cursor: 'pointer', fontSize: '0.85rem', fontWeight: '500' }}>Edit</button>
+                                      <td style={{ padding: '1rem', fontWeight: '700', color: '#64748b', textAlign: 'center', backgroundColor: '#f8fafc' }}>
+                                        {slNo}
                                       </td>
                                       <td style={{ padding: '1rem', fontWeight: '700', color: '#16a34a', fontFamily: 'monospace' }}>{patient.patientId || 'N/A'}</td>
                                       <td style={{ padding: '1rem', fontWeight: '600' }}>{patient.patientName}</td>
@@ -7388,27 +7433,30 @@ const isPatientActive = (p) => {
                                       <td style={{ padding: '0.65rem 1rem', textAlign: 'center' }}>
                                         <button
                                           type="button"
-                                          onClick={() => togglePatientFullDetails(patient.patientId || patient.customPatientId || patient.id)}
+                                          onClick={() => openPatientFullDetailsModal(patient)}
                                           style={{
                                             display: 'inline-flex',
                                             alignItems: 'center',
-                                            gap: '0.3rem',
-                                            backgroundColor: isActExpanded ? '#16a34a' : '#f0fdf4',
-                                            color: isActExpanded ? '#ffffff' : '#16a34a',
-                                            border: '1.5px solid #16a34a',
+                                            gap: '0.35rem',
+                                            backgroundColor: '#2563eb',
+                                            color: '#ffffff',
+                                            border: 'none',
                                             borderRadius: '6px',
-                                            padding: '0.35rem 0.75rem',
+                                            padding: '0.4rem 0.85rem',
                                             fontWeight: '700',
-                                            fontSize: '0.82rem',
-                                            cursor: 'pointer'
+                                            fontSize: '0.84rem',
+                                            cursor: 'pointer',
+                                            boxShadow: '0 1px 3px rgba(37, 99, 235, 0.3)'
                                           }}
-                                          title="Click to view all 21 fields in horizontal bar graph format"
+                                          title="Click to view complete patient details in popup"
                                         >
-                                          <span>{isActExpanded ? '− Hide Details' : '+ Full details'}</span>
+                                          📄 Full Details
                                         </button>
                                       </td>
+                                      <td style={{ padding: '0.5rem', textAlign: 'center' }}>
+                                        <button onClick={() => handleEditClick(patient)} style={{ padding: '0.4rem 0.8rem', backgroundColor: 'var(--primary)', color: 'white', border: 'none', borderRadius: '0.25rem', cursor: 'pointer', fontSize: '0.85rem', fontWeight: '500' }}>Edit</button>
+                                      </td>
                                     </tr>
-                                    {renderPatientFullDetailsRow(patient, 8)}
                                   </React.Fragment>
                                 );
                               })
@@ -7806,37 +7854,9 @@ const isPatientActive = (p) => {
                       <div style={{ display: 'flex', flexDirection: 'column' }}>
                         <span style={{ color: '#92400e', fontWeight: 'bold', fontSize: '1.1rem', marginBottom: '4px' }}>Ward Name</span>
                         <select value={temporaryActiveReportWard} onChange={(e) => setTemporaryActiveReportWard(e.target.value)} style={{ padding: '0.4rem', border: '1px solid #cbd5e1', borderRadius: '4px', outline: 'none' }}>
-                          <option value="">All Wards</option>
-                          <optgroup label="General Wards">
-                            <option value="Male Ward 1">M1-Male Ward-1</option>
-                            <option value="Male Ward 2">M2-Male Ward-2</option>
-                            <option value="Female Ward 1">F1-Female Ward-1</option>
-                            <option value="Female Ward 2">F2-Female Ward-2</option>
-                            <option value="Children Ward">CH-Children Ward</option>
-                            <option value="Triage Ward">TR-Triage Ward</option>
-                          </optgroup>
-                          <optgroup label="Special Wards">
-                            <option value="Maternity Ward">MT-Maternity Ward</option>
-                            <option value="Post Operative Ward">PO-Post Operative Ward</option>
-                            <option value="Surgical Ward">SU-Surgical Ward</option>
-                            <option value="Trauma Ward">TA-Trauma Ward</option>
-                            <option value="Dialysis Ward">DL-Dialysis Ward</option>
-                            <option value="Burns Ward">BR-Burns Ward</option>
-                          </optgroup>
-                          <optgroup label="ICU / Emergency">
-                            <option value="ICU">ICU-Intensive Care Unit</option>
-                            <option value="NICU">NICU-Neonatal ICU</option>
-                            <option value="PICU">PICU-Pediatric ICU</option>
-                            <option value="Emergency Room">ER-Emergency Room</option>
-                          </optgroup>
-                          <optgroup label="CMCHIS">
-                            <option value="CMCHIS Female Ward">CMCHIS Female Ward</option>
-                            <option value="CMCHIS Male Ward">CMCHIS Male Ward</option>
-                          </optgroup>
-                          <optgroup label="Others">
-                            <option value="Others">Others</option>
-                          </optgroup>
-                        </select>
+                            <option value="">All Wards</option>
+                            {ALLOWED_WARDS.map(w => <option key={w} value={w}>{w}</option>)}
+                          </select>
                       </div>
 
                       <div style={{ display: 'flex', flexDirection: 'column' }}>
@@ -7876,8 +7896,7 @@ const isPatientActive = (p) => {
                     <table className="records-table" style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', whiteSpace: 'nowrap' }}>
                       <thead>
                         <tr style={{ backgroundColor: '#fef3c7', borderBottom: '2px solid #fde68a' }}>
-                          <th style={{ padding: '1rem', width: '220px', textAlign: 'center' }}>Actions</th>
-                          <th style={{ padding: '1rem', width: '120px' }}>Status</th>
+                          <th style={{ padding: '1rem', width: '70px', textAlign: 'center', fontWeight: 'bold', color: '#92400e' }}>Sl.No</th>
                           {renderSortTh('Patient ID', temporaryActivePatientsSort, handleSortTemporaryActivePatients)}
                           {renderSortTh('Name', temporaryActivePatientsSort, handleSortTemporaryActivePatients)}
                           {renderSortTh('Age', temporaryActivePatientsSort, handleSortTemporaryActivePatients)}
@@ -7885,6 +7904,7 @@ const isPatientActive = (p) => {
                           {renderSortTh('Case Type', temporaryActivePatientsSort, handleSortTemporaryActivePatients)}
                           {renderSortTh('Admission Date', temporaryActivePatientsSort, handleSortTemporaryActivePatients, { backgroundColor: '#fef3c7', color: '#92400e', fontWeight: '800' })}
                           <th style={{ padding: '1rem', fontWeight: 'bold', color: '#b45309', textAlign: 'center' }}>Full Details</th>
+                          <th style={{ padding: '1rem', width: '240px', textAlign: 'center', fontWeight: 'bold' }}>Actions</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -7897,11 +7917,43 @@ const isPatientActive = (p) => {
                         ) : (
                           sortedFilteredTemporaryActivePatients
                             .slice(temporaryActivePatientsPage * (rowsPerPage || 50), (temporaryActivePatientsPage + 1) * (rowsPerPage || 50))
-                            .map(patient => {
-                              const isTmpExpanded = expandedPatientIds.has(String(patient.patientId || patient.customPatientId || patient.id).trim());
+                            .map((patient, pIdx) => {
+                              const slNo = sortedFilteredTemporaryActivePatients.length - (temporaryActivePatientsPage * (rowsPerPage || 50) + pIdx);
                               return (
                                 <React.Fragment key={patient.id || patient.patientId}>
                                   <tr key={patient.id || patient.patientId} style={{ borderBottom: '1px solid var(--border-color)' }}>
+                                    <td style={{ padding: '1rem', fontWeight: '700', color: '#64748b', textAlign: 'center', backgroundColor: '#fffbeb' }}>
+                                      {slNo}
+                                    </td>
+                                    <td style={{ padding: '1rem', fontWeight: '700', color: '#b45309', fontFamily: 'monospace' }}>{patient.patientId || 'N/A'}</td>
+                                    <td style={{ padding: '1rem', fontWeight: '600' }}>{patient.patientName}</td>
+                                    <td style={{ padding: '1rem' }}>{patient.age}</td>
+                                    <td style={{ padding: '1rem' }}>{patient.gender || 'N/A'}</td>
+                                    <td style={{ padding: '1rem' }}>{patient.caseType || 'N/A'}</td>
+                                    <td style={{ padding: '1rem', fontWeight: '800', color: '#92400e', backgroundColor: '#fffbeb' }}>{formatDateDDMMYYYY(patient.admissionDate)}</td>
+                                    <td style={{ padding: '0.65rem 1rem', textAlign: 'center' }}>
+                                      <button
+                                        type="button"
+                                        onClick={() => openPatientFullDetailsModal(patient)}
+                                        style={{
+                                          display: 'inline-flex',
+                                          alignItems: 'center',
+                                          gap: '0.35rem',
+                                          backgroundColor: '#2563eb',
+                                          color: '#ffffff',
+                                          border: 'none',
+                                          borderRadius: '6px',
+                                          padding: '0.4rem 0.85rem',
+                                          fontWeight: '700',
+                                          fontSize: '0.84rem',
+                                          cursor: 'pointer',
+                                          boxShadow: '0 1px 3px rgba(37, 99, 235, 0.3)'
+                                        }}
+                                        title="Click to view complete patient details in popup"
+                                      >
+                                        📄 Full Details
+                                      </button>
+                                    </td>
                                     <td style={{ padding: '0.5rem', textAlign: 'center', display: 'flex', gap: '0.35rem', justifyContent: 'center' }}>
                                       <button
                                         onClick={() => handleEditClick(patient)}
@@ -7925,49 +7977,7 @@ const isPatientActive = (p) => {
                                         Discharge
                                       </Link>
                                     </td>
-                                    <td style={{ padding: '0.75rem 1rem' }}>
-                                      <span style={{
-                                        backgroundColor: '#fef3c7',
-                                        color: '#92400e',
-                                        border: '1px solid #fde68a',
-                                        borderRadius: '999px',
-                                        padding: '0.2rem 0.6rem',
-                                        fontSize: '0.75rem',
-                                        fontWeight: '700'
-                                      }}>
-                                        Temporary Active
-                                      </span>
-                                    </td>
-                                    <td style={{ padding: '1rem', fontWeight: '700', color: '#b45309', fontFamily: 'monospace' }}>{patient.patientId || 'N/A'}</td>
-                                    <td style={{ padding: '1rem', fontWeight: '600' }}>{patient.patientName}</td>
-                                    <td style={{ padding: '1rem' }}>{patient.age}</td>
-                                    <td style={{ padding: '1rem' }}>{patient.gender || 'N/A'}</td>
-                                    <td style={{ padding: '1rem' }}>{patient.caseType || 'N/A'}</td>
-                                    <td style={{ padding: '1rem', fontWeight: '800', color: '#92400e', backgroundColor: '#fffbeb' }}>{formatDateDDMMYYYY(patient.admissionDate)}</td>
-                                    <td style={{ padding: '0.65rem 1rem', textAlign: 'center' }}>
-                                      <button
-                                        type="button"
-                                        onClick={() => togglePatientFullDetails(patient.patientId || patient.customPatientId || patient.id)}
-                                        style={{
-                                          display: 'inline-flex',
-                                          alignItems: 'center',
-                                          gap: '0.3rem',
-                                          backgroundColor: isTmpExpanded ? '#b45309' : '#fffbeb',
-                                          color: isTmpExpanded ? '#ffffff' : '#b45309',
-                                          border: '1.5px solid #d97706',
-                                          borderRadius: '6px',
-                                          padding: '0.35rem 0.75rem',
-                                          fontWeight: '700',
-                                          fontSize: '0.82rem',
-                                          cursor: 'pointer'
-                                        }}
-                                        title="Click to view all 21 fields in horizontal bar graph format"
-                                      >
-                                        <span>{isTmpExpanded ? '− Hide Details' : '+ Full details'}</span>
-                                      </button>
-                                    </td>
                                   </tr>
-                                  {renderPatientFullDetailsRow(patient, 9)}
                                 </React.Fragment>
                               );
                             })
@@ -8267,6 +8277,8 @@ const isPatientActive = (p) => {
                                   style={{ width: '16px', height: '16px', cursor: 'pointer' }}
                                 />
                               </th>
+                              <th style={{ padding: '1rem', width: '70px', textAlign: 'center', fontWeight: 'bold', color: '#1e3a8a' }}>Sl.No</th>
+                              <th style={{ padding: '1rem', fontWeight: 'bold', color: '#1e40af', textAlign: 'center' }}>Full Details</th>
                               {renderSortTh('Discharge Number', dischargeSort, handleSortDischarge)}
                               <th style={{ padding: '1rem' }}>Record Room Status</th>
                               <th style={{ padding: '1rem' }}>Status / Remark</th>
@@ -8342,6 +8354,32 @@ const isPatientActive = (p) => {
                                       onChange={() => handleSelectDischarge(record.customPatientId || (record.patient && record.patient.patientId))}
                                       style={{ width: '16px', height: '16px', cursor: 'pointer' }}
                                     />
+                                  </td>
+                                  <td style={{ padding: '1rem', fontWeight: '700', color: '#64748b', textAlign: 'center', backgroundColor: '#f8fafc' }}>
+                                    {(dischargeTotalElements || sortedFilteredDischargeRecords.length) - (dischargePage * (rowsPerPage || 50) + i)}
+                                  </td>
+                                  <td style={{ padding: '0.65rem 1rem', textAlign: 'center' }}>
+                                    <button
+                                      type="button"
+                                      onClick={() => openPatientFullDetailsModal(record.patient || record)}
+                                      style={{
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                        gap: '0.35rem',
+                                        backgroundColor: '#2563eb',
+                                        color: '#ffffff',
+                                        border: 'none',
+                                        borderRadius: '6px',
+                                        padding: '0.4rem 0.85rem',
+                                        fontWeight: '700',
+                                        fontSize: '0.84rem',
+                                        cursor: 'pointer',
+                                        boxShadow: '0 1px 3px rgba(37, 99, 235, 0.3)'
+                                      }}
+                                      title="Click to view complete patient details in popup"
+                                    >
+                                      📄 Full Details
+                                    </button>
                                   </td>
                                   <td style={{ padding: '1rem', fontWeight: 'bold', color: 'var(--primary-color)' }}>{record.dischargeNumber || 'N/A'}</td>
                                   <td style={{ padding: '1rem' }}>
@@ -10051,7 +10089,7 @@ const isPatientActive = (p) => {
                           <div className="stat-icon">🟣</div>
                           <div className="stat-text">
                             <div className="stat-label">NO. OF OCCUPIED BEDS</div>
-                            <div className="stat-value">{dashboardStats.occupiedBeds}</div>
+                            <div className="stat-value">{activePatients && activePatients.length > 0 ? activePatients.filter(isPatientInActiveList).length : (dashboardStats.occupiedBeds || 0)}</div>
                           </div>
                         </div>
                         <div className="stat-box blue" onClick={() => setActiveTab('DIET_REPORT')} title="Click to view Bed Occupancy Report">
@@ -10059,7 +10097,7 @@ const isPatientActive = (p) => {
                           <div className="stat-text">
                             <div className="stat-label">BED OCCUPANCY (%)</div>
                             <div className="stat-value">
-                              {dashboardStats.occupiedBeds > 0 ? ((dashboardStats.occupiedBeds / 368) * 100).toFixed(2) : "0.00"} %
+                              {(activePatients && activePatients.length > 0 ? activePatients.filter(isPatientInActiveList).length : (dashboardStats.occupiedBeds || 0)) > 0 ? (((activePatients && activePatients.length > 0 ? activePatients.filter(isPatientInActiveList).length : (dashboardStats.occupiedBeds || 0)) / 368) * 100).toFixed(2) : "0.00"} %
                             </div>
                           </div>
                         </div>
@@ -11484,28 +11522,7 @@ const isPatientActive = (p) => {
                   <label>Ward Name</label>
                   <select value={editFormData.wardName} onChange={(e) => setEditFormData({...editFormData, wardName: e.target.value})} className="search-input" style={{ width: '100%', padding: '0.6rem', borderRadius: '0.5rem', border: '1px solid var(--border-color)' }} required>
                     <option value="">Select Ward</option>
-                    <optgroup label="General Wards">
-                      <option value="Male Ward 1">M1 - Male Ward-1</option>
-                      <option value="Male Ward 2">M2 - Male Ward-2</option>
-                      <option value="Female Ward 1">F1 - Female Ward-1</option>
-                      <option value="Female Ward 2">F2 - Female Ward-2</option>
-                      <option value="Children Ward">CH - Children Ward</option>
-                      <option value="Triage Ward">TR - Triage Ward</option>
-                    </optgroup>
-                    <optgroup label="Special Wards">
-                      <option value="Maternity Ward">MT - Maternity Ward</option>
-                      <option value="Post Operative Ward">PO - Post Operative Ward</option>
-                      <option value="Surgical Ward">SU - Surgical Ward</option>
-                      <option value="Trauma Ward">TA - Trauma Ward</option>
-                      <option value="Dialysis Ward">DL - Dialysis Ward</option>
-                      <option value="Burns Ward">BR - Burns Ward</option>
-                    </optgroup>
-                    <optgroup label="ICU / Emergency">
-                      <option value="ICU">ICU - Intensive Care Unit</option>
-                      <option value="NICU">NICU - Neonatal ICU</option>
-                      <option value="PICU">PICU - Pediatric ICU</option>
-                      <option value="Emergency Room">ER - Emergency Room</option>
-                    </optgroup>
+                    {ALLOWED_WARDS.map(w => <option key={w} value={w}>{w}</option>)}
                   </select>
                 </div>
                 <div className="form-group" style={{ marginBottom: 0 }}>
@@ -11725,488 +11742,9 @@ const isPatientActive = (p) => {
         </div>
       </div>
 
-    </div>
-  );
-};
+    
 
-const DietListSection = () => {
-  const [selectedDate, setSelectedDate] = React.useState(() => {
-    const today = new Date();
-    const yyyy = today.getFullYear();
-    const mm = String(today.getMonth() + 1).padStart(2, '0');
-    const dd = String(today.getDate()).padStart(2, '0');
-    return `${yyyy}-${mm}-${dd}`;
-  });
-  
-  const [patients, setPatients] = React.useState([]);
-  const [isLoading, setIsLoading] = React.useState(false);
-  const [error, setError] = React.useState('');
-  const [savingId, setSavingId] = React.useState(null);
-  const [isSendingEmail, setIsSendingEmail] = React.useState(false);
-  const [currentPage, setCurrentPage] = React.useState(1);
-  const [isPrinting, setIsPrinting] = React.useState(false);
-  const rowsPerPage = 50;
-
-  const handleSendEmail = async () => {
-    setIsSendingEmail(true);
-    try {
-      const response = await fetch(`${API_BASE_URL}/api/patients/send-diet-email?date=${selectedDate}`, {
-        method: 'POST'
-      });
-      if (!response.ok) {
-        const errData = await response.json().catch(() => ({}));
-        throw new Error(errData.error || 'Failed to send email');
-      }
-      alert('Diet report PDF successfully generated and emailed to rajaji.gh@gmail.com and viruthachalamgh@gmail.com!');
-    } catch (err) {
-      alert('Error sending email: ' + err.message);
-    } finally {
-      setIsSendingEmail(false);
-    }
-  };
-
-  const parseDateRobust = (dateStr) => {
-    if (!dateStr) return null;
-    if (typeof dateStr !== 'string') return new Date(dateStr);
-    const ymdMatch = dateStr.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-    if (ymdMatch) {
-      return new Date(parseInt(ymdMatch[1], 10), parseInt(ymdMatch[2], 10) - 1, parseInt(ymdMatch[3], 10));
-    }
-    if (dateStr.match(/^\d{2}-\d{2}-\d{4}$/)) {
-      const [day, month, year] = dateStr.split('-');
-      return new Date(parseInt(year, 10), parseInt(month, 10) - 1, parseInt(day, 10));
-    }
-    const d = new Date(dateStr);
-    return isNaN(d.getTime()) ? null : d;
-  };
-
-  const formatDateLocal = (date) => {
-    if (!date) return '';
-    const year = date.getFullYear();
-    const month = String(date.getMonth() + 1).padStart(2, '0');
-    const day = String(date.getDate()).padStart(2, '0');
-    return `${year}-${month}-${day}`;
-  };
-
-  const parseTime24 = (timeStr) => {
-    if (!timeStr) return 0;
-    const isPM = timeStr.toLowerCase().includes('pm');
-    const isAM = timeStr.toLowerCase().includes('am');
-    const parts = timeStr.replace(/[^0-9:]/g, '').split(':').map(Number);
-    let hh = parts[0] || 0;
-    let mm = parts[1] || 0;
-    if (isPM && hh !== 12) hh += 12;
-    if (isAM && hh === 12) hh = 0;
-    return hh * 60 + mm;
-  };
-
-  const getDietStartDate = (p) => {
-    if (!p) return null;
-    const admDate = parseDateRobust(p.admissionDate);
-    if (!admDate) return null;
-    admDate.setHours(0, 0, 0, 0);
-    const mins = parseTime24(p.admissionTime);
-    const addDays = mins >= 840 ? 2 : 1;
-    admDate.setDate(admDate.getDate() + addDays);
-    return admDate;
-  };
-
-  const formatTime12Hour = (timeStr) => {
-    if (!timeStr) return '';
-    const cleanStr = String(timeStr).trim();
-    if (cleanStr.toLowerCase().includes('am') || cleanStr.toLowerCase().includes('pm')) {
-      return cleanStr;
-    }
-    const parts = cleanStr.split(':');
-    let hours = parseInt(parts[0], 10);
-    const minutes = parts[1] || '00';
-    if (isNaN(hours)) return timeStr;
-    const ampm = hours >= 12 ? 'PM' : 'AM';
-    hours = hours % 12;
-    hours = hours ? hours : 12;
-    const strHours = hours < 10 ? '0' + hours : hours;
-    return `${strHours}:${minutes} ${ampm}`;
-  };
-
-  const fetchPatients = async (dateStr) => {
-    setIsLoading(true);
-    setError('');
-    try {
-      const [resActiveOnDate, resMaster] = await Promise.all([
-        fetch(`${API_BASE_URL}/api/patients/active-on-date?date=${dateStr}`),
-        fetch(`${API_BASE_URL}/api/patients/master-admissions`)
-      ]);
-      if (!resActiveOnDate.ok) throw new Error('Failed to fetch patients');
-      const data = await resActiveOnDate.json();
-      const masterData = resMaster.ok ? await resMaster.json() : [];
-      
-      const masterMap = {};
-      masterData.forEach(m => {
-        if (m.patientId) masterMap[m.patientId] = m;
-      });
-
-      const enrichedData = data.map(p => {
-        const master = masterMap[p.patientId] || {};
-        return {
-          ...p,
-          admissionDate: p.admissionDate || master.admissionDate || '',
-          admissionTime: p.admissionTime || master.admissionTime || ''
-        };
-      });
-
-      const filteredData = enrichedData.filter(p => {
-        const isDischarged = p.dischargeDate || p.status === 'Discharged';
-        if (isDischarged) return false;
-        
-        const dietStart = getDietStartDate(p);
-        if (!dietStart) return true;
-        
-        const calcDateStr = formatDateLocal(dietStart);
-        return calcDateStr <= dateStr;
-      });
-
-      setPatients(filteredData);
-      setCurrentPage(1);
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  React.useEffect(() => {
-    fetchPatients(selectedDate);
-  }, [selectedDate]);
-
-  const handleUpdateDiet = async (patientId, updatedFields) => {
-    setSavingId(patientId);
-    try {
-      const currentPatient = patients.find(p => p.patientId === patientId);
-      if (!currentPatient) return;
-
-      const merged = {
-        dietRequired: currentPatient.dietRequired,
-        selfFood: currentPatient.selfFood,
-        eggRequired: currentPatient.eggRequired,
-        dietRemarks: currentPatient.dietRemarks,
-        ...updatedFields
-      };
-
-      if (updatedFields.dietRequired !== undefined) {
-        merged.selfFood = !updatedFields.dietRequired;
-      } else if (updatedFields.selfFood !== undefined) {
-        merged.dietRequired = !updatedFields.selfFood;
-      }
-
-      if (currentPatient.wardName === 'HD Unit' || currentPatient.wardName === 'SNCU' || isBabyName(currentPatient.patientName)) {
-        merged.dietRequired = false;
-        merged.selfFood = true;
-        merged.eggRequired = false;
-      }
-
-      const isEggWard = ['Labour Ward', 'Maternity Ward', 'Family Welfare Ward'].includes(currentPatient.wardName);
-      const isBaby = isBabyName(currentPatient.patientName);
-      if (!isEggWard || isBaby) {
-        merged.eggRequired = false;
-      }
-
-      const response = await fetch(`${API_BASE_URL}/api/patients/${patientId}/diet`, {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify(merged)
-      });
-      if (!response.ok) throw new Error('Failed to save changes');
-
-      setPatients(prev => prev.map(p => p.patientId === patientId ? { ...p, ...merged } : p));
-    } catch (err) {
-      alert('Error saving change: ' + err.message);
-    } finally {
-      setSavingId(null);
-    }
-  };
-
-  const isEggAllowed = (wardName) => {
-    return ['Labour Ward', 'Maternity Ward', 'Family Welfare Ward'].includes(wardName);
-  };
-
-  const isHdUnit = (wardName) => {
-    return wardName === 'HD Unit';
-  };
-
-  const isBabyName = (name) => {
-    if (!name) return false;
-    const lowerName = name.toLowerCase();
-    return lowerName.includes('b/o') || lowerName.includes('baby of');
-  };
-
-  const getDisplayWardName = (ward) => {
-    if (ward === 'Dialysis Ward') {
-      return 'Dialysis Patient admitted in AE Ward';
-    }
-    return ward;
-  };
-
-  const safePatients = Array.isArray(patients) ? patients : [];
-  const wardList = Array.from(new Set(safePatients.map(p => (p && p.wardName) ? String(p.wardName).trim() : 'Unassigned'))).sort();
-
-  const wardAbstracts = wardList.map(ward => {
-    const wardPatients = safePatients.filter(p => {
-      const pWard = (p && p.wardName) ? String(p.wardName).trim() : 'Unassigned';
-      return pWard === ward;
-    });
-    const totalPatients = wardPatients.length;
-    const noDietWard = isHdUnit(ward) || ward === 'SNCU';
-    const dietReq = noDietWard ? 0 : wardPatients.filter(p => p && p.dietRequired && !isBabyName(p.patientName)).length;
-    const selfFood = noDietWard ? totalPatients : wardPatients.filter(p => p && (p.selfFood || isBabyName(p.patientName))).length;
-    const eggReq = isEggAllowed(ward) ? wardPatients.filter(p => p && p.eggRequired && !isBabyName(p.patientName)).length : 0;
-
-    return {
-      ward,
-      totalPatients,
-      dietReq,
-      selfFood,
-      eggReq
-    };
-  });
-
-  const grandTotal = wardAbstracts.reduce((acc, curr) => {
-    return {
-      totalPatients: acc.totalPatients + curr.totalPatients,
-      dietReq: acc.dietReq + curr.dietReq,
-      selfFood: acc.selfFood + curr.selfFood,
-      eggReq: acc.eggReq + curr.eggReq
-    };
-  }, { totalPatients: 0, dietReq: 0, selfFood: 0, eggReq: 0 });
-
-  const handlePrint = () => {
-    setIsPrinting(true);
-    document.body.classList.add('printing-diet-active');
-    setTimeout(() => {
-      window.print();
-      setIsPrinting(false);
-      document.body.classList.remove('printing-diet-active');
-    }, 150);
-  };
-
-  return (
-    <div style={{ padding: '1rem', backgroundColor: '#f8fafc', borderRadius: '12px', border: '1px solid #e2e8f0', width: '100%', boxSizing: 'border-box' }} className="diet-list-section">
-      <div className="no-print" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem', flexWrap: 'wrap', gap: '1rem' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-          <label style={{ fontWeight: 'bold', fontSize: '1rem', color: '#1e293b' }}>Select Date:</label>
-          <input 
-            type="date" 
-            value={selectedDate} 
-            onChange={(e) => setSelectedDate(e.target.value)} 
-            style={{ padding: '0.5rem', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '1rem', color: '#1e293b', outline: 'none' }}
-          />
-        </div>
-        <div style={{ display: 'flex', gap: '0.75rem' }}>
-          <button 
-            onClick={handleSendEmail}
-            disabled={isSendingEmail || isLoading}
-            className="btn btn-secondary"
-            style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.6rem 1.25rem', backgroundColor: '#059669', color: 'white', borderRadius: '8px', border: 'none', cursor: (isSendingEmail || isLoading) ? 'not-allowed' : 'pointer', fontWeight: 'bold', opacity: (isSendingEmail || isLoading) ? 0.7 : 1 }}
-          >
-            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"></path><polyline points="22,6 12,13 2,6"></polyline></svg>
-            {isSendingEmail ? 'Sending Email...' : 'Send Email Report'}
-          </button>
-          <button 
-            onClick={handlePrint}
-            className="btn btn-primary"
-            style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.6rem 1.25rem', backgroundColor: '#2563eb', color: 'white', borderRadius: '8px', border: 'none', cursor: 'pointer', fontWeight: 'bold' }}
-          >
-            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="6 9 6 2 18 2 18 9"></polyline><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path><rect x="6" y="14" width="12" height="8"></rect></svg>
-            Print List
-          </button>
-        </div>
-      </div>
-
-      {isLoading ? (
-        <div style={{ textAlign: 'center', padding: '3rem', fontSize: '1.2rem', color: '#64748b' }}>Loading diet list...</div>
-      ) : error ? (
-        <div style={{ color: '#ef4444', backgroundColor: '#fee2e2', padding: '1rem', borderRadius: '8px', marginBottom: '1.5rem', fontWeight: '500' }}>{error}</div>
-      ) : (
-        <div className="printable-diet-area">
-          <div style={{ backgroundColor: '#0f3b8c', color: 'white', padding: '1.25rem', borderRadius: '8px 8px 0 0', textAlign: 'center', border: '1.5px solid #0f3b8c' }}>
-            <h2 style={{ color: '#ffffff', fontSize: '1.5rem', margin: '0 0 0.5rem 0', fontWeight: 'bold', letterSpacing: '0.5px' }}>
-              INPATIENTS FOOD SUPPLY CALCULATION
-            </h2>
-            <div style={{ color: '#ffffff', display: 'flex', justifyContent: 'center', gap: '2rem', fontSize: '1rem', fontWeight: '500', opacity: 0.95, flexWrap: 'wrap' }}>
-              <span>Date: {selectedDate.split('-').reverse().join('-')} (As of 2:00 PM)</span>
-              <span>Hospital: Government Hospital, Virudhachalam</span>
-            </div>
-          </div>
-
-          <div style={{ overflowX: 'auto', border: '1.5px solid #0f3b8c', borderTop: 'none', borderBottom: 'none', backgroundColor: 'white' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '1rem' }}>
-              <thead>
-                <tr style={{ backgroundColor: '#f1f5f9', borderBottom: '2px solid #0f3b8c' }}>
-                  <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'center', color: '#0f3b8c', fontWeight: 'bold' }}>Sl.No</th>
-                  <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'left', color: '#0f3b8c', fontWeight: 'bold' }}>IP No.</th>
-                  <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'left', color: '#0f3b8c', fontWeight: 'bold' }}>Patient Name</th>
-                  <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'left', color: '#0f3b8c', fontWeight: 'bold' }}>Age / Sex</th>
-                  <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'left', color: '#0f3b8c', fontWeight: 'bold' }}>Ward Name</th>
-                  <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'center', color: '#0f3b8c', fontWeight: 'bold' }}>Adm Date</th>
-                  <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'center', color: '#0f3b8c', fontWeight: 'bold' }}>Time</th>
-                  <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'center', color: '#0f3b8c', fontWeight: 'bold' }}>Diet Date</th>
-                  <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'center', color: '#0f3b8c', fontWeight: 'bold' }}>Diet Req</th>
-                  <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'center', color: '#0f3b8c', fontWeight: 'bold' }}>Self Food</th>
-                  <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'center', color: '#0f3b8c', fontWeight: 'bold' }}>Egg</th>
-                  <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'left', color: '#0f3b8c', fontWeight: 'bold' }}>Remarks</th>
-                </tr>
-              </thead>
-              <tbody>
-                {safePatients.length === 0 ? (
-                  <tr>
-                    <td colSpan="12" style={{ padding: '2rem', textAlign: 'center', color: '#64748b' }}>No active inpatients found for this date.</td>
-                  </tr>
-                ) : (
-                  (isPrinting ? safePatients : safePatients.slice((currentPage - 1) * rowsPerPage, currentPage * rowsPerPage)).map((patient, pageIndex) => {
-                    if (!patient) return null;
-                    const index = isPrinting ? pageIndex : (currentPage - 1) * rowsPerPage + pageIndex;
-                    const eggAllowed = isEggAllowed(patient.wardName);
-                    const hd = isHdUnit(patient.wardName);
-                    const isSncu = patient.wardName === 'SNCU';
-                    const isBaby = isBabyName(patient.patientName);
-                    const noDietAllowed = hd || isSncu || isBaby;
-                    const currentDiet = noDietAllowed ? false : patient.dietRequired;
-                    const currentSelf = noDietAllowed ? true : patient.selfFood;
-                    const currentEgg = (eggAllowed && !isBaby && !noDietAllowed) ? patient.eggRequired : false;
-
-                    const dietStartObj = getDietStartDate(patient);
-                    const calcDate = dietStartObj ? formatDateLocal(dietStartObj) : '';
-
-                    return (
-                      <tr key={patient.patientId} style={{ borderBottom: '1px solid #cbd5e1' }}>
-                        <td style={{ border: '1px solid #cbd5e1', padding: '0.6rem 0.75rem', textAlign: 'center' }}>{index + 1}</td>
-                        <td style={{ border: '1px solid #cbd5e1', padding: '0.6rem 0.75rem', fontWeight: '500' }}>{patient.patientId}</td>
-                        <td style={{ border: '1px solid #cbd5e1', padding: '0.6rem 0.75rem', fontWeight: '500' }}>{patient.patientName}</td>
-                        <td style={{ border: '1px solid #cbd5e1', padding: '0.6rem 0.75rem', textAlign: 'center' }}>{patient.age} / {patient.gender ? String(patient.gender).charAt(0).toUpperCase() : ''}</td>
-                        <td style={{ border: '1px solid #cbd5e1', padding: '0.6rem 0.75rem', fontWeight: '500' }}>{getDisplayWardName(patient.wardName)}</td>
-                        <td style={{ border: '1px solid #cbd5e1', padding: '0.6rem 0.75rem', textAlign: 'center', fontSize: '0.9rem' }}>{patient.admissionDate || 'N/A'}</td>
-                        <td style={{ border: '1px solid #cbd5e1', padding: '0.6rem 0.75rem', textAlign: 'center', fontSize: '0.9rem' }}>{patient.admissionTime ? formatTime12Hour(patient.admissionTime) : ''}</td>
-                        <td style={{ border: '1px solid #cbd5e1', padding: '0.6rem 0.75rem', textAlign: 'center', fontSize: '0.9rem', fontWeight: 'bold' }}>{calcDate}</td>
-                        <td style={{ border: '1px solid #cbd5e1', padding: '0.6rem 0.75rem', textAlign: 'center' }}>
-                          <input 
-                            type="checkbox" 
-                            checked={currentDiet} 
-                            disabled={noDietAllowed || savingId === patient.patientId}
-                            onChange={(e) => handleUpdateDiet(patient.patientId, { dietRequired: e.target.checked })}
-                            style={{ width: '18px', height: '18px', cursor: noDietAllowed ? 'not-allowed' : 'pointer' }}
-                          />
-                        </td>
-                        <td style={{ border: '1px solid #cbd5e1', padding: '0.6rem 0.75rem', textAlign: 'center' }}>
-                          <input 
-                            type="checkbox" 
-                            checked={currentSelf} 
-                            disabled={noDietAllowed || savingId === patient.patientId}
-                            onChange={(e) => handleUpdateDiet(patient.patientId, { selfFood: e.target.checked })}
-                            style={{ width: '18px', height: '18px', cursor: noDietAllowed ? 'not-allowed' : 'pointer' }}
-                          />
-                        </td>
-                        <td style={{ border: '1px solid #cbd5e1', padding: '0.6rem 0.75rem', textAlign: 'center' }}>
-                          <input 
-                            type="checkbox" 
-                            checked={currentEgg} 
-                            disabled={!eggAllowed || isBaby || noDietAllowed || savingId === patient.patientId}
-                            onChange={(e) => handleUpdateDiet(patient.patientId, { eggRequired: e.target.checked })}
-                            style={{ width: '18px', height: '18px', cursor: (!eggAllowed || isBaby || noDietAllowed) ? 'not-allowed' : 'pointer' }}
-                          />
-                        </td>
-                        <td style={{ border: '1px solid #cbd5e1', padding: '0.4rem 0.75rem' }}>
-                          <input 
-                            type="text" 
-                            value={patient.dietRemarks || ''} 
-                            disabled={savingId === patient.patientId}
-                            onChange={(e) => {
-                              const val = e.target.value;
-                              setPatients(prev => prev.map(p => p.patientId === patient.patientId ? { ...p, dietRemarks: val } : p));
-                            }}
-                            onBlur={(e) => handleUpdateDiet(patient.patientId, { dietRemarks: e.target.value })}
-                            placeholder="Remarks..."
-                            style={{ width: '100%', padding: '0.4rem', border: '1px solid #cbd5e1', borderRadius: '4px', fontSize: '0.9rem' }}
-                          />
-                        </td>
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
-          </div>
-
-          {!isPrinting && patients.length > 0 && (
-            <div className="no-print" style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '1rem', marginTop: '1.5rem' }}>
-              <button 
-                onClick={() => setCurrentPage(prev => Math.max(1, prev - 1))}
-                disabled={currentPage === 1}
-                style={{ padding: '0.5rem 1.25rem', backgroundColor: currentPage === 1 ? '#f1f5f9' : '#e2e8f0', color: currentPage === 1 ? '#94a3b8' : '#334155', border: '1px solid #cbd5e1', borderRadius: '6px', fontWeight: 'bold', cursor: currentPage === 1 ? 'not-allowed' : 'pointer' }}
-              >
-                Previous
-              </button>
-              
-              <span style={{ fontWeight: '600', color: '#475569' }}>
-                Page {currentPage} of {Math.ceil(patients.length / rowsPerPage)}
-              </span>
-
-              <button 
-                onClick={() => setCurrentPage(prev => Math.min(Math.ceil(patients.length / rowsPerPage), prev + 1))}
-                disabled={currentPage >= Math.ceil(patients.length / rowsPerPage)}
-                style={{ padding: '0.5rem 1.25rem', backgroundColor: currentPage >= Math.ceil(patients.length / rowsPerPage) ? '#f1f5f9' : '#e2e8f0', color: currentPage >= Math.ceil(patients.length / rowsPerPage) ? '#94a3b8' : '#334155', border: '1px solid #cbd5e1', borderRadius: '6px', fontWeight: 'bold', cursor: currentPage >= Math.ceil(patients.length / rowsPerPage) ? 'not-allowed' : 'pointer' }}
-              >
-                Next
-              </button>
-            </div>
-          )}
-
-          <div style={{ marginTop: '2rem', border: '1.5px solid #0f3b8c', borderRadius: '8px', overflow: 'hidden', backgroundColor: 'white' }}>
-            <div style={{ backgroundColor: '#0f3b8c', color: 'white', padding: '0.75rem 1rem', fontWeight: 'bold', fontSize: '1.1rem', textAlign: 'center' }}>
-              Ward-wise Abstract
-            </div>
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.95rem' }}>
-              <thead>
-                <tr style={{ backgroundColor: '#f8fafc', borderBottom: '2px solid #0f3b8c' }}>
-                  <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'left', color: '#0f3b8c', fontWeight: 'bold', width: '40%' }}>Ward</th>
-                  <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'center', color: '#0f3b8c', fontWeight: 'bold' }}>Total Patients</th>
-                  <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'center', color: '#0f3b8c', fontWeight: 'bold' }}>Diet Required</th>
-                  <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'center', color: '#0f3b8c', fontWeight: 'bold' }}>Self Food</th>
-                  <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'center', color: '#0f3b8c', fontWeight: 'bold' }}>Egg</th>
-                </tr>
-              </thead>
-              <tbody>
-                {wardAbstracts.map((abstract) => (
-                  <tr key={abstract.ward} style={{ borderBottom: '1px solid #cbd5e1' }}>
-                    <td style={{ border: '1px solid #cbd5e1', padding: '0.6rem 0.75rem', fontWeight: '500' }}>{getDisplayWardName(abstract.ward)}</td>
-                    <td style={{ border: '1px solid #cbd5e1', padding: '0.6rem 0.75rem', textAlign: 'center', fontWeight: 'bold' }}>{abstract.totalPatients}</td>
-                    <td style={{ border: '1px solid #cbd5e1', padding: '0.6rem 0.75rem', textAlign: 'center', color: '#16a34a', fontWeight: 'bold' }}>{abstract.dietReq}</td>
-                    <td style={{ border: '1px solid #cbd5e1', padding: '0.6rem 0.75rem', textAlign: 'center', color: '#ea580c', fontWeight: 'bold' }}>{abstract.selfFood}</td>
-                    <td style={{ border: '1px solid #cbd5e1', padding: '0.6rem 0.75rem', textAlign: 'center', color: '#ca8a04', fontWeight: 'bold' }}>{abstract.eggReq}</td>
-                  </tr>
-                ))}
-                <tr style={{ backgroundColor: '#f1f5f9', fontWeight: 'bold', borderTop: '2.5px double #0f3b8c' }}>
-                  <td style={{ border: '1px solid #cbd5e1', padding: '0.75rem', color: '#0f3b8c', fontSize: '1rem' }}>Grand Total</td>
-                  <td style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'center', color: '#0f3b8c', fontSize: '1rem' }}>{grandTotal.totalPatients}</td>
-                  <td style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'center', color: '#16a34a', fontSize: '1rem' }}>{grandTotal.dietReq}</td>
-                  <td style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'center', color: '#ea580c', fontSize: '1rem' }}>{grandTotal.selfFood}</td>
-                  <td style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'center', color: '#ca8a04', fontSize: '1rem' }}>{grandTotal.eggReq}</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-
-          <div style={{ marginTop: '3rem', display: 'flex', justifyContent: 'flex-end', paddingRight: '2rem' }}>
-            <div style={{ textAlign: 'center' }}>
-              <p style={{ fontWeight: 'bold', margin: 0, fontSize: '1rem', color: '#1e293b' }}>Signature of Nursing Superintendent</p>
-              <div style={{ marginTop: '2.5rem', borderBottom: '1px dotted #1e293b', width: '220px' }}></div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* DUPLICATE SEARCH MODAL (View-Only across 3 modules with 27 fields & Descending Sort) */}
-      {showDuplicateSearchModal && (
+{showDuplicateSearchModal && (
         <div 
           className="no-print"
           style={{
@@ -12578,6 +12116,765 @@ const DietListSection = () => {
           </div>
         </div>
       )}
+
+
+      {/* FULL PATIENT DETAILS POPUP MODAL (8 Categorized Cards matching reference design) */}
+      {isFullDetailsModalOpen && selectedPatientForFullDetails && (
+        <div 
+          className="no-print"
+          style={{
+            position: 'fixed',
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            backgroundColor: 'rgba(15, 23, 42, 0.7)',
+            backdropFilter: 'blur(5px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 999999,
+            padding: '1rem'
+          }}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setIsFullDetailsModalOpen(false);
+          }}
+        >
+          <div 
+            id="full-patient-details-printable"
+            style={{
+              backgroundColor: '#ffffff',
+              borderRadius: '12px',
+              width: '95vw',
+              maxWidth: '1250px',
+              maxHeight: '92vh',
+              display: 'flex',
+              flexDirection: 'column',
+              boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.4)',
+              overflow: 'hidden',
+              border: '1px solid #cbd5e1'
+            }}
+          >
+            {/* Modal Header */}
+            <div style={{
+              backgroundColor: '#1e3a8a',
+              color: '#ffffff',
+              padding: '0.85rem 1.25rem',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              borderBottom: '2px solid #1d4ed8'
+            }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
+                <span style={{ fontSize: '1.25rem' }}>👤</span>
+                <span style={{ fontWeight: '800', fontSize: '1.2rem', letterSpacing: '0.5px' }}>
+                  Full Patient Details - {selectedPatientForFullDetails.patientId || selectedPatientForFullDetails.customPatientId || selectedPatientForFullDetails.id || 'N/A'}
+                </span>
+                {loadingFullDetails && (
+                  <span style={{ fontSize: '0.85rem', color: '#bfdbfe', marginLeft: '1rem', fontStyle: 'italic' }}>
+                    Loading latest records...
+                  </span>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsFullDetailsModalOpen(false)}
+                style={{
+                  backgroundColor: 'rgba(255, 255, 255, 0.15)',
+                  border: 'none',
+                  color: '#ffffff',
+                  fontSize: '1.3rem',
+                  fontWeight: 'bold',
+                  cursor: 'pointer',
+                  width: '34px',
+                  height: '34px',
+                  borderRadius: '50%',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  transition: 'background 0.2s'
+                }}
+                title="Close"
+              >
+                ✕
+              </button>
+            </div>
+
+            {/* Modal Body: 8 Categorized Cards */}
+            <div style={{
+              padding: '1.25rem',
+              overflowY: 'auto',
+              flex: 1,
+              backgroundColor: '#f8fafc',
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(350px, 1fr))',
+              gap: '1rem',
+              alignContent: 'start'
+            }}>
+              {/* Card 1: Patient Information (Blue) */}
+              <div style={{ backgroundColor: '#ffffff', border: '1.5px solid #bfdbfe', borderRadius: '8px', overflow: 'hidden', boxShadow: '0 2px 4px rgba(59, 130, 246, 0.08)' }}>
+                <div style={{ backgroundColor: '#eff6ff', borderBottom: '1.5px solid #bfdbfe', padding: '0.5rem 0.85rem', fontWeight: '800', color: '#1e40af', fontSize: '0.95rem' }}>
+                  Patient Information
+                </div>
+                <div style={{ padding: '0.75rem 0.85rem', fontSize: '0.88rem', display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between' }}><span style={{ color: '#64748b', fontWeight: '600' }}>Patient ID:</span><span style={{ fontWeight: '700', color: '#0f172a' }}>{selectedPatientForFullDetails.patientId || '—'}</span></div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between' }}><span style={{ color: '#64748b', fontWeight: '600' }}>Patient Name:</span><span style={{ fontWeight: '700', color: '#0f172a' }}>{selectedPatientForFullDetails.patientName || '—'}</span></div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between' }}><span style={{ color: '#64748b', fontWeight: '600' }}>Age / Gender:</span><span style={{ fontWeight: '700', color: '#0f172a' }}>{selectedPatientForFullDetails.age || '—'} / {selectedPatientForFullDetails.gender || '—'}</span></div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between' }}><span style={{ color: '#64748b', fontWeight: '600' }}>Aadhaar Number:</span><span style={{ fontWeight: '600', color: '#0f172a' }}>{selectedPatientForFullDetails.aadharNo || '—'}</span></div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between' }}><span style={{ color: '#64748b', fontWeight: '600' }}>Mobile Number:</span><span style={{ fontWeight: '600', color: '#0f172a' }}>{selectedPatientForFullDetails.mobileNo || selectedPatientForFullDetails.mobile || '—'}</span></div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between' }}><span style={{ color: '#64748b', fontWeight: '600' }}>Address:</span><span style={{ fontWeight: '600', color: '#0f172a', textAlign: 'right', maxWidth: '60%' }}>{selectedPatientForFullDetails.address || '—'}</span></div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between' }}><span style={{ color: '#64748b', fontWeight: '600' }}>Village / Town:</span><span style={{ fontWeight: '600', color: '#0f172a' }}>{selectedPatientForFullDetails.villageOrTown || 'Virudhachalam'}</span></div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between' }}><span style={{ color: '#64748b', fontWeight: '600' }}>Taluk:</span><span style={{ fontWeight: '600', color: '#0f172a' }}>{selectedPatientForFullDetails.taluk || 'Virudhachalam'}</span></div>
+                </div>
+              </div>
+
+              {/* Card 2: Admission Details (Green) */}
+              <div style={{ backgroundColor: '#ffffff', border: '1.5px solid #bbf7d0', borderRadius: '8px', overflow: 'hidden', boxShadow: '0 2px 4px rgba(34, 197, 94, 0.08)' }}>
+                <div style={{ backgroundColor: '#f0fdf4', borderBottom: '1.5px solid #bbf7d0', padding: '0.5rem 0.85rem', fontWeight: '800', color: '#15803d', fontSize: '0.95rem' }}>
+                  Admission Details
+                </div>
+                <div style={{ padding: '0.75rem 0.85rem', fontSize: '0.88rem', display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between' }}><span style={{ color: '#64748b', fontWeight: '600' }}>Admission Date:</span><span style={{ fontWeight: '700', color: '#0f172a' }}>{formatDateDDMMYYYY(selectedPatientForFullDetails.admissionDate)}</span></div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between' }}><span style={{ color: '#64748b', fontWeight: '600' }}>Admission Time:</span><span style={{ fontWeight: '600', color: '#0f172a' }}>{formatTime12Hour(selectedPatientForFullDetails.admissionTime) || '—'}</span></div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between' }}><span style={{ color: '#64748b', fontWeight: '600' }}>Admission Type:</span><span style={{ fontWeight: '600', color: '#0f172a' }}>{selectedPatientForFullDetails.admissionType || 'Emergency / Routine'}</span></div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between' }}><span style={{ color: '#64748b', fontWeight: '600' }}>Case Type:</span><span style={{ fontWeight: '700', color: selectedPatientForFullDetails.caseType === 'MLC' ? '#b91c1c' : '#0f172a' }}>{selectedPatientForFullDetails.caseType || '—'}</span></div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between' }}><span style={{ color: '#64748b', fontWeight: '600' }}>Ward:</span><span style={{ fontWeight: '700', color: '#15803d' }}>{selectedPatientForFullDetails.wardName || selectedPatientForFullDetails.ward || '—'}</span></div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between' }}><span style={{ color: '#64748b', fontWeight: '600' }}>Bed Number:</span><span style={{ fontWeight: '600', color: '#0f172a' }}>{selectedPatientForFullDetails.bedNumber || selectedPatientForFullDetails.bedNo || '—'}</span></div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between' }}><span style={{ color: '#64748b', fontWeight: '600' }}>Doctor:</span><span style={{ fontWeight: '600', color: '#0f172a' }}>{selectedPatientForFullDetails.doctor || 'Dr. Duty Medical Officer'}</span></div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between' }}><span style={{ color: '#64748b', fontWeight: '600' }}>Source / Referred From:</span><span style={{ fontWeight: '600', color: '#0f172a' }}>{selectedPatientForFullDetails.referredFrom || 'Direct Admission'}</span></div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between' }}><span style={{ color: '#64748b', fontWeight: '600' }}>Initial Diagnosis:</span><span style={{ fontWeight: '600', color: '#0f172a' }}>{selectedPatientForFullDetails.diagnosis || 'Clinical Assessment'}</span></div>
+                </div>
+              </div>
+
+              {/* Card 3: Personal Details (Pink) */}
+              <div style={{ backgroundColor: '#ffffff', border: '1.5px solid #fbcfe8', borderRadius: '8px', overflow: 'hidden', boxShadow: '0 2px 4px rgba(244, 114, 182, 0.08)' }}>
+                <div style={{ backgroundColor: '#fdf2f8', borderBottom: '1.5px solid #fbcfe8', padding: '0.5rem 0.85rem', fontWeight: '800', color: '#be185d', fontSize: '0.95rem' }}>
+                  Personal Details
+                </div>
+                <div style={{ padding: '0.75rem 0.85rem', fontSize: '0.88rem', display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between' }}><span style={{ color: '#64748b', fontWeight: '600' }}>Occupation:</span><span style={{ fontWeight: '600', color: '#0f172a' }}>{selectedPatientForFullDetails.occupation || '—'}</span></div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between' }}><span style={{ color: '#64748b', fontWeight: '600' }}>Annual Income:</span><span style={{ fontWeight: '600', color: '#0f172a' }}>{selectedPatientForFullDetails.income ? ('₹' + selectedPatientForFullDetails.income) : '—'}</span></div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between' }}><span style={{ color: '#64748b', fontWeight: '600' }}>Religion:</span><span style={{ fontWeight: '600', color: '#0f172a' }}>{selectedPatientForFullDetails.religion || '—'}</span></div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between' }}><span style={{ color: '#64748b', fontWeight: '600' }}>Community:</span><span style={{ fontWeight: '600', color: '#0f172a' }}>{selectedPatientForFullDetails.community || '—'}</span></div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between' }}><span style={{ color: '#64748b', fontWeight: '600' }}>Education:</span><span style={{ fontWeight: '600', color: '#0f172a' }}>{selectedPatientForFullDetails.education || '—'}</span></div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between' }}><span style={{ color: '#64748b', fontWeight: '600' }}>Marital Status:</span><span style={{ fontWeight: '600', color: '#0f172a' }}>{selectedPatientForFullDetails.maritalStatus || '—'}</span></div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between' }}><span style={{ color: '#64748b', fontWeight: '600' }}>Father Name:</span><span style={{ fontWeight: '600', color: '#0f172a' }}>{selectedPatientForFullDetails.fatherName || '—'}</span></div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between' }}><span style={{ color: '#64748b', fontWeight: '600' }}>Mother Name:</span><span style={{ fontWeight: '600', color: '#0f172a' }}>{selectedPatientForFullDetails.motherName || '—'}</span></div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between' }}><span style={{ color: '#64748b', fontWeight: '600' }}>Spouse Name:</span><span style={{ fontWeight: '600', color: '#0f172a' }}>{selectedPatientForFullDetails.spouseName || '—'}</span></div>
+                </div>
+              </div>
+
+              {/* Card 4: Discharge Details (Yellow) */}
+              <div style={{ backgroundColor: '#ffffff', border: '1.5px solid #fde68a', borderRadius: '8px', overflow: 'hidden', boxShadow: '0 2px 4px rgba(234, 179, 8, 0.08)' }}>
+                <div style={{ backgroundColor: '#fffbeb', borderBottom: '1.5px solid #fde68a', padding: '0.5rem 0.85rem', fontWeight: '800', color: '#b45309', fontSize: '0.95rem' }}>
+                  Discharge Details
+                </div>
+                <div style={{ padding: '0.75rem 0.85rem', fontSize: '0.88rem', display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between' }}><span style={{ color: '#64748b', fontWeight: '600' }}>Discharge Date:</span><span style={{ fontWeight: '700', color: '#0f172a' }}>{formatDateDDMMYYYY(selectedPatientForFullDetails.dischargeDate) || '—'}</span></div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between' }}><span style={{ color: '#64748b', fontWeight: '600' }}>Discharge Time:</span><span style={{ fontWeight: '600', color: '#0f172a' }}>{formatTime12Hour(selectedPatientForFullDetails.dischargeTime) || '—'}</span></div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between' }}><span style={{ color: '#64748b', fontWeight: '600' }}>Discharge Number:</span><span style={{ fontWeight: '700', color: '#b45309' }}>{selectedPatientForFullDetails.dischargeNumber || '—'}</span></div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between' }}><span style={{ color: '#64748b', fontWeight: '600' }}>Discharge Status:</span><span style={{ fontWeight: '600', color: '#0f172a' }}>{selectedPatientForFullDetails.dischargeStatus || (selectedPatientForFullDetails.dischargeDate ? 'Discharged' : 'Admitted / In Treatment')}</span></div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between' }}><span style={{ color: '#64748b', fontWeight: '600' }}>Discharge Type:</span><span style={{ fontWeight: '600', color: '#0f172a' }}>{selectedPatientForFullDetails.dischargeType || (selectedPatientForFullDetails.dischargeDate ? 'Normal Discharge' : '—')}</span></div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between' }}><span style={{ color: '#64748b', fontWeight: '600' }}>Final Diagnosis:</span><span style={{ fontWeight: '600', color: '#0f172a' }}>{selectedPatientForFullDetails.finalDiagnosis || '—'}</span></div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between' }}><span style={{ color: '#64748b', fontWeight: '600' }}>Advice on Discharge:</span><span style={{ fontWeight: '600', color: '#0f172a' }}>{selectedPatientForFullDetails.advice || 'Follow up after 2 weeks'}</span></div>
+                </div>
+              </div>
+
+              {/* Card 5: Mother / Baby Details (Lavender) */}
+              <div style={{ backgroundColor: '#ffffff', border: '1.5px solid #e9d5ff', borderRadius: '8px', overflow: 'hidden', boxShadow: '0 2px 4px rgba(168, 85, 247, 0.08)' }}>
+                <div style={{ backgroundColor: '#faf5ff', borderBottom: '1.5px solid #e9d5ff', padding: '0.5rem 0.85rem', fontWeight: '800', color: '#7e22ce', fontSize: '0.95rem' }}>
+                  Mother / Baby Details (If applicable)
+                </div>
+                <div style={{ padding: '0.75rem 0.85rem', fontSize: '0.88rem', display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between' }}><span style={{ color: '#64748b', fontWeight: '600' }}>Mother Name:</span><span style={{ fontWeight: '600', color: '#0f172a' }}>{selectedPatientForFullDetails.motherName || '—'}</span></div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between' }}><span style={{ color: '#64748b', fontWeight: '600' }}>Mother Admission IP No:</span><span style={{ fontWeight: '700', color: '#7e22ce' }}>{selectedPatientForFullDetails.motherIpNo || selectedPatientForFullDetails.motherAdmissionIpNo || '—'}</span></div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between' }}><span style={{ color: '#64748b', fontWeight: '600' }}>Baby Gender:</span><span style={{ fontWeight: '600', color: '#0f172a' }}>{selectedPatientForFullDetails.babyGender || (selectedPatientForFullDetails.isNewborn ? selectedPatientForFullDetails.gender : '—')}</span></div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between' }}><span style={{ color: '#64748b', fontWeight: '600' }}>Date of Birth:</span><span style={{ fontWeight: '600', color: '#0f172a' }}>{selectedPatientForFullDetails.dateOfBirth ? formatDateDDMMYYYY(selectedPatientForFullDetails.dateOfBirth) : '—'}</span></div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between' }}><span style={{ color: '#64748b', fontWeight: '600' }}>Time of Birth:</span><span style={{ fontWeight: '600', color: '#0f172a' }}>{formatTime12Hour(selectedPatientForFullDetails.timeOfBirth) || '—'}</span></div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between' }}><span style={{ color: '#64748b', fontWeight: '600' }}>Birth Weight:</span><span style={{ fontWeight: '600', color: '#0f172a' }}>{selectedPatientForFullDetails.birthWeight ? (selectedPatientForFullDetails.birthWeight + ' Kg') : '—'}</span></div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between' }}><span style={{ color: '#64748b', fontWeight: '600' }}>Length:</span><span style={{ fontWeight: '600', color: '#0f172a' }}>{selectedPatientForFullDetails.babyLength || selectedPatientForFullDetails.length ? (selectedPatientForFullDetails.babyLength || selectedPatientForFullDetails.length) + ' cm' : '—'}</span></div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between' }}><span style={{ color: '#64748b', fontWeight: '600' }}>Delivery Type:</span><span style={{ fontWeight: '600', color: '#0f172a' }}>{selectedPatientForFullDetails.deliveryType || '—'}</span></div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between' }}><span style={{ color: '#64748b', fontWeight: '600' }}>Place of Birth:</span><span style={{ fontWeight: '600', color: '#0f172a' }}>{selectedPatientForFullDetails.placeOfBirth || 'Govt. Hospital, Virudhachalam'}</span></div>
+                </div>
+              </div>
+
+              {/* Card 6: Other Information (Teal/Light Blue) */}
+              <div style={{ backgroundColor: '#ffffff', border: '1.5px solid #bae6fd', borderRadius: '8px', overflow: 'hidden', boxShadow: '0 2px 4px rgba(14, 165, 233, 0.08)' }}>
+                <div style={{ backgroundColor: '#f0f9ff', borderBottom: '1.5px solid #bae6fd', padding: '0.5rem 0.85rem', fontWeight: '800', color: '#0369a1', fontSize: '0.95rem' }}>
+                  Other Information
+                </div>
+                <div style={{ padding: '0.75rem 0.85rem', fontSize: '0.88rem', display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between' }}><span style={{ color: '#64748b', fontWeight: '600' }}>Investigation Details:</span><span style={{ fontWeight: '600', color: '#0f172a' }}>Available</span></div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between' }}><span style={{ color: '#64748b', fontWeight: '600' }}>Procedure Details:</span><span style={{ fontWeight: '600', color: '#0f172a' }}>Available</span></div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between' }}><span style={{ color: '#64748b', fontWeight: '600' }}>CMCHIS Details:</span><span style={{ fontWeight: '600', color: '#0f172a' }}>{selectedPatientForFullDetails.caseType === 'CMCHIS' ? 'Applicable' : 'Not Applicable'}</span></div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between' }}><span style={{ color: '#64748b', fontWeight: '600' }}>Diet Details:</span><span style={{ fontWeight: '600', color: '#0f172a' }}>{selectedPatientForFullDetails.dietType || 'Normal Diet'}</span></div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between' }}><span style={{ color: '#64748b', fontWeight: '600' }}>Re-Admission:</span><span style={{ fontWeight: '600', color: '#0f172a' }}>No</span></div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between' }}><span style={{ color: '#64748b', fontWeight: '600' }}>Linked Records:</span><span style={{ fontWeight: '700', color: '#0284c7' }}>View</span></div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between' }}><span style={{ color: '#64748b', fontWeight: '600' }}>AR Number:</span><span style={{ fontWeight: '600', color: '#0f172a' }}>{selectedPatientForFullDetails.arNo || '—'}</span></div>
+                </div>
+              </div>
+
+              {/* Card 7: Treatment Details (Mint Green) */}
+              <div style={{ backgroundColor: '#ffffff', border: '1.5px solid #a7f3d0', borderRadius: '8px', overflow: 'hidden', boxShadow: '0 2px 4px rgba(16, 185, 129, 0.08)' }}>
+                <div style={{ backgroundColor: '#ecfdf5', borderBottom: '1.5px solid #a7f3d0', padding: '0.5rem 0.85rem', fontWeight: '800', color: '#047857', fontSize: '0.95rem' }}>
+                  Treatment Details
+                </div>
+                <div style={{ padding: '0.75rem 0.85rem', fontSize: '0.88rem', display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between' }}><span style={{ color: '#64748b', fontWeight: '600' }}>Treatment Given:</span><span style={{ fontWeight: '600', color: '#0f172a', textAlign: 'right' }}>IV Fluids, Prescribed Antibiotics, Analgesics</span></div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between' }}><span style={{ color: '#64748b', fontWeight: '600' }}>Surgery / Procedure:</span><span style={{ fontWeight: '600', color: '#0f172a' }}>Clinical Management</span></div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between' }}><span style={{ color: '#64748b', fontWeight: '600' }}>Consultation:</span><span style={{ fontWeight: '600', color: '#0f172a' }}>Duty MO, Specialist</span></div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between' }}><span style={{ color: '#64748b', fontWeight: '600' }}>Outcome:</span><span style={{ fontWeight: '700', color: '#047857' }}>{selectedPatientForFullDetails.dischargeDate ? 'Recovered / Improved' : 'Stable'}</span></div>
+                </div>
+              </div>
+
+              {/* Card 8: Additional Notes (Gray/Rose) */}
+              <div style={{ backgroundColor: '#ffffff', border: '1.5px solid #e2e8f0', borderRadius: '8px', overflow: 'hidden', boxShadow: '0 2px 4px rgba(100, 116, 139, 0.08)' }}>
+                <div style={{ backgroundColor: '#f8fafc', borderBottom: '1.5px solid #e2e8f0', padding: '0.5rem 0.85rem', fontWeight: '800', color: '#475569', fontSize: '0.95rem' }}>
+                  Additional Notes
+                </div>
+                <div style={{ padding: '0.75rem 0.85rem', fontSize: '0.88rem', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                  <div style={{ color: '#334155', lineHeight: '1.4' }}>
+                    <strong>Notes:</strong> Patient advised regular follow-up and care. Bring all previous admission reports and discharge summary during review.
+                  </div>
+                  <div style={{ fontSize: '0.82rem', color: '#64748b', fontStyle: 'italic', marginTop: '0.25rem' }}>
+                    Government Hospital, Virudhachalam • Cuddalore District
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Modal Footer */}
+            <div className="no-print" style={{
+              backgroundColor: '#ffffff',
+              padding: '0.85rem 1.25rem',
+              borderTop: '1px solid #cbd5e1',
+              display: 'flex',
+              justifyContent: 'flex-end',
+              gap: '0.75rem'
+            }}>
+              <button
+                type="button"
+                onClick={() => window.print()}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '0.4rem',
+                  backgroundColor: '#2563eb',
+                  color: '#ffffff',
+                  border: 'none',
+                  borderRadius: '6px',
+                  padding: '0.55rem 1.35rem',
+                  fontSize: '0.92rem',
+                  fontWeight: '700',
+                  cursor: 'pointer',
+                  boxShadow: '0 2px 4px rgba(37, 99, 235, 0.25)'
+                }}
+              >
+                <span>🖨️</span> Print
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsFullDetailsModalOpen(false)}
+                style={{
+                  backgroundColor: '#e2e8f0',
+                  color: '#334155',
+                  border: '1px solid #cbd5e1',
+                  borderRadius: '6px',
+                  padding: '0.55rem 1.35rem',
+                  fontSize: '0.92rem',
+                  fontWeight: '600',
+                  cursor: 'pointer'
+                }}
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+</div>
+  );
+};
+
+const DietListSection = () => {
+  const [selectedDate, setSelectedDate] = React.useState(() => {
+    const today = new Date();
+    const yyyy = today.getFullYear();
+    const mm = String(today.getMonth() + 1).padStart(2, '0');
+    const dd = String(today.getDate()).padStart(2, '0');
+    return `${yyyy}-${mm}-${dd}`;
+  });
+  
+  const [patients, setPatients] = React.useState([]);
+  const [isLoading, setIsLoading] = React.useState(false);
+  const [error, setError] = React.useState('');
+  const [savingId, setSavingId] = React.useState(null);
+  const [isSendingEmail, setIsSendingEmail] = React.useState(false);
+  const [currentPage, setCurrentPage] = React.useState(1);
+  const [isPrinting, setIsPrinting] = React.useState(false);
+  const rowsPerPage = 50;
+
+  const handleSendEmail = async () => {
+    setIsSendingEmail(true);
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/patients/send-diet-email?date=${selectedDate}`, {
+        method: 'POST'
+      });
+      if (!response.ok) {
+        const errData = await response.json().catch(() => ({}));
+        throw new Error(errData.error || 'Failed to send email');
+      }
+      alert('Diet report PDF successfully generated and emailed to rajaji.gh@gmail.com and viruthachalamgh@gmail.com!');
+    } catch (err) {
+      alert('Error sending email: ' + err.message);
+    } finally {
+      setIsSendingEmail(false);
+    }
+  };
+
+  const parseDateRobust = (dateStr) => {
+    if (!dateStr) return null;
+    if (typeof dateStr !== 'string') return new Date(dateStr);
+    const ymdMatch = dateStr.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (ymdMatch) {
+      return new Date(parseInt(ymdMatch[1], 10), parseInt(ymdMatch[2], 10) - 1, parseInt(ymdMatch[3], 10));
+    }
+    if (dateStr.match(/^\d{2}-\d{2}-\d{4}$/)) {
+      const [day, month, year] = dateStr.split('-');
+      return new Date(parseInt(year, 10), parseInt(month, 10) - 1, parseInt(day, 10));
+    }
+    const d = new Date(dateStr);
+    return isNaN(d.getTime()) ? null : d;
+  };
+
+  const formatDateLocal = (date) => {
+    if (!date) return '';
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, '0');
+    const day = String(date.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+  };
+
+  const parseTime24 = (timeStr) => {
+    if (!timeStr) return 0;
+    const isPM = timeStr.toLowerCase().includes('pm');
+    const isAM = timeStr.toLowerCase().includes('am');
+    const parts = timeStr.replace(/[^0-9:]/g, '').split(':').map(Number);
+    let hh = parts[0] || 0;
+    let mm = parts[1] || 0;
+    if (isPM && hh !== 12) hh += 12;
+    if (isAM && hh === 12) hh = 0;
+    return hh * 60 + mm;
+  };
+
+  const getDietStartDate = (p) => {
+    if (!p) return null;
+    const admDate = parseDateRobust(p.admissionDate);
+    if (!admDate) return null;
+    admDate.setHours(0, 0, 0, 0);
+    const mins = parseTime24(p.admissionTime);
+    const addDays = mins >= 840 ? 2 : 1;
+    admDate.setDate(admDate.getDate() + addDays);
+    return admDate;
+  };
+
+  const formatTime12Hour = (timeStr) => {
+    if (!timeStr) return '';
+    const cleanStr = String(timeStr).trim();
+    if (cleanStr.toLowerCase().includes('am') || cleanStr.toLowerCase().includes('pm')) {
+      return cleanStr;
+    }
+    const parts = cleanStr.split(':');
+    let hours = parseInt(parts[0], 10);
+    const minutes = parts[1] || '00';
+    if (isNaN(hours)) return timeStr;
+    const ampm = hours >= 12 ? 'PM' : 'AM';
+    hours = hours % 12;
+    hours = hours ? hours : 12;
+    const strHours = hours < 10 ? '0' + hours : hours;
+    return `${strHours}:${minutes} ${ampm}`;
+  };
+
+  const fetchPatients = async (dateStr) => {
+    setIsLoading(true);
+    setError('');
+    try {
+      const [resActiveOnDate, resMaster] = await Promise.all([
+        fetch(`${API_BASE_URL}/api/patients/active-on-date?date=${dateStr}`),
+        fetch(`${API_BASE_URL}/api/patients/master-admissions`)
+      ]);
+      if (!resActiveOnDate.ok) throw new Error('Failed to fetch patients');
+      const data = await resActiveOnDate.json();
+      const masterData = resMaster.ok ? await resMaster.json() : [];
+      
+      const masterMap = {};
+      masterData.forEach(m => {
+        if (m.patientId) masterMap[m.patientId] = m;
+      });
+
+      const enrichedData = data.map(p => {
+        const master = masterMap[p.patientId] || {};
+        return {
+          ...p,
+          admissionDate: p.admissionDate || master.admissionDate || '',
+          admissionTime: p.admissionTime || master.admissionTime || ''
+        };
+      });
+
+      const filteredData = enrichedData.filter(isTrueActivePatient).filter(p => {
+        const isDischarged = p.dischargeDate || p.status === 'Discharged';
+        if (isDischarged) return false;
+        
+        const dietStart = getDietStartDate(p);
+        if (!dietStart) return true;
+        
+        const calcDateStr = formatDateLocal(dietStart);
+        return calcDateStr <= dateStr;
+      });
+
+      setPatients(filteredData);
+      setCurrentPage(1);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  React.useEffect(() => {
+    fetchPatients(selectedDate);
+  }, [selectedDate]);
+
+  const handleUpdateDiet = async (patientId, updatedFields) => {
+    setSavingId(patientId);
+    try {
+      const currentPatient = patients.find(p => p.patientId === patientId);
+      if (!currentPatient) return;
+
+      const merged = {
+        dietRequired: currentPatient.dietRequired,
+        selfFood: currentPatient.selfFood,
+        eggRequired: currentPatient.eggRequired,
+        dietRemarks: currentPatient.dietRemarks,
+        ...updatedFields
+      };
+
+      if (updatedFields.dietRequired !== undefined) {
+        merged.selfFood = !updatedFields.dietRequired;
+      } else if (updatedFields.selfFood !== undefined) {
+        merged.dietRequired = !updatedFields.selfFood;
+      }
+
+      if (currentPatient.wardName === 'HD Unit' || currentPatient.wardName === 'SNCU' || isBabyName(currentPatient.patientName)) {
+        merged.dietRequired = false;
+        merged.selfFood = true;
+        merged.eggRequired = false;
+      }
+
+      const isEggWard = ['Labour Ward', 'Maternity Ward', 'Family Welfare Ward'].includes(currentPatient.wardName);
+      const isBaby = isBabyName(currentPatient.patientName);
+      if (!isEggWard || isBaby) {
+        merged.eggRequired = false;
+      }
+
+      const response = await fetch(`${API_BASE_URL}/api/patients/${patientId}/diet`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify(merged)
+      });
+      if (!response.ok) throw new Error('Failed to save changes');
+
+      setPatients(prev => prev.map(p => p.patientId === patientId ? { ...p, ...merged } : p));
+    } catch (err) {
+      alert('Error saving change: ' + err.message);
+    } finally {
+      setSavingId(null);
+    }
+  };
+
+  const isEggAllowed = (wardName) => {
+    return ['Labour Ward', 'Maternity Ward', 'Family Welfare Ward'].includes(wardName);
+  };
+
+  const isHdUnit = (wardName) => {
+    return wardName === 'HD Unit';
+  };
+
+  const isBabyName = (name) => {
+    if (!name) return false;
+    const lowerName = name.toLowerCase();
+    return lowerName.includes('b/o') || lowerName.includes('baby of');
+  };
+
+  const getDisplayWardName = (ward) => {
+    if (ward === 'Dialysis Ward') {
+      return 'Dialysis Patient admitted in AE Ward';
+    }
+    return ward;
+  };
+
+  const safePatients = Array.isArray(patients) ? patients : [];
+  const wardList = Array.from(new Set(safePatients.map(p => (p && p.wardName) ? String(p.wardName).trim() : 'Unassigned'))).sort();
+
+  const wardAbstracts = wardList.map(ward => {
+    const wardPatients = safePatients.filter(p => {
+      const pWard = (p && p.wardName) ? String(p.wardName).trim() : 'Unassigned';
+      return pWard === ward;
+    });
+    const totalPatients = wardPatients.length;
+    const noDietWard = isHdUnit(ward) || ward === 'SNCU';
+    const dietReq = noDietWard ? 0 : wardPatients.filter(p => p && p.dietRequired && !isBabyName(p.patientName)).length;
+    const selfFood = noDietWard ? totalPatients : wardPatients.filter(p => p && (p.selfFood || isBabyName(p.patientName))).length;
+    const eggReq = isEggAllowed(ward) ? wardPatients.filter(p => p && p.eggRequired && !isBabyName(p.patientName)).length : 0;
+
+    return {
+      ward,
+      totalPatients,
+      dietReq,
+      selfFood,
+      eggReq
+    };
+  });
+
+  const grandTotal = wardAbstracts.reduce((acc, curr) => {
+    return {
+      totalPatients: acc.totalPatients + curr.totalPatients,
+      dietReq: acc.dietReq + curr.dietReq,
+      selfFood: acc.selfFood + curr.selfFood,
+      eggReq: acc.eggReq + curr.eggReq
+    };
+  }, { totalPatients: 0, dietReq: 0, selfFood: 0, eggReq: 0 });
+
+  const handlePrint = () => {
+    setIsPrinting(true);
+    document.body.classList.add('printing-diet-active');
+    setTimeout(() => {
+      window.print();
+      setIsPrinting(false);
+      document.body.classList.remove('printing-diet-active');
+    }, 150);
+  };
+
+  return (
+    <div style={{ padding: '1rem', backgroundColor: '#f8fafc', borderRadius: '12px', border: '1px solid #e2e8f0', width: '100%', boxSizing: 'border-box' }} className="diet-list-section">
+      <div className="no-print" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem', flexWrap: 'wrap', gap: '1rem' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+          <label style={{ fontWeight: 'bold', fontSize: '1rem', color: '#1e293b' }}>Select Date:</label>
+          <input 
+            type="date" 
+            value={selectedDate} 
+            onChange={(e) => setSelectedDate(e.target.value)} 
+            style={{ padding: '0.5rem', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '1rem', color: '#1e293b', outline: 'none' }}
+          />
+        </div>
+        <div style={{ display: 'flex', gap: '0.75rem' }}>
+          <button 
+            onClick={handleSendEmail}
+            disabled={isSendingEmail || isLoading}
+            className="btn btn-secondary"
+            style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.6rem 1.25rem', backgroundColor: '#059669', color: 'white', borderRadius: '8px', border: 'none', cursor: (isSendingEmail || isLoading) ? 'not-allowed' : 'pointer', fontWeight: 'bold', opacity: (isSendingEmail || isLoading) ? 0.7 : 1 }}
+          >
+            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"></path><polyline points="22,6 12,13 2,6"></polyline></svg>
+            {isSendingEmail ? 'Sending Email...' : 'Send Email Report'}
+          </button>
+          <button 
+            onClick={handlePrint}
+            className="btn btn-primary"
+            style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.6rem 1.25rem', backgroundColor: '#2563eb', color: 'white', borderRadius: '8px', border: 'none', cursor: 'pointer', fontWeight: 'bold' }}
+          >
+            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="6 9 6 2 18 2 18 9"></polyline><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path><rect x="6" y="14" width="12" height="8"></rect></svg>
+            Print List
+          </button>
+        </div>
+      </div>
+
+      {isLoading ? (
+        <div style={{ textAlign: 'center', padding: '3rem', fontSize: '1.2rem', color: '#64748b' }}>Loading diet list...</div>
+      ) : error ? (
+        <div style={{ color: '#ef4444', backgroundColor: '#fee2e2', padding: '1rem', borderRadius: '8px', marginBottom: '1.5rem', fontWeight: '500' }}>{error}</div>
+      ) : (
+        <div className="printable-diet-area">
+          <div style={{ backgroundColor: '#0f3b8c', color: 'white', padding: '1.25rem', borderRadius: '8px 8px 0 0', textAlign: 'center', border: '1.5px solid #0f3b8c' }}>
+            <h2 style={{ color: '#ffffff', fontSize: '1.5rem', margin: '0 0 0.5rem 0', fontWeight: 'bold', letterSpacing: '0.5px' }}>
+              INPATIENTS FOOD SUPPLY CALCULATION
+            </h2>
+            <div style={{ color: '#ffffff', display: 'flex', justifyContent: 'center', gap: '2rem', fontSize: '1rem', fontWeight: '500', opacity: 0.95, flexWrap: 'wrap' }}>
+              <span>Date: {selectedDate.split('-').reverse().join('-')} (As of 2:00 PM)</span>
+              <span>Hospital: Government Hospital, Virudhachalam</span>
+            </div>
+          </div>
+
+          <div style={{ overflowX: 'auto', border: '1.5px solid #0f3b8c', borderTop: 'none', borderBottom: 'none', backgroundColor: 'white' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '1rem' }}>
+              <thead>
+                <tr style={{ backgroundColor: '#f1f5f9', borderBottom: '2px solid #0f3b8c' }}>
+                  <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'center', color: '#0f3b8c', fontWeight: 'bold' }}>Sl.No</th>
+                  <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'left', color: '#0f3b8c', fontWeight: 'bold' }}>IP No.</th>
+                  <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'left', color: '#0f3b8c', fontWeight: 'bold' }}>Patient Name</th>
+                  <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'left', color: '#0f3b8c', fontWeight: 'bold' }}>Age / Sex</th>
+                  <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'left', color: '#0f3b8c', fontWeight: 'bold' }}>Ward Name</th>
+                  <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'center', color: '#0f3b8c', fontWeight: 'bold' }}>Adm Date</th>
+                  <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'center', color: '#0f3b8c', fontWeight: 'bold' }}>Time</th>
+                  <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'center', color: '#0f3b8c', fontWeight: 'bold' }}>Diet Date</th>
+                  <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'center', color: '#0f3b8c', fontWeight: 'bold' }}>Diet Req</th>
+                  <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'center', color: '#0f3b8c', fontWeight: 'bold' }}>Self Food</th>
+                  <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'center', color: '#0f3b8c', fontWeight: 'bold' }}>Egg</th>
+                  <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'left', color: '#0f3b8c', fontWeight: 'bold' }}>Remarks</th>
+                </tr>
+              </thead>
+              <tbody>
+                {safePatients.length === 0 ? (
+                  <tr>
+                    <td colSpan="12" style={{ padding: '2rem', textAlign: 'center', color: '#64748b' }}>No active inpatients found for this date.</td>
+                  </tr>
+                ) : (
+                  (isPrinting ? safePatients : safePatients.slice((currentPage - 1) * rowsPerPage, currentPage * rowsPerPage)).map((patient, pageIndex) => {
+                    if (!patient) return null;
+                    const index = isPrinting ? pageIndex : (currentPage - 1) * rowsPerPage + pageIndex;
+                    const eggAllowed = isEggAllowed(patient.wardName);
+                    const hd = isHdUnit(patient.wardName);
+                    const isSncu = patient.wardName === 'SNCU';
+                    const isBaby = isBabyName(patient.patientName);
+                    const noDietAllowed = hd || isSncu || isBaby;
+                    const currentDiet = noDietAllowed ? false : patient.dietRequired;
+                    const currentSelf = noDietAllowed ? true : patient.selfFood;
+                    const currentEgg = (eggAllowed && !isBaby && !noDietAllowed) ? patient.eggRequired : false;
+
+                    const dietStartObj = getDietStartDate(patient);
+                    const calcDate = dietStartObj ? formatDateLocal(dietStartObj) : '';
+
+                    return (
+                      <tr key={patient.patientId} style={{ borderBottom: '1px solid #cbd5e1' }}>
+                        <td style={{ border: '1px solid #cbd5e1', padding: '0.6rem 0.75rem', textAlign: 'center' }}>{index + 1}</td>
+                        <td style={{ border: '1px solid #cbd5e1', padding: '0.6rem 0.75rem', fontWeight: '500' }}>{patient.patientId}</td>
+                        <td style={{ border: '1px solid #cbd5e1', padding: '0.6rem 0.75rem', fontWeight: '500' }}>{patient.patientName}</td>
+                        <td style={{ border: '1px solid #cbd5e1', padding: '0.6rem 0.75rem', textAlign: 'center' }}>{patient.age} / {patient.gender ? String(patient.gender).charAt(0).toUpperCase() : ''}</td>
+                        <td style={{ border: '1px solid #cbd5e1', padding: '0.6rem 0.75rem', fontWeight: '500' }}>{getDisplayWardName(patient.wardName)}</td>
+                        <td style={{ border: '1px solid #cbd5e1', padding: '0.6rem 0.75rem', textAlign: 'center', fontSize: '0.9rem' }}>{patient.admissionDate || 'N/A'}</td>
+                        <td style={{ border: '1px solid #cbd5e1', padding: '0.6rem 0.75rem', textAlign: 'center', fontSize: '0.9rem' }}>{patient.admissionTime ? formatTime12Hour(patient.admissionTime) : ''}</td>
+                        <td style={{ border: '1px solid #cbd5e1', padding: '0.6rem 0.75rem', textAlign: 'center', fontSize: '0.9rem', fontWeight: 'bold' }}>{calcDate}</td>
+                        <td style={{ border: '1px solid #cbd5e1', padding: '0.6rem 0.75rem', textAlign: 'center' }}>
+                          <input 
+                            type="checkbox" 
+                            checked={currentDiet} 
+                            disabled={noDietAllowed || savingId === patient.patientId}
+                            onChange={(e) => handleUpdateDiet(patient.patientId, { dietRequired: e.target.checked })}
+                            style={{ width: '18px', height: '18px', cursor: noDietAllowed ? 'not-allowed' : 'pointer' }}
+                          />
+                        </td>
+                        <td style={{ border: '1px solid #cbd5e1', padding: '0.6rem 0.75rem', textAlign: 'center' }}>
+                          <input 
+                            type="checkbox" 
+                            checked={currentSelf} 
+                            disabled={noDietAllowed || savingId === patient.patientId}
+                            onChange={(e) => handleUpdateDiet(patient.patientId, { selfFood: e.target.checked })}
+                            style={{ width: '18px', height: '18px', cursor: noDietAllowed ? 'not-allowed' : 'pointer' }}
+                          />
+                        </td>
+                        <td style={{ border: '1px solid #cbd5e1', padding: '0.6rem 0.75rem', textAlign: 'center' }}>
+                          <input 
+                            type="checkbox" 
+                            checked={currentEgg} 
+                            disabled={!eggAllowed || isBaby || noDietAllowed || savingId === patient.patientId}
+                            onChange={(e) => handleUpdateDiet(patient.patientId, { eggRequired: e.target.checked })}
+                            style={{ width: '18px', height: '18px', cursor: (!eggAllowed || isBaby || noDietAllowed) ? 'not-allowed' : 'pointer' }}
+                          />
+                        </td>
+                        <td style={{ border: '1px solid #cbd5e1', padding: '0.4rem 0.75rem' }}>
+                          <input 
+                            type="text" 
+                            value={patient.dietRemarks || ''} 
+                            disabled={savingId === patient.patientId}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setPatients(prev => prev.map(p => p.patientId === patient.patientId ? { ...p, dietRemarks: val } : p));
+                            }}
+                            onBlur={(e) => handleUpdateDiet(patient.patientId, { dietRemarks: e.target.value })}
+                            placeholder="Remarks..."
+                            style={{ width: '100%', padding: '0.4rem', border: '1px solid #cbd5e1', borderRadius: '4px', fontSize: '0.9rem' }}
+                          />
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+
+          {!isPrinting && patients.length > 0 && (
+            <div className="no-print" style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '1rem', marginTop: '1.5rem' }}>
+              <button 
+                onClick={() => setCurrentPage(prev => Math.max(1, prev - 1))}
+                disabled={currentPage === 1}
+                style={{ padding: '0.5rem 1.25rem', backgroundColor: currentPage === 1 ? '#f1f5f9' : '#e2e8f0', color: currentPage === 1 ? '#94a3b8' : '#334155', border: '1px solid #cbd5e1', borderRadius: '6px', fontWeight: 'bold', cursor: currentPage === 1 ? 'not-allowed' : 'pointer' }}
+              >
+                Previous
+              </button>
+              
+              <span style={{ fontWeight: '600', color: '#475569' }}>
+                Page {currentPage} of {Math.ceil(patients.length / rowsPerPage)}
+              </span>
+
+              <button 
+                onClick={() => setCurrentPage(prev => Math.min(Math.ceil(patients.length / rowsPerPage), prev + 1))}
+                disabled={currentPage >= Math.ceil(patients.length / rowsPerPage)}
+                style={{ padding: '0.5rem 1.25rem', backgroundColor: currentPage >= Math.ceil(patients.length / rowsPerPage) ? '#f1f5f9' : '#e2e8f0', color: currentPage >= Math.ceil(patients.length / rowsPerPage) ? '#94a3b8' : '#334155', border: '1px solid #cbd5e1', borderRadius: '6px', fontWeight: 'bold', cursor: currentPage >= Math.ceil(patients.length / rowsPerPage) ? 'not-allowed' : 'pointer' }}
+              >
+                Next
+              </button>
+            </div>
+          )}
+
+          <div style={{ marginTop: '2rem', border: '1.5px solid #0f3b8c', borderRadius: '8px', overflow: 'hidden', backgroundColor: 'white' }}>
+            <div style={{ backgroundColor: '#0f3b8c', color: 'white', padding: '0.75rem 1rem', fontWeight: 'bold', fontSize: '1.1rem', textAlign: 'center' }}>
+              Ward-wise Abstract
+            </div>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.95rem' }}>
+              <thead>
+                <tr style={{ backgroundColor: '#f8fafc', borderBottom: '2px solid #0f3b8c' }}>
+                  <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'left', color: '#0f3b8c', fontWeight: 'bold', width: '40%' }}>Ward</th>
+                  <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'center', color: '#0f3b8c', fontWeight: 'bold' }}>Total Patients</th>
+                  <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'center', color: '#0f3b8c', fontWeight: 'bold' }}>Diet Required</th>
+                  <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'center', color: '#0f3b8c', fontWeight: 'bold' }}>Self Food</th>
+                  <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'center', color: '#0f3b8c', fontWeight: 'bold' }}>Egg</th>
+                </tr>
+              </thead>
+              <tbody>
+                {wardAbstracts.map((abstract) => (
+                  <tr key={abstract.ward} style={{ borderBottom: '1px solid #cbd5e1' }}>
+                    <td style={{ border: '1px solid #cbd5e1', padding: '0.6rem 0.75rem', fontWeight: '500' }}>{getDisplayWardName(abstract.ward)}</td>
+                    <td style={{ border: '1px solid #cbd5e1', padding: '0.6rem 0.75rem', textAlign: 'center', fontWeight: 'bold' }}>{abstract.totalPatients}</td>
+                    <td style={{ border: '1px solid #cbd5e1', padding: '0.6rem 0.75rem', textAlign: 'center', color: '#16a34a', fontWeight: 'bold' }}>{abstract.dietReq}</td>
+                    <td style={{ border: '1px solid #cbd5e1', padding: '0.6rem 0.75rem', textAlign: 'center', color: '#ea580c', fontWeight: 'bold' }}>{abstract.selfFood}</td>
+                    <td style={{ border: '1px solid #cbd5e1', padding: '0.6rem 0.75rem', textAlign: 'center', color: '#ca8a04', fontWeight: 'bold' }}>{abstract.eggReq}</td>
+                  </tr>
+                ))}
+                <tr style={{ backgroundColor: '#f1f5f9', fontWeight: 'bold', borderTop: '2.5px double #0f3b8c' }}>
+                  <td style={{ border: '1px solid #cbd5e1', padding: '0.75rem', color: '#0f3b8c', fontSize: '1rem' }}>Grand Total</td>
+                  <td style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'center', color: '#0f3b8c', fontSize: '1rem' }}>{grandTotal.totalPatients}</td>
+                  <td style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'center', color: '#16a34a', fontSize: '1rem' }}>{grandTotal.dietReq}</td>
+                  <td style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'center', color: '#ea580c', fontSize: '1rem' }}>{grandTotal.selfFood}</td>
+                  <td style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'center', color: '#ca8a04', fontSize: '1rem' }}>{grandTotal.eggReq}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div style={{ marginTop: '3rem', display: 'flex', justifyContent: 'flex-end', paddingRight: '2rem' }}>
+            <div style={{ textAlign: 'center' }}>
+              <p style={{ fontWeight: 'bold', margin: 0, fontSize: '1rem', color: '#1e293b' }}>Signature of Nursing Superintendent</p>
+              <div style={{ marginTop: '2.5rem', borderBottom: '1px dotted #1e293b', width: '220px' }}></div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* DUPLICATE SEARCH MODAL (View-Only across 3 modules with 27 fields & Descending Sort) */}
+      
 
       <style>{`
         @media print {
