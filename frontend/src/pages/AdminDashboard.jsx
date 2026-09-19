@@ -51,10 +51,10 @@ const OCCUPATION_OPTIONS = {
 };
 
 const FILTER_COLUMNS = {
-  'RECORDS': ['Patient ID', 'Name', 'Age', 'Gender', 'Case Type', 'AR No', 'Aadhar No', 'Mobile', 'Ward', 'Admission Date', 'Admission Time', 'Discharge Number', 'Discharge Date', 'Discharge Time', 'Occupation', 'Income', 'Relation Name', 'Address', 'Status', "Mother's Admission IP No", 'Baby Gender', 'Date of Birth', 'Time of Birth', 'Birth Weight (Kg)', 'Length (cm)', 'Head Circumference (cm)', 'Delivery Type', 'Place of Birth'],
-  'ACTIVE_PATIENTS': ['Patient ID', 'Name', 'Age', 'Gender', 'Case Type', 'AR No', 'Aadhar No', 'Mobile', 'Ward', 'Admission Date', 'Admission Time', 'Occupation', 'Income', 'Relation Name', 'Address', "Mother's Admission IP No", 'Baby Gender', 'Date of Birth', 'Time of Birth', 'Birth Weight (Kg)', 'Length (cm)', 'Head Circumference (cm)', 'Delivery Type', 'Place of Birth'],
-  'DISCHARGE_RECORDS': ['Discharge Number', 'Patient ID', 'Name', 'Age', 'Gender', 'Case Type', 'AR No', 'Admission Date', 'Discharge Date', 'Discharge Time', 'Discharge Type', 'Discharge Ward', 'Mobile', 'Aadhar No', 'Occupation', 'Income', 'Address', 'Summary', "Mother's Admission IP No", 'Baby Gender', 'Date of Birth', 'Time of Birth', 'Birth Weight (Kg)', 'Length (cm)', 'Head Circumference (cm)', 'Delivery Type', 'Place of Birth'],
-  'DESTINATION_RECORDS': ['Patient ID', 'Name', 'Relation Name', 'Admission Date', 'Discharge Date', 'Income', 'Address', "Mother's Admission IP No", 'Baby Gender', 'Date of Birth', 'Time of Birth', 'Birth Weight (Kg)', 'Length (cm)', 'Head Circumference (cm)', 'Delivery Type', 'Place of Birth']
+  'RECORDS': ['Patient ID', 'Name', 'Age', 'Gender', 'Case Type', 'AR No', 'Aadhar No', 'Mobile', 'Ward', 'Admission Date', 'Admission Time', 'Discharge Number', 'Discharge Date', 'Discharge Time', 'Occupation', 'Income', 'Relation Name', "Mother's Admission IP No", 'Baby Gender', 'Date of Birth', 'Time of Birth', 'Birth Weight', 'Length', 'Head Circumference', 'Delivery Type', 'Place of Birth', 'Address', 'Status'],
+  'ACTIVE_PATIENTS': ['Patient ID', 'Name', 'Age', 'Gender', 'Case Type', 'AR No', 'Aadhar No', 'Mobile', 'Ward', 'Admission Date', 'Admission Time', 'Discharge Number', 'Discharge Date', 'Discharge Time', 'Occupation', 'Income', 'Relation Name', "Mother's Admission IP No", 'Baby Gender', 'Date of Birth', 'Time of Birth', 'Birth Weight', 'Length', 'Head Circumference', 'Delivery Type', 'Place of Birth', 'Address'],
+  'DISCHARGE_RECORDS': ['Patient ID', 'Name', 'Age', 'Gender', 'Case Type', 'AR No', 'Aadhar No', 'Mobile', 'Ward', 'Admission Date', 'Admission Time', 'Discharge Number', 'Discharge Date', 'Discharge Time', 'Occupation', 'Income', 'Relation Name', "Mother's Admission IP No", 'Baby Gender', 'Date of Birth', 'Time of Birth', 'Birth Weight', 'Length', 'Head Circumference', 'Delivery Type', 'Place of Birth', 'Address', 'Discharge Type', 'Discharge Ward', 'Summary'],
+  'DESTINATION_RECORDS': ['Patient ID', 'Name', 'Age', 'Gender', 'Case Type', 'AR No', 'Aadhar No', 'Mobile', 'Ward', 'Admission Date', 'Admission Time', 'Discharge Number', 'Discharge Date', 'Discharge Time', 'Occupation', 'Income', 'Relation Name', "Mother's Admission IP No", 'Baby Gender', 'Date of Birth', 'Time of Birth', 'Birth Weight', 'Length', 'Head Circumference', 'Delivery Type', 'Place of Birth', 'Address']
 };
 
 const DUPLICATE_SEARCH_FIELDS = [
@@ -1360,7 +1360,7 @@ const AdminDashboard = () => {
   };
 
   const [loadingRecords, setLoadingRecords] = useState(false);
-  const [filters, setFilters] = useState([{ column: 'All Columns', value: '', addressType: 'All', subType: 'All', rangeStart: '', rangeEnd: '' }]);
+  const [filters, setFilters] = useState([{ column: 'All Columns', value: '', addressType: 'All', subType: 'All', rangeStart: '', rangeEnd: '', searchMode: 'NORMAL' }]);
   const [patientsPage, setPatientsPage] = useState(0);
   const [rowsPerPage, setRowsPerPage] = useState(50);
   const [patientsTotalPages, setPatientsTotalPages] = useState(1);
@@ -1870,6 +1870,240 @@ const AdminDashboard = () => {
     }
   };
 
+  // Evaluates matching logic for Normal Search and Duplicate Record Search Modes across 27 fields
+  const evaluateFilterMatch = (item, dataset, filter, getValFn, isStrictColFn) => {
+    if (!item || !filter) return true;
+    const searchColumn = filter.column || 'All Columns';
+    const isDuplicateMode = filter.searchMode === 'DUPLICATE';
+
+    // 1. DATE / TIME SUBTYPES (Only in Normal Search mode)
+    if (!isDuplicateMode) {
+      if (searchColumn === 'Admission Date' && filter.subType === 'Between') {
+        const d = getValFn(item, 'Admission Date');
+        if (!d) return false;
+        const pDate = new Date(d);
+        if (filter.rangeStart && new Date(filter.rangeStart) > pDate) return false;
+        if (filter.rangeEnd && new Date(filter.rangeEnd) < pDate) return false;
+        return true;
+      }
+      if (searchColumn === 'Discharge Date' && filter.subType === 'Between') {
+        const d = getValFn(item, 'Discharge Date');
+        if (!d) return false;
+        const pDate = new Date(d);
+        if (filter.rangeStart && new Date(filter.rangeStart) > pDate) return false;
+        if (filter.rangeEnd && new Date(filter.rangeEnd) < pDate) return false;
+        return true;
+      }
+      if (searchColumn === 'Admission Time' && filter.subType === 'Between') {
+        const t = getValFn(item, 'Admission Time');
+        if (!t) return false;
+        const pTimeStr = String(t).substring(0, 5);
+        if (filter.rangeStart && filter.rangeStart > pTimeStr) return false;
+        if (filter.rangeEnd && filter.rangeEnd < pTimeStr) return false;
+        return true;
+      }
+      if (searchColumn === 'Admission Time' && filter.subType === 'AM') {
+        const t = getValFn(item, 'Admission Time');
+        return t && parseInt(String(t).split(':')[0], 10) < 12;
+      }
+      if (searchColumn === 'Admission Time' && filter.subType === 'PM') {
+        const t = getValFn(item, 'Admission Time');
+        return t && parseInt(String(t).split(':')[0], 10) >= 12;
+      }
+    }
+
+    const query = filter.value ? String(filter.value).trim().toLowerCase() : '';
+
+    // 2. NORMAL SEARCH MODE (100% existing search logic)
+    if (!isDuplicateMode) {
+      if (!query) return true;
+      const checkMatch = (val, strict = false) => {
+        if (val == null) return false;
+        const strVal = String(val).toLowerCase();
+        return strict ? (strVal === query || strVal.startsWith(query)) : strVal.includes(query);
+      };
+
+      if (searchColumn === 'All Columns') {
+        return (
+          checkMatch(getValFn(item, 'Patient ID')) ||
+          checkMatch(getValFn(item, 'Name')) ||
+          checkMatch(getValFn(item, 'Age')) ||
+          checkMatch(getValFn(item, 'Gender'), true) ||
+          checkMatch(getValFn(item, 'Case Type'), true) ||
+          checkMatch(getValFn(item, 'AR No')) ||
+          checkMatch(getValFn(item, 'Aadhar No')) ||
+          checkMatch(getValFn(item, 'Mobile')) ||
+          checkMatch(getValFn(item, 'Ward')) ||
+          checkMatch(getValFn(item, 'Admission Date')) ||
+          checkMatch(getValFn(item, 'Admission Time')) ||
+          checkMatch(getValFn(item, 'Discharge Number')) ||
+          checkMatch(getValFn(item, 'Discharge Date')) ||
+          checkMatch(getValFn(item, 'Discharge Time')) ||
+          checkMatch(getValFn(item, 'Occupation')) ||
+          checkMatch(getValFn(item, 'Income')) ||
+          checkMatch(getValFn(item, 'Relation Name')) ||
+          checkMatch(getValFn(item, 'Address')) ||
+          checkMatch(getValFn(item, 'Status'), true)
+        );
+      }
+
+      // Address sub-types
+      if (searchColumn === 'Address' && filter.addressType && filter.addressType !== 'All') {
+        const addr = getValFn(item, 'Address');
+        if (!addr) return false;
+        const parts = String(addr).split(',').map(s => s.trim());
+        let partVal = '';
+        if (filter.addressType === 'Village') partVal = parts[1] || '';
+        else if (filter.addressType === 'Taluk') partVal = parts[2] || '';
+        else if (filter.addressType === 'District') partVal = parts[3] || '';
+        return checkMatch(partVal);
+      }
+
+      // Date / Time parts
+      if (searchColumn === 'Admission Date' && ['Year', 'Month', 'Date'].includes(filter.subType)) {
+        const d = getValFn(item, 'Admission Date');
+        if (!d) return false;
+        const dParts = String(d).split('-');
+        let partVal = d;
+        if (filter.subType === 'Year') partVal = dParts[0];
+        else if (filter.subType === 'Month') partVal = dParts[1];
+        else if (filter.subType === 'Date') partVal = dParts[2];
+        return checkMatch(partVal);
+      }
+
+      if (searchColumn === 'Admission Time' && ['Hour', 'Minute'].includes(filter.subType)) {
+        const t = getValFn(item, 'Admission Time');
+        if (!t) return false;
+        const tParts = String(t).split(':');
+        const hh = parseInt(tParts[0], 10);
+        if (filter.subType === 'Hour') {
+          const h12 = (hh % 12 || 12).toString();
+          return checkMatch(h12) || checkMatch(h12.padStart(2, '0'));
+        }
+        if (filter.subType === 'Minute') return checkMatch(tParts[1]);
+      }
+
+      const valueToCheck = getValFn(item, searchColumn);
+      const isStrict = isStrictColFn ? isStrictColFn(searchColumn) : ['Case Type', 'Gender', 'Status', 'Ward'].includes(searchColumn);
+      return checkMatch(valueToCheck, isStrict);
+    }
+
+    // 3. DUPLICATE RECORD SEARCH MODE
+    if (!dataset || dataset.length === 0) return false;
+
+    // A. All Columns in Duplicate Mode
+    if (searchColumn === 'All Columns') {
+      if (!query) {
+        // Identify duplicates on any key unique column (Mobile, Aadhar, Patient ID, Name, AR No)
+        const keyCols = ['Mobile', 'Aadhar No', 'Patient ID', 'Name', 'AR No'];
+        for (const kc of keyCols) {
+          const itemVal = getValFn(item, kc);
+          if (!itemVal || String(itemVal).trim() === '' || String(itemVal).trim() === '—' || String(itemVal).trim() === 'N/A') continue;
+          const normVal = String(itemVal).trim().toLowerCase();
+          let matchCount = 0;
+          for (let j = 0; j < dataset.length; j++) {
+            const otherVal = getValFn(dataset[j], kc);
+            if (otherVal && String(otherVal).trim().toLowerCase() === normVal) {
+              matchCount++;
+              if (matchCount >= 2) return true;
+            }
+          }
+        }
+        return false;
+      }
+
+      // If query is entered (e.g. 9843422848):
+      const itemText = (
+        String(getValFn(item, 'Patient ID') || '') + ' ' +
+        String(getValFn(item, 'Name') || '') + ' ' +
+        String(getValFn(item, 'Age') || '') + ' ' +
+        String(getValFn(item, 'Gender') || '') + ' ' +
+        String(getValFn(item, 'Case Type') || '') + ' ' +
+        String(getValFn(item, 'AR No') || '') + ' ' +
+        String(getValFn(item, 'Aadhar No') || '') + ' ' +
+        String(getValFn(item, 'Mobile') || '') + ' ' +
+        String(getValFn(item, 'Ward') || '') + ' ' +
+        String(getValFn(item, 'Admission Date') || '') + ' ' +
+        String(getValFn(item, 'Discharge Number') || '') + ' ' +
+        String(getValFn(item, 'Discharge Date') || '') + ' ' +
+        String(getValFn(item, 'Occupation') || '') + ' ' +
+        String(getValFn(item, 'Relation Name') || '') + ' ' +
+        String(getValFn(item, 'Address') || '')
+      ).toLowerCase();
+
+      if (!itemText.includes(query)) return false;
+
+      let matchCount = 0;
+      for (let j = 0; j < dataset.length; j++) {
+        const other = dataset[j];
+        const otherText = (
+          String(getValFn(other, 'Patient ID') || '') + ' ' +
+          String(getValFn(other, 'Name') || '') + ' ' +
+          String(getValFn(other, 'Age') || '') + ' ' +
+          String(getValFn(other, 'Gender') || '') + ' ' +
+          String(getValFn(other, 'Case Type') || '') + ' ' +
+          String(getValFn(other, 'AR No') || '') + ' ' +
+          String(getValFn(other, 'Aadhar No') || '') + ' ' +
+          String(getValFn(other, 'Mobile') || '') + ' ' +
+          String(getValFn(other, 'Ward') || '') + ' ' +
+          String(getValFn(other, 'Admission Date') || '') + ' ' +
+          String(getValFn(other, 'Discharge Number') || '') + ' ' +
+          String(getValFn(other, 'Discharge Date') || '') + ' ' +
+          String(getValFn(other, 'Occupation') || '') + ' ' +
+          String(getValFn(other, 'Relation Name') || '') + ' ' +
+          String(getValFn(other, 'Address') || '')
+        ).toLowerCase();
+        if (otherText.includes(query)) {
+          matchCount++;
+          if (matchCount >= 2) break;
+        }
+      }
+      return matchCount >= 2;
+    }
+
+    // B. Specific Column selected (e.g. 'Age', 'Mobile', 'Name', etc.)
+    const rawVal = getValFn(item, searchColumn);
+    if (rawVal == null || String(rawVal).trim() === '' || String(rawVal).trim() === '—' || String(rawVal).trim() === 'N/A') {
+      return false;
+    }
+    const normVal = String(rawVal).trim().toLowerCase();
+
+    // If query is provided (e.g. Age = 28 or Mobile = 9843422848)
+    if (query) {
+      if (!normVal.includes(query)) return false;
+      if (!dataset._queryDuplicateCache) dataset._queryDuplicateCache = {};
+      const cacheKey = `${searchColumn}_${query}`;
+      if (dataset._queryDuplicateCache[cacheKey] === undefined) {
+        let count = 0;
+        for (let j = 0; j < dataset.length; j++) {
+          const otherVal = getValFn(dataset[j], searchColumn);
+          if (otherVal != null && String(otherVal).trim().toLowerCase().includes(query)) {
+            count++;
+            if (count >= 2) break;
+          }
+        }
+        dataset._queryDuplicateCache[cacheKey] = (count >= 2);
+      }
+      return dataset._queryDuplicateCache[cacheKey];
+    }
+
+    // If query is empty: find ALL records that have duplicate values for this field across dataset
+    if (!dataset._freqCache) dataset._freqCache = {};
+    const freqKey = `col_${searchColumn}`;
+    if (!dataset._freqCache[freqKey]) {
+      const map = new Map();
+      for (let j = 0; j < dataset.length; j++) {
+        const v = getValFn(dataset[j], searchColumn);
+        if (v != null && String(v).trim() !== '' && String(v).trim() !== '—' && String(v).trim() !== 'N/A') {
+          const nv = String(v).trim().toLowerCase();
+          map.set(nv, (map.get(nv) || 0) + 1);
+        }
+      }
+      dataset._freqCache[freqKey] = map;
+    }
+    return (dataset._freqCache[freqKey].get(normVal) || 0) >= 2;
+  };
+
   const renderSortTh = (colName, currentSort, onSort, extraStyle = {}) => {
     const isSorted = currentSort.column === colName;
     return (
@@ -2083,14 +2317,14 @@ const AdminDashboard = () => {
   }, [activeTab]);
 
   const addFilter = () => {
-    setFilters([...filters, { column: 'All Columns', value: '', addressType: 'All', subType: 'All', rangeStart: '', rangeEnd: '' }]);
+    setFilters([...filters, { column: 'All Columns', value: '', addressType: 'All', subType: 'All', rangeStart: '', rangeEnd: '', searchMode: 'NORMAL' }]);
   };
 
   const removeFilter = (index) => {
     if (filters.length > 1) {
       setFilters(filters.filter((_, i) => i !== index));
     } else {
-      setFilters([{ column: 'All Columns', value: '', addressType: 'All', subType: 'All', rangeStart: '', rangeEnd: '' }]);
+      setFilters([{ column: 'All Columns', value: '', addressType: 'All', subType: 'All', rangeStart: '', rangeEnd: '', searchMode: 'NORMAL' }]);
     }
   };
 
@@ -2471,117 +2705,7 @@ const AdminDashboard = () => {
 
   const filteredPatients = patients.filter(patient => {
     return filters.every(filter => {
-      const searchColumn = filter.column;
-
-      if (searchColumn === 'Admission Date' && filter.subType === 'Between') {
-        if (!patient.admissionDate) return false;
-        const pDate = new Date(patient.admissionDate);
-        if (filter.rangeStart && new Date(filter.rangeStart) > pDate) return false;
-        if (filter.rangeEnd && new Date(filter.rangeEnd) < pDate) return false;
-        return true;
-      }
-
-      if (searchColumn === 'Admission Time' && filter.subType === 'Between') {
-        if (!patient.admissionTime) return false;
-        const pTimeStr = patient.admissionTime.substring(0, 5); // "HH:MM"
-        if (filter.rangeStart && filter.rangeStart > pTimeStr) return false;
-        if (filter.rangeEnd && filter.rangeEnd < pTimeStr) return false;
-        return true;
-      }
-
-      if (searchColumn === 'Admission Time' && filter.subType === 'AM') {
-        if (!patient.admissionTime) return false;
-        const hh = parseInt(patient.admissionTime.split(':')[0], 10);
-        return hh < 12;
-      }
-
-      if (searchColumn === 'Admission Time' && filter.subType === 'PM') {
-        if (!patient.admissionTime) return false;
-        const hh = parseInt(patient.admissionTime.split(':')[0], 10);
-        return hh >= 12;
-      }
-
-      const query = filter.value ? filter.value.toLowerCase().trim() : '';
-      if (!query) return true;
-
-      const checkMatch = (val, strict = false) => {
-        if (val == null) return false;
-        const strVal = val.toString().toLowerCase();
-        if (strict) {
-          return strVal === query || strVal.startsWith(query);
-        }
-        return strVal.includes(query);
-      };
-
-      if (searchColumn === 'All Columns') {
-        return (
-          checkMatch(patient.patientId) ||
-          checkMatch(patient.patientName) ||
-          checkMatch(patient.age) ||
-          checkMatch(patient.gender, true) ||
-          checkMatch(patient.caseType, true) ||
-          checkMatch(patient.arNo) ||
-          checkMatch(patient.aadharNo) ||
-          checkMatch(patient.mobileNo) ||
-          checkMatch(patient.wardName) ||
-          checkMatch(patient.admissionDate) ||
-          checkMatch(patient.admissionTime) ||
-          checkMatch(patient.occupation) ||
-          checkMatch(patient.income) ||
-          checkMatch(patient.motherName) ||
-          checkMatch(patient.caretakerName) ||
-          checkMatch(patient.address) ||
-          checkMatch(patient.status, true)
-        );
-      }
-
-      const valueToCheck = (() => {
-        switch (searchColumn) {
-          case 'Patient ID': return patient.patientId;
-          case 'Name': return patient.patientName;
-          case 'Age': return patient.age;
-          case 'Gender': return patient.gender;
-          case 'Case Type': return patient.caseType;
-          case 'AR No': return patient.arNo;
-          case 'Aadhar No': return patient.aadharNo;
-          case 'Mobile': return patient.mobileNo;
-          case 'Ward': return patient.wardName;
-          case 'Admission Date':
-            if (!patient.admissionDate) return '';
-            const dParts = patient.admissionDate.split('-'); // YYYY-MM-DD
-            if (filter.subType === 'Year') return dParts[0];
-            if (filter.subType === 'Month') return dParts[1];
-            if (filter.subType === 'Date') return dParts[2];
-            return patient.admissionDate;
-          case 'Admission Time':
-            if (!patient.admissionTime) return '';
-            const tParts = patient.admissionTime.split(':'); // HH:MM:SS
-            const hh = parseInt(tParts[0], 10);
-            if (filter.subType === 'Hour') {
-              const h12 = (hh % 12 || 12).toString();
-              return [h12, h12.padStart(2, '0')].join(',');
-            }
-            if (filter.subType === 'Minute') return tParts[1];
-            return formatTime12Hour(patient.admissionTime);
-          case 'Occupation': return patient.occupation;
-          case 'Income': return patient.income;
-          case "Relation Name": return patient.motherName;
-
-          case 'Address':
-            if (!filter.addressType || filter.addressType === 'All') return patient.address;
-            if (!patient.address) return '';
-            const parts = patient.address.split(',').map(s => s.trim());
-            if (filter.addressType === 'Village') return parts[1] || '';
-            if (filter.addressType === 'Taluk') return parts[2] || '';
-            if (filter.addressType === 'District') return parts[3] || '';
-            return patient.address;
-          case 'Status': return patient.status;
-          default: return '';
-        }
-      })();
-
-      const isStrictColumn = ['Case Type', 'Gender', 'Status', 'Ward'].includes(searchColumn);
-      return checkMatch(valueToCheck, isStrictColumn);
+      return evaluateFilterMatch(patient, patients, filter, getRecordColumnValue);
     });
   });
 
@@ -2616,93 +2740,7 @@ const isPatientActive = (p) => {
 
   const filteredActivePatients = activePatients.filter(isPatientActive).filter(patient => {
     return filters.every(filter => {
-      const searchColumn = filter.column;
-      if (searchColumn === 'Admission Date' && filter.subType === 'Between') {
-        if (!patient.admissionDate) return false;
-        const pDate = new Date(patient.admissionDate);
-        if (filter.rangeStart && new Date(filter.rangeStart) > pDate) return false;
-        if (filter.rangeEnd && new Date(filter.rangeEnd) < pDate) return false;
-        return true;
-      }
-      if (searchColumn === 'Admission Time' && filter.subType === 'Between') {
-        if (!patient.admissionTime) return false;
-        const pTimeStr = patient.admissionTime.substring(0, 5);
-        if (filter.rangeStart && filter.rangeStart > pTimeStr) return false;
-        if (filter.rangeEnd && filter.rangeEnd < pTimeStr) return false;
-        return true;
-      }
-      if (searchColumn === 'Admission Time' && filter.subType === 'AM') {
-        return patient.admissionTime && parseInt(patient.admissionTime.split(':')[0], 10) < 12;
-      }
-      if (searchColumn === 'Admission Time' && filter.subType === 'PM') {
-        return patient.admissionTime && parseInt(patient.admissionTime.split(':')[0], 10) >= 12;
-      }
-      const query = filter.value ? filter.value.toLowerCase().trim() : '';
-      if (!query) return true;
-      const checkMatch = (val, strict = false) => {
-        if (val == null) return false;
-        const strVal = val.toString().toLowerCase();
-        return strict ? (strVal === query || strVal.startsWith(query)) : strVal.includes(query);
-      };
-      if (searchColumn === 'All Columns') {
-        return (
-          checkMatch(patient.patientId) || checkMatch(patient.patientName) || checkMatch(patient.age) ||
-          checkMatch(patient.gender, true) || checkMatch(patient.caseType, true) || checkMatch(patient.arNo) ||
-          checkMatch(patient.aadharNo) || checkMatch(patient.mobileNo) || checkMatch(patient.wardName) ||
-          checkMatch(patient.admissionDate) || checkMatch(patient.admissionTime) || checkMatch(patient.occupation) ||
-          checkMatch(patient.income) ||
-          checkMatch(patient.motherName) || checkMatch(patient.address)
-        );
-      }
-      const valueToCheck = (() => {
-        switch (searchColumn) {
-          case 'Patient ID': return patient.patientId;
-          case 'Name': return patient.patientName;
-          case 'Age': return patient.age;
-          case 'Gender': return patient.gender;
-          case 'Case Type': return patient.caseType;
-          case 'AR No': return patient.arNo;
-          case 'Aadhar No': return patient.aadharNo;
-          case 'Mobile': return patient.mobileNo;
-          case 'Ward': return patient.wardName;
-          case 'Admission Date':
-            if (!patient.admissionDate) return '';
-            const dParts = patient.admissionDate.split('-');
-            if (filter.subType === 'Year') return dParts[0];
-            if (filter.subType === 'Month') return dParts[1];
-            if (filter.subType === 'Date') return dParts[2];
-            return patient.admissionDate;
-          case 'Admission Time':
-            if (!patient.admissionTime) return '';
-            const tParts = patient.admissionTime.split(':');
-            const hh = parseInt(tParts[0], 10);
-            if (filter.subType === 'Hour') {
-              const h12 = (hh % 12 || 12).toString();
-              return [h12, h12.padStart(2, '0')].join(',');
-            }
-            if (filter.subType === 'Minute') return tParts[1];
-            return formatTime12Hour(patient.admissionTime);
-          case 'Occupation': return patient.occupation;
-          case 'Income': return patient.income;
-          case "Relation Name": return patient.motherName;
-
-          case 'Address':
-            if (!filter.addressType || filter.addressType === 'All') return patient.address;
-            if (!patient.address) return '';
-            const parts = patient.address.split(',').map(s => s.trim());
-            if (filter.addressType === 'Village') return parts[1] || '';
-            if (filter.addressType === 'Taluk') return parts[2] || '';
-            if (filter.addressType === 'District') return parts[3] || '';
-            return patient.address;
-          default: return '';
-        }
-      })();
-      const isStrictColumn = ['Case Type', 'Gender', 'Ward'].includes(searchColumn);
-      return (() => {
-        if (valueToCheck == null) return false;
-        const strVal = valueToCheck.toString().toLowerCase();
-        return isStrictColumn ? (strVal === query || strVal.startsWith(query)) : strVal.includes(query);
-      })();
+      return evaluateFilterMatch(patient, activePatients, filter, getRecordColumnValue);
     });
   });
 
@@ -2790,7 +2828,11 @@ const isPatientActive = (p) => {
     });
   });
 
-  const filteredDischargeRecords = dischargeRecords;
+  const filteredDischargeRecords = dischargeRecords.filter(record => {
+    return filters.every(filter => {
+      return evaluateFilterMatch(record, dischargeRecords, filter, getDischargeColumnValue);
+    });
+  });
 
   // Memoized datasets sorted in descending order (இறங்கு வரிசை Z-A, 10,9,8,7,6...)
   const sortedFilteredPatients = React.useMemo(() => {
@@ -4267,8 +4309,8 @@ const isPatientActive = (p) => {
 
           {(activeTab === 'RECORDS' || activeTab === 'DISCHARGE_RECORDS' || activeTab === 'ACTIVE_PATIENTS' || activeTab === 'DESTINATION_RECORDS') && viewMode !== 'PRINT' && (
             <div className="records-view">
-              {activeTab === 'DISCHARGE_RECORDS' ? (
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '1rem', alignItems: 'flex-end', backgroundColor: '#f8fafc', padding: '1.25rem', borderRadius: '0.75rem', border: '1px solid #e2e8f0', marginBottom: '1.5rem' }}>
+              {activeTab === 'DISCHARGE_RECORDS' && (
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '1rem', alignItems: 'flex-end', backgroundColor: '#f8fafc', padding: '1.25rem', borderRadius: '0.75rem', border: '1px solid #e2e8f0', marginBottom: '1.25rem' }}>
                   <div className="form-group" style={{ marginBottom: 0 }}>
                     <label style={{ fontWeight: '600', color: '#475569', fontSize: '0.85rem' }}>Discharge Date From</label>
                     <input
@@ -4339,119 +4381,169 @@ const isPatientActive = (p) => {
                     </button>
                   </div>
                 </div>
-              ) : (
-                <div className="records-controls" style={{ marginBottom: '1.5rem', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-                  {filters.map((filter, index) => (
-                    <div key={index} style={{ display: 'flex', gap: '1rem', alignItems: 'center' }}>
-                      {filter.subType === 'Between' ? (
-                        <div style={{ display: 'flex', gap: '0.5rem', flexGrow: 1 }}>
-                          <input
-                            type={filter.column === 'Admission Date' ? 'date' : 'time'}
-                            value={filter.rangeStart || ''}
-                            onChange={(e) => updateFilter(index, 'rangeStart', e.target.value)}
-                            className="search-input"
-                            style={{ width: '50%', padding: '0.75rem 1rem', borderRadius: '0.5rem', border: '1px solid var(--border-color)', fontSize: '1rem' }}
-                          />
-                          <span style={{ alignSelf: 'center' }}>to</span>
-                          <input
-                            type={filter.column === 'Admission Date' ? 'date' : 'time'}
-                            value={filter.rangeEnd || ''}
-                            onChange={(e) => updateFilter(index, 'rangeEnd', e.target.value)}
-                            className="search-input"
-                            style={{ width: '50%', padding: '0.75rem 1rem', borderRadius: '0.5rem', border: '1px solid var(--border-color)', fontSize: '1rem' }}
-                          />
-                        </div>
-                      ) : (filter.subType === 'AM' || filter.subType === 'PM') ? (
-                        <div style={{ flexGrow: 1, padding: '0.75rem 1rem', borderRadius: '0.5rem', border: '1px dashed var(--primary)', backgroundColor: 'rgba(59, 130, 246, 0.05)', color: 'var(--primary)', textAlign: 'center', fontWeight: 'bold' }}>
-                          Showing {filter.subType} Patients Only
-                        </div>
-                      ) : (
+              )}
+
+              <div className="records-controls" style={{ marginBottom: '1.5rem', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+                {filters.map((filter, index) => (
+                  <div key={index} style={{ display: 'flex', gap: '1rem', alignItems: 'center' }}>
+                    {filter.subType === 'Between' ? (
+                      <div style={{ display: 'flex', gap: '0.5rem', flexGrow: 1 }}>
+                        <input
+                          type={filter.column === 'Admission Date' || filter.column === 'Discharge Date' ? 'date' : 'time'}
+                          value={filter.rangeStart || ''}
+                          onChange={(e) => updateFilter(index, 'rangeStart', e.target.value)}
+                          className="search-input"
+                          style={{ width: '50%', padding: '0.75rem 1rem', borderRadius: '0.5rem', border: '1px solid var(--border-color)', fontSize: '1rem' }}
+                        />
+                        <span style={{ alignSelf: 'center' }}>to</span>
+                        <input
+                          type={filter.column === 'Admission Date' || filter.column === 'Discharge Date' ? 'date' : 'time'}
+                          value={filter.rangeEnd || ''}
+                          onChange={(e) => updateFilter(index, 'rangeEnd', e.target.value)}
+                          className="search-input"
+                          style={{ width: '50%', padding: '0.75rem 1rem', borderRadius: '0.5rem', border: '1px solid var(--border-color)', fontSize: '1rem' }}
+                        />
+                      </div>
+                    ) : (filter.subType === 'AM' || filter.subType === 'PM') ? (
+                      <div style={{ flexGrow: 1, padding: '0.75rem 1rem', borderRadius: '0.5rem', border: '1px dashed var(--primary)', backgroundColor: 'rgba(59, 130, 246, 0.05)', color: 'var(--primary)', textAlign: 'center', fontWeight: 'bold' }}>
+                        Showing {filter.subType} Patients Only
+                      </div>
+                    ) : (
+                      <div style={{ position: 'relative', flexGrow: 1, display: 'flex', alignItems: 'center' }}>
                         <input
                           type="text"
                           placeholder={
-                            filter.column === 'Admission Date' && filter.subType === 'Year' ? 'e.g. 2026' :
-                              filter.column === 'Admission Date' && filter.subType === 'Month' ? 'e.g. 04' :
-                                filter.column === 'Admission Date' && filter.subType === 'Date' ? 'e.g. 19' :
-                                  filter.column === 'Admission Time' && filter.subType === 'Hour' ? 'e.g. 05 or 5' :
-                                    filter.column === 'Admission Time' && filter.subType === 'Minute' ? 'e.g. 30' :
-                                      `Search by ${filter.column}...`
+                            filter.searchMode === 'DUPLICATE'
+                              ? (filter.column === 'All Columns'
+                                  ? 'Search Duplicate records... (Enter value or leave empty for all duplicates)'
+                                  : `Duplicate Record: Enter ${filter.column} to match, or leave blank to show all duplicates`)
+                              : (filter.column === 'Admission Date' && filter.subType === 'Year' ? 'e.g. 2026' :
+                                  filter.column === 'Admission Date' && filter.subType === 'Month' ? 'e.g. 04' :
+                                    filter.column === 'Admission Date' && filter.subType === 'Date' ? 'e.g. 19' :
+                                      filter.column === 'Admission Time' && filter.subType === 'Hour' ? 'e.g. 05 or 5' :
+                                        filter.column === 'Admission Time' && filter.subType === 'Minute' ? 'e.g. 30' :
+                                          `Search by ${filter.column}...`)
                           }
                           value={filter.value}
                           onChange={(e) => updateFilter(index, 'value', e.target.value)}
                           className="search-input"
-                          style={{ flexGrow: 1, padding: '0.75rem 1rem', borderRadius: '0.5rem', border: '1px solid var(--border-color)', fontSize: '1rem' }}
+                          style={{
+                            width: '100%',
+                            padding: '0.75rem 1rem',
+                            paddingRight: '165px',
+                            borderRadius: '0.5rem',
+                            border: filter.searchMode === 'DUPLICATE' ? '2px solid #7c3aed' : '1px solid var(--border-color)',
+                            backgroundColor: filter.searchMode === 'DUPLICATE' ? '#faf5ff' : 'white',
+                            fontSize: '1rem',
+                            transition: 'all 0.2s ease',
+                            boxSizing: 'border-box'
+                          }}
                         />
-                      )}
-                      <select
-                        value={filter.column}
-                        onChange={(e) => updateFilter(index, 'column', e.target.value)}
-                        style={{ padding: '0.75rem 1rem', borderRadius: '0.5rem', border: '1px solid var(--border-color)', fontSize: '1rem', backgroundColor: 'white', minWidth: '180px' }}
-                      >
-                        <option value="All Columns">All Columns</option>
-                        {FILTER_COLUMNS[activeTab]?.map(col => (
-                          <option key={col} value={col}>{col}</option>
-                        ))}
-                      </select>
-                      {filter.column === 'Address' && (
-                        <select
-                          value={filter.addressType || 'All'}
-                          onChange={(e) => updateFilter(index, 'addressType', e.target.value)}
-                          style={{ padding: '0.75rem 1rem', borderRadius: '0.5rem', border: '1px solid var(--border-color)', fontSize: '1rem', backgroundColor: 'white', minWidth: '150px' }}
+                        <label
+                          style={{
+                            position: 'absolute',
+                            right: '8px',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '6px',
+                            padding: '4px 10px',
+                            borderRadius: '6px',
+                            backgroundColor: filter.searchMode === 'DUPLICATE' ? '#7c3aed' : '#f1f5f9',
+                            color: filter.searchMode === 'DUPLICATE' ? '#ffffff' : '#475569',
+                            border: filter.searchMode === 'DUPLICATE' ? '1px solid #6d28d9' : '1px solid #cbd5e1',
+                            fontSize: '0.82rem',
+                            fontWeight: 700,
+                            cursor: 'pointer',
+                            userSelect: 'none',
+                            whiteSpace: 'nowrap',
+                            transition: 'all 0.2s ease'
+                          }}
+                          title="Click to toggle Duplicate Record mode"
                         >
-                          <option value="All">Full Address</option>
-                          <option value="Village">Village / Town</option>
-                          <option value="Taluk">Taluk</option>
-                          <option value="District">District</option>
-                        </select>
-                      )}
-                      {(filter.column === 'Admission Date' || filter.column === 'Discharge Date') && (
-                        <select
-                          value={filter.subType || 'All'}
-                          onChange={(e) => updateFilter(index, 'subType', e.target.value)}
-                          style={{ padding: '0.75rem 1rem', borderRadius: '0.5rem', border: '1px solid var(--border-color)', fontSize: '1rem', backgroundColor: 'white', minWidth: '130px' }}
-                        >
-                          <option value="All">Exact Date</option>
-                          <option value="Date">Day</option>
-                          <option value="Month">Month</option>
-                          <option value="Year">Year</option>
-                          <option value="Between">Between (Range)</option>
-                        </select>
-                      )}
-                      {(filter.column === 'Admission Time' || filter.column === 'Discharge Time') && (
-                        <select
-                          value={filter.subType || 'All'}
-                          onChange={(e) => updateFilter(index, 'subType', e.target.value)}
-                          style={{ padding: '0.75rem 1rem', borderRadius: '0.5rem', border: '1px solid var(--border-color)', fontSize: '1rem', backgroundColor: 'white', minWidth: '130px' }}
-                        >
-                          <option value="All">Exact Time</option>
-                          <option value="Hour">Hour</option>
-                          <option value="Minute">Minute</option>
-                          <option value="AM">Morning (AM)</option>
-                          <option value="PM">Evening (PM)</option>
-                          <option value="Between">Between (Range)</option>
-                        </select>
-                      )}
-                      {filters.length > 1 && (
-                        <button
-                          onClick={() => removeFilter(index)}
-                          style={{ padding: '0.75rem', borderRadius: '0.5rem', border: 'none', backgroundColor: '#fee2e2', color: '#ef4444', cursor: 'pointer', fontWeight: 'bold' }}
-                          title="Remove Filter"
-                        >
-                          X
-                        </button>
-                      )}
-                    </div>
-                  ))}
-                  <div>
-                    <button
-                      onClick={addFilter}
-                      style={{ padding: '0.5rem 1rem', borderRadius: '0.5rem', border: '1px dashed var(--primary)', backgroundColor: 'transparent', color: 'var(--primary)', cursor: 'pointer', fontWeight: '500', fontSize: '0.9rem' }}
+                          <input
+                            type="checkbox"
+                            checked={filter.searchMode === 'DUPLICATE'}
+                            onChange={(e) => updateFilter(index, 'searchMode', e.target.checked ? 'DUPLICATE' : 'NORMAL')}
+                            style={{ cursor: 'pointer', width: '15px', height: '15px', accentColor: '#7c3aed' }}
+                          />
+                          <span>Duplicate Record</span>
+                        </label>
+                      </div>
+                    )}
+                    <select
+                      value={filter.column}
+                      onChange={(e) => updateFilter(index, 'column', e.target.value)}
+                      style={{ padding: '0.75rem 1rem', borderRadius: '0.5rem', border: '1px solid var(--border-color)', fontSize: '1rem', backgroundColor: 'white', minWidth: '180px' }}
                     >
-                      + Add Filter
-                    </button>
+                      <option value="All Columns">All Columns</option>
+                      {FILTER_COLUMNS[activeTab]?.map(col => (
+                        <option key={col} value={col}>{col}</option>
+                      ))}
+                    </select>
+                    {filter.column === 'Address' && (
+                      <select
+                        value={filter.addressType || 'All'}
+                        onChange={(e) => updateFilter(index, 'addressType', e.target.value)}
+                        style={{ padding: '0.75rem 1rem', borderRadius: '0.5rem', border: '1px solid var(--border-color)', fontSize: '1rem', backgroundColor: 'white', minWidth: '150px' }}
+                      >
+                        <option value="All">Full Address</option>
+                        <option value="Village">Village / Town</option>
+                        <option value="Taluk">Taluk</option>
+                        <option value="District">District</option>
+                      </select>
+                    )}
+                    {(filter.column === 'Admission Date' || filter.column === 'Discharge Date') && (
+                      <select
+                        value={filter.subType || 'All'}
+                        onChange={(e) => updateFilter(index, 'subType', e.target.value)}
+                        style={{ padding: '0.75rem 1rem', borderRadius: '0.5rem', border: '1px solid var(--border-color)', fontSize: '1rem', backgroundColor: 'white', minWidth: '130px' }}
+                      >
+                        <option value="All">Exact Date</option>
+                        <option value="Date">Day</option>
+                        <option value="Month">Month</option>
+                        <option value="Year">Year</option>
+                        <option value="Between">Between (Range)</option>
+                      </select>
+                    )}
+                    {(filter.column === 'Admission Time' || filter.column === 'Discharge Time') && (
+                      <select
+                        value={filter.subType || 'All'}
+                        onChange={(e) => updateFilter(index, 'subType', e.target.value)}
+                        style={{ padding: '0.75rem 1rem', borderRadius: '0.5rem', border: '1px solid var(--border-color)', fontSize: '1rem', backgroundColor: 'white', minWidth: '130px' }}
+                      >
+                        <option value="All">Exact Time</option>
+                        <option value="Hour">Hour</option>
+                        <option value="Minute">Minute</option>
+                        <option value="AM">Morning (AM)</option>
+                        <option value="PM">Evening (PM)</option>
+                        <option value="Between">Between (Range)</option>
+                      </select>
+                    )}
+                    {filters.length > 1 && (
+                      <button
+                        onClick={() => removeFilter(index)}
+                        style={{ padding: '0.75rem', borderRadius: '0.5rem', border: 'none', backgroundColor: '#fee2e2', color: '#ef4444', cursor: 'pointer', fontWeight: 'bold' }}
+                        title="Remove Filter"
+                      >
+                        X
+                      </button>
+                    )}
                   </div>
+                ))}
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem' }}>
+                  <button
+                    onClick={addFilter}
+                    style={{ padding: '0.5rem 1rem', borderRadius: '0.5rem', border: '1px dashed var(--primary)', backgroundColor: 'transparent', color: 'var(--primary)', cursor: 'pointer', fontWeight: '500', fontSize: '0.9rem' }}
+                  >
+                    + Add Filter
+                  </button>
+                  {filters.some(f => f.searchMode === 'DUPLICATE') && (
+                    <span style={{ fontSize: '0.85rem', fontWeight: 600, color: '#7c3aed', backgroundColor: '#f5f3ff', border: '1px solid #ddd6fe', padding: '0.35rem 0.75rem', borderRadius: '6px' }}>
+                      📑 Duplicate Record Search Active — Showing duplicate records only (View-Only)
+                    </span>
+                  )}
                 </div>
-              )}
+              </div>
 
               {activeTab === 'RECORDS' && (
                 <>
