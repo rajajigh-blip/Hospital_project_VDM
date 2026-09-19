@@ -166,17 +166,17 @@ const OfficialLoginPage = () => {
             {successMsg && <div className="success-message-banner">{successMsg}</div>}
             
             <div className="form-group otp-section">
-              <label>{'Enter 6-Digit OTP from Email'}</label>
+              <label>{'Enter 4-Digit OTP from Email'}</label>
               <div style={{ display: 'flex', gap: '0.5rem' }}>
                 <input 
                   type="text" 
-                  placeholder="000000" 
+                  placeholder="0000" 
                   value={otp}
-                  onChange={(e) => setOtp(e.target.value)}
-                  maxLength="6"
+                  onChange={(e) => setOtp(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                  maxLength="4"
                   required
                   autoFocus
-                  style={{ flex: 1, padding: '0.75rem', borderRadius: '0.5rem', border: '1px solid #ccc', textAlign: 'center', fontSize: '1.25rem', letterSpacing: '0.2em' }}
+                  style={{ flex: 1, padding: '0.75rem', borderRadius: '0.5rem', border: '1px solid #ccc', textAlign: 'center', fontSize: '1.25rem', letterSpacing: '0.3em', fontWeight: 'bold' }}
                 />
               </div>
             </div>

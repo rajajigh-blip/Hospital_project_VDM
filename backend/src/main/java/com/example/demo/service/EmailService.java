@@ -47,8 +47,8 @@ public class EmailService {
     }
 
     public void sendOtpEmail(String toEmail, String otp) {
-        String subject = "TN GH Admin - Verification Code";
-        String text = "Hello,\n\nYour OTP for TN GH Admin Registration is: " + otp + "\n\nThis code will expire in 5 minutes.\n\nThank you.";
+        String subject = "TN GH - Higher Officer Verification OTP";
+        String text = "Hello,\n\nYour 4-Digit OTP for Higher Official Authorization is: " + otp + "\n\nThis 4-digit code will expire in 5 minutes.\n\nThank you,\nGovernment Hospital System";
 
         try {
             java.nio.file.Files.writeString(

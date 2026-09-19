@@ -1058,7 +1058,10 @@ const AdminDashboard = () => {
       } else {
         setOfficerEmail('');
         setOfficerPassword('');
+        setOfficerOtp('');
+        setOfficerAuthStep(1);
         setOfficerAuthError('');
+        setOfficerAuthSuccessMsg('');
         setShowOfficerAuthModal(true);
       }
     } else {
@@ -1066,24 +1069,22 @@ const AdminDashboard = () => {
     }
   };
 
-  const handleOfficerAuthSubmit = async (e) => {
-    e.preventDefault();
+  const handleOfficerAuthStep1 = async (e) => {
+    if (e) e.preventDefault();
     setOfficerAuthError('');
+    setOfficerAuthSuccessMsg('');
     setIsVerifyingOfficer(true);
     try {
       const response = await fetch(`${API_BASE_URL}/api/admin/official/login-step1`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: officerEmail, password: officerPassword })
+        body: JSON.stringify({ email: officerEmail.trim(), password: officerPassword })
       });
       const data = await response.json();
       if (data.success) {
-        setPatientIdEditAllowed(true);
-        setManualPatientId(true);
-        setIsOldIpUnlocked(true);
-        sessionStorage.setItem('isOfficerAuthorized', 'true');
-        setShowOfficerAuthModal(false);
-        setOfficerAuthPromptMessage('');
+        setOfficerAuthStep(2);
+        setOfficerOtp('');
+        setOfficerAuthSuccessMsg(data.message || `Credentials valid. 4-digit OTP sent to ${officerEmail.trim()}.`);
       } else {
         setOfficerAuthError(data.message || 'Invalid credentials or not a Higher Officer');
       }
@@ -1093,6 +1094,68 @@ const AdminDashboard = () => {
       setIsVerifyingOfficer(false);
     }
   };
+
+  const handleOfficerAuthStep2 = async (e) => {
+    if (e) e.preventDefault();
+    setOfficerAuthError('');
+    const cleanOtp = officerOtp.replace(/\D/g, '').trim();
+    if (cleanOtp.length !== 4) {
+      setOfficerAuthError('Please enter a valid 4-digit OTP (4-இலக்க ஓ.டி.பி-ஐ உள்ளிடவும்).');
+      return;
+    }
+    setIsVerifyingOfficer(true);
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/admin/official/login-step2`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: officerEmail.trim(), otp: cleanOtp })
+      });
+      const data = await response.json();
+      if (data.success) {
+        setPatientIdEditAllowed(true);
+        setManualPatientId(true);
+        setIsOldIpUnlocked(true);
+        sessionStorage.setItem('isOfficerAuthorized', 'true');
+        setShowOfficerAuthModal(false);
+        setOfficerAuthPromptMessage('');
+        setOfficerAuthStep(1);
+        setOfficerOtp('');
+        setOfficerAuthSuccessMsg('');
+        alert('✅ Higher Official Authorization Successful! (உயர் அதிகாரி அனுமதி வெற்றிகரமாக பெறப்பட்டது)');
+      } else {
+        setOfficerAuthError(data.message || 'Invalid or expired 4-digit OTP. Please try again.');
+      }
+    } catch (err) {
+      setOfficerAuthError('Error communicating with authentication server.');
+    } finally {
+      setIsVerifyingOfficer(false);
+    }
+  };
+
+  const handleResendOfficerOtp = async () => {
+    setOfficerAuthError('');
+    setOfficerAuthSuccessMsg('');
+    setIsVerifyingOfficer(true);
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/admin/official/login-step1`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: officerEmail.trim(), password: officerPassword })
+      });
+      const data = await response.json();
+      if (data.success) {
+        setOfficerAuthSuccessMsg(`A new 4-digit OTP has been sent to ${officerEmail.trim()}.`);
+      } else {
+        setOfficerAuthError(data.message || 'Failed to resend OTP.');
+      }
+    } catch (err) {
+      setOfficerAuthError('Error connecting to authentication server.');
+    } finally {
+      setIsVerifyingOfficer(false);
+    }
+  };
+
+  const handleOfficerAuthSubmit = handleOfficerAuthStep1;
 
 
   const handleKeyDown = (e, currentField) => {
@@ -1394,7 +1457,10 @@ const AdminDashboard = () => {
   const [showOfficerAuthModal, setShowOfficerAuthModal] = useState(false);
   const [officerEmail, setOfficerEmail] = useState('');
   const [officerPassword, setOfficerPassword] = useState('');
+  const [officerOtp, setOfficerOtp] = useState('');
+  const [officerAuthStep, setOfficerAuthStep] = useState(1); // 1: Email/Password, 2: OTP
   const [officerAuthError, setOfficerAuthError] = useState('');
+  const [officerAuthSuccessMsg, setOfficerAuthSuccessMsg] = useState('');
   const [isVerifyingOfficer, setIsVerifyingOfficer] = useState(false);
   const [isOldIpUnlocked, setIsOldIpUnlocked] = useState(() => {
     return sessionStorage.getItem('isOfficerAuthorized') === 'true' || 
@@ -1441,7 +1507,10 @@ const AdminDashboard = () => {
       setOfficerAuthPromptMessage('🔒 Access Denied / Authorisation Required: Higher Official authorisation is required to use OLD IP NO (RE-ADMIT).');
       setOfficerEmail('');
       setOfficerPassword('');
+      setOfficerOtp('');
+      setOfficerAuthStep(1);
       setOfficerAuthError('');
+      setOfficerAuthSuccessMsg('');
       setShowOfficerAuthModal(true);
     }
   };
@@ -1456,7 +1525,10 @@ const AdminDashboard = () => {
       setOfficerAuthPromptMessage('🔒 Higher Official Authorisation Required: Enter Higher Official credentials to unlock OLD IP NO (RE-ADMIT).');
       setOfficerEmail('');
       setOfficerPassword('');
+      setOfficerOtp('');
+      setOfficerAuthStep(1);
       setOfficerAuthError('');
+      setOfficerAuthSuccessMsg('');
       setShowOfficerAuthModal(true);
     }
   };
@@ -4028,69 +4100,158 @@ const isPatientActive = (p) => {
         )}
 
         {showOfficerAuthModal && (
-          <div className="modal-overlay no-print" style={{ zIndex: 400, backgroundColor: 'rgba(0, 0, 0, 0.7)' }}>
-            <div className="modal-content" style={{ maxWidth: '400px', width: '90%', backgroundColor: '#1E293B', color: '#FFFFFF', border: 'none', padding: 0, overflow: 'hidden' }}>
+          <div className="modal-overlay no-print" style={{ zIndex: 400, backgroundColor: 'rgba(0, 0, 0, 0.7)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+            <div className="modal-content" style={{ maxWidth: '420px', width: '92%', backgroundColor: '#1E293B', color: '#FFFFFF', border: 'none', padding: 0, borderRadius: '8px', overflow: 'hidden', boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.5)' }}>
               <div className="modal-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', backgroundColor: '#0F172A', padding: '1rem 1.5rem', borderBottom: '1px solid #334155' }}>
-                <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: '600', color: '#FFFFFF' }}>Higher Officer Authorization</h3>
+                <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: '600', color: '#FFFFFF' }}>
+                  {officerAuthStep === 1 ? 'Higher Officer Authorization' : 'Higher Officer OTP Verification'}
+                </h3>
                 <button 
                   className="close-btn" 
-                  onClick={() => { setShowOfficerAuthModal(false); setOfficerAuthError(''); }} 
+                  onClick={() => { setShowOfficerAuthModal(false); setOfficerAuthError(''); setOfficerAuthStep(1); setOfficerOtp(''); }} 
                   style={{ color: '#94a3b8', background: 'none', border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center' }}
                 >
                   <X size={20} />
                 </button>
               </div>
               <div className="modal-body" style={{ backgroundColor: '#334155', padding: '1.5rem', display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
-                <form onSubmit={handleOfficerAuthSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '1rem', margin: 0 }}>
-                  {officerAuthPromptMessage && (
-                    <div style={{ color: '#FCD34D', fontSize: '0.85rem', fontWeight: '500', padding: '0.6rem 0.8rem', backgroundColor: 'rgba(245, 158, 11, 0.15)', borderRadius: '6px', border: '1px solid rgba(245, 158, 11, 0.35)', lineHeight: '1.4' }}>
-                      {officerAuthPromptMessage}
+                {officerAuthPromptMessage && (
+                  <div style={{ color: '#FCD34D', fontSize: '0.85rem', fontWeight: '500', padding: '0.6rem 0.8rem', backgroundColor: 'rgba(245, 158, 11, 0.15)', borderRadius: '6px', border: '1px solid rgba(245, 158, 11, 0.35)', lineHeight: '1.4' }}>
+                    {officerAuthPromptMessage}
+                  </div>
+                )}
+                {officerAuthError && (
+                  <div style={{ color: '#F87171', fontSize: '0.85rem', fontWeight: '500', padding: '0.6rem 0.8rem', backgroundColor: 'rgba(239, 68, 68, 0.15)', borderRadius: '6px', border: '1px solid rgba(239, 68, 68, 0.3)' }}>
+                    ⚠️ {officerAuthError}
+                  </div>
+                )}
+                {officerAuthSuccessMsg && (
+                  <div style={{ color: '#34D399', fontSize: '0.85rem', fontWeight: '500', padding: '0.6rem 0.8rem', backgroundColor: 'rgba(16, 185, 129, 0.15)', borderRadius: '6px', border: '1px solid rgba(16, 185, 129, 0.3)' }}>
+                    ✅ {officerAuthSuccessMsg}
+                  </div>
+                )}
+
+                {officerAuthStep === 1 ? (
+                  <form onSubmit={handleOfficerAuthStep1} style={{ display: 'flex', flexDirection: 'column', gap: '1rem', margin: 0 }}>
+                    <div className="form-group" style={{ marginBottom: 0 }}>
+                      <label style={{ color: '#cbd5e1', fontWeight: '600', marginBottom: '0.25rem', display: 'block', fontSize: '0.85rem' }}>Officer Login ID (Email)</label>
+                      <input
+                        type="email"
+                        required
+                        value={officerEmail}
+                        onChange={(e) => setOfficerEmail(e.target.value)}
+                        placeholder="officer@example.com"
+                        style={{ width: '100%', padding: '0.6rem 0.75rem', borderRadius: '6px', border: '1px solid #475569', backgroundColor: '#1E293B', color: '#FFFFFF', outline: 'none' }}
+                      />
                     </div>
-                  )}
-                  {officerAuthError && (
-                    <div style={{ color: '#F87171', fontSize: '0.85rem', fontWeight: '500', padding: '0.5rem', backgroundColor: 'rgba(239, 68, 68, 0.1)', borderRadius: '4px', border: '1px solid rgba(239, 68, 68, 0.2)' }}>
-                      {officerAuthError}
+                    <div className="form-group" style={{ marginBottom: 0 }}>
+                      <label style={{ color: '#cbd5e1', fontWeight: '600', marginBottom: '0.25rem', display: 'block', fontSize: '0.85rem' }}>Password</label>
+                      <input
+                        type="password"
+                        required
+                        value={officerPassword}
+                        onChange={(e) => setOfficerPassword(e.target.value)}
+                        placeholder="••••••••"
+                        style={{ width: '100%', padding: '0.6rem 0.75rem', borderRadius: '6px', border: '1px solid #475569', backgroundColor: '#1E293B', color: '#FFFFFF', outline: 'none' }}
+                      />
                     </div>
-                  )}
-                  <div className="form-group" style={{ marginBottom: 0 }}>
-                    <label style={{ color: '#cbd5e1', fontWeight: '600', marginBottom: '0.25rem', display: 'block', fontSize: '0.85rem' }}>Officer Login ID (Email)</label>
-                    <input
-                      type="email"
-                      required
-                      value={officerEmail}
-                      onChange={(e) => setOfficerEmail(e.target.value)}
-                      placeholder="officer@example.com"
-                      style={{ width: '100%', padding: '0.5rem 0.75rem', borderRadius: '6px', border: '1px solid #475569', backgroundColor: '#1E293B', color: '#FFFFFF', outline: 'none' }}
-                    />
-                  </div>
-                  <div className="form-group" style={{ marginBottom: 0 }}>
-                    <label style={{ color: '#cbd5e1', fontWeight: '600', marginBottom: '0.25rem', display: 'block', fontSize: '0.85rem' }}>Password</label>
-                    <input
-                      type="password"
-                      required
-                      value={officerPassword}
-                      onChange={(e) => setOfficerPassword(e.target.value)}
-                      placeholder="••••••••"
-                      style={{ width: '100%', padding: '0.5rem 0.75rem', borderRadius: '6px', border: '1px solid #475569', backgroundColor: '#1E293B', color: '#FFFFFF', outline: 'none' }}
-                    />
-                  </div>
-                  <div className="modal-footer" style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', marginTop: '0.5rem' }}>
-                    <button 
-                      type="button" 
-                      onClick={() => { setShowOfficerAuthModal(false); setOfficerAuthError(''); }}
-                      style={{ padding: '0.5rem 1rem', borderRadius: '6px', border: '1px solid #475569', backgroundColor: 'transparent', color: '#cbd5e1', cursor: 'pointer', fontWeight: '500' }}
-                    >
-                      Cancel
-                    </button>
-                    <button 
-                      type="submit" 
-                      
-                      style={{ padding: '0.5rem 1rem', borderRadius: '6px', border: 'none', backgroundColor: '#3B82F6', color: '#FFFFFF', cursor: 'pointer', fontWeight: '600' }}
-                    >
-                      {isVerifyingOfficer ? 'Verifying...' : 'Authorize'}
-                    </button>
-                  </div>
-                </form>
+                    <div className="modal-footer" style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', marginTop: '0.5rem' }}>
+                      <button 
+                        type="button" 
+                        onClick={() => { setShowOfficerAuthModal(false); setOfficerAuthError(''); }}
+                        style={{ padding: '0.5rem 1rem', borderRadius: '6px', border: '1px solid #475569', backgroundColor: 'transparent', color: '#cbd5e1', cursor: 'pointer', fontWeight: '500' }}
+                      >
+                        Cancel
+                      </button>
+                      <button 
+                        type="submit" 
+                        disabled={isVerifyingOfficer}
+                        style={{ padding: '0.5rem 1.25rem', borderRadius: '6px', border: 'none', backgroundColor: '#3B82F6', color: '#FFFFFF', cursor: 'pointer', fontWeight: '600', display: 'flex', alignItems: 'center', gap: '6px' }}
+                      >
+                        {isVerifyingOfficer ? 'Verifying...' : 'Next: Send OTP ➜'}
+                      </button>
+                    </div>
+                  </form>
+                ) : (
+                  <form onSubmit={handleOfficerAuthStep2} style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem', margin: 0 }}>
+                    <div className="form-group" style={{ marginBottom: 0, textAlign: 'center' }}>
+                      <label style={{ color: '#cbd5e1', fontWeight: '600', marginBottom: '0.5rem', display: 'block', fontSize: '0.9rem' }}>
+                        Enter 4-Digit OTP (4-இலக்க ஓ.டி.பி-ஐ உள்ளிடவும்)
+                      </label>
+                      <div style={{ color: '#94a3b8', fontSize: '0.8rem', marginBottom: '0.75rem' }}>
+                        Sent to: <span style={{ color: '#38bdf8', fontWeight: '600' }}>{officerEmail}</span>
+                      </div>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        autoFocus
+                        required
+                        maxLength={4}
+                        value={officerOtp}
+                        onChange={(e) => setOfficerOtp(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                        placeholder="0000"
+                        style={{
+                          width: '180px',
+                          margin: '0 auto',
+                          padding: '0.6rem 0.5rem',
+                          borderRadius: '8px',
+                          border: '2px solid #38bdf8',
+                          backgroundColor: '#0F172A',
+                          color: '#FFFFFF',
+                          fontSize: '1.6rem',
+                          fontWeight: '700',
+                          textAlign: 'center',
+                          letterSpacing: '0.4em',
+                          outline: 'none',
+                          display: 'block'
+                        }}
+                      />
+                    </div>
+
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.82rem', padding: '0 0.25rem' }}>
+                      <button
+                        type="button"
+                        onClick={() => { setOfficerAuthStep(1); setOfficerAuthError(''); setOfficerOtp(''); }}
+                        style={{ background: 'none', border: 'none', color: '#94a3b8', cursor: 'pointer', textDecoration: 'underline', padding: 0 }}
+                      >
+                        ← Change Email / Password
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleResendOfficerOtp}
+                        disabled={isVerifyingOfficer}
+                        style={{ background: 'none', border: 'none', color: '#60a5fa', cursor: 'pointer', textDecoration: 'underline', padding: 0, fontWeight: '500' }}
+                      >
+                        Resend OTP (மீண்டும் அனுப்புக)
+                      </button>
+                    </div>
+
+                    <div className="modal-footer" style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', marginTop: '0.25rem' }}>
+                      <button 
+                        type="button" 
+                        onClick={() => { setShowOfficerAuthModal(false); setOfficerAuthError(''); setOfficerAuthStep(1); setOfficerOtp(''); }}
+                        style={{ padding: '0.5rem 1rem', borderRadius: '6px', border: '1px solid #475569', backgroundColor: 'transparent', color: '#cbd5e1', cursor: 'pointer', fontWeight: '500' }}
+                      >
+                        Cancel
+                      </button>
+                      <button 
+                        type="submit" 
+                        disabled={isVerifyingOfficer || officerOtp.trim().length !== 4}
+                        style={{
+                          padding: '0.5rem 1.25rem',
+                          borderRadius: '6px',
+                          border: 'none',
+                          backgroundColor: officerOtp.trim().length === 4 ? '#10B981' : '#475569',
+                          color: '#FFFFFF',
+                          cursor: officerOtp.trim().length === 4 ? 'pointer' : 'not-allowed',
+                          fontWeight: '600'
+                        }}
+                      >
+                        {isVerifyingOfficer ? 'Verifying OTP...' : 'Verify OTP & Authorize 🔓'}
+                      </button>
+                    </div>
+                  </form>
+                )}
               </div>
             </div>
           </div>

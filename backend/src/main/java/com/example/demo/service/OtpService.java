@@ -21,22 +21,36 @@ public class OtpService {
     private final ScheduledExecutorService scheduler = Executors.newScheduledThreadPool(1);
     private final Random random = new Random();
 
-    public void generateAndSendOtp(String email) {
-        // Generate a 6 digit OTP
-        String otp = String.format("%06d", random.nextInt(1000000));
-        otpStorage.put(email, otp);
+    public String generateAndSendOtp(String email) {
+        String cleanEmail = email != null ? email.trim().toLowerCase() : "";
+        // Generate a 4 digit OTP (1000 - 9999)
+        String otp = String.format("%04d", 1000 + random.nextInt(9000));
+        otpStorage.put(cleanEmail, otp);
+        if (email != null) {
+            otpStorage.put(email.trim(), otp);
+        }
 
         // Schedule removal after 5 minutes
-        scheduler.schedule(() -> otpStorage.remove(email), 5, TimeUnit.MINUTES);
+        scheduler.schedule(() -> {
+            otpStorage.remove(cleanEmail);
+            if (email != null) otpStorage.remove(email.trim());
+        }, 5, TimeUnit.MINUTES);
 
         // Send via Email Service
         emailService.sendOtpEmail(email, otp);
+        return otp;
     }
 
     public boolean verifyOtp(String email, String inputOtp) {
-        String storedOtp = otpStorage.get(email);
-        if (storedOtp != null && storedOtp.equals(inputOtp)) {
-            otpStorage.remove(email); // OTP can only be used once
+        if (email == null || inputOtp == null) return false;
+        String cleanEmail = email.trim().toLowerCase();
+        String storedOtp = otpStorage.get(cleanEmail);
+        if (storedOtp == null) {
+            storedOtp = otpStorage.get(email.trim());
+        }
+        if (storedOtp != null && storedOtp.equals(inputOtp.trim())) {
+            otpStorage.remove(cleanEmail);
+            otpStorage.remove(email.trim());
             return true;
         }
         return false;

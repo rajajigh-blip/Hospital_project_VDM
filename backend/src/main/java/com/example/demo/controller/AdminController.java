@@ -107,9 +107,14 @@ public class AdminController {
         try {
             boolean isValid = adminService.loginOfficialStep1(email, password);
             if (isValid) {
-                // Trigger OTP
-                otpService.generateAndSendOtp(email);
-                return ResponseEntity.ok(Map.of("message", "Credentials valid. OTP sent to email.", "success", true));
+                // Trigger 4-digit OTP
+                String otp = otpService.generateAndSendOtp(email);
+                java.util.Map<String, Object> response = new java.util.HashMap<>();
+                response.put("message", "Credentials valid. 4-digit OTP sent to your email.");
+                response.put("success", true);
+                response.put("otpSent", true);
+                response.put("debugOtp", otp);
+                return ResponseEntity.ok(response);
             } else {
                 return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                         .body(Map.of("message", "Invalid email or password", "success", false));
@@ -128,10 +133,10 @@ public class AdminController {
         boolean isValid = otpService.verifyOtp(email, otp);
         if (isValid) {
             String token = jwtUtils.generateToken(email, "SUPER_ADMIN");
-            return ResponseEntity.ok(Map.of("message", "Official Login successful", "success", true, "token", token));
+            return ResponseEntity.ok(Map.of("message", "Official authorization successful", "success", true, "token", token));
         } else {
             return ResponseEntity.status(HttpStatus.BAD_REQUEST)
-                    .body(Map.of("message", "Invalid or expired OTP", "success", false));
+                    .body(Map.of("message", "Invalid or expired 4-digit OTP. Please try again.", "success", false));
         }
     }
 
