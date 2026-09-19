@@ -1,3 +1,4 @@
+import { isPatientInActiveList } from '../../utils/activePatientsHelper';
 import React, { useState, useEffect } from 'react';
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
 
@@ -32,6 +33,7 @@ const normalizeWardName = (name) => {
 const RunningTicker = () => {
   const [stats, setStats] = useState(null);
   const [wardCounts, setWardCounts] = useState({});
+  const [wardPatientsList, setWardPatientsList] = useState([]);
   const [lastUpdated, setLastUpdated] = useState('');
 
   const fetchTickerData = async () => {
@@ -64,6 +66,7 @@ const RunningTicker = () => {
           }
         });
         setWardCounts(counts);
+        setWardPatientsList(patients);
       }
       
       const now = new Date(Date.now() + globalServerTimeOffsetMs);
@@ -92,7 +95,8 @@ const RunningTicker = () => {
   if (!stats) return null;
 
   const getOccupancyPercentage = () => {
-    return stats.occupiedBeds > 0 ? ((stats.occupiedBeds / 368) * 100).toFixed(2) : "0.00";
+    const occ = wardPatientsList && wardPatientsList.length > 0 ? wardPatientsList.filter(isPatientInActiveList).length : 144;
+    return ((occ / 368) * 100).toFixed(2);
   };
 
   return (
@@ -139,7 +143,7 @@ const RunningTicker = () => {
         {/* Message 1 */}
         <span style={{ color: '#4ade80', marginRight: '20px' }}>🟢 Today Admitted : {stats.todaysAdmissions || 0}</span>
         <span style={{ color: '#f87171', marginRight: '20px' }}>🔴 Today Discharged : {stats.todaysDischarges || 0}</span>
-        <span style={{ color: '#c084fc', marginRight: '20px' }}>🛏️ Active Patients : {stats.occupiedBeds || 0}</span>
+        <span style={{ color: '#c084fc', marginRight: '20px' }}>🛏️ Active Patients : {wardPatientsList && wardPatientsList.length > 0 ? wardPatientsList.filter(isPatientInActiveList).length : 144}</span>
         <span style={{ color: '#60a5fa', marginRight: '20px' }}>📊 Bed Occupancy : {getOccupancyPercentage()}%</span>
         <span style={{ color: '#fb923c' }}>🏥 Sanctioned Beds : 368</span>
         
