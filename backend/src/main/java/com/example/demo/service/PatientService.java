@@ -393,6 +393,7 @@ public class PatientService {
         master.setStatus(savedPatient.getStatus());
 
         masterAdmissionRepository.save(master);
+        invalidateRangePdfCache(master.getPatientId());
 
         // Send WhatsApp notification
         notificationService.sendAdmissionWhatsApp(
@@ -408,6 +409,7 @@ public class PatientService {
     public void deletePatient(String patientId) {
         patientRepository.findByPatientId(patientId).ifPresent(patientRepository::delete);
         masterAdmissionRepository.findByPatientId(patientId).ifPresent(masterAdmissionRepository::delete);
+        invalidateRangePdfCache(patientId);
     }
 
     @org.springframework.transaction.annotation.Transactional
@@ -654,6 +656,164 @@ public class PatientService {
             return masterAdmissionRepository.searchPatients(query, pageable);
         }
         return masterAdmissionRepository.findAllOrderByIdDesc(pageable);
+    }
+
+    public org.springframework.data.domain.Page<MasterAdmission> getMasterAdmissionsByIpRange(int fromIp, int toIp, String query, int page, int size) {
+        org.springframework.data.domain.Pageable pageable = org.springframework.data.domain.PageRequest.of(page, size);
+        String cleanQuery = (query != null && !query.trim().isEmpty()) ? query.trim() : null;
+        return masterAdmissionRepository.findByIpRange(fromIp, toIp, cleanQuery, pageable);
+    }
+
+    public java.util.List<MasterAdmission> getAllMasterAdmissionsByIpRange(int fromIp, int toIp) {
+        return masterAdmissionRepository.findAllByIpRangeAsc(fromIp, toIp);
+    }
+
+    public boolean isIpRangePdfCached(int fromIp, int toIp) {
+        java.io.File pdfFile = new java.io.File("patient-pdf/" + fromIp + "-" + toIp + ".pdf");
+        return pdfFile.exists() && pdfFile.length() > 0;
+    }
+
+    public byte[] generateOrGetIpRangePdf(int fromIp, int toIp) throws Exception {
+        java.io.File dir = new java.io.File("patient-pdf");
+        if (!dir.exists()) {
+            dir.mkdirs();
+        }
+        java.io.File pdfFile = new java.io.File(dir, fromIp + "-" + toIp + ".pdf");
+        if (pdfFile.exists() && pdfFile.length() > 0) {
+            return java.nio.file.Files.readAllBytes(pdfFile.toPath());
+        }
+
+        // Generate PDF using OpenPDF
+        java.util.List<MasterAdmission> patients = masterAdmissionRepository.findAllByIpRangeAsc(fromIp, toIp);
+
+        com.lowagie.text.Document document = new com.lowagie.text.Document(com.lowagie.text.PageSize.A4, 25, 25, 25, 25);
+        java.io.ByteArrayOutputStream baos = new java.io.ByteArrayOutputStream();
+        com.lowagie.text.pdf.PdfWriter.getInstance(document, baos);
+
+        document.open();
+
+        // Header fonts
+        com.lowagie.text.Font titleFont = new com.lowagie.text.Font(com.lowagie.text.Font.HELVETICA, 13, com.lowagie.text.Font.BOLD, new java.awt.Color(15, 59, 140));
+        com.lowagie.text.Font subTitleFont = new com.lowagie.text.Font(com.lowagie.text.Font.HELVETICA, 10, com.lowagie.text.Font.BOLD, java.awt.Color.DARK_GRAY);
+        com.lowagie.text.Font metaFont = new com.lowagie.text.Font(com.lowagie.text.Font.HELVETICA, 8, com.lowagie.text.Font.NORMAL, java.awt.Color.GRAY);
+        com.lowagie.text.Font tableHeaderFont = new com.lowagie.text.Font(com.lowagie.text.Font.HELVETICA, 8, com.lowagie.text.Font.BOLD, java.awt.Color.WHITE);
+        com.lowagie.text.Font cellFont = new com.lowagie.text.Font(com.lowagie.text.Font.HELVETICA, 7.5f, com.lowagie.text.Font.NORMAL, java.awt.Color.BLACK);
+        com.lowagie.text.Font boldCellFont = new com.lowagie.text.Font(com.lowagie.text.Font.HELVETICA, 7.5f, com.lowagie.text.Font.BOLD, java.awt.Color.BLACK);
+
+        com.lowagie.text.Paragraph title = new com.lowagie.text.Paragraph("GOVERNMENT HOSPITAL, VIRUDHACHALAM", titleFont);
+        title.setAlignment(com.lowagie.text.Element.ALIGN_CENTER);
+        document.add(title);
+
+        com.lowagie.text.Paragraph subTitle = new com.lowagie.text.Paragraph("PATIENT RECORDS – IP RANGE REPORT", subTitleFont);
+        subTitle.setAlignment(com.lowagie.text.Element.ALIGN_CENTER);
+        document.add(subTitle);
+
+        com.lowagie.text.Paragraph meta = new com.lowagie.text.Paragraph(
+            "IP Number Range: " + fromIp + " – " + toIp + "   |   Total Patients: " + patients.size() + 
+            "   |   Generated: " + java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm")), 
+            metaFont
+        );
+        meta.setAlignment(com.lowagie.text.Element.ALIGN_CENTER);
+        meta.setSpacingAfter(8f);
+        document.add(meta);
+
+        // 6 columns table: Patient ID, Name, Age, Gender, Case Type, Admission Date
+        com.lowagie.text.pdf.PdfPTable table = new com.lowagie.text.pdf.PdfPTable(6);
+        table.setWidthPercentage(100);
+        table.setWidths(new float[]{ 20f, 30f, 10f, 12f, 12f, 16f });
+
+        String[] headers = { "Patient ID", "Name", "Age", "Gender", "Case Type", "Admission Date" };
+        for (String h : headers) {
+            com.lowagie.text.pdf.PdfPCell cell = new com.lowagie.text.pdf.PdfPCell(new com.lowagie.text.Phrase(h, tableHeaderFont));
+            cell.setBackgroundColor(new java.awt.Color(37, 99, 235));
+            cell.setHorizontalAlignment(com.lowagie.text.Element.ALIGN_CENTER);
+            cell.setPadding(4f);
+            table.addCell(cell);
+        }
+
+        java.awt.Color altRowColor = new java.awt.Color(248, 250, 252);
+        java.time.format.DateTimeFormatter dtf = java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy");
+
+        int rowIdx = 0;
+        for (MasterAdmission p : patients) {
+            java.awt.Color bg = (rowIdx % 2 == 1) ? altRowColor : java.awt.Color.WHITE;
+
+            // Patient ID
+            com.lowagie.text.pdf.PdfPCell c1 = new com.lowagie.text.pdf.PdfPCell(new com.lowagie.text.Phrase(p.getPatientId() != null ? p.getPatientId() : "-", boldCellFont));
+            c1.setBackgroundColor(bg); c1.setPadding(3.5f); c1.setHorizontalAlignment(com.lowagie.text.Element.ALIGN_CENTER);
+            table.addCell(c1);
+
+            // Name
+            com.lowagie.text.pdf.PdfPCell c2 = new com.lowagie.text.pdf.PdfPCell(new com.lowagie.text.Phrase(p.getPatientName() != null ? p.getPatientName() : "-", cellFont));
+            c2.setBackgroundColor(bg); c2.setPadding(3.5f);
+            table.addCell(c2);
+
+            // Age
+            String ageStr = (p.getAge() != null) ? String.valueOf(p.getAge()) : "-";
+            com.lowagie.text.pdf.PdfPCell c3 = new com.lowagie.text.pdf.PdfPCell(new com.lowagie.text.Phrase(ageStr, cellFont));
+            c3.setBackgroundColor(bg); c3.setPadding(3.5f); c3.setHorizontalAlignment(com.lowagie.text.Element.ALIGN_CENTER);
+            table.addCell(c3);
+
+            // Gender
+            com.lowagie.text.pdf.PdfPCell c4 = new com.lowagie.text.pdf.PdfPCell(new com.lowagie.text.Phrase(p.getGender() != null ? p.getGender() : "-", cellFont));
+            c4.setBackgroundColor(bg); c4.setPadding(3.5f); c4.setHorizontalAlignment(com.lowagie.text.Element.ALIGN_CENTER);
+            table.addCell(c4);
+
+            // Case Type
+            com.lowagie.text.pdf.PdfPCell c5 = new com.lowagie.text.pdf.PdfPCell(new com.lowagie.text.Phrase(p.getCaseType() != null ? p.getCaseType() : "-", cellFont));
+            c5.setBackgroundColor(bg); c5.setPadding(3.5f); c5.setHorizontalAlignment(com.lowagie.text.Element.ALIGN_CENTER);
+            table.addCell(c5);
+
+            // Admission Date
+            String dateStr = (p.getAdmissionDate() != null) ? p.getAdmissionDate().format(dtf) : "-";
+            com.lowagie.text.pdf.PdfPCell c6 = new com.lowagie.text.pdf.PdfPCell(new com.lowagie.text.Phrase(dateStr, cellFont));
+            c6.setBackgroundColor(bg); c6.setPadding(3.5f); c6.setHorizontalAlignment(com.lowagie.text.Element.ALIGN_CENTER);
+            table.addCell(c6);
+
+            rowIdx++;
+        }
+
+        document.add(table);
+        document.close();
+
+        byte[] pdfBytes = baos.toByteArray();
+        try {
+            java.nio.file.Files.write(pdfFile.toPath(), pdfBytes);
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
+
+        return pdfBytes;
+    }
+
+    public void invalidateRangePdfCache(String patientId) {
+        if (patientId == null) return;
+        try {
+            String clean = patientId.trim();
+            int seq = -1;
+            if (clean.contains("-")) {
+                seq = Integer.parseInt(clean.split("-")[1].trim());
+            } else if (clean.matches("^\\d+$")) {
+                seq = Integer.parseInt(clean);
+            }
+            if (seq < 17036) return;
+
+            int fromIp;
+            int toIp;
+            if (seq <= 18000) {
+                fromIp = 17036;
+                toIp = 18000;
+            } else {
+                fromIp = ((seq - 1) / 1000) * 1000 + 1;
+                toIp = fromIp + 999;
+            }
+            java.io.File file = new java.io.File("patient-pdf/" + fromIp + "-" + toIp + ".pdf");
+            if (file.exists()) {
+                file.delete();
+            }
+        } catch (Exception e) {
+            // non-fatal
+        }
     }
 
     public org.springframework.data.domain.Page<Patient> getActivePatientsPaginated(String query, int page, int size) {

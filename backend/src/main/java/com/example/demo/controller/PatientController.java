@@ -63,6 +63,66 @@ public class PatientController {
         }
     }
 
+    @GetMapping("/master-admissions/by-ip-range")
+    public ResponseEntity<org.springframework.data.domain.Page<MasterAdmission>> getMasterAdmissionsByIpRange(
+            @org.springframework.web.bind.annotation.RequestParam int from,
+            @org.springframework.web.bind.annotation.RequestParam int to,
+            @org.springframework.web.bind.annotation.RequestParam(required = false) String query,
+            @org.springframework.web.bind.annotation.RequestParam(defaultValue = "0") int page,
+            @org.springframework.web.bind.annotation.RequestParam(defaultValue = "100") int size) {
+        try {
+            org.springframework.data.domain.Page<MasterAdmission> result = patientService.getMasterAdmissionsByIpRange(from, to, query, page, size);
+            return ResponseEntity.ok(result);
+        } catch (Exception e) {
+            e.printStackTrace();
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();
+        }
+    }
+
+    @GetMapping("/master-admissions/by-ip-range/all")
+    public ResponseEntity<java.util.List<MasterAdmission>> getAllMasterAdmissionsByIpRange(
+            @org.springframework.web.bind.annotation.RequestParam int from,
+            @org.springframework.web.bind.annotation.RequestParam int to) {
+        try {
+            return ResponseEntity.ok(patientService.getAllMasterAdmissionsByIpRange(from, to));
+        } catch (Exception e) {
+            e.printStackTrace();
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();
+        }
+    }
+
+    @GetMapping("/pdf-status")
+    public ResponseEntity<java.util.Map<String, Object>> getPdfStatus(
+            @org.springframework.web.bind.annotation.RequestParam int from,
+            @org.springframework.web.bind.annotation.RequestParam int to) {
+        boolean cached = patientService.isIpRangePdfCached(from, to);
+        java.util.Map<String, Object> res = new java.util.HashMap<>();
+        res.put("ready", cached);
+        res.put("from", from);
+        res.put("to", to);
+        res.put("filename", from + "-" + to + ".pdf");
+        return ResponseEntity.ok(res);
+    }
+
+    @GetMapping("/pdf-by-range")
+    public ResponseEntity<byte[]> getPdfByRange(
+            @org.springframework.web.bind.annotation.RequestParam int from,
+            @org.springframework.web.bind.annotation.RequestParam int to) {
+        try {
+            byte[] pdfBytes = patientService.generateOrGetIpRangePdf(from, to);
+            org.springframework.http.HttpHeaders headers = new org.springframework.http.HttpHeaders();
+            headers.setContentType(org.springframework.http.MediaType.APPLICATION_PDF);
+            headers.setContentDisposition(org.springframework.http.ContentDisposition.attachment()
+                    .filename(from + "-" + to + ".pdf")
+                    .build());
+            headers.setCacheControl("public, max-age=3600");
+            return new ResponseEntity<>(pdfBytes, headers, HttpStatus.OK);
+        } catch (Exception e) {
+            e.printStackTrace();
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();
+        }
+    }
+
     @DeleteMapping("/{patientId}")
     public ResponseEntity<Void> undoAdmission(@PathVariable String patientId) {
         try {

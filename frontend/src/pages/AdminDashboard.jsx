@@ -673,55 +673,261 @@ const AdminDashboard = () => {
     return `${h.toString().padStart(2, '0')}:${minutes} ${ampm}`;
   };
 
-  const downloadAsExcel = () => {
-    if (sortedFilteredPatients.length === 0) return;
+  const downloadAsExcel = async () => {
+    try {
+      let exportList = sortedFilteredPatients;
 
-    // Define the headers
-    const headers = [
-      'Patient ID', 'Name', 'Age', 'Gender', 'Case Type', 'AR No',
-      'Aadhar No', 'Mobile', 'Ward', 'Admission Date', 'Admission Time', 'Discharge Number', 'Discharge Date', 'Discharge Time',
-      'Occupation', 'Income', 'Relation Name', 'Address', 'Status',
-      "Mother's Admission IP No", 'Baby Gender', 'Date of Birth', 'Time of Birth',
-      'Birth Weight (Kg)', 'Length (cm)', 'Head Circumference (cm)', 'Delivery Type', 'Place of Birth'
-    ];
+      // If there are multiple pages (or pagination active), fetch all matching master records from server
+      if (patientsTotalPages > 1) {
+        setLoadingRecords(true);
+        const query = patientsQuery || '';
+        const res = await fetch(`${API_BASE_URL}/api/patients/master-admissions/paginated?page=0&size=30000&query=${encodeURIComponent(query)}`);
+        if (res.ok) {
+          const data = await res.json();
+          if (data && data.content && data.content.length > 0) {
+            let fullList = data.content;
 
-    // Map the filtered patients to rows
-    const rows = sortedFilteredPatients.map(p => [
-      p.patientId || '',
-      p.patientName || '',
-      p.age || '',
-      p.gender || '',
-      p.caseType || '',
-      p.arNo || '',
-      p.aadharNo || '',
-      p.mobileNo || '',
-      p.wardName || '',
-      p.admissionDate || '',
-      formatTime12Hour(p.admissionTime),
-      p.dischargeNumber || '',
-      p.dischargeDate || '',
-      p.dischargeTime ? formatTime12Hour(p.dischargeTime) : '',
-      p.occupation || '',
-      p.income || '',
-      p.motherName || '',
-      p.address || '',
-      p.status || '',
-      p.motherIpNo || '',
-      p.isNewborn ? (p.gender || '') : '',
-      p.dateOfBirth || '',
-      p.timeOfBirth || '',
-      p.birthWeight || '',
-      p.babyLength || '',
-      p.headCircumference || '',
-      p.deliveryType || '',
-      p.placeOfBirth || ''
-    ]);
+            // If showMissingInRecordsTable is active, include missing records as well:
+            const missingItems = missingIpData?.missingList || [];
+            if (showMissingInRecordsTable && missingItems.length > 0) {
+              const virtualMissingPatients = missingItems.map(m => ({
+                id: `missing-${m.missingIpNumber}`,
+                patientId: m.formattedIpNumber,
+                patientName: '⚠️ [விடுபட்ட பதிவு - Missing IP]',
+                age: '—',
+                gender: '—',
+                caseType: '—',
+                arNo: '—',
+                aadharNo: '—',
+                mobileNo: '—',
+                wardName: '—',
+                admissionDate: m.approximateDate || '—',
+                admissionTime: '—',
+                dischargeNumber: '—',
+                dischargeDate: '—',
+                dischargeTime: '—',
+                address: m.gapContext || 'விடுபட்ட IP எண்',
+                status: 'MISSING',
+                isMissingRecord: true
+              }));
+              fullList = [...fullList, ...virtualMissingPatients];
+            }
 
-    const worksheet = XLSX.utils.aoa_to_sheet([headers, ...rows]);
-    const workbook = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(workbook, worksheet, "Master Admissions");
-    const dateStr = new Date(new Date().getTime() - new Date().getTimezoneOffset() * 60000).toISOString().split('T')[0];
-    XLSX.writeFile(workbook, `Filtered_Patients_${dateStr}.xlsx`);
+            exportList = fullList.sort((a, b) => {
+              const pA = parsePatientId(a.patientId);
+              const pB = parsePatientId(b.patientId);
+              if (pB.year !== pA.year) return pB.year - pA.year;
+              return pB.seq - pA.seq;
+            });
+          }
+        }
+      }
+
+      if (!exportList || exportList.length === 0) {
+        alert('பதிவிறக்கம் செய்ய நோயாளிகள் பதிவுகள் இல்லை (No records to export).');
+        return;
+      }
+
+      // Define the headers
+      const headers = [
+        'Patient ID', 'Name', 'Age', 'Gender', 'Case Type', 'AR No',
+        'Aadhar No', 'Mobile', 'Ward', 'Admission Date', 'Admission Time', 'Discharge Number', 'Discharge Date', 'Discharge Time',
+        'Occupation', 'Income', 'Relation Name', 'Address', 'Status',
+        "Mother's Admission IP No", 'Baby Gender', 'Date of Birth', 'Time of Birth',
+        'Birth Weight (Kg)', 'Length (cm)', 'Head Circumference (cm)', 'Delivery Type', 'Place of Birth'
+      ];
+
+      // Map the filtered patients to rows
+      const rows = exportList.map(p => [
+        p.patientId || '',
+        p.patientName || '',
+        p.age ?? '',
+        p.gender || '',
+        p.caseType || '',
+        p.arNo || '',
+        p.aadharNo || '',
+        p.mobileNo || '',
+        p.wardName || '',
+        p.admissionDate || '',
+        p.admissionTime ? formatTime12Hour(p.admissionTime) : '',
+        p.dischargeNumber || '',
+        p.dischargeDate || '',
+        p.dischargeTime ? formatTime12Hour(p.dischargeTime) : '',
+        p.occupation || '',
+        p.income || '',
+        p.motherName || '',
+        p.address || '',
+        p.status || '',
+        p.motherIpNo || '',
+        p.isNewborn ? (p.gender || '') : '',
+        p.dateOfBirth || '',
+        p.timeOfBirth || '',
+        p.birthWeight || '',
+        p.babyLength || '',
+        p.headCircumference || '',
+        p.deliveryType || '',
+        p.placeOfBirth || ''
+      ]);
+
+      const worksheet = XLSX.utils.aoa_to_sheet([headers, ...rows]);
+      const workbook = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(workbook, worksheet, "Master Admissions");
+      const dateStr = new Date(new Date().getTime() - new Date().getTimezoneOffset() * 60000).toISOString().split('T')[0];
+      XLSX.writeFile(workbook, `Filtered_Patients_${dateStr}.xlsx`);
+    } catch (err) {
+      console.error('Error downloading Excel:', err);
+      alert('Excel பதிவிறக்குவதில் பிழை ஏற்பட்டது: ' + err.message);
+    } finally {
+      setLoadingRecords(false);
+    }
+  };
+
+  const downloadRangeAsExcel = async () => {
+    try {
+      setLoadingRecords(true);
+      const res = await fetch(`${API_BASE_URL}/api/patients/master-admissions/by-ip-range/all?from=${selectedIpRange.from}&to=${selectedIpRange.to}`);
+      if (!res.ok) throw new Error('Failed to fetch range records for excel');
+      const fullList = await res.json();
+      
+      if (!fullList || fullList.length === 0) {
+        alert('இந்த வரம்பில் பதிவிறக்கம் செய்ய நோயாளிகள் பதிவுகள் இல்லை (No records to export).');
+        return;
+      }
+
+      const headers = [
+        'Patient ID', 'Name', 'Age', 'Gender', 'Case Type', 'AR No',
+        'Aadhar No', 'Mobile', 'Ward', 'Admission Date', 'Admission Time', 'Discharge Number', 'Discharge Date', 'Discharge Time',
+        'Occupation', 'Income', 'Relation Name', 'Address', 'Status'
+      ];
+
+      const rows = fullList.map(p => [
+        p.patientId || '',
+        p.patientName || '',
+        p.age ?? '',
+        p.gender || '',
+        p.caseType || '',
+        p.arNo || '',
+        p.aadharNo || '',
+        p.mobileNo || '',
+        p.wardName || '',
+        p.admissionDate || '',
+        p.admissionTime ? formatTime12Hour(p.admissionTime) : '',
+        p.dischargeNumber || '',
+        p.dischargeDate || '',
+        p.dischargeTime ? formatTime12Hour(p.dischargeTime) : '',
+        p.occupation || '',
+        p.income || '',
+        p.motherName || '',
+        p.address || '',
+        p.status || ''
+      ]);
+
+      const worksheet = XLSX.utils.aoa_to_sheet([headers, ...rows]);
+      const workbook = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(workbook, worksheet, `Range_${selectedIpRange.from}_${selectedIpRange.to}`);
+      XLSX.writeFile(workbook, `Patient_Records_${selectedIpRange.from}_to_${selectedIpRange.to}.xlsx`);
+    } catch (err) {
+      console.error('Error downloading range excel:', err);
+      alert('Excel பதிவிறக்குவதில் பிழை ஏற்பட்டது: ' + err.message);
+    } finally {
+      setLoadingRecords(false);
+    }
+  };
+
+  const downloadRangeAsPdf = async () => {
+    try {
+      setPdfDownloading(true);
+      const res = await fetch(`${API_BASE_URL}/api/patients/pdf-by-range?from=${selectedIpRange.from}&to=${selectedIpRange.to}`);
+      if (!res.ok) throw new Error('PDF download failed with status ' + res.status);
+      const blob = await res.blob();
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `Patient_Records_${selectedIpRange.from}_to_${selectedIpRange.to}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      window.URL.revokeObjectURL(url);
+    } catch (err) {
+      console.error('Error downloading range PDF:', err);
+      alert('PDF பதிவிறக்குவதில் பிழை ஏற்பட்டது: ' + err.message);
+    } finally {
+      setPdfDownloading(false);
+    }
+  };
+
+  const handleNavBack = () => {
+    setPatientsPage(prev => Math.max(0, prev - 1));
+  };
+  const handleNavForward = () => {
+    setPatientsPage(prev => Math.min(patientsTotalPages - 1, prev + 1));
+  };
+  const handleNavUp = () => {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+  const handleNavDown = () => {
+    window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' });
+  };
+  const handleGoToPage = (e) => {
+    if (e) e.preventDefault();
+    const target = parseInt(rangeGoToPage, 10);
+    if (!isNaN(target) && target >= 1 && target <= patientsTotalPages) {
+      setPatientsPage(target - 1);
+    } else {
+      alert(`செல்லுபடியாகும் பக்க எண்ணை உள்ளிடவும் (1 - ${patientsTotalPages})`);
+    }
+  };
+
+  const renderPaginationPills = () => {
+    if (patientsTotalPages <= 1) return null;
+    const current = patientsPage;
+    const total = patientsTotalPages;
+    const pages = [];
+
+    if (total <= 7) {
+      for (let i = 0; i < total; i++) pages.push(i);
+    } else {
+      pages.push(0);
+      if (current > 3) pages.push('...');
+      const start = Math.max(1, current - 1);
+      const end = Math.min(total - 2, current + 1);
+      for (let i = start; i <= end; i++) {
+        if (!pages.includes(i)) pages.push(i);
+      }
+      if (current < total - 4) pages.push('...');
+      if (!pages.includes(total - 1)) pages.push(total - 1);
+    }
+
+    return (
+      <div style={{ display: 'flex', gap: '0.25rem', alignItems: 'center' }}>
+        {pages.map((p, idx) => {
+          if (p === '...') {
+            return <span key={`dots-${idx}`} style={{ padding: '0.2rem 0.4rem', color: '#64748b' }}>...</span>;
+          }
+          const isAct = p === current;
+          return (
+            <button
+              key={`page-${p}`}
+              type="button"
+              onClick={() => setPatientsPage(p)}
+              style={{
+                minWidth: '32px',
+                height: '32px',
+                borderRadius: '6px',
+                border: isAct ? 'none' : '1px solid #cbd5e1',
+                backgroundColor: isAct ? '#2563eb' : '#ffffff',
+                color: isAct ? '#ffffff' : '#334155',
+                fontWeight: isAct ? 'bold' : '600',
+                cursor: 'pointer',
+                fontSize: '0.85rem'
+              }}
+            >
+              {p + 1}
+            </button>
+          );
+        })}
+      </div>
+    );
   };
 
 
@@ -1609,6 +1815,32 @@ const AdminDashboard = () => {
 
   // Patient Records State
   const [patients, setPatients] = useState([]);
+
+  // 1000 IP Range System Helpers & States
+  const getIpRanges = (highestSeq = 28000) => {
+    const ranges = [{ from: 17036, to: 18000, label: '17036 - 18000' }];
+    let start = 18001;
+    const maxLimit = Math.max(28000, highestSeq);
+    while (start <= maxLimit) {
+      let end = start + 999;
+      ranges.push({
+        from: start,
+        to: end,
+        label: `${start} - ${end}`
+      });
+      start += 1000;
+    }
+    return ranges;
+  };
+
+  const [availableIpRanges, setAvailableIpRanges] = useState(() => getIpRanges(28000));
+  const [selectedIpRange, setSelectedIpRange] = useState(() => {
+    const ranges = getIpRanges(28000);
+    return ranges[ranges.length - 1]; // Default to latest range 27001 - 28000
+  });
+  const [totalRangeRecords, setTotalRangeRecords] = useState(0);
+  const [rangeGoToPage, setRangeGoToPage] = useState('1');
+  const [pdfDownloading, setPdfDownloading] = useState(false);
 
   // Stats Modal States
   const [isStatsModalOpen, setIsStatsModalOpen] = useState(false);
@@ -2878,7 +3110,7 @@ const AdminDashboard = () => {
         dischargeBatchAbortRef.current.abort();
       }
     };
-  }, [activeTab, patientsPage, patientsQuery, dischargePage, dischargeQuery, activePatientsPage, activePatientsQuery, recordMovementPage, recordMovementQuery, rowsPerPage]);
+  }, [activeTab, selectedIpRange, patientsPage, patientsQuery, dischargePage, dischargeQuery, activePatientsPage, activePatientsQuery, recordMovementPage, recordMovementQuery, rowsPerPage]);
 
   const fetchNextId = async () => {
     const currentYear = new Date().getFullYear();
@@ -2923,16 +3155,20 @@ const AdminDashboard = () => {
       fetchDestinationRecords(selectedDestinationTable, destinationPage, destinationQuery);
     }
   }, [activeTab, selectedDestinationTable, destinationPage, destinationQuery, rowsPerPage]);
-  const fetchPatients = async (isAutoRefresh = false, page = patientsPage, query = patientsQuery) => {
+
+  const fetchPatients = async (isAutoRefresh = false, page = patientsPage, query = patientsQuery, range = selectedIpRange) => {
     if (!isAutoRefresh) {
       setLoadingRecords(true);
     }
     try {
-      const response = await fetch(`${API_BASE_URL}/api/patients/master-admissions/paginated?page=${page}&size=${rowsPerPage}&query=${encodeURIComponent(query)}`);
+      const targetRange = range || selectedIpRange;
+      const response = await fetch(`${API_BASE_URL}/api/patients/master-admissions/by-ip-range?from=${targetRange.from}&to=${targetRange.to}&page=${page}&size=${rowsPerPage}&query=${encodeURIComponent(query || '')}`);
+      if (!response.ok) throw new Error('Failed to fetch patients by range');
       const data = await response.json();
       
       const pageContent = data.content || [];
       setPatientsTotalPages(data.totalPages || 1);
+      setTotalRangeRecords(data.totalElements ?? pageContent.length);
       
       const sortedData = pageContent.sort((a, b) => {
         const pA = parsePatientId(a.patientId);
@@ -2945,7 +3181,7 @@ const AdminDashboard = () => {
 
       setPatients(sortedData);
     } catch (err) {
-      console.error('Failed to fetch patients', err);
+      console.error('Failed to fetch patients by range', err);
     } finally {
       if (!isAutoRefresh) {
         setLoadingRecords(false);
@@ -3117,7 +3353,7 @@ const AdminDashboard = () => {
     }
   };
 
-  const filteredPatients = patients.filter(patient => {
+  const filteredPatients = activeTab === 'RECORDS' ? patients : patients.filter(patient => {
     return filters.every(filter => {
       return evaluateFilterMatch(patient, patients, filter, getRecordColumnValue);
     });
@@ -5195,7 +5431,8 @@ const isPatientActive = (p) => {
                 </div>
               )}
 
-              <div className="records-controls" style={{ marginBottom: '1.5rem', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+              {activeTab !== 'RECORDS' && (
+  <div className="records-controls" style={{ marginBottom: '1.5rem', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
                 {filters.map((filter, index) => (
                   <div key={index} style={{ display: 'flex', gap: '1rem', alignItems: 'center' }}>
                     {filter.subType === 'Between' ? (
@@ -5356,104 +5593,377 @@ const isPatientActive = (p) => {
                   )}
                 </div>
               </div>
+              )}
 
               {activeTab === 'RECORDS' && (
                 <>
-                  {loadingRecords ? (
-                    <p>Loading patient records...</p>
-                  ) : filteredPatients.length === 0 ? (
-                    <p>No patient records found.</p>
-                  ) : (
-                    <>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', flexWrap: 'wrap', gap: '0.75rem' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
-                          <span style={{ fontSize: '0.85rem', fontWeight: '700', color: '#1e40af', backgroundColor: '#eff6ff', padding: '0.4rem 0.75rem', borderRadius: '6px', border: '1px solid #bfdbfe' }}>
-                            வரிசை: <strong>{activeDuplicateFilter ? `${activeDuplicateFilter.column} (Duplicate)` : recordsSort.column}</strong> ({activeDuplicateFilter || recordsSort.direction === 'desc' ? 'இறங்கு வரிசை Z-A, 10,9,8,7,6...' : 'ஏறு வரிசை A-Z, 1,2,3,4,5...'})
-                          </span>
-                        </div>
-                        <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
-                          <button 
-                            type="button"
-                            className="btn"
-                            onClick={() => handleOpenDuplicateSearch('RECORDS')}
-                            style={{
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: '0.5rem',
-                              backgroundColor: '#4f46e5',
-                              color: '#ffffff',
-                              border: 'none',
-                              borderRadius: '6px',
-                              padding: '0.55rem 1rem',
-                              fontWeight: '600',
-                              fontSize: '0.9rem',
-                              cursor: 'pointer',
-                              boxShadow: '0 2px 4px rgba(79, 70, 229, 0.25)'
-                            }}
-                            title="Duplicate Search in Patient Records"
-                          >
-                            <Copy size={18} />
-                            <span>Duplicate Search</span>
-                          </button>
-
-                          <button 
-                            type="button"
-                            className="btn no-print"
-                            onClick={() => setShowMissingInRecordsTable(prev => !prev)}
-                            style={{
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: '0.45rem',
-                              backgroundColor: showMissingInRecordsTable ? '#fef08a' : '#f8fafc',
-                              color: showMissingInRecordsTable ? '#854d0e' : '#334155',
-                              border: showMissingInRecordsTable ? '2px solid #eab308' : '1px solid #cbd5e1',
-                              borderRadius: '6px',
-                              padding: '0.55rem 0.9rem',
-                              fontWeight: '700',
-                              fontSize: '0.85rem',
-                              cursor: 'pointer',
-                              boxShadow: '0 1px 3px rgba(0,0,0,0.08)'
-                            }}
-                            title="Toggle Missing IP Numbers in table / விடுபட்ட IP எண்களை அட்டவணையில் காட்டு"
-                          >
-                            <span style={{ fontSize: '14px' }}>{showMissingInRecordsTable ? '☑️' : '◻️'}</span>
-                            <span>விடுபட்ட IP எண்கள் ({missingIpData?.totalMissingIpNumbers ?? '0'})</span>
-                          </button>
-
-                          <button 
-                            type="button"
-                            className="btn no-print"
-                            onClick={handleOpenMissingIpModal}
-                            style={{
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: '0.5rem',
-                              backgroundColor: '#ffff00',
-                              color: '#991b1b',
-                              border: '2px solid #eab308',
-                              borderRadius: '6px',
-                              padding: '0.55rem 1rem',
-                              fontWeight: '700',
-                              fontSize: '0.9rem',
-                              cursor: 'pointer',
-                              boxShadow: '0 2px 4px rgba(234, 179, 8, 0.35)'
-                            }}
-                            title="Missing IP Number / விடுபட்ட IP எண்கள்"
-                          >
-                            <span>⚠️</span>
-                            <span>MISSING IP NUMBER (விடுபட்ட IP எண்கள்)</span>
-                            {missingIpData && missingIpData.totalMissingIpNumbers > 0 && (
-                              <span style={{ backgroundColor: '#dc2626', color: '#ffffff', borderRadius: '10px', padding: '1px 6px', fontSize: '11px', fontWeight: '800' }}>
-                                {missingIpData.totalMissingIpNumbers}
-                              </span>
-                            )}
-                          </button>
-                          <button onClick={downloadAsExcel}  className="btn btn-primary" style={{ backgroundColor: '#107c41', borderColor: '#107c41', display: 'flex', alignItems: 'center', gap: '0.5rem', opacity: 1 }}>
-                            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg> Download Excel
-                          </button>
-                        </div>
+                  {/* Top Navigation Toolbar */}
+                  <div className="records-range-toolbar" style={{
+                    backgroundColor: '#ffffff',
+                    border: '1px solid #e2e8f0',
+                    borderRadius: '8px',
+                    padding: '1rem',
+                    marginBottom: '1rem',
+                    boxShadow: '0 1px 3px rgba(0,0,0,0.05)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '0.85rem'
+                  }}>
+                    {/* Row 1: Range Dropdown, Navigation Arrows, Pagination Numbers, Go To Page */}
+                    <div style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      flexWrap: 'wrap',
+                      gap: '0.75rem'
+                    }}>
+                      {/* Left: Range Dropdown */}
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+                        <label style={{ fontWeight: '700', fontSize: '0.9rem', color: '#1e293b', whiteSpace: 'nowrap' }}>
+                          Select IP Number Range:
+                        </label>
+                        <select
+                          value={selectedIpRange.from}
+                          onChange={(e) => {
+                            const found = availableIpRanges.find(r => r.from === Number(e.target.value));
+                            if (found) {
+                              setSelectedIpRange(found);
+                              setPatientsPage(0);
+                              setRangeGoToPage('1');
+                            }
+                          }}
+                          style={{
+                            padding: '0.5rem 0.85rem',
+                            borderRadius: '6px',
+                            border: '2px solid #2563eb',
+                            backgroundColor: '#eff6ff',
+                            color: '#1e40af',
+                            fontWeight: '700',
+                            fontSize: '0.95rem',
+                            cursor: 'pointer',
+                            outline: 'none'
+                          }}
+                        >
+                          {availableIpRanges.map(r => (
+                            <option key={r.from} value={r.from}>
+                              {r.label}
+                            </option>
+                          ))}
+                        </select>
                       </div>
 
+                      {/* Center / Navigation Arrows & Numbers */}
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                        <button
+                          type="button"
+                          onClick={handleNavBack}
+                          disabled={patientsPage === 0}
+                          style={{
+                            padding: '0.45rem 0.85rem',
+                            backgroundColor: patientsPage === 0 ? '#f1f5f9' : '#ffffff',
+                            color: patientsPage === 0 ? '#94a3b8' : '#1e293b',
+                            border: '1px solid #cbd5e1',
+                            borderRadius: '6px',
+                            fontWeight: '600',
+                            fontSize: '0.85rem',
+                            cursor: patientsPage === 0 ? 'not-allowed' : 'pointer'
+                          }}
+                        >
+                          ← Back
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleNavForward}
+                          disabled={patientsPage >= patientsTotalPages - 1}
+                          style={{
+                            padding: '0.45rem 0.85rem',
+                            backgroundColor: patientsPage >= patientsTotalPages - 1 ? '#f1f5f9' : '#ffffff',
+                            color: patientsPage >= patientsTotalPages - 1 ? '#94a3b8' : '#1e293b',
+                            border: '1px solid #cbd5e1',
+                            borderRadius: '6px',
+                            fontWeight: '600',
+                            fontSize: '0.85rem',
+                            cursor: patientsPage >= patientsTotalPages - 1 ? 'not-allowed' : 'pointer'
+                          }}
+                        >
+                          Forward →
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleNavUp}
+                          style={{
+                            padding: '0.45rem 0.75rem',
+                            backgroundColor: '#ffffff',
+                            color: '#1e293b',
+                            border: '1px solid #cbd5e1',
+                            borderRadius: '6px',
+                            fontWeight: '600',
+                            fontSize: '0.85rem',
+                            cursor: 'pointer'
+                          }}
+                          title="Scroll to Top"
+                        >
+                          ↑ Up
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleNavDown}
+                          style={{
+                            padding: '0.45rem 0.75rem',
+                            backgroundColor: '#ffffff',
+                            color: '#1e293b',
+                            border: '1px solid #cbd5e1',
+                            borderRadius: '6px',
+                            fontWeight: '600',
+                            fontSize: '0.85rem',
+                            cursor: 'pointer'
+                          }}
+                          title="Scroll to Bottom"
+                        >
+                          ↓ Down
+                        </button>
+
+                        {/* Pagination Numbers Pills */}
+                        {renderPaginationPills()}
+                      </div>
+
+                      {/* Right: Go to page */}
+                      <form onSubmit={handleGoToPage} style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                        <span style={{ fontSize: '0.85rem', color: '#475569', fontWeight: '600' }}>Go to page:</span>
+                        <input
+                          type="number"
+                          min="1"
+                          max={patientsTotalPages || 1}
+                          value={rangeGoToPage}
+                          onChange={(e) => setRangeGoToPage(e.target.value)}
+                          style={{
+                            width: '55px',
+                            padding: '0.35rem 0.4rem',
+                            borderRadius: '4px',
+                            border: '1px solid #cbd5e1',
+                            textAlign: 'center',
+                            fontSize: '0.85rem'
+                          }}
+                        />
+                        <button
+                          type="submit"
+                          style={{
+                            padding: '0.35rem 0.75rem',
+                            backgroundColor: '#2563eb',
+                            color: '#ffffff',
+                            border: 'none',
+                            borderRadius: '4px',
+                            cursor: 'pointer',
+                            fontWeight: '600',
+                            fontSize: '0.85rem'
+                          }}
+                        >
+                          Go
+                        </button>
+                      </form>
+                    </div>
+
+                    {/* Row 2: Search Input & Action Buttons */}
+                    <div style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      flexWrap: 'wrap',
+                      gap: '0.75rem',
+                      borderTop: '1px solid #f1f5f9',
+                      paddingTop: '0.75rem'
+                    }}>
+                      {/* Left: Search input */}
+                      <div style={{ flexGrow: 1, minWidth: '280px' }}>
+                        <input
+                          type="text"
+                          placeholder={`Search in selected range (${selectedIpRange.label})...`}
+                          value={patientsQuery}
+                          onChange={(e) => {
+                            setPatientsQuery(e.target.value);
+                            setPatientsPage(0);
+                          }}
+                          className="search-input"
+                          style={{
+                            width: '100%',
+                            padding: '0.55rem 0.85rem',
+                            borderRadius: '6px',
+                            border: '1px solid #cbd5e1',
+                            fontSize: '0.9rem',
+                            backgroundColor: '#ffffff'
+                          }}
+                        />
+                      </div>
+
+                      {/* Right: Action buttons */}
+                      <div style={{ display: 'flex', gap: '0.6rem', alignItems: 'center', flexWrap: 'wrap' }}>
+                        <button
+                          type="button"
+                          className="btn"
+                          onClick={() => handleOpenDuplicateSearch('RECORDS')}
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '0.4rem',
+                            backgroundColor: '#4f46e5',
+                            color: '#ffffff',
+                            border: 'none',
+                            borderRadius: '6px',
+                            padding: '0.5rem 0.85rem',
+                            fontWeight: '600',
+                            fontSize: '0.85rem',
+                            cursor: 'pointer',
+                            boxShadow: '0 1px 3px rgba(79, 70, 229, 0.2)'
+                          }}
+                          title="Duplicate Search in Patient Records"
+                        >
+                          <Copy size={16} />
+                          <span>Duplicate Search</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          className="btn no-print"
+                          onClick={handleOpenMissingIpModal}
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '0.45rem',
+                            backgroundColor: '#ffff00',
+                            color: '#991b1b',
+                            border: '2px solid #eab308',
+                            borderRadius: '6px',
+                            padding: '0.5rem 0.85rem',
+                            fontWeight: '700',
+                            fontSize: '0.85rem',
+                            cursor: 'pointer',
+                            boxShadow: '0 2px 4px rgba(234, 179, 8, 0.35)'
+                          }}
+                          title="Missing IP Number / விடுபட்ட IP எண்கள்"
+                        >
+                          <span>⚠️</span>
+                          <span>MISSING IP NUMBER</span>
+                          {missingIpData && missingIpData.totalMissingIpNumbers > 0 && (
+                            <span style={{ backgroundColor: '#dc2626', color: '#ffffff', borderRadius: '10px', padding: '1px 6px', fontSize: '11px', fontWeight: '800' }}>
+                              {missingIpData.totalMissingIpNumbers}
+                            </span>
+                          )}
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={downloadRangeAsExcel}
+                          className="btn"
+                          style={{
+                            backgroundColor: '#107c41',
+                            color: '#ffffff',
+                            border: 'none',
+                            borderRadius: '6px',
+                            padding: '0.5rem 0.85rem',
+                            fontWeight: '600',
+                            fontSize: '0.85rem',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '0.4rem',
+                            cursor: 'pointer',
+                            boxShadow: '0 1px 3px rgba(16, 124, 65, 0.25)'
+                          }}
+                          title="Download Range Excel"
+                        >
+                          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+                          <span>Download Excel</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={downloadRangeAsPdf}
+                          disabled={pdfDownloading}
+                          className="btn"
+                          style={{
+                            backgroundColor: '#dc2626',
+                            color: '#ffffff',
+                            border: 'none',
+                            borderRadius: '6px',
+                            padding: '0.5rem 0.85rem',
+                            fontWeight: '600',
+                            fontSize: '0.85rem',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '0.4rem',
+                            cursor: pdfDownloading ? 'wait' : 'pointer',
+                            boxShadow: '0 1px 3px rgba(220, 38, 38, 0.25)'
+                          }}
+                          title="Download Range PDF (Pre-generated instant download)"
+                        >
+                          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line><polyline points="10 9 9 9 8 9"></polyline></svg>
+                          <span>{pdfDownloading ? 'Downloading...' : 'Download PDF'}</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Row 3: Subheader bar with green badge, showing info, rows per page */}
+                    <div style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      flexWrap: 'wrap',
+                      gap: '0.75rem',
+                      backgroundColor: '#f8fafc',
+                      padding: '0.5rem 0.75rem',
+                      borderRadius: '6px',
+                      border: '1px solid #e2e8f0'
+                    }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+                        <span style={{
+                          fontSize: '0.85rem',
+                          fontWeight: '700',
+                          color: '#15803d',
+                          backgroundColor: '#dcfce7',
+                          padding: '0.35rem 0.75rem',
+                          borderRadius: '6px',
+                          border: '1px solid #bbf7d0'
+                        }}>
+                          Selected IP Range: <strong>{selectedIpRange.label}</strong> | Total Records: <strong>{totalRangeRecords}</strong>
+                        </span>
+                        <span style={{ fontSize: '0.85rem', color: '#64748b', fontWeight: '500' }}>
+                          Showing {totalRangeRecords === 0 ? 0 : patientsPage * rowsPerPage + 1} - {Math.min((patientsPage + 1) * rowsPerPage, totalRangeRecords)} of {totalRangeRecords} records
+                        </span>
+                      </div>
+
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                        <label style={{ fontSize: '0.82rem', color: '#475569', fontWeight: '600' }}>Records per page:</label>
+                        <select
+                          value={rowsPerPage}
+                          onChange={(e) => {
+                            setRowsPerPage(Number(e.target.value));
+                            setPatientsPage(0);
+                          }}
+                          style={{ padding: '0.3rem 0.5rem', borderRadius: '4px', border: '1px solid #cbd5e1', fontSize: '0.82rem', cursor: 'pointer' }}
+                        >
+                          <option value={10}>10</option>
+                          <option value={25}>25</option>
+                          <option value={50}>50</option>
+                          <option value={100}>100</option>
+                          <option value={500}>500</option>
+                          <option value={1000}>1000 (Entire Range)</option>
+                        </select>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Table & Content */}
+                  {loadingRecords ? (
+                    <div style={{ padding: '3rem', textAlign: 'center', color: '#64748b', fontSize: '1.1rem' }}>
+                      <p>Loading patient records for range {selectedIpRange.label}...</p>
+                    </div>
+                  ) : patients.length === 0 ? (
+                    <div style={{ padding: '3rem', textAlign: 'center', backgroundColor: '#f8fafc', borderRadius: '8px', border: '1px dashed #cbd5e1' }}>
+                      <p style={{ color: '#64748b', fontSize: '1rem', fontWeight: '600' }}>
+                        No patient records found in IP Range {selectedIpRange.label}.
+                      </p>
+                    </div>
+                  ) : (
+                    <>
                       <DragScrollContainer>
                         <table className="records-table" style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', whiteSpace: 'nowrap' }}>
                           <thead>
@@ -5463,31 +5973,8 @@ const isPatientActive = (p) => {
                               {renderSortTh('Age', recordsSort, handleSortRecords)}
                               {renderSortTh('Gender', recordsSort, handleSortRecords)}
                               {renderSortTh('Case Type', recordsSort, handleSortRecords)}
-                              {renderSortTh('AR No', recordsSort, handleSortRecords)}
-                              {renderSortTh('Aadhar No', recordsSort, handleSortRecords)}
-                              {renderSortTh('Mobile', recordsSort, handleSortRecords)}
-                              {renderSortTh('Ward', recordsSort, handleSortRecords)}
                               {renderSortTh('Admission Date', recordsSort, handleSortRecords)}
-                              {renderSortTh('Admission Time', recordsSort, handleSortRecords)}
-                              {renderSortTh('Discharge Number', recordsSort, handleSortRecords)}
-                              {renderSortTh('Discharge Date', recordsSort, handleSortRecords)}
-                              {renderSortTh('Discharge Time', recordsSort, handleSortRecords)}
-                              {renderSortTh('Occupation', recordsSort, handleSortRecords)}
-                              {renderSortTh('Income', recordsSort, handleSortRecords)}
-                              {renderSortTh('Relation Name', recordsSort, handleSortRecords)}
-                              {renderSortTh("Mother's Admission IP No", recordsSort, handleSortRecords)}
-                              {renderSortTh('Baby Gender', recordsSort, handleSortRecords)}
-                              {renderSortTh('Date of Birth', recordsSort, handleSortRecords)}
-                              {renderSortTh('Time of Birth', recordsSort, handleSortRecords)}
-                              {renderSortTh('Birth Weight (Kg)', recordsSort, handleSortRecords)}
-                              {renderSortTh('Length (cm)', recordsSort, handleSortRecords)}
-                              {renderSortTh('Head Circumference (cm)', recordsSort, handleSortRecords)}
-                              {renderSortTh('Delivery Type', recordsSort, handleSortRecords)}
-                              {renderSortTh('Place of Birth', recordsSort, handleSortRecords)}
-
-                              {renderSortTh('Address', recordsSort, handleSortRecords)}
-                              {renderSortTh('Status', recordsSort, handleSortRecords)}
-                              <th style={{ padding: '1rem' }}>Case File</th>
+                              <th style={{ padding: '1rem', fontWeight: 'bold' }}>Case File / Actions</th>
                             </tr>
                           </thead>
                           <tbody>
@@ -5495,44 +5982,21 @@ const isPatientActive = (p) => {
                               if (patient.isMissingRecord) {
                                 return (
                                   <tr key={patient.id} style={{ borderBottom: '2px solid #fde68a', backgroundColor: '#fffbeb' }}>
-                                    <td style={{ padding: '1rem', fontWeight: '800', color: '#dc2626', fontFamily: 'monospace', fontSize: '1.05rem' }}>
+                                    <td style={{ padding: '0.85rem 1rem', fontWeight: '800', color: '#dc2626', fontFamily: 'monospace', fontSize: '1.05rem' }}>
                                       {patient.patientId} ⚠️
                                     </td>
-                                    <td style={{ padding: '1rem', fontWeight: '700', color: '#b45309' }}>
+                                    <td style={{ padding: '0.85rem 1rem', fontWeight: '700', color: '#b45309' }}>
                                       {patient.patientName}
                                     </td>
-                                    <td style={{ padding: '1rem', color: '#94a3b8' }}>—</td>
-                                    <td style={{ padding: '1rem', color: '#94a3b8' }}>—</td>
-                                    <td style={{ padding: '1rem', color: '#94a3b8' }}>—</td>
-                                    <td style={{ padding: '1rem', color: '#94a3b8' }}>—</td>
-                                    <td style={{ padding: '1rem', color: '#94a3b8' }}>—</td>
-                                    <td style={{ padding: '1rem', color: '#94a3b8' }}>—</td>
-                                    <td style={{ padding: '1rem', color: '#94a3b8' }}>—</td>
-                                    <td style={{ padding: '1rem', color: '#b45309', fontWeight: '700' }}>{patient.admissionDate}</td>
-                                    <td style={{ padding: '1rem', color: '#94a3b8' }}>—</td>
-                                    <td style={{ padding: '1rem', color: '#94a3b8' }}>—</td>
-                                    <td style={{ padding: '1rem', color: '#94a3b8' }}>—</td>
-                                    <td style={{ padding: '1rem', color: '#94a3b8' }}>—</td>
-                                    <td style={{ padding: '1rem', color: '#94a3b8' }}>—</td>
-                                    <td style={{ padding: '1rem', color: '#94a3b8' }}>—</td>
-                                    <td style={{ padding: '1rem', color: '#94a3b8' }}>—</td>
-                                    <td style={{ padding: '1rem', color: '#94a3b8' }}>—</td>
-                                    <td style={{ padding: '1rem', color: '#94a3b8' }}>—</td>
-                                    <td style={{ padding: '1rem', color: '#94a3b8' }}>—</td>
-                                    <td style={{ padding: '1rem', color: '#94a3b8' }}>—</td>
-                                    <td style={{ padding: '1rem', color: '#94a3b8' }}>—</td>
-                                    <td style={{ padding: '1rem', color: '#94a3b8' }}>—</td>
-                                    <td style={{ padding: '1rem', color: '#94a3b8' }}>—</td>
-                                    <td style={{ padding: '1rem', color: '#94a3b8' }}>—</td>
-                                    <td style={{ padding: '1rem', color: '#94a3b8' }}>—</td>
-                                    <td style={{ padding: '1rem', color: '#92400e', fontWeight: '600', maxWidth: '320px', whiteSpace: 'normal' }}>
-                                      📍 {patient.gapContext}
-                                    </td>
-                                    <td style={{ padding: '1rem' }}>
+                                    <td style={{ padding: '0.85rem 1rem', color: '#94a3b8' }}>—</td>
+                                    <td style={{ padding: '0.85rem 1rem', color: '#94a3b8' }}>—</td>
+                                    <td style={{ padding: '0.85rem 1rem', color: '#94a3b8' }}>—</td>
+                                    <td style={{ padding: '0.85rem 1rem', color: '#b45309', fontWeight: '700' }}>{patient.admissionDate}</td>
+                                    <td style={{ padding: '0.85rem 1rem' }}>
                                       <span style={{
-                                        padding: '0.3rem 0.75rem',
+                                        padding: '0.25rem 0.65rem',
                                         borderRadius: '999px',
-                                        fontSize: '0.8rem',
+                                        fontSize: '0.75rem',
                                         fontWeight: '800',
                                         backgroundColor: '#fee2e2',
                                         color: '#991b1b',
@@ -5541,136 +6005,130 @@ const isPatientActive = (p) => {
                                         MISSING / விடுபட்டது
                                       </span>
                                     </td>
-                                    <td style={{ padding: '1rem', color: '#94a3b8' }}>—</td>
                                   </tr>
                                 );
                               }
 
                               return (
                                 <tr key={patient.id} style={{ borderBottom: '1px solid var(--border-color)' }}>
-                                  <td style={{ padding: '1rem' }}>{patient.patientId || 'N/A'}</td>
-                                  <td style={{ padding: '1rem', fontWeight: '500' }}>{patient.patientName}</td>
-                                  <td style={{ padding: '1rem' }}>{patient.age}</td>
-                                  <td style={{ padding: '1rem' }}>{patient.gender || 'N/A'}</td>
-                                  <td style={{ padding: '1rem' }}>{patient.caseType || 'N/A'}</td>
-                                  <td style={{ padding: '1rem' }}>{patient.arNo || 'N/A'}</td>
-                                  <td style={{ padding: '1rem' }}>{patient.aadharNo || 'N/A'}</td>
-                                  <td style={{ padding: '1rem' }}>{patient.mobileNo}</td>
-                                  <td style={{ padding: '1rem' }}>{patient.wardName}</td>
-                                  <td style={{ padding: '1rem' }}>{patient.admissionDate}</td>
-                                  <td style={{ padding: '1rem' }}>{formatTime12Hour(patient.admissionTime)}</td>
-                                  <td style={{ padding: '1rem', color: '#b45309', fontWeight: '500' }}>{patient.dischargeNumber || '—'}</td>
-                                  <td style={{ padding: '1rem', color: '#16a34a', fontWeight: '500' }}>{patient.dischargeDate || '—'}</td>
-                                  <td style={{ padding: '1rem', color: '#16a34a', fontWeight: '500' }}>{patient.dischargeTime ? formatTime12Hour(patient.dischargeTime) : '—'}</td>
-                                  <td style={{ padding: '1rem' }}>{patient.occupation || 'N/A'}</td>
-                                  <td style={{ padding: '1rem' }}>{patient.income || 'N/A'}</td>
-                                  <td style={{ padding: '1rem' }}>{patient.motherName || 'N/A'}</td>
-                                  <td style={{ padding: '1rem' }}>{patient.motherIpNo || '—'}</td>
-                                  <td style={{ padding: '1rem' }}>{patient.isNewborn ? (patient.gender || '—') : '—'}</td>
-                                  <td style={{ padding: '1rem' }}>{patient.dateOfBirth || '—'}</td>
-                                  <td style={{ padding: '1rem' }}>{patient.timeOfBirth || '—'}</td>
-                                  <td style={{ padding: '1rem' }}>{patient.birthWeight || '—'}</td>
-                                  <td style={{ padding: '1rem' }}>{patient.babyLength || '—'}</td>
-                                  <td style={{ padding: '1rem' }}>{patient.headCircumference || '—'}</td>
-                                  <td style={{ padding: '1rem' }}>{patient.deliveryType || '—'}</td>
-                                  <td style={{ padding: '1rem' }}>{patient.placeOfBirth || '—'}</td>
-
-                                  <td style={{ padding: '1rem', maxWidth: '250px', overflow: 'hidden', textOverflow: 'ellipsis' }} title={patient.address}>{patient.address || 'N/A'}</td>
-                                  <td style={{ padding: '1rem' }}>
+                                  <td style={{ padding: '0.85rem 1rem', fontWeight: '700', fontFamily: 'monospace', color: '#1e40af' }}>
+                                    {patient.patientId || 'N/A'}
+                                  </td>
+                                  <td style={{ padding: '0.85rem 1rem', fontWeight: '600' }}>
+                                    {patient.patientName}
+                                  </td>
+                                  <td style={{ padding: '0.85rem 1rem' }}>{patient.age}</td>
+                                  <td style={{ padding: '0.85rem 1rem' }}>{patient.gender || 'N/A'}</td>
+                                  <td style={{ padding: '0.85rem 1rem' }}>
                                     <span style={{
-                                      padding: '0.25rem 0.5rem',
-                                      borderRadius: '999px',
-                                      fontSize: '0.85rem',
-                                      fontWeight: '500',
-                                      backgroundColor: patient.status === 'ADMITTED' ? '#dcfce7' : '#f1f5f9',
-                                      color: patient.status === 'ADMITTED' ? '#166534' : '#475569'
+                                      padding: '0.2rem 0.5rem',
+                                      borderRadius: '4px',
+                                      fontSize: '0.8rem',
+                                      fontWeight: '600',
+                                      backgroundColor: patient.caseType === 'MLC' ? '#fee2e2' : '#eff6ff',
+                                      color: patient.caseType === 'MLC' ? '#991b1b' : '#1e40af'
                                     }}>
-                                      {patient.status || 'N/A'}
+                                      {patient.caseType || 'N/A'}
                                     </span>
                                   </td>
-                                <td style={{ padding: '1rem' }}>
-                                  {patient.caseFileName ? (
-                                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                                      <button 
-                                        onClick={() => handleViewCaseFile(patient.patientId)}
-                                        style={{ padding: '0.4rem 0.8rem', backgroundColor: '#3b82f6', color: 'white', border: 'none', borderRadius: '0.25rem', cursor: 'pointer', fontSize: '0.85rem', fontWeight: '500' }}
-                                      >
-                                        View PDF
-                                      </button>
-                                      <button
-                                        onClick={() => handleDeleteCaseFile(patient.patientId)}
-                                        style={{ padding: '0.4rem 0.6rem', backgroundColor: '#ef4444', color: 'white', border: 'none', borderRadius: '0.25rem', cursor: 'pointer', fontSize: '0.85rem', fontWeight: 'bold' }}
-                                        title="Delete Case File"
-                                      >
-                                        X
-                                      </button>
-                                    </div>
-                                  ) : (
-                                    <>
-                                      <input 
-                                        type="file" 
-                                        id={`upload-case-${patient.patientId}`} 
-                                        style={{ display: 'none' }} 
-                                        accept="application/pdf"
-                                        onChange={(e) => handleUploadCaseFile(patient.patientId, e.target.files[0])}
-                                      />
-                                      <button 
-                                        onClick={() => document.getElementById(`upload-case-${patient.patientId}`).click()}
-                                        style={{ padding: '0.4rem 0.8rem', backgroundColor: '#e2e8f0', color: '#475569', border: '1px solid #cbd5e1', borderRadius: '0.25rem', cursor: 'pointer', fontSize: '0.85rem', fontWeight: '500' }}
-                                      >
-                                        Upload PDF
-                                      </button>
-                                    </>
-                                  )}
-                                </td>
-                              </tr>
-                            );
-                          })}
+                                  <td style={{ padding: '0.85rem 1rem' }}>{patient.admissionDate}</td>
+                                  <td style={{ padding: '0.85rem 1rem' }}>
+                                    {patient.caseFileName ? (
+                                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                                        <button 
+                                          onClick={() => handleViewCaseFile(patient.patientId)}
+                                          style={{ padding: '0.35rem 0.7rem', backgroundColor: '#3b82f6', color: 'white', border: 'none', borderRadius: '0.25rem', cursor: 'pointer', fontSize: '0.8rem', fontWeight: '500' }}
+                                        >
+                                          View PDF
+                                        </button>
+                                        <button
+                                          onClick={() => handleDeleteCaseFile(patient.patientId)}
+                                          style={{ padding: '0.35rem 0.55rem', backgroundColor: '#ef4444', color: 'white', border: 'none', borderRadius: '0.25rem', cursor: 'pointer', fontSize: '0.8rem', fontWeight: 'bold' }}
+                                          title="Delete Case File"
+                                        >
+                                          X
+                                        </button>
+                                      </div>
+                                    ) : (
+                                      <>
+                                        <input 
+                                          type="file" 
+                                          id={`upload-case-${patient.patientId}`} 
+                                          style={{ display: 'none' }} 
+                                          accept="application/pdf"
+                                          onChange={(e) => handleUploadCaseFile(patient.patientId, e.target.files[0])}
+                                        />
+                                        <button 
+                                          onClick={() => document.getElementById(`upload-case-${patient.patientId}`).click()}
+                                          style={{ padding: '0.35rem 0.7rem', backgroundColor: '#e2e8f0', color: '#475569', border: '1px solid #cbd5e1', borderRadius: '0.25rem', cursor: 'pointer', fontSize: '0.8rem', fontWeight: '500' }}
+                                        >
+                                          Upload PDF
+                                        </button>
+                                      </>
+                                    )}
+                                  </td>
+                                </tr>
+                              );
+                            })}
                           </tbody>
                         </table>
                       </DragScrollContainer>
-                      {patients.length > 0 && (
-                        <div className="no-print" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '1.5rem', marginBottom: '1.5rem', padding: '1rem', backgroundColor: '#f8fafc', borderRadius: '0.5rem', border: '1px solid #e2e8f0', flexWrap: 'wrap', gap: '1rem' }}>
-                          <div style={{ display: 'flex', gap: '1rem' }}>
-                            <button 
-                              onClick={() => setPatientsPage(prev => Math.max(prev - 1, 0))} 
-                              disabled={patientsPage === 0}
-                              style={{ padding: '0.5rem 1.25rem', backgroundColor: patientsPage === 0 ? '#f1f5f9' : '#e2e8f0', color: patientsPage === 0 ? '#94a3b8' : '#334155', border: '1px solid #cbd5e1', borderRadius: '6px', fontWeight: 'bold', cursor: patientsPage === 0 ? 'not-allowed' : 'pointer' }}
-                            >
-                              Previous
-                            </button>
-                            <button 
-                              onClick={() => setPatientsPage(prev => Math.min(prev + 1, patientsTotalPages - 1))} 
-                              disabled={patientsPage >= patientsTotalPages - 1}
-                              style={{ padding: '0.5rem 1.25rem', backgroundColor: patientsPage >= patientsTotalPages - 1 ? '#f1f5f9' : '#e2e8f0', color: patientsPage >= patientsTotalPages - 1 ? '#94a3b8' : '#334155', border: '1px solid #cbd5e1', borderRadius: '6px', fontWeight: 'bold', cursor: patientsPage >= patientsTotalPages - 1 ? 'not-allowed' : 'pointer' }}
-                            >
-                              Next
-                            </button>
-                          </div>
-                          <span style={{ color: '#475569', fontWeight: '500' }}>
-                            Page {patientsPage + 1} of {patientsTotalPages || 1}
-                          </span>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                            <label style={{ fontSize: '0.85rem', color: '#475569', fontWeight: 'bold' }}>Records per page:</label>
-                            <select 
-                              value={rowsPerPage} 
-                              onChange={(e) => { 
-                                setRowsPerPage(Number(e.target.value)); 
-                                setPatientsPage(0); setActivePatientsPage(0); setDischargePage(0); setRecordMovementPage(0); setDestinationPage(0);
-                              }}
-                              style={{ padding: '0.35rem', borderRadius: '4px', border: '1px solid #cbd5e1', cursor: 'pointer' }}
-                            >
-                              <option value={10}>10 (Load Less)</option>
-                              <option value={25}>25</option>
-                              <option value={50}>50</option>
-                              <option value={100}>100</option>
-                              <option value={500}>500</option>
-                              <option value={10000}>All</option>
-                            </select>
-                          </div>
-                        </div>
-                      )}
 
+                      {/* Bottom Pagination Controls */}
+                      <div className="no-print" style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        marginTop: '1.25rem',
+                        marginBottom: '1.5rem',
+                        padding: '0.85rem 1rem',
+                        backgroundColor: '#f8fafc',
+                        borderRadius: '0.5rem',
+                        border: '1px solid #e2e8f0',
+                        flexWrap: 'wrap',
+                        gap: '1rem'
+                      }}>
+                        <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+                          <button 
+                            onClick={handleNavBack} 
+                            disabled={patientsPage === 0}
+                            style={{ padding: '0.45rem 1rem', backgroundColor: patientsPage === 0 ? '#f1f5f9' : '#e2e8f0', color: patientsPage === 0 ? '#94a3b8' : '#334155', border: '1px solid #cbd5e1', borderRadius: '6px', fontWeight: 'bold', cursor: patientsPage === 0 ? 'not-allowed' : 'pointer', fontSize: '0.85rem' }}
+                          >
+                            ← Previous
+                          </button>
+                          <button 
+                            onClick={handleNavForward} 
+                            disabled={patientsPage >= patientsTotalPages - 1}
+                            style={{ padding: '0.45rem 1rem', backgroundColor: patientsPage >= patientsTotalPages - 1 ? '#f1f5f9' : '#e2e8f0', color: patientsPage >= patientsTotalPages - 1 ? '#94a3b8' : '#334155', border: '1px solid #cbd5e1', borderRadius: '6px', fontWeight: 'bold', cursor: patientsPage >= patientsTotalPages - 1 ? 'not-allowed' : 'pointer', fontSize: '0.85rem' }}
+                          >
+                            Next →
+                          </button>
+                          {renderPaginationPills()}
+                        </div>
+
+                        <span style={{ color: '#475569', fontWeight: '600', fontSize: '0.9rem' }}>
+                          Page {patientsPage + 1} of {patientsTotalPages || 1}
+                        </span>
+
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                          <label style={{ fontSize: '0.85rem', color: '#475569', fontWeight: 'bold' }}>Records per page:</label>
+                          <select 
+                            value={rowsPerPage} 
+                            onChange={(e) => { 
+                              setRowsPerPage(Number(e.target.value)); 
+                              setPatientsPage(0);
+                            }}
+                            style={{ padding: '0.35rem', borderRadius: '4px', border: '1px solid #cbd5e1', cursor: 'pointer' }}
+                          >
+                            <option value={10}>10</option>
+                            <option value={25}>25</option>
+                            <option value={50}>50</option>
+                            <option value={100}>100</option>
+                            <option value={500}>500</option>
+                            <option value={1000}>1000</option>
+                          </select>
+                        </div>
+                      </div>
                     </>
                   )}
                 </>
