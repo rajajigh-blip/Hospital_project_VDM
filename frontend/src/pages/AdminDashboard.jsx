@@ -2556,24 +2556,43 @@ const AdminDashboard = () => {
     }
   };
 
-  const startDischargeBatchLoading = async (filtersToUse = appliedDischargeFilters) => {
-    // 1. Cancel previous batch process if running
+  const deduplicateDischargeRecords = (records) => {
+    if (!records || !Array.isArray(records)) return [];
+    const map = new Map();
+    const sorted = [...records].sort((a, b) => {
+      const timeA = (a.dischargeDate ? String(a.dischargeDate) : '') + ' ' + (a.dischargeTime ? String(a.dischargeTime) : '');
+      const timeB = (b.dischargeDate ? String(b.dischargeDate) : '') + ' ' + (b.dischargeTime ? String(b.dischargeTime) : '');
+      if (timeA && timeB && timeA !== timeB) return timeB.localeCompare(timeA);
+      return (b.id || 0) - (a.id || 0);
+    });
+
+    for (const item of sorted) {
+      const pId = item.customPatientId || (item.patient && item.patient.patientId) || item.patientId;
+      const key = pId ? String(pId).trim().toUpperCase() : (item.dischargeNumber ? String(item.dischargeNumber).trim().toUpperCase() : item.id);
+      if (key && !map.has(key)) {
+        map.set(key, item);
+      }
+    }
+    return Array.from(map.values());
+  };
+
+  const fetchDischargeRecords = async (pageToFetch = dischargePage, isAppend = false, filtersToUse = appliedDischargeFilters) => {
     if (dischargeBatchAbortRef.current) {
       dischargeBatchAbortRef.current.abort();
     }
     const abortController = new AbortController();
     dischargeBatchAbortRef.current = abortController;
-    isDischargeBatchPausedRef.current = false;
-    setIsDischargeBatchPaused(false);
 
-    setDischargeLoadingFirst50(true);
-    setLoadingDischarges(true);
-    setDischargeBatchLoading(true);
-    setDischargeRecords([]);
-    setDischargeLoadedCount(0);
-    setDischargeTotalElements(0);
+    if (!isAppend) {
+      setDischargeLoadingFirst50(true);
+      setLoadingDischarges(true);
+      setDischargeRecords([]);
+      setDischargeLoadedCount(0);
+    } else {
+      setDischargeBatchLoading(true);
+    }
 
-    const buildUrl = (pageIndex, pageSize = 50) => {
+    const buildUrl = (pageIndex, pageSize = rowsPerPage || 50) => {
       const params = new URLSearchParams();
       params.append('page', pageIndex);
       params.append('size', pageSize);
@@ -2586,57 +2605,32 @@ const AdminDashboard = () => {
     };
 
     try {
-      // Step 1: Load FIRST 50 records
-      const firstRes = await fetch(buildUrl(0, 50), { signal: abortController.signal });
-      if (!firstRes.ok) throw new Error('Server error fetching first 50 records');
-      const firstData = await firstRes.json();
+      const res = await fetch(buildUrl(pageToFetch, rowsPerPage || 50), { signal: abortController.signal });
+      if (!res.ok) throw new Error('Server error fetching discharge records');
+      const data = await res.json();
       if (abortController.signal.aborted) return;
 
-      const firstBatch = (firstData.content || []).sort((a, b) => b.id - a.id);
-      const totalPages = firstData.totalPages || 1;
-      const totalElements = firstData.totalElements != null ? firstData.totalElements : firstBatch.length;
+      const rawBatch = (data.content || []).sort((a, b) => b.id - a.id);
+      const totalPages = data.totalPages || 1;
+      const totalElements = data.totalElements != null ? data.totalElements : rawBatch.length;
 
-      setDischargeRecords(firstBatch);
-      setDischargeLoadedCount(firstBatch.length);
-      setDischargeTotalElements(totalElements);
       setDischargeTotalPages(totalPages);
-      setDischargeLoadingFirst50(false); // First 50 records rendered immediately!
-      setLoadingDischarges(false);
+      setDischargeTotalElements(totalElements);
 
-      // Step 2: Sequentially fetch next 50 records (50 -> 100 -> 150 -> 200...)
-      for (let p = 1; p < totalPages; p++) {
-        if (abortController.signal.aborted) break;
-
-        // If user paused, wait until resumed
-        while (isDischargeBatchPausedRef.current) {
-          if (abortController.signal.aborted) break;
-          await new Promise(r => setTimeout(r, 200));
-        }
-        if (abortController.signal.aborted) break;
-
-        // Yield to browser event loop before next batch (ensures 100% fluid UI / zero freeze)
-        await new Promise(r => setTimeout(r, 120));
-        if (abortController.signal.aborted) break;
-
-        const nextRes = await fetch(buildUrl(p, 50), { signal: abortController.signal });
-        if (!nextRes.ok) break;
-        const nextData = await nextRes.json();
-        if (abortController.signal.aborted) break;
-
-        const nextBatch = nextData.content || [];
-        if (nextBatch.length === 0) break;
-
+      if (isAppend) {
         setDischargeRecords(prev => {
-          const existingIds = new Set(prev.map(item => item.id));
-          const fresh = nextBatch.filter(item => !existingIds.has(item.id));
-          const combined = [...prev, ...fresh].sort((a, b) => b.id - a.id);
+          const combined = deduplicateDischargeRecords([...prev, ...rawBatch]);
           setDischargeLoadedCount(combined.length);
           return combined;
         });
+      } else {
+        const deduplicated = deduplicateDischargeRecords(rawBatch);
+        setDischargeRecords(deduplicated);
+        setDischargeLoadedCount(deduplicated.length);
       }
     } catch (err) {
       if (err.name !== 'AbortError') {
-        console.error('Failed to fetch discharge records batch:', err);
+        console.error('Failed to fetch discharge records:', err);
       }
     } finally {
       if (!abortController.signal.aborted) {
@@ -2647,13 +2641,14 @@ const AdminDashboard = () => {
     }
   };
 
+  const startDischargeBatchLoading = async (filtersToUse = appliedDischargeFilters) => {
+    setDischargePage(0);
+    await fetchDischargeRecords(0, false, filtersToUse);
+  };
+
   const togglePauseDischargeBatch = () => {
     isDischargeBatchPausedRef.current = !isDischargeBatchPausedRef.current;
     setIsDischargeBatchPaused(isDischargeBatchPausedRef.current);
-  };
-
-  const fetchDischargeRecords = async () => {
-    await startDischargeBatchLoading(appliedDischargeFilters);
   };
 
   const handleSelectAllDischarge = (e) => {
@@ -2873,7 +2868,8 @@ const isPatientActive = (p) => {
   }, [filteredActivePatients, activePatientsSort, activeDuplicateFilter]);
 
   const sortedFilteredDischargeRecords = React.useMemo(() => {
-    return [...filteredDischargeRecords].sort((a, b) => {
+    const listToUse = activeDuplicateFilter ? filteredDischargeRecords : deduplicateDischargeRecords(filteredDischargeRecords);
+    return [...listToUse].sort((a, b) => {
       if (activeDuplicateFilter) {
         const dupCol = activeDuplicateFilter.column;
         const valA = getDischargeColumnValue(a, dupCol);
@@ -5071,45 +5067,24 @@ const isPatientActive = (p) => {
                         <div style={{ 
                           display: 'flex', 
                           alignItems: 'center', 
-                          justifyContent: 'space-between', 
                           backgroundColor: '#eff6ff', 
                           border: '1px solid #bfdbfe', 
                           borderRadius: '0.5rem', 
                           padding: '0.6rem 1rem', 
                           marginBottom: '1rem',
-                          flexWrap: 'wrap',
                           gap: '0.75rem'
                         }}>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-                            <div style={{ width: '18px', height: '18px', border: '2px solid #bfdbfe', borderTop: '2px solid #2563eb', borderRadius: '50%', animation: 'spin 1s linear infinite' }}></div>
-                            <span style={{ fontWeight: '600', color: '#1e40af', fontSize: '0.9rem' }}>
-                              அடுத்த 50 பதிவுகள் Load ஆகிறது... (காட்டப்படுவது: {dischargeLoadedCount} / மொத்தம்: {dischargeTotalElements})
-                            </span>
-                          </div>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                            <button 
-                              onClick={togglePauseDischargeBatch}
-                              style={{ 
-                                padding: '0.35rem 0.75rem', 
-                                backgroundColor: isDischargeBatchPaused ? '#16a34a' : '#ffffff', 
-                                color: isDischargeBatchPaused ? '#ffffff' : '#334155', 
-                                border: '1px solid #cbd5e1', 
-                                borderRadius: '4px', 
-                                fontSize: '0.8rem', 
-                                fontWeight: '600', 
-                                cursor: 'pointer' 
-                              }}
-                            >
-                              {isDischargeBatchPaused ? '▶ தொடர் (Resume)' : '⏸ இடைநிறுத்து (Pause)'}
-                            </button>
-                          </div>
+                          <div style={{ width: '18px', height: '18px', border: '2px solid #bfdbfe', borderTop: '2px solid #2563eb', borderRadius: '50%', animation: 'spin 1s linear infinite' }}></div>
+                          <span style={{ fontWeight: '600', color: '#1e40af', fontSize: '0.9rem' }}>
+                            அடுத்த 50 பதிவுகள் Load ஆகிறது... (காட்டப்படுவது: {sortedFilteredDischargeRecords.length} / மொத்தம்: {dischargeTotalElements})
+                          </span>
                         </div>
                       )}
 
                       {!dischargeBatchLoading && !dischargeLoadingFirst50 && dischargeLoadedCount > 0 && (
                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', backgroundColor: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: '0.5rem', padding: '0.45rem 0.85rem', marginBottom: '1rem', fontSize: '0.825rem', color: '#166534', flexWrap: 'wrap', gap: '0.5rem' }}>
-                          <span>✓ காட்டப்படுவது: <strong>{dischargeLoadedCount}</strong> / மொத்தம்: <strong>{dischargeTotalElements || dischargeLoadedCount}</strong> பதிவுகள்</span>
-                          <span style={{ color: '#15803d', fontStyle: 'italic' }}>50 பதிவுகள் வீதம் Batch முறையில் Load செய்யப்பட்டது</span>
+                          <span>✓ காட்டப்படுவது: <strong>{sortedFilteredDischargeRecords.length}</strong> / மொத்தம்: <strong>{dischargeTotalElements || dischargeLoadedCount}</strong> பதிவுகள் (பக்கம் {dischargePage + 1} / {dischargeTotalPages || 1})</span>
+                          <span style={{ color: '#15803d', fontStyle: 'italic' }}>50 பதிவுகள் வீதம் Pagination முறையில் பெறப்பட்டது (Duplicate பதிவுகள் நீக்கப்பட்டு Latest மட்டும் காட்டப்படுகிறது)</span>
                         </div>
                       )}
 
@@ -5320,28 +5295,108 @@ const isPatientActive = (p) => {
                           </tbody>
                         </table>
                       </DragScrollContainer>
-                      {dischargeBatchLoading && !dischargeLoadingFirst50 && (
-                        <div className="no-print" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.75rem', marginTop: '1.5rem', marginBottom: '1.5rem', padding: '1rem', backgroundColor: '#eff6ff', borderRadius: '0.5rem', border: '1px dashed #93c5fd' }}>
-                          <div style={{ width: '20px', height: '20px', border: '2px solid #bfdbfe', borderTop: '2px solid #2563eb', borderRadius: '50%', animation: 'spin 1s linear infinite' }}></div>
-                          <span style={{ fontWeight: '600', color: '#1e40af', fontSize: '0.95rem' }}>
-                            அடுத்த 50 பதிவுகள் Load ஆகிறது... (காட்டப்படுவது: {dischargeLoadedCount} / மொத்தம்: {dischargeTotalElements})
-                          </span>
-                        </div>
-                      )}
-
-                      {!dischargeBatchLoading && dischargeRecords.length > 0 && (
-                        <div className="no-print" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '1.5rem', marginBottom: '1.5rem', padding: '1rem', backgroundColor: '#f8fafc', borderRadius: '0.5rem', border: '1px solid #e2e8f0', flexWrap: 'wrap', gap: '1rem' }}>
-                          <span style={{ color: '#475569', fontWeight: '600', fontSize: '0.9rem' }}>
-                            மொத்தம் <strong>{dischargeLoadedCount}</strong> பதிவுகள் திரையில் உள்ளன (50 பதிவுகள் வீதம் Batch முறையில் பெறப்பட்டது)
-                          </span>
+                      {/* PAGINATION & BATCH CONTROLS */}
+                      <div className="no-print" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '1.5rem', marginBottom: '1.5rem', padding: '1rem', backgroundColor: '#f8fafc', borderRadius: '0.5rem', border: '1px solid #e2e8f0', flexWrap: 'wrap', gap: '1rem' }}>
+                        <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center', flexWrap: 'wrap' }}>
                           <button 
-                            onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
-                            style={{ padding: '0.5rem 1.25rem', backgroundColor: '#ffffff', color: '#334155', border: '1px solid #cbd5e1', borderRadius: '6px', fontWeight: 'bold', cursor: 'pointer' }}
+                            onClick={() => {
+                              const newPage = Math.max(dischargePage - 1, 0);
+                              setDischargePage(newPage);
+                              fetchDischargeRecords(newPage, false);
+                              window.scrollTo({ top: 0, behavior: 'smooth' });
+                            }} 
+                            disabled={dischargePage === 0 || loadingDischarges}
+                            style={{ 
+                              padding: '0.5rem 1.25rem', 
+                              backgroundColor: dischargePage === 0 ? '#f1f5f9' : '#e2e8f0', 
+                              color: dischargePage === 0 ? '#94a3b8' : '#334155', 
+                              border: '1px solid #cbd5e1', 
+                              borderRadius: '6px', 
+                              fontWeight: 'bold', 
+                              cursor: dischargePage === 0 ? 'not-allowed' : 'pointer' 
+                            }}
                           >
-                            ↑ மேல் செல்லவும் (Scroll to Top)
+                            Previous
                           </button>
+                          <button 
+                            onClick={() => {
+                              const newPage = Math.min(dischargePage + 1, dischargeTotalPages - 1);
+                              setDischargePage(newPage);
+                              fetchDischargeRecords(newPage, false);
+                              window.scrollTo({ top: 0, behavior: 'smooth' });
+                            }} 
+                            disabled={dischargePage >= dischargeTotalPages - 1 || loadingDischarges}
+                            style={{ 
+                              padding: '0.5rem 1.25rem', 
+                              backgroundColor: dischargePage >= dischargeTotalPages - 1 ? '#f1f5f9' : '#e2e8f0', 
+                              color: dischargePage >= dischargeTotalPages - 1 ? '#94a3b8' : '#334155', 
+                              border: '1px solid #cbd5e1', 
+                              borderRadius: '6px', 
+                              fontWeight: 'bold', 
+                              cursor: dischargePage >= dischargeTotalPages - 1 ? 'not-allowed' : 'pointer' 
+                            }}
+                          >
+                            Next
+                          </button>
+
+                          {dischargePage < dischargeTotalPages - 1 && (
+                            <button
+                              onClick={() => {
+                                const nextPage = dischargePage + 1;
+                                setDischargePage(nextPage);
+                                fetchDischargeRecords(nextPage, true);
+                              }}
+                              disabled={dischargeBatchLoading}
+                              style={{
+                                padding: '0.5rem 1rem',
+                                backgroundColor: '#2563eb',
+                                color: 'white',
+                                border: 'none',
+                                borderRadius: '6px',
+                                fontWeight: 'bold',
+                                cursor: dischargeBatchLoading ? 'not-allowed' : 'pointer',
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: '0.5rem'
+                              }}
+                              title="தற்போதுள்ள பட்டியலோடு அடுத்த 50 பதிவுகளைச் சேர்க்கவும்"
+                            >
+                              {dischargeBatchLoading ? (
+                                <>
+                                  <div style={{ width: '14px', height: '14px', border: '2px solid #ffffff', borderTop: '2px solid transparent', borderRadius: '50%', animation: 'spin 1s linear infinite' }}></div>
+                                  <span>Loading...</span>
+                                </>
+                              ) : (
+                                <span>+ அடுத்த 50 பதிவுகளை ஏற்று (Load +50)</span>
+                              )}
+                            </button>
+                          )}
                         </div>
-                      )}
+
+                        <span style={{ color: '#475569', fontWeight: '600', fontSize: '0.9rem' }}>
+                          பக்கம் {dischargePage + 1} / {dischargeTotalPages || 1} &nbsp;|&nbsp; காட்டப்படுவது: <strong>{sortedFilteredDischargeRecords.length}</strong> / மொத்தம்: <strong>{dischargeTotalElements}</strong> பதிவுகள்
+                        </span>
+
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                          <label style={{ fontSize: '0.85rem', color: '#475569', fontWeight: 'bold' }}>Records per page:</label>
+                          <select 
+                            value={rowsPerPage} 
+                            onChange={(e) => { 
+                              const sz = Number(e.target.value);
+                              setRowsPerPage(sz); 
+                              setDischargePage(0);
+                              fetchDischargeRecords(0, false, appliedDischargeFilters);
+                            }}
+                            style={{ padding: '0.35rem', borderRadius: '4px', border: '1px solid #cbd5e1', cursor: 'pointer' }}
+                          >
+                            <option value={10}>10</option>
+                            <option value={25}>25</option>
+                            <option value={50}>50 (Default)</option>
+                            <option value={100}>100</option>
+                            <option value={200}>200</option>
+                          </select>
+                        </div>
+                      </div>
 
                     </>
                   )}

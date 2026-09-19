@@ -329,6 +329,7 @@ const DischargePage = () => {
 
   const handleDischarge = async (e) => {
     e.preventDefault();
+    if (isSubmitting) return;
     if (showRemarks && summaryText.trim().length < 20) {
       setError(`Summary/Remarks is required and must be at least 20 characters long.`);
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -783,7 +784,19 @@ const DischargePage = () => {
                         </div>
                       </div>
                     )}
-                    <button id="confirmDischargeButton" type="submit" className="btn btn-primary"  style={{ width: '100%', padding: '0.75rem', fontSize: '1rem' }}>
+                    <button 
+                      id="confirmDischargeButton" 
+                      type="submit" 
+                      disabled={isSubmitting}
+                      className="btn btn-primary"  
+                      style={{ 
+                        width: '100%', 
+                        padding: '0.75rem', 
+                        fontSize: '1rem',
+                        opacity: isSubmitting ? 0.7 : 1,
+                        cursor: isSubmitting ? 'not-allowed' : 'pointer'
+                      }}
+                    >
                        {isSubmitting ? 'Processing...' : 'Confirm Discharge'}
                     </button>
                   </form>

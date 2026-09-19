@@ -755,23 +755,27 @@ public class PatientService {
         try { jdbcTemplate.execute("ALTER TABLE discharge_entry ADD COLUMN IF NOT EXISTS place_of_birth VARCHAR(255)"); } catch (Exception e) {}
 
         // Step 1: Save to discharge_entry via raw JDBC (bypasses JPA FK tracking)
-        String checkSql = "SELECT COUNT(*) FROM discharge_entry WHERE patient_db_id = ?";
-        int existingCount = jdbcTemplate.queryForObject(checkSql, Integer.class, patient.getId());
+        String checkSql = "SELECT id FROM discharge_entry WHERE custom_patient_id = ? OR patient_db_id = ? ORDER BY id DESC LIMIT 1";
+        java.util.List<Long> existingIds = java.util.Collections.emptyList();
+        try {
+            existingIds = jdbcTemplate.queryForList(checkSql, Long.class, patient.getPatientId(), patient.getId());
+        } catch (Exception ignored) {}
 
-        if (existingCount > 0) {
+        if (existingIds != null && !existingIds.isEmpty()) {
+            Long existingEntryId = existingIds.get(0);
             jdbcTemplate.update(
                 "UPDATE discharge_entry SET custom_patient_id=?, discharge_type=?, discharge_ward=?, " +
                 "ar_no=?, case_type=?, patient_name=?, age=?, gender=?, mother_name=?, mobile_no=?, " +
                 "aadhar_no=?, occupation=?, income=?, address=?, admission_ward=?, " +
                 "admission_date=?, admission_time=?, discharge_date=?, discharge_time=?, summary=?, op_no=?, " +
-                "is_newborn=?, mother_ip_no=?, date_of_birth=?, time_of_birth=?, birth_weight=?, baby_length=?, head_circumference=?, delivery_type=?, place_of_birth=? WHERE patient_db_id=?",
+                "is_newborn=?, mother_ip_no=?, date_of_birth=?, time_of_birth=?, birth_weight=?, baby_length=?, head_circumference=?, delivery_type=?, place_of_birth=? WHERE id=?",
                 patient.getPatientId(), dischargeType, dischargeWard,
                 patient.getArNo(), finalCaseType, patient.getPatientName(), patient.getAge(), patient.getGender(),
                 patient.getMotherName(), patient.getMobileNo(), patient.getAadharNo(), patient.getOccupation(),
                 patient.getIncome(), patient.getAddress(), patient.getWardName(),
                 patient.getAdmissionDate(), patient.getAdmissionTime(), finalDischargeDate, finalDischargeTime, summaryText, patient.getOpNo(),
                 patient.getIsNewborn(), patient.getMotherIpNo(), patient.getDateOfBirth(), patient.getTimeOfBirth(), patient.getBirthWeight(), patient.getBabyLength(), patient.getHeadCircumference(), patient.getDeliveryType(), patient.getPlaceOfBirth(),
-                patient.getId()
+                existingEntryId
             );
         } else {
             jdbcTemplate.update(
@@ -830,22 +834,61 @@ public class PatientService {
                 try { jdbcTemplate.execute("ALTER TABLE " + destinationTable + " ADD COLUMN IF NOT EXISTS delivery_type VARCHAR(255)"); } catch (Exception e) {}
                 try { jdbcTemplate.execute("ALTER TABLE " + destinationTable + " ADD COLUMN IF NOT EXISTS place_of_birth VARCHAR(255)"); } catch (Exception e) {}
 
-                String sql = "INSERT INTO " + destinationTable + " (" +
-                    "custom_patient_id, discharge_type, patient_db_id, discharge_ward, " +
-                    "ar_no, case_type, patient_name, age, gender, mother_name, mobile_no, " +
-                    "aadhar_no, occupation, income, address, admission_ward, " +
-                    "admission_date, admission_time, discharge_date, discharge_time, summary, op_no, " +
-                    "is_newborn, mother_ip_no, date_of_birth, time_of_birth, birth_weight, baby_length, head_circumference, delivery_type, place_of_birth" +
-                    ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id";
+                // Clean up any stale records from OTHER destination tables to prevent cross-table duplicates
+                String[] allDestTables = {"general_side_discharge", "mlc_discharge", "death_discharge", "maternity_block_discharge", "insurance_block_discharge", "x6", "x7"};
+                for (String t : allDestTables) {
+                    if (!t.equals(destinationTable)) {
+                        try {
+                            jdbcTemplate.update("DELETE FROM " + t + " WHERE custom_patient_id = ?", patient.getPatientId());
+                        } catch (Exception ignored) {}
+                    }
+                }
 
-                Long baseId = jdbcTemplate.queryForObject(sql, Long.class, 
-                    patient.getPatientId(), dischargeType, patient.getId(), dischargeWard,
-                    patient.getArNo(), finalCaseType, patient.getPatientName(), patient.getAge(), patient.getGender(),
-                    patient.getMotherName(), patient.getMobileNo(), patient.getAadharNo(), patient.getOccupation(),
-                    patient.getIncome(), patient.getAddress(), patient.getWardName(),
-                    patient.getAdmissionDate(), patient.getAdmissionTime(), finalDischargeDate, finalDischargeTime, summaryText, patient.getOpNo(),
-                    patient.getIsNewborn(), patient.getMotherIpNo(), patient.getDateOfBirth(), patient.getTimeOfBirth(), patient.getBirthWeight(), patient.getBabyLength(), patient.getHeadCircumference(), patient.getDeliveryType(), patient.getPlaceOfBirth()
-                );
+                // Check if patient already exists in this destinationTable
+                String checkDestSql = "SELECT id FROM " + destinationTable + " WHERE custom_patient_id = ? ORDER BY id DESC LIMIT 1";
+                java.util.List<Long> existingDestIds = java.util.Collections.emptyList();
+                try {
+                    existingDestIds = jdbcTemplate.queryForList(checkDestSql, Long.class, patient.getPatientId());
+                } catch (Exception ignored) {}
+
+                Long baseId;
+                if (existingDestIds != null && !existingDestIds.isEmpty()) {
+                    baseId = existingDestIds.get(0);
+                    String updateDestSql = "UPDATE " + destinationTable + " SET " +
+                        "discharge_type=?, patient_db_id=?, discharge_ward=?, ar_no=?, case_type=?, " +
+                        "patient_name=?, age=?, gender=?, mother_name=?, mobile_no=?, aadhar_no=?, " +
+                        "occupation=?, income=?, address=?, admission_ward=?, admission_date=?, " +
+                        "admission_time=?, discharge_date=?, discharge_time=?, summary=?, op_no=?, " +
+                        "is_newborn=?, mother_ip_no=?, date_of_birth=?, time_of_birth=?, birth_weight=?, " +
+                        "baby_length=?, head_circumference=?, delivery_type=?, place_of_birth=? WHERE id=?";
+                    jdbcTemplate.update(updateDestSql,
+                        dischargeType, patient.getId(), dischargeWard, patient.getArNo(), finalCaseType,
+                        patient.getPatientName(), patient.getAge(), patient.getGender(), patient.getMotherName(),
+                        patient.getMobileNo(), patient.getAadharNo(), patient.getOccupation(), patient.getIncome(),
+                        patient.getAddress(), patient.getWardName(), patient.getAdmissionDate(), patient.getAdmissionTime(),
+                        finalDischargeDate, finalDischargeTime, summaryText, patient.getOpNo(),
+                        patient.getIsNewborn(), patient.getMotherIpNo(), patient.getDateOfBirth(), patient.getTimeOfBirth(),
+                        patient.getBirthWeight(), patient.getBabyLength(), patient.getHeadCircumference(), patient.getDeliveryType(),
+                        patient.getPlaceOfBirth(), baseId
+                    );
+                } else {
+                    String sql = "INSERT INTO " + destinationTable + " (" +
+                        "custom_patient_id, discharge_type, patient_db_id, discharge_ward, " +
+                        "ar_no, case_type, patient_name, age, gender, mother_name, mobile_no, " +
+                        "aadhar_no, occupation, income, address, admission_ward, " +
+                        "admission_date, admission_time, discharge_date, discharge_time, summary, op_no, " +
+                        "is_newborn, mother_ip_no, date_of_birth, time_of_birth, birth_weight, baby_length, head_circumference, delivery_type, place_of_birth" +
+                        ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id";
+
+                    baseId = jdbcTemplate.queryForObject(sql, Long.class, 
+                        patient.getPatientId(), dischargeType, patient.getId(), dischargeWard,
+                        patient.getArNo(), finalCaseType, patient.getPatientName(), patient.getAge(), patient.getGender(),
+                        patient.getMotherName(), patient.getMobileNo(), patient.getAadharNo(), patient.getOccupation(),
+                        patient.getIncome(), patient.getAddress(), patient.getWardName(),
+                        patient.getAdmissionDate(), patient.getAdmissionTime(), finalDischargeDate, finalDischargeTime, summaryText, patient.getOpNo(),
+                        patient.getIsNewborn(), patient.getMotherIpNo(), patient.getDateOfBirth(), patient.getTimeOfBirth(), patient.getBirthWeight(), patient.getBabyLength(), patient.getHeadCircumference(), patient.getDeliveryType(), patient.getPlaceOfBirth()
+                    );
+                }
 
                 if (baseId != null) {
                     String formattedId = java.time.Year.now().getValue() + "-" + baseId;
@@ -884,6 +927,34 @@ public class PatientService {
         return generatedId;
     }
 
+    @jakarta.annotation.PostConstruct
+    public void cleanupDuplicateDischargeEntries() {
+        try {
+            // Retain ONLY the latest recorded discharge entry per custom_patient_id
+            jdbcTemplate.execute(
+                "DELETE FROM discharge_entry WHERE id NOT IN (" +
+                "    SELECT MAX(id) FROM discharge_entry WHERE custom_patient_id IS NOT NULL AND custom_patient_id != '' GROUP BY custom_patient_id" +
+                ") AND custom_patient_id IS NOT NULL AND custom_patient_id != ''"
+            );
+
+            String[] destinationTables = {
+                "general_side_discharge", "mlc_discharge", "death_discharge",
+                "maternity_block_discharge", "insurance_block_discharge", "x6", "x7"
+            };
+            for (String tbl : destinationTables) {
+                try {
+                    jdbcTemplate.execute(
+                        "DELETE FROM " + tbl + " WHERE id NOT IN (" +
+                        "    SELECT MAX(id) FROM " + tbl + " WHERE custom_patient_id IS NOT NULL AND custom_patient_id != '' GROUP BY custom_patient_id" +
+                        ") AND custom_patient_id IS NOT NULL AND custom_patient_id != ''"
+                    );
+                } catch (Exception ignored) {}
+            }
+            System.out.println("Discharge duplicate cleanup completed successfully. Only latest records retained.");
+        } catch (Exception e) {
+            System.err.println("Notice: Duplicate discharge cleanup: " + e.getMessage());
+        }
+    }
 
     @Transactional
     public void undoDischarge(String patientId, String destinationTable, String destinationId) {

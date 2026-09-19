@@ -142,6 +142,16 @@ public class PatientController {
         }
     }
 
+    @PostMapping("/discharge-entries/cleanup-duplicates")
+    public ResponseEntity<String> cleanupDuplicateDischargeEntries() {
+        try {
+            patientService.cleanupDuplicateDischargeEntries();
+            return ResponseEntity.ok("Discharge duplicates cleaned up successfully. Only latest records retained.");
+        } catch (Exception e) {
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body("Error: " + e.getMessage());
+        }
+    }
+
     @GetMapping("/duplicate-search")
     public ResponseEntity<java.util.Map<String, Object>> searchDuplicates(
             @org.springframework.web.bind.annotation.RequestParam String module,
