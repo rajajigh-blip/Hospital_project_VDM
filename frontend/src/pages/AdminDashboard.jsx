@@ -2184,6 +2184,120 @@ const AdminDashboard = () => {
     });
   };
   const [pdfDownloading, setPdfDownloading] = useState(false);
+  // Full Details Expandable Row State (Patient Records, Active Patients, Temporary Active Patients)
+  const [expandedPatientIds, setExpandedPatientIds] = useState(new Set());
+  const togglePatientFullDetails = (patientId) => {
+    if (!patientId) return;
+    const strId = String(patientId).trim();
+    setExpandedPatientIds(prev => {
+      const next = new Set(prev);
+      if (next.has(strId)) {
+        next.delete(strId);
+      } else {
+        next.add(strId);
+      }
+      return next;
+    });
+  };
+
+  // Full Details Expandable Row Component for Patient Records, Active Patients & Temporary Active Patients
+  const renderPatientFullDetailsRow = (patient, colSpan = 8) => {
+    if (!patient) return null;
+    const pId = String(patient.patientId || patient.customPatientId || patient.id || '').trim();
+    if (!expandedPatientIds.has(pId)) return null;
+
+    const fields = [
+      { label: 'AR No', value: patient.arNo || '—' },
+      { label: 'Aadhar No', value: patient.aadharNo || '—' },
+      { label: 'Mobile', value: patient.mobileNo || patient.mobile || '—' },
+      { label: 'Ward', value: patient.wardName || patient.ward || patient.admissionWard || '—' },
+      { label: 'Admission Time', value: formatTime12Hour(patient.admissionTime) || '—' },
+      { label: 'Discharge Number', value: patient.dischargeNumber || patient.dischargeNo || '—' },
+      { label: 'Discharge Date', value: formatDateDDMMYYYY(patient.dischargeDate) || patient.dischargeDate || '—' },
+      { label: 'Discharge Time', value: formatTime12Hour(patient.dischargeTime) || '—' },
+      { label: 'Occupation', value: patient.occupation || '—' },
+      { label: 'Income', value: patient.income ? `₹${patient.income}` : '—' },
+      { label: 'Address', value: patient.address || '—' },
+      { label: 'Status', value: patient.status || (isPatientInActiveList(patient) ? 'ACTIVE' : 'TEMPORARY ACTIVE') },
+      { label: "Mother's Admission IP No", value: patient.motherIpNo || patient.motherAdmissionIpNo || '—' },
+      { label: 'Baby Gender', value: patient.babyGender || (patient.isNewborn ? patient.gender : '—') },
+      { label: 'Date of Birth', value: patient.dateOfBirth ? formatDateDDMMYYYY(patient.dateOfBirth) : '—' },
+      { label: 'Time of Birth', value: patient.timeOfBirth ? formatTime12Hour(patient.timeOfBirth) : '—' },
+      { label: 'Birth Weight (Kg)', value: patient.birthWeight ? `${patient.birthWeight} Kg` : '—' },
+      { label: 'Length (cm)', value: patient.babyLength || patient.length ? `${patient.babyLength || patient.length} cm` : '—' },
+      { label: 'Head Circumference (cm)', value: patient.headCircumference ? `${patient.headCircumference} cm` : '—' },
+      { label: 'Delivery Type', value: patient.deliveryType || '—' },
+      { label: 'Place of Birth', value: patient.placeOfBirth || '—' }
+    ];
+
+    return (
+      <tr key={`full-details-${pId}`} style={{ backgroundColor: '#f0fdf4', borderBottom: '2px solid #86efac' }}>
+        <td colSpan={colSpan} style={{ padding: '0.65rem 0.85rem' }}>
+          <div style={{
+            backgroundColor: '#ffffff',
+            border: '2px solid #22c55e',
+            borderRadius: '6px',
+            boxShadow: '0 2px 8px rgba(34, 197, 94, 0.15)',
+            overflow: 'hidden'
+          }}>
+            <div style={{
+              backgroundColor: '#dcfce7',
+              padding: '0.4rem 0.75rem',
+              borderBottom: '1.5px solid #86efac',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center'
+            }}>
+              <span style={{ fontWeight: '800', color: '#166534', fontSize: '0.85rem' }}>
+                📋 முழு விவரம் (Full Details) — IP: <strong style={{ color: '#14532d', textDecoration: 'underline' }}>{patient.patientId || patient.customPatientId}</strong> | {patient.patientName} | {patient.age} Yrs / {patient.gender}
+              </span>
+              <button
+                type="button"
+                onClick={() => togglePatientFullDetails(pId)}
+                style={{
+                  background: '#16a34a',
+                  color: '#ffffff',
+                  border: 'none',
+                  borderRadius: '4px',
+                  padding: '0.2rem 0.55rem',
+                  fontWeight: '700',
+                  cursor: 'pointer',
+                  fontSize: '0.75rem'
+                }}
+              >
+                ✕ Close
+              </button>
+            </div>
+
+            {/* Excel-like Bar Graph Table Row matching User's exact Diagram */}
+            <div style={{ overflowX: 'auto', padding: '0.4rem' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem', textAlign: 'left', whiteSpace: 'nowrap' }}>
+                <thead>
+                  <tr style={{ backgroundColor: '#f8fafc', borderBottom: '1.5px solid #cbd5e1' }}>
+                    {fields.map((f, idx) => (
+                      <th key={idx} style={{ padding: '0.45rem 0.65rem', borderRight: '1px solid #e2e8f0', color: '#334155', fontWeight: '800', fontSize: '0.78rem', backgroundColor: '#f1f5f9' }}>
+                        {f.label}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr style={{ backgroundColor: '#ffffff' }}>
+                    {fields.map((f, idx) => (
+                      <td key={idx} style={{ padding: '0.5rem 0.65rem', borderRight: '1px solid #e2e8f0', color: '#0f172a', fontWeight: '600' }}>
+                        {f.value}
+                      </td>
+                    ))}
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </td>
+      </tr>
+    );
+  };
+
 
   // Dynamically auto-expand IP ranges when admissions exceed current range (Next 1000s blocks)
   useEffect(() => {
@@ -5145,524 +5259,7 @@ const isPatientActive = (p) => {
               </div>
             )}
             
-              {/* ========================================================================= */}
-              {/* TEMPORARY ACTIVE PATIENTS MODULE (தற்காலிக உள்நோயாளிகள்)                   */}
-              {/* ========================================================================= */}
-              {activeTab === 'TEMPORARY_ACTIVE_PATIENTS' && (
-                <>
-                  {/* Top Navigation Toolbar for Temporary Active Patients */}
-                  <div className="records-range-toolbar" style={{
-                    backgroundColor: '#ffffff',
-                    border: '1px solid #fde68a',
-                    borderRadius: '8px',
-                    padding: '1rem',
-                    marginBottom: '1rem',
-                    boxShadow: '0 1px 3px rgba(0,0,0,0.05)',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: '0.85rem'
-                  }}>
-                    {/* Row 1: Range Dropdown, Navigation Arrows, Pagination Numbers, Go To Page */}
-                    <div style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      flexWrap: 'wrap',
-                      gap: '0.75rem'
-                    }}>
-                      {/* Left: Range Dropdown */}
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
-                        <label style={{ fontWeight: '700', fontSize: '0.9rem', color: '#92400e', whiteSpace: 'nowrap' }}>
-                          Select IP Number Range:
-                        </label>
-                        <select
-                          value={selectedTemporaryIpRange ? selectedTemporaryIpRange.from : 0}
-                          onChange={(e) => {
-                            const val = Number(e.target.value);
-                            if (val === 0) {
-                              setSelectedTemporaryIpRange({ from: 0, to: 999999, label: 'All Ranges (அனைத்து Ranges)' });
-                            } else {
-                              const found = availableIpRanges.find(r => r.from === val);
-                              if (found) setSelectedTemporaryIpRange(found);
-                            }
-                            setTemporaryActivePatientsPage(0);
-                            setTempRangeGoToPage('1');
-                          }}
-                          style={{
-                            padding: '0.5rem 0.85rem',
-                            borderRadius: '6px',
-                            border: '2px solid #d97706',
-                            backgroundColor: '#fffbeb',
-                            color: '#92400e',
-                            fontWeight: '700',
-                            fontSize: '0.95rem',
-                            cursor: 'pointer',
-                            outline: 'none'
-                          }}
-                        >
-                          <option value={0}>All Ranges (அனைத்து Ranges - {filteredTemporaryActivePatients.length} Patients)</option>
-                          {[...availableIpRanges].reverse().map(r => (
-                            <option key={r.from} value={r.from}>
-                              {r.label}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-
-                      {/* Center / Navigation Arrows & Controls */}
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
-                        <button
-                          type="button"
-                          onClick={() => setTemporaryActivePatientsPage(prev => Math.max(prev - 1, 0))}
-                          disabled={temporaryActivePatientsPage === 0}
-                          style={{
-                            padding: '0.45rem 0.85rem',
-                            backgroundColor: temporaryActivePatientsPage === 0 ? '#f1f5f9' : '#ffffff',
-                            color: temporaryActivePatientsPage === 0 ? '#94a3b8' : '#1e293b',
-                            border: '1px solid #cbd5e1',
-                            borderRadius: '6px',
-                            fontWeight: '600',
-                            fontSize: '0.85rem',
-                            cursor: temporaryActivePatientsPage === 0 ? 'not-allowed' : 'pointer'
-                          }}
-                        >
-                          ← Back
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setTemporaryActivePatientsPage(prev => Math.min(prev + 1, Math.ceil(sortedFilteredTemporaryActivePatients.length / (rowsPerPage || 50)) - 1))}
-                          disabled={temporaryActivePatientsPage >= Math.ceil(sortedFilteredTemporaryActivePatients.length / (rowsPerPage || 50)) - 1}
-                          style={{
-                            padding: '0.45rem 0.85rem',
-                            backgroundColor: temporaryActivePatientsPage >= Math.ceil(sortedFilteredTemporaryActivePatients.length / (rowsPerPage || 50)) - 1 ? '#f1f5f9' : '#ffffff',
-                            color: temporaryActivePatientsPage >= Math.ceil(sortedFilteredTemporaryActivePatients.length / (rowsPerPage || 50)) - 1 ? '#94a3b8' : '#1e293b',
-                            border: '1px solid #cbd5e1',
-                            borderRadius: '6px',
-                            fontWeight: '600',
-                            fontSize: '0.85rem',
-                            cursor: temporaryActivePatientsPage >= Math.ceil(sortedFilteredTemporaryActivePatients.length / (rowsPerPage || 50)) - 1 ? 'not-allowed' : 'pointer'
-                          }}
-                        >
-                          Forward →
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
-                          style={{
-                            padding: '0.45rem 0.75rem',
-                            backgroundColor: '#ffffff',
-                            color: '#1e293b',
-                            border: '1px solid #cbd5e1',
-                            borderRadius: '6px',
-                            fontWeight: '600',
-                            fontSize: '0.85rem',
-                            cursor: 'pointer'
-                          }}
-                          title="Scroll to Top"
-                        >
-                          ↑ Up
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' })}
-                          style={{
-                            padding: '0.45rem 0.75rem',
-                            backgroundColor: '#ffffff',
-                            color: '#1e293b',
-                            border: '1px solid #cbd5e1',
-                            borderRadius: '6px',
-                            fontWeight: '600',
-                            fontSize: '0.85rem',
-                            cursor: 'pointer'
-                          }}
-                          title="Scroll to Bottom"
-                        >
-                          ↓ Down
-                        </button>
-                      </div>
-
-                      {/* Right: Go to page */}
-                      <form onSubmit={(e) => {
-                        e.preventDefault();
-                        const maxP = Math.ceil(sortedFilteredTemporaryActivePatients.length / (rowsPerPage || 50)) || 1;
-                        const pNum = parseInt(tempRangeGoToPage, 10);
-                        if (!isNaN(pNum) && pNum >= 1 && pNum <= maxP) {
-                          setTemporaryActivePatientsPage(pNum - 1);
-                        }
-                      }} style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                        <span style={{ fontSize: '0.85rem', color: '#475569', fontWeight: '600' }}>Go to page:</span>
-                        <input
-                          type="number"
-                          min="1"
-                          max={Math.ceil(sortedFilteredTemporaryActivePatients.length / (rowsPerPage || 50)) || 1}
-                          value={tempRangeGoToPage}
-                          onChange={(e) => setTempRangeGoToPage(e.target.value)}
-                          style={{
-                            width: '55px',
-                            padding: '0.35rem 0.4rem',
-                            borderRadius: '4px',
-                            border: '1px solid #cbd5e1',
-                            textAlign: 'center',
-                            fontSize: '0.85rem'
-                          }}
-                        />
-                        <button
-                          type="submit"
-                          style={{
-                            padding: '0.35rem 0.75rem',
-                            backgroundColor: '#d97706',
-                            color: '#ffffff',
-                            border: 'none',
-                            borderRadius: '4px',
-                            cursor: 'pointer',
-                            fontWeight: '600',
-                            fontSize: '0.85rem'
-                          }}
-                        >
-                          Go
-                        </button>
-                      </form>
-                    </div>
-
-                    {/* Row 2: Search Input & Action Buttons */}
-                    <div style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      flexWrap: 'wrap',
-                      gap: '0.75rem',
-                      borderTop: '1px solid #fef3c7',
-                      paddingTop: '0.75rem'
-                    }}>
-                      <div style={{ flexGrow: 1, minWidth: '280px' }}>
-                        <input
-                          type="text"
-                          placeholder="Search in Temporary Active Patients (ID, Name, Ward, Case Type, Address)..."
-                          value={temporaryActiveQuery}
-                          onChange={(e) => {
-                            setTemporaryActiveQuery(e.target.value);
-                            setTemporaryActivePatientsPage(0);
-                          }}
-                          className="search-input"
-                          style={{
-                            width: '100%',
-                            padding: '0.55rem 0.85rem',
-                            borderRadius: '6px',
-                            border: '1px solid #cbd5e1',
-                            fontSize: '0.9rem',
-                            backgroundColor: '#ffffff'
-                          }}
-                        />
-                      </div>
-
-                      <div style={{ display: 'flex', gap: '0.6rem', alignItems: 'center', flexWrap: 'wrap' }}>
-                        <button
-                          type="button"
-                          className="btn"
-                          onClick={() => setActiveTab('ACTIVE_PATIENTS')}
-                          style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '0.45rem',
-                            backgroundColor: '#16a34a',
-                            color: '#ffffff',
-                            border: 'none',
-                            borderRadius: '6px',
-                            padding: '0.55rem 1rem',
-                            fontWeight: '700',
-                            fontSize: '0.9rem',
-                            cursor: 'pointer',
-                            boxShadow: '0 2px 4px rgba(22, 163, 74, 0.25)'
-                          }}
-                        >
-                          <span>← Back to Active Patients</span>
-                        </button>
-
-                        <button 
-                          type="button"
-                          className="btn"
-                          onClick={() => handleOpenDuplicateSearch('TEMPORARY_ACTIVE_PATIENTS')}
-                          style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '0.5rem',
-                            backgroundColor: '#4f46e5',
-                            color: '#ffffff',
-                            border: 'none',
-                            borderRadius: '6px',
-                            padding: '0.55rem 1rem',
-                            fontWeight: '600',
-                            fontSize: '0.9rem',
-                            cursor: 'pointer',
-                            boxShadow: '0 2px 4px rgba(79, 70, 229, 0.25)'
-                          }}
-                          title="Duplicate Search in Temporary Active Patients"
-                        >
-                          <Copy size={18} />
-                          <span>Duplicate Search</span>
-                        </button>
-
-                        <button 
-                          type="button"
-                          className="btn no-print"
-                          onClick={handleOpenMissingIpModal}
-                          style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '0.5rem',
-                            backgroundColor: '#ffff00',
-                            color: '#991b1b',
-                            border: '2px solid #eab308',
-                            borderRadius: '6px',
-                            padding: '0.55rem 1rem',
-                            fontWeight: '700',
-                            fontSize: '0.9rem',
-                            cursor: 'pointer',
-                            boxShadow: '0 2px 4px rgba(234, 179, 8, 0.35)'
-                          }}
-                          title="Missing IP Number / விடுபட்ட IP எண்கள்"
-                        >
-                          <span>⚠️</span>
-                          <span>MISSING IP NUMBER</span>
-                        </button>
-
-                        <button onClick={generateTemporaryActiveReportPDF} className="btn btn-primary" style={{ backgroundColor: '#2563eb', borderColor: '#2563eb', display: 'flex', alignItems: 'center', gap: '0.5rem', opacity: 1 }}>
-                          📄 PDF Report (A4)
-                        </button>
-                        <button onClick={downloadTemporaryActiveAsExcel} className="btn btn-primary" style={{ backgroundColor: '#107c41', borderColor: '#107c41', display: 'flex', alignItems: 'center', gap: '0.5rem', opacity: 1 }}>
-                          <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg> Download Excel
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* RESTORED STATS & WARD FILTER UI FOR TEMPORARY ACTIVE */}
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', backgroundColor: '#fffbeb', padding: '1rem', borderRadius: '4px', marginBottom: '1rem', border: '1px solid #fde68a', flexWrap: 'wrap', gap: '1rem' }}>
-                    <div style={{ display: 'flex', gap: '1.5rem', alignItems: 'center', flexWrap: 'wrap', width: '100%' }}>
-                      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-                        <span style={{ color: '#92400e', fontWeight: 'bold', fontSize: '1.1rem' }}>Male</span>
-                        <span style={{ fontSize: '1.2rem', fontWeight: 'bold' }}>{getTemporaryActiveStats().maleCount}</span>
-                      </div>
-                      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-                        <span style={{ color: '#92400e', fontWeight: 'bold', fontSize: '1.1rem' }}>Female</span>
-                        <span style={{ fontSize: '1.2rem', fontWeight: 'bold' }}>{getTemporaryActiveStats().femaleCount}</span>
-                      </div>
-                      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-                        <span style={{ color: '#92400e', fontWeight: 'bold', fontSize: '1.1rem' }}>Male child</span>
-                        <span style={{ fontSize: '1.2rem', fontWeight: 'bold' }}>{getTemporaryActiveStats().maleChildCount}</span>
-                      </div>
-                      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-                        <span style={{ color: '#92400e', fontWeight: 'bold', fontSize: '1.1rem' }}>Female child</span>
-                        <span style={{ fontSize: '1.2rem', fontWeight: 'bold' }}>{getTemporaryActiveStats().femaleChildCount}</span>
-                      </div>
-
-                      <div style={{ display: 'flex', flexDirection: 'column' }}>
-                        <span style={{ color: '#92400e', fontWeight: 'bold', fontSize: '1.1rem', marginBottom: '4px' }}>Ward Name</span>
-                        <select value={temporaryActiveReportWard} onChange={(e) => setTemporaryActiveReportWard(e.target.value)} style={{ padding: '0.4rem', border: '1px solid #cbd5e1', borderRadius: '4px', outline: 'none' }}>
-                          <option value="">All Wards</option>
-                          <optgroup label="General Wards">
-                            <option value="Male Ward 1">M1-Male Ward-1</option>
-                            <option value="Male Ward 2">M2-Male Ward-2</option>
-                            <option value="Female Ward 1">F1-Female Ward-1</option>
-                            <option value="Female Ward 2">F2-Female Ward-2</option>
-                            <option value="Children Ward">CH-Children Ward</option>
-                            <option value="Triage Ward">TR-Triage Ward</option>
-                          </optgroup>
-                          <optgroup label="Special Wards">
-                            <option value="Maternity Ward">MT-Maternity Ward</option>
-                            <option value="Post Operative Ward">PO-Post Operative Ward</option>
-                            <option value="Surgical Ward">SU-Surgical Ward</option>
-                            <option value="Trauma Ward">TA-Trauma Ward</option>
-                            <option value="Dialysis Ward">DL-Dialysis Ward</option>
-                            <option value="Burns Ward">BR-Burns Ward</option>
-                          </optgroup>
-                          <optgroup label="ICU / Emergency">
-                            <option value="ICU">ICU-Intensive Care Unit</option>
-                            <option value="NICU">NICU-Neonatal ICU</option>
-                            <option value="PICU">PICU-Pediatric ICU</option>
-                            <option value="Emergency Room">ER-Emergency Room</option>
-                          </optgroup>
-                          <optgroup label="CMCHIS">
-                            <option value="CMCHIS Female Ward">CMCHIS Female Ward</option>
-                            <option value="CMCHIS Male Ward">CMCHIS Male Ward</option>
-                          </optgroup>
-                          <optgroup label="Others">
-                            <option value="Others">Others</option>
-                          </optgroup>
-                        </select>
-                      </div>
-
-                      <div style={{ display: 'flex', flexDirection: 'column' }}>
-                        <span style={{ color: '#92400e', fontWeight: 'bold', fontSize: '1.1rem', marginBottom: '4px' }}>Period From</span>
-                        <input type="date" value={temporaryActiveReportDateFrom} onChange={(e) => setTemporaryActiveReportDateFrom(e.target.value)} style={{ padding: '0.4rem', border: '1px solid #cbd5e1', borderRadius: '4px', outline: 'none' }} />
-                      </div>
-
-                      <div style={{ display: 'flex', flexDirection: 'column' }}>
-                        <span style={{ color: '#92400e', fontWeight: 'bold', fontSize: '1.1rem', marginBottom: '4px' }}>To</span>
-                        <input type="date" value={temporaryActiveReportDateTo} onChange={(e) => setTemporaryActiveReportDateTo(e.target.value)} style={{ padding: '0.4rem', border: '1px solid #cbd5e1', borderRadius: '4px', outline: 'none' }} />
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Information Banner */}
-                  <div style={{
-                    marginBottom: '1rem',
-                    padding: '0.85rem 1.25rem',
-                    backgroundColor: '#fffbeb',
-                    border: '1.5px solid #fde68a',
-                    borderRadius: '0.5rem',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '0.75rem',
-                    fontSize: '0.88rem',
-                    color: '#92400e',
-                    fontWeight: '600'
-                  }}>
-                    <span style={{ fontSize: '1.25rem' }}>ℹ️</span>
-                    <div>
-                      <strong>தற்காலிக உள்நோயாளிகள் பட்டியல் (Temporary Active Patients):</strong> இந்த பட்டியலில் மொத்தம் <strong>{sortedFilteredTemporaryActivePatients.length}</strong> நோயாளிகளின் விவரங்கள் உள்ளன. எந்த Database தகவலும் நீக்கப்படவில்லை (No Data Loss). தேவைப்படும் போது <strong>"Active-க்கு மாற்று"</strong> பொத்தானை கிளிக் செய்து நேரடி Active Patient பட்டியலுக்கு நகர்த்திக்கொள்ளலாம் அல்லது <strong>"Discharge"</strong> செய்யலாம்.
-                    </div>
-                  </div>
-
-                  {/* Temporary Active Patients Table */}
-                  <DragScrollContainer>
-                    <table className="records-table" style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', whiteSpace: 'nowrap' }}>
-                      <thead>
-                        <tr style={{ backgroundColor: '#fef3c7', borderBottom: '2px solid #fde68a' }}>
-                          <th style={{ padding: '1rem', width: '180px', textAlign: 'center' }}>Actions</th>
-                          <th style={{ padding: '1rem', width: '120px' }}>Status</th>
-                          {renderSortTh('Patient ID', temporaryActivePatientsSort, handleSortTemporaryActivePatients)}
-                          {renderSortTh('Name', temporaryActivePatientsSort, handleSortTemporaryActivePatients)}
-                          {renderSortTh('Age', temporaryActivePatientsSort, handleSortTemporaryActivePatients)}
-                          {renderSortTh('Gender', temporaryActivePatientsSort, handleSortTemporaryActivePatients)}
-                          {renderSortTh('Case Type', temporaryActivePatientsSort, handleSortTemporaryActivePatients)}
-                          {renderSortTh('Admission Date', temporaryActivePatientsSort, handleSortTemporaryActivePatients, { backgroundColor: '#fef3c7', color: '#92400e', fontWeight: '800' })}
-                          {renderSortTh('Admission Time', temporaryActivePatientsSort, handleSortTemporaryActivePatients, { backgroundColor: '#fef3c7', color: '#92400e', fontWeight: '800' })}
-                          {renderSortTh('AR No', temporaryActivePatientsSort, handleSortTemporaryActivePatients)}
-                          {renderSortTh('Aadhar No', temporaryActivePatientsSort, handleSortTemporaryActivePatients)}
-                          {renderSortTh('Mobile', temporaryActivePatientsSort, handleSortTemporaryActivePatients)}
-                          {renderSortTh('Ward', temporaryActivePatientsSort, handleSortTemporaryActivePatients)}
-                          {renderSortTh('Occupation', temporaryActivePatientsSort, handleSortTemporaryActivePatients)}
-                          {renderSortTh('Income', temporaryActivePatientsSort, handleSortTemporaryActivePatients)}
-                          {renderSortTh('Relation Name', temporaryActivePatientsSort, handleSortTemporaryActivePatients)}
-                          {renderSortTh('Address', temporaryActivePatientsSort, handleSortTemporaryActivePatients)}
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {sortedFilteredTemporaryActivePatients.length === 0 ? (
-                          <tr>
-                            <td colSpan={17} style={{ textAlign: 'center', padding: '2.5rem', color: '#64748b', fontSize: '1rem' }}>
-                              No temporary active patients found matching filter.
-                            </td>
-                          </tr>
-                        ) : (
-                          sortedFilteredTemporaryActivePatients
-                            .slice(temporaryActivePatientsPage * (rowsPerPage || 50), (temporaryActivePatientsPage + 1) * (rowsPerPage || 50))
-                            .map(patient => (
-                            <tr key={patient.id || patient.patientId} style={{ borderBottom: '1px solid var(--border-color)' }}>
-                              <td style={{ padding: '0.5rem', textAlign: 'center', display: 'flex', gap: '0.35rem', justifyContent: 'center' }}>
-                                <button
-                                  onClick={() => handleEditClick(patient)}
-                                  style={{ padding: '0.35rem 0.65rem', backgroundColor: 'var(--primary)', color: 'white', border: 'none', borderRadius: '0.25rem', cursor: 'pointer', fontSize: '0.8rem', fontWeight: '600' }}
-                                  title="Edit Patient Details"
-                                >
-                                  Edit
-                                </button>
-                                <button
-                                  onClick={() => handlePromoteToActive(patient.patientId || patient.customPatientId)}
-                                  style={{ padding: '0.35rem 0.65rem', backgroundColor: '#16a34a', color: 'white', border: 'none', borderRadius: '0.25rem', cursor: 'pointer', fontSize: '0.8rem', fontWeight: '600' }}
-                                  title="Move to Active Patients"
-                                >
-                                  Active-க்கு மாற்று
-                                </button>
-                                <Link
-                                  to={`/discharge?patientId=${encodeURIComponent(patient.patientId || patient.customPatientId || '')}`}
-                                  style={{ padding: '0.35rem 0.65rem', backgroundColor: '#d97706', color: 'white', border: 'none', borderRadius: '0.25rem', textDecoration: 'none', fontSize: '0.8rem', fontWeight: '600' }}
-                                  title="Discharge Patient"
-                                >
-                                  Discharge
-                                </Link>
-                              </td>
-                              <td style={{ padding: '0.75rem 1rem' }}>
-                                <span style={{
-                                  backgroundColor: '#fef3c7',
-                                  color: '#92400e',
-                                  border: '1px solid #fde68a',
-                                  borderRadius: '999px',
-                                  padding: '0.2rem 0.6rem',
-                                  fontSize: '0.75rem',
-                                  fontWeight: '700'
-                                }}>
-                                  Temporary Active
-                                </span>
-                              </td>
-                              <td style={{ padding: '1rem', fontWeight: '600', color: '#b45309' }}>{patient.patientId || 'N/A'}</td>
-                              <td style={{ padding: '1rem', fontWeight: '500' }}>{patient.patientName}</td>
-                              <td style={{ padding: '1rem' }}>{patient.age}</td>
-                              <td style={{ padding: '1rem' }}>{patient.gender || 'N/A'}</td>
-                              <td style={{ padding: '1rem' }}>{patient.caseType || 'N/A'}</td>
-                              <td style={{ padding: '1rem', fontWeight: '800', color: '#92400e', backgroundColor: '#fffbeb' }}>{formatDateDDMMYYYY(patient.admissionDate)}</td>
-                              <td style={{ padding: '1rem', fontWeight: '800', color: '#92400e', backgroundColor: '#fffbeb' }}>{formatTime12Hour(patient.admissionTime)}</td>
-                              <td style={{ padding: '1rem' }}>{patient.arNo || 'N/A'}</td>
-                              <td style={{ padding: '1rem' }}>{patient.aadharNo || 'N/A'}</td>
-                              <td style={{ padding: '1rem' }}>{patient.mobileNo}</td>
-                              <td style={{ padding: '1rem' }}>{patient.wardName}</td>
-                              <td style={{ padding: '1rem' }}>{patient.occupation || 'N/A'}</td>
-                              <td style={{ padding: '1rem' }}>{patient.income || 'N/A'}</td>
-                              <td style={{ padding: '1rem' }}>{patient.motherName || 'N/A'}</td>
-                              <td style={{ padding: '1rem', maxWidth: '250px', overflow: 'hidden', textOverflow: 'ellipsis' }} title={patient.address}>{patient.address || 'N/A'}</td>
-                            </tr>
-                          ))
-                        )}
-                      </tbody>
-                    </table>
-                  </DragScrollContainer>
-
-                  {/* Pagination for Temporary Active */}
-                  {sortedFilteredTemporaryActivePatients.length > 0 && (
-                    <div className="no-print" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '1.5rem', marginBottom: '1.5rem', padding: '1rem', backgroundColor: '#f8fafc', borderRadius: '0.5rem', border: '1px solid #e2e8f0', flexWrap: 'wrap', gap: '1rem' }}>
-                      <div style={{ display: 'flex', gap: '1rem' }}>
-                        <button 
-                          onClick={() => setTemporaryActivePatientsPage(prev => Math.max(prev - 1, 0))} 
-                          disabled={temporaryActivePatientsPage === 0}
-                          style={{ padding: '0.5rem 1.25rem', backgroundColor: temporaryActivePatientsPage === 0 ? '#f1f5f9' : '#e2e8f0', color: temporaryActivePatientsPage === 0 ? '#94a3b8' : '#334155', border: '1px solid #cbd5e1', borderRadius: '6px', fontWeight: 'bold', cursor: temporaryActivePatientsPage === 0 ? 'not-allowed' : 'pointer' }}
-                        >
-                          Previous
-                        </button>
-                        <button 
-                          onClick={() => setTemporaryActivePatientsPage(prev => Math.min(prev + 1, Math.ceil(sortedFilteredTemporaryActivePatients.length / (rowsPerPage || 50)) - 1))} 
-                          disabled={temporaryActivePatientsPage >= Math.ceil(sortedFilteredTemporaryActivePatients.length / (rowsPerPage || 50)) - 1}
-                          style={{ padding: '0.5rem 1.25rem', backgroundColor: temporaryActivePatientsPage >= Math.ceil(sortedFilteredTemporaryActivePatients.length / (rowsPerPage || 50)) - 1 ? '#f1f5f9' : '#e2e8f0', color: temporaryActivePatientsPage >= Math.ceil(sortedFilteredTemporaryActivePatients.length / (rowsPerPage || 50)) - 1 ? '#94a3b8' : '#334155', border: '1px solid #cbd5e1', borderRadius: '6px', fontWeight: 'bold', cursor: temporaryActivePatientsPage >= Math.ceil(sortedFilteredTemporaryActivePatients.length / (rowsPerPage || 50)) - 1 ? 'not-allowed' : 'pointer' }}
-                        >
-                          Next
-                        </button>
-                      </div>
-                      <span style={{ color: '#475569', fontWeight: '500' }}>
-                        Page {temporaryActivePatientsPage + 1} of {Math.ceil(sortedFilteredTemporaryActivePatients.length / (rowsPerPage || 50)) || 1} ({sortedFilteredTemporaryActivePatients.length} total records)
-                      </span>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                        <label style={{ fontSize: '0.85rem', color: '#475569', fontWeight: 'bold' }}>Records per page:</label>
-                        <select 
-                          value={rowsPerPage} 
-                          onChange={(e) => { 
-                            setRowsPerPage(Number(e.target.value)); 
-                            setTemporaryActivePatientsPage(0);
-                          }}
-                          style={{ padding: '0.35rem', borderRadius: '4px', border: '1px solid #cbd5e1', cursor: 'pointer' }}
-                        >
-                          <option value={10}>10</option>
-                          <option value={25}>25</option>
-                          <option value={50}>50</option>
-                          <option value={100}>100</option>
-                          <option value={500}>500</option>
-                          <option value={10000}>All</option>
-                        </select>
-                      </div>
-                    </div>
-                  )}
-                </>
-              )}
-
+              
               {activeTab === 'DISCHARGE_RECORDS' && (
               <div className="no-print" style={{ marginTop: '0.5rem' }}>
                 <button 
@@ -7194,6 +6791,7 @@ const isPatientActive = (p) => {
                               {renderSortTh('Gender', recordsSort, handleSortRecords)}
                               {renderSortTh('Case Type', recordsSort, handleSortRecords)}
                               {renderSortTh('Admission Date', recordsSort, handleSortRecords)}
+                              <th style={{ padding: '1rem', fontWeight: 'bold', color: '#b91c1c', textAlign: 'center' }}>Full Details</th>
                               <th style={{ padding: '1rem', fontWeight: 'bold' }}>Case File / Actions</th>
                             </tr>
                           </thead>
@@ -7212,6 +6810,7 @@ const isPatientActive = (p) => {
                                     <td style={{ padding: '0.85rem 1rem', color: '#94a3b8' }}>—</td>
                                     <td style={{ padding: '0.85rem 1rem', color: '#94a3b8' }}>—</td>
                                     <td style={{ padding: '0.85rem 1rem', color: '#b45309', fontWeight: '700' }}>{patient.admissionDate}</td>
+                                    <td style={{ padding: '0.85rem 1rem', textAlign: 'center', color: '#94a3b8' }}>—</td>
                                     <td style={{ padding: '0.85rem 1rem' }}>
                                       <span style={{
                                         padding: '0.25rem 0.65rem',
@@ -7741,25 +7340,7 @@ const isPatientActive = (p) => {
                               {renderSortTh('Gender', activePatientsSort, handleSortActivePatients)}
                               {renderSortTh('Case Type', activePatientsSort, handleSortActivePatients)}
                               {renderSortTh('Admission Date', activePatientsSort, handleSortActivePatients, { backgroundColor: '#dcfce7', color: '#166534', fontWeight: '800' })}
-                              {renderSortTh('Admission Time', activePatientsSort, handleSortActivePatients, { backgroundColor: '#dcfce7', color: '#166534', fontWeight: '800' })}
-                              {renderSortTh('AR No', activePatientsSort, handleSortActivePatients)}
-                              {renderSortTh('Aadhar No', activePatientsSort, handleSortActivePatients)}
-                              {renderSortTh('Mobile', activePatientsSort, handleSortActivePatients)}
-                              {renderSortTh('Ward', activePatientsSort, handleSortActivePatients)}
-                              {renderSortTh('Occupation', activePatientsSort, handleSortActivePatients)}
-                              {renderSortTh('Income', activePatientsSort, handleSortActivePatients)}
-                              {renderSortTh('Relation Name', activePatientsSort, handleSortActivePatients)}
-                              {renderSortTh("Mother's Admission IP No", activePatientsSort, handleSortActivePatients)}
-                              {renderSortTh('Baby Gender', activePatientsSort, handleSortActivePatients)}
-                              {renderSortTh('Date of Birth', activePatientsSort, handleSortActivePatients)}
-                              {renderSortTh('Time of Birth', activePatientsSort, handleSortActivePatients)}
-                              {renderSortTh('Birth Weight (Kg)', activePatientsSort, handleSortActivePatients)}
-                              {renderSortTh('Length (cm)', activePatientsSort, handleSortActivePatients)}
-                              {renderSortTh('Head Circumference (cm)', activePatientsSort, handleSortActivePatients)}
-                              {renderSortTh('Delivery Type', activePatientsSort, handleSortActivePatients)}
-                              {renderSortTh('Place of Birth', activePatientsSort, handleSortActivePatients)}
-
-                              {renderSortTh('Address', activePatientsSort, handleSortActivePatients)}
+                              <th style={{ padding: '1rem', fontWeight: 'bold', color: '#15803d', textAlign: 'center' }}>Full Details</th>
                             </tr>
                           </thead>
                           <tbody>
@@ -7776,38 +7357,49 @@ const isPatientActive = (p) => {
                                 </td>
                               </tr>
                             ) : (
-                              sortedFilteredActivePatients.map(patient => (
-                              <tr key={patient.id} style={{ borderBottom: '1px solid var(--border-color)' }}>
-                                <td style={{ padding: '0.5rem', textAlign: 'center' }}>
-                                  <button onClick={() => handleEditClick(patient)} style={{ padding: '0.4rem 0.8rem', backgroundColor: 'var(--primary)', color: 'white', border: 'none', borderRadius: '0.25rem', cursor: 'pointer', fontSize: '0.85rem', fontWeight: '500' }}>Edit</button>
-                                </td>
-                                <td style={{ padding: '1rem', fontWeight: '600', color: '#16a34a' }}>{patient.patientId || 'N/A'}</td>
-                                <td style={{ padding: '1rem', fontWeight: '500' }}>{patient.patientName}</td>
-                                <td style={{ padding: '1rem' }}>{patient.age}</td>
-                                <td style={{ padding: '1rem' }}>{patient.gender || 'N/A'}</td>
-                                <td style={{ padding: '1rem' }}>{patient.caseType || 'N/A'}</td>
-                                <td style={{ padding: '1rem', fontWeight: '800', color: '#166534', backgroundColor: '#f0fdf4' }}>{formatDateDDMMYYYY(patient.admissionDate)}</td>
-                                <td style={{ padding: '1rem', fontWeight: '800', color: '#166534', backgroundColor: '#f0fdf4' }}>{formatTime12Hour(patient.admissionTime)}</td>
-                                <td style={{ padding: '1rem' }}>{patient.arNo || 'N/A'}</td>
-                                <td style={{ padding: '1rem' }}>{patient.aadharNo || 'N/A'}</td>
-                                <td style={{ padding: '1rem' }}>{patient.mobileNo}</td>
-                                <td style={{ padding: '1rem' }}>{patient.wardName}</td>
-                                <td style={{ padding: '1rem' }}>{patient.occupation || 'N/A'}</td>
-                                <td style={{ padding: '1rem' }}>{patient.income || 'N/A'}</td>
-                                <td style={{ padding: '1rem' }}>{patient.motherName || 'N/A'}</td>
-                                <td style={{ padding: '1rem' }}>{patient.motherIpNo || '—'}</td>
-                                <td style={{ padding: '1rem' }}>{patient.isNewborn ? (patient.gender || '—') : '—'}</td>
-                                <td style={{ padding: '1rem' }}>{patient.dateOfBirth || '—'}</td>
-                                <td style={{ padding: '1rem' }}>{patient.timeOfBirth || '—'}</td>
-                                <td style={{ padding: '1rem' }}>{patient.birthWeight || '—'}</td>
-                                <td style={{ padding: '1rem' }}>{patient.babyLength || '—'}</td>
-                                <td style={{ padding: '1rem' }}>{patient.headCircumference || '—'}</td>
-                                <td style={{ padding: '1rem' }}>{patient.deliveryType || '—'}</td>
-                                <td style={{ padding: '1rem' }}>{patient.placeOfBirth || '—'}</td>
-
-                                <td style={{ padding: '1rem', maxWidth: '250px', overflow: 'hidden', textOverflow: 'ellipsis' }} title={patient.address}>{patient.address || 'N/A'}</td>
-                              </tr>
-                            ))
+                              sortedFilteredActivePatients
+                              .slice(activePatientsPage * (rowsPerPage || 50), (activePatientsPage + 1) * (rowsPerPage || 50))
+                              .map(patient => {
+                                const isActExpanded = expandedPatientIds.has(String(patient.patientId || patient.customPatientId || patient.id).trim());
+                                return (
+                                  <React.Fragment key={patient.id || patient.patientId}>
+                                    <tr key={patient.id} style={{ borderBottom: '1px solid var(--border-color)' }}>
+                                      <td style={{ padding: '0.5rem', textAlign: 'center' }}>
+                                        <button onClick={() => handleEditClick(patient)} style={{ padding: '0.4rem 0.8rem', backgroundColor: 'var(--primary)', color: 'white', border: 'none', borderRadius: '0.25rem', cursor: 'pointer', fontSize: '0.85rem', fontWeight: '500' }}>Edit</button>
+                                      </td>
+                                      <td style={{ padding: '1rem', fontWeight: '700', color: '#16a34a', fontFamily: 'monospace' }}>{patient.patientId || 'N/A'}</td>
+                                      <td style={{ padding: '1rem', fontWeight: '600' }}>{patient.patientName}</td>
+                                      <td style={{ padding: '1rem' }}>{patient.age}</td>
+                                      <td style={{ padding: '1rem' }}>{patient.gender || 'N/A'}</td>
+                                      <td style={{ padding: '1rem' }}>{patient.caseType || 'N/A'}</td>
+                                      <td style={{ padding: '1rem', fontWeight: '800', color: '#166534', backgroundColor: '#f0fdf4' }}>{formatDateDDMMYYYY(patient.admissionDate)}</td>
+                                      <td style={{ padding: '0.65rem 1rem', textAlign: 'center' }}>
+                                        <button
+                                          type="button"
+                                          onClick={() => togglePatientFullDetails(patient.patientId || patient.customPatientId || patient.id)}
+                                          style={{
+                                            display: 'inline-flex',
+                                            alignItems: 'center',
+                                            gap: '0.3rem',
+                                            backgroundColor: isActExpanded ? '#16a34a' : '#f0fdf4',
+                                            color: isActExpanded ? '#ffffff' : '#16a34a',
+                                            border: '1.5px solid #16a34a',
+                                            borderRadius: '6px',
+                                            padding: '0.35rem 0.75rem',
+                                            fontWeight: '700',
+                                            fontSize: '0.82rem',
+                                            cursor: 'pointer'
+                                          }}
+                                          title="Click to view all 21 fields in horizontal bar graph format"
+                                        >
+                                          <span>{isActExpanded ? '− Hide Details' : '+ Full details'}</span>
+                                        </button>
+                                      </td>
+                                    </tr>
+                                    {renderPatientFullDetailsRow(patient, 8)}
+                                  </React.Fragment>
+                                );
+                              })
                           )}
                           </tbody>
                         </table>
@@ -7887,6 +7479,536 @@ const isPatientActive = (p) => {
                       </div>
                 </>
               )}
+
+              {/* ========================================================================= */}
+              {/* TEMPORARY ACTIVE PATIENTS MODULE (தற்காலிக உள்நோயாளிகள்)                   */}
+              {/* ========================================================================= */}
+              {activeTab === 'TEMPORARY_ACTIVE_PATIENTS' && (
+                <>
+                  {/* Top Navigation Toolbar for Temporary Active Patients */}
+                  <div className="records-range-toolbar" style={{
+                    backgroundColor: '#ffffff',
+                    border: '1px solid #fde68a',
+                    borderRadius: '8px',
+                    padding: '1rem',
+                    marginBottom: '1rem',
+                    boxShadow: '0 1px 3px rgba(0,0,0,0.05)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '0.85rem'
+                  }}>
+                    {/* Row 1: Range Dropdown, Navigation Arrows, Pagination Numbers, Go To Page */}
+                    <div style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      flexWrap: 'wrap',
+                      gap: '0.75rem'
+                    }}>
+                      {/* Left: Range Dropdown */}
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+                        <label style={{ fontWeight: '700', fontSize: '0.9rem', color: '#92400e', whiteSpace: 'nowrap' }}>
+                          Select IP Number Range:
+                        </label>
+                        <select
+                          value={selectedTemporaryIpRange ? selectedTemporaryIpRange.from : 0}
+                          onChange={(e) => {
+                            const val = Number(e.target.value);
+                            if (val === 0) {
+                              setSelectedTemporaryIpRange({ from: 0, to: 999999, label: 'All Ranges (அனைத்து Ranges)' });
+                            } else {
+                              const found = availableIpRanges.find(r => r.from === val);
+                              if (found) setSelectedTemporaryIpRange(found);
+                            }
+                            setTemporaryActivePatientsPage(0);
+                            setTempRangeGoToPage('1');
+                          }}
+                          style={{
+                            padding: '0.5rem 0.85rem',
+                            borderRadius: '6px',
+                            border: '2px solid #d97706',
+                            backgroundColor: '#fffbeb',
+                            color: '#92400e',
+                            fontWeight: '700',
+                            fontSize: '0.95rem',
+                            cursor: 'pointer',
+                            outline: 'none'
+                          }}
+                        >
+                          <option value={0}>All Ranges (அனைத்து Ranges - {filteredTemporaryActivePatients.length} Patients)</option>
+                          {[...availableIpRanges].reverse().map(r => (
+                            <option key={r.from} value={r.from}>
+                              {r.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      {/* Center / Navigation Arrows & Controls */}
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                        <button
+                          type="button"
+                          onClick={() => setTemporaryActivePatientsPage(prev => Math.max(prev - 1, 0))}
+                          disabled={temporaryActivePatientsPage === 0}
+                          style={{
+                            padding: '0.45rem 0.85rem',
+                            backgroundColor: temporaryActivePatientsPage === 0 ? '#f1f5f9' : '#ffffff',
+                            color: temporaryActivePatientsPage === 0 ? '#94a3b8' : '#1e293b',
+                            border: '1px solid #cbd5e1',
+                            borderRadius: '6px',
+                            fontWeight: '600',
+                            fontSize: '0.85rem',
+                            cursor: temporaryActivePatientsPage === 0 ? 'not-allowed' : 'pointer'
+                          }}
+                        >
+                          ← Back
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setTemporaryActivePatientsPage(prev => Math.min(prev + 1, Math.ceil(sortedFilteredTemporaryActivePatients.length / (rowsPerPage || 50)) - 1))}
+                          disabled={temporaryActivePatientsPage >= Math.ceil(sortedFilteredTemporaryActivePatients.length / (rowsPerPage || 50)) - 1}
+                          style={{
+                            padding: '0.45rem 0.85rem',
+                            backgroundColor: temporaryActivePatientsPage >= Math.ceil(sortedFilteredTemporaryActivePatients.length / (rowsPerPage || 50)) - 1 ? '#f1f5f9' : '#ffffff',
+                            color: temporaryActivePatientsPage >= Math.ceil(sortedFilteredTemporaryActivePatients.length / (rowsPerPage || 50)) - 1 ? '#94a3b8' : '#1e293b',
+                            border: '1px solid #cbd5e1',
+                            borderRadius: '6px',
+                            fontWeight: '600',
+                            fontSize: '0.85rem',
+                            cursor: temporaryActivePatientsPage >= Math.ceil(sortedFilteredTemporaryActivePatients.length / (rowsPerPage || 50)) - 1 ? 'not-allowed' : 'pointer'
+                          }}
+                        >
+                          Forward →
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+                          style={{
+                            padding: '0.45rem 0.75rem',
+                            backgroundColor: '#ffffff',
+                            color: '#1e293b',
+                            border: '1px solid #cbd5e1',
+                            borderRadius: '6px',
+                            fontWeight: '600',
+                            fontSize: '0.85rem',
+                            cursor: 'pointer'
+                          }}
+                          title="Scroll to Top"
+                        >
+                          ↑ Up
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' })}
+                          style={{
+                            padding: '0.45rem 0.75rem',
+                            backgroundColor: '#ffffff',
+                            color: '#1e293b',
+                            border: '1px solid #cbd5e1',
+                            borderRadius: '6px',
+                            fontWeight: '600',
+                            fontSize: '0.85rem',
+                            cursor: 'pointer'
+                          }}
+                          title="Scroll to Bottom"
+                        >
+                          ↓ Down
+                        </button>
+                      </div>
+
+                      {/* Right: Go to page */}
+                      <form onSubmit={(e) => {
+                        e.preventDefault();
+                        const maxP = Math.ceil(sortedFilteredTemporaryActivePatients.length / (rowsPerPage || 50)) || 1;
+                        const pNum = parseInt(tempRangeGoToPage, 10);
+                        if (!isNaN(pNum) && pNum >= 1 && pNum <= maxP) {
+                          setTemporaryActivePatientsPage(pNum - 1);
+                        }
+                      }} style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                        <span style={{ fontSize: '0.85rem', color: '#475569', fontWeight: '600' }}>Go to page:</span>
+                        <input
+                          type="number"
+                          min="1"
+                          max={Math.ceil(sortedFilteredTemporaryActivePatients.length / (rowsPerPage || 50)) || 1}
+                          value={tempRangeGoToPage}
+                          onChange={(e) => setTempRangeGoToPage(e.target.value)}
+                          style={{
+                            width: '55px',
+                            padding: '0.35rem 0.4rem',
+                            borderRadius: '4px',
+                            border: '1px solid #cbd5e1',
+                            textAlign: 'center',
+                            fontSize: '0.85rem'
+                          }}
+                        />
+                        <button
+                          type="submit"
+                          style={{
+                            padding: '0.35rem 0.75rem',
+                            backgroundColor: '#d97706',
+                            color: '#ffffff',
+                            border: 'none',
+                            borderRadius: '4px',
+                            cursor: 'pointer',
+                            fontWeight: '600',
+                            fontSize: '0.85rem'
+                          }}
+                        >
+                          Go
+                        </button>
+                      </form>
+                    </div>
+
+                    {/* Row 2: Search Input & Action Buttons */}
+                    <div style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      flexWrap: 'wrap',
+                      gap: '0.75rem',
+                      borderTop: '1px solid #fef3c7',
+                      paddingTop: '0.75rem'
+                    }}>
+                      <div style={{ flexGrow: 1, minWidth: '280px' }}>
+                        <input
+                          type="text"
+                          placeholder="Search in Temporary Active Patients (ID, Name, Ward, Case Type, Address)..."
+                          value={temporaryActiveQuery}
+                          onChange={(e) => {
+                            setTemporaryActiveQuery(e.target.value);
+                            setTemporaryActivePatientsPage(0);
+                          }}
+                          className="search-input"
+                          style={{
+                            width: '100%',
+                            padding: '0.55rem 0.85rem',
+                            borderRadius: '6px',
+                            border: '1px solid #cbd5e1',
+                            fontSize: '0.9rem',
+                            backgroundColor: '#ffffff'
+                          }}
+                        />
+                      </div>
+
+                      <div style={{ display: 'flex', gap: '0.6rem', alignItems: 'center', flexWrap: 'wrap' }}>
+                        <button
+                          type="button"
+                          className="btn"
+                          onClick={() => setActiveTab('ACTIVE_PATIENTS')}
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '0.45rem',
+                            backgroundColor: '#16a34a',
+                            color: '#ffffff',
+                            border: 'none',
+                            borderRadius: '6px',
+                            padding: '0.55rem 1rem',
+                            fontWeight: '700',
+                            fontSize: '0.9rem',
+                            cursor: 'pointer',
+                            boxShadow: '0 2px 4px rgba(22, 163, 74, 0.25)'
+                          }}
+                        >
+                          <span>← Back to Active Patients</span>
+                        </button>
+
+                        <button 
+                          type="button"
+                          className="btn"
+                          onClick={() => handleOpenDuplicateSearch('TEMPORARY_ACTIVE_PATIENTS')}
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '0.5rem',
+                            backgroundColor: '#4f46e5',
+                            color: '#ffffff',
+                            border: 'none',
+                            borderRadius: '6px',
+                            padding: '0.55rem 1rem',
+                            fontWeight: '600',
+                            fontSize: '0.9rem',
+                            cursor: 'pointer',
+                            boxShadow: '0 2px 4px rgba(79, 70, 229, 0.25)'
+                          }}
+                          title="Duplicate Search in Temporary Active Patients"
+                        >
+                          <Copy size={18} />
+                          <span>Duplicate Search</span>
+                        </button>
+
+                        <button 
+                          type="button"
+                          className="btn no-print"
+                          onClick={handleOpenMissingIpModal}
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '0.5rem',
+                            backgroundColor: '#ffff00',
+                            color: '#991b1b',
+                            border: '2px solid #eab308',
+                            borderRadius: '6px',
+                            padding: '0.55rem 1rem',
+                            fontWeight: '700',
+                            fontSize: '0.9rem',
+                            cursor: 'pointer',
+                            boxShadow: '0 2px 4px rgba(234, 179, 8, 0.35)'
+                          }}
+                          title="Missing IP Number / விடுபட்ட IP எண்கள்"
+                        >
+                          <span>⚠️</span>
+                          <span>MISSING IP NUMBER</span>
+                        </button>
+
+                        <button onClick={generateTemporaryActiveReportPDF} className="btn btn-primary" style={{ backgroundColor: '#2563eb', borderColor: '#2563eb', display: 'flex', alignItems: 'center', gap: '0.5rem', opacity: 1 }}>
+                          📄 PDF Report (A4)
+                        </button>
+                        <button onClick={downloadTemporaryActiveAsExcel} className="btn btn-primary" style={{ backgroundColor: '#107c41', borderColor: '#107c41', display: 'flex', alignItems: 'center', gap: '0.5rem', opacity: 1 }}>
+                          <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg> Download Excel
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* RESTORED STATS & WARD FILTER UI FOR TEMPORARY ACTIVE */}
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', backgroundColor: '#fffbeb', padding: '1rem', borderRadius: '4px', marginBottom: '1rem', border: '1px solid #fde68a', flexWrap: 'wrap', gap: '1rem' }}>
+                    <div style={{ display: 'flex', gap: '1.5rem', alignItems: 'center', flexWrap: 'wrap', width: '100%' }}>
+                      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+                        <span style={{ color: '#92400e', fontWeight: 'bold', fontSize: '1.1rem' }}>Male</span>
+                        <span style={{ fontSize: '1.2rem', fontWeight: 'bold' }}>{getTemporaryActiveStats().maleCount}</span>
+                      </div>
+                      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+                        <span style={{ color: '#92400e', fontWeight: 'bold', fontSize: '1.1rem' }}>Female</span>
+                        <span style={{ fontSize: '1.2rem', fontWeight: 'bold' }}>{getTemporaryActiveStats().femaleCount}</span>
+                      </div>
+                      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+                        <span style={{ color: '#92400e', fontWeight: 'bold', fontSize: '1.1rem' }}>Male child</span>
+                        <span style={{ fontSize: '1.2rem', fontWeight: 'bold' }}>{getTemporaryActiveStats().maleChildCount}</span>
+                      </div>
+                      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+                        <span style={{ color: '#92400e', fontWeight: 'bold', fontSize: '1.1rem' }}>Female child</span>
+                        <span style={{ fontSize: '1.2rem', fontWeight: 'bold' }}>{getTemporaryActiveStats().femaleChildCount}</span>
+                      </div>
+
+                      <div style={{ display: 'flex', flexDirection: 'column' }}>
+                        <span style={{ color: '#92400e', fontWeight: 'bold', fontSize: '1.1rem', marginBottom: '4px' }}>Ward Name</span>
+                        <select value={temporaryActiveReportWard} onChange={(e) => setTemporaryActiveReportWard(e.target.value)} style={{ padding: '0.4rem', border: '1px solid #cbd5e1', borderRadius: '4px', outline: 'none' }}>
+                          <option value="">All Wards</option>
+                          <optgroup label="General Wards">
+                            <option value="Male Ward 1">M1-Male Ward-1</option>
+                            <option value="Male Ward 2">M2-Male Ward-2</option>
+                            <option value="Female Ward 1">F1-Female Ward-1</option>
+                            <option value="Female Ward 2">F2-Female Ward-2</option>
+                            <option value="Children Ward">CH-Children Ward</option>
+                            <option value="Triage Ward">TR-Triage Ward</option>
+                          </optgroup>
+                          <optgroup label="Special Wards">
+                            <option value="Maternity Ward">MT-Maternity Ward</option>
+                            <option value="Post Operative Ward">PO-Post Operative Ward</option>
+                            <option value="Surgical Ward">SU-Surgical Ward</option>
+                            <option value="Trauma Ward">TA-Trauma Ward</option>
+                            <option value="Dialysis Ward">DL-Dialysis Ward</option>
+                            <option value="Burns Ward">BR-Burns Ward</option>
+                          </optgroup>
+                          <optgroup label="ICU / Emergency">
+                            <option value="ICU">ICU-Intensive Care Unit</option>
+                            <option value="NICU">NICU-Neonatal ICU</option>
+                            <option value="PICU">PICU-Pediatric ICU</option>
+                            <option value="Emergency Room">ER-Emergency Room</option>
+                          </optgroup>
+                          <optgroup label="CMCHIS">
+                            <option value="CMCHIS Female Ward">CMCHIS Female Ward</option>
+                            <option value="CMCHIS Male Ward">CMCHIS Male Ward</option>
+                          </optgroup>
+                          <optgroup label="Others">
+                            <option value="Others">Others</option>
+                          </optgroup>
+                        </select>
+                      </div>
+
+                      <div style={{ display: 'flex', flexDirection: 'column' }}>
+                        <span style={{ color: '#92400e', fontWeight: 'bold', fontSize: '1.1rem', marginBottom: '4px' }}>Period From</span>
+                        <input type="date" value={temporaryActiveReportDateFrom} onChange={(e) => setTemporaryActiveReportDateFrom(e.target.value)} style={{ padding: '0.4rem', border: '1px solid #cbd5e1', borderRadius: '4px', outline: 'none' }} />
+                      </div>
+
+                      <div style={{ display: 'flex', flexDirection: 'column' }}>
+                        <span style={{ color: '#92400e', fontWeight: 'bold', fontSize: '1.1rem', marginBottom: '4px' }}>To</span>
+                        <input type="date" value={temporaryActiveReportDateTo} onChange={(e) => setTemporaryActiveReportDateTo(e.target.value)} style={{ padding: '0.4rem', border: '1px solid #cbd5e1', borderRadius: '4px', outline: 'none' }} />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Information Banner */}
+                  <div style={{
+                    marginBottom: '1rem',
+                    padding: '0.85rem 1.25rem',
+                    backgroundColor: '#fffbeb',
+                    border: '1.5px solid #fde68a',
+                    borderRadius: '0.5rem',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.75rem',
+                    fontSize: '0.88rem',
+                    color: '#92400e',
+                    fontWeight: '600'
+                  }}>
+                    <span style={{ fontSize: '1.25rem' }}>ℹ️</span>
+                    <div>
+                      <strong>தற்காலிக உள்நோயாளிகள் பட்டியல் (Temporary Active Patients):</strong> இந்த பட்டியலில் மொத்தம் <strong>{sortedFilteredTemporaryActivePatients.length}</strong> நோயாளிகளின் விவரங்கள் உள்ளன. எந்த Database தகவலும் நீக்கப்படவில்லை (No Data Loss). தேவைப்படும் போது <strong>"Active-க்கு மாற்று"</strong> பொத்தானை கிளிக் செய்து நேரடி Active Patient பட்டியலுக்கு நகர்த்திக்கொள்ளலாம் அல்லது <strong>"Discharge"</strong> செய்யலாம்.
+                    </div>
+                  </div>
+
+                  {/* Temporary Active Patients Table */}
+                  <DragScrollContainer>
+                    <table className="records-table" style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', whiteSpace: 'nowrap' }}>
+                      <thead>
+                        <tr style={{ backgroundColor: '#fef3c7', borderBottom: '2px solid #fde68a' }}>
+                          <th style={{ padding: '1rem', width: '220px', textAlign: 'center' }}>Actions</th>
+                          <th style={{ padding: '1rem', width: '120px' }}>Status</th>
+                          {renderSortTh('Patient ID', temporaryActivePatientsSort, handleSortTemporaryActivePatients)}
+                          {renderSortTh('Name', temporaryActivePatientsSort, handleSortTemporaryActivePatients)}
+                          {renderSortTh('Age', temporaryActivePatientsSort, handleSortTemporaryActivePatients)}
+                          {renderSortTh('Gender', temporaryActivePatientsSort, handleSortTemporaryActivePatients)}
+                          {renderSortTh('Case Type', temporaryActivePatientsSort, handleSortTemporaryActivePatients)}
+                          {renderSortTh('Admission Date', temporaryActivePatientsSort, handleSortTemporaryActivePatients, { backgroundColor: '#fef3c7', color: '#92400e', fontWeight: '800' })}
+                          <th style={{ padding: '1rem', fontWeight: 'bold', color: '#b45309', textAlign: 'center' }}>Full Details</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {sortedFilteredTemporaryActivePatients.length === 0 ? (
+                          <tr>
+                            <td colSpan={17} style={{ textAlign: 'center', padding: '2.5rem', color: '#64748b', fontSize: '1rem' }}>
+                              No temporary active patients found matching filter.
+                            </td>
+                          </tr>
+                        ) : (
+                          sortedFilteredTemporaryActivePatients
+                            .slice(temporaryActivePatientsPage * (rowsPerPage || 50), (temporaryActivePatientsPage + 1) * (rowsPerPage || 50))
+                            .map(patient => {
+                              const isTmpExpanded = expandedPatientIds.has(String(patient.patientId || patient.customPatientId || patient.id).trim());
+                              return (
+                                <React.Fragment key={patient.id || patient.patientId}>
+                                  <tr key={patient.id || patient.patientId} style={{ borderBottom: '1px solid var(--border-color)' }}>
+                                    <td style={{ padding: '0.5rem', textAlign: 'center', display: 'flex', gap: '0.35rem', justifyContent: 'center' }}>
+                                      <button
+                                        onClick={() => handleEditClick(patient)}
+                                        style={{ padding: '0.35rem 0.65rem', backgroundColor: 'var(--primary)', color: 'white', border: 'none', borderRadius: '0.25rem', cursor: 'pointer', fontSize: '0.8rem', fontWeight: '600' }}
+                                        title="Edit Patient Details"
+                                      >
+                                        Edit
+                                      </button>
+                                      <button
+                                        onClick={() => handlePromoteToActive(patient.patientId || patient.customPatientId)}
+                                        style={{ padding: '0.35rem 0.65rem', backgroundColor: '#16a34a', color: 'white', border: 'none', borderRadius: '0.25rem', cursor: 'pointer', fontSize: '0.8rem', fontWeight: '600' }}
+                                        title="Move to Active Patients"
+                                      >
+                                        Active-க்கு மாற்று
+                                      </button>
+                                      <Link
+                                        to={`/discharge?patientId=${encodeURIComponent(patient.patientId || patient.customPatientId || '')}`}
+                                        style={{ padding: '0.35rem 0.65rem', backgroundColor: '#d97706', color: 'white', border: 'none', borderRadius: '0.25rem', textDecoration: 'none', fontSize: '0.8rem', fontWeight: '600' }}
+                                        title="Discharge Patient"
+                                      >
+                                        Discharge
+                                      </Link>
+                                    </td>
+                                    <td style={{ padding: '0.75rem 1rem' }}>
+                                      <span style={{
+                                        backgroundColor: '#fef3c7',
+                                        color: '#92400e',
+                                        border: '1px solid #fde68a',
+                                        borderRadius: '999px',
+                                        padding: '0.2rem 0.6rem',
+                                        fontSize: '0.75rem',
+                                        fontWeight: '700'
+                                      }}>
+                                        Temporary Active
+                                      </span>
+                                    </td>
+                                    <td style={{ padding: '1rem', fontWeight: '700', color: '#b45309', fontFamily: 'monospace' }}>{patient.patientId || 'N/A'}</td>
+                                    <td style={{ padding: '1rem', fontWeight: '600' }}>{patient.patientName}</td>
+                                    <td style={{ padding: '1rem' }}>{patient.age}</td>
+                                    <td style={{ padding: '1rem' }}>{patient.gender || 'N/A'}</td>
+                                    <td style={{ padding: '1rem' }}>{patient.caseType || 'N/A'}</td>
+                                    <td style={{ padding: '1rem', fontWeight: '800', color: '#92400e', backgroundColor: '#fffbeb' }}>{formatDateDDMMYYYY(patient.admissionDate)}</td>
+                                    <td style={{ padding: '0.65rem 1rem', textAlign: 'center' }}>
+                                      <button
+                                        type="button"
+                                        onClick={() => togglePatientFullDetails(patient.patientId || patient.customPatientId || patient.id)}
+                                        style={{
+                                          display: 'inline-flex',
+                                          alignItems: 'center',
+                                          gap: '0.3rem',
+                                          backgroundColor: isTmpExpanded ? '#b45309' : '#fffbeb',
+                                          color: isTmpExpanded ? '#ffffff' : '#b45309',
+                                          border: '1.5px solid #d97706',
+                                          borderRadius: '6px',
+                                          padding: '0.35rem 0.75rem',
+                                          fontWeight: '700',
+                                          fontSize: '0.82rem',
+                                          cursor: 'pointer'
+                                        }}
+                                        title="Click to view all 21 fields in horizontal bar graph format"
+                                      >
+                                        <span>{isTmpExpanded ? '− Hide Details' : '+ Full details'}</span>
+                                      </button>
+                                    </td>
+                                  </tr>
+                                  {renderPatientFullDetailsRow(patient, 9)}
+                                </React.Fragment>
+                              );
+                            })
+                        )}
+                      </tbody>
+                    </table>
+                  </DragScrollContainer>
+
+                  {/* Pagination for Temporary Active */}
+                  {sortedFilteredTemporaryActivePatients.length > 0 && (
+                    <div className="no-print" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '1.5rem', marginBottom: '1.5rem', padding: '1rem', backgroundColor: '#f8fafc', borderRadius: '0.5rem', border: '1px solid #e2e8f0', flexWrap: 'wrap', gap: '1rem' }}>
+                      <div style={{ display: 'flex', gap: '1rem' }}>
+                        <button 
+                          onClick={() => setTemporaryActivePatientsPage(prev => Math.max(prev - 1, 0))} 
+                          disabled={temporaryActivePatientsPage === 0}
+                          style={{ padding: '0.5rem 1.25rem', backgroundColor: temporaryActivePatientsPage === 0 ? '#f1f5f9' : '#e2e8f0', color: temporaryActivePatientsPage === 0 ? '#94a3b8' : '#334155', border: '1px solid #cbd5e1', borderRadius: '6px', fontWeight: 'bold', cursor: temporaryActivePatientsPage === 0 ? 'not-allowed' : 'pointer' }}
+                        >
+                          Previous
+                        </button>
+                        <button 
+                          onClick={() => setTemporaryActivePatientsPage(prev => Math.min(prev + 1, Math.ceil(sortedFilteredTemporaryActivePatients.length / (rowsPerPage || 50)) - 1))} 
+                          disabled={temporaryActivePatientsPage >= Math.ceil(sortedFilteredTemporaryActivePatients.length / (rowsPerPage || 50)) - 1}
+                          style={{ padding: '0.5rem 1.25rem', backgroundColor: temporaryActivePatientsPage >= Math.ceil(sortedFilteredTemporaryActivePatients.length / (rowsPerPage || 50)) - 1 ? '#f1f5f9' : '#e2e8f0', color: temporaryActivePatientsPage >= Math.ceil(sortedFilteredTemporaryActivePatients.length / (rowsPerPage || 50)) - 1 ? '#94a3b8' : '#334155', border: '1px solid #cbd5e1', borderRadius: '6px', fontWeight: 'bold', cursor: temporaryActivePatientsPage >= Math.ceil(sortedFilteredTemporaryActivePatients.length / (rowsPerPage || 50)) - 1 ? 'not-allowed' : 'pointer' }}
+                        >
+                          Next
+                        </button>
+                      </div>
+                      <span style={{ color: '#475569', fontWeight: '500' }}>
+                        Page {temporaryActivePatientsPage + 1} of {Math.ceil(sortedFilteredTemporaryActivePatients.length / (rowsPerPage || 50)) || 1} ({sortedFilteredTemporaryActivePatients.length} total records)
+                      </span>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                        <label style={{ fontSize: '0.85rem', color: '#475569', fontWeight: 'bold' }}>Records per page:</label>
+                        <select 
+                          value={rowsPerPage} 
+                          onChange={(e) => { 
+                            setRowsPerPage(Number(e.target.value)); 
+                            setTemporaryActivePatientsPage(0);
+                          }}
+                          style={{ padding: '0.35rem', borderRadius: '4px', border: '1px solid #cbd5e1', cursor: 'pointer' }}
+                        >
+                          <option value={10}>10</option>
+                          <option value={25}>25</option>
+                          <option value={50}>50</option>
+                          <option value={100}>100</option>
+                          <option value={500}>500</option>
+                          <option value={10000}>All</option>
+                        </select>
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
+
 
               {activeTab === 'DISCHARGE_RECORDS' && (
                 <>
