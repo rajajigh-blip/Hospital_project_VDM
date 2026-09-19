@@ -2127,7 +2127,10 @@ const AdminDashboard = () => {
     const ranges = getIpRanges(28000);
     return ranges[ranges.length - 1]; // Default 27001 - 28000
   });
-  const [selectedDischargeIpRange, setSelectedDischargeIpRange] = useState({ from: 0, to: 999999, label: 'All Ranges (அனைத்து Ranges)' });
+  const [selectedDischargeIpRange, setSelectedDischargeIpRange] = useState(() => {
+    const ranges = getIpRanges(28000);
+    return ranges[ranges.length - 1]; // Default 27001 - 28000
+  });
   const [activeRangeGoToPage, setActiveRangeGoToPage] = useState('1');
   const [tempRangeGoToPage, setTempRangeGoToPage] = useState('1');
   const [dischargeRangeGoToPage, setDischargeRangeGoToPage] = useState('1');
@@ -2191,17 +2194,23 @@ const AdminDashboard = () => {
         currentMaxSeq = num;
       }
     }
-    if (patients && patients.length > 0) {
-      for (const p of patients) {
-        const raw = String(p.patientId || '');
-        if (raw.includes('-')) {
-          const num = parseInt(raw.split('-')[1].replace(/\D/g, ''), 10);
-          if (!isNaN(num) && num > currentMaxSeq) {
-            currentMaxSeq = num;
+    const checkListForMax = (list) => {
+      if (list && list.length > 0) {
+        for (const p of list) {
+          const raw = String(p.patientId || p.customPatientId || '');
+          if (raw.includes('-')) {
+            const num = parseInt(raw.split('-')[1].replace(/\D/g, ''), 10);
+            if (!isNaN(num) && num > currentMaxSeq) {
+              currentMaxSeq = num;
+            }
           }
         }
       }
-    }
+    };
+    checkListForMax(patients);
+    checkListForMax(activePatients);
+    checkListForMax(dischargeRecords);
+
     const newRanges = getIpRanges(currentMaxSeq);
     setAvailableIpRanges(prev => {
       if (prev.length !== newRanges.length) {
@@ -2209,7 +2218,7 @@ const AdminDashboard = () => {
       }
       return prev;
     });
-  }, [predictedNextId, patients]);
+  }, [predictedNextId, patients, activePatients, dischargeRecords]);
 
   // Stats Modal States
   const [isStatsModalOpen, setIsStatsModalOpen] = useState(false);
@@ -4896,6 +4905,13 @@ const isPatientActive = (p) => {
           </a>
           <a 
             href="#" 
+            className={`nav-item ${activeTab === 'TEMPORARY_ACTIVE_PATIENTS' ? 'active' : ''}`} 
+            onClick={(e) => { e.preventDefault(); setActiveTab('TEMPORARY_ACTIVE_PATIENTS'); setIsSidebarOpen(false); }}
+          >
+            <Clock size={20} /> Temporary Active Patients
+          </a>
+          <a 
+            href="#" 
             className={`nav-item ${activeTab === 'RECORDS' ? 'active' : ''}`} 
             onClick={(e) => { e.preventDefault(); setActiveTab('RECORDS'); setIsSidebarOpen(false); }}
           >
@@ -5185,7 +5201,7 @@ const isPatientActive = (p) => {
                           }}
                         >
                           <option value={0}>All Ranges (அனைத்து Ranges - {filteredTemporaryActivePatients.length} Patients)</option>
-                          {availableIpRanges.map(r => (
+                          {[...availableIpRanges].reverse().map(r => (
                             <option key={r.from} value={r.from}>
                               {r.label}
                             </option>
@@ -6848,7 +6864,7 @@ const isPatientActive = (p) => {
                             outline: 'none'
                           }}
                         >
-                          {availableIpRanges.map(r => (
+                          {[...availableIpRanges].reverse().map(r => (
                             <option key={r.from} value={r.from}>
                               {r.label}
                             </option>
@@ -7394,7 +7410,7 @@ const isPatientActive = (p) => {
                           }}
                         >
                           <option value={0}>All Ranges (அனைத்து Ranges - 156 Patients)</option>
-                          {availableIpRanges.map(r => (
+                          {[...availableIpRanges].reverse().map(r => (
                             <option key={r.from} value={r.from}>
                               {r.label}
                             </option>
@@ -7924,7 +7940,7 @@ const isPatientActive = (p) => {
                           }}
                         >
                           <option value={0}>All Ranges (அனைத்து Discharge பதிவுகள்)</option>
-                          {availableIpRanges.map(r => (
+                          {[...availableIpRanges].reverse().map(r => (
                             <option key={r.from} value={r.from}>
                               {r.label}
                             </option>
