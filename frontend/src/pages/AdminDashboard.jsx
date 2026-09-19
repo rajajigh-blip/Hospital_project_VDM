@@ -35,6 +35,7 @@ import autoTable from 'jspdf-autotable';
 import AdmissionReport from '../components/reports/AdmissionReport';
 import DietReport from '../components/reports/DietReport';
 import DischargeReport from '../components/reports/DischargeReport';
+import { DIET_ITEM_MASTER, calculateDietSupplies } from '../utils/activePatientsHelper';
 
 const OCCUPATION_OPTIONS = {
   "Student": ["School Student", "College Student", "Diploma Student", "Coaching / Training"],
@@ -2154,10 +2155,11 @@ const AdminDashboard = () => {
   const [totalRangeRecords, setTotalRangeRecords] = useState(0);
   const [rangeGoToPage, setRangeGoToPage] = useState('1');
   // Range selection states for Active, Temporary Active, and Discharge Records
-  const [selectedActiveIpRange, setSelectedActiveIpRange] = useState(() => {
-    const ranges = getIpRanges(28000);
-    return ranges[ranges.length - 1]; // Default 27001 - 28000
-  });
+  const [selectedActiveIpRange, setSelectedActiveIpRange] = useState(() => ({
+    from: 0,
+    to: 999999,
+    label: 'All Ranges (அனைத்து Ranges)'
+  }));
   const [selectedTemporaryIpRange, setSelectedTemporaryIpRange] = useState(() => {
     const ranges = getIpRanges(28000);
     return ranges[ranges.length - 1]; // Default 27001 - 28000
@@ -2406,6 +2408,7 @@ const AdminDashboard = () => {
         filterFn = (patients) => patients.filter(p => p.dischargeDate && p.dischargeDate.startsWith(today));
       } else if (type === 'OCCUPIED_BEDS') {
         url = `${API_BASE_URL}/api/patients/active/paginated?page=0&size=2000`;
+        filterFn = (patients) => patients.filter(isPatientInActiveList);
       } else if (type.startsWith('SHIFT_')) {
         url = `${API_BASE_URL}/api/patients/active/paginated?page=0&size=2000`;
         filterFn = (patients) => {
@@ -5295,6 +5298,11 @@ const isPatientActive = (p) => {
               <h1>Active Patients</h1>
               <p className="subtitle">Currently admitted patients — live view from the patients table.</p>
             </div>
+          ) : activeTab === 'TEMPORARY_ACTIVE_PATIENTS' ? (
+            <div>
+              <h1>Temporary Active Patients</h1>
+              <p className="subtitle">Temporary active patients — review or move to Active Patients.</p>
+            </div>
           ) : (
             <div>
               <h1>Patient Records</h1>
@@ -6369,44 +6377,14 @@ const isPatientActive = (p) => {
                           style={{
                             width: '100%',
                             padding: '0.75rem 1rem',
-                            paddingRight: '165px',
                             borderRadius: '0.5rem',
-                            border: filter.searchMode === 'DUPLICATE' ? '2px solid #7c3aed' : '1px solid var(--border-color)',
-                            backgroundColor: filter.searchMode === 'DUPLICATE' ? '#faf5ff' : 'white',
+                            border: '1px solid var(--border-color)',
+                            backgroundColor: 'white',
                             fontSize: '1rem',
                             transition: 'all 0.2s ease',
                             boxSizing: 'border-box'
                           }}
                         />
-                        <label
-                          style={{
-                            position: 'absolute',
-                            right: '8px',
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: '6px',
-                            padding: '4px 10px',
-                            borderRadius: '6px',
-                            backgroundColor: filter.searchMode === 'DUPLICATE' ? '#7c3aed' : '#f1f5f9',
-                            color: filter.searchMode === 'DUPLICATE' ? '#ffffff' : '#475569',
-                            border: filter.searchMode === 'DUPLICATE' ? '1px solid #6d28d9' : '1px solid #cbd5e1',
-                            fontSize: '0.82rem',
-                            fontWeight: 700,
-                            cursor: 'pointer',
-                            userSelect: 'none',
-                            whiteSpace: 'nowrap',
-                            transition: 'all 0.2s ease'
-                          }}
-                          title="Click to toggle Duplicate Record mode"
-                        >
-                          <input
-                            type="checkbox"
-                            checked={filter.searchMode === 'DUPLICATE'}
-                            onChange={(e) => updateFilter(index, 'searchMode', e.target.checked ? 'DUPLICATE' : 'NORMAL')}
-                            style={{ cursor: 'pointer', width: '15px', height: '15px', accentColor: '#7c3aed' }}
-                          />
-                          <span>Duplicate Record</span>
-                        </label>
                       </div>
                     )}
                     <select
@@ -9393,7 +9371,7 @@ const isPatientActive = (p) => {
           )}
 
           {activeTab === 'DIET_LIST' && (
-            <DietListSection />
+            <DietListSection activePatients={activePatients} isPatientInActiveList={isPatientInActiveList} isTrueActivePatient={isTrueActivePatient} />
           )}
 
           {activeTab === 'ADMISSION_REPORT' && (
@@ -12397,7 +12375,7 @@ const isPatientActive = (p) => {
   );
 };
 
-const DietListSection = () => {
+const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePatient }) => {
   const [selectedDate, setSelectedDate] = React.useState(() => {
     const today = new Date();
     const yyyy = today.getFullYear();
@@ -12413,6 +12391,7 @@ const DietListSection = () => {
   const [isSendingEmail, setIsSendingEmail] = React.useState(false);
   const [currentPage, setCurrentPage] = React.useState(1);
   const [isPrinting, setIsPrinting] = React.useState(false);
+  const [activeContractorModal, setActiveContractorModal] = React.useState(null); // null, 1, 2, 3, 'ALL'
   const rowsPerPage = 50;
 
   const handleSendEmail = async () => {
@@ -12446,14 +12425,6 @@ const DietListSection = () => {
     }
     const d = new Date(dateStr);
     return isNaN(d.getTime()) ? null : d;
-  };
-
-  const formatDateLocal = (date) => {
-    if (!date) return '';
-    const year = date.getFullYear();
-    const month = String(date.getMonth() + 1).padStart(2, '0');
-    const day = String(date.getDate()).padStart(2, '0');
-    return `${year}-${month}-${day}`;
   };
 
   const parseTime24 = (timeStr) => {
@@ -12496,41 +12467,97 @@ const DietListSection = () => {
     return `${strHours}:${minutes} ${ampm}`;
   };
 
+  const isEggAllowed = (wardName) => {
+    if (!wardName) return false;
+    const w = String(wardName).toLowerCase();
+    return w.includes('labour') || w.includes('maternity') || w.includes('family welfare') || w.includes('மகப்பேறு') || w.includes('குடும்பநலம்');
+  };
+
+  const isHdUnit = (wardName) => {
+    if (!wardName) return false;
+    const w = String(wardName).toLowerCase();
+    return w.includes('hd unit') || w.includes('dialysis');
+  };
+
+  const isBabyName = (name) => {
+    if (!name) return false;
+    const lowerName = name.toLowerCase();
+    return lowerName.includes('b/o') || lowerName.includes('baby of');
+  };
+
+  const getDisplayWardName = (ward) => {
+    if (ward === 'Dialysis Ward') {
+      return 'Dialysis Patient admitted in AE Ward';
+    }
+    return ward;
+  };
+
+  // Fetch only active patient records and apply previous date rule
   const fetchPatients = async (dateStr) => {
     setIsLoading(true);
     setError('');
     try {
-      const [resActiveOnDate, resMaster] = await Promise.all([
-        fetch(`${API_BASE_URL}/api/patients/active-on-date?date=${dateStr}`),
-        fetch(`${API_BASE_URL}/api/patients/master-admissions`)
+      const [resActive, resMaster] = await Promise.all([
+        fetch(`${API_BASE_URL}/api/patients/active/paginated?page=0&size=2000`),
+        fetch(`${API_BASE_URL}/api/patients/master-admissions`).catch(() => ({ ok: false }))
       ]);
-      if (!resActiveOnDate.ok) throw new Error('Failed to fetch patients');
-      const data = await resActiveOnDate.json();
-      const masterData = resMaster.ok ? await resMaster.json() : [];
-      
-      const masterMap = {};
-      masterData.forEach(m => {
-        if (m.patientId) masterMap[m.patientId] = m;
-      });
 
-      const enrichedData = data.map(p => {
+      let rawActive = [];
+      if (resActive.ok) {
+        const d = await resActive.json();
+        rawActive = Array.isArray(d) ? d : (d.content || []);
+      } else if (activePatients && activePatients.length > 0) {
+        rawActive = activePatients;
+      }
+
+      const masterData = resMaster.ok ? await resMaster.json().catch(() => []) : [];
+      const masterMap = {};
+      if (Array.isArray(masterData)) {
+        masterData.forEach(m => {
+          if (m && m.patientId) masterMap[m.patientId] = m;
+        });
+      }
+
+      // Check active patient filter: strictly active patient records only
+      const checkActiveFn = isPatientInActiveList || isTrueActivePatient || ((p) => p && p.status !== 'Discharged');
+      const verifiedList = rawActive.filter(checkActiveFn);
+
+      const enrichedData = verifiedList.map(p => {
         const master = masterMap[p.patientId] || {};
         return {
           ...p,
           admissionDate: p.admissionDate || master.admissionDate || '',
-          admissionTime: p.admissionTime || master.admissionTime || ''
+          admissionTime: p.admissionTime || master.admissionTime || '',
+          dietRequired: p.dietRequired !== undefined ? p.dietRequired : (master.dietRequired !== undefined ? master.dietRequired : true),
+          selfFood: p.selfFood !== undefined ? p.selfFood : (master.selfFood !== undefined ? master.selfFood : false),
+          eggRequired: p.eggRequired !== undefined ? p.eggRequired : (master.eggRequired !== undefined ? master.eggRequired : true),
+          dietRemarks: p.dietRemarks || master.dietRemarks || ''
         };
       });
 
-      const filteredData = enrichedData.filter(isTrueActivePatient).filter(p => {
+      // Apply previous calculation rule:
+      // 1. Patient not discharged
+      // 2. Diet start date <= dateStr
+      const filteredData = enrichedData.filter(p => {
         const isDischarged = p.dischargeDate || p.status === 'Discharged';
         if (isDischarged) return false;
         
         const dietStart = getDietStartDate(p);
         if (!dietStart) return true;
         
-        const calcDateStr = formatDateLocal(dietStart);
+        const y = dietStart.getFullYear();
+        const m = String(dietStart.getMonth() + 1).padStart(2, '0');
+        const d = String(dietStart.getDate()).padStart(2, '0');
+        const calcDateStr = `${y}-${m}-${d}`;
         return calcDateStr <= dateStr;
+      });
+
+      // Sort by Ward Name, then Patient Name
+      filteredData.sort((a, b) => {
+        const wardA = (a.wardName || '').toLowerCase();
+        const wardB = (b.wardName || '').toLowerCase();
+        if (wardA !== wardB) return wardA.localeCompare(wardB);
+        return (a.patientName || '').toLowerCase().localeCompare((b.patientName || '').toLowerCase());
       });
 
       setPatients(filteredData);
@@ -12566,13 +12593,13 @@ const DietListSection = () => {
         merged.dietRequired = !updatedFields.selfFood;
       }
 
-      if (currentPatient.wardName === 'HD Unit' || currentPatient.wardName === 'SNCU' || isBabyName(currentPatient.patientName)) {
+      if (isHdUnit(currentPatient.wardName) || currentPatient.wardName === 'SNCU' || isBabyName(currentPatient.patientName)) {
         merged.dietRequired = false;
         merged.selfFood = true;
         merged.eggRequired = false;
       }
 
-      const isEggWard = ['Labour Ward', 'Maternity Ward', 'Family Welfare Ward'].includes(currentPatient.wardName);
+      const isEggWard = isEggAllowed(currentPatient.wardName);
       const isBaby = isBabyName(currentPatient.patientName);
       if (!isEggWard || isBaby) {
         merged.eggRequired = false;
@@ -12593,27 +12620,6 @@ const DietListSection = () => {
     } finally {
       setSavingId(null);
     }
-  };
-
-  const isEggAllowed = (wardName) => {
-    return ['Labour Ward', 'Maternity Ward', 'Family Welfare Ward'].includes(wardName);
-  };
-
-  const isHdUnit = (wardName) => {
-    return wardName === 'HD Unit';
-  };
-
-  const isBabyName = (name) => {
-    if (!name) return false;
-    const lowerName = name.toLowerCase();
-    return lowerName.includes('b/o') || lowerName.includes('baby of');
-  };
-
-  const getDisplayWardName = (ward) => {
-    if (ward === 'Dialysis Ward') {
-      return 'Dialysis Patient admitted in AE Ward';
-    }
-    return ward;
   };
 
   const safePatients = Array.isArray(patients) ? patients : [];
@@ -12648,6 +12654,13 @@ const DietListSection = () => {
     };
   }, { totalPatients: 0, dietReq: 0, selfFood: 0, eggReq: 0 });
 
+  // Compute exact Diet Count & Egg Count automatically from active eligible records
+  const totalDietPatientsCount = grandTotal.dietReq;
+  const totalEggPatientsCount = grandTotal.eggReq;
+
+  // Calculate 18 food items according to official formula
+  const calculatedItems = calculateDietSupplies(totalDietPatientsCount, totalEggPatientsCount);
+
   const handlePrint = () => {
     setIsPrinting(true);
     document.body.classList.add('printing-diet-active');
@@ -12658,37 +12671,98 @@ const DietListSection = () => {
     }, 150);
   };
 
+  const handlePrintContractor = (contractorId) => {
+    setActiveContractorModal(contractorId);
+  };
+
+  const executePrintContractorSheet = () => {
+    window.print();
+  };
+
+  const formattedSelectedDate = selectedDate.split('-').reverse().join('-');
+
   return (
     <div style={{ padding: '1rem', backgroundColor: '#f8fafc', borderRadius: '12px', border: '1px solid #e2e8f0', width: '100%', boxSizing: 'border-box' }} className="diet-list-section">
-      <div className="no-print" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem', flexWrap: 'wrap', gap: '1rem' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+      {/* Top Toolbar */}
+      <div className="no-print" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem', flexWrap: 'wrap', gap: '1rem' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
           <label style={{ fontWeight: 'bold', fontSize: '1rem', color: '#1e293b' }}>Select Date:</label>
           <input 
             type="date" 
             value={selectedDate} 
             onChange={(e) => setSelectedDate(e.target.value)} 
-            style={{ padding: '0.5rem', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '1rem', color: '#1e293b', outline: 'none' }}
+            style={{ padding: '0.5rem', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '1rem', color: '#1e293b', outline: 'none', backgroundColor: '#ffffff' }}
           />
+          <button
+            onClick={() => fetchPatients(selectedDate)}
+            disabled={isLoading}
+            className="btn btn-primary"
+            style={{ padding: '0.5rem 1rem', backgroundColor: '#2563eb', color: 'white', borderRadius: '6px', border: 'none', fontWeight: 600, cursor: 'pointer' }}
+          >
+            {isLoading ? 'Loading...' : 'Load Diet'}
+          </button>
+
+          {/* Auto Count Badges */}
+          <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', marginLeft: '0.5rem', flexWrap: 'wrap' }}>
+            <span style={{ backgroundColor: '#eff6ff', color: '#1e40af', border: '1px solid #bfdbfe', padding: '0.35rem 0.75rem', borderRadius: '6px', fontSize: '0.9rem', fontWeight: 600 }}>
+              Total Diet Patients: <strong>{totalDietPatientsCount}</strong>
+            </span>
+            <span style={{ backgroundColor: '#fef3c7', color: '#92400e', border: '1px solid #fde68a', padding: '0.35rem 0.75rem', borderRadius: '6px', fontSize: '0.9rem', fontWeight: 600 }}>
+              Egg Count (மகப்பேறு/குடும்பநலம்): <strong>{totalEggPatientsCount}</strong>
+            </span>
+          </div>
         </div>
-        <div style={{ display: 'flex', gap: '0.75rem' }}>
+
+        {/* Action Buttons */}
+        <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
           <button 
             onClick={handleSendEmail}
             disabled={isSendingEmail || isLoading}
             className="btn btn-secondary"
-            style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.6rem 1.25rem', backgroundColor: '#059669', color: 'white', borderRadius: '8px', border: 'none', cursor: (isSendingEmail || isLoading) ? 'not-allowed' : 'pointer', fontWeight: 'bold', opacity: (isSendingEmail || isLoading) ? 0.7 : 1 }}
+            style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.5rem 1rem', backgroundColor: '#059669', color: 'white', borderRadius: '6px', border: 'none', cursor: (isSendingEmail || isLoading) ? 'not-allowed' : 'pointer', fontWeight: 600, fontSize: '0.9rem', opacity: (isSendingEmail || isLoading) ? 0.7 : 1 }}
           >
-            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"></path><polyline points="22,6 12,13 2,6"></polyline></svg>
-            {isSendingEmail ? 'Sending Email...' : 'Send Email Report'}
+            ✉️ {isSendingEmail ? 'Sending Email...' : 'Send Email Report'}
           </button>
           <button 
             onClick={handlePrint}
             className="btn btn-primary"
-            style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.6rem 1.25rem', backgroundColor: '#2563eb', color: 'white', borderRadius: '8px', border: 'none', cursor: 'pointer', fontWeight: 'bold' }}
+            style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.5rem 1rem', backgroundColor: '#475569', color: 'white', borderRadius: '6px', border: 'none', cursor: 'pointer', fontWeight: 600, fontSize: '0.9rem' }}
           >
-            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="6 9 6 2 18 2 18 9"></polyline><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path><rect x="6" y="14" width="12" height="8"></rect></svg>
-            Print List
+            🖨️ Print Patient List
           </button>
         </div>
+      </div>
+
+      {/* 4 Contractor A4 Print Buttons (Highlighted by User) */}
+      <div className="no-print" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.75rem', marginBottom: '1.5rem', padding: '0.75rem', backgroundColor: '#ffffff', borderRadius: '8px', border: '1px solid #e2e8f0', boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}>
+        <button
+          onClick={() => handlePrintContractor(1)}
+          style={{ padding: '0.65rem 1rem', backgroundColor: '#3b82f6', color: 'white', border: 'none', borderRadius: '6px', fontWeight: 'bold', fontSize: '0.95rem', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', transition: 'all 0.2s ease' }}
+          title="Print Contractor 1 Items (Egg, Spices, Banana)"
+        >
+          📄 Contractor 1 – A4
+        </button>
+        <button
+          onClick={() => handlePrintContractor(2)}
+          style={{ padding: '0.65rem 1rem', backgroundColor: '#0284c7', color: 'white', border: 'none', borderRadius: '6px', fontWeight: 'bold', fontSize: '0.95rem', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', transition: 'all 0.2s ease' }}
+          title="Print Contractor 2 Items (Vegetables, Onion, Tomato, Beans, Carrot, Greens)"
+        >
+          📄 Contractor 2 – A4
+        </button>
+        <button
+          onClick={() => handlePrintContractor(3)}
+          style={{ padding: '0.65rem 1rem', backgroundColor: '#6366f1', color: 'white', border: 'none', borderRadius: '6px', fontWeight: 'bold', fontSize: '0.95rem', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', transition: 'all 0.2s ease' }}
+          title="Print Contractor 3 Items (Mustard, Tamarind, Rava, Dal, Oil, Chilli)"
+        >
+          📄 Contractor 3 – A4
+        </button>
+        <button
+          onClick={() => handlePrintContractor('ALL')}
+          style={{ padding: '0.65rem 1rem', backgroundColor: '#0f172a', color: 'white', border: 'none', borderRadius: '6px', fontWeight: 'bold', fontSize: '0.95rem', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', transition: 'all 0.2s ease' }}
+          title="Print All 18 Items Combined Daily Diet Requirement"
+        >
+          📑 All Contractors – A4
+        </button>
       </div>
 
       {isLoading ? (
@@ -12702,7 +12776,7 @@ const DietListSection = () => {
               INPATIENTS FOOD SUPPLY CALCULATION
             </h2>
             <div style={{ color: '#ffffff', display: 'flex', justifyContent: 'center', gap: '2rem', fontSize: '1rem', fontWeight: '500', opacity: 0.95, flexWrap: 'wrap' }}>
-              <span>Date: {selectedDate.split('-').reverse().join('-')} (As of 2:00 PM)</span>
+              <span>Date: {formattedSelectedDate} (As of 2:00 PM)</span>
               <span>Hospital: Government Hospital, Virudhachalam</span>
             </div>
           </div>
@@ -12744,7 +12818,10 @@ const DietListSection = () => {
                     const currentEgg = (eggAllowed && !isBaby && !noDietAllowed) ? patient.eggRequired : false;
 
                     const dietStartObj = getDietStartDate(patient);
-                    const calcDate = dietStartObj ? formatDateLocal(dietStartObj) : '';
+                    const y = dietStartObj ? dietStartObj.getFullYear() : '';
+                    const m = dietStartObj ? String(dietStartObj.getMonth() + 1).padStart(2, '0') : '';
+                    const d = dietStartObj ? String(dietStartObj.getDate()).padStart(2, '0') : '';
+                    const calcDate = dietStartObj ? `${y}-${m}-${d}` : '';
 
                     return (
                       <tr key={patient.patientId} style={{ borderBottom: '1px solid #cbd5e1' }}>
@@ -12786,14 +12863,14 @@ const DietListSection = () => {
                         <td style={{ border: '1px solid #cbd5e1', padding: '0.4rem 0.75rem' }}>
                           <input 
                             type="text" 
-                            value={patient.dietRemarks || ''} 
-                            disabled={savingId === patient.patientId}
-                            onChange={(e) => {
-                              const val = e.target.value;
-                              setPatients(prev => prev.map(p => p.patientId === patient.patientId ? { ...p, dietRemarks: val } : p));
+                            defaultValue={patient.dietRemarks || ''} 
+                            onBlur={(e) => {
+                              if (e.target.value !== (patient.dietRemarks || '')) {
+                                handleUpdateDiet(patient.patientId, { dietRemarks: e.target.value });
+                              }
                             }}
-                            onBlur={(e) => handleUpdateDiet(patient.patientId, { dietRemarks: e.target.value })}
                             placeholder="Remarks..."
+                            disabled={savingId === patient.patientId}
                             style={{ width: '100%', padding: '0.4rem', border: '1px solid #cbd5e1', borderRadius: '4px', fontSize: '0.9rem' }}
                           />
                         </td>
@@ -12805,110 +12882,221 @@ const DietListSection = () => {
             </table>
           </div>
 
-          {!isPrinting && patients.length > 0 && (
-            <div className="no-print" style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '1rem', marginTop: '1.5rem' }}>
+          {!isPrinting && safePatients.length > rowsPerPage && (
+            <div className="no-print" style={{ display: 'flex', justifyContent: 'center', gap: '1rem', padding: '1rem', border: '1.5px solid #0f3b8c', borderTop: 'none', backgroundColor: '#f8fafc', alignItems: 'center' }}>
               <button 
-                onClick={() => setCurrentPage(prev => Math.max(1, prev - 1))}
+                onClick={() => setCurrentPage(prev => Math.max(prev - 1, 1))}
                 disabled={currentPage === 1}
-                style={{ padding: '0.5rem 1.25rem', backgroundColor: currentPage === 1 ? '#f1f5f9' : '#e2e8f0', color: currentPage === 1 ? '#94a3b8' : '#334155', border: '1px solid #cbd5e1', borderRadius: '6px', fontWeight: 'bold', cursor: currentPage === 1 ? 'not-allowed' : 'pointer' }}
+                className="btn btn-secondary"
+                style={{ padding: '0.4rem 0.8rem', borderRadius: '4px', cursor: currentPage === 1 ? 'not-allowed' : 'pointer' }}
               >
                 Previous
               </button>
-              
-              <span style={{ fontWeight: '600', color: '#475569' }}>
-                Page {currentPage} of {Math.ceil(patients.length / rowsPerPage)}
+              <span style={{ fontWeight: '500', color: '#1e293b' }}>
+                Page {currentPage} of {Math.ceil(safePatients.length / rowsPerPage)}
               </span>
-
               <button 
-                onClick={() => setCurrentPage(prev => Math.min(Math.ceil(patients.length / rowsPerPage), prev + 1))}
-                disabled={currentPage >= Math.ceil(patients.length / rowsPerPage)}
-                style={{ padding: '0.5rem 1.25rem', backgroundColor: currentPage >= Math.ceil(patients.length / rowsPerPage) ? '#f1f5f9' : '#e2e8f0', color: currentPage >= Math.ceil(patients.length / rowsPerPage) ? '#94a3b8' : '#334155', border: '1px solid #cbd5e1', borderRadius: '6px', fontWeight: 'bold', cursor: currentPage >= Math.ceil(patients.length / rowsPerPage) ? 'not-allowed' : 'pointer' }}
+                onClick={() => setCurrentPage(prev => Math.min(prev + 1, Math.ceil(safePatients.length / rowsPerPage)))}
+                disabled={currentPage >= Math.ceil(safePatients.length / rowsPerPage)}
+                className="btn btn-secondary"
+                style={{ padding: '0.4rem 0.8rem', borderRadius: '4px', cursor: currentPage >= Math.ceil(safePatients.length / rowsPerPage) ? 'not-allowed' : 'pointer' }}
               >
                 Next
               </button>
             </div>
           )}
 
+          {/* Ward-wise Abstract */}
           <div style={{ marginTop: '2rem', border: '1.5px solid #0f3b8c', borderRadius: '8px', overflow: 'hidden', backgroundColor: 'white' }}>
-            <div style={{ backgroundColor: '#0f3b8c', color: 'white', padding: '0.75rem 1rem', fontWeight: 'bold', fontSize: '1.1rem', textAlign: 'center' }}>
+            <div style={{ backgroundColor: '#0f3b8c', color: 'white', padding: '0.75rem', textAlign: 'center', fontWeight: 'bold', fontSize: '1.1rem' }}>
               Ward-wise Abstract
             </div>
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.95rem' }}>
               <thead>
-                <tr style={{ backgroundColor: '#f8fafc', borderBottom: '2px solid #0f3b8c' }}>
-                  <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'left', color: '#0f3b8c', fontWeight: 'bold', width: '40%' }}>Ward</th>
-                  <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'center', color: '#0f3b8c', fontWeight: 'bold' }}>Total Patients</th>
-                  <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'center', color: '#0f3b8c', fontWeight: 'bold' }}>Diet Required</th>
-                  <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'center', color: '#0f3b8c', fontWeight: 'bold' }}>Self Food</th>
-                  <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'center', color: '#0f3b8c', fontWeight: 'bold' }}>Egg</th>
+                <tr style={{ backgroundColor: '#f1f5f9', borderBottom: '1px solid #0f3b8c' }}>
+                  <th style={{ border: '1px solid #cbd5e1', padding: '0.6rem', textAlign: 'left', color: '#0f3b8c', fontWeight: 'bold' }}>Ward</th>
+                  <th style={{ border: '1px solid #cbd5e1', padding: '0.6rem', textAlign: 'center', color: '#0f3b8c', fontWeight: 'bold' }}>Total Patients</th>
+                  <th style={{ border: '1px solid #cbd5e1', padding: '0.6rem', textAlign: 'center', color: '#0f3b8c', fontWeight: 'bold' }}>Diet Required</th>
+                  <th style={{ border: '1px solid #cbd5e1', padding: '0.6rem', textAlign: 'center', color: '#0f3b8c', fontWeight: 'bold' }}>Self Food</th>
+                  <th style={{ border: '1px solid #cbd5e1', padding: '0.6rem', textAlign: 'center', color: '#0f3b8c', fontWeight: 'bold' }}>Egg</th>
                 </tr>
               </thead>
               <tbody>
-                {wardAbstracts.map((abstract) => (
-                  <tr key={abstract.ward} style={{ borderBottom: '1px solid #cbd5e1' }}>
-                    <td style={{ border: '1px solid #cbd5e1', padding: '0.6rem 0.75rem', fontWeight: '500' }}>{getDisplayWardName(abstract.ward)}</td>
-                    <td style={{ border: '1px solid #cbd5e1', padding: '0.6rem 0.75rem', textAlign: 'center', fontWeight: 'bold' }}>{abstract.totalPatients}</td>
-                    <td style={{ border: '1px solid #cbd5e1', padding: '0.6rem 0.75rem', textAlign: 'center', color: '#16a34a', fontWeight: 'bold' }}>{abstract.dietReq}</td>
-                    <td style={{ border: '1px solid #cbd5e1', padding: '0.6rem 0.75rem', textAlign: 'center', color: '#ea580c', fontWeight: 'bold' }}>{abstract.selfFood}</td>
-                    <td style={{ border: '1px solid #cbd5e1', padding: '0.6rem 0.75rem', textAlign: 'center', color: '#ca8a04', fontWeight: 'bold' }}>{abstract.eggReq}</td>
+                {wardAbstracts.map((w, idx) => (
+                  <tr key={idx} style={{ borderBottom: '1px solid #cbd5e1' }}>
+                    <td style={{ border: '1px solid #cbd5e1', padding: '0.6rem', fontWeight: '500' }}>{getDisplayWardName(w.ward)}</td>
+                    <td style={{ border: '1px solid #cbd5e1', padding: '0.6rem', textAlign: 'center' }}>{w.totalPatients}</td>
+                    <td style={{ border: '1px solid #cbd5e1', padding: '0.6rem', textAlign: 'center', fontWeight: 'bold' }}>{w.dietReq}</td>
+                    <td style={{ border: '1px solid #cbd5e1', padding: '0.6rem', textAlign: 'center' }}>{w.selfFood}</td>
+                    <td style={{ border: '1px solid #cbd5e1', padding: '0.6rem', textAlign: 'center' }}>{w.eggReq}</td>
                   </tr>
                 ))}
-                <tr style={{ backgroundColor: '#f1f5f9', fontWeight: 'bold', borderTop: '2.5px double #0f3b8c' }}>
-                  <td style={{ border: '1px solid #cbd5e1', padding: '0.75rem', color: '#0f3b8c', fontSize: '1rem' }}>Grand Total</td>
-                  <td style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'center', color: '#0f3b8c', fontSize: '1rem' }}>{grandTotal.totalPatients}</td>
-                  <td style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'center', color: '#16a34a', fontSize: '1rem' }}>{grandTotal.dietReq}</td>
-                  <td style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'center', color: '#ea580c', fontSize: '1rem' }}>{grandTotal.selfFood}</td>
-                  <td style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'center', color: '#ca8a04', fontSize: '1rem' }}>{grandTotal.eggReq}</td>
+                <tr style={{ backgroundColor: '#f8fafc', fontWeight: 'bold', borderTop: '2px solid #0f3b8c' }}>
+                  <td style={{ border: '1px solid #cbd5e1', padding: '0.75rem', color: '#0f3b8c' }}>Total</td>
+                  <td style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'center', color: '#0f3b8c' }}>{grandTotal.totalPatients}</td>
+                  <td style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'center', color: '#0f3b8c' }}>{grandTotal.dietReq}</td>
+                  <td style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'center', color: '#0f3b8c' }}>{grandTotal.selfFood}</td>
+                  <td style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'center', color: '#0f3b8c' }}>{grandTotal.eggReq}</td>
                 </tr>
               </tbody>
             </table>
           </div>
+        </div>
+      )}
 
-          <div style={{ marginTop: '3rem', display: 'flex', justifyContent: 'flex-end', paddingRight: '2rem' }}>
-            <div style={{ textAlign: 'center' }}>
-              <p style={{ fontWeight: 'bold', margin: 0, fontSize: '1rem', color: '#1e293b' }}>Signature of Nursing Superintendent</p>
-              <div style={{ marginTop: '2.5rem', borderBottom: '1px dotted #1e293b', width: '220px' }}></div>
+      {/* Contractor A4 Print Modal */}
+      {activeContractorModal && (
+        <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 9999, padding: '1rem' }}>
+          <div style={{ backgroundColor: '#ffffff', borderRadius: '12px', maxWidth: '950px', width: '100%', maxHeight: '92vh', display: 'flex', flexDirection: 'column', boxShadow: '0 25px 50px -12px rgba(0,0,0,0.25)' }}>
+            
+            {/* Modal Header */}
+            <div className="no-print" style={{ padding: '1rem 1.5rem', borderBottom: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', backgroundColor: '#f8fafc', borderRadius: '12px 12px 0 0' }}>
+              <div>
+                <h3 style={{ margin: 0, fontSize: '1.2rem', color: '#0f172a', fontWeight: 'bold' }}>
+                  {activeContractorModal === 'ALL' ? 'All Contractors Combined – A4 Daily Diet Requirement' : `Contractor ${activeContractorModal} – A4 Diet Requirement Sheet`}
+                </h3>
+                <span style={{ fontSize: '0.85rem', color: '#64748b' }}>
+                  Date: {formattedSelectedDate} | Total Diet: {totalDietPatientsCount} | Egg Count: {totalEggPatientsCount}
+                </span>
+              </div>
+              <div style={{ display: 'flex', gap: '0.75rem' }}>
+                <button 
+                  onClick={executePrintContractorSheet}
+                  className="btn btn-primary"
+                  style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', backgroundColor: '#2563eb', padding: '0.5rem 1.25rem', fontWeight: 'bold', fontSize: '0.95rem' }}
+                >
+                  🖨️ Print A4 Sheet
+                </button>
+                <button 
+                  onClick={() => setActiveContractorModal(null)}
+                  className="btn btn-outline"
+                  style={{ padding: '0.5rem 1rem', fontWeight: 600 }}
+                >
+                  ✕ Close
+                </button>
+              </div>
             </div>
+
+            {/* Printable A4 Sheet Area */}
+            <div className="printable-contractor-sheet" style={{ padding: '2rem 2.5rem', overflowY: 'auto', flexGrow: 1, backgroundColor: '#ffffff' }}>
+              <div style={{ textAlign: 'center', marginBottom: '1.5rem', borderBottom: '2px solid #0f172a', paddingBottom: '1rem' }}>
+                <h2 style={{ margin: '0 0 0.25rem 0', fontSize: '1.4rem', fontWeight: '800', letterSpacing: '0.5px', color: '#0f172a' }}>
+                  GOVERNMENT HOSPITAL, VIRUDHACHALAM
+                </h2>
+                <h4 style={{ margin: '0 0 0.5rem 0', fontSize: '1.05rem', fontWeight: '600', color: '#334155' }}>
+                  CUDDALORE DISTRICT
+                </h4>
+                <h3 style={{ margin: '0.5rem 0 0.25rem 0', fontSize: '1.2rem', fontWeight: '700', textDecoration: 'underline', color: '#1e3a8a' }}>
+                  DAILY DIET REQUIREMENT
+                </h3>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '1rem', fontSize: '1rem', fontWeight: '600', color: '#1e293b' }}>
+                  <span>Date: <strong>{formattedSelectedDate}</strong></span>
+                  <span>Total Diet Patients: <strong>{totalDietPatientsCount}</strong></span>
+                  <span>Total Egg Count: <strong>{totalEggPatientsCount}</strong></span>
+                  <span>Contractor No.: <strong>{activeContractorModal === 'ALL' ? '1, 2 & 3' : activeContractorModal}</strong></span>
+                </div>
+              </div>
+
+              {/* Items Table with Exact Wastage Calculation */}
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.95rem', marginBottom: '2.5rem' }}>
+                <thead>
+                  <tr style={{ backgroundColor: '#f1f5f9', borderBottom: '2px solid #0f172a' }}>
+                    <th style={{ border: '1px solid #64748b', padding: '0.6rem 0.5rem', textAlign: 'center', width: '50px' }}>Sl.No</th>
+                    <th style={{ border: '1px solid #64748b', padding: '0.6rem 0.75rem', textAlign: 'left' }}>உணவுப்பொருள் (Food Item)</th>
+                    <th style={{ border: '1px solid #64748b', padding: '0.6rem 0.75rem', textAlign: 'center' }}>ஒருவருக்கான அளவு (Per Person)</th>
+                    <th style={{ border: '1px solid #64748b', padding: '0.6rem 0.75rem', textAlign: 'center' }}>Diet Count</th>
+                    <th style={{ border: '1px solid #64748b', padding: '0.6rem 0.75rem', textAlign: 'right' }}>தேவையான அளவு (Required)</th>
+                    <th style={{ border: '1px solid #64748b', padding: '0.6rem 0.75rem', textAlign: 'center' }}>கழிவு (Wastage)</th>
+                    <th style={{ border: '1px solid #64748b', padding: '0.6rem 0.75rem', textAlign: 'right', fontWeight: 'bold' }}>வழங்க வேண்டிய அளவு (To be Supplied)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {calculatedItems
+                    .filter(item => activeContractorModal === 'ALL' ? true : item.contractorId === activeContractorModal)
+                    .map((row, idx) => (
+                      <tr key={row.itemId} style={{ borderBottom: '1px solid #94a3b8' }}>
+                        <td style={{ border: '1px solid #94a3b8', padding: '0.55rem 0.5rem', textAlign: 'center', fontWeight: '500' }}>{idx + 1}</td>
+                        <td style={{ border: '1px solid #94a3b8', padding: '0.55rem 0.75rem', fontWeight: '600' }}>
+                          {row.itemName} <span style={{ fontSize: '0.85rem', color: '#475569', fontWeight: 'normal' }}>({row.itemNameEn})</span>
+                        </td>
+                        <td style={{ border: '1px solid #94a3b8', padding: '0.55rem 0.75rem', textAlign: 'center' }}>
+                          {row.unit === 'Nos' ? `${row.perPersonQty} No` : `${row.perPersonQty} ${row.unit}`}
+                        </td>
+                        <td style={{ border: '1px solid #94a3b8', padding: '0.55rem 0.75rem', textAlign: 'center', fontWeight: '600' }}>
+                          {row.count}
+                        </td>
+                        <td style={{ border: '1px solid #94a3b8', padding: '0.55rem 0.75rem', textAlign: 'right', fontWeight: '500' }}>
+                          {row.requiredFormatted} {row.unit}
+                        </td>
+                        <td style={{ border: '1px solid #94a3b8', padding: '0.55rem 0.75rem', textAlign: 'center', color: row.wastageFraction !== '—' ? '#b45309' : '#64748b', fontWeight: row.wastageFraction !== '—' ? 'bold' : 'normal' }}>
+                          {row.wastageFraction !== '—' ? `${row.wastageFraction} (${row.wastageFormatted} ${row.unit})` : '—'}
+                        </td>
+                        <td style={{ border: '1px solid #94a3b8', padding: '0.55rem 0.75rem', textAlign: 'right', fontWeight: 'bold', fontSize: '1rem', color: '#0f172a', backgroundColor: '#fafafa' }}>
+                          {row.supplyFormatted} {row.unit}
+                        </td>
+                      </tr>
+                    ))}
+                </tbody>
+              </table>
+
+              {/* Official 4-Signature Block as Specified */}
+              <div style={{ marginTop: '4rem', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', fontSize: '0.95rem', fontWeight: 'bold', color: '#0f172a', pageBreakInside: 'avoid' }}>
+                <div style={{ textAlign: 'center', width: '22%' }}>
+                  <div style={{ borderBottom: '1.5px dotted #000', marginBottom: '0.5rem', height: '30px' }}></div>
+                  <span>Prepared By</span>
+                </div>
+                <div style={{ textAlign: 'center', width: '22%' }}>
+                  <div style={{ borderBottom: '1.5px dotted #000', marginBottom: '0.5rem', height: '30px' }}></div>
+                  <span>Checked By</span>
+                </div>
+                <div style={{ textAlign: 'center', width: '22%' }}>
+                  <div style={{ borderBottom: '1.5px dotted #000', marginBottom: '0.5rem', height: '30px' }}></div>
+                  <span>Hospital Seal</span>
+                </div>
+                <div style={{ textAlign: 'center', width: '25%' }}>
+                  <div style={{ borderBottom: '1.5px dotted #000', marginBottom: '0.5rem', height: '30px' }}></div>
+                  <span>Contractor Signature</span>
+                </div>
+              </div>
+            </div>
+
           </div>
         </div>
       )}
 
-      {/* DUPLICATE SEARCH MODAL (View-Only across 3 modules with 27 fields & Descending Sort) */}
-      
-
+      {/* Scoped Print Styles */}
       <style>{`
         @media print {
-          body.printing-diet-active * {
-            visibility: hidden;
+          body * {
+            visibility: hidden !important;
           }
-          body.printing-diet-active .diet-list-section, 
-          body.printing-diet-active .diet-list-section * {
-            visibility: visible;
+          .printable-contractor-sheet, 
+          .printable-contractor-sheet * {
+            visibility: visible !important;
           }
-          body.printing-diet-active .diet-list-section {
-            position: absolute;
-            left: 0;
-            top: 0;
+          .printable-contractor-sheet {
+            position: fixed !important;
+            left: 0 !important;
+            top: 0 !important;
             width: 100% !important;
-            border: none !important;
-            padding: 0 !important;
+            height: 100% !important;
             margin: 0 !important;
+            padding: 15mm !important;
             background-color: white !important;
+            z-index: 999999 !important;
           }
-          body.printing-diet-active .no-print {
+          .no-print {
             display: none !important;
           }
-          body.printing-diet-active .printable-diet-area {
-            width: 100% !important;
-          }
           @page {
-            size: portrait;
-            margin: 12mm 15mm 15mm 15mm;
+            size: A4 portrait;
+            margin: 10mm;
           }
         }
       `}</style>
     </div>
   );
 };
+
 
 export default AdminDashboard;

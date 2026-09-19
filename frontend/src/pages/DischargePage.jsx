@@ -3,11 +3,13 @@ import { Link, useNavigate } from 'react-router-dom';
 import { 
   ArrowLeft, CheckCircle2, Activity, Search, 
   RotateCcw, FileText, User, UserCheck, Smile, Users, Folder, 
-  ClipboardList, Fingerprint, Phone, Home, Calendar, Bed, Info 
+  ClipboardList, Fingerprint, Phone, Home, Calendar, Bed, Info,
+  ShieldCheck, History, ArrowRight 
 } from 'lucide-react';
 import './AdminDashboard.css';
 import tnLogo from '../../asserts/tn_logo.jpg';
 import TimeInput12Hour from '../components/TimeInput12Hour';
+import { isTrueActivePatient, isPatientActive, saveMoveAuditLog, getMoveAuditLogs } from '../utils/activePatientsHelper';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
 
@@ -81,6 +83,12 @@ const DischargePage = () => {
   const patientId = `${new Date().getFullYear()}-${patientNumber}`;
   const [patientData, setPatientData] = useState(null);
   const [dischargedPatientData, setDischargedPatientData] = useState(null);
+  const [masterPatientData, setMasterPatientData] = useState(null);
+  const [searchStatus, setSearchStatus] = useState('IDLE'); // 'IDLE', 'ACTIVE', 'PREVIOUSLY_DISCHARGED', 'TEMPORARY_ACTIVE', 'PATIENT_RECORD', 'NOT_FOUND'
+  const [isMovingToActive, setIsMovingToActive] = useState(false);
+  const [moveSuccessNotice, setMoveSuccessNotice] = useState(null);
+  const [showAuditModal, setShowAuditModal] = useState(false);
+  const [auditList, setAuditList] = useState([]);
 
   const executeRevertDischarge = async (patientIdToRevert) => {
     setIsSubmitting(true);
@@ -227,62 +235,165 @@ const DischargePage = () => {
   }, [dischargeType, caseType, dischargeWard, patientData]);
 
   const handleSearch = async (e) => {
-    e.preventDefault();
+    if (e) e.preventDefault();
     if (!patientId.trim()) return;
 
     setIsSearching(true);
     setError('');
     setInfoNotice('');
+    setMoveSuccessNotice(null);
     setPatientData(null);
     setDischargedPatientData(null);
+    setMasterPatientData(null);
+    setSearchStatus('SEARCHING');
     setSuccess(false);
 
     try {
-      const response = await fetch(`${API_BASE_URL}/api/patients/id/${patientId}`);
-      if (response.ok) {
-        const data = await response.json();
-        setPatientData(data);
-        setCaseType(data.caseType || '');
-        setSummaryText('');
-        setDischargeWard(data.wardName || '');
-        setKeepWardName(true);
-        setKeepMlcStatus(true);
-        setDischargeType('');
+      // 1. Search Active Patients first
+      const activeRes = await fetch(`${API_BASE_URL}/api/patients/id/${patientId}`);
+      
+      const savedPromoted = localStorage.getItem('gh_promoted_active_ids');
+      const promotedSet = new Set(savedPromoted ? JSON.parse(savedPromoted) : []);
+
+      if (activeRes.ok) {
+        const data = await activeRes.json();
         
-        if (!manualDischargeDate) {
-          setDischargeDate(getCurrentDate());
-          setDischargeTime(getCurrentTime());
+        // Check if patient is marked discharged or already in discharge entries
+        const isDischarged = !isPatientActive(data);
+        if (isDischarged) {
+          const dischRes = await fetch(`${API_BASE_URL}/api/patients/discharge-entry/${patientId}`);
+          const dischData = dischRes.ok ? await dischRes.json() : data;
+          setDischargedPatientData(dischData);
+          setSearchStatus('PREVIOUSLY_DISCHARGED');
+          return;
         }
 
-        // Auto-focus dischargeTypeInput on fetch success
-        setTimeout(() => {
-          const nextField = document.getElementById('dischargeTypeInput');
-          if (nextField) {
-            nextField.focus();
-            nextField.select();
+        // Check if patient is verified active or in promoted set
+        const isVerified = isTrueActivePatient(data, promotedSet);
+        if (isVerified) {
+          setPatientData(data);
+          setCaseType(data.caseType || '');
+          setSummaryText('');
+          setDischargeWard(data.wardName || '');
+          setKeepWardName(true);
+          setKeepMlcStatus(true);
+          setDischargeType('');
+          setSearchStatus('ACTIVE');
+
+          if (!manualDischargeDate) {
+            setDischargeDate(getCurrentDate());
+            setDischargeTime(getCurrentTime());
           }
-        }, 150);
-      } else if (response.status === 404) {
-        try {
-          const dischargeResponse = await fetch(`${API_BASE_URL}/api/patients/discharge-entry/${patientId}`);
-          if (dischargeResponse.ok) {
-            const dischargeData = await dischargeResponse.json();
-            setDischargedPatientData(dischargeData);
-            setInfoNotice(`Patient details found. Patient is already discharged.`);
-          } else {
-            setError(`No patient found with ID "${patientId}" in active or discharged records.`);
-          }
-        } catch (dischErr) {
-          setError(`No patient found with ID "${patientId}" in active or discharged records.`);
+
+          setTimeout(() => {
+            const nextField = document.getElementById('dischargeTypeInput');
+            if (nextField) {
+              nextField.focus();
+              nextField.select();
+            }
+          }, 150);
+          return;
+        } else {
+          // In active_patients table, but unverified -> Temporary Active Patient
+          setPatientData(data);
+          setSearchStatus('TEMPORARY_ACTIVE');
+          return;
         }
-      } else {
-        setError('Could not find patient. Please try again.');
       }
+
+      // If activeRes was 404, search other records:
+      // 2. Search Discharge Records
+      const dischRes = await fetch(`${API_BASE_URL}/api/patients/discharge-entry/${patientId}`);
+      if (dischRes.ok) {
+        const dischData = await dischRes.json();
+        setDischargedPatientData(dischData);
+        setSearchStatus('PREVIOUSLY_DISCHARGED');
+        return;
+      }
+
+      // 3. Search Master Admissions (Patient Records)
+      const masterRes = await fetch(`${API_BASE_URL}/api/patients/master-admissions/by-patient-id/${patientId}`);
+      if (masterRes.ok) {
+        const masterData = await masterRes.json();
+        setMasterPatientData(masterData);
+        setSearchStatus('PATIENT_RECORD');
+        return;
+      }
+
+      // 4. Not found in any records
+      setSearchStatus('NOT_FOUND');
+      setError(`No patient found with ID "${patientId}" in Active Patients, Temporary Active Patients, Discharge Records, or Patient Records.`);
     } catch (err) {
-      setError('Could not connect to the server.');
+      setError('Could not connect to the server: ' + err.message);
+      setSearchStatus('IDLE');
     } finally {
       setIsSearching(false);
     }
+  };
+
+  const handleMoveToActive = async () => {
+    const targetPatient = patientData || dischargedPatientData || masterPatientData;
+    const pName = targetPatient ? (targetPatient.patientName || targetPatient.name || patientId) : patientId;
+    
+    let locationLabel = 'Patient Records';
+    if (searchStatus === 'PREVIOUSLY_DISCHARGED') locationLabel = 'Discharge Records';
+    else if (searchStatus === 'TEMPORARY_ACTIVE') locationLabel = 'Temporary Active';
+
+    const confirmed = window.confirm(
+      `Confirm Move to Active Patients:\n\n` +
+      `Patient ID : ${patientId}\n` +
+      `Patient Name : ${pName}\n` +
+      `Current Location : ${locationLabel}\n\n` +
+      `Are you sure you want to move this patient to Active Patients?\n` +
+      `Existing Patient ID will be preserved and restored without creating duplicates.`
+    );
+    if (!confirmed) return;
+
+    setIsMovingToActive(true);
+    setError('');
+
+    try {
+      if (searchStatus === 'PREVIOUSLY_DISCHARGED') {
+        const res = await fetch(`${API_BASE_URL}/api/patients/bulk-undo-discharge`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ patientIds: [patientId] })
+        });
+        if (!res.ok) {
+          throw new Error('Failed to revert previous discharge in database.');
+        }
+      } else if (searchStatus === 'PATIENT_RECORD') {
+        await fetch(`${API_BASE_URL}/api/patients/sync-active`, { method: 'POST' }).catch(() => {});
+      }
+
+      // Add to promoted active IDs in localStorage
+      const savedPromoted = localStorage.getItem('gh_promoted_active_ids');
+      const promotedSet = new Set(savedPromoted ? JSON.parse(savedPromoted) : []);
+      promotedSet.add(patientId);
+      localStorage.setItem('gh_promoted_active_ids', JSON.stringify([...promotedSet]));
+
+      // Save Audit log entry
+      const auditEntry = saveMoveAuditLog(patientId, locationLabel);
+
+      setMoveSuccessNotice({
+        message: 'Patient successfully moved to Active Patients. The patient is now available for discharge processing.',
+        audit: auditEntry
+      });
+
+      // Reload patient details as active
+      setTimeout(async () => {
+        await handleSearch();
+      }, 300);
+    } catch (err) {
+      setError('Error moving patient to active: ' + err.message);
+    } finally {
+      setIsMovingToActive(false);
+    }
+  };
+
+  const handleOpenAuditModal = () => {
+    setAuditList(getMoveAuditLogs());
+    setShowAuditModal(true);
   };
 
   const handleDischargeTypeChange = (value) => {
@@ -432,14 +543,25 @@ const DischargePage = () => {
               <p className="subtitle">Search for a patient to process their discharge.</p>
             </div>
           </div>
-          <button 
-            type="button"
-            onClick={handleGeneralRevertDischarge} 
-            className="btn btn-primary" 
-            style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', backgroundColor: '#2563eb', padding: '0.5rem 1rem', height: '40px', fontSize: '0.95rem' }}
-          >
-            <RotateCcw size={18} /> Revert Discharge
-          </button>
+          <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
+            <button 
+              type="button"
+              onClick={handleOpenAuditModal} 
+              className="btn btn-outline" 
+              style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', borderColor: '#cbd5e1', backgroundColor: '#ffffff', color: '#334155', padding: '0.5rem 1rem', height: '40px', fontSize: '0.95rem', fontWeight: 600 }}
+              title="View Re-activated Patients Audit Log"
+            >
+              <History size={18} /> Move Audit Logs
+            </button>
+            <button 
+              type="button"
+              onClick={handleGeneralRevertDischarge} 
+              className="btn btn-primary" 
+              style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', backgroundColor: '#2563eb', padding: '0.5rem 1rem', height: '40px', fontSize: '0.95rem' }}
+            >
+              <RotateCcw size={18} /> Revert Discharge
+            </button>
+          </div>
         </header>
 
         <div className="form-container glass-panel">
@@ -510,6 +632,25 @@ const DischargePage = () => {
                 </div>
               </div>
 
+              {moveSuccessNotice && (
+                <div style={{ backgroundColor: '#f0fdf4', color: '#166534', border: '2px solid #22c55e', padding: '1.25rem', borderRadius: '0.75rem', marginBottom: '1.5rem' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '0.35rem' }}>
+                    <CheckCircle2 size={24} color="#16a34a" />
+                    <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 700 }}>Patient Moved to Active Patients</h3>
+                  </div>
+                  <p style={{ margin: 0, fontSize: '0.95rem' }}>{moveSuccessNotice.message}</p>
+                  {moveSuccessNotice.audit && (
+                    <div style={{ marginTop: '0.75rem', padding: '0.5rem 0.75rem', backgroundColor: '#dcfce7', borderRadius: '6px', fontSize: '0.85rem', display: 'flex', gap: '1.5rem', flexWrap: 'wrap' }}>
+                      <span><strong>Patient ID:</strong> {moveSuccessNotice.audit.patientId}</span>
+                      <span><strong>Previous Location:</strong> {moveSuccessNotice.audit.previousLocation}</span>
+                      <span><strong>Action:</strong> {moveSuccessNotice.audit.action}</span>
+                      <span><strong>Transaction ID:</strong> <code>{moveSuccessNotice.audit.transactionId}</code></span>
+                      <span><strong>Date/Time:</strong> {moveSuccessNotice.audit.dateTime}</span>
+                    </div>
+                  )}
+                </div>
+              )}
+
               {error && (
                 <div style={{ backgroundColor: '#fee2e2', color: '#b91c1c', border: '2px solid #ef4444', padding: '1.5rem', borderRadius: '0.5rem', marginBottom: '2rem', display: 'flex', alignItems: 'center', gap: '1rem' }}>
                   <Activity size={28} />
@@ -530,9 +671,160 @@ const DischargePage = () => {
                 </div>
               )}
 
+              {/* Case 1 – Previous Discharge */}
+              {searchStatus === 'PREVIOUSLY_DISCHARGED' && dischargedPatientData && (
+                <div style={{ backgroundColor: '#fffbeb', border: '2px solid #f59e0b', borderRadius: '0.75rem', padding: '1.5rem', marginBottom: '2rem' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem', flexWrap: 'wrap', gap: '0.5rem' }}>
+                    <span style={{ backgroundColor: '#fef3c7', color: '#b45309', border: '1px solid #fcd34d', padding: '0.35rem 0.85rem', borderRadius: '20px', fontWeight: 'bold', fontSize: '0.9rem', display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}>
+                      <Activity size={16} /> Patient Status: Previously Discharged
+                    </span>
+                    <span style={{ fontSize: '0.85rem', color: '#92400e', fontWeight: 600 }}>
+                      Discharge Records Module
+                    </span>
+                  </div>
+
+                  <div style={{ fontSize: '1rem', color: '#92400e', marginBottom: '1.25rem', lineHeight: 1.5 }}>
+                    This Patient ID is currently available in <strong>Discharge Records</strong>.<br />
+                    Please move the patient to Active Patients before proceeding with discharge.
+                  </div>
+
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '0.75rem', backgroundColor: '#ffffff', padding: '1rem', borderRadius: '0.5rem', border: '1px solid #fde68a', marginBottom: '1.25rem' }}>
+                    <div>
+                      <div style={{ fontSize: '0.75rem', color: '#78716c', textTransform: 'uppercase' }}>Patient Name</div>
+                      <div style={{ fontWeight: 700, color: '#1c1917', fontSize: '1.05rem' }}>{dischargedPatientData.patientName}</div>
+                    </div>
+                    <div>
+                      <div style={{ fontSize: '0.75rem', color: '#78716c', textTransform: 'uppercase' }}>Discharge Number</div>
+                      <div style={{ fontWeight: 700, color: '#1c1917' }}>{dischargedPatientData.dischargeNumber || 'N/A'}</div>
+                    </div>
+                    <div>
+                      <div style={{ fontSize: '0.75rem', color: '#78716c', textTransform: 'uppercase' }}>Discharge Ward</div>
+                      <div style={{ fontWeight: 700, color: '#1c1917' }}>{dischargedPatientData.dischargeWard || dischargedPatientData.wardName || 'N/A'}</div>
+                    </div>
+                    <div>
+                      <div style={{ fontSize: '0.75rem', color: '#78716c', textTransform: 'uppercase' }}>Previous Discharge Date</div>
+                      <div style={{ fontWeight: 700, color: '#1c1917' }}>{dischargedPatientData.dischargeDate || 'N/A'}</div>
+                    </div>
+                  </div>
+
+                  <button
+                    onClick={handleMoveToActive}
+                    disabled={isMovingToActive}
+                    className="btn btn-primary"
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem', backgroundColor: '#2563eb', padding: '0.75rem 1.5rem', fontSize: '1rem', fontWeight: 'bold', borderRadius: '0.5rem', cursor: isMovingToActive ? 'not-allowed' : 'pointer' }}
+                  >
+                    <RotateCcw size={18} /> {isMovingToActive ? 'Moving to Active Patients...' : 'Move to Active Patients'}
+                  </button>
+                </div>
+              )}
+
+              {/* Case 2 – Temporary Active */}
+              {searchStatus === 'TEMPORARY_ACTIVE' && patientData && (
+                <div style={{ backgroundColor: '#faf5ff', border: '2px solid #a855f7', borderRadius: '0.75rem', padding: '1.5rem', marginBottom: '2rem' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem', flexWrap: 'wrap', gap: '0.5rem' }}>
+                    <span style={{ backgroundColor: '#f3e8ff', color: '#7e22ce', border: '1px solid #d8b4fe', padding: '0.35rem 0.85rem', borderRadius: '20px', fontWeight: 'bold', fontSize: '0.9rem', display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}>
+                      <Activity size={16} /> Patient Status: Temporary Active Patient
+                    </span>
+                    <span style={{ fontSize: '0.85rem', color: '#6b21a8', fontWeight: 600 }}>
+                      Temporary Active Module
+                    </span>
+                  </div>
+
+                  <div style={{ fontSize: '1rem', color: '#6b21a8', marginBottom: '1.25rem', lineHeight: 1.5 }}>
+                    This Patient ID is currently available in <strong>Temporary Active Patients</strong>.<br />
+                    Please move the patient to Active Patients before proceeding with discharge.
+                  </div>
+
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '0.75rem', backgroundColor: '#ffffff', padding: '1rem', borderRadius: '0.5rem', border: '1px solid #e9d5ff', marginBottom: '1.25rem' }}>
+                    <div>
+                      <div style={{ fontSize: '0.75rem', color: '#78716c', textTransform: 'uppercase' }}>Patient Name</div>
+                      <div style={{ fontWeight: 700, color: '#1c1917', fontSize: '1.05rem' }}>{patientData.patientName}</div>
+                    </div>
+                    <div>
+                      <div style={{ fontSize: '0.75rem', color: '#78716c', textTransform: 'uppercase' }}>Admission Ward</div>
+                      <div style={{ fontWeight: 700, color: '#1c1917' }}>{patientData.wardName || 'N/A'}</div>
+                    </div>
+                    <div>
+                      <div style={{ fontSize: '0.75rem', color: '#78716c', textTransform: 'uppercase' }}>Admission Date</div>
+                      <div style={{ fontWeight: 700, color: '#1c1917' }}>{patientData.admissionDate || 'N/A'}</div>
+                    </div>
+                    <div>
+                      <div style={{ fontSize: '0.75rem', color: '#78716c', textTransform: 'uppercase' }}>Case Type</div>
+                      <div style={{ fontWeight: 700, color: '#1c1917' }}>{patientData.caseType || 'Normal'}</div>
+                    </div>
+                  </div>
+
+                  <button
+                    onClick={handleMoveToActive}
+                    disabled={isMovingToActive}
+                    className="btn btn-primary"
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem', backgroundColor: '#7c3aed', padding: '0.75rem 1.5rem', fontSize: '1rem', fontWeight: 'bold', borderRadius: '0.5rem', cursor: isMovingToActive ? 'not-allowed' : 'pointer' }}
+                  >
+                    <ArrowRight size={18} /> {isMovingToActive ? 'Moving to Active Patients...' : 'Move to Active Patients'}
+                  </button>
+                </div>
+              )}
+
+              {/* Case 3 – Patient Records */}
+              {searchStatus === 'PATIENT_RECORD' && masterPatientData && (
+                <div style={{ backgroundColor: '#f0f9ff', border: '2px solid #0284c7', borderRadius: '0.75rem', padding: '1.5rem', marginBottom: '2rem' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem', flexWrap: 'wrap', gap: '0.5rem' }}>
+                    <span style={{ backgroundColor: '#e0f2fe', color: '#0369a1', border: '1px solid #7dd3fc', padding: '0.35rem 0.85rem', borderRadius: '20px', fontWeight: 'bold', fontSize: '0.9rem', display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}>
+                      <FileText size={16} /> Patient Status: Patient Record Only
+                    </span>
+                    <span style={{ fontSize: '0.85rem', color: '#075985', fontWeight: 600 }}>
+                      Patient Records Module
+                    </span>
+                  </div>
+
+                  <div style={{ fontSize: '1rem', color: '#075985', marginBottom: '1.25rem', lineHeight: 1.5 }}>
+                    This Patient ID is currently available in <strong>Patient Records</strong> but is not an Active Patient.<br />
+                    Please move the patient to Active Patients before proceeding with discharge.
+                  </div>
+
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '0.75rem', backgroundColor: '#ffffff', padding: '1rem', borderRadius: '0.5rem', border: '1px solid #bae6fd', marginBottom: '1.25rem' }}>
+                    <div>
+                      <div style={{ fontSize: '0.75rem', color: '#78716c', textTransform: 'uppercase' }}>Patient Name</div>
+                      <div style={{ fontWeight: 700, color: '#1c1917', fontSize: '1.05rem' }}>{masterPatientData.patientName}</div>
+                    </div>
+                    <div>
+                      <div style={{ fontSize: '0.75rem', color: '#78716c', textTransform: 'uppercase' }}>Admission Ward</div>
+                      <div style={{ fontWeight: 700, color: '#1c1917' }}>{masterPatientData.wardName || 'N/A'}</div>
+                    </div>
+                    <div>
+                      <div style={{ fontSize: '0.75rem', color: '#78716c', textTransform: 'uppercase' }}>Admission Date</div>
+                      <div style={{ fontWeight: 700, color: '#1c1917' }}>{masterPatientData.admissionDate || 'N/A'}</div>
+                    </div>
+                    <div>
+                      <div style={{ fontSize: '0.75rem', color: '#78716c', textTransform: 'uppercase' }}>Age / Gender</div>
+                      <div style={{ fontWeight: 700, color: '#1c1917' }}>{masterPatientData.age} / {masterPatientData.gender}</div>
+                    </div>
+                  </div>
+
+                  <button
+                    onClick={handleMoveToActive}
+                    disabled={isMovingToActive}
+                    className="btn btn-primary"
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem', backgroundColor: '#0284c7', padding: '0.75rem 1.5rem', fontSize: '1rem', fontWeight: 'bold', borderRadius: '0.5rem', cursor: isMovingToActive ? 'not-allowed' : 'pointer' }}
+                  >
+                    <ArrowRight size={18} /> {isMovingToActive ? 'Moving to Active Patients...' : 'Move to Active Patients'}
+                  </button>
+                </div>
+              )}
+
               {/* Patient Details & Discharge Form */}
-              {patientData && (
+              {patientData && searchStatus === 'ACTIVE' && (
                 <div className="print-section" style={{ border: '1px solid var(--border-color)', borderRadius: '0.5rem', padding: '1.5rem' }}>
+                  
+                  {/* Active Status Badges */}
+                  <div style={{ display: 'flex', gap: '0.75rem', marginBottom: '1.25rem', flexWrap: 'wrap' }}>
+                    <span style={{ backgroundColor: '#dcfce7', color: '#15803d', border: '1px solid #86efac', padding: '0.4rem 1rem', borderRadius: '20px', fontWeight: 'bold', fontSize: '0.95rem', display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}>
+                      <CheckCircle2 size={18} /> Active Status: ACTIVE
+                    </span>
+                    <span style={{ backgroundColor: '#dcfce7', color: '#15803d', border: '1px solid #86efac', padding: '0.4rem 1rem', borderRadius: '20px', fontWeight: 'bold', fontSize: '0.95rem', display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}>
+                      <ShieldCheck size={18} /> Discharge Status: ALLOWED
+                    </span>
+                  </div>
                   
                   {/* Quick editable stats block */}
                   <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap', backgroundColor: '#f8fafc', padding: '1rem', borderRadius: '0.5rem', marginBottom: '1.5rem', border: '1px solid #e2e8f0' }}>
@@ -1190,6 +1482,55 @@ const DischargePage = () => {
             </div>
           )}
         </div>
+        {/* Move Audit History Modal */}
+        {showAuditModal && (
+          <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 9999, padding: '1rem' }}>
+            <div style={{ backgroundColor: '#ffffff', borderRadius: '12px', maxWidth: '850px', width: '100%', maxHeight: '85vh', display: 'flex', flexDirection: 'column', boxShadow: '0 20px 25px -5px rgba(0,0,0,0.1)' }}>
+              <div style={{ padding: '1.25rem 1.5rem', borderBottom: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                  <History size={20} color="#2563eb" />
+                  <h2 style={{ margin: 0, fontSize: '1.25rem', color: '#1e293b' }}>Re-activated Patients Audit Log</h2>
+                </div>
+                <button onClick={() => setShowAuditModal(false)} className="btn btn-outline" style={{ padding: '0.35rem 0.75rem' }}>✕ Close</button>
+              </div>
+              <div style={{ padding: '1.5rem', overflowY: 'auto', flexGrow: 1 }}>
+                {auditList.length === 0 ? (
+                  <div style={{ textAlign: 'center', padding: '2rem', color: '#64748b' }}>No patients have been moved to Active Patients yet.</div>
+                ) : (
+                  <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.9rem' }}>
+                    <thead>
+                      <tr style={{ backgroundColor: '#f8fafc', borderBottom: '2px solid #e2e8f0' }}>
+                        <th style={{ padding: '0.75rem', textAlign: 'left', color: '#475569' }}>Patient ID</th>
+                        <th style={{ padding: '0.75rem', textAlign: 'left', color: '#475569' }}>Previous Location</th>
+                        <th style={{ padding: '0.75rem', textAlign: 'left', color: '#475569' }}>Action</th>
+                        <th style={{ padding: '0.75rem', textAlign: 'left', color: '#475569' }}>Transaction ID</th>
+                        <th style={{ padding: '0.75rem', textAlign: 'left', color: '#475569' }}>Date / Time</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {auditList.map((log, idx) => (
+                        <tr key={idx} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                          <td style={{ padding: '0.75rem', fontWeight: 600, color: '#0f172a' }}>{log.patientId}</td>
+                          <td style={{ padding: '0.75rem' }}>
+                            <span style={{ padding: '0.2rem 0.6rem', borderRadius: '12px', fontSize: '0.8rem', fontWeight: 600, backgroundColor: log.previousLocation === 'Discharge Records' ? '#fef3c7' : (log.previousLocation === 'Temporary Active' ? '#f3e8ff' : '#e0f2fe'), color: log.previousLocation === 'Discharge Records' ? '#b45309' : (log.previousLocation === 'Temporary Active' ? '#7e22ce' : '#0369a1') }}>
+                              {log.previousLocation}
+                            </span>
+                          </td>
+                          <td style={{ padding: '0.75rem', color: '#16a34a', fontWeight: 600 }}>{log.action}</td>
+                          <td style={{ padding: '0.75rem' }}><code>{log.transactionId}</code></td>
+                          <td style={{ padding: '0.75rem', color: '#64748b' }}>{log.dateTime}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+              </div>
+              <div style={{ padding: '1rem 1.5rem', borderTop: '1px solid #e2e8f0', textAlign: 'right' }}>
+                <button onClick={() => setShowAuditModal(false)} className="btn btn-primary" style={{ backgroundColor: '#2563eb' }}>Done</button>
+              </div>
+            </div>
+          </div>
+        )}
       </main>
     </div>
   );
