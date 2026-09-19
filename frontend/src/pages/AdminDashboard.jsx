@@ -227,6 +227,25 @@ const isTrueActivePatient = (p) => {
   return seq >= 27339; // Any new admissions
 };
 
+// Helper to parse patientId like '2026-27272' for numeric operations
+const parsePatientId = (id) => {
+  if (!id) return { year: 0, seq: 0 };
+  const parts = String(id).trim().split('-');
+  if (parts.length === 2) {
+    return { year: parseInt(parts[0], 10) || 0, seq: parseInt(parts[1], 10) || 0 };
+  }
+  return { year: 0, seq: parseInt(id, 10) || 0 };
+};
+
+// Helper to parse IP from patient object or ID string
+const parsePatientIp = (patientOrId) => {
+  if (!patientOrId) return { year: 0, seq: 0 };
+  if (typeof patientOrId === 'object') {
+    return parsePatientId(patientOrId.patientId || patientOrId.customPatientId || patientOrId.id || '');
+  }
+  return parsePatientId(patientOrId);
+};
+
 const DUPLICATE_SEARCH_FIELDS = [
   'Patient ID',
   'Name',
@@ -2842,16 +2861,6 @@ const AdminDashboard = () => {
   const [activePatientsSort, setActivePatientsSort] = useState({ column: 'Patient ID', direction: 'desc' });
   const [recordsSort, setRecordsSort] = useState({ column: 'Patient ID', direction: 'desc' });
   const [dischargeSort, setDischargeSort] = useState({ column: 'Discharge Number', direction: 'desc' });
-
-  // Helper to parse patientId like '2026-27272' for numeric descending sort
-  const parsePatientId = (id) => {
-    if (!id) return { year: 0, seq: 0 };
-    const parts = String(id).trim().split('-');
-    if (parts.length === 2) {
-      return { year: parseInt(parts[0], 10) || 0, seq: parseInt(parts[1], 10) || 0 };
-    }
-    return { year: 0, seq: parseInt(id, 10) || 0 };
-  };
 
   const naturalCompare = (a, b, direction = 'desc') => {
     if (a === null || a === undefined || a === '') return direction === 'desc' ? 1 : -1;
