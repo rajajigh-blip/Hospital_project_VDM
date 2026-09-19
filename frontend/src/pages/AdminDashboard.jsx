@@ -2834,36 +2834,60 @@ const isPatientActive = (p) => {
     });
   });
 
+  // Helper to determine active duplicate sort column
+  const activeDuplicateFilter = filters.find(f => f.searchMode === 'DUPLICATE' && f.column && f.column !== 'All Columns');
+
   // Memoized datasets sorted in descending order (இறங்கு வரிசை Z-A, 10,9,8,7,6...)
   const sortedFilteredPatients = React.useMemo(() => {
     return [...filteredPatients].sort((a, b) => {
+      if (activeDuplicateFilter) {
+        const dupCol = activeDuplicateFilter.column;
+        const valA = getRecordColumnValue(a, dupCol);
+        const valB = getRecordColumnValue(b, dupCol);
+        const cmp = naturalCompare(valA, valB, 'desc');
+        if (cmp !== 0) return cmp;
+      }
       const valA = getRecordColumnValue(a, recordsSort.column);
       const valB = getRecordColumnValue(b, recordsSort.column);
       const cmp = naturalCompare(valA, valB, recordsSort.direction);
       if (cmp !== 0) return cmp;
       return recordsSort.direction === 'desc' ? (b.id || 0) - (a.id || 0) : (a.id || 0) - (b.id || 0);
     });
-  }, [filteredPatients, recordsSort]);
+  }, [filteredPatients, recordsSort, activeDuplicateFilter]);
 
   const sortedFilteredActivePatients = React.useMemo(() => {
     return [...filteredActivePatients].sort((a, b) => {
+      if (activeDuplicateFilter) {
+        const dupCol = activeDuplicateFilter.column;
+        const valA = getRecordColumnValue(a, dupCol);
+        const valB = getRecordColumnValue(b, dupCol);
+        const cmp = naturalCompare(valA, valB, 'desc');
+        if (cmp !== 0) return cmp;
+      }
       const valA = getRecordColumnValue(a, activePatientsSort.column);
       const valB = getRecordColumnValue(b, activePatientsSort.column);
       const cmp = naturalCompare(valA, valB, activePatientsSort.direction);
       if (cmp !== 0) return cmp;
       return activePatientsSort.direction === 'desc' ? (b.id || 0) - (a.id || 0) : (a.id || 0) - (b.id || 0);
     });
-  }, [filteredActivePatients, activePatientsSort]);
+  }, [filteredActivePatients, activePatientsSort, activeDuplicateFilter]);
 
   const sortedFilteredDischargeRecords = React.useMemo(() => {
     return [...filteredDischargeRecords].sort((a, b) => {
+      if (activeDuplicateFilter) {
+        const dupCol = activeDuplicateFilter.column;
+        const valA = getDischargeColumnValue(a, dupCol);
+        const valB = getDischargeColumnValue(b, dupCol);
+        const cmp = naturalCompare(valA, valB, 'desc');
+        if (cmp !== 0) return cmp;
+      }
       const valA = getDischargeColumnValue(a, dischargeSort.column);
       const valB = getDischargeColumnValue(b, dischargeSort.column);
       const cmp = naturalCompare(valA, valB, dischargeSort.direction);
       if (cmp !== 0) return cmp;
       return dischargeSort.direction === 'desc' ? (b.id || 0) - (a.id || 0) : (a.id || 0) - (b.id || 0);
     });
-  }, [filteredDischargeRecords, dischargeSort]);
+  }, [filteredDischargeRecords, dischargeSort, activeDuplicateFilter]);
 
   const isFieldDisabled = (fieldName) => {
     if (fieldName === 'occupation') {
@@ -4556,7 +4580,7 @@ const isPatientActive = (p) => {
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', flexWrap: 'wrap', gap: '0.75rem' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
                           <span style={{ fontSize: '0.85rem', fontWeight: '700', color: '#1e40af', backgroundColor: '#eff6ff', padding: '0.4rem 0.75rem', borderRadius: '6px', border: '1px solid #bfdbfe' }}>
-                            வரிசை: <strong>{recordsSort.column}</strong> ({recordsSort.direction === 'desc' ? 'இறங்கு வரிசை Z-A, 10,9,8,7,6...' : 'ஏறு வரிசை A-Z, 1,2,3,4,5...'})
+                            வரிசை: <strong>{activeDuplicateFilter ? `${activeDuplicateFilter.column} (Duplicate)` : recordsSort.column}</strong> ({activeDuplicateFilter || recordsSort.direction === 'desc' ? 'இறங்கு வரிசை Z-A, 10,9,8,7,6...' : 'ஏறு வரிசை A-Z, 1,2,3,4,5...'})
                           </span>
                         </div>
                         <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
@@ -4833,7 +4857,7 @@ const isPatientActive = (p) => {
                             {sortedFilteredActivePatients.length} active patient{sortedFilteredActivePatients.length !== 1 ? 's' : ''} currently admitted
                           </div>
                           <span style={{ fontSize: '0.85rem', fontWeight: '700', color: '#166534', backgroundColor: '#f0fdf4', padding: '0.4rem 0.75rem', borderRadius: '6px', border: '1px solid #bbf7d0' }}>
-                            வரிசை: <strong>{activePatientsSort.column}</strong> ({activePatientsSort.direction === 'desc' ? 'இறங்கு வரிசை Z-A, 10,9,8,7,6...' : 'ஏறு வரிசை A-Z, 1,2,3,4,5...'})
+                            வரிசை: <strong>{activeDuplicateFilter ? `${activeDuplicateFilter.column} (Duplicate)` : activePatientsSort.column}</strong> ({activeDuplicateFilter || activePatientsSort.direction === 'desc' ? 'இறங்கு வரிசை Z-A, 10,9,8,7,6...' : 'ஏறு வரிசை A-Z, 1,2,3,4,5...'})
                           </span>
                         </div>
                         <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
@@ -5110,7 +5134,7 @@ const isPatientActive = (p) => {
                         ) : (
                           <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexGrow: 1 }}>
                             <span style={{ fontSize: '0.85rem', fontWeight: '700', color: '#1e40af', backgroundColor: '#eff6ff', padding: '0.4rem 0.75rem', borderRadius: '6px', border: '1px solid #bfdbfe' }}>
-                              வரிசை: <strong>{dischargeSort.column}</strong> ({dischargeSort.direction === 'desc' ? 'இறங்கு வரிசை Z-A, 10,9,8,7,6...' : 'ஏறு வரிசை A-Z, 1,2,3,4,5...'})
+                              வரிசை: <strong>{activeDuplicateFilter ? `${activeDuplicateFilter.column} (Duplicate)` : dischargeSort.column}</strong> ({activeDuplicateFilter || dischargeSort.direction === 'desc' ? 'இறங்கு வரிசை Z-A, 10,9,8,7,6...' : 'ஏறு வரிசை A-Z, 1,2,3,4,5...'})
                             </span>
                           </div>
                         )}
