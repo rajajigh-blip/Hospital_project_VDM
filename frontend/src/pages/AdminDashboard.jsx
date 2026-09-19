@@ -785,19 +785,36 @@ const AdminDashboard = () => {
   const downloadRangeAsExcel = async () => {
     try {
       setLoadingRecords(true);
-      const res = await fetch(`${API_BASE_URL}/api/patients/master-admissions/by-ip-range/all?from=${selectedIpRange.from}&to=${selectedIpRange.to}`);
-      if (!res.ok) throw new Error('Failed to fetch range records for excel');
-      const fullList = await res.json();
-      
+      const effectiveQuery = getRangePrefix(selectedIpRange);
+      let fullList = [];
+      try {
+        const res = await fetch(`${API_BASE_URL}/api/patients/master-admissions/by-ip-range/all?from=${selectedIpRange.from}&to=${selectedIpRange.to}`);
+        if (res.ok) {
+          fullList = await res.json();
+        }
+      } catch (e) {}
+
       if (!fullList || fullList.length === 0) {
-        alert('இந்த வரம்பில் பதிவிறக்கம் செய்ய நோயாளிகள் பதிவுகள் இல்லை (No records to export).');
-        return;
+        const res = await fetch(`${API_BASE_URL}/api/patients/master-admissions/paginated?page=0&size=1000&query=${encodeURIComponent(effectiveQuery)}`);
+        if (res.ok) {
+          const data = await res.json();
+          fullList = data.content || [];
+        }
       }
 
+      fullList = (fullList || []).filter(p => {
+        const parsed = parsePatientId(p.patientId);
+        return parsed.seq >= selectedIpRange.from && parsed.seq <= selectedIpRange.to;
+      }).sort((a, b) => {
+        const seqA = parsePatientId(a.patientId).seq;
+        const seqB = parsePatientId(b.patientId).seq;
+        return seqA - seqB;
+      });
+
       const headers = [
-        'Patient ID', 'Name', 'Age', 'Gender', 'Case Type', 'AR No',
-        'Aadhar No', 'Mobile', 'Ward', 'Admission Date', 'Admission Time', 'Discharge Number', 'Discharge Date', 'Discharge Time',
-        'Occupation', 'Income', 'Relation Name', 'Address', 'Status'
+        'Patient ID', 'Name', 'Age', 'Gender', 'Case Type', 'AR No', 'Aadhar No',
+        'Mobile', 'Ward', 'Admission Date', 'Admission Time', 'Discharge Number',
+        'Discharge Date', 'Discharge Time', 'Occupation', 'Income', 'Relation Name', 'Address', 'Status'
       ];
 
       const rows = fullList.map(p => [
@@ -837,17 +854,109 @@ const AdminDashboard = () => {
   const downloadRangeAsPdf = async () => {
     try {
       setPdfDownloading(true);
-      const res = await fetch(`${API_BASE_URL}/api/patients/pdf-by-range?from=${selectedIpRange.from}&to=${selectedIpRange.to}`);
-      if (!res.ok) throw new Error('PDF download failed with status ' + res.status);
-      const blob = await res.blob();
-      const url = window.URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `Patient_Records_${selectedIpRange.from}_to_${selectedIpRange.to}.pdf`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      window.URL.revokeObjectURL(url);
+      // Attempt 1: Backend PDF endpoint
+      try {
+        const res = await fetch(`${API_BASE_URL}/api/patients/pdf-by-range?from=${selectedIpRange.from}&to=${selectedIpRange.to}`);
+        if (res.ok) {
+          const blob = await res.blob();
+          const url = window.URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `Patient_Records_${selectedIpRange.from}_to_${selectedIpRange.to}.pdf`;
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          window.URL.revokeObjectURL(url);
+          return;
+        }
+      } catch (err) {
+        console.warn('Backend PDF endpoint unavailable, generating client-side:', err);
+      }
+
+      // Attempt 2: Client-side PDF generation using jsPDF + autoTable (Immediate & exact)
+      const effectiveQuery = getRangePrefix(selectedIpRange);
+      const res = await fetch(`${API_BASE_URL}/api/patients/master-admissions/paginated?page=0&size=1000&query=${encodeURIComponent(effectiveQuery)}`);
+      if (!res.ok) throw new Error('Failed to fetch patient data for PDF');
+      const data = await res.json();
+      let list = data.content || [];
+
+      // Filter to exact range boundaries and sort ascending by Patient ID
+      list = list.filter(p => {
+        const parsed = parsePatientId(p.patientId);
+        return parsed.seq >= selectedIpRange.from && parsed.seq <= selectedIpRange.to;
+      }).sort((a, b) => {
+        const seqA = parsePatientId(a.patientId).seq;
+        const seqB = parsePatientId(b.patientId).seq;
+        return seqA - seqB;
+      });
+
+      const doc = new jsPDF('p', 'mm', 'a4');
+
+      // Title & Headers
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(13);
+      doc.setTextColor(15, 59, 140);
+      doc.text('GOVERNMENT HOSPITAL, VIRUDHACHALAM', 105, 14, { align: 'center' });
+
+      doc.setFontSize(10);
+      doc.setTextColor(60, 60, 60);
+      doc.text('PATIENT RECORDS – IP RANGE REPORT', 105, 20, { align: 'center' });
+
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8.5);
+      doc.setTextColor(100, 100, 100);
+      doc.text(`IP Number Range: ${selectedIpRange.from} – ${selectedIpRange.to}   |   Total Patients: ${list.length}`, 105, 26, { align: 'center' });
+
+      // Exactly 6 columns
+      const headers = [['Patient ID', 'Name', 'Age', 'Gender', 'Case Type', 'Admission Date']];
+      const rows = list.map(p => {
+        let dateStr = p.admissionDate || '-';
+        if (dateStr && dateStr.includes('-')) {
+          const parts = dateStr.split('-');
+          if (parts.length === 3) dateStr = `${parts[2]}/${parts[1]}/${parts[0]}`;
+        }
+        return [
+          p.patientId || '-',
+          p.patientName || '-',
+          p.age != null ? String(p.age) : '-',
+          p.gender || '-',
+          p.caseType || '-',
+          dateStr
+        ];
+      });
+
+      autoTable(doc, {
+        head: headers,
+        body: rows,
+        startY: 30,
+        theme: 'striped',
+        headStyles: {
+          fillColor: [37, 99, 235],
+          textColor: [255, 255, 255],
+          fontStyle: 'bold',
+          halign: 'center',
+          fontSize: 8,
+          cellPadding: 3
+        },
+        bodyStyles: {
+          fontSize: 7.5,
+          cellPadding: 2.5
+        },
+        columnStyles: {
+          0: { halign: 'center', fontStyle: 'bold', cellWidth: 32 },
+          1: { halign: 'left' },
+          2: { halign: 'center', cellWidth: 15 },
+          3: { halign: 'center', cellWidth: 20 },
+          4: { halign: 'center', cellWidth: 22 },
+          5: { halign: 'center', cellWidth: 28 }
+        },
+        alternateRowStyles: {
+          fillColor: [248, 250, 252]
+        },
+        margin: { left: 10, right: 10 }
+      });
+
+      doc.save(`Patient_Records_${selectedIpRange.from}_to_${selectedIpRange.to}.pdf`);
     } catch (err) {
       console.error('Error downloading range PDF:', err);
       alert('PDF பதிவிறக்குவதில் பிழை ஏற்பட்டது: ' + err.message);
@@ -3156,20 +3265,53 @@ const AdminDashboard = () => {
     }
   }, [activeTab, selectedDestinationTable, destinationPage, destinationQuery, rowsPerPage]);
 
+  const getRangePrefix = (range) => {
+    if (!range) return '';
+    const seq = Number(range.from);
+    const prefix = Math.floor(seq / 1000);
+    return `2026-${prefix}`;
+  };
+
   const fetchPatients = async (isAutoRefresh = false, page = patientsPage, query = patientsQuery, range = selectedIpRange) => {
     if (!isAutoRefresh) {
       setLoadingRecords(true);
     }
     try {
       const targetRange = range || selectedIpRange;
-      const response = await fetch(`${API_BASE_URL}/api/patients/master-admissions/by-ip-range?from=${targetRange.from}&to=${targetRange.to}&page=${page}&size=${rowsPerPage}&query=${encodeURIComponent(query || '')}`);
-      if (!response.ok) throw new Error('Failed to fetch patients by range');
-      const data = await response.json();
-      
-      const pageContent = data.content || [];
-      setPatientsTotalPages(data.totalPages || 1);
-      setTotalRangeRecords(data.totalElements ?? pageContent.length);
-      
+      let pageContent = [];
+      let totalPages = 1;
+      let totalElements = 0;
+
+      // 1. First try dedicated range endpoint
+      let isSuccess = false;
+      try {
+        const response = await fetch(`${API_BASE_URL}/api/patients/master-admissions/by-ip-range?from=${targetRange.from}&to=${targetRange.to}&page=${page}&size=${rowsPerPage}&query=${encodeURIComponent(query || '')}`);
+        if (response.ok) {
+          const data = await response.json();
+          pageContent = data.content || [];
+          totalPages = data.totalPages || 1;
+          totalElements = data.totalElements ?? pageContent.length;
+          isSuccess = true;
+        }
+      } catch (e) {
+        // Backend range endpoint pending
+      }
+
+      // 2. Resilient fallback to /master-admissions/paginated using prefix query
+      if (!isSuccess) {
+        const effectiveQuery = (query && query.trim()) ? query.trim() : getRangePrefix(targetRange);
+        const fallbackRes = await fetch(`${API_BASE_URL}/api/patients/master-admissions/paginated?page=${page}&size=${rowsPerPage}&query=${encodeURIComponent(effectiveQuery)}`);
+        if (fallbackRes.ok) {
+          const data = await fallbackRes.json();
+          pageContent = data.content || [];
+          totalPages = data.totalPages || 1;
+          totalElements = data.totalElements ?? pageContent.length;
+        }
+      }
+
+      setPatientsTotalPages(totalPages);
+      setTotalRangeRecords(totalElements);
+
       const sortedData = pageContent.sort((a, b) => {
         const pA = parsePatientId(a.patientId);
         const pB = parsePatientId(b.patientId);
