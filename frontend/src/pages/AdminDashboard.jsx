@@ -1470,6 +1470,8 @@ const AdminDashboard = () => {
   const [editingPatient, setEditingPatient] = useState(null);
   const [showEditModal, setShowEditModal] = useState(false);
   const [editFormData, setEditFormData] = useState({});
+  const [isUpdating, setIsUpdating] = useState(false);
+  const [isPrintingRegister, setIsPrintingRegister] = useState(false);
   const [patientIdEditAllowed, setPatientIdEditAllowed] = useState(() => {
     return sessionStorage.getItem('isOfficerAuthorized') === 'true' || 
            localStorage.getItem('role') === 'OFFICIAL' || 
@@ -4521,7 +4523,7 @@ const isPatientActive = (p) => {
                     <span style={{ fontSize: '0.875rem', fontWeight: 600, color: '#64748b' }}>Total Registrations</span>
                     <div style={{ background: '#eff6ff', padding: '0.5rem', borderRadius: '8px', color: '#3b82f6' }}><UserPlus size={20} /></div>
                   </div>
-                  <div style={{ fontSize: '1.875rem', fontWeight: 700, color: '#1e293b' }}>{records?.length || 0}</div>
+                  <div style={{ fontSize: '1.875rem', fontWeight: 700, color: '#1e293b' }}>{patients?.length || 0}</div>
                   <p style={{ fontSize: '0.75rem', color: '#64748b', marginTop: '0.25rem' }}>Total patient records</p>
                 </div>
 
@@ -4530,7 +4532,7 @@ const isPatientActive = (p) => {
                     <span style={{ fontSize: '0.875rem', fontWeight: 600, color: '#64748b' }}>Active In-Patients</span>
                     <div style={{ background: '#ecfdf5', padding: '0.5rem', borderRadius: '8px', color: '#10b981' }}><BedDouble size={20} /></div>
                   </div>
-                  <div style={{ fontSize: '1.875rem', fontWeight: 700, color: '#1e293b' }}>{activePatientsRecords?.length || 0}</div>
+                  <div style={{ fontSize: '1.875rem', fontWeight: 700, color: '#1e293b' }}>{activePatients?.length || 0}</div>
                   <p style={{ fontSize: '0.75rem', color: '#64748b', marginTop: '0.25rem' }}>Currently in hospital wards</p>
                 </div>
 
@@ -4548,7 +4550,7 @@ const isPatientActive = (p) => {
                     <span style={{ fontSize: '0.875rem', fontWeight: 600, color: '#64748b' }}>Hospital Diet Plan</span>
                     <div style={{ background: '#f5f3ff', padding: '0.5rem', borderRadius: '8px', color: '#8b5cf6' }}><UtensilsCrossed size={20} /></div>
                   </div>
-                  <div style={{ fontSize: '1.875rem', fontWeight: 700, color: '#1e293b' }}>{activePatientsRecords?.length || 0}</div>
+                  <div style={{ fontSize: '1.875rem', fontWeight: 700, color: '#1e293b' }}>{activePatients?.length || 0}</div>
                   <p style={{ fontSize: '0.75rem', color: '#64748b', marginTop: '0.25rem' }}>Active meal plans</p>
                 </div>
               </div>

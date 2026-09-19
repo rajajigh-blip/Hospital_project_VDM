@@ -318,7 +318,7 @@ function AppLayout() {
           } />
           <Route path="/admin/*" element={
             <ProtectedRoute allowedRoles={['ADMIN']} redirectTo="/login">
-              <AdminDashboard />
+              <ErrorBoundary><AdminDashboard /></ErrorBoundary>
             </ProtectedRoute>
           } />
           
