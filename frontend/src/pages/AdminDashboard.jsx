@@ -1080,7 +1080,10 @@ const AdminDashboard = () => {
       if (data.success) {
         setPatientIdEditAllowed(true);
         setManualPatientId(true);
+        setIsOldIpUnlocked(true);
+        sessionStorage.setItem('isOfficerAuthorized', 'true');
         setShowOfficerAuthModal(false);
+        setOfficerAuthPromptMessage('');
       } else {
         setOfficerAuthError(data.message || 'Invalid credentials or not a Higher Officer');
       }
@@ -1393,6 +1396,70 @@ const AdminDashboard = () => {
   const [officerPassword, setOfficerPassword] = useState('');
   const [officerAuthError, setOfficerAuthError] = useState('');
   const [isVerifyingOfficer, setIsVerifyingOfficer] = useState(false);
+  const [isOldIpUnlocked, setIsOldIpUnlocked] = useState(() => {
+    return sessionStorage.getItem('isOfficerAuthorized') === 'true' || 
+           localStorage.getItem('role') === 'OFFICIAL' || 
+           localStorage.getItem('role') === 'SUPER_ADMIN';
+  });
+  const [oldIpValidationError, setOldIpValidationError] = useState('');
+  const [officerAuthPromptMessage, setOfficerAuthPromptMessage] = useState('');
+
+  const handleOldIpInputChange = (e) => {
+    let raw = e.target.value;
+    // Disallow everything except numbers 0-9 and hyphen (-)
+    raw = raw.replace(/[^0-9-]/g, '');
+
+    // Allow exactly one hyphen only
+    const parts = raw.split('-');
+    if (parts.length > 2) {
+      raw = parts[0] + '-' + parts.slice(1).join('');
+    }
+
+    setOldIpInput(raw);
+
+    // Validate format: YYYY-NNNNN (4 digits, exactly one hyphen, followed by digits)
+    if (!raw.trim()) {
+      setOldIpValidationError('');
+    } else {
+      const pattern = /^\d{4}-\d+$/;
+      if (!pattern.test(raw)) {
+        if (!/^\d{1,4}/.test(raw)) {
+          setOldIpValidationError('Format must be YYYY-NNNNN (Example: 2026-26666). Only numbers (0-9) and hyphen (-) are allowed.');
+        } else if (raw.length < 5 || !raw.includes('-')) {
+          setOldIpValidationError('Format must be YYYY-NNNNN (Example: 2026-26666). Must include "-" after 4-digit year.');
+        } else {
+          setOldIpValidationError('Format must be YYYY-NNNNN (Example: 2026-26666). Only numbers allowed after hyphen.');
+        }
+      } else {
+        setOldIpValidationError('');
+      }
+    }
+  };
+
+  const handleOldIpInputClick = () => {
+    if (!isOldIpUnlocked) {
+      setOfficerAuthPromptMessage('🔒 Access Denied / Authorisation Required: Higher Official authorisation is required to use OLD IP NO (RE-ADMIT).');
+      setOfficerEmail('');
+      setOfficerPassword('');
+      setOfficerAuthError('');
+      setShowOfficerAuthModal(true);
+    }
+  };
+
+  const handleToggleOldIpLock = () => {
+    if (isOldIpUnlocked) {
+      if (window.confirm("Do you want to lock the OLD IP Re-Admission feature?")) {
+        setIsOldIpUnlocked(false);
+        sessionStorage.removeItem('isOfficerAuthorized');
+      }
+    } else {
+      setOfficerAuthPromptMessage('🔒 Higher Official Authorisation Required: Enter Higher Official credentials to unlock OLD IP NO (RE-ADMIT).');
+      setOfficerEmail('');
+      setOfficerPassword('');
+      setOfficerAuthError('');
+      setShowOfficerAuthModal(true);
+    }
+  };
 
   const handleFetchAndPrint = async (e) => {
     if (e) e.preventDefault();
@@ -1434,13 +1501,34 @@ const AdminDashboard = () => {
   };
 
   const handleOldIpSearch = async () => {
-    if (!oldIpInput.trim()) {
-      alert("Please enter an IP number or Name to search.");
+    if (!isOldIpUnlocked) {
+      setOfficerAuthPromptMessage('🔒 Access Denied / Authorisation Required: Higher Official authorisation is required to use OLD IP NO (RE-ADMIT).');
+      setOfficerEmail('');
+      setOfficerPassword('');
+      setOfficerAuthError('');
+      setShowOfficerAuthModal(true);
       return;
     }
-    
+
+    const trimmedInput = oldIpInput.trim();
+    if (!trimmedInput) {
+      alert("Please enter an IP number to search.");
+      return;
+    }
+
+    if (trimmedInput.toLowerCase().includes("example")) {
+      alert("Please enter a valid IP number. Placeholder example is not allowed.");
+      return;
+    }
+
+    const pattern = /^\d{4}-\d+$/;
+    if (!pattern.test(trimmedInput)) {
+      alert("Invalid format! Please enter in format YYYY-NNNNN (Example: 2026-26666) with numbers and hyphen only.");
+      return;
+    }
+
     try {
-      const res = await fetch(`${API_BASE_URL}/api/patients/master-admissions/paginated?query=${encodeURIComponent(oldIpInput.trim())}&size=50`);
+      const res = await fetch(`${API_BASE_URL}/api/patients/master-admissions/paginated?query=${encodeURIComponent(trimmedInput)}&size=50`);
       if (res.ok) {
         const data = await res.json();
         const content = data.content || [];
@@ -1521,6 +1609,11 @@ const AdminDashboard = () => {
   };
 
   const handleReAdmitWizardConfirm = async (actionType) => {
+    if (!isOldIpUnlocked) {
+      alert("Higher Official authorisation is required to re-admit patient.");
+      setShowOfficerAuthModal(true);
+      return;
+    }
     const selectedPatient = readmitMatches[selectedMatchIndex];
     if (!selectedPatient) return;
     
@@ -1528,7 +1621,8 @@ const AdminDashboard = () => {
     const token = localStorage.getItem('token') || sessionStorage.getItem('token');
     const headers = {
       'Content-Type': 'application/json',
-      'username': username
+      'username': username,
+      'X-Officer-Authorized': 'true'
     };
     if (token) {
       headers['Authorization'] = `Bearer ${token}`;
@@ -3054,6 +3148,11 @@ const isPatientActive = (p) => {
         setIsSubmitting(false);
         return;
       }
+      if (formData.patientId.toLowerCase().includes('example')) {
+        setError("Invalid IP Number: Example placeholder is not allowed.");
+        setIsSubmitting(false);
+        return;
+      }
     }
 
     try {
@@ -3943,6 +4042,11 @@ const isPatientActive = (p) => {
               </div>
               <div className="modal-body" style={{ backgroundColor: '#334155', padding: '1.5rem', display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
                 <form onSubmit={handleOfficerAuthSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '1rem', margin: 0 }}>
+                  {officerAuthPromptMessage && (
+                    <div style={{ color: '#FCD34D', fontSize: '0.85rem', fontWeight: '500', padding: '0.6rem 0.8rem', backgroundColor: 'rgba(245, 158, 11, 0.15)', borderRadius: '6px', border: '1px solid rgba(245, 158, 11, 0.35)', lineHeight: '1.4' }}>
+                      {officerAuthPromptMessage}
+                    </div>
+                  )}
                   {officerAuthError && (
                     <div style={{ color: '#F87171', fontSize: '0.85rem', fontWeight: '500', padding: '0.5rem', backgroundColor: 'rgba(239, 68, 68, 0.1)', borderRadius: '4px', border: '1px solid rgba(239, 68, 68, 0.2)' }}>
                       {officerAuthError}
@@ -7315,39 +7419,100 @@ const isPatientActive = (p) => {
                               </div>
 
                               <div className="new-form-group">
-                                <label className="new-form-label" style={{ color: '#0284c7' }}>OLD IP No / Name (Re-admit)</label>
-                                <div style={{ display: 'flex', gap: '4px' }}>
+                                <label className="new-form-label" style={{ color: '#0284c7', fontWeight: '700', fontSize: '13px' }}>
+                                  OLD IP NO / NAME (RE-ADMIT)
+                                </label>
+                                <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
                                   <input
                                     type="text"
                                     className="new-form-input"
-                                    placeholder="Search old record..."
+                                    placeholder="Example: 2026-26666"
                                     value={oldIpInput}
-                                    onChange={(e) => setOldIpInput(e.target.value)}
-                                    style={{ flexGrow: 1 }}
+                                    onChange={handleOldIpInputChange}
+                                    onClick={handleOldIpInputClick}
+                                    readOnly={!isOldIpUnlocked}
+                                    style={{
+                                      flexGrow: 1,
+                                      cursor: !isOldIpUnlocked ? 'pointer' : 'text',
+                                      backgroundColor: !isOldIpUnlocked ? '#f8fafc' : '#ffffff',
+                                      border: oldIpValidationError ? '1.5px solid #ef4444' : '1.5px solid #38bdf8',
+                                      borderRadius: '6px',
+                                      padding: '6px 10px',
+                                      fontSize: '14px'
+                                    }}
                                     onKeyDown={(e) => {
                                       if (e.key === 'Enter') {
                                         e.preventDefault();
-                                        handleOldIpSearch();
+                                        if (isOldIpUnlocked) {
+                                          handleOldIpSearch();
+                                        } else {
+                                          handleOldIpInputClick();
+                                        }
                                       }
                                     }}
+                                    title={!isOldIpUnlocked ? "Higher Official Authorization required" : "Enter IP Number (e.g. 2026-26666)"}
                                   />
                                   <button
                                     type="button"
-                                    onClick={handleOldIpSearch}
+                                    onClick={isOldIpUnlocked ? handleOldIpSearch : handleOldIpInputClick}
                                     style={{
                                       background: '#0284c7',
                                       color: 'white',
                                       border: 'none',
-                                      borderRadius: '4px',
-                                      padding: '0 12px',
+                                      borderRadius: '6px',
+                                      padding: '0 14px',
+                                      height: '36px',
                                       cursor: 'pointer',
                                       fontWeight: 'bold',
-                                      fontSize: '14px'
+                                      fontSize: '16px',
+                                      display: 'flex',
+                                      alignItems: 'center',
+                                      justifyContent: 'center',
+                                      flexShrink: 0
                                     }}
+                                    title={isOldIpUnlocked ? "Search old record" : "Need Higher Official"}
                                   >
                                     🔍
                                   </button>
+                                  <button
+                                    type="button"
+                                    onClick={handleToggleOldIpLock}
+                                    style={{
+                                      borderRadius: '50%',
+                                      border: isOldIpUnlocked ? '2.5px solid #10b981' : '2.5px solid #ef4444',
+                                      backgroundColor: isOldIpUnlocked ? '#ecfdf5' : '#fef2f2',
+                                      width: '36px',
+                                      height: '36px',
+                                      minWidth: '36px',
+                                      display: 'flex',
+                                      alignItems: 'center',
+                                      justifyContent: 'center',
+                                      cursor: 'pointer',
+                                      fontSize: '18px',
+                                      padding: 0,
+                                      boxShadow: '0 1px 3px rgba(0,0,0,0.1)',
+                                      flexShrink: 0,
+                                      transition: 'all 0.2s ease-in-out'
+                                    }}
+                                    title={isOldIpUnlocked ? "Higher Official Authorized (Click to lock)" : "Need Higher Official (Click to authorize)"}
+                                  >
+                                    {isOldIpUnlocked ? '🔓' : '🔒'}
+                                  </button>
                                 </div>
+                                {oldIpValidationError && (
+                                  <div style={{ color: '#ef4444', fontSize: '11px', fontWeight: '600', marginTop: '3px', lineHeight: '1.2' }}>
+                                    {oldIpValidationError}
+                                  </div>
+                                )}
+                                {!isOldIpUnlocked ? (
+                                  <div style={{ color: '#dc2626', fontSize: '11px', marginTop: '3px', fontWeight: '600', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                                    <span>🔒 Need Higher Official Authorization</span>
+                                  </div>
+                                ) : (
+                                  <div style={{ color: '#059669', fontSize: '11px', marginTop: '3px', fontWeight: '600', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                                    <span>🔓 Higher Official Authorized</span>
+                                  </div>
+                                )}
                               </div>
                             </div>
                           );

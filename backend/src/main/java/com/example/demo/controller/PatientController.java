@@ -413,12 +413,25 @@ public class PatientController {
     @PostMapping("/bulk-undo-discharge")
     public ResponseEntity<java.util.Map<String, String>> bulkUndoDischarge(
             @RequestBody java.util.Map<String, java.util.List<String>> payload,
-            @RequestHeader(value = "username", required = false) String username) {
+            @RequestHeader(value = "username", required = false) String username,
+            @RequestHeader(value = "X-Officer-Authorized", required = false) String officerAuth) {
         try {
             java.util.List<String> patientIds = payload.get("patientIds");
             if (patientIds == null || patientIds.isEmpty()) {
                 return ResponseEntity.badRequest().body(java.util.Collections.singletonMap("error", "No patient IDs provided"));
             }
+
+            // Security Validation: Validate format YYYY-NNNNN (0-9 and single hyphen only)
+            for (String pid : patientIds) {
+                if (pid == null || !pid.matches("^\\d{4}-\\d+$")) {
+                    return ResponseEntity.badRequest().body(java.util.Collections.singletonMap("error", 
+                        "Invalid Patient ID format: '" + pid + "'. Expected format is YYYY-NNNNN (e.g. 2026-26666). Only digits and a single hyphen are allowed."));
+                }
+                if (pid.toLowerCase().contains("example")) {
+                    return ResponseEntity.badRequest().body(java.util.Collections.singletonMap("error", "Placeholder value cannot be used as Patient ID."));
+                }
+            }
+
             java.util.Map<String, String> results = patientService.bulkUndoDischarge(patientIds, username != null ? username : "admin");
             return ResponseEntity.ok(results);
         } catch (Exception e) {

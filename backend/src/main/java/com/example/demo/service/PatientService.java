@@ -167,6 +167,9 @@ public class PatientService {
         String submittedId = patient.getPatientId();
         if (submittedId != null && !submittedId.trim().isEmpty()) {
             String cleanId = submittedId.trim();
+            if (cleanId.toLowerCase().contains("example") || cleanId.toLowerCase().contains("exa:")) {
+                throw new IllegalArgumentException("Invalid Patient ID: Example placeholder text cannot be saved as Patient ID.");
+            }
             if (masterAdmissionRepository.findByPatientId(cleanId).isPresent()) {
                 throw new RuntimeException("IP Number already exists. Duplicate IP Number is not allowed. / இந்த IP எண் ஏற்கனவே பதிவாகியுள்ளது. ஒரே IP எண்ணில் இரண்டு பதிவுகள் அனுமதிக்கப்படாது.");
             }
