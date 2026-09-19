@@ -53,8 +53,177 @@ const OCCUPATION_OPTIONS = {
 const FILTER_COLUMNS = {
   'RECORDS': ['Patient ID', 'Name', 'Age', 'Gender', 'Case Type', 'AR No', 'Aadhar No', 'Mobile', 'Ward', 'Admission Date', 'Admission Time', 'Discharge Number', 'Discharge Date', 'Discharge Time', 'Occupation', 'Income', 'Relation Name', "Mother's Admission IP No", 'Baby Gender', 'Date of Birth', 'Time of Birth', 'Birth Weight', 'Length', 'Head Circumference', 'Delivery Type', 'Place of Birth', 'Address', 'Status'],
   'ACTIVE_PATIENTS': ['Patient ID', 'Name', 'Age', 'Gender', 'Case Type', 'AR No', 'Aadhar No', 'Mobile', 'Ward', 'Admission Date', 'Admission Time', 'Discharge Number', 'Discharge Date', 'Discharge Time', 'Occupation', 'Income', 'Relation Name', "Mother's Admission IP No", 'Baby Gender', 'Date of Birth', 'Time of Birth', 'Birth Weight', 'Length', 'Head Circumference', 'Delivery Type', 'Place of Birth', 'Address'],
+  'TEMPORARY_ACTIVE_PATIENTS': ['Patient ID', 'Name', 'Age', 'Gender', 'Case Type', 'AR No', 'Aadhar No', 'Mobile', 'Ward', 'Admission Date', 'Admission Time', 'Discharge Number', 'Discharge Date', 'Discharge Time', 'Occupation', 'Income', 'Relation Name', "Mother's Admission IP No", 'Baby Gender', 'Date of Birth', 'Time of Birth', 'Birth Weight', 'Length', 'Head Circumference', 'Delivery Type', 'Place of Birth', 'Address'],
   'DISCHARGE_RECORDS': ['Patient ID', 'Name', 'Age', 'Gender', 'Case Type', 'AR No', 'Aadhar No', 'Mobile', 'Ward', 'Admission Date', 'Admission Time', 'Discharge Number', 'Discharge Date', 'Discharge Time', 'Occupation', 'Income', 'Relation Name', "Mother's Admission IP No", 'Baby Gender', 'Date of Birth', 'Time of Birth', 'Birth Weight', 'Length', 'Head Circumference', 'Delivery Type', 'Place of Birth', 'Address', 'Discharge Type', 'Discharge Ward', 'Summary'],
   'DESTINATION_RECORDS': ['Patient ID', 'Name', 'Age', 'Gender', 'Case Type', 'AR No', 'Aadhar No', 'Mobile', 'Ward', 'Admission Date', 'Admission Time', 'Discharge Number', 'Discharge Date', 'Discharge Time', 'Occupation', 'Income', 'Relation Name', "Mother's Admission IP No", 'Baby Gender', 'Date of Birth', 'Time of Birth', 'Birth Weight', 'Length', 'Head Circumference', 'Delivery Type', 'Place of Birth', 'Address']
+};
+
+// 156 Verified Active IP Numbers provided by GH Administration
+const VERIFIED_ACTIVE_156_SET = new Set([
+  "2026-26764",
+  "2026-26766",
+  "2026-26805",
+  "2026-26780",
+  "2026-26439",
+  "2026-26498",
+  "2026-26440",
+  "2026-26409",
+  "2026-25949",
+  "2026-26927",
+  "2026-26899",
+  "2026-26079",
+  "2026-26468",
+  "2026-26740",
+  "2026-26648",
+  "2026-26640",
+  "2026-26107",
+  "2026-25775",
+  "2026-25857",
+  "2026-24775",
+  "2026-27037",
+  "2026-27031",
+  "2026-26889",
+  "2026-26722",
+  "2026-26804",
+  "2026-26750",
+  "2026-26747",
+  "2026-26741",
+  "2026-26717",
+  "2026-26675",
+  "2026-22816",
+  "2026-26389",
+  "2026-26295",
+  "2026-26051",
+  "2026-26567",
+  "2026-26664",
+  "2026-25039",
+  "2026-2149",
+  "2026-27004",
+  "2026-27168",
+  "2026-27174",
+  "2026-26846",
+  "2026-26045",
+  "2026-25642",
+  "2026-25171",
+  "2026-27200",
+  "2026-27134",
+  "2026-27162",
+  "2026-27166",
+  "2026-27181",
+  "2026-27204",
+  "2026-27279",
+  "2026-27138",
+  "2026-27465",
+  "2026-27121",
+  "2026-26913",
+  "2026-26670",
+  "2026-27135",
+  "2026-27088",
+  "2026-27070",
+  "2026-27024",
+  "2026-27053",
+  "2026-26632",
+  "2026-27175",
+  "2026-27182",
+  "2026-27169",
+  "2026-27184",
+  "2026-27183",
+  "2026-27167",
+  "2026-27154",
+  "2026-27150",
+  "2026-27051",
+  "2026-27017",
+  "2026-26709",
+  "2026-27047",
+  "2026-26813",
+  "2026-26941",
+  "2026-27018",
+  "2026-27043",
+  "2026-27103",
+  "2026-26605",
+  "2026-27028",
+  "2026-27065",
+  "2026-26455",
+  "2026-24326",
+  "2026-27066",
+  "2026-27113",
+  "2026-27081",
+  "2026-26975",
+  "2026-26920",
+  "2026-26843",
+  "2026-26791",
+  "2026-26989",
+  "2026-26946",
+  "2026-26762",
+  "2026-26990",
+  "2026-26943",
+  "2026-26877",
+  "2026-26770",
+  "2026-26759",
+  "2026-26857",
+  "2026-26806",
+  "2026-27262",
+  "2026-27272",
+  "2026-27273",
+  "2026-27246",
+  "2026-27241",
+  "2026-27240",
+  "2026-27221",
+  "2026-27170",
+  "2026-27159",
+  "2026-26478",
+  "2026-27152",
+  "2026-27069",
+  "2026-27029",
+  "2026-27050",
+  "2026-26981",
+  "2026-26945",
+  "2026-26875",
+  "2026-26897",
+  "2026-26674",
+  "2026-26853",
+  "2026-26814",
+  "2026-25419",
+  "2026-26524",
+  "2026-27314",
+  "2026-27315",
+  "2026-27316",
+  "2026-27317",
+  "2026-27318",
+  "2026-27319",
+  "2026-27320",
+  "2026-27321",
+  "2026-27322",
+  "2026-27323",
+  "2026-27324",
+  "2026-27325",
+  "2026-27326",
+  "2026-27327",
+  "2026-27328",
+  "2026-27329",
+  "2026-27330",
+  "2026-27331",
+  "2026-27332",
+  "2026-27333",
+  "2026-27334",
+  "2026-27335",
+  "2026-27336",
+  "2026-27337",
+  "2026-27338",
+  "2026-27339",
+  "2026-27340",
+  "2026-27341",
+  "2026-27342",
+  "2026-27343"
+]);
+
+// Check if a patient is in the verified active list or is a new admission (>= 27339)
+const isTrueActivePatient = (p) => {
+  if (!p) return false;
+  const id = String(p.patientId || p.customPatientId || '').trim();
+  if (VERIFIED_ACTIVE_156_SET.has(id)) return true;
+  const seq = parseInt(id.split('-')[1] || '0', 10);
+  return seq >= 27339; // Any new admissions
 };
 
 const DUPLICATE_SEARCH_FIELDS = [
@@ -1949,6 +2118,68 @@ const AdminDashboard = () => {
   });
   const [totalRangeRecords, setTotalRangeRecords] = useState(0);
   const [rangeGoToPage, setRangeGoToPage] = useState('1');
+  // Range selection states for Active, Temporary Active, and Discharge Records
+  const [selectedActiveIpRange, setSelectedActiveIpRange] = useState(() => {
+    const ranges = getIpRanges(28000);
+    return ranges[ranges.length - 1]; // Default 27001 - 28000
+  });
+  const [selectedTemporaryIpRange, setSelectedTemporaryIpRange] = useState(() => {
+    const ranges = getIpRanges(28000);
+    return ranges[ranges.length - 1]; // Default 27001 - 28000
+  });
+  const [selectedDischargeIpRange, setSelectedDischargeIpRange] = useState({ from: 0, to: 999999, label: 'All Ranges (அனைத்து Ranges)' });
+  const [activeRangeGoToPage, setActiveRangeGoToPage] = useState('1');
+  const [tempRangeGoToPage, setTempRangeGoToPage] = useState('1');
+  const [dischargeRangeGoToPage, setDischargeRangeGoToPage] = useState('1');
+
+  // Temporary Active Patients module states
+  const [temporaryActivePatientsSort, setTemporaryActivePatientsSort] = useState({ column: 'Patient ID', direction: 'desc' });
+  const [temporaryActivePatientsPage, setTemporaryActivePatientsPage] = useState(0);
+  const [temporaryActiveReportWard, setTemporaryActiveReportWard] = useState('');
+  const [temporaryActiveReportDateFrom, setTemporaryActiveReportDateFrom] = useState('');
+  const [temporaryActiveReportDateTo, setTemporaryActiveReportDateTo] = useState('');
+  const [temporaryActiveQuery, setTemporaryActiveQuery] = useState('');
+
+  // Dynamically promoted active IDs (user moved from Temporary to Active)
+  const [promotedActiveIds, setPromotedActiveIds] = useState(() => {
+    try {
+      const saved = localStorage.getItem('gh_promoted_active_ids');
+      return saved ? new Set(JSON.parse(saved)) : new Set();
+    } catch(e) {
+      return new Set();
+    }
+  });
+
+  const handlePromoteToActive = (patientId) => {
+    if (!patientId) return;
+    setPromotedActiveIds(prev => {
+      const next = new Set(prev);
+      next.add(patientId);
+      try { localStorage.setItem('gh_promoted_active_ids', JSON.stringify([...next])); } catch(e) {}
+      return next;
+    });
+    alert(`Patient ${patientId} successfully moved to Active Patients table!`);
+  };
+
+  const handleDemoteToTemporary = (patientId) => {
+    if (!patientId) return;
+    setPromotedActiveIds(prev => {
+      const next = new Set(prev);
+      next.delete(patientId);
+      try { localStorage.setItem('gh_promoted_active_ids', JSON.stringify([...next])); } catch(e) {}
+      return next;
+    });
+    alert(`Patient ${patientId} moved to Temporary Active Patients table!`);
+  };
+
+  const handleSortTemporaryActivePatients = (column) => {
+    setTemporaryActivePatientsSort(prev => {
+      if (prev.column === column) {
+        return { column, direction: prev.direction === 'asc' ? 'desc' : 'asc' };
+      }
+      return { column, direction: 'asc' };
+    });
+  };
   const [pdfDownloading, setPdfDownloading] = useState(false);
 
   // Dynamically auto-expand IP ranges when admissions exceed current range (Next 1000s blocks)
@@ -3196,7 +3427,7 @@ const AdminDashboard = () => {
     } else if (activeTab === 'DISCHARGE_RECORDS') {
       startDischargeBatchLoading(appliedDischargeFilters);
       fetchActiveMovements();
-    } else if (activeTab === 'ACTIVE_PATIENTS') {
+    } else if (activeTab === 'ACTIVE_PATIENTS' || activeTab === 'TEMPORARY_ACTIVE_PATIENTS') {
       const fetchStats = async () => {
         try {
           const localDateStr = new Date().toLocaleDateString('en-CA');
@@ -3365,7 +3596,7 @@ const AdminDashboard = () => {
       setLoadingActivePatients(true);
     }
     try {
-      const response = await fetch(`${API_BASE_URL}/api/patients/active/paginated?page=${page}&size=${rowsPerPage}&query=${encodeURIComponent(query)}`);
+      const response = await fetch(`${API_BASE_URL}/api/patients/active/paginated?page=0&size=2000&query=${encodeURIComponent(query || '')}`);
       if (!response.ok) return;
       const contentType = response.headers.get('content-type');
       if (contentType && contentType.includes('application/json')) {
@@ -3559,11 +3790,52 @@ const isPatientActive = (p) => {
   return true;
 };
 
-  const filteredActivePatients = activePatients.filter(isPatientActive).filter(patient => {
-    return filters.every(filter => {
-      return evaluateFilterMatch(patient, activePatients, filter, getRecordColumnValue);
+  const isPatientInActiveList = (p) => {
+    if (!isPatientActive(p)) return false;
+    const id = String(p.patientId || p.customPatientId || '').trim();
+    if (promotedActiveIds && promotedActiveIds.has(id)) return true;
+    return isTrueActivePatient(p);
+  };
+
+  const filteredActivePatients = activePatients
+    .filter(isPatientInActiveList)
+    .filter(patient => {
+      if (selectedActiveIpRange && selectedActiveIpRange.from > 0) {
+        const parsed = parsePatientIp(patient);
+        if (parsed && (parsed.seq < selectedActiveIpRange.from || parsed.seq > selectedActiveIpRange.to)) {
+          return false;
+        }
+      }
+      return filters.every(filter => {
+        return evaluateFilterMatch(patient, activePatients, filter, getRecordColumnValue);
+      });
     });
-  });
+
+  const filteredTemporaryActivePatients = activePatients
+    .filter(p => isPatientActive(p) && !isPatientInActiveList(p))
+    .filter(patient => {
+      if (selectedTemporaryIpRange && selectedTemporaryIpRange.from > 0) {
+        const parsed = parsePatientIp(patient);
+        if (parsed && (parsed.seq < selectedTemporaryIpRange.from || parsed.seq > selectedTemporaryIpRange.to)) {
+          return false;
+        }
+      }
+      if (temporaryActiveQuery && temporaryActiveQuery.trim()) {
+        const q = temporaryActiveQuery.trim().toLowerCase();
+        const rowStr = Object.values(patient).join(' ').toLowerCase();
+        if (!rowStr.includes(q)) return false;
+      }
+      if (temporaryActiveReportWard && patient.wardName !== temporaryActiveReportWard) {
+        return false;
+      }
+      if (patient.admissionDate) {
+        if (temporaryActiveReportDateFrom && patient.admissionDate < temporaryActiveReportDateFrom) return false;
+        if (temporaryActiveReportDateTo && patient.admissionDate > temporaryActiveReportDateTo) return false;
+      }
+      return filters.every(filter => {
+        return evaluateFilterMatch(patient, activePatients, filter, getRecordColumnValue);
+      });
+    });
 
   const filteredDestinationRecords = destinationRecords.filter(record => {
     return filters.every(filter => {
@@ -3738,7 +4010,24 @@ const isPatientActive = (p) => {
     });
   }, [filteredActivePatients, activePatientsSort, activeDuplicateFilter]);
 
-  const sortedFilteredDischargeRecords = React.useMemo(() => {
+  const sortedFilteredTemporaryActivePatients = React.useMemo(() => {
+    return [...filteredTemporaryActivePatients].sort((a, b) => {
+      if (activeDuplicateFilter) {
+        const dupCol = activeDuplicateFilter.column;
+        const valA = getRecordColumnValue(a, dupCol);
+        const valB = getRecordColumnValue(b, dupCol);
+        const cmp = naturalCompare(valA, valB, 'desc');
+        if (cmp !== 0) return cmp;
+      }
+      const valA = getRecordColumnValue(a, temporaryActivePatientsSort.column);
+      const valB = getRecordColumnValue(b, temporaryActivePatientsSort.column);
+      const cmp = naturalCompare(valA, valB, temporaryActivePatientsSort.direction);
+      if (cmp !== 0) return cmp;
+      return temporaryActivePatientsSort.direction === 'desc' ? (b.id || 0) - (a.id || 0) : (a.id || 0) - (b.id || 0);
+    });
+  }, [filteredTemporaryActivePatients, temporaryActivePatientsSort, activeDuplicateFilter]);
+
+    const sortedFilteredDischargeRecords = React.useMemo(() => {
     const listToUse = activeDuplicateFilter ? filteredDischargeRecords : deduplicateDischargeRecords(filteredDischargeRecords);
     return [...listToUse].sort((a, b) => {
       if (activeDuplicateFilter) {
@@ -4188,7 +4477,232 @@ const isPatientActive = (p) => {
     return { maleCount, femaleCount, maleChildCount, femaleChildCount, total: data.length };
   };
 
-  const generateActiveReportPDF = () => {
+  const getTemporaryActiveStats = () => {
+    let maleCount = 0;
+    let femaleCount = 0;
+    let maleChildCount = 0;
+    let femaleChildCount = 0;
+
+    filteredTemporaryActivePatients.forEach(p => {
+      const ageNum = parseInt(p.age) || 0;
+      const isChild = p.isNewborn || (ageNum <= 12 && (p.ageUnit === 'Years' || !p.ageUnit));
+      const gender = (p.isNewborn ? p.babyGender : p.gender) || p.gender || '';
+      const upperGender = gender.toUpperCase();
+      
+      if (isChild) {
+        if (upperGender === 'MALE' || upperGender === 'MALE CHILD') maleChildCount++;
+        else if (upperGender === 'FEMALE' || upperGender === 'FEMALE CHILD') femaleChildCount++;
+      } else {
+        if (upperGender === 'MALE') maleCount++;
+        else if (upperGender === 'FEMALE') femaleCount++;
+      }
+    });
+
+    return { maleCount, femaleCount, maleChildCount, femaleChildCount, total: filteredTemporaryActivePatients.length };
+  };
+
+  const generateTemporaryActiveReportPDF = () => {
+    try {
+      const doc = new jsPDF();
+      const list = [...sortedFilteredTemporaryActivePatients].sort((a, b) => {
+        const valA = a.patientId || a.customPatientId || '';
+        const valB = b.patientId || b.customPatientId || '';
+        return naturalCompare(valA, valB, 'asc');
+      });
+
+      if (!list || list.length === 0) {
+        alert('No temporary active patient data available to generate PDF.');
+        return;
+      }
+
+      const body = list.map(p => [
+        p.patientId || p.customPatientId || '—',
+        (p.patientName || '—').toUpperCase(),
+        p.age != null ? String(p.age) : '—',
+        (p.gender || '—').toUpperCase(),
+        (p.caseType || 'NON MLC').toUpperCase(),
+        formatDateDDMMYYYY(p.admissionDate) || '—'
+      ]);
+
+      const rangeLabel = selectedTemporaryIpRange && selectedTemporaryIpRange.from > 0
+        ? selectedTemporaryIpRange.label
+        : 'All Ranges';
+
+      doc.setFontSize(14);
+      doc.setFont('helvetica', 'bold');
+      doc.text('GOVERNMENT HOSPITAL, VIRUDHACHALAM', 105, 14, { align: 'center' });
+
+      doc.setFontSize(11);
+      doc.setFont('helvetica', 'bold');
+      doc.text('TEMPORARY ACTIVE PATIENT RECORDS REPORT', 105, 20, { align: 'center' });
+
+      doc.setFontSize(9);
+      doc.setFont('helvetica', 'normal');
+      doc.text(`IP Number Range: ${rangeLabel}   |   Total Patients: ${list.length}`, 105, 26, { align: 'center' });
+
+      const autoTableOptions = {
+        startY: 30,
+        head: [['Patient ID', 'Name', 'Age', 'Gender', 'Case Type', 'Admission Date']],
+        body: body,
+        theme: 'plain',
+        headStyles: {
+          fillColor: [240, 240, 240],
+          textColor: [0, 0, 0],
+          fontStyle: 'bold',
+          fontSize: 9,
+          halign: 'left',
+          cellPadding: 2
+        },
+        bodyStyles: {
+          textColor: [0, 0, 0],
+          fontSize: 8.5,
+          cellPadding: 2
+        },
+        alternateRowStyles: {
+          fillColor: [250, 250, 250]
+        },
+        styles: {
+          overflow: 'linebreak',
+          lineColor: [220, 220, 220],
+          lineWidth: 0.2
+        },
+        margin: { left: 10, right: 10 }
+      };
+
+      if (typeof doc.autoTable === 'function') {
+        doc.autoTable(autoTableOptions);
+      } else if (typeof autoTable === 'function') {
+        autoTable(doc, autoTableOptions);
+      }
+
+      doc.save(`Temporary_Active_Patients_${selectedTemporaryIpRange ? selectedTemporaryIpRange.from : 'all'}.pdf`);
+    } catch (err) {
+      console.error('Error generating Temporary Active PDF:', err);
+      alert('Failed to generate PDF: ' + err.message);
+    }
+  };
+
+  const downloadTemporaryActiveAsExcel = () => {
+    try {
+      const data = sortedFilteredTemporaryActivePatients;
+      if (!data || data.length === 0) {
+        alert('No temporary active patient records to export.');
+        return;
+      }
+      const headers = [
+        'Patient ID', 'Name', 'Age', 'Gender', 'Case Type', 'AR No',
+        'Aadhar No', 'Mobile', 'Ward', 'Admission Date', 'Admission Time',
+        'Status', 'Occupation', 'Income', 'Relation Name', 'Address'
+      ];
+      const rows = data.map(p => [
+        p.patientId || '',
+        p.patientName || '',
+        p.age || '',
+        p.gender || '',
+        p.caseType || '',
+        p.arNo || '',
+        p.aadharNo || '',
+        p.mobileNo || '',
+        p.wardName || '',
+        p.admissionDate || '',
+        formatTime12Hour(p.admissionTime),
+        'Temporary Active Patient',
+        p.occupation || '',
+        p.income || '',
+        p.motherName || '',
+        p.address || ''
+      ]);
+
+      const worksheet = XLSX.utils.aoa_to_sheet([headers, ...rows]);
+      const workbook = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(workbook, worksheet, "Temporary Active Patients");
+      const dateStr = new Date().toISOString().split('T')[0];
+      XLSX.writeFile(workbook, `Temporary_Active_Patients_${dateStr}.xlsx`);
+    } catch (err) {
+      console.error('Error downloading Excel:', err);
+      alert('Failed to export Excel: ' + err.message);
+    }
+  };
+
+  const generateDischargeReportPDF = () => {
+    try {
+      const doc = new jsPDF();
+      const list = [...sortedFilteredDischargeRecords].sort((a, b) => {
+        const valA = a.dischargeNumber || a.patientId || '';
+        const valB = b.dischargeNumber || b.patientId || '';
+        return naturalCompare(valA, valB, 'desc');
+      });
+
+      if (!list || list.length === 0) {
+        alert('No discharge records available to generate PDF.');
+        return;
+      }
+
+      const body = list.map(p => [
+        p.dischargeNumber || '—',
+        p.customPatientId || p.patientId || '—',
+        (p.patientName || '—').toUpperCase(),
+        p.age != null ? String(p.age) : '—',
+        (p.gender || '—').toUpperCase(),
+        formatDateDDMMYYYY(p.admissionDate) || '—',
+        formatDateDDMMYYYY(p.dischargeDate) || '—'
+      ]);
+
+      doc.setFontSize(14);
+      doc.setFont('helvetica', 'bold');
+      doc.text('GOVERNMENT HOSPITAL, VIRUDHACHALAM', 105, 14, { align: 'center' });
+
+      doc.setFontSize(11);
+      doc.setFont('helvetica', 'bold');
+      doc.text('DISCHARGE RECORDS REPORT', 105, 20, { align: 'center' });
+
+      doc.setFontSize(9);
+      doc.setFont('helvetica', 'normal');
+      doc.text(`Total Discharge Records: ${list.length}`, 105, 26, { align: 'center' });
+
+      const autoTableOptions = {
+        startY: 30,
+        head: [['Discharge No', 'Patient ID', 'Name', 'Age', 'Gender', 'Admission Date', 'Discharge Date']],
+        body: body,
+        theme: 'plain',
+        headStyles: {
+          fillColor: [240, 240, 240],
+          textColor: [0, 0, 0],
+          fontStyle: 'bold',
+          fontSize: 9,
+          halign: 'left',
+          cellPadding: 2
+        },
+        bodyStyles: {
+          textColor: [0, 0, 0],
+          fontSize: 8.5,
+          cellPadding: 2
+        },
+        alternateRowStyles: {
+          fillColor: [250, 250, 250]
+        },
+        styles: {
+          overflow: 'linebreak',
+          lineColor: [220, 220, 220],
+          lineWidth: 0.2
+        },
+        margin: { left: 10, right: 10 }
+      };
+
+      if (typeof doc.autoTable === 'function') {
+        doc.autoTable(autoTableOptions);
+      } else if (typeof autoTable === 'function') {
+        autoTable(doc, autoTableOptions);
+      }
+
+      doc.save(`Discharge_Records_Report_${new Date().toISOString().split('T')[0]}.pdf`);
+    } catch (err) {
+      console.error('Error generating Discharge PDF:', err);
+      alert('Failed to generate PDF: ' + err.message);
+    }
+  };
+
+    const generateActiveReportPDF = () => {
     try {
       const doc = new jsPDF();
       const activeData = getActiveReportFilteredData() || [];
@@ -4587,7 +5101,7 @@ const isPatientActive = (p) => {
           </div>
           
           <div style={{ display: 'flex', gap: '0.75rem', marginLeft: '1rem', alignItems: 'center', flexWrap: 'wrap' }}>
-            {(activeTab === 'ACTIVE_PATIENTS' || activeTab === 'RECORDS' || activeTab === 'DISCHARGE_RECORDS') && (
+            {(activeTab === 'ACTIVE_PATIENTS' || activeTab === 'TEMPORARY_ACTIVE_PATIENTS' || activeTab === 'RECORDS' || activeTab === 'DISCHARGE_RECORDS') && (
               <div className="no-print" style={{ marginTop: '0.5rem' }}>
                 <button 
                   type="button"
@@ -4614,7 +5128,526 @@ const isPatientActive = (p) => {
                 </button>
               </div>
             )}
-            {activeTab === 'DISCHARGE_RECORDS' && (
+            
+              {/* ========================================================================= */}
+              {/* TEMPORARY ACTIVE PATIENTS MODULE (தற்காலிக உள்நோயாளிகள்)                   */}
+              {/* ========================================================================= */}
+              {activeTab === 'TEMPORARY_ACTIVE_PATIENTS' && (
+                <>
+                  {/* Top Navigation Toolbar for Temporary Active Patients */}
+                  <div className="records-range-toolbar" style={{
+                    backgroundColor: '#ffffff',
+                    border: '1px solid #fde68a',
+                    borderRadius: '8px',
+                    padding: '1rem',
+                    marginBottom: '1rem',
+                    boxShadow: '0 1px 3px rgba(0,0,0,0.05)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '0.85rem'
+                  }}>
+                    {/* Row 1: Range Dropdown, Navigation Arrows, Pagination Numbers, Go To Page */}
+                    <div style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      flexWrap: 'wrap',
+                      gap: '0.75rem'
+                    }}>
+                      {/* Left: Range Dropdown */}
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+                        <label style={{ fontWeight: '700', fontSize: '0.9rem', color: '#92400e', whiteSpace: 'nowrap' }}>
+                          Select IP Number Range:
+                        </label>
+                        <select
+                          value={selectedTemporaryIpRange ? selectedTemporaryIpRange.from : 0}
+                          onChange={(e) => {
+                            const val = Number(e.target.value);
+                            if (val === 0) {
+                              setSelectedTemporaryIpRange({ from: 0, to: 999999, label: 'All Ranges (அனைத்து Ranges)' });
+                            } else {
+                              const found = availableIpRanges.find(r => r.from === val);
+                              if (found) setSelectedTemporaryIpRange(found);
+                            }
+                            setTemporaryActivePatientsPage(0);
+                            setTempRangeGoToPage('1');
+                          }}
+                          style={{
+                            padding: '0.5rem 0.85rem',
+                            borderRadius: '6px',
+                            border: '2px solid #d97706',
+                            backgroundColor: '#fffbeb',
+                            color: '#92400e',
+                            fontWeight: '700',
+                            fontSize: '0.95rem',
+                            cursor: 'pointer',
+                            outline: 'none'
+                          }}
+                        >
+                          <option value={0}>All Ranges (அனைத்து Ranges - {filteredTemporaryActivePatients.length} Patients)</option>
+                          {availableIpRanges.map(r => (
+                            <option key={r.from} value={r.from}>
+                              {r.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      {/* Center / Navigation Arrows & Controls */}
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                        <button
+                          type="button"
+                          onClick={() => setTemporaryActivePatientsPage(prev => Math.max(prev - 1, 0))}
+                          disabled={temporaryActivePatientsPage === 0}
+                          style={{
+                            padding: '0.45rem 0.85rem',
+                            backgroundColor: temporaryActivePatientsPage === 0 ? '#f1f5f9' : '#ffffff',
+                            color: temporaryActivePatientsPage === 0 ? '#94a3b8' : '#1e293b',
+                            border: '1px solid #cbd5e1',
+                            borderRadius: '6px',
+                            fontWeight: '600',
+                            fontSize: '0.85rem',
+                            cursor: temporaryActivePatientsPage === 0 ? 'not-allowed' : 'pointer'
+                          }}
+                        >
+                          ← Back
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setTemporaryActivePatientsPage(prev => Math.min(prev + 1, Math.ceil(sortedFilteredTemporaryActivePatients.length / (rowsPerPage || 50)) - 1))}
+                          disabled={temporaryActivePatientsPage >= Math.ceil(sortedFilteredTemporaryActivePatients.length / (rowsPerPage || 50)) - 1}
+                          style={{
+                            padding: '0.45rem 0.85rem',
+                            backgroundColor: temporaryActivePatientsPage >= Math.ceil(sortedFilteredTemporaryActivePatients.length / (rowsPerPage || 50)) - 1 ? '#f1f5f9' : '#ffffff',
+                            color: temporaryActivePatientsPage >= Math.ceil(sortedFilteredTemporaryActivePatients.length / (rowsPerPage || 50)) - 1 ? '#94a3b8' : '#1e293b',
+                            border: '1px solid #cbd5e1',
+                            borderRadius: '6px',
+                            fontWeight: '600',
+                            fontSize: '0.85rem',
+                            cursor: temporaryActivePatientsPage >= Math.ceil(sortedFilteredTemporaryActivePatients.length / (rowsPerPage || 50)) - 1 ? 'not-allowed' : 'pointer'
+                          }}
+                        >
+                          Forward →
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+                          style={{
+                            padding: '0.45rem 0.75rem',
+                            backgroundColor: '#ffffff',
+                            color: '#1e293b',
+                            border: '1px solid #cbd5e1',
+                            borderRadius: '6px',
+                            fontWeight: '600',
+                            fontSize: '0.85rem',
+                            cursor: 'pointer'
+                          }}
+                          title="Scroll to Top"
+                        >
+                          ↑ Up
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' })}
+                          style={{
+                            padding: '0.45rem 0.75rem',
+                            backgroundColor: '#ffffff',
+                            color: '#1e293b',
+                            border: '1px solid #cbd5e1',
+                            borderRadius: '6px',
+                            fontWeight: '600',
+                            fontSize: '0.85rem',
+                            cursor: 'pointer'
+                          }}
+                          title="Scroll to Bottom"
+                        >
+                          ↓ Down
+                        </button>
+                      </div>
+
+                      {/* Right: Go to page */}
+                      <form onSubmit={(e) => {
+                        e.preventDefault();
+                        const maxP = Math.ceil(sortedFilteredTemporaryActivePatients.length / (rowsPerPage || 50)) || 1;
+                        const pNum = parseInt(tempRangeGoToPage, 10);
+                        if (!isNaN(pNum) && pNum >= 1 && pNum <= maxP) {
+                          setTemporaryActivePatientsPage(pNum - 1);
+                        }
+                      }} style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                        <span style={{ fontSize: '0.85rem', color: '#475569', fontWeight: '600' }}>Go to page:</span>
+                        <input
+                          type="number"
+                          min="1"
+                          max={Math.ceil(sortedFilteredTemporaryActivePatients.length / (rowsPerPage || 50)) || 1}
+                          value={tempRangeGoToPage}
+                          onChange={(e) => setTempRangeGoToPage(e.target.value)}
+                          style={{
+                            width: '55px',
+                            padding: '0.35rem 0.4rem',
+                            borderRadius: '4px',
+                            border: '1px solid #cbd5e1',
+                            textAlign: 'center',
+                            fontSize: '0.85rem'
+                          }}
+                        />
+                        <button
+                          type="submit"
+                          style={{
+                            padding: '0.35rem 0.75rem',
+                            backgroundColor: '#d97706',
+                            color: '#ffffff',
+                            border: 'none',
+                            borderRadius: '4px',
+                            cursor: 'pointer',
+                            fontWeight: '600',
+                            fontSize: '0.85rem'
+                          }}
+                        >
+                          Go
+                        </button>
+                      </form>
+                    </div>
+
+                    {/* Row 2: Search Input & Action Buttons */}
+                    <div style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      flexWrap: 'wrap',
+                      gap: '0.75rem',
+                      borderTop: '1px solid #fef3c7',
+                      paddingTop: '0.75rem'
+                    }}>
+                      <div style={{ flexGrow: 1, minWidth: '280px' }}>
+                        <input
+                          type="text"
+                          placeholder="Search in Temporary Active Patients (ID, Name, Ward, Case Type, Address)..."
+                          value={temporaryActiveQuery}
+                          onChange={(e) => {
+                            setTemporaryActiveQuery(e.target.value);
+                            setTemporaryActivePatientsPage(0);
+                          }}
+                          className="search-input"
+                          style={{
+                            width: '100%',
+                            padding: '0.55rem 0.85rem',
+                            borderRadius: '6px',
+                            border: '1px solid #cbd5e1',
+                            fontSize: '0.9rem',
+                            backgroundColor: '#ffffff'
+                          }}
+                        />
+                      </div>
+
+                      <div style={{ display: 'flex', gap: '0.6rem', alignItems: 'center', flexWrap: 'wrap' }}>
+                        <button
+                          type="button"
+                          className="btn"
+                          onClick={() => setActiveTab('ACTIVE_PATIENTS')}
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '0.45rem',
+                            backgroundColor: '#16a34a',
+                            color: '#ffffff',
+                            border: 'none',
+                            borderRadius: '6px',
+                            padding: '0.55rem 1rem',
+                            fontWeight: '700',
+                            fontSize: '0.9rem',
+                            cursor: 'pointer',
+                            boxShadow: '0 2px 4px rgba(22, 163, 74, 0.25)'
+                          }}
+                        >
+                          <span>← Back to Active Patients</span>
+                        </button>
+
+                        <button 
+                          type="button"
+                          className="btn"
+                          onClick={() => handleOpenDuplicateSearch('TEMPORARY_ACTIVE_PATIENTS')}
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '0.5rem',
+                            backgroundColor: '#4f46e5',
+                            color: '#ffffff',
+                            border: 'none',
+                            borderRadius: '6px',
+                            padding: '0.55rem 1rem',
+                            fontWeight: '600',
+                            fontSize: '0.9rem',
+                            cursor: 'pointer',
+                            boxShadow: '0 2px 4px rgba(79, 70, 229, 0.25)'
+                          }}
+                          title="Duplicate Search in Temporary Active Patients"
+                        >
+                          <Copy size={18} />
+                          <span>Duplicate Search</span>
+                        </button>
+
+                        <button 
+                          type="button"
+                          className="btn no-print"
+                          onClick={handleOpenMissingIpModal}
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '0.5rem',
+                            backgroundColor: '#ffff00',
+                            color: '#991b1b',
+                            border: '2px solid #eab308',
+                            borderRadius: '6px',
+                            padding: '0.55rem 1rem',
+                            fontWeight: '700',
+                            fontSize: '0.9rem',
+                            cursor: 'pointer',
+                            boxShadow: '0 2px 4px rgba(234, 179, 8, 0.35)'
+                          }}
+                          title="Missing IP Number / விடுபட்ட IP எண்கள்"
+                        >
+                          <span>⚠️</span>
+                          <span>MISSING IP NUMBER</span>
+                        </button>
+
+                        <button onClick={generateTemporaryActiveReportPDF} className="btn btn-primary" style={{ backgroundColor: '#2563eb', borderColor: '#2563eb', display: 'flex', alignItems: 'center', gap: '0.5rem', opacity: 1 }}>
+                          📄 PDF Report (A4)
+                        </button>
+                        <button onClick={downloadTemporaryActiveAsExcel} className="btn btn-primary" style={{ backgroundColor: '#107c41', borderColor: '#107c41', display: 'flex', alignItems: 'center', gap: '0.5rem', opacity: 1 }}>
+                          <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg> Download Excel
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* RESTORED STATS & WARD FILTER UI FOR TEMPORARY ACTIVE */}
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', backgroundColor: '#fffbeb', padding: '1rem', borderRadius: '4px', marginBottom: '1rem', border: '1px solid #fde68a', flexWrap: 'wrap', gap: '1rem' }}>
+                    <div style={{ display: 'flex', gap: '1.5rem', alignItems: 'center', flexWrap: 'wrap', width: '100%' }}>
+                      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+                        <span style={{ color: '#92400e', fontWeight: 'bold', fontSize: '1.1rem' }}>Male</span>
+                        <span style={{ fontSize: '1.2rem', fontWeight: 'bold' }}>{getTemporaryActiveStats().maleCount}</span>
+                      </div>
+                      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+                        <span style={{ color: '#92400e', fontWeight: 'bold', fontSize: '1.1rem' }}>Female</span>
+                        <span style={{ fontSize: '1.2rem', fontWeight: 'bold' }}>{getTemporaryActiveStats().femaleCount}</span>
+                      </div>
+                      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+                        <span style={{ color: '#92400e', fontWeight: 'bold', fontSize: '1.1rem' }}>Male child</span>
+                        <span style={{ fontSize: '1.2rem', fontWeight: 'bold' }}>{getTemporaryActiveStats().maleChildCount}</span>
+                      </div>
+                      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+                        <span style={{ color: '#92400e', fontWeight: 'bold', fontSize: '1.1rem' }}>Female child</span>
+                        <span style={{ fontSize: '1.2rem', fontWeight: 'bold' }}>{getTemporaryActiveStats().femaleChildCount}</span>
+                      </div>
+
+                      <div style={{ display: 'flex', flexDirection: 'column' }}>
+                        <span style={{ color: '#92400e', fontWeight: 'bold', fontSize: '1.1rem', marginBottom: '4px' }}>Ward Name</span>
+                        <select value={temporaryActiveReportWard} onChange={(e) => setTemporaryActiveReportWard(e.target.value)} style={{ padding: '0.4rem', border: '1px solid #cbd5e1', borderRadius: '4px', outline: 'none' }}>
+                          <option value="">All Wards</option>
+                          <optgroup label="General Wards">
+                            <option value="Male Ward 1">M1-Male Ward-1</option>
+                            <option value="Male Ward 2">M2-Male Ward-2</option>
+                            <option value="Female Ward 1">F1-Female Ward-1</option>
+                            <option value="Female Ward 2">F2-Female Ward-2</option>
+                            <option value="Children Ward">CH-Children Ward</option>
+                            <option value="Triage Ward">TR-Triage Ward</option>
+                          </optgroup>
+                          <optgroup label="Special Wards">
+                            <option value="Maternity Ward">MT-Maternity Ward</option>
+                            <option value="Post Operative Ward">PO-Post Operative Ward</option>
+                            <option value="Surgical Ward">SU-Surgical Ward</option>
+                            <option value="Trauma Ward">TA-Trauma Ward</option>
+                            <option value="Dialysis Ward">DL-Dialysis Ward</option>
+                            <option value="Burns Ward">BR-Burns Ward</option>
+                          </optgroup>
+                          <optgroup label="ICU / Emergency">
+                            <option value="ICU">ICU-Intensive Care Unit</option>
+                            <option value="NICU">NICU-Neonatal ICU</option>
+                            <option value="PICU">PICU-Pediatric ICU</option>
+                            <option value="Emergency Room">ER-Emergency Room</option>
+                          </optgroup>
+                          <optgroup label="CMCHIS">
+                            <option value="CMCHIS Female Ward">CMCHIS Female Ward</option>
+                            <option value="CMCHIS Male Ward">CMCHIS Male Ward</option>
+                          </optgroup>
+                          <optgroup label="Others">
+                            <option value="Others">Others</option>
+                          </optgroup>
+                        </select>
+                      </div>
+
+                      <div style={{ display: 'flex', flexDirection: 'column' }}>
+                        <span style={{ color: '#92400e', fontWeight: 'bold', fontSize: '1.1rem', marginBottom: '4px' }}>Period From</span>
+                        <input type="date" value={temporaryActiveReportDateFrom} onChange={(e) => setTemporaryActiveReportDateFrom(e.target.value)} style={{ padding: '0.4rem', border: '1px solid #cbd5e1', borderRadius: '4px', outline: 'none' }} />
+                      </div>
+
+                      <div style={{ display: 'flex', flexDirection: 'column' }}>
+                        <span style={{ color: '#92400e', fontWeight: 'bold', fontSize: '1.1rem', marginBottom: '4px' }}>To</span>
+                        <input type="date" value={temporaryActiveReportDateTo} onChange={(e) => setTemporaryActiveReportDateTo(e.target.value)} style={{ padding: '0.4rem', border: '1px solid #cbd5e1', borderRadius: '4px', outline: 'none' }} />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Information Banner */}
+                  <div style={{
+                    marginBottom: '1rem',
+                    padding: '0.85rem 1.25rem',
+                    backgroundColor: '#fffbeb',
+                    border: '1.5px solid #fde68a',
+                    borderRadius: '0.5rem',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.75rem',
+                    fontSize: '0.88rem',
+                    color: '#92400e',
+                    fontWeight: '600'
+                  }}>
+                    <span style={{ fontSize: '1.25rem' }}>ℹ️</span>
+                    <div>
+                      <strong>தற்காலிக உள்நோயாளிகள் பட்டியல் (Temporary Active Patients):</strong> இந்த பட்டியலில் மொத்தம் <strong>{sortedFilteredTemporaryActivePatients.length}</strong> நோயாளிகளின் விவரங்கள் உள்ளன. எந்த Database தகவலும் நீக்கப்படவில்லை (No Data Loss). தேவைப்படும் போது <strong>"Active-க்கு மாற்று"</strong> பொத்தானை கிளிக் செய்து நேரடி Active Patient பட்டியலுக்கு நகர்த்திக்கொள்ளலாம் அல்லது <strong>"Discharge"</strong> செய்யலாம்.
+                    </div>
+                  </div>
+
+                  {/* Temporary Active Patients Table */}
+                  <DragScrollContainer>
+                    <table className="records-table" style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', whiteSpace: 'nowrap' }}>
+                      <thead>
+                        <tr style={{ backgroundColor: '#fef3c7', borderBottom: '2px solid #fde68a' }}>
+                          <th style={{ padding: '1rem', width: '180px', textAlign: 'center' }}>Actions</th>
+                          <th style={{ padding: '1rem', width: '120px' }}>Status</th>
+                          {renderSortTh('Patient ID', temporaryActivePatientsSort, handleSortTemporaryActivePatients)}
+                          {renderSortTh('Name', temporaryActivePatientsSort, handleSortTemporaryActivePatients)}
+                          {renderSortTh('Age', temporaryActivePatientsSort, handleSortTemporaryActivePatients)}
+                          {renderSortTh('Gender', temporaryActivePatientsSort, handleSortTemporaryActivePatients)}
+                          {renderSortTh('Case Type', temporaryActivePatientsSort, handleSortTemporaryActivePatients)}
+                          {renderSortTh('Admission Date', temporaryActivePatientsSort, handleSortTemporaryActivePatients, { backgroundColor: '#fef3c7', color: '#92400e', fontWeight: '800' })}
+                          {renderSortTh('Admission Time', temporaryActivePatientsSort, handleSortTemporaryActivePatients, { backgroundColor: '#fef3c7', color: '#92400e', fontWeight: '800' })}
+                          {renderSortTh('AR No', temporaryActivePatientsSort, handleSortTemporaryActivePatients)}
+                          {renderSortTh('Aadhar No', temporaryActivePatientsSort, handleSortTemporaryActivePatients)}
+                          {renderSortTh('Mobile', temporaryActivePatientsSort, handleSortTemporaryActivePatients)}
+                          {renderSortTh('Ward', temporaryActivePatientsSort, handleSortTemporaryActivePatients)}
+                          {renderSortTh('Occupation', temporaryActivePatientsSort, handleSortTemporaryActivePatients)}
+                          {renderSortTh('Income', temporaryActivePatientsSort, handleSortTemporaryActivePatients)}
+                          {renderSortTh('Relation Name', temporaryActivePatientsSort, handleSortTemporaryActivePatients)}
+                          {renderSortTh('Address', temporaryActivePatientsSort, handleSortTemporaryActivePatients)}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {sortedFilteredTemporaryActivePatients.length === 0 ? (
+                          <tr>
+                            <td colSpan={17} style={{ textAlign: 'center', padding: '2.5rem', color: '#64748b', fontSize: '1rem' }}>
+                              No temporary active patients found matching filter.
+                            </td>
+                          </tr>
+                        ) : (
+                          sortedFilteredTemporaryActivePatients
+                            .slice(temporaryActivePatientsPage * (rowsPerPage || 50), (temporaryActivePatientsPage + 1) * (rowsPerPage || 50))
+                            .map(patient => (
+                            <tr key={patient.id || patient.patientId} style={{ borderBottom: '1px solid var(--border-color)' }}>
+                              <td style={{ padding: '0.5rem', textAlign: 'center', display: 'flex', gap: '0.35rem', justifyContent: 'center' }}>
+                                <button
+                                  onClick={() => handleEditClick(patient)}
+                                  style={{ padding: '0.35rem 0.65rem', backgroundColor: 'var(--primary)', color: 'white', border: 'none', borderRadius: '0.25rem', cursor: 'pointer', fontSize: '0.8rem', fontWeight: '600' }}
+                                  title="Edit Patient Details"
+                                >
+                                  Edit
+                                </button>
+                                <button
+                                  onClick={() => handlePromoteToActive(patient.patientId || patient.customPatientId)}
+                                  style={{ padding: '0.35rem 0.65rem', backgroundColor: '#16a34a', color: 'white', border: 'none', borderRadius: '0.25rem', cursor: 'pointer', fontSize: '0.8rem', fontWeight: '600' }}
+                                  title="Move to Active Patients"
+                                >
+                                  Active-க்கு மாற்று
+                                </button>
+                                <Link
+                                  to={`/discharge?patientId=${encodeURIComponent(patient.patientId || patient.customPatientId || '')}`}
+                                  style={{ padding: '0.35rem 0.65rem', backgroundColor: '#d97706', color: 'white', border: 'none', borderRadius: '0.25rem', textDecoration: 'none', fontSize: '0.8rem', fontWeight: '600' }}
+                                  title="Discharge Patient"
+                                >
+                                  Discharge
+                                </Link>
+                              </td>
+                              <td style={{ padding: '0.75rem 1rem' }}>
+                                <span style={{
+                                  backgroundColor: '#fef3c7',
+                                  color: '#92400e',
+                                  border: '1px solid #fde68a',
+                                  borderRadius: '999px',
+                                  padding: '0.2rem 0.6rem',
+                                  fontSize: '0.75rem',
+                                  fontWeight: '700'
+                                }}>
+                                  Temporary Active
+                                </span>
+                              </td>
+                              <td style={{ padding: '1rem', fontWeight: '600', color: '#b45309' }}>{patient.patientId || 'N/A'}</td>
+                              <td style={{ padding: '1rem', fontWeight: '500' }}>{patient.patientName}</td>
+                              <td style={{ padding: '1rem' }}>{patient.age}</td>
+                              <td style={{ padding: '1rem' }}>{patient.gender || 'N/A'}</td>
+                              <td style={{ padding: '1rem' }}>{patient.caseType || 'N/A'}</td>
+                              <td style={{ padding: '1rem', fontWeight: '800', color: '#92400e', backgroundColor: '#fffbeb' }}>{formatDateDDMMYYYY(patient.admissionDate)}</td>
+                              <td style={{ padding: '1rem', fontWeight: '800', color: '#92400e', backgroundColor: '#fffbeb' }}>{formatTime12Hour(patient.admissionTime)}</td>
+                              <td style={{ padding: '1rem' }}>{patient.arNo || 'N/A'}</td>
+                              <td style={{ padding: '1rem' }}>{patient.aadharNo || 'N/A'}</td>
+                              <td style={{ padding: '1rem' }}>{patient.mobileNo}</td>
+                              <td style={{ padding: '1rem' }}>{patient.wardName}</td>
+                              <td style={{ padding: '1rem' }}>{patient.occupation || 'N/A'}</td>
+                              <td style={{ padding: '1rem' }}>{patient.income || 'N/A'}</td>
+                              <td style={{ padding: '1rem' }}>{patient.motherName || 'N/A'}</td>
+                              <td style={{ padding: '1rem', maxWidth: '250px', overflow: 'hidden', textOverflow: 'ellipsis' }} title={patient.address}>{patient.address || 'N/A'}</td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  </DragScrollContainer>
+
+                  {/* Pagination for Temporary Active */}
+                  {sortedFilteredTemporaryActivePatients.length > 0 && (
+                    <div className="no-print" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '1.5rem', marginBottom: '1.5rem', padding: '1rem', backgroundColor: '#f8fafc', borderRadius: '0.5rem', border: '1px solid #e2e8f0', flexWrap: 'wrap', gap: '1rem' }}>
+                      <div style={{ display: 'flex', gap: '1rem' }}>
+                        <button 
+                          onClick={() => setTemporaryActivePatientsPage(prev => Math.max(prev - 1, 0))} 
+                          disabled={temporaryActivePatientsPage === 0}
+                          style={{ padding: '0.5rem 1.25rem', backgroundColor: temporaryActivePatientsPage === 0 ? '#f1f5f9' : '#e2e8f0', color: temporaryActivePatientsPage === 0 ? '#94a3b8' : '#334155', border: '1px solid #cbd5e1', borderRadius: '6px', fontWeight: 'bold', cursor: temporaryActivePatientsPage === 0 ? 'not-allowed' : 'pointer' }}
+                        >
+                          Previous
+                        </button>
+                        <button 
+                          onClick={() => setTemporaryActivePatientsPage(prev => Math.min(prev + 1, Math.ceil(sortedFilteredTemporaryActivePatients.length / (rowsPerPage || 50)) - 1))} 
+                          disabled={temporaryActivePatientsPage >= Math.ceil(sortedFilteredTemporaryActivePatients.length / (rowsPerPage || 50)) - 1}
+                          style={{ padding: '0.5rem 1.25rem', backgroundColor: temporaryActivePatientsPage >= Math.ceil(sortedFilteredTemporaryActivePatients.length / (rowsPerPage || 50)) - 1 ? '#f1f5f9' : '#e2e8f0', color: temporaryActivePatientsPage >= Math.ceil(sortedFilteredTemporaryActivePatients.length / (rowsPerPage || 50)) - 1 ? '#94a3b8' : '#334155', border: '1px solid #cbd5e1', borderRadius: '6px', fontWeight: 'bold', cursor: temporaryActivePatientsPage >= Math.ceil(sortedFilteredTemporaryActivePatients.length / (rowsPerPage || 50)) - 1 ? 'not-allowed' : 'pointer' }}
+                        >
+                          Next
+                        </button>
+                      </div>
+                      <span style={{ color: '#475569', fontWeight: '500' }}>
+                        Page {temporaryActivePatientsPage + 1} of {Math.ceil(sortedFilteredTemporaryActivePatients.length / (rowsPerPage || 50)) || 1} ({sortedFilteredTemporaryActivePatients.length} total records)
+                      </span>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                        <label style={{ fontSize: '0.85rem', color: '#475569', fontWeight: 'bold' }}>Records per page:</label>
+                        <select 
+                          value={rowsPerPage} 
+                          onChange={(e) => { 
+                            setRowsPerPage(Number(e.target.value)); 
+                            setTemporaryActivePatientsPage(0);
+                          }}
+                          style={{ padding: '0.35rem', borderRadius: '4px', border: '1px solid #cbd5e1', cursor: 'pointer' }}
+                        >
+                          <option value={10}>10</option>
+                          <option value={25}>25</option>
+                          <option value={50}>50</option>
+                          <option value={100}>100</option>
+                          <option value={500}>500</option>
+                          <option value={10000}>All</option>
+                        </select>
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
+
+              {activeTab === 'DISCHARGE_RECORDS' && (
               <div className="no-print" style={{ marginTop: '0.5rem' }}>
                 <button 
                   className="btn btn-outline" 
@@ -5526,7 +6559,7 @@ const isPatientActive = (p) => {
             </div>
           )}
 
-          {(activeTab === 'RECORDS' || activeTab === 'DISCHARGE_RECORDS' || activeTab === 'ACTIVE_PATIENTS' || activeTab === 'DESTINATION_RECORDS') && viewMode !== 'PRINT' && (
+          {(activeTab === 'RECORDS' || activeTab === 'DISCHARGE_RECORDS' || activeTab === 'ACTIVE_PATIENTS' || activeTab === 'TEMPORARY_ACTIVE_PATIENTS' || activeTab === 'DESTINATION_RECORDS') && viewMode !== 'PRINT' && (
             <div className="records-view">
               {activeTab === 'DISCHARGE_RECORDS' && (
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '1rem', alignItems: 'flex-end', backgroundColor: '#f8fafc', padding: '1.25rem', borderRadius: '0.75rem', border: '1px solid #e2e8f0', marginBottom: '1.25rem' }}>
@@ -6309,7 +7342,240 @@ const isPatientActive = (p) => {
                 <>
 
 
-                      {/* RESTORED ACTIVE PATIENTS FILTER UI */}
+                      
+                  {/* Top Navigation Toolbar for Active Patients */}
+                  <div className="records-range-toolbar" style={{
+                    backgroundColor: '#ffffff',
+                    border: '1px solid #e2e8f0',
+                    borderRadius: '8px',
+                    padding: '1rem',
+                    marginBottom: '1rem',
+                    boxShadow: '0 1px 3px rgba(0,0,0,0.05)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '0.85rem'
+                  }}>
+                    {/* Row 1: Range Dropdown, Navigation Arrows, Pagination Numbers, Go To Page */}
+                    <div style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      flexWrap: 'wrap',
+                      gap: '0.75rem'
+                    }}>
+                      {/* Left: Range Dropdown */}
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+                        <label style={{ fontWeight: '700', fontSize: '0.9rem', color: '#166534', whiteSpace: 'nowrap' }}>
+                          Select IP Number Range:
+                        </label>
+                        <select
+                          value={selectedActiveIpRange ? selectedActiveIpRange.from : 0}
+                          onChange={(e) => {
+                            const val = Number(e.target.value);
+                            if (val === 0) {
+                              setSelectedActiveIpRange({ from: 0, to: 999999, label: 'All Ranges (அனைத்து Ranges)' });
+                            } else {
+                              const found = availableIpRanges.find(r => r.from === val);
+                              if (found) setSelectedActiveIpRange(found);
+                            }
+                            setActivePatientsPage(0);
+                            setActiveRangeGoToPage('1');
+                          }}
+                          style={{
+                            padding: '0.5rem 0.85rem',
+                            borderRadius: '6px',
+                            border: '2px solid #16a34a',
+                            backgroundColor: '#f0fdf4',
+                            color: '#166534',
+                            fontWeight: '700',
+                            fontSize: '0.95rem',
+                            cursor: 'pointer',
+                            outline: 'none'
+                          }}
+                        >
+                          <option value={0}>All Ranges (அனைத்து Ranges - 156 Patients)</option>
+                          {availableIpRanges.map(r => (
+                            <option key={r.from} value={r.from}>
+                              {r.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      {/* Center / Navigation Arrows & Controls */}
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                        <button
+                          type="button"
+                          onClick={() => setActivePatientsPage(prev => Math.max(prev - 1, 0))}
+                          disabled={activePatientsPage === 0}
+                          style={{
+                            padding: '0.45rem 0.85rem',
+                            backgroundColor: activePatientsPage === 0 ? '#f1f5f9' : '#ffffff',
+                            color: activePatientsPage === 0 ? '#94a3b8' : '#1e293b',
+                            border: '1px solid #cbd5e1',
+                            borderRadius: '6px',
+                            fontWeight: '600',
+                            fontSize: '0.85rem',
+                            cursor: activePatientsPage === 0 ? 'not-allowed' : 'pointer'
+                          }}
+                        >
+                          ← Back
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setActivePatientsPage(prev => Math.min(prev + 1, activePatientsTotalPages - 1))}
+                          disabled={activePatientsPage >= activePatientsTotalPages - 1}
+                          style={{
+                            padding: '0.45rem 0.85rem',
+                            backgroundColor: activePatientsPage >= activePatientsTotalPages - 1 ? '#f1f5f9' : '#ffffff',
+                            color: activePatientsPage >= activePatientsTotalPages - 1 ? '#94a3b8' : '#1e293b',
+                            border: '1px solid #cbd5e1',
+                            borderRadius: '6px',
+                            fontWeight: '600',
+                            fontSize: '0.85rem',
+                            cursor: activePatientsPage >= activePatientsTotalPages - 1 ? 'not-allowed' : 'pointer'
+                          }}
+                        >
+                          Forward →
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+                          style={{
+                            padding: '0.45rem 0.75rem',
+                            backgroundColor: '#ffffff',
+                            color: '#1e293b',
+                            border: '1px solid #cbd5e1',
+                            borderRadius: '6px',
+                            fontWeight: '600',
+                            fontSize: '0.85rem',
+                            cursor: 'pointer'
+                          }}
+                          title="Scroll to Top"
+                        >
+                          ↑ Up
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' })}
+                          style={{
+                            padding: '0.45rem 0.75rem',
+                            backgroundColor: '#ffffff',
+                            color: '#1e293b',
+                            border: '1px solid #cbd5e1',
+                            borderRadius: '6px',
+                            fontWeight: '600',
+                            fontSize: '0.85rem',
+                            cursor: 'pointer'
+                          }}
+                          title="Scroll to Bottom"
+                        >
+                          ↓ Down
+                        </button>
+                      </div>
+
+                      {/* Right: Go to page */}
+                      <form onSubmit={(e) => {
+                        e.preventDefault();
+                        const pNum = parseInt(activeRangeGoToPage, 10);
+                        if (!isNaN(pNum) && pNum >= 1 && pNum <= activePatientsTotalPages) {
+                          setActivePatientsPage(pNum - 1);
+                        }
+                      }} style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                        <span style={{ fontSize: '0.85rem', color: '#475569', fontWeight: '600' }}>Go to page:</span>
+                        <input
+                          type="number"
+                          min="1"
+                          max={activePatientsTotalPages || 1}
+                          value={activeRangeGoToPage}
+                          onChange={(e) => setActiveRangeGoToPage(e.target.value)}
+                          style={{
+                            width: '55px',
+                            padding: '0.35rem 0.4rem',
+                            borderRadius: '4px',
+                            border: '1px solid #cbd5e1',
+                            textAlign: 'center',
+                            fontSize: '0.85rem'
+                          }}
+                        />
+                        <button
+                          type="submit"
+                          style={{
+                            padding: '0.35rem 0.75rem',
+                            backgroundColor: '#16a34a',
+                            color: '#ffffff',
+                            border: 'none',
+                            borderRadius: '4px',
+                            cursor: 'pointer',
+                            fontWeight: '600',
+                            fontSize: '0.85rem'
+                          }}
+                        >
+                          Go
+                        </button>
+                      </form>
+                    </div>
+
+                    {/* Row 2: Search Input & Switch to Temporary Active button */}
+                    <div style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      flexWrap: 'wrap',
+                      gap: '0.75rem',
+                      borderTop: '1px solid #f1f5f9',
+                      paddingTop: '0.75rem'
+                    }}>
+                      <div style={{ flexGrow: 1, minWidth: '280px' }}>
+                        <input
+                          type="text"
+                          placeholder="Search in Active Patients (ID, Name, Ward, Phone, Case Type)..."
+                          value={activePatientsQuery}
+                          onChange={(e) => {
+                            setActivePatientsQuery(e.target.value);
+                            setActivePatientsPage(0);
+                          }}
+                          className="search-input"
+                          style={{
+                            width: '100%',
+                            padding: '0.55rem 0.85rem',
+                            borderRadius: '6px',
+                            border: '1px solid #cbd5e1',
+                            fontSize: '0.9rem',
+                            backgroundColor: '#ffffff'
+                          }}
+                        />
+                      </div>
+
+                      <div style={{ display: 'flex', gap: '0.6rem', alignItems: 'center', flexWrap: 'wrap' }}>
+                        <button
+                          type="button"
+                          className="btn"
+                          onClick={() => setActiveTab('TEMPORARY_ACTIVE_PATIENTS')}
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '0.5rem',
+                            backgroundColor: '#0891b2',
+                            color: '#ffffff',
+                            border: 'none',
+                            borderRadius: '6px',
+                            padding: '0.55rem 1.1rem',
+                            fontWeight: '700',
+                            fontSize: '0.9rem',
+                            cursor: 'pointer',
+                            boxShadow: '0 2px 4px rgba(8, 145, 178, 0.25)'
+                          }}
+                          title="Open Temporary Active Patients Module"
+                        >
+                          <Clock size={17} />
+                          <span>Temporary Active Patients ({filteredTemporaryActivePatients ? filteredTemporaryActivePatients.length : 596})</span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+{/* RESTORED ACTIVE PATIENTS FILTER UI */}
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', backgroundColor: '#f8fafc', padding: '1rem', borderRadius: '4px', marginBottom: '1rem', border: '1px solid #e2e8f0', flexWrap: 'wrap', gap: '1rem' }}>
                         <div style={{ display: 'flex', gap: '1.5rem', alignItems: 'center', flexWrap: 'wrap', width: '100%' }}>
                           <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
@@ -6608,6 +7874,143 @@ const isPatientActive = (p) => {
 
               {activeTab === 'DISCHARGE_RECORDS' && (
                 <>
+                  
+                  {/* Top Navigation Toolbar for Discharge Records */}
+                  <div className="records-range-toolbar" style={{
+                    backgroundColor: '#ffffff',
+                    border: '1px solid #cbd5e1',
+                    borderRadius: '8px',
+                    padding: '1rem',
+                    marginBottom: '1rem',
+                    boxShadow: '0 1px 3px rgba(0,0,0,0.05)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '0.85rem'
+                  }}>
+                    <div style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      flexWrap: 'wrap',
+                      gap: '0.75rem'
+                    }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+                        <label style={{ fontWeight: '700', fontSize: '0.9rem', color: '#1e40af', whiteSpace: 'nowrap' }}>
+                          Select IP / Discharge Range:
+                        </label>
+                        <select
+                          value={selectedDischargeIpRange ? selectedDischargeIpRange.from : 0}
+                          onChange={(e) => {
+                            const val = Number(e.target.value);
+                            if (val === 0) {
+                              setSelectedDischargeIpRange({ from: 0, to: 999999, label: 'All Ranges (அனைத்து Ranges)' });
+                            } else {
+                              const found = availableIpRanges.find(r => r.from === val);
+                              if (found) setSelectedDischargeIpRange(found);
+                            }
+                            setDischargePage(0);
+                            setDischargeRangeGoToPage('1');
+                          }}
+                          style={{
+                            padding: '0.5rem 0.85rem',
+                            borderRadius: '6px',
+                            border: '2px solid #3b82f6',
+                            backgroundColor: '#eff6ff',
+                            color: '#1e40af',
+                            fontWeight: '700',
+                            fontSize: '0.95rem',
+                            cursor: 'pointer',
+                            outline: 'none'
+                          }}
+                        >
+                          <option value={0}>All Ranges (அனைத்து Discharge பதிவுகள்)</option>
+                          {availableIpRanges.map(r => (
+                            <option key={r.from} value={r.from}>
+                              {r.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                        <button
+                          type="button"
+                          onClick={() => handleDischargePrevPage()}
+                          disabled={dischargePage === 0}
+                          style={{
+                            padding: '0.45rem 0.85rem',
+                            backgroundColor: dischargePage === 0 ? '#f1f5f9' : '#ffffff',
+                            color: dischargePage === 0 ? '#94a3b8' : '#1e293b',
+                            border: '1px solid #cbd5e1',
+                            borderRadius: '6px',
+                            fontWeight: '600',
+                            fontSize: '0.85rem',
+                            cursor: dischargePage === 0 ? 'not-allowed' : 'pointer'
+                          }}
+                        >
+                          ← Back
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDischargeNextPage()}
+                          disabled={dischargePage >= dischargeTotalPages - 1}
+                          style={{
+                            padding: '0.45rem 0.85rem',
+                            backgroundColor: dischargePage >= dischargeTotalPages - 1 ? '#f1f5f9' : '#ffffff',
+                            color: dischargePage >= dischargeTotalPages - 1 ? '#94a3b8' : '#1e293b',
+                            border: '1px solid #cbd5e1',
+                            borderRadius: '6px',
+                            fontWeight: '600',
+                            fontSize: '0.85rem',
+                            cursor: dischargePage >= dischargeTotalPages - 1 ? 'not-allowed' : 'pointer'
+                          }}
+                        >
+                          Forward →
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+                          style={{
+                            padding: '0.45rem 0.75rem',
+                            backgroundColor: '#ffffff',
+                            color: '#1e293b',
+                            border: '1px solid #cbd5e1',
+                            borderRadius: '6px',
+                            fontWeight: '600',
+                            fontSize: '0.85rem',
+                            cursor: 'pointer'
+                          }}
+                          title="Scroll to Top"
+                        >
+                          ↑ Up
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' })}
+                          style={{
+                            padding: '0.45rem 0.75rem',
+                            backgroundColor: '#ffffff',
+                            color: '#1e293b',
+                            border: '1px solid #cbd5e1',
+                            borderRadius: '6px',
+                            fontWeight: '600',
+                            fontSize: '0.85rem',
+                            cursor: 'pointer'
+                          }}
+                          title="Scroll to Bottom"
+                        >
+                          ↓ Down
+                        </button>
+                      </div>
+
+                      <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+                        <button onClick={generateDischargeReportPDF} className="btn btn-primary" style={{ backgroundColor: '#2563eb', borderColor: '#2563eb', display: 'flex', alignItems: 'center', gap: '0.5rem', opacity: 1, padding: '0.45rem 0.9rem', fontSize: '0.85rem' }}>
+                          📄 PDF Report (A4)
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
                   {dischargeLoadingFirst50 ? (
                     <div style={{ textAlign: 'center', padding: '3.5rem 1.5rem', backgroundColor: '#f8fafc', borderRadius: '0.75rem', border: '1px solid #e2e8f0', margin: '1rem 0' }}>
                       <div style={{ display: 'inline-block', width: '36px', height: '36px', border: '3px solid #e2e8f0', borderTop: '3px solid #3b82f6', borderRadius: '50%', animation: 'spin 1s linear infinite', marginBottom: '0.75rem' }}></div>
