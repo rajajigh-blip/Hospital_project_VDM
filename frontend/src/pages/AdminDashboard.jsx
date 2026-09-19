@@ -2218,7 +2218,7 @@ const AdminDashboard = () => {
       { label: 'Occupation', value: patient.occupation || '—' },
       { label: 'Income', value: patient.income ? `₹${patient.income}` : '—' },
       { label: 'Address', value: patient.address || '—' },
-      { label: 'Status', value: patient.status || (isPatientInActiveList(patient) ? 'ACTIVE' : 'TEMPORARY ACTIVE') },
+      { label: 'Status', value: patient.status || (isTrueActivePatient(patient) ? 'ACTIVE' : 'TEMPORARY ACTIVE') },
       { label: "Mother's Admission IP No", value: patient.motherIpNo || patient.motherAdmissionIpNo || '—' },
       { label: 'Baby Gender', value: patient.babyGender || (patient.isNewborn ? patient.gender : '—') },
       { label: 'Date of Birth', value: patient.dateOfBirth ? formatDateDDMMYYYY(patient.dateOfBirth) : '—' },
@@ -2299,40 +2299,7 @@ const AdminDashboard = () => {
   };
 
 
-  // Dynamically auto-expand IP ranges when admissions exceed current range (Next 1000s blocks)
-  useEffect(() => {
-    let currentMaxSeq = 28000;
-    if (predictedNextId && typeof predictedNextId === 'string' && predictedNextId.includes('-')) {
-      const num = parseInt(predictedNextId.split('-')[1].replace(/\D/g, ''), 10);
-      if (!isNaN(num) && num > currentMaxSeq) {
-        currentMaxSeq = num;
-      }
-    }
-    const checkListForMax = (list) => {
-      if (list && list.length > 0) {
-        for (const p of list) {
-          const raw = String(p.patientId || p.customPatientId || '');
-          if (raw.includes('-')) {
-            const num = parseInt(raw.split('-')[1].replace(/\D/g, ''), 10);
-            if (!isNaN(num) && num > currentMaxSeq) {
-              currentMaxSeq = num;
-            }
-          }
-        }
-      }
-    };
-    checkListForMax(patients);
-    checkListForMax(activePatients);
-    checkListForMax(dischargeRecords);
 
-    const newRanges = getIpRanges(currentMaxSeq);
-    setAvailableIpRanges(prev => {
-      if (prev.length !== newRanges.length) {
-        return newRanges;
-      }
-      return prev;
-    });
-  }, [predictedNextId, patients, activePatients, dischargeRecords]);
 
   // Stats Modal States
   const [isStatsModalOpen, setIsStatsModalOpen] = useState(false);
@@ -3474,6 +3441,41 @@ const AdminDashboard = () => {
     }
     setFilters(newFilters);
   };
+
+  // Dynamically auto-expand IP ranges when admissions exceed current range (Next 1000s blocks)
+  useEffect(() => {
+    let currentMaxSeq = 28000;
+    if (predictedNextId && typeof predictedNextId === 'string' && predictedNextId.includes('-')) {
+      const num = parseInt(predictedNextId.split('-')[1].replace(/\D/g, ''), 10);
+      if (!isNaN(num) && num > currentMaxSeq) {
+        currentMaxSeq = num;
+      }
+    }
+    const checkListForMax = (list) => {
+      if (list && list.length > 0) {
+        for (const p of list) {
+          const raw = String(p.patientId || p.customPatientId || '');
+          if (raw.includes('-')) {
+            const num = parseInt(raw.split('-')[1].replace(/\D/g, ''), 10);
+            if (!isNaN(num) && num > currentMaxSeq) {
+              currentMaxSeq = num;
+            }
+          }
+        }
+      }
+    };
+    checkListForMax(patients);
+    checkListForMax(activePatients);
+    checkListForMax(dischargeRecords);
+
+    const newRanges = getIpRanges(currentMaxSeq);
+    setAvailableIpRanges(prev => {
+      if (prev.length !== newRanges.length) {
+        return newRanges;
+      }
+      return prev;
+    });
+  }, [predictedNextId, patients, activePatients, dischargeRecords]);
 
   // Fetch next ID on mount
   React.useEffect(() => {
