@@ -42,16 +42,6 @@ public class PatientController {
         }
     }
 
-    @DeleteMapping("/{patientId}")
-    public ResponseEntity<Void> undoAdmission(@PathVariable String patientId) {
-        try {
-            patientService.deletePatient(patientId);
-            return ResponseEntity.ok().build();
-        } catch (Exception e) {
-            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();
-        }
-    }
-
     @GetMapping("/next-id")
     public ResponseEntity<String> getNextPatientId() {
         try {
@@ -69,6 +59,16 @@ public class PatientController {
             return ResponseEntity.ok(patientService.getMissingIpNumbers(year));
         } catch (Exception e) {
             e.printStackTrace();
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();
+        }
+    }
+
+    @DeleteMapping("/{patientId}")
+    public ResponseEntity<Void> undoAdmission(@PathVariable String patientId) {
+        try {
+            patientService.deletePatient(patientId);
+            return ResponseEntity.ok().build();
+        } catch (Exception e) {
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();
         }
     }

@@ -116,9 +116,9 @@ public class PatientService {
         return stats;
     }
 
-    public static final int MIN_VALID_IP_NUMBER = 17036;
+    public static final int MIN_VALID_IP_NUMBER = 17034;
     public static final String BLOCKED_IP_ERROR_MESSAGE = 
-        "Invalid IP Number: IP Numbers 1–17035 are permanently blocked. Valid IP Number series starts from 17036.";
+        "Invalid IP Number: IP Numbers 1–17033 are permanently blocked. Valid IP Number series starts from 17034.";
 
     public static int extractNumericIp(String patientId) {
         if (patientId == null || patientId.trim().isEmpty()) return -1;
@@ -202,18 +202,23 @@ public class PatientService {
         int targetYear = (year != null && year > 2000) ? year : java.time.Year.now().getValue();
         String prefix = targetYear + "-";
         
-        java.util.Set<Integer> existingNumbers = new java.util.HashSet<>();
+        java.util.Map<Integer, java.util.Map<String, String>> existingMap = new java.util.HashMap<>();
         
         try {
-            java.util.List<String> masterIds = jdbcTemplate.queryForList(
-                "SELECT DISTINCT patient_id FROM master_admission_table_of_patients WHERE patient_id LIKE ?", 
-                String.class, prefix + "%"
+            java.util.List<java.util.Map<String, Object>> masterRows = jdbcTemplate.queryForList(
+                "SELECT patient_id, patient_name, admission_date, ward_name FROM master_admission_table_of_patients WHERE patient_id LIKE ?", 
+                prefix + "%"
             );
-            if (masterIds != null) {
-                for (String id : masterIds) {
+            if (masterRows != null) {
+                for (java.util.Map<String, Object> row : masterRows) {
+                    String id = (String) row.get("patient_id");
                     int num = extractNumericIp(id);
                     if (num >= MIN_VALID_IP_NUMBER) {
-                        existingNumbers.add(num);
+                        java.util.Map<String, String> meta = new java.util.HashMap<>();
+                        meta.put("name", row.get("patient_name") != null ? String.valueOf(row.get("patient_name")).trim() : "");
+                        meta.put("date", row.get("admission_date") != null ? String.valueOf(row.get("admission_date")).trim() : "");
+                        meta.put("ward", row.get("ward_name") != null ? String.valueOf(row.get("ward_name")).trim() : "");
+                        existingMap.put(num, meta);
                     }
                 }
             }
@@ -222,15 +227,20 @@ public class PatientService {
         }
         
         try {
-            java.util.List<String> activeIds = jdbcTemplate.queryForList(
-                "SELECT DISTINCT patient_id FROM active_patients WHERE patient_id LIKE ?", 
-                String.class, prefix + "%"
+            java.util.List<java.util.Map<String, Object>> activeRows = jdbcTemplate.queryForList(
+                "SELECT patient_id, patient_name, admission_date, ward_name FROM active_patients WHERE patient_id LIKE ?", 
+                prefix + "%"
             );
-            if (activeIds != null) {
-                for (String id : activeIds) {
+            if (activeRows != null) {
+                for (java.util.Map<String, Object> row : activeRows) {
+                    String id = (String) row.get("patient_id");
                     int num = extractNumericIp(id);
-                    if (num >= MIN_VALID_IP_NUMBER) {
-                        existingNumbers.add(num);
+                    if (num >= MIN_VALID_IP_NUMBER && !existingMap.containsKey(num)) {
+                        java.util.Map<String, String> meta = new java.util.HashMap<>();
+                        meta.put("name", row.get("patient_name") != null ? String.valueOf(row.get("patient_name")).trim() : "");
+                        meta.put("date", row.get("admission_date") != null ? String.valueOf(row.get("admission_date")).trim() : "");
+                        meta.put("ward", row.get("ward_name") != null ? String.valueOf(row.get("ward_name")).trim() : "");
+                        existingMap.put(num, meta);
                     }
                 }
             }
@@ -239,7 +249,7 @@ public class PatientService {
         }
 
         int highestIp = MIN_VALID_IP_NUMBER;
-        for (int num : existingNumbers) {
+        for (int num : existingMap.keySet()) {
             if (num > highestIp) {
                 highestIp = num;
             }
@@ -248,12 +258,50 @@ public class PatientService {
         java.util.List<java.util.Map<String, Object>> missingList = new java.util.ArrayList<>();
         int slNo = 1;
         for (int candidate = MIN_VALID_IP_NUMBER; candidate <= highestIp; candidate++) {
-            if (!existingNumbers.contains(candidate)) {
+            if (!existingMap.containsKey(candidate)) {
                 java.util.Map<String, Object> row = new java.util.HashMap<>();
                 row.put("slNo", slNo++);
                 row.put("missingIpNumber", candidate);
                 row.put("formattedIpNumber", prefix + candidate);
                 row.put("status", "MISSING");
+
+                // Find closest previous existing IP
+                int prev = candidate - 1;
+                while (prev >= MIN_VALID_IP_NUMBER && !existingMap.containsKey(prev)) {
+                    prev--;
+                }
+                // Find closest next existing IP
+                int next = candidate + 1;
+                while (next <= highestIp && !existingMap.containsKey(next)) {
+                    next++;
+                }
+
+                String prevText = "";
+                String nextText = "";
+                String approxDate = "";
+
+                if (existingMap.containsKey(prev)) {
+                    java.util.Map<String, String> m = existingMap.get(prev);
+                    prevText = prefix + prev + (m.get("name").isEmpty() ? "" : " (" + m.get("name") + ")");
+                    if (!m.get("date").isEmpty()) approxDate = m.get("date");
+                }
+                if (existingMap.containsKey(next)) {
+                    java.util.Map<String, String> m = existingMap.get(next);
+                    nextText = prefix + next + (m.get("name").isEmpty() ? "" : " (" + m.get("name") + ")");
+                    if (approxDate.isEmpty() && !m.get("date").isEmpty()) approxDate = m.get("date");
+                }
+
+                row.put("prevIp", prefix + prev);
+                row.put("nextIp", prefix + next);
+                row.put("approximateDate", approxDate);
+                if (!prevText.isEmpty() && !nextText.isEmpty()) {
+                    row.put("gapContext", prevText + " மற்றும் " + nextText + " ஆகிய எண்களுக்கு இடையில்");
+                } else if (!prevText.isEmpty()) {
+                    row.put("gapContext", prevText + " எண்ணிற்குப் பிறகு");
+                } else {
+                    row.put("gapContext", "தொடரின் தொடக்கத்தில்");
+                }
+
                 missingList.add(row);
             }
         }
@@ -403,78 +451,97 @@ public class PatientService {
     public java.util.Map<String, Object> fixSpecificIpAndSync() {
         java.util.Map<String, Object> result = new java.util.HashMap<>();
         
-        // 1. Rename conflicting duplicate records for MANIKANDAN if they exist with 2026-17036 / 2026-17037
+        String[] destTables = {"general_side_discharge", "mlc_discharge", "death_discharge", "maternity_block_discharge", "insurance_block_discharge", "x6", "x7"};
+
+        // 1. Rename conflicting historical duplicate records
         int renames = 0;
         try {
-            renames += jdbcTemplate.update(
-                "UPDATE master_admission_table_of_patients SET patient_id = '2026-17036-OLD' WHERE patient_id = '2026-17036' AND LOWER(patient_name) LIKE '%manikandan%'"
-            );
-            renames += jdbcTemplate.update(
-                "UPDATE master_admission_table_of_patients SET patient_id = '2026-17037-OLD' WHERE patient_id = '2026-17037' AND LOWER(patient_name) LIKE '%manikandan%'"
-            );
-            renames += jdbcTemplate.update(
-                "UPDATE discharge_entry SET custom_patient_id = '2026-17036-OLD' WHERE custom_patient_id = '2026-17036' AND LOWER(patient_name) LIKE '%manikandan%'"
-            );
-            renames += jdbcTemplate.update(
-                "UPDATE discharge_entry SET custom_patient_id = '2026-17037-OLD' WHERE custom_patient_id = '2026-17037' AND LOWER(patient_name) LIKE '%manikandan%'"
-            );
-            String[] destTables = {"general_side_discharge", "mlc_discharge", "death_discharge", "maternity_block_discharge", "insurance_block_discharge", "x6", "x7"};
+            renames += jdbcTemplate.update("UPDATE master_admission_table_of_patients SET patient_id = '2026-17034-OLD' WHERE patient_id = '2026-17034' AND LOWER(patient_name) LIKE '%jayakumar%'");
+            renames += jdbcTemplate.update("UPDATE master_admission_table_of_patients SET patient_id = '2026-17035-OLD' WHERE patient_id = '2026-17035' AND LOWER(patient_name) LIKE '%selvam%'");
+            renames += jdbcTemplate.update("UPDATE master_admission_table_of_patients SET patient_id = '2026-17036-OLD' WHERE patient_id = '2026-17036' AND LOWER(patient_name) LIKE '%manikandan%'");
+            renames += jdbcTemplate.update("UPDATE master_admission_table_of_patients SET patient_id = '2026-17037-OLD' WHERE patient_id = '2026-17037' AND LOWER(patient_name) LIKE '%manikandan%'");
+            
+            jdbcTemplate.update("UPDATE discharge_entry SET custom_patient_id = '2026-17034-OLD' WHERE custom_patient_id = '2026-17034' AND LOWER(patient_name) LIKE '%jayakumar%'");
+            jdbcTemplate.update("UPDATE discharge_entry SET custom_patient_id = '2026-17035-OLD' WHERE custom_patient_id = '2026-17035' AND LOWER(patient_name) LIKE '%selvam%'");
+            jdbcTemplate.update("UPDATE discharge_entry SET custom_patient_id = '2026-17036-OLD' WHERE custom_patient_id = '2026-17036' AND LOWER(patient_name) LIKE '%manikandan%'");
+            jdbcTemplate.update("UPDATE discharge_entry SET custom_patient_id = '2026-17037-OLD' WHERE custom_patient_id = '2026-17037' AND LOWER(patient_name) LIKE '%manikandan%'");
+
             for (String tbl : destTables) {
                 try {
+                    jdbcTemplate.update("UPDATE " + tbl + " SET custom_patient_id = '2026-17034-OLD' WHERE custom_patient_id = '2026-17034' AND LOWER(patient_name) LIKE '%jayakumar%'");
+                    jdbcTemplate.update("UPDATE " + tbl + " SET custom_patient_id = '2026-17035-OLD' WHERE custom_patient_id = '2026-17035' AND LOWER(patient_name) LIKE '%selvam%'");
                     jdbcTemplate.update("UPDATE " + tbl + " SET custom_patient_id = '2026-17036-OLD' WHERE custom_patient_id = '2026-17036' AND LOWER(patient_name) LIKE '%manikandan%'");
                     jdbcTemplate.update("UPDATE " + tbl + " SET custom_patient_id = '2026-17037-OLD' WHERE custom_patient_id = '2026-17037' AND LOWER(patient_name) LIKE '%manikandan%'");
                 } catch (Exception ignored) {}
             }
         } catch (Exception e) {
-            System.err.println("Error renaming MANIKANDAN: " + e.getMessage());
+            System.err.println("Error renaming historical entries: " + e.getMessage());
         }
-        result.put("manikandanRenamed", renames);
+        result.put("historicalRenamed", renames);
 
-        // 2. Change 2026-1001 to 2026-17036 (SOWTHARYA)
+        // 2. Change 2026-1001 to 2026-17034 (SOWTHARYA)
         int sowtharyaUpdated = 0;
         try {
-            sowtharyaUpdated += jdbcTemplate.update(
-                "UPDATE master_admission_table_of_patients SET patient_id = '2026-17036' WHERE patient_id = '2026-1001'"
-            );
-            sowtharyaUpdated += jdbcTemplate.update(
-                "UPDATE active_patients SET patient_id = '2026-17036' WHERE patient_id = '2026-1001'"
-            );
-            sowtharyaUpdated += jdbcTemplate.update(
-                "UPDATE discharge_entry SET custom_patient_id = '2026-17036' WHERE custom_patient_id = '2026-1001'"
-            );
-            String[] destTables = {"general_side_discharge", "mlc_discharge", "death_discharge", "maternity_block_discharge", "insurance_block_discharge", "x6", "x7"};
+            sowtharyaUpdated += jdbcTemplate.update("UPDATE master_admission_table_of_patients SET patient_id = '2026-17034' WHERE (patient_id = '2026-1001' OR (patient_id = '2026-17036' AND LOWER(patient_name) LIKE '%sowtharya%'))");
+            sowtharyaUpdated += jdbcTemplate.update("UPDATE active_patients SET patient_id = '2026-17034' WHERE (patient_id = '2026-1001' OR (patient_id = '2026-17036' AND LOWER(patient_name) LIKE '%sowtharya%'))");
+            sowtharyaUpdated += jdbcTemplate.update("UPDATE discharge_entry SET custom_patient_id = '2026-17034' WHERE (custom_patient_id = '2026-1001' OR (custom_patient_id = '2026-17036' AND LOWER(patient_name) LIKE '%sowtharya%'))");
             for (String tbl : destTables) {
                 try {
-                    jdbcTemplate.update("UPDATE " + tbl + " SET custom_patient_id = '2026-17036' WHERE custom_patient_id = '2026-1001'");
+                    jdbcTemplate.update("UPDATE " + tbl + " SET custom_patient_id = '2026-17034' WHERE (custom_patient_id = '2026-1001' OR (custom_patient_id = '2026-17036' AND LOWER(patient_name) LIKE '%sowtharya%'))");
                 } catch (Exception ignored) {}
             }
         } catch (Exception e) {
-            System.err.println("Error updating SOWTHARYA: " + e.getMessage());
+            System.err.println("Error updating SOWTHARYA to 2026-17034: " + e.getMessage());
         }
-        result.put("sowtharyaUpdated", sowtharyaUpdated);
+        result.put("sowtharyaUpdated_17034", sowtharyaUpdated);
 
-        // 3. Change 2026-1048 to 2026-17037 (PATHIMAPRIYA)
+        // 3. Change 2026-1048 to 2026-17035 (PATHIMAPRIYA)
         int pathimapriyaUpdated = 0;
         try {
-            pathimapriyaUpdated += jdbcTemplate.update(
-                "UPDATE master_admission_table_of_patients SET patient_id = '2026-17037' WHERE patient_id = '2026-1048'"
-            );
-            pathimapriyaUpdated += jdbcTemplate.update(
-                "UPDATE active_patients SET patient_id = '2026-17037' WHERE patient_id = '2026-1048'"
-            );
-            pathimapriyaUpdated += jdbcTemplate.update(
-                "UPDATE discharge_entry SET custom_patient_id = '2026-17037' WHERE custom_patient_id = '2026-1048'"
-            );
-            String[] destTables = {"general_side_discharge", "mlc_discharge", "death_discharge", "maternity_block_discharge", "insurance_block_discharge", "x6", "x7"};
+            pathimapriyaUpdated += jdbcTemplate.update("UPDATE master_admission_table_of_patients SET patient_id = '2026-17035' WHERE (patient_id = '2026-1048' OR (patient_id = '2026-17037' AND LOWER(patient_name) LIKE '%pathimapriya%'))");
+            pathimapriyaUpdated += jdbcTemplate.update("UPDATE active_patients SET patient_id = '2026-17035' WHERE (patient_id = '2026-1048' OR (patient_id = '2026-17037' AND LOWER(patient_name) LIKE '%pathimapriya%'))");
+            pathimapriyaUpdated += jdbcTemplate.update("UPDATE discharge_entry SET custom_patient_id = '2026-17035' WHERE (custom_patient_id = '2026-1048' OR (custom_patient_id = '2026-17037' AND LOWER(patient_name) LIKE '%pathimapriya%'))");
             for (String tbl : destTables) {
                 try {
-                    jdbcTemplate.update("UPDATE " + tbl + " SET custom_patient_id = '2026-17037' WHERE custom_patient_id = '2026-1048'");
+                    jdbcTemplate.update("UPDATE " + tbl + " SET custom_patient_id = '2026-17035' WHERE (custom_patient_id = '2026-1048' OR (custom_patient_id = '2026-17037' AND LOWER(patient_name) LIKE '%pathimapriya%'))");
                 } catch (Exception ignored) {}
             }
         } catch (Exception e) {
-            System.err.println("Error updating PATHIMAPRIYA: " + e.getMessage());
+            System.err.println("Error updating PATHIMAPRIYA to 2026-17035: " + e.getMessage());
         }
-        result.put("pathimapriyaUpdated", pathimapriyaUpdated);
+        result.put("pathimapriyaUpdated_17035", pathimapriyaUpdated);
+
+        // 4. Change 2026-2266 to 2026-17036 (ABINAIYA)
+        int abinaiyaUpdated = 0;
+        try {
+            abinaiyaUpdated += jdbcTemplate.update("UPDATE master_admission_table_of_patients SET patient_id = '2026-17036' WHERE patient_id = '2026-2266'");
+            abinaiyaUpdated += jdbcTemplate.update("UPDATE active_patients SET patient_id = '2026-17036' WHERE patient_id = '2026-2266'");
+            abinaiyaUpdated += jdbcTemplate.update("UPDATE discharge_entry SET custom_patient_id = '2026-17036' WHERE custom_patient_id = '2026-2266'");
+            for (String tbl : destTables) {
+                try {
+                    jdbcTemplate.update("UPDATE " + tbl + " SET custom_patient_id = '2026-17036' WHERE custom_patient_id = '2026-2266'");
+                } catch (Exception ignored) {}
+            }
+        } catch (Exception e) {
+            System.err.println("Error updating ABINAIYA to 2026-17036: " + e.getMessage());
+        }
+        result.put("abinaiyaUpdated_17036", abinaiyaUpdated);
+
+        // 5. Change 2026-4520 to 2026-17037 (asothai)
+        int asothaiUpdated = 0;
+        try {
+            asothaiUpdated += jdbcTemplate.update("UPDATE master_admission_table_of_patients SET patient_id = '2026-17037' WHERE patient_id = '2026-4520'");
+            asothaiUpdated += jdbcTemplate.update("UPDATE active_patients SET patient_id = '2026-17037' WHERE patient_id = '2026-4520'");
+            asothaiUpdated += jdbcTemplate.update("UPDATE discharge_entry SET custom_patient_id = '2026-17037' WHERE custom_patient_id = '2026-4520'");
+            for (String tbl : destTables) {
+                try {
+                    jdbcTemplate.update("UPDATE " + tbl + " SET custom_patient_id = '2026-17037' WHERE custom_patient_id = '2026-4520'");
+                } catch (Exception ignored) {}
+            }
+        } catch (Exception e) {
+            System.err.println("Error updating asothai to 2026-17037: " + e.getMessage());
+        }
+        result.put("asothaiUpdated_17037", asothaiUpdated);
 
         // 4. Sync missing active patients (including 2026-23665 SIVANESAN)
         int syncedActive = syncActivePatientsFromMaster();

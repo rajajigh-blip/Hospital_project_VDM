@@ -1357,15 +1357,118 @@ const AdminDashboard = () => {
   const [loadingMissingIp, setLoadingMissingIp] = useState(false);
   const [missingIpError, setMissingIpError] = useState('');
   const [missingIpFilterQuery, setMissingIpFilterQuery] = useState('');
+  const [showMissingInRecordsTable, setShowMissingInRecordsTable] = useState(false);
   const missingIpDropdownRef = useRef(null);
+
+  const computeMissingIpNumbersFromList = (patientsList = [], targetYear = 2026) => {
+    const prefix = `${targetYear}-`;
+    const MIN_VALID_IP = 17034;
+    const existingMap = new Map();
+
+    for (const p of patientsList) {
+      if (p && p.patientId && String(p.patientId).startsWith(prefix)) {
+        const match = String(p.patientId).match(/(\d+)/g);
+        if (match && match.length >= 2) {
+          const num = parseInt(match[1], 10);
+          if (!isNaN(num) && num >= MIN_VALID_IP) {
+            if (!existingMap.has(num)) {
+              existingMap.set(num, {
+                name: p.patientName ? String(p.patientName).trim() : '',
+                date: p.admissionDate ? String(p.admissionDate).trim() : '',
+                ward: p.wardName ? String(p.wardName).trim() : ''
+              });
+            }
+          }
+        }
+      }
+    }
+
+    let highestIp = MIN_VALID_IP;
+    for (const num of existingMap.keys()) {
+      if (num > highestIp) highestIp = num;
+    }
+
+    const missingList = [];
+    let slNo = 1;
+    for (let candidate = MIN_VALID_IP; candidate <= highestIp; candidate++) {
+      if (!existingMap.has(candidate)) {
+        let prev = candidate - 1;
+        while (prev >= MIN_VALID_IP && !existingMap.has(prev)) prev--;
+        let next = candidate + 1;
+        while (next <= highestIp && !existingMap.has(next)) next++;
+
+        let prevText = '';
+        let nextText = '';
+        let approxDate = '';
+
+        if (existingMap.has(prev)) {
+          const m = existingMap.get(prev);
+          prevText = `${prefix}${prev}${m.name ? ` (${m.name})` : ''}`;
+          if (m.date) approxDate = m.date;
+        }
+        if (existingMap.has(next)) {
+          const m = existingMap.get(next);
+          nextText = `${prefix}${next}${m.name ? ` (${m.name})` : ''}`;
+          if (!approxDate && m.date) approxDate = m.date;
+        }
+
+        let gapContext = 'தொடரின் தொடக்கத்தில்';
+        if (prevText && nextText) {
+          gapContext = `${prevText} மற்றும் ${nextText} ஆகிய எண்களுக்கு இடையில்`;
+        } else if (prevText) {
+          gapContext = `${prevText} எண்ணிற்குப் பிறகு`;
+        }
+
+        missingList.push({
+          slNo: slNo++,
+          missingIpNumber: candidate,
+          formattedIpNumber: `${prefix}${candidate}`,
+          status: 'MISSING',
+          prevIp: `${prefix}${prev}`,
+          nextIp: `${prefix}${next}`,
+          approximateDate: approxDate,
+          gapContext
+        });
+      }
+    }
+
+    return {
+      validSeriesStart: MIN_VALID_IP,
+      currentHighestIpNo: highestIp,
+      currentHighestFormatted: `${prefix}${highestIp}`,
+      totalMissingIpNumbers: missingList.length,
+      missingList,
+      year: targetYear
+    };
+  };
 
   const fetchMissingIpNumbers = async (year = 2026) => {
     setLoadingMissingIp(true);
     setMissingIpError('');
     try {
-      const res = await fetch(`${API_BASE_URL}/api/patients/missing-ip-numbers?year=${year}`);
-      if (res.ok) {
-        const data = await res.json();
+      let data = null;
+      try {
+        const res = await fetch(`${API_BASE_URL}/api/patients/missing-ip-numbers?year=${year}`);
+        if (res.ok) {
+          const json = await res.json();
+          if (json && json.missingList && json.missingList.length > 0) {
+            data = json;
+          }
+        }
+      } catch (backendErr) {
+        console.warn('Direct missing IP endpoint error, falling back to master scan:', backendErr);
+      }
+
+      if (!data || !data.missingList) {
+        // Fallback: authoritatively scan master admissions
+        const masterRes = await fetch(`${API_BASE_URL}/api/patients/master-admissions`);
+        if (masterRes.ok) {
+          const masterList = await masterRes.json();
+          data = computeMissingIpNumbersFromList(masterList, year);
+        }
+      }
+
+      if (data) {
         setMissingIpData(data);
       } else {
         setMissingIpError('Failed to load missing IP numbers');
@@ -3150,7 +3253,52 @@ const isPatientActive = (p) => {
 
   // Memoized datasets sorted in descending order (இறங்கு வரிசை Z-A, 10,9,8,7,6...)
   const sortedFilteredPatients = React.useMemo(() => {
-    return [...filteredPatients].sort((a, b) => {
+    let list = [...filteredPatients];
+
+    // If showMissingInRecordsTable is active or user searched for a missing IP:
+    const missingItems = missingIpData?.missingList || [];
+    const searchTrim = (patientsQuery || '').trim();
+    const matchesAnyMissing = searchTrim && missingItems.some(m => 
+      String(m.missingIpNumber).includes(searchTrim) || 
+      String(m.formattedIpNumber).includes(searchTrim)
+    );
+
+    if ((showMissingInRecordsTable || matchesAnyMissing) && missingItems.length > 0) {
+      const missingToAdd = (showMissingInRecordsTable && !searchTrim)
+        ? missingItems
+        : missingItems.filter(m => 
+            !searchTrim || 
+            String(m.missingIpNumber).includes(searchTrim) || 
+            String(m.formattedIpNumber).includes(searchTrim)
+          );
+
+      const virtualMissingPatients = missingToAdd.map(m => ({
+        id: `missing-${m.missingIpNumber}`,
+        patientId: m.formattedIpNumber,
+        patientName: '⚠️ [விடுபட்ட பதிவு - Missing IP]',
+        age: '—',
+        gender: '—',
+        caseType: '—',
+        arNo: '—',
+        aadharNo: '—',
+        mobileNo: '—',
+        wardName: '—',
+        admissionDate: m.approximateDate || '—',
+        admissionTime: '—',
+        dischargeNumber: '—',
+        dischargeDate: '—',
+        dischargeTime: '—',
+        address: m.gapContext || 'விடுபட்ட IP எண்',
+        status: 'MISSING',
+        isMissingRecord: true,
+        gapContext: m.gapContext,
+        missingIpNumber: m.missingIpNumber
+      }));
+
+      list = [...list, ...virtualMissingPatients];
+    }
+
+    return list.sort((a, b) => {
       if (activeDuplicateFilter) {
         const dupCol = activeDuplicateFilter.column;
         const valA = getRecordColumnValue(a, dupCol);
@@ -3164,7 +3312,7 @@ const isPatientActive = (p) => {
       if (cmp !== 0) return cmp;
       return recordsSort.direction === 'desc' ? (b.id || 0) - (a.id || 0) : (a.id || 0) - (b.id || 0);
     });
-  }, [filteredPatients, recordsSort, activeDuplicateFilter]);
+  }, [filteredPatients, recordsSort, activeDuplicateFilter, showMissingInRecordsTable, patientsQuery, missingIpData]);
 
   const sortedFilteredActivePatients = React.useMemo(() => {
     return [...filteredActivePatients].sort((a, b) => {
@@ -4579,14 +4727,15 @@ const isPatientActive = (p) => {
                   }
 
                   return (
-                    <div style={{ border: '1px solid #e2e8f0', borderRadius: '8px', overflow: 'hidden', backgroundColor: '#ffffff', maxHeight: '380px', overflowY: 'auto' }}>
+                    <div style={{ border: '1px solid #e2e8f0', borderRadius: '8px', overflow: 'hidden', backgroundColor: '#ffffff', maxHeight: '420px', overflowY: 'auto' }}>
                       <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px', textAlign: 'left' }}>
                         <thead>
                           <tr style={{ backgroundColor: '#f1f5f9', color: '#334155', borderBottom: '2px solid #cbd5e1', position: 'sticky', top: 0, zIndex: 5 }}>
-                            <th style={{ padding: '10px 14px', width: '80px' }}>Sl.No</th>
-                            <th style={{ padding: '10px 14px' }}>Missing IP Number</th>
-                            <th style={{ padding: '10px 14px' }}>Formatted IP (Year-IP)</th>
-                            <th style={{ padding: '10px 14px', width: '130px', textAlign: 'center' }}>Status</th>
+                            <th style={{ padding: '10px 14px', width: '60px' }}>Sl.No</th>
+                            <th style={{ padding: '10px 14px', width: '150px' }}>Missing IP Number</th>
+                            <th style={{ padding: '10px 14px', width: '120px' }}>தோராய தேதி (Date)</th>
+                            <th style={{ padding: '10px 14px' }}>விடுபட்ட இடம் / Gap Context</th>
+                            <th style={{ padding: '10px 14px', width: '110px', textAlign: 'center' }}>Status</th>
                           </tr>
                         </thead>
                         <tbody>
@@ -4594,10 +4743,13 @@ const isPatientActive = (p) => {
                             <tr key={item.missingIpNumber || idx} style={{ borderBottom: '1px solid #f1f5f9', backgroundColor: idx % 2 === 0 ? '#ffffff' : '#fafaf9' }}>
                               <td style={{ padding: '8px 14px', fontWeight: '600', color: '#64748b' }}>{item.slNo}</td>
                               <td style={{ padding: '8px 14px', fontWeight: '800', color: '#dc2626', fontSize: '14px', fontFamily: 'monospace' }}>
-                                {item.missingIpNumber}
-                              </td>
-                              <td style={{ padding: '8px 14px', fontWeight: '600', color: '#1e293b' }}>
                                 {item.formattedIpNumber}
+                              </td>
+                              <td style={{ padding: '8px 14px', fontWeight: '600', color: '#475569' }}>
+                                {item.approximateDate || '—'}
+                              </td>
+                              <td style={{ padding: '8px 14px', fontWeight: '500', color: '#92400e' }}>
+                                📍 {item.gapContext || '—'}
                               </td>
                               <td style={{ padding: '8px 14px', textAlign: 'center' }}>
                                 <span style={{ backgroundColor: '#fee2e2', color: '#991b1b', border: '1px solid #fca5a5', padding: '3px 10px', borderRadius: '12px', fontSize: '11px', fontWeight: '800', letterSpacing: '0.5px' }}>
@@ -5247,6 +5399,30 @@ const isPatientActive = (p) => {
                           <button 
                             type="button"
                             className="btn no-print"
+                            onClick={() => setShowMissingInRecordsTable(prev => !prev)}
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '0.45rem',
+                              backgroundColor: showMissingInRecordsTable ? '#fef08a' : '#f8fafc',
+                              color: showMissingInRecordsTable ? '#854d0e' : '#334155',
+                              border: showMissingInRecordsTable ? '2px solid #eab308' : '1px solid #cbd5e1',
+                              borderRadius: '6px',
+                              padding: '0.55rem 0.9rem',
+                              fontWeight: '700',
+                              fontSize: '0.85rem',
+                              cursor: 'pointer',
+                              boxShadow: '0 1px 3px rgba(0,0,0,0.08)'
+                            }}
+                            title="Toggle Missing IP Numbers in table / விடுபட்ட IP எண்களை அட்டவணையில் காட்டு"
+                          >
+                            <span style={{ fontSize: '14px' }}>{showMissingInRecordsTable ? '☑️' : '◻️'}</span>
+                            <span>விடுபட்ட IP எண்கள் ({missingIpData?.totalMissingIpNumbers ?? '0'})</span>
+                          </button>
+
+                          <button 
+                            type="button"
+                            className="btn no-print"
                             onClick={handleOpenMissingIpModal}
                             style={{
                               display: 'inline-flex',
@@ -5315,48 +5491,103 @@ const isPatientActive = (p) => {
                             </tr>
                           </thead>
                           <tbody>
-                            {sortedFilteredPatients.map(patient => (
-                              <tr key={patient.id} style={{ borderBottom: '1px solid var(--border-color)' }}>
-                                <td style={{ padding: '1rem' }}>{patient.patientId || 'N/A'}</td>
-                                <td style={{ padding: '1rem', fontWeight: '500' }}>{patient.patientName}</td>
-                                <td style={{ padding: '1rem' }}>{patient.age}</td>
-                                <td style={{ padding: '1rem' }}>{patient.gender || 'N/A'}</td>
-                                <td style={{ padding: '1rem' }}>{patient.caseType || 'N/A'}</td>
-                                <td style={{ padding: '1rem' }}>{patient.arNo || 'N/A'}</td>
-                                <td style={{ padding: '1rem' }}>{patient.aadharNo || 'N/A'}</td>
-                                <td style={{ padding: '1rem' }}>{patient.mobileNo}</td>
-                                <td style={{ padding: '1rem' }}>{patient.wardName}</td>
-                                <td style={{ padding: '1rem' }}>{patient.admissionDate}</td>
-                                <td style={{ padding: '1rem' }}>{formatTime12Hour(patient.admissionTime)}</td>
-                                <td style={{ padding: '1rem', color: '#b45309', fontWeight: '500' }}>{patient.dischargeNumber || '—'}</td>
-                                <td style={{ padding: '1rem', color: '#16a34a', fontWeight: '500' }}>{patient.dischargeDate || '—'}</td>
-                                <td style={{ padding: '1rem', color: '#16a34a', fontWeight: '500' }}>{patient.dischargeTime ? formatTime12Hour(patient.dischargeTime) : '—'}</td>
-                                <td style={{ padding: '1rem' }}>{patient.occupation || 'N/A'}</td>
-                                <td style={{ padding: '1rem' }}>{patient.income || 'N/A'}</td>
-                                <td style={{ padding: '1rem' }}>{patient.motherName || 'N/A'}</td>
-                                <td style={{ padding: '1rem' }}>{patient.motherIpNo || '—'}</td>
-                                <td style={{ padding: '1rem' }}>{patient.isNewborn ? (patient.gender || '—') : '—'}</td>
-                                <td style={{ padding: '1rem' }}>{patient.dateOfBirth || '—'}</td>
-                                <td style={{ padding: '1rem' }}>{patient.timeOfBirth || '—'}</td>
-                                <td style={{ padding: '1rem' }}>{patient.birthWeight || '—'}</td>
-                                <td style={{ padding: '1rem' }}>{patient.babyLength || '—'}</td>
-                                <td style={{ padding: '1rem' }}>{patient.headCircumference || '—'}</td>
-                                <td style={{ padding: '1rem' }}>{patient.deliveryType || '—'}</td>
-                                <td style={{ padding: '1rem' }}>{patient.placeOfBirth || '—'}</td>
+                            {sortedFilteredPatients.map(patient => {
+                              if (patient.isMissingRecord) {
+                                return (
+                                  <tr key={patient.id} style={{ borderBottom: '2px solid #fde68a', backgroundColor: '#fffbeb' }}>
+                                    <td style={{ padding: '1rem', fontWeight: '800', color: '#dc2626', fontFamily: 'monospace', fontSize: '1.05rem' }}>
+                                      {patient.patientId} ⚠️
+                                    </td>
+                                    <td style={{ padding: '1rem', fontWeight: '700', color: '#b45309' }}>
+                                      {patient.patientName}
+                                    </td>
+                                    <td style={{ padding: '1rem', color: '#94a3b8' }}>—</td>
+                                    <td style={{ padding: '1rem', color: '#94a3b8' }}>—</td>
+                                    <td style={{ padding: '1rem', color: '#94a3b8' }}>—</td>
+                                    <td style={{ padding: '1rem', color: '#94a3b8' }}>—</td>
+                                    <td style={{ padding: '1rem', color: '#94a3b8' }}>—</td>
+                                    <td style={{ padding: '1rem', color: '#94a3b8' }}>—</td>
+                                    <td style={{ padding: '1rem', color: '#94a3b8' }}>—</td>
+                                    <td style={{ padding: '1rem', color: '#b45309', fontWeight: '700' }}>{patient.admissionDate}</td>
+                                    <td style={{ padding: '1rem', color: '#94a3b8' }}>—</td>
+                                    <td style={{ padding: '1rem', color: '#94a3b8' }}>—</td>
+                                    <td style={{ padding: '1rem', color: '#94a3b8' }}>—</td>
+                                    <td style={{ padding: '1rem', color: '#94a3b8' }}>—</td>
+                                    <td style={{ padding: '1rem', color: '#94a3b8' }}>—</td>
+                                    <td style={{ padding: '1rem', color: '#94a3b8' }}>—</td>
+                                    <td style={{ padding: '1rem', color: '#94a3b8' }}>—</td>
+                                    <td style={{ padding: '1rem', color: '#94a3b8' }}>—</td>
+                                    <td style={{ padding: '1rem', color: '#94a3b8' }}>—</td>
+                                    <td style={{ padding: '1rem', color: '#94a3b8' }}>—</td>
+                                    <td style={{ padding: '1rem', color: '#94a3b8' }}>—</td>
+                                    <td style={{ padding: '1rem', color: '#94a3b8' }}>—</td>
+                                    <td style={{ padding: '1rem', color: '#94a3b8' }}>—</td>
+                                    <td style={{ padding: '1rem', color: '#94a3b8' }}>—</td>
+                                    <td style={{ padding: '1rem', color: '#94a3b8' }}>—</td>
+                                    <td style={{ padding: '1rem', color: '#94a3b8' }}>—</td>
+                                    <td style={{ padding: '1rem', color: '#92400e', fontWeight: '600', maxWidth: '320px', whiteSpace: 'normal' }}>
+                                      📍 {patient.gapContext}
+                                    </td>
+                                    <td style={{ padding: '1rem' }}>
+                                      <span style={{
+                                        padding: '0.3rem 0.75rem',
+                                        borderRadius: '999px',
+                                        fontSize: '0.8rem',
+                                        fontWeight: '800',
+                                        backgroundColor: '#fee2e2',
+                                        color: '#991b1b',
+                                        border: '1.5px solid #fca5a5'
+                                      }}>
+                                        MISSING / விடுபட்டது
+                                      </span>
+                                    </td>
+                                    <td style={{ padding: '1rem', color: '#94a3b8' }}>—</td>
+                                  </tr>
+                                );
+                              }
 
-                                <td style={{ padding: '1rem', maxWidth: '250px', overflow: 'hidden', textOverflow: 'ellipsis' }} title={patient.address}>{patient.address || 'N/A'}</td>
-                                <td style={{ padding: '1rem' }}>
-                                  <span style={{
-                                    padding: '0.25rem 0.5rem',
-                                    borderRadius: '999px',
-                                    fontSize: '0.85rem',
-                                    fontWeight: '500',
-                                    backgroundColor: patient.status === 'ADMITTED' ? '#dcfce7' : '#f1f5f9',
-                                    color: patient.status === 'ADMITTED' ? '#166534' : '#475569'
-                                  }}>
-                                    {patient.status || 'N/A'}
-                                  </span>
-                                </td>
+                              return (
+                                <tr key={patient.id} style={{ borderBottom: '1px solid var(--border-color)' }}>
+                                  <td style={{ padding: '1rem' }}>{patient.patientId || 'N/A'}</td>
+                                  <td style={{ padding: '1rem', fontWeight: '500' }}>{patient.patientName}</td>
+                                  <td style={{ padding: '1rem' }}>{patient.age}</td>
+                                  <td style={{ padding: '1rem' }}>{patient.gender || 'N/A'}</td>
+                                  <td style={{ padding: '1rem' }}>{patient.caseType || 'N/A'}</td>
+                                  <td style={{ padding: '1rem' }}>{patient.arNo || 'N/A'}</td>
+                                  <td style={{ padding: '1rem' }}>{patient.aadharNo || 'N/A'}</td>
+                                  <td style={{ padding: '1rem' }}>{patient.mobileNo}</td>
+                                  <td style={{ padding: '1rem' }}>{patient.wardName}</td>
+                                  <td style={{ padding: '1rem' }}>{patient.admissionDate}</td>
+                                  <td style={{ padding: '1rem' }}>{formatTime12Hour(patient.admissionTime)}</td>
+                                  <td style={{ padding: '1rem', color: '#b45309', fontWeight: '500' }}>{patient.dischargeNumber || '—'}</td>
+                                  <td style={{ padding: '1rem', color: '#16a34a', fontWeight: '500' }}>{patient.dischargeDate || '—'}</td>
+                                  <td style={{ padding: '1rem', color: '#16a34a', fontWeight: '500' }}>{patient.dischargeTime ? formatTime12Hour(patient.dischargeTime) : '—'}</td>
+                                  <td style={{ padding: '1rem' }}>{patient.occupation || 'N/A'}</td>
+                                  <td style={{ padding: '1rem' }}>{patient.income || 'N/A'}</td>
+                                  <td style={{ padding: '1rem' }}>{patient.motherName || 'N/A'}</td>
+                                  <td style={{ padding: '1rem' }}>{patient.motherIpNo || '—'}</td>
+                                  <td style={{ padding: '1rem' }}>{patient.isNewborn ? (patient.gender || '—') : '—'}</td>
+                                  <td style={{ padding: '1rem' }}>{patient.dateOfBirth || '—'}</td>
+                                  <td style={{ padding: '1rem' }}>{patient.timeOfBirth || '—'}</td>
+                                  <td style={{ padding: '1rem' }}>{patient.birthWeight || '—'}</td>
+                                  <td style={{ padding: '1rem' }}>{patient.babyLength || '—'}</td>
+                                  <td style={{ padding: '1rem' }}>{patient.headCircumference || '—'}</td>
+                                  <td style={{ padding: '1rem' }}>{patient.deliveryType || '—'}</td>
+                                  <td style={{ padding: '1rem' }}>{patient.placeOfBirth || '—'}</td>
+
+                                  <td style={{ padding: '1rem', maxWidth: '250px', overflow: 'hidden', textOverflow: 'ellipsis' }} title={patient.address}>{patient.address || 'N/A'}</td>
+                                  <td style={{ padding: '1rem' }}>
+                                    <span style={{
+                                      padding: '0.25rem 0.5rem',
+                                      borderRadius: '999px',
+                                      fontSize: '0.85rem',
+                                      fontWeight: '500',
+                                      backgroundColor: patient.status === 'ADMITTED' ? '#dcfce7' : '#f1f5f9',
+                                      color: patient.status === 'ADMITTED' ? '#166534' : '#475569'
+                                    }}>
+                                      {patient.status || 'N/A'}
+                                    </span>
+                                  </td>
                                 <td style={{ padding: '1rem' }}>
                                   {patient.caseFileName ? (
                                     <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
@@ -5393,7 +5624,8 @@ const isPatientActive = (p) => {
                                   )}
                                 </td>
                               </tr>
-                            ))}
+                            );
+                          })}
                           </tbody>
                         </table>
                       </DragScrollContainer>
@@ -8270,32 +8502,6 @@ const isPatientActive = (p) => {
                                   }
                                   return null;
                                 })()}
-
-                                {/* Quick Dropdown Button for Missing IP Numbers */}
-                                <div style={{ marginTop: '5px' }}>
-                                  <button
-                                    type="button"
-                                    onClick={handleToggleMissingIpDropdown}
-                                    className="no-print"
-                                    style={{
-                                      backgroundColor: '#fef08a',
-                                      color: '#991b1b',
-                                      border: '1.5px solid #facc15',
-                                      borderRadius: '5px',
-                                      padding: '3px 9px',
-                                      fontSize: '11px',
-                                      fontWeight: '700',
-                                      cursor: 'pointer',
-                                      display: 'inline-flex',
-                                      alignItems: 'center',
-                                      gap: '4px',
-                                      boxShadow: '0 1px 3px rgba(0,0,0,0.1)'
-                                    }}
-                                    title="View Missing IP Numbers / விடுபட்ட IP எண்கள்"
-                                  >
-                                    <span>⚠️</span> Missing IP Numbers ({missingIpData?.totalMissingIpNumbers ?? '...'}) ▾
-                                  </button>
-                                </div>
                               </div>
 
                               <div className="new-form-group">
