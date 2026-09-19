@@ -1951,6 +1951,35 @@ const AdminDashboard = () => {
   const [rangeGoToPage, setRangeGoToPage] = useState('1');
   const [pdfDownloading, setPdfDownloading] = useState(false);
 
+  // Dynamically auto-expand IP ranges when admissions exceed current range (Next 1000s blocks)
+  useEffect(() => {
+    let currentMaxSeq = 28000;
+    if (predictedNextId && typeof predictedNextId === 'string' && predictedNextId.includes('-')) {
+      const num = parseInt(predictedNextId.split('-')[1].replace(/\D/g, ''), 10);
+      if (!isNaN(num) && num > currentMaxSeq) {
+        currentMaxSeq = num;
+      }
+    }
+    if (patients && patients.length > 0) {
+      for (const p of patients) {
+        const raw = String(p.patientId || '');
+        if (raw.includes('-')) {
+          const num = parseInt(raw.split('-')[1].replace(/\D/g, ''), 10);
+          if (!isNaN(num) && num > currentMaxSeq) {
+            currentMaxSeq = num;
+          }
+        }
+      }
+    }
+    const newRanges = getIpRanges(currentMaxSeq);
+    setAvailableIpRanges(prev => {
+      if (prev.length !== newRanges.length) {
+        return newRanges;
+      }
+      return prev;
+    });
+  }, [predictedNextId, patients]);
+
   // Stats Modal States
   const [isStatsModalOpen, setIsStatsModalOpen] = useState(false);
   const [statsModalTitle, setStatsModalTitle] = useState('');
@@ -5765,7 +5794,7 @@ const isPatientActive = (p) => {
                           Select IP Number Range:
                         </label>
                         <select
-                          value={selectedIpRange.from}
+                          value={selectedIpRange ? selectedIpRange.from : 27001}
                           onChange={(e) => {
                             const found = availableIpRanges.find(r => r.from === Number(e.target.value));
                             if (found) {
