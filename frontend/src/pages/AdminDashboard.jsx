@@ -36,6 +36,7 @@ import AdmissionReport from '../components/reports/AdmissionReport';
 import DietReport from '../components/reports/DietReport';
 import DischargeReport from '../components/reports/DischargeReport';
 import { DIET_ITEM_MASTER, calculateDietSupplies } from '../utils/activePatientsHelper';
+import MonthlyDietSheetModal from '../components/diet/MonthlyDietSheetModal';
 
 const OCCUPATION_OPTIONS = {
   "Student": ["School Student", "College Student", "Diploma Student", "Coaching / Training"],
@@ -12392,6 +12393,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
   const [currentPage, setCurrentPage] = React.useState(1);
   const [isPrinting, setIsPrinting] = React.useState(false);
   const [activeContractorModal, setActiveContractorModal] = React.useState(null); // null, 1, 2, 3, 'ALL'
+  const [showMonthlySheetModal, setShowMonthlySheetModal] = React.useState(false);
   const rowsPerPage = 50;
 
   const handleSendEmail = async () => {
@@ -12710,6 +12712,29 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
             <span style={{ backgroundColor: '#fef3c7', color: '#92400e', border: '1px solid #fde68a', padding: '0.35rem 0.75rem', borderRadius: '6px', fontSize: '0.9rem', fontWeight: 600 }}>
               Egg Count (மகப்பேறு/குடும்பநலம்): <strong>{totalEggPatientsCount}</strong>
             </span>
+            <button
+              type="button"
+              onClick={() => setShowMonthlySheetModal(true)}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.45rem',
+                backgroundColor: '#ffffff',
+                color: '#dc2626',
+                border: '2px solid #dc2626',
+                borderRadius: '7px',
+                padding: '0.4rem 1.1rem',
+                fontWeight: '800',
+                fontSize: '0.95rem',
+                cursor: 'pointer',
+                marginLeft: '0.5rem',
+                boxShadow: '0 2px 5px rgba(220, 38, 38, 0.15)',
+                transition: 'all 0.2s ease'
+              }}
+              title="Open Monthly Diet Sheet (மாதாந்திர உணவு விவரத் தாள்)"
+            >
+              📅 Monthly Sheet
+            </button>
           </div>
         </div>
 
