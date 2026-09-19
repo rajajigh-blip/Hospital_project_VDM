@@ -26,7 +26,8 @@ import {
   Copy,
   ArrowRightCircle,
   Search,
-  RotateCcw
+  RotateCcw,
+  Clock
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import jsPDF from 'jspdf';
