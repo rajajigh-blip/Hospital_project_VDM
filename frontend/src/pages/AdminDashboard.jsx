@@ -119,6 +119,8 @@ const DragScrollContainer = ({ children, className, style }) => {
   const [canScrollRight, setCanScrollRight] = React.useState(false);
   const [isLeftHovered, setIsLeftHovered] = React.useState(false);
   const [isRightHovered, setIsRightHovered] = React.useState(false);
+  const [isUpHovered, setIsUpHovered] = React.useState(false);
+  const [isDownHovered, setIsDownHovered] = React.useState(false);
 
   const checkScroll = () => {
     const container = containerRef.current;
@@ -203,38 +205,52 @@ const DragScrollContainer = ({ children, className, style }) => {
     document.addEventListener('mouseup', handleMouseUp);
   };
 
+
   const scrollLeftBtn = () => {
     const container = containerRef.current;
     if (container) {
-      container.scrollBy({ left: -300, behavior: 'smooth' });
+      container.scrollBy({ left: -350, behavior: 'smooth' });
     }
   };
 
   const scrollRightBtn = () => {
     const container = containerRef.current;
     if (container) {
-      container.scrollBy({ left: 300, behavior: 'smooth' });
+      container.scrollBy({ left: 350, behavior: 'smooth' });
     }
   };
 
-  const btnBaseStyle = {
+  const scrollUpBtn = () => {
+    window.scrollBy({ top: -350, behavior: 'smooth' });
+    if (containerRef.current) {
+      containerRef.current.scrollBy({ top: -300, behavior: 'smooth' });
+    }
+  };
+
+  const scrollDownBtn = () => {
+    window.scrollBy({ top: 350, behavior: 'smooth' });
+    if (containerRef.current) {
+      containerRef.current.scrollBy({ top: 300, behavior: 'smooth' });
+    }
+  };
+
+  const btnRedBaseStyle = {
     position: 'absolute',
-    top: '50%',
-    transform: 'translateY(-50%)',
-    zIndex: 10,
-    width: '40px',
-    height: '40px',
+    zIndex: 25,
+    width: '38px',
+    height: '38px',
     borderRadius: '50%',
-    backgroundColor: 'white',
-    border: '1px solid #cbd5e1',
-    boxShadow: '0 4px 10px rgba(0, 0, 0, 0.15)',
+    backgroundColor: '#ef4444',
+    border: '2px solid #b91c1c',
+    boxShadow: '0 4px 12px rgba(220, 38, 38, 0.45)',
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'center',
     cursor: 'pointer',
-    fontSize: '1rem',
-    color: '#1e293b',
-    transition: 'all 0.25s cubic-bezier(0.4, 0, 0.2, 1)',
+    fontSize: '1.05rem',
+    fontWeight: 'bold',
+    color: '#ffffff',
+    transition: 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
     outline: 'none',
     userSelect: 'none',
     boxSizing: 'border-box'
@@ -242,27 +258,26 @@ const DragScrollContainer = ({ children, className, style }) => {
 
   return (
     <div className="drag-scroll-wrapper" style={{ position: 'relative', width: '100%' }}>
-      {/* Smooth Scroll Left Button */}
-      {canScrollLeft && (
-        <button
-          onClick={scrollLeftBtn}
-          onMouseEnter={() => setIsLeftHovered(true)}
-          onMouseLeave={() => setIsLeftHovered(false)}
-          className="scroll-btn scroll-btn-left no-print"
-          style={{
-            ...btnBaseStyle,
-            left: '10px',
-            transform: isLeftHovered ? 'translateY(-50%) scale(1.15)' : 'translateY(-50%)',
-            backgroundColor: isLeftHovered ? '#3b82f6' : 'white',
-            borderColor: isLeftHovered ? '#2563eb' : '#cbd5e1',
-            color: isLeftHovered ? 'white' : '#1e293b',
-            boxShadow: isLeftHovered ? '0 6px 15px rgba(59, 130, 246, 0.4)' : '0 4px 10px rgba(0, 0, 0, 0.15)'
-          }}
-          title="Scroll Left"
-        >
-          ◀
-        </button>
-      )}
+      {/* 1. Red Left Scroll Button (Left Side) */}
+      <button
+        type="button"
+        onClick={scrollLeftBtn}
+        onMouseEnter={() => setIsLeftHovered(true)}
+        onMouseLeave={() => setIsLeftHovered(false)}
+        className="scroll-btn scroll-btn-left no-print"
+        style={{
+          ...btnRedBaseStyle,
+          left: '8px',
+          top: '50%',
+          transform: isLeftHovered ? 'translateY(-50%) scale(1.18)' : 'translateY(-50%)',
+          backgroundColor: isLeftHovered ? '#dc2626' : '#ef4444',
+          borderColor: '#991b1b',
+          boxShadow: isLeftHovered ? '0 6px 18px rgba(185, 28, 28, 0.65)' : '0 4px 12px rgba(220, 38, 38, 0.45)'
+        }}
+        title="Scroll Left / இடதுபுறம் நகர்த்த"
+      >
+        ◀
+      </button>
 
       {/* Scrollable Container */}
       <div
@@ -279,27 +294,68 @@ const DragScrollContainer = ({ children, className, style }) => {
         {children}
       </div>
 
-      {/* Smooth Scroll Right Button */}
-      {canScrollRight && (
-        <button
-          onClick={scrollRightBtn}
-          onMouseEnter={() => setIsRightHovered(true)}
-          onMouseLeave={() => setIsRightHovered(false)}
-          className="scroll-btn scroll-btn-right no-print"
-          style={{
-            ...btnBaseStyle,
-            right: '10px',
-            transform: isRightHovered ? 'translateY(-50%) scale(1.15)' : 'translateY(-50%)',
-            backgroundColor: isRightHovered ? '#3b82f6' : 'white',
-            borderColor: isRightHovered ? '#2563eb' : '#cbd5e1',
-            color: isRightHovered ? 'white' : '#1e293b',
-            boxShadow: isRightHovered ? '0 6px 15px rgba(59, 130, 246, 0.4)' : '0 4px 10px rgba(0, 0, 0, 0.15)'
-          }}
-          title="Scroll Right"
-        >
-          ▶
-        </button>
-      )}
+      {/* 2. Red Right Scroll Button (Right Side) */}
+      <button
+        type="button"
+        onClick={scrollRightBtn}
+        onMouseEnter={() => setIsRightHovered(true)}
+        onMouseLeave={() => setIsRightHovered(false)}
+        className="scroll-btn scroll-btn-right no-print"
+        style={{
+          ...btnRedBaseStyle,
+          right: '8px',
+          top: '50%',
+          transform: isRightHovered ? 'translateY(-50%) scale(1.18)' : 'translateY(-50%)',
+          backgroundColor: isRightHovered ? '#dc2626' : '#ef4444',
+          borderColor: '#991b1b',
+          boxShadow: isRightHovered ? '0 6px 18px rgba(185, 28, 28, 0.65)' : '0 4px 12px rgba(220, 38, 38, 0.45)'
+        }}
+        title="Scroll Right / வலதுபுறம் நகர்த்த"
+      >
+        ▶
+      </button>
+
+      {/* 3. Red Above/Up Scroll Button (Bottom Right) */}
+      <button
+        type="button"
+        onClick={scrollUpBtn}
+        onMouseEnter={() => setIsUpHovered(true)}
+        onMouseLeave={() => setIsUpHovered(false)}
+        className="scroll-btn scroll-btn-up no-print"
+        style={{
+          ...btnRedBaseStyle,
+          right: '54px',
+          bottom: '8px',
+          transform: isUpHovered ? 'scale(1.18)' : 'scale(1)',
+          backgroundColor: isUpHovered ? '#dc2626' : '#ef4444',
+          borderColor: '#991b1b',
+          boxShadow: isUpHovered ? '0 6px 18px rgba(185, 28, 28, 0.65)' : '0 4px 12px rgba(220, 38, 38, 0.45)'
+        }}
+        title="Scroll Up (Above Side) / மேலே செல்ல"
+      >
+        ▲
+      </button>
+
+      {/* 4. Red Under/Down Scroll Button (Bottom Right) */}
+      <button
+        type="button"
+        onClick={scrollDownBtn}
+        onMouseEnter={() => setIsDownHovered(true)}
+        onMouseLeave={() => setIsDownHovered(false)}
+        className="scroll-btn scroll-btn-down no-print"
+        style={{
+          ...btnRedBaseStyle,
+          right: '8px',
+          bottom: '8px',
+          transform: isDownHovered ? 'scale(1.18)' : 'scale(1)',
+          backgroundColor: isDownHovered ? '#dc2626' : '#ef4444',
+          borderColor: '#991b1b',
+          boxShadow: isDownHovered ? '0 6px 18px rgba(185, 28, 28, 0.65)' : '0 4px 12px rgba(220, 38, 38, 0.45)'
+        }}
+        title="Scroll Down (Under Side) / கீழே செல்ல"
+      >
+        ▼
+      </button>
     </div>
   );
 };
@@ -1293,6 +1349,67 @@ const AdminDashboard = () => {
   
   // Discharge Register Print State
   const [showRegisterPrintModal, setShowRegisterPrintModal] = useState(false);
+
+  // Missing IP States
+  const [showMissingIpModal, setShowMissingIpModal] = useState(false);
+  const [isMissingIpDropdownOpen, setIsMissingIpDropdownOpen] = useState(false);
+  const [missingIpData, setMissingIpData] = useState(null);
+  const [loadingMissingIp, setLoadingMissingIp] = useState(false);
+  const [missingIpError, setMissingIpError] = useState('');
+  const [missingIpFilterQuery, setMissingIpFilterQuery] = useState('');
+  const missingIpDropdownRef = useRef(null);
+
+  const fetchMissingIpNumbers = async (year = 2026) => {
+    setLoadingMissingIp(true);
+    setMissingIpError('');
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/patients/missing-ip-numbers?year=${year}`);
+      if (res.ok) {
+        const data = await res.json();
+        setMissingIpData(data);
+      } else {
+        setMissingIpError('Failed to load missing IP numbers');
+      }
+    } catch (err) {
+      console.error('Error fetching missing IP numbers:', err);
+      setMissingIpError('Network error connecting to server');
+    } finally {
+      setLoadingMissingIp(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchMissingIpNumbers();
+  }, []);
+
+  useEffect(() => {
+    const handleClickOutsideMissingIp = (event) => {
+      if (missingIpDropdownRef.current && !missingIpDropdownRef.current.contains(event.target)) {
+        setIsMissingIpDropdownOpen(false);
+      }
+    };
+    if (isMissingIpDropdownOpen) {
+      document.addEventListener('mousedown', handleClickOutsideMissingIp);
+    }
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutsideMissingIp);
+    };
+  }, [isMissingIpDropdownOpen]);
+
+  const handleToggleMissingIpDropdown = () => {
+    if (!isMissingIpDropdownOpen && !missingIpData) {
+      fetchMissingIpNumbers();
+    }
+    setIsMissingIpDropdownOpen(prev => !prev);
+  };
+
+  const handleOpenMissingIpModal = () => {
+    setIsMissingIpDropdownOpen(false);
+    setShowMissingIpModal(true);
+    if (!missingIpData) {
+      fetchMissingIpNumbers();
+    }
+  };
 
   // Global Print Prompt State
   const [showPrintPrompt, setShowPrintPrompt] = useState(false);
@@ -2661,12 +2778,20 @@ const AdminDashboard = () => {
   }, [activeTab, patientsPage, patientsQuery, dischargePage, dischargeQuery, activePatientsPage, activePatientsQuery, recordMovementPage, recordMovementQuery, rowsPerPage]);
 
   const fetchNextId = async () => {
-    const fallbackId = `${new Date().getFullYear()}-1001`;
+    const currentYear = new Date().getFullYear();
+    const fallbackId = `${currentYear}-17036`;
     try {
       const response = await fetch(`${API_BASE_URL}/api/patients/next-id`);
       if (response.ok) {
         const data = await response.text();
-        setPredictedNextId(data && data.trim() && data !== 'Unknown' ? data.trim() : fallbackId);
+        let nextId = data && data.trim() && data !== 'Unknown' ? data.trim() : fallbackId;
+        if (nextId.includes('-')) {
+          const num = parseInt(nextId.split('-')[1].replace(/\D/g, ''), 10);
+          if (!isNaN(num) && num < 17036) {
+            nextId = `${currentYear}-17036`;
+          }
+        }
+        setPredictedNextId(nextId);
       } else {
         setPredictedNextId(fallbackId);
       }
@@ -3293,6 +3418,24 @@ const isPatientActive = (p) => {
         setFormErrors(errors);
         setIsSubmitting(false);
         return;
+      }
+
+      // Validate IP Number: 1–17035 are permanently blocked! Valid series begins at 17036.
+      const candidateIp = manualPatientId ? formData.patientId : predictedNextId;
+      if (candidateIp) {
+        let numericIp = -1;
+        const clean = String(candidateIp).trim();
+        if (clean.includes('-')) {
+          const parts = clean.split('-');
+          numericIp = parseInt(parts[parts.length - 1].replace(/\D/g, ''), 10);
+        } else {
+          numericIp = parseInt(clean.replace(/\D/g, ''), 10);
+        }
+        if (!isNaN(numericIp) && numericIp > 0 && numericIp < 17036) {
+          alert("Invalid IP Number: IP Numbers 1–17035 are permanently blocked. Valid IP Number series starts from 17036.");
+          setIsSubmitting(false);
+          return;
+        }
       }
 
       setFormErrors({});
@@ -4282,6 +4425,213 @@ const isPatientActive = (p) => {
           </div>
         )}
 
+        {showMissingIpModal && (
+          <div className="modal-overlay no-print" style={{ zIndex: 600, backgroundColor: 'rgba(15, 23, 42, 0.75)', display: 'flex', alignItems: 'center', justifyContent: 'center', position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, padding: '1rem' }}>
+            <div className="modal-content" style={{ maxWidth: '820px', width: '100%', maxHeight: '90vh', backgroundColor: '#FFFFFF', color: '#1e293b', borderRadius: '12px', boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.25)', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
+              
+              {/* Header */}
+              <div className="modal-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', backgroundColor: '#b45309', padding: '1rem 1.5rem', color: '#FFFFFF', background: 'linear-gradient(135deg, #b45309 0%, #d97706 100%)' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                  <span style={{ fontSize: '1.4rem' }}>⚠️</span>
+                  <div>
+                    <h3 style={{ margin: 0, fontSize: '1.2rem', fontWeight: '700', color: '#ffffff', letterSpacing: '0.3px' }}>
+                      MISSING IP NUMBER REPORT / விடுபட்ட IP எண்கள் அறிக்கை
+                    </h3>
+                    <div style={{ fontSize: '0.8rem', opacity: 0.9, marginTop: '2px' }}>
+                      Government Hospital Vridhachalam • Continuous IP Sequence Verification
+                    </div>
+                  </div>
+                </div>
+                <button 
+                  type="button"
+                  className="close-btn" 
+                  onClick={() => setShowMissingIpModal(false)} 
+                  style={{ color: '#ffffff', background: 'rgba(255,255,255,0.2)', border: 'none', borderRadius: '50%', width: '32px', height: '32px', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.1rem', fontWeight: 'bold' }}
+                  title="Close"
+                >
+                  ✕
+                </button>
+              </div>
+
+              {/* Body */}
+              <div className="modal-body" style={{ padding: '1.25rem', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '1rem', backgroundColor: '#f8fafc' }}>
+                
+                {/* 3 Summary Badges / Stat Cards */}
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '12px' }}>
+                  <div style={{ backgroundColor: '#eff6ff', border: '1.5px solid #bfdbfe', borderRadius: '8px', padding: '12px', textAlign: 'center' }}>
+                    <div style={{ fontSize: '11px', fontWeight: '700', color: '#1e40af', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+                      Valid IP Series Starts From
+                    </div>
+                    <div style={{ fontSize: '22px', fontWeight: '800', color: '#1d4ed8', marginTop: '4px' }}>
+                      {missingIpData?.validSeriesStart || 17036}
+                    </div>
+                    <div style={{ fontSize: '10px', color: '#64748b', marginTop: '2px' }}>
+                      (1–17035 Permanently Blocked)
+                    </div>
+                  </div>
+
+                  <div style={{ backgroundColor: '#f0fdf4', border: '1.5px solid #bbf7d0', borderRadius: '8px', padding: '12px', textAlign: 'center' }}>
+                    <div style={{ fontSize: '11px', fontWeight: '700', color: '#166534', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+                      Current Highest IP No
+                    </div>
+                    <div style={{ fontSize: '22px', fontWeight: '800', color: '#15803d', marginTop: '4px' }}>
+                      {missingIpData?.currentHighestFormatted || missingIpData?.currentHighestIpNo || '...'}
+                    </div>
+                    <div style={{ fontSize: '10px', color: '#64748b', marginTop: '2px' }}>
+                      (Next Auto IP = Highest + 1)
+                    </div>
+                  </div>
+
+                  <div style={{ backgroundColor: '#fef2f2', border: '1.5px solid #fecaca', borderRadius: '8px', padding: '12px', textAlign: 'center' }}>
+                    <div style={{ fontSize: '11px', fontWeight: '700', color: '#991b1b', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+                      Total Missing IP Numbers
+                    </div>
+                    <div style={{ fontSize: '22px', fontWeight: '800', color: '#dc2626', marginTop: '4px' }}>
+                      {loadingMissingIp ? '...' : (missingIpData?.totalMissingIpNumbers ?? 0)}
+                    </div>
+                    <div style={{ fontSize: '10px', color: '#64748b', marginTop: '2px' }}>
+                      (Scanned from 17036 to {missingIpData?.currentHighestIpNo || 'Highest'})
+                    </div>
+                  </div>
+                </div>
+
+                {/* Security and Administrative Note */}
+                <div style={{ backgroundColor: '#fffbeb', border: '1.5px solid #fde68a', borderRadius: '8px', padding: '10px 14px', display: 'flex', alignItems: 'flex-start', gap: '10px' }}>
+                  <span style={{ fontSize: '1.2rem', marginTop: '1px' }}>🔒</span>
+                  <div style={{ fontSize: '12px', color: '#92400e', lineHeight: '1.5' }}>
+                    <strong>மிக முக்கியமான பாதுகாப்பு விதிமுறை (Security Protocol):</strong>
+                    <br />
+                    இந்த Missing IP Number பட்டியல் என்பது <strong>Report / Identification Purpose</strong> மட்டுமே. இந்த விடுபட்ட எண்களை புதிய நோயாளி சேர்க்கைக்கு (New Admission) மென்பொருள் <strong>ஒருபோதும் தானாக வழங்காது</strong>. அடுத்த புதிய சேர்க்கை எப்போதும் <strong>MAX + 1</strong> என்ற அடிப்படையிலேயே தொடரும்.
+                  </div>
+                </div>
+
+                {/* Filter and Refresh Toolbar */}
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', backgroundColor: '#ffffff', padding: '10px', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexGrow: 1, maxWidth: '380px' }}>
+                    <input
+                      type="text"
+                      placeholder="Search missing IP number..."
+                      value={missingIpFilterQuery}
+                      onChange={(e) => setMissingIpFilterQuery(e.target.value)}
+                      style={{ width: '100%', padding: '6px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '13px' }}
+                    />
+                    {missingIpFilterQuery && (
+                      <button
+                        type="button"
+                        onClick={() => setMissingIpFilterQuery('')}
+                        style={{ border: 'none', background: 'none', cursor: 'pointer', color: '#64748b', fontSize: '12px' }}
+                      >
+                        Clear
+                      </button>
+                    )}
+                  </div>
+
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <button
+                      type="button"
+                      onClick={() => fetchMissingIpNumbers(2026)}
+                      disabled={loadingMissingIp}
+                      style={{ backgroundColor: '#f1f5f9', color: '#334155', border: '1px solid #cbd5e1', borderRadius: '6px', padding: '6px 12px', fontSize: '12px', fontWeight: '600', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '5px' }}
+                    >
+                      🔄 Refresh
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => window.print()}
+                      style={{ backgroundColor: '#475569', color: '#ffffff', border: 'none', borderRadius: '6px', padding: '6px 12px', fontSize: '12px', fontWeight: '600', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '5px' }}
+                    >
+                      🖨 Print Report
+                    </button>
+                  </div>
+                </div>
+
+                {/* Table Content */}
+                {loadingMissingIp ? (
+                  <div style={{ textAlign: 'center', padding: '2.5rem', color: '#64748b' }}>
+                    <div style={{ fontSize: '1.2rem', marginBottom: '8px' }}>⏳ Loading missing IP numbers...</div>
+                    <div style={{ fontSize: '12px' }}>Scanning hospital records starting from IP 17036...</div>
+                  </div>
+                ) : missingIpError ? (
+                  <div style={{ textAlign: 'center', padding: '2rem', color: '#ef4444', backgroundColor: '#fef2f2', borderRadius: '8px', border: '1px solid #fecaca' }}>
+                    ⚠️ {missingIpError}
+                  </div>
+                ) : (() => {
+                  const rawList = missingIpData?.missingList || [];
+                  const filtered = missingIpFilterQuery.trim()
+                    ? rawList.filter(item => 
+                        String(item.missingIpNumber).includes(missingIpFilterQuery.trim()) ||
+                        String(item.formattedIpNumber).includes(missingIpFilterQuery.trim())
+                      )
+                    : rawList;
+
+                  if (rawList.length === 0) {
+                    return (
+                      <div style={{ textAlign: 'center', padding: '2.5rem', backgroundColor: '#f0fdf4', borderRadius: '8px', border: '1.5px solid #86efac', color: '#166534' }}>
+                        <div style={{ fontSize: '2rem', marginBottom: '6px' }}>✅</div>
+                        <div style={{ fontSize: '1.1rem', fontWeight: '700' }}>
+                          வாழ்த்துக்கள்! எந்த ஒரு IP எண்ணும் விடுபடவில்லை!
+                        </div>
+                        <div style={{ fontSize: '13px', marginTop: '6px', color: '#15803d' }}>
+                          17036 முதல் {missingIpData?.currentHighestIpNo || 'Highest'} வரை அனைத்து IP எண்களும் வரிசையாக முறையாகப் பதிவு செய்யப்பட்டுள்ளன.
+                        </div>
+                      </div>
+                    );
+                  }
+
+                  return (
+                    <div style={{ border: '1px solid #e2e8f0', borderRadius: '8px', overflow: 'hidden', backgroundColor: '#ffffff', maxHeight: '380px', overflowY: 'auto' }}>
+                      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px', textAlign: 'left' }}>
+                        <thead>
+                          <tr style={{ backgroundColor: '#f1f5f9', color: '#334155', borderBottom: '2px solid #cbd5e1', position: 'sticky', top: 0, zIndex: 5 }}>
+                            <th style={{ padding: '10px 14px', width: '80px' }}>Sl.No</th>
+                            <th style={{ padding: '10px 14px' }}>Missing IP Number</th>
+                            <th style={{ padding: '10px 14px' }}>Formatted IP (Year-IP)</th>
+                            <th style={{ padding: '10px 14px', width: '130px', textAlign: 'center' }}>Status</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {filtered.map((item, idx) => (
+                            <tr key={item.missingIpNumber || idx} style={{ borderBottom: '1px solid #f1f5f9', backgroundColor: idx % 2 === 0 ? '#ffffff' : '#fafaf9' }}>
+                              <td style={{ padding: '8px 14px', fontWeight: '600', color: '#64748b' }}>{item.slNo}</td>
+                              <td style={{ padding: '8px 14px', fontWeight: '800', color: '#dc2626', fontSize: '14px', fontFamily: 'monospace' }}>
+                                {item.missingIpNumber}
+                              </td>
+                              <td style={{ padding: '8px 14px', fontWeight: '600', color: '#1e293b' }}>
+                                {item.formattedIpNumber}
+                              </td>
+                              <td style={{ padding: '8px 14px', textAlign: 'center' }}>
+                                <span style={{ backgroundColor: '#fee2e2', color: '#991b1b', border: '1px solid #fca5a5', padding: '3px 10px', borderRadius: '12px', fontSize: '11px', fontWeight: '800', letterSpacing: '0.5px' }}>
+                                  MISSING
+                                </span>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  );
+                })()}
+
+              </div>
+
+              {/* Footer */}
+              <div className="modal-footer" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', backgroundColor: '#f1f5f9', padding: '0.85rem 1.5rem', borderTop: '1px solid #cbd5e1' }}>
+                <div style={{ fontSize: '12px', color: '#64748b' }}>
+                  Series: 17036 – {missingIpData?.currentHighestIpNo || '...'} • Blocked: 1–17035
+                </div>
+                <button 
+                  type="button" 
+                  onClick={() => setShowMissingIpModal(false)}
+                  style={{ padding: '0.5rem 1.25rem', borderRadius: '6px', border: 'none', backgroundColor: '#475569', color: '#FFFFFF', cursor: 'pointer', fontWeight: '600', fontSize: '13px' }}
+                >
+                  Close (மூடுக)
+                </button>
+              </div>
+
+            </div>
+          </div>
+        )}
+
         {showReAdmitWizard && (() => {
           const selectedPatient = readmitMatches[selectedMatchIndex];
           const isAlreadyActive = selectedPatient && selectedPatient.status === 'ADMITTED';
@@ -4893,6 +5243,35 @@ const isPatientActive = (p) => {
                             <Copy size={18} />
                             <span>Duplicate Search</span>
                           </button>
+
+                          <button 
+                            type="button"
+                            className="btn no-print"
+                            onClick={handleOpenMissingIpModal}
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '0.5rem',
+                              backgroundColor: '#ffff00',
+                              color: '#991b1b',
+                              border: '2px solid #eab308',
+                              borderRadius: '6px',
+                              padding: '0.55rem 1rem',
+                              fontWeight: '700',
+                              fontSize: '0.9rem',
+                              cursor: 'pointer',
+                              boxShadow: '0 2px 4px rgba(234, 179, 8, 0.35)'
+                            }}
+                            title="Missing IP Number / விடுபட்ட IP எண்கள்"
+                          >
+                            <span>⚠️</span>
+                            <span>MISSING IP NUMBER (விடுபட்ட IP எண்கள்)</span>
+                            {missingIpData && missingIpData.totalMissingIpNumbers > 0 && (
+                              <span style={{ backgroundColor: '#dc2626', color: '#ffffff', borderRadius: '10px', padding: '1px 6px', fontSize: '11px', fontWeight: '800' }}>
+                                {missingIpData.totalMissingIpNumbers}
+                              </span>
+                            )}
+                          </button>
                           <button onClick={downloadAsExcel}  className="btn btn-primary" style={{ backgroundColor: '#107c41', borderColor: '#107c41', display: 'flex', alignItems: 'center', gap: '0.5rem', opacity: 1 }}>
                             <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg> Download Excel
                           </button>
@@ -5169,6 +5548,35 @@ const isPatientActive = (p) => {
                           >
                             <Copy size={18} />
                             <span>Duplicate Search</span>
+                          </button>
+
+                          <button 
+                            type="button"
+                            className="btn no-print"
+                            onClick={handleOpenMissingIpModal}
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '0.5rem',
+                              backgroundColor: '#ffff00',
+                              color: '#991b1b',
+                              border: '2px solid #eab308',
+                              borderRadius: '6px',
+                              padding: '0.55rem 1rem',
+                              fontWeight: '700',
+                              fontSize: '0.9rem',
+                              cursor: 'pointer',
+                              boxShadow: '0 2px 4px rgba(234, 179, 8, 0.35)'
+                            }}
+                            title="Missing IP Number / விடுபட்ட IP எண்கள்"
+                          >
+                            <span>⚠️</span>
+                            <span>MISSING IP NUMBER (விடுபட்ட IP எண்கள்)</span>
+                            {missingIpData && missingIpData.totalMissingIpNumbers > 0 && (
+                              <span style={{ backgroundColor: '#dc2626', color: '#ffffff', borderRadius: '10px', padding: '1px 6px', fontSize: '11px', fontWeight: '800' }}>
+                                {missingIpData.totalMissingIpNumbers}
+                              </span>
+                            )}
                           </button>
                           <button onClick={generateActiveReportPDF} className="btn btn-primary" style={{ backgroundColor: '#2563eb', borderColor: '#2563eb', display: 'flex', alignItems: 'center', gap: '0.5rem', opacity: 1 }}>
                             📄 PDF Report (A4)
@@ -7521,8 +7929,196 @@ const isPatientActive = (p) => {
 
                 {/* Header */}
                 <div className="new-adm-header">
-                  <div style={{ display: 'flex', alignItems: 'center' }}>
-                    {/* Empty left div for flex spacing */}
+                  <div ref={missingIpDropdownRef} style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+                    {/* Yellow Dropdown Button for Missing IP Number */}
+                    <button
+                      type="button"
+                      onClick={handleToggleMissingIpDropdown}
+                      className="no-print"
+                      style={{
+                        backgroundColor: '#ffff00',
+                        color: '#d00000',
+                        border: '2.5px solid #eab308',
+                        borderRadius: '8px',
+                        padding: '7px 16px',
+                        fontWeight: '900',
+                        fontSize: '15px',
+                        fontFamily: "'Segoe UI', Roboto, Helvetica, Arial, sans-serif",
+                        letterSpacing: '0.4px',
+                        cursor: 'pointer',
+                        boxShadow: '0 4px 12px rgba(234, 179, 8, 0.45)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                        transition: 'all 0.2s ease-in-out'
+                      }}
+                      onMouseEnter={(e) => {
+                        e.currentTarget.style.backgroundColor = '#fef08a';
+                        e.currentTarget.style.transform = 'scale(1.03)';
+                      }}
+                      onMouseLeave={(e) => {
+                        e.currentTarget.style.backgroundColor = '#ffff00';
+                        e.currentTarget.style.transform = 'scale(1)';
+                      }}
+                      title="Click to view Missing IP Numbers dropdown"
+                    >
+                      <span style={{ fontSize: '16px' }}>⚠️</span> Missing IP Number
+                      <span style={{ fontSize: '11px', marginLeft: '3px' }}>{isMissingIpDropdownOpen ? '▲' : '▼'}</span>
+                      {missingIpData && missingIpData.totalMissingIpNumbers > 0 && (
+                        <span style={{ backgroundColor: '#dc2626', color: '#ffffff', borderRadius: '10px', padding: '1px 7px', fontSize: '11px', fontWeight: '800', marginLeft: '4px' }}>
+                          {missingIpData.totalMissingIpNumbers}
+                        </span>
+                      )}
+                    </button>
+
+                    {/* Missing IP Numbers Dropdown Menu */}
+                    {isMissingIpDropdownOpen && (
+                      <div
+                        className="no-print"
+                        style={{
+                          position: 'absolute',
+                          top: '100%',
+                          left: 0,
+                          marginTop: '8px',
+                          width: '360px',
+                          backgroundColor: '#ffffff',
+                          borderRadius: '10px',
+                          boxShadow: '0 10px 25px -5px rgba(0, 0, 0, 0.25), 0 8px 10px -6px rgba(0, 0, 0, 0.1)',
+                          border: '2px solid #eab308',
+                          zIndex: 250,
+                          overflow: 'hidden',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          textAlign: 'left'
+                        }}
+                      >
+                        {/* Dropdown Header */}
+                        <div style={{ backgroundColor: '#fef9c3', padding: '10px 14px', borderBottom: '1px solid #fde047', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                          <div>
+                            <div style={{ fontSize: '13px', fontWeight: '800', color: '#854d0e', display: 'flex', alignItems: 'center', gap: '5px' }}>
+                              <span>⚠️</span> விடுபட்ட IP எண்கள்
+                            </div>
+                            <div style={{ fontSize: '11px', color: '#a16207', marginTop: '2px' }}>
+                              Series: 17036 – {missingIpData?.currentHighestIpNo || '...'}
+                            </div>
+                          </div>
+                          <span style={{ backgroundColor: '#fee2e2', color: '#991b1b', border: '1px solid #fca5a5', padding: '2px 8px', borderRadius: '12px', fontSize: '11px', fontWeight: '800' }}>
+                            {loadingMissingIp ? '...' : `${missingIpData?.totalMissingIpNumbers ?? 0} Missing`}
+                          </span>
+                        </div>
+
+                        {/* Search Filter in Dropdown */}
+                        <div style={{ padding: '8px 12px', borderBottom: '1px solid #f1f5f9', backgroundColor: '#f8fafc' }}>
+                          <input
+                            type="text"
+                            placeholder="Filter IP number..."
+                            value={missingIpFilterQuery}
+                            onChange={(e) => setMissingIpFilterQuery(e.target.value)}
+                            style={{ width: '100%', padding: '5px 8px', borderRadius: '5px', border: '1px solid #cbd5e1', fontSize: '12px' }}
+                          />
+                        </div>
+
+                        {/* Dropdown List Items */}
+                        <div style={{ maxHeight: '240px', overflowY: 'auto', padding: '4px 0' }}>
+                          {loadingMissingIp ? (
+                            <div style={{ padding: '14px', textAlign: 'center', color: '#64748b', fontSize: '12px' }}>
+                              Loading missing IP numbers...
+                            </div>
+                          ) : missingIpError ? (
+                            <div style={{ padding: '14px', textAlign: 'center', color: '#ef4444', fontSize: '12px' }}>
+                              {missingIpError}
+                            </div>
+                          ) : (() => {
+                            const list = missingIpData?.missingList || [];
+                            const filtered = missingIpFilterQuery.trim()
+                              ? list.filter(item => String(item.missingIpNumber).includes(missingIpFilterQuery.trim()) || String(item.formattedIpNumber).includes(missingIpFilterQuery.trim()))
+                              : list;
+
+                            if (list.length === 0) {
+                              return (
+                                <div style={{ padding: '16px', textAlign: 'center', color: '#15803d', fontSize: '12px' }}>
+                                  ✅ எந்த IP எண்ணும் விடுபடவில்லை! (No missing numbers)
+                                </div>
+                              );
+                            }
+
+                            if (filtered.length === 0) {
+                              return (
+                                <div style={{ padding: '14px', textAlign: 'center', color: '#64748b', fontSize: '12px' }}>
+                                  No matches found for "{missingIpFilterQuery}"
+                                </div>
+                              );
+                            }
+
+                            return filtered.map((item) => (
+                              <div
+                                key={item.missingIpNumber}
+                                style={{
+                                  padding: '7px 14px',
+                                  display: 'flex',
+                                  justifyContent: 'space-between',
+                                  alignItems: 'center',
+                                  borderBottom: '1px solid #f8fafc',
+                                  fontSize: '13px',
+                                  cursor: 'default',
+                                  transition: 'background-color 0.15s'
+                                }}
+                                onMouseEnter={(e) => e.currentTarget.style.backgroundColor = '#fffbeb'}
+                                onMouseLeave={(e) => e.currentTarget.style.backgroundColor = 'transparent'}
+                              >
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                  <span style={{ color: '#94a3b8', fontSize: '11px', width: '22px' }}>#{item.slNo}</span>
+                                  <strong style={{ color: '#dc2626', fontFamily: 'monospace', fontSize: '14px' }}>
+                                    {item.missingIpNumber}
+                                  </strong>
+                                  <span style={{ color: '#64748b', fontSize: '12px' }}>({item.formattedIpNumber})</span>
+                                </div>
+                                <span style={{ fontSize: '10px', fontWeight: '800', color: '#b91c1c', backgroundColor: '#fef2f2', padding: '2px 6px', borderRadius: '4px' }}>
+                                  MISSING
+                                </span>
+                              </div>
+                            ));
+                          })()}
+                        </div>
+
+                        {/* Dropdown Footer with View Full Report */}
+                        <div style={{ padding: '8px 12px', backgroundColor: '#f8fafc', borderTop: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                          <button
+                            type="button"
+                            onClick={handleOpenMissingIpModal}
+                            style={{
+                              backgroundColor: '#b45309',
+                              color: '#ffffff',
+                              border: 'none',
+                              borderRadius: '6px',
+                              padding: '5px 12px',
+                              fontSize: '12px',
+                              fontWeight: '700',
+                              cursor: 'pointer',
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: '4px'
+                            }}
+                          >
+                            📋 Full Report (முழு அறிக்கை)
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setIsMissingIpDropdownOpen(false)}
+                            style={{
+                              background: 'none',
+                              border: 'none',
+                              color: '#64748b',
+                              fontSize: '12px',
+                              cursor: 'pointer',
+                              fontWeight: '600'
+                            }}
+                          >
+                            Close
+                          </button>
+                        </div>
+                      </div>
+                    )}
                   </div>
                   <div className="new-adm-header-center" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
                     <img src={tnLogo} alt="TN Logo" style={{ height: '55px', width: '55px', borderRadius: '50%', objectFit: 'contain', backgroundColor: 'white', border: '2px solid white', marginBottom: '5px' }} />
@@ -7653,6 +8249,53 @@ const isPatientActive = (p) => {
                                     <span>🔓 Higher Official Authorized</span>
                                   </div>
                                 )}
+
+                                {/* Blocked Range Warning (1-17035) */}
+                                {(() => {
+                                  if (manualPatientId && formData.patientId) {
+                                    let num = -1;
+                                    const clean = String(formData.patientId).trim();
+                                    if (clean.includes('-')) {
+                                      num = parseInt(clean.split('-')[1].replace(/\D/g, ''), 10);
+                                    } else {
+                                      num = parseInt(clean.replace(/\D/g, ''), 10);
+                                    }
+                                    if (!isNaN(num) && num > 0 && num < 17036) {
+                                      return (
+                                        <div style={{ color: '#dc2626', fontSize: '11px', marginTop: '3px', fontWeight: '700', lineHeight: '1.3' }}>
+                                          ⚠️ Invalid IP: 1–17035 permanently blocked. Series begins from 17036.
+                                        </div>
+                                      );
+                                    }
+                                  }
+                                  return null;
+                                })()}
+
+                                {/* Quick Dropdown Button for Missing IP Numbers */}
+                                <div style={{ marginTop: '5px' }}>
+                                  <button
+                                    type="button"
+                                    onClick={handleToggleMissingIpDropdown}
+                                    className="no-print"
+                                    style={{
+                                      backgroundColor: '#fef08a',
+                                      color: '#991b1b',
+                                      border: '1.5px solid #facc15',
+                                      borderRadius: '5px',
+                                      padding: '3px 9px',
+                                      fontSize: '11px',
+                                      fontWeight: '700',
+                                      cursor: 'pointer',
+                                      display: 'inline-flex',
+                                      alignItems: 'center',
+                                      gap: '4px',
+                                      boxShadow: '0 1px 3px rgba(0,0,0,0.1)'
+                                    }}
+                                    title="View Missing IP Numbers / விடுபட்ட IP எண்கள்"
+                                  >
+                                    <span>⚠️</span> Missing IP Numbers ({missingIpData?.totalMissingIpNumbers ?? '...'}) ▾
+                                  </button>
+                                </div>
                               </div>
 
                               <div className="new-form-group">

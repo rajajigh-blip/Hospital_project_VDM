@@ -25,6 +25,9 @@ public class PatientController {
         try {
             Patient savedPatient = patientService.admitPatient(patient);
             return new ResponseEntity<>(savedPatient, HttpStatus.CREATED);
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                .body(java.util.Collections.singletonMap("error", e.getMessage()));
         } catch (RuntimeException e) {
             String msg = e.getMessage() != null ? e.getMessage() : "Admission failed";
             if (msg.contains("already in use") || msg.contains("Duplicate") || msg.contains("already exists")) {
@@ -59,6 +62,17 @@ public class PatientController {
         }
     }
 
+    @GetMapping("/missing-ip-numbers")
+    public ResponseEntity<java.util.Map<String, Object>> getMissingIpNumbers(
+            @org.springframework.web.bind.annotation.RequestParam(required = false) Integer year) {
+        try {
+            return ResponseEntity.ok(patientService.getMissingIpNumbers(year));
+        } catch (Exception e) {
+            e.printStackTrace();
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();
+        }
+    }
+
     @GetMapping("/stats")
     public ResponseEntity<java.util.Map<String, Object>> getStats(@org.springframework.web.bind.annotation.RequestParam(required = false) String date) {
         try {
@@ -81,10 +95,22 @@ public class PatientController {
     @PostMapping("/sync-active")
     public ResponseEntity<String> syncActivePatients() {
         try {
-            patientService.syncActivePatientsFromMaster();
-            return ResponseEntity.ok("Active patients synced successfully from master admission table.");
+            int count = patientService.syncActivePatientsFromMaster();
+            return ResponseEntity.ok("Active patients synced successfully (" + count + " records added).");
         } catch (Exception e) {
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body("Failed to sync: " + e.getMessage());
+        }
+    }
+
+    @PostMapping("/fix-ip-and-sync")
+    public ResponseEntity<?> fixIpAndSync() {
+        try {
+            java.util.Map<String, Object> res = patientService.fixSpecificIpAndSync();
+            return ResponseEntity.ok(res);
+        } catch (Exception e) {
+            e.printStackTrace();
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                    .body(java.util.Collections.singletonMap("error", e.getMessage()));
         }
     }
 
@@ -308,6 +334,9 @@ public class PatientController {
         try {
             Patient updatedPatient = patientService.updatePatient(patientId, updatedData);
             return new ResponseEntity<>(updatedPatient, HttpStatus.OK);
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                .body(java.util.Collections.singletonMap("error", e.getMessage()));
         } catch (RuntimeException e) {
             System.err.println("Error updating patient " + patientId + ": " + e.getMessage());
             String msg = e.getMessage() != null ? e.getMessage() : "Update failed";

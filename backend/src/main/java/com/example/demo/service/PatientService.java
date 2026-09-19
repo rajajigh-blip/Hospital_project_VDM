@@ -116,47 +116,157 @@ public class PatientService {
         return stats;
     }
 
-    public String generateNextPatientId() {
-        int currentYear = java.time.Year.now().getValue();
-        String prefix = currentYear + "-";
-        try {
-            java.util.List<String> masterIds = null;
-            try {
-                masterIds = masterAdmissionRepository.findPatientIdsWithPrefix(prefix);
-            } catch (Exception e) {}
-            
-            java.util.List<String> patientIds = null;
-            try {
-                patientIds = patientRepository.findPatientIdsWithPrefix(prefix);
-            } catch (Exception e) {}
-            
-            java.util.Set<String> allIds = new java.util.HashSet<>();
-            if (masterIds != null) allIds.addAll(masterIds);
-            if (patientIds != null) allIds.addAll(patientIds);
-            
-            int maxSequence = 0;
-            for (String id : allIds) {
+    public static final int MIN_VALID_IP_NUMBER = 17036;
+    public static final String BLOCKED_IP_ERROR_MESSAGE = 
+        "Invalid IP Number: IP Numbers 1–17035 are permanently blocked. Valid IP Number series starts from 17036.";
+
+    public static int extractNumericIp(String patientId) {
+        if (patientId == null || patientId.trim().isEmpty()) return -1;
+        String clean = patientId.trim();
+        if (clean.toLowerCase().contains("example") || clean.toLowerCase().contains("exa:")) {
+            return -1;
+        }
+        if (clean.contains("-")) {
+            String[] parts = clean.split("-");
+            String lastPart = parts[parts.length - 1].replaceAll("\\D+", "");
+            if (!lastPart.isEmpty()) {
                 try {
-                    if (id != null && id.startsWith(prefix)) {
-                        String sequencePart = id.substring(prefix.length());
-                        int sequence = Integer.parseInt(sequencePart.trim());
-                        if (sequence > maxSequence) {
-                            maxSequence = sequence;
-                        }
-                    }
-                } catch (Exception e) {
-                    // Ignore malformed IDs
-                }
+                    return Integer.parseInt(lastPart);
+                } catch (Exception ignored) {}
             }
-            
-            return prefix + (maxSequence + 1);
-        } catch (Exception e) {
-            return prefix + "1001";
+        } else {
+            String digits = clean.replaceAll("\\D+", "");
+            if (!digits.isEmpty()) {
+                try {
+                    return Integer.parseInt(digits);
+                } catch (Exception ignored) {}
+            }
+        }
+        return -1;
+    }
+
+    public void validateIpNumber(String patientId) {
+        if (patientId == null || patientId.trim().isEmpty()) {
+            return;
+        }
+        String cleanId = patientId.trim();
+        if (cleanId.toLowerCase().contains("example") || cleanId.toLowerCase().contains("exa:")) {
+            throw new IllegalArgumentException("Invalid Patient ID: Example placeholder text cannot be saved as Patient ID.");
+        }
+        int num = extractNumericIp(cleanId);
+        if (num > 0 && num < MIN_VALID_IP_NUMBER) {
+            throw new IllegalArgumentException(BLOCKED_IP_ERROR_MESSAGE);
         }
     }
 
+    public synchronized String generateNextPatientId() {
+        int currentYear = java.time.Year.now().getValue();
+        String prefix = currentYear + "-";
+        try {
+            int maxSequence = MIN_VALID_IP_NUMBER - 1; // 17035, so next is at least 17036
+            
+            // 1. Query master table
+            try {
+                java.util.List<String> masterIds = masterAdmissionRepository.findPatientIdsWithPrefix(prefix);
+                if (masterIds != null) {
+                    for (String id : masterIds) {
+                        int seq = extractNumericIp(id);
+                        if (seq > maxSequence) {
+                            maxSequence = seq;
+                        }
+                    }
+                }
+            } catch (Exception ignored) {}
+            
+            // 2. Query active table
+            try {
+                java.util.List<String> patientIds = patientRepository.findPatientIdsWithPrefix(prefix);
+                if (patientIds != null) {
+                    for (String id : patientIds) {
+                        int seq = extractNumericIp(id);
+                        if (seq > maxSequence) {
+                            maxSequence = seq;
+                        }
+                    }
+                }
+            } catch (Exception ignored) {}
 
+            int nextSequence = Math.max(maxSequence + 1, MIN_VALID_IP_NUMBER);
+            return prefix + nextSequence;
+        } catch (Exception e) {
+            return prefix + MIN_VALID_IP_NUMBER;
+        }
+    }
 
+    public java.util.Map<String, Object> getMissingIpNumbers(Integer year) {
+        int targetYear = (year != null && year > 2000) ? year : java.time.Year.now().getValue();
+        String prefix = targetYear + "-";
+        
+        java.util.Set<Integer> existingNumbers = new java.util.HashSet<>();
+        
+        try {
+            java.util.List<String> masterIds = jdbcTemplate.queryForList(
+                "SELECT DISTINCT patient_id FROM master_admission_table_of_patients WHERE patient_id LIKE ?", 
+                String.class, prefix + "%"
+            );
+            if (masterIds != null) {
+                for (String id : masterIds) {
+                    int num = extractNumericIp(id);
+                    if (num >= MIN_VALID_IP_NUMBER) {
+                        existingNumbers.add(num);
+                    }
+                }
+            }
+        } catch (Exception e) {
+            System.err.println("Error fetching master IDs for missing check: " + e.getMessage());
+        }
+        
+        try {
+            java.util.List<String> activeIds = jdbcTemplate.queryForList(
+                "SELECT DISTINCT patient_id FROM active_patients WHERE patient_id LIKE ?", 
+                String.class, prefix + "%"
+            );
+            if (activeIds != null) {
+                for (String id : activeIds) {
+                    int num = extractNumericIp(id);
+                    if (num >= MIN_VALID_IP_NUMBER) {
+                        existingNumbers.add(num);
+                    }
+                }
+            }
+        } catch (Exception e) {
+            System.err.println("Error fetching active IDs for missing check: " + e.getMessage());
+        }
+
+        int highestIp = MIN_VALID_IP_NUMBER;
+        for (int num : existingNumbers) {
+            if (num > highestIp) {
+                highestIp = num;
+            }
+        }
+
+        java.util.List<java.util.Map<String, Object>> missingList = new java.util.ArrayList<>();
+        int slNo = 1;
+        for (int candidate = MIN_VALID_IP_NUMBER; candidate <= highestIp; candidate++) {
+            if (!existingNumbers.contains(candidate)) {
+                java.util.Map<String, Object> row = new java.util.HashMap<>();
+                row.put("slNo", slNo++);
+                row.put("missingIpNumber", candidate);
+                row.put("formattedIpNumber", prefix + candidate);
+                row.put("status", "MISSING");
+                missingList.add(row);
+            }
+        }
+
+        java.util.Map<String, Object> response = new java.util.HashMap<>();
+        response.put("validSeriesStart", MIN_VALID_IP_NUMBER);
+        response.put("currentHighestIpNo", highestIp);
+        response.put("currentHighestFormatted", prefix + highestIp);
+        response.put("totalMissingIpNumbers", missingList.size());
+        response.put("missingList", missingList);
+        response.put("year", targetYear);
+        return response;
+    }
 
     public Patient admitPatient(Patient patient) {
         if (patient.getAadharNo() != null && patient.getAadharNo().trim().isEmpty()) {
@@ -167,12 +277,12 @@ public class PatientService {
         String submittedId = patient.getPatientId();
         if (submittedId != null && !submittedId.trim().isEmpty()) {
             String cleanId = submittedId.trim();
-            if (cleanId.toLowerCase().contains("example") || cleanId.toLowerCase().contains("exa:")) {
-                throw new IllegalArgumentException("Invalid Patient ID: Example placeholder text cannot be saved as Patient ID.");
-            }
-            if (masterAdmissionRepository.findByPatientId(cleanId).isPresent()) {
+            validateIpNumber(cleanId);
+            if (masterAdmissionRepository.findByPatientId(cleanId).isPresent() || patientRepository.findByPatientId(cleanId).isPresent()) {
                 throw new RuntimeException("IP Number already exists. Duplicate IP Number is not allowed. / இந்த IP எண் ஏற்கனவே பதிவாகியுள்ளது. ஒரே IP எண்ணில் இரண்டு பதிவுகள் அனுமதிக்கப்படாது.");
             }
+        } else {
+            patient.setPatientId(generateNextPatientId());
         }
 
         // Set creation timestamp & initial status
@@ -253,52 +363,124 @@ public class PatientService {
     }
 
     @org.springframework.transaction.annotation.Transactional
-    public void syncActivePatientsFromMaster() {
+    public int syncActivePatientsFromMaster() {
+        String sql = "INSERT INTO active_patients (" +
+            "patient_id, patient_name, age, mother_name, admission_date, admission_time, " +
+            "ward_name, mobile_no, aadhar_no, occupation, income, address, case_type, " +
+            "ar_no, gender, op_no, created_at, status, is_newborn, mother_ip_no, " +
+            "date_of_birth, time_of_birth, birth_weight, baby_length, head_circumference, " +
+            "delivery_type, place_of_birth, diet_required, self_food, egg_required, diet_remarks" +
+            ") " +
+            "SELECT " +
+            "m.patient_id, m.patient_name, m.age, m.mother_name, m.admission_date, m.admission_time, " +
+            "m.ward_name, m.mobile_no, m.aadhar_no, m.occupation, m.income, m.address, m.case_type, " +
+            "m.ar_no, m.gender, m.op_no, m.created_at, COALESCE(m.status, 'ADMITTED'), m.is_newborn, m.mother_ip_no, " +
+            "m.date_of_birth, m.time_of_birth, m.birth_weight, m.baby_length, m.head_circumference, " +
+            "m.delivery_type, m.place_of_birth, m.diet_required, m.self_food, m.egg_required, m.diet_remarks " +
+            "FROM master_admission_table_of_patients m " +
+            "WHERE COALESCE(UPPER(m.status), 'ADMITTED') <> 'DISCHARGED' " +
+            "AND NOT EXISTS (" +
+            "    SELECT 1 FROM discharge_entry d " +
+            "    WHERE d.custom_patient_id IS NOT NULL " +
+            "      AND d.custom_patient_id = m.patient_id " +
+            "      AND (d.discharge_number IS NULL OR d.discharge_number NOT LIKE '%-Re admitted%')" +
+            ") " +
+            "AND NOT EXISTS (" +
+            "    SELECT 1 FROM active_patients a " +
+            "    WHERE a.patient_id = m.patient_id" +
+            ")";
         try {
-            java.util.List<MasterAdmission> allMasters = masterAdmissionRepository.findAll();
-            for (MasterAdmission master : allMasters) {
-                if (master.getPatientId() == null || master.getPatientId().trim().isEmpty()) continue;
-                String pId = master.getPatientId().trim();
-                
-                // Skip if status is explicitly DISCHARGED
-                if ("DISCHARGED".equalsIgnoreCase(master.getStatus())) continue;
-                
-                // Skip if patient exists in discharge_entry (unless re-admitted)
-                java.util.Optional<DischargeEntry> dOpt = findDischargeEntryRobustly(pId);
-                if (dOpt.isPresent()) {
-                    String disNum = dOpt.get().getDischargeNumber();
-                    if (disNum == null || !disNum.endsWith("-Re admitted")) {
-                        continue;
-                    }
-                }
-                
-                // If not present in active_patients, create/sync it
-                if (!patientRepository.findByPatientId(pId).isPresent()) {
-                    Patient p = new Patient();
-                    p.setPatientId(master.getPatientId());
-                    p.setPatientName(master.getPatientName());
-                    p.setAge(master.getAge());
-                    p.setGender(master.getGender());
-                    p.setCaseType(master.getCaseType());
-                    p.setArNo(master.getArNo());
-                    p.setAadharNo(master.getAadharNo());
-                    p.setMobileNo(master.getMobileNo());
-                    p.setWardName(master.getWardName());
-                    p.setAdmissionDate(master.getAdmissionDate());
-                    p.setAdmissionTime(master.getAdmissionTime());
-                    p.setOccupation(master.getOccupation());
-                    p.setIncome(master.getIncome());
-                    p.setMotherName(master.getMotherName());
-                    p.setAddress(master.getAddress());
-                    p.setStatus(master.getStatus() != null ? master.getStatus() : "ADMITTED");
-                    p.setOpNo(master.getOpNo());
-                    p.setCreatedAt(master.getCreatedAt());
-                    patientRepository.save(p);
-                }
+            int inserted = jdbcTemplate.update(sql);
+            System.out.println("Fast synced " + inserted + " active patients from master table.");
+            return inserted;
+        } catch (Exception e) {
+            System.err.println("Error fast syncing active patients from master: " + e.getMessage());
+            return 0;
+        }
+    }
+
+    @org.springframework.transaction.annotation.Transactional
+    public java.util.Map<String, Object> fixSpecificIpAndSync() {
+        java.util.Map<String, Object> result = new java.util.HashMap<>();
+        
+        // 1. Rename conflicting duplicate records for MANIKANDAN if they exist with 2026-17036 / 2026-17037
+        int renames = 0;
+        try {
+            renames += jdbcTemplate.update(
+                "UPDATE master_admission_table_of_patients SET patient_id = '2026-17036-OLD' WHERE patient_id = '2026-17036' AND LOWER(patient_name) LIKE '%manikandan%'"
+            );
+            renames += jdbcTemplate.update(
+                "UPDATE master_admission_table_of_patients SET patient_id = '2026-17037-OLD' WHERE patient_id = '2026-17037' AND LOWER(patient_name) LIKE '%manikandan%'"
+            );
+            renames += jdbcTemplate.update(
+                "UPDATE discharge_entry SET custom_patient_id = '2026-17036-OLD' WHERE custom_patient_id = '2026-17036' AND LOWER(patient_name) LIKE '%manikandan%'"
+            );
+            renames += jdbcTemplate.update(
+                "UPDATE discharge_entry SET custom_patient_id = '2026-17037-OLD' WHERE custom_patient_id = '2026-17037' AND LOWER(patient_name) LIKE '%manikandan%'"
+            );
+            String[] destTables = {"general_side_discharge", "mlc_discharge", "death_discharge", "maternity_block_discharge", "insurance_block_discharge", "x6", "x7"};
+            for (String tbl : destTables) {
+                try {
+                    jdbcTemplate.update("UPDATE " + tbl + " SET custom_patient_id = '2026-17036-OLD' WHERE custom_patient_id = '2026-17036' AND LOWER(patient_name) LIKE '%manikandan%'");
+                    jdbcTemplate.update("UPDATE " + tbl + " SET custom_patient_id = '2026-17037-OLD' WHERE custom_patient_id = '2026-17037' AND LOWER(patient_name) LIKE '%manikandan%'");
+                } catch (Exception ignored) {}
             }
         } catch (Exception e) {
-            System.err.println("Error syncing active patients from master: " + e.getMessage());
+            System.err.println("Error renaming MANIKANDAN: " + e.getMessage());
         }
+        result.put("manikandanRenamed", renames);
+
+        // 2. Change 2026-1001 to 2026-17036 (SOWTHARYA)
+        int sowtharyaUpdated = 0;
+        try {
+            sowtharyaUpdated += jdbcTemplate.update(
+                "UPDATE master_admission_table_of_patients SET patient_id = '2026-17036' WHERE patient_id = '2026-1001'"
+            );
+            sowtharyaUpdated += jdbcTemplate.update(
+                "UPDATE active_patients SET patient_id = '2026-17036' WHERE patient_id = '2026-1001'"
+            );
+            sowtharyaUpdated += jdbcTemplate.update(
+                "UPDATE discharge_entry SET custom_patient_id = '2026-17036' WHERE custom_patient_id = '2026-1001'"
+            );
+            String[] destTables = {"general_side_discharge", "mlc_discharge", "death_discharge", "maternity_block_discharge", "insurance_block_discharge", "x6", "x7"};
+            for (String tbl : destTables) {
+                try {
+                    jdbcTemplate.update("UPDATE " + tbl + " SET custom_patient_id = '2026-17036' WHERE custom_patient_id = '2026-1001'");
+                } catch (Exception ignored) {}
+            }
+        } catch (Exception e) {
+            System.err.println("Error updating SOWTHARYA: " + e.getMessage());
+        }
+        result.put("sowtharyaUpdated", sowtharyaUpdated);
+
+        // 3. Change 2026-1048 to 2026-17037 (PATHIMAPRIYA)
+        int pathimapriyaUpdated = 0;
+        try {
+            pathimapriyaUpdated += jdbcTemplate.update(
+                "UPDATE master_admission_table_of_patients SET patient_id = '2026-17037' WHERE patient_id = '2026-1048'"
+            );
+            pathimapriyaUpdated += jdbcTemplate.update(
+                "UPDATE active_patients SET patient_id = '2026-17037' WHERE patient_id = '2026-1048'"
+            );
+            pathimapriyaUpdated += jdbcTemplate.update(
+                "UPDATE discharge_entry SET custom_patient_id = '2026-17037' WHERE custom_patient_id = '2026-1048'"
+            );
+            String[] destTables = {"general_side_discharge", "mlc_discharge", "death_discharge", "maternity_block_discharge", "insurance_block_discharge", "x6", "x7"};
+            for (String tbl : destTables) {
+                try {
+                    jdbcTemplate.update("UPDATE " + tbl + " SET custom_patient_id = '2026-17037' WHERE custom_patient_id = '2026-1048'");
+                } catch (Exception ignored) {}
+            }
+        } catch (Exception e) {
+            System.err.println("Error updating PATHIMAPRIYA: " + e.getMessage());
+        }
+        result.put("pathimapriyaUpdated", pathimapriyaUpdated);
+
+        // 4. Sync missing active patients (including 2026-23665 SIVANESAN)
+        int syncedActive = syncActivePatientsFromMaster();
+        result.put("syncedActiveCount", syncedActive);
+        result.put("success", true);
+        return result;
     }
 
     public java.util.List<Patient> getAllPatients() {
@@ -626,7 +808,8 @@ public class PatientService {
 
         // Validate new ID is not already in use in Patient Records (Master Admissions)
         if (idChanged) {
-            if (masterAdmissionRepository.findByPatientId(newPatientId).isPresent()) {
+            validateIpNumber(newPatientId);
+            if (masterAdmissionRepository.findByPatientId(newPatientId).isPresent() || patientRepository.findByPatientId(newPatientId).isPresent()) {
                 throw new RuntimeException("IP Number already exists. Duplicate IP Number is not allowed. / இந்த IP எண் ஏற்கனவே பதிவாகியுள்ளது. ஒரே IP எண்ணில் இரண்டு பதிவுகள் அனுமதிக்கப்படாது.");
             }
         }
@@ -954,6 +1137,14 @@ public class PatientService {
                 } catch (Exception ignored) {}
             }
             System.out.println("Discharge duplicate cleanup completed successfully. Only latest records retained.");
+            
+            // Auto-fix requested IP numbers and fast-sync active patients
+            try {
+                fixSpecificIpAndSync();
+                System.out.println("Auto-executed fixSpecificIpAndSync on startup.");
+            } catch (Exception syncEx) {
+                System.err.println("Notice: Startup sync: " + syncEx.getMessage());
+            }
         } catch (Exception e) {
             System.err.println("Notice: Duplicate discharge cleanup: " + e.getMessage());
         }
