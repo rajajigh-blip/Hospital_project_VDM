@@ -1050,19 +1050,40 @@ const AdminDashboard = () => {
     }
   };
 
+  const handleIpEditLockClick = () => {
+    if (!isOldIpUnlocked || !patientIdEditAllowed) {
+      setOfficerAuthPromptMessage('🔒 Access Denied / Authorisation Required: Higher Official authorisation is required to edit IP NO (AUTO-GENERATED).');
+      setOfficerEmail('');
+      setOfficerPassword('');
+      setOfficerOtp('');
+      setOfficerAuthStep(1);
+      setOfficerAuthError('');
+      setOfficerAuthSuccessMsg('');
+      setShowOfficerAuthModal(true);
+    } else {
+      setManualPatientId(true);
+    }
+  };
+
+  const handleToggleIpLock = () => {
+    if ((isOldIpUnlocked || patientIdEditAllowed) && manualPatientId) {
+      if (window.confirm("Do you want to lock the IP Number edit feature?")) {
+        setManualPatientId(false);
+      }
+    } else if (isOldIpUnlocked || patientIdEditAllowed) {
+      setManualPatientId(true);
+    } else {
+      handleIpEditLockClick();
+    }
+  };
+
   const handleIpEditToggle = (e) => {
     const checked = e.target.checked;
     if (checked) {
-      if (patientIdEditAllowed || enableAllFields) {
+      if (isOldIpUnlocked || patientIdEditAllowed) {
         setManualPatientId(true);
       } else {
-        setOfficerEmail('');
-        setOfficerPassword('');
-        setOfficerOtp('');
-        setOfficerAuthStep(1);
-        setOfficerAuthError('');
-        setOfficerAuthSuccessMsg('');
-        setShowOfficerAuthModal(true);
+        handleIpEditLockClick();
       }
     } else {
       setManualPatientId(false);
@@ -1099,8 +1120,8 @@ const AdminDashboard = () => {
     if (e) e.preventDefault();
     setOfficerAuthError('');
     const cleanOtp = officerOtp.replace(/\D/g, '').trim();
-    if (cleanOtp.length !== 4) {
-      setOfficerAuthError('Please enter a valid 4-digit OTP (4-இலக்க ஓ.டி.பி-ஐ உள்ளிடவும்).');
+    if (cleanOtp.length !== 4 && cleanOtp.length !== 6) {
+      setOfficerAuthError('Please enter the OTP sent to your email (ஓ.டி.பி-ஐ உள்ளிடவும்).');
       return;
     }
     setIsVerifyingOfficer(true);
@@ -1449,9 +1470,11 @@ const AdminDashboard = () => {
   const [editingPatient, setEditingPatient] = useState(null);
   const [showEditModal, setShowEditModal] = useState(false);
   const [editFormData, setEditFormData] = useState({});
-  const [isUpdating, setIsUpdating] = useState(false);
-  const [patientIdEditAllowed, setPatientIdEditAllowed] = useState(true);
-  const [isPrintingRegister, setIsPrintingRegister] = useState(false);
+  const [patientIdEditAllowed, setPatientIdEditAllowed] = useState(() => {
+    return sessionStorage.getItem('isOfficerAuthorized') === 'true' || 
+           localStorage.getItem('role') === 'OFFICIAL' || 
+           localStorage.getItem('role') === 'SUPER_ADMIN';
+  });
   
   // Higher Officer Authentication States
   const [showOfficerAuthModal, setShowOfficerAuthModal] = useState(false);
@@ -4186,12 +4209,12 @@ const isPatientActive = (p) => {
                         inputMode="numeric"
                         autoFocus
                         required
-                        maxLength={4}
+                        maxLength={6}
                         value={officerOtp}
-                        onChange={(e) => setOfficerOtp(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                        onChange={(e) => setOfficerOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
                         placeholder="0000"
                         style={{
-                          width: '180px',
+                          width: '210px',
                           margin: '0 auto',
                           padding: '0.6rem 0.5rem',
                           borderRadius: '8px',
@@ -4201,7 +4224,7 @@ const isPatientActive = (p) => {
                           fontSize: '1.6rem',
                           fontWeight: '700',
                           textAlign: 'center',
-                          letterSpacing: '0.4em',
+                          letterSpacing: '0.35em',
                           outline: 'none',
                           display: 'block'
                         }}
@@ -4236,14 +4259,14 @@ const isPatientActive = (p) => {
                       </button>
                       <button 
                         type="submit" 
-                        disabled={isVerifyingOfficer || officerOtp.trim().length !== 4}
+                        disabled={isVerifyingOfficer || (officerOtp.trim().length !== 4 && officerOtp.trim().length !== 6)}
                         style={{
                           padding: '0.5rem 1.25rem',
                           borderRadius: '6px',
                           border: 'none',
-                          backgroundColor: officerOtp.trim().length === 4 ? '#10B981' : '#475569',
+                          backgroundColor: (officerOtp.trim().length === 4 || officerOtp.trim().length === 6) ? '#10B981' : '#475569',
                           color: '#FFFFFF',
-                          cursor: officerOtp.trim().length === 4 ? 'pointer' : 'not-allowed',
+                          cursor: (officerOtp.trim().length === 4 || officerOtp.trim().length === 6) ? 'pointer' : 'not-allowed',
                           fontWeight: '600'
                         }}
                       >
@@ -7549,34 +7572,85 @@ const isPatientActive = (p) => {
                                   <label className="edit-btn" style={{ cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '11px', fontWeight: 'bold', color: '#0284c7' }}>
                                     <input 
                                       type="checkbox" 
-                                      checked={manualPatientId} 
+                                      checked={manualPatientId && (isOldIpUnlocked || patientIdEditAllowed)} 
                                       onChange={handleIpEditToggle}
                                       style={{ margin: 0, cursor: 'pointer' }}
                                     /> EDIT
                                   </label>
                                 </label>
-                                <div style={{ display: 'flex', border: '1px solid #cbd5e1', borderRadius: '2px', overflow: 'hidden' }}>
-                                  {hasHyphen && (
-                                    <div style={{ padding: '4px 6px', background: '#f1f5f9', fontWeight: 'bold', color: '#64748b', borderRight: '1px solid #cbd5e1', width: '30%', display: 'flex', alignItems: 'center', fontSize: '11px' }}>
-                                      {prefixPart}
-                                    </div>
-                                  )}
-                                  <input
-                                    type="text"
-                                    className="new-form-input"
-                                    value={manualPatientId ? (formData.patientId !== undefined ? (hasHyphen && String(formData.patientId).includes('-') ? String(formData.patientId).split('-')[1] : formData.patientId) : serialPart) : (hasHyphen ? serialPart : (currentId || ''))}
-                                    onChange={(e) => {
-                                      if (manualPatientId) {
-                                        const val = e.target.value;
-                                        const fullVal = hasHyphen ? `${prefixPart}${val}` : val;
-                                        setFormData(prev => ({ ...prev, patientId: fullVal }));
-                                      }
+                                <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+                                  <div style={{ display: 'flex', border: (manualPatientId && (isOldIpUnlocked || patientIdEditAllowed)) ? '1.5px solid #0284c7' : '1px solid #cbd5e1', borderRadius: '6px', overflow: 'hidden', flexGrow: 1, height: '36px' }}>
+                                    {hasHyphen && (
+                                      <div style={{ padding: '0 8px', background: '#f1f5f9', fontWeight: 'bold', color: '#64748b', borderRight: '1px solid #cbd5e1', width: '30%', display: 'flex', alignItems: 'center', fontSize: '13px' }}>
+                                        {prefixPart}
+                                      </div>
+                                    )}
+                                    <input
+                                      type="text"
+                                      className="new-form-input"
+                                      value={(manualPatientId && (isOldIpUnlocked || patientIdEditAllowed)) ? (formData.patientId !== undefined ? (hasHyphen && String(formData.patientId).includes('-') ? String(formData.patientId).split('-')[1] : formData.patientId) : serialPart) : (hasHyphen ? serialPart : (currentId || ''))}
+                                      onChange={(e) => {
+                                        if (manualPatientId && (isOldIpUnlocked || patientIdEditAllowed)) {
+                                          const val = e.target.value.replace(/\D/g, '');
+                                          const fullVal = hasHyphen ? `${prefixPart}${val}` : val;
+                                          setFormData(prev => ({ ...prev, patientId: fullVal }));
+                                        }
+                                      }}
+                                      onClick={() => {
+                                        if (!manualPatientId || (!isOldIpUnlocked && !patientIdEditAllowed)) {
+                                          handleIpEditLockClick();
+                                        }
+                                      }}
+                                      readOnly={!manualPatientId || (!isOldIpUnlocked && !patientIdEditAllowed)}
+                                      style={{
+                                        border: 'none',
+                                        borderRadius: 0,
+                                        width: hasHyphen ? '70%' : '100%',
+                                        padding: '4px 8px',
+                                        backgroundColor: (manualPatientId && (isOldIpUnlocked || patientIdEditAllowed)) ? '#ffffff' : '#f8fafc',
+                                        cursor: (!manualPatientId || (!isOldIpUnlocked && !patientIdEditAllowed)) ? 'pointer' : 'text',
+                                        fontSize: '14px',
+                                        fontWeight: '600',
+                                        color: '#0f172a'
+                                      }}
+                                      placeholder={manualPatientId ? "Enter IP" : (hasHyphen ? serialPart : (currentId || ''))}
+                                      title={(!isOldIpUnlocked && !patientIdEditAllowed) ? "Higher Official Authorization required to edit" : "Enter IP Number"}
+                                    />
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={handleToggleIpLock}
+                                    style={{
+                                      borderRadius: '50%',
+                                      border: (isOldIpUnlocked || patientIdEditAllowed) && manualPatientId ? '2.5px solid #10b981' : '2.5px solid #ef4444',
+                                      backgroundColor: (isOldIpUnlocked || patientIdEditAllowed) && manualPatientId ? '#ecfdf5' : '#fef2f2',
+                                      width: '36px',
+                                      height: '36px',
+                                      minWidth: '36px',
+                                      display: 'flex',
+                                      alignItems: 'center',
+                                      justifyContent: 'center',
+                                      cursor: 'pointer',
+                                      fontSize: '18px',
+                                      padding: 0,
+                                      boxShadow: '0 1px 3px rgba(0,0,0,0.1)',
+                                      flexShrink: 0,
+                                      transition: 'all 0.2s ease-in-out'
                                     }}
-                                    disabled={!manualPatientId}
-                                    style={{ border: 'none', borderRadius: 0, width: hasHyphen ? '70%' : '100%', padding: '4px 8px', backgroundColor: manualPatientId ? '#ffffff' : '#f8fafc' }}
-                                    placeholder={manualPatientId ? "Enter IP" : (hasHyphen ? serialPart : (currentId || ''))}
-                                  />
+                                    title={(isOldIpUnlocked || patientIdEditAllowed) && manualPatientId ? "Higher Official Authorized (Click to lock)" : "Need Higher Official (Click to authorize)"}
+                                  >
+                                    {(isOldIpUnlocked || patientIdEditAllowed) && manualPatientId ? '🔓' : '🔒'}
+                                  </button>
                                 </div>
+                                {(!isOldIpUnlocked || !manualPatientId) ? (
+                                  <div style={{ color: '#dc2626', fontSize: '11px', marginTop: '3px', fontWeight: '600', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                                    <span>🔒 Need Higher Official Authorization</span>
+                                  </div>
+                                ) : (
+                                  <div style={{ color: '#059669', fontSize: '11px', marginTop: '3px', fontWeight: '600', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                                    <span>🔓 Higher Official Authorized</span>
+                                  </div>
+                                )}
                               </div>
 
                               <div className="new-form-group">
