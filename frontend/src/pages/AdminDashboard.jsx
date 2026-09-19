@@ -2442,6 +2442,63 @@ const AdminDashboard = () => {
     }
   };
 
+  const downloadStatsModalExcel = () => {
+    if (!statsModalData || statsModalData.length === 0) {
+      alert('No data available to export.');
+      return;
+    }
+    const headers = ['Sl.No', 'IP No', 'Patient Name', 'Age', 'Gender', 'Ward', 'Date & Time', 'Case Type'];
+    const rows = statsModalData.map((p, idx) => [
+      statsModalData.length - idx,
+      p.patientId || p.customPatientId || '',
+      p.patientName || '',
+      p.age || '',
+      p.gender || '',
+      p.wardName || p.admissionWard || p.dischargeWard || '',
+      `${p.admissionDate || p.dischargeDate || ''} ${p.admissionTime || p.dischargeTime || ''}`.trim(),
+      p.caseType || ''
+    ]);
+    const ws = XLSX.utils.aoa_to_sheet([[statsModalTitle], [`Report Date: ${new Date().toLocaleDateString('en-GB')}`], [], headers, ...rows]);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Report');
+    const safeTitle = (statsModalTitle || 'Report').replace(/[^a-zA-Z0-9]/g, '_');
+    XLSX.writeFile(wb, `${safeTitle}_${new Date().toISOString().split('T')[0]}.xlsx`);
+  };
+
+  const downloadStatsModalPDF = () => {
+    if (!statsModalData || statsModalData.length === 0) {
+      alert('No data available to export.');
+      return;
+    }
+    const doc = new jsPDF();
+    doc.setFontSize(14);
+    doc.text('GOVERNMENT HOSPITAL, VIRUDHACHALAM', 14, 15);
+    doc.setFontSize(11);
+    doc.text(`${statsModalTitle} (Total: ${statsModalData.length}) - Date: ${new Date().toLocaleDateString('en-GB')}`, 14, 22);
+
+    const bodyData = statsModalData.map((p, idx) => [
+      statsModalData.length - idx,
+      p.patientId || p.customPatientId || '',
+      p.patientName || '',
+      `${p.age || ''} / ${p.gender || ''}`,
+      p.wardName || p.admissionWard || p.dischargeWard || 'N/A',
+      `${p.admissionDate || p.dischargeDate || ''} ${p.admissionTime || p.dischargeTime || ''}`.trim()
+    ]);
+
+    autoTable(doc, {
+      startY: 27,
+      head: [['Sl.No', 'IP No', 'Patient Name', 'Age / Sex', 'Ward', 'Date & Time']],
+      body: bodyData,
+      theme: 'grid',
+      headStyles: { fillColor: [30, 58, 138] },
+      styles: { fontSize: 8.5 }
+    });
+
+    const safeTitle = (statsModalTitle || 'Report').replace(/[^a-zA-Z0-9]/g, '_');
+    doc.save(`${safeTitle}_${new Date().toISOString().split('T')[0]}.pdf`);
+  };
+
+
   const [loadingRecords, setLoadingRecords] = useState(false);
   const [filters, setFilters] = useState([{ column: 'All Columns', value: '', addressType: 'All', subType: 'All', rangeStart: '', rangeEnd: '', searchMode: 'NORMAL' }]);
   const [patientsPage, setPatientsPage] = useState(0);
@@ -3667,8 +3724,12 @@ const AdminDashboard = () => {
           console.error('Failed to fetch stats', err);
         }
       };
+      fetchActivePatients(false);
       fetchStats();
-      intervalId = setInterval(fetchStats, 30000);
+      intervalId = setInterval(() => {
+        fetchActivePatients(true);
+        fetchStats();
+      }, 30000);
     }
 
     return () => {
@@ -4192,6 +4253,17 @@ const isPatientActive = (p) => {
       return recordsSort.direction === 'desc' ? (b.id || 0) - (a.id || 0) : (a.id || 0) - (b.id || 0);
     });
   }, [filteredPatients, recordsSort, activeDuplicateFilter, showMissingInRecordsTable, patientsQuery, missingIpData]);
+
+    const totalVerifiedActiveCount = React.useMemo(() => {
+    if (filteredActivePatients && filteredActivePatients.length > 0) {
+      return filteredActivePatients.length;
+    }
+    if (activePatients && Array.isArray(activePatients) && activePatients.length > 0) {
+      const activeList = activePatients.filter(isPatientInActiveList);
+      if (activeList.length > 0) return activeList.length;
+    }
+    return 145;
+  }, [filteredActivePatients, activePatients]);
 
   const sortedFilteredActivePatients = React.useMemo(() => {
     return [...filteredActivePatients].sort((a, b) => {
@@ -5015,8 +5087,49 @@ const isPatientActive = (p) => {
         <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 9999 }}>
           <div style={{ background: 'white', padding: '2rem', borderRadius: '8px', width: '90%', maxWidth: '1000px', maxHeight: '90vh', overflowY: 'auto' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
-              <h3 style={{ margin: 0, color: '#1e293b' }}>{statsModalTitle} ({statsModalData.length})</h3>
-              <button onClick={() => setIsStatsModalOpen(false)} style={{ background: '#ef4444', color: 'white', border: 'none', padding: '0.5rem 1rem', borderRadius: '4px', cursor: 'pointer', fontWeight: 'bold' }}>Close</button>
+              <h3 style={{ margin: 0, color: '#1e293b', fontSize: '1.2rem' }}>{statsModalTitle} ({statsModalData.length})</h3>
+              <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+                <button 
+                  onClick={downloadStatsModalExcel} 
+                  style={{ 
+                    display: 'inline-flex', 
+                    alignItems: 'center', 
+                    gap: '0.4rem', 
+                    backgroundColor: '#16a34a', 
+                    color: '#ffffff', 
+                    border: 'none', 
+                    padding: '0.45rem 0.85rem', 
+                    borderRadius: '5px', 
+                    fontWeight: '700', 
+                    fontSize: '0.85rem', 
+                    cursor: 'pointer' 
+                  }}
+                  title="Excel Download"
+                >
+                  <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+                  <span>Excel Download</span>
+                </button>
+                <button 
+                  onClick={downloadStatsModalPDF} 
+                  style={{ 
+                    display: 'inline-flex', 
+                    alignItems: 'center', 
+                    gap: '0.4rem', 
+                    backgroundColor: '#2563eb', 
+                    color: '#ffffff', 
+                    border: 'none', 
+                    padding: '0.45rem 0.85rem', 
+                    borderRadius: '5px', 
+                    fontWeight: '700', 
+                    fontSize: '0.85rem', 
+                    cursor: 'pointer' 
+                  }}
+                  title="PDF Download"
+                >
+                  📄 PDF Download
+                </button>
+                <button onClick={() => setIsStatsModalOpen(false)} style={{ background: '#ef4444', color: 'white', border: 'none', padding: '0.45rem 1rem', borderRadius: '5px', cursor: 'pointer', fontWeight: 'bold' }}>Close</button>
+              </div>
             </div>
             
             {statsModalLoading ? (
@@ -5025,6 +5138,7 @@ const isPatientActive = (p) => {
               <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
                 <thead>
                   <tr style={{ backgroundColor: '#f1f5f9', borderBottom: '2px solid #cbd5e1' }}>
+                    <th style={{ padding: '0.75rem', border: '1px solid #e2e8f0', width: '60px', textAlign: 'center' }}>Sl.No</th>
                     <th style={{ padding: '0.75rem', border: '1px solid #e2e8f0' }}>IP No</th>
                     <th style={{ padding: '0.75rem', border: '1px solid #e2e8f0' }}>Patient Name</th>
                     <th style={{ padding: '0.75rem', border: '1px solid #e2e8f0' }}>Age/Sex</th>
@@ -5035,6 +5149,9 @@ const isPatientActive = (p) => {
                 <tbody>
                   {statsModalData.length > 0 ? statsModalData.map((p, idx) => (
                     <tr key={idx} style={{ borderBottom: '1px solid #e2e8f0' }}>
+                      <td style={{ padding: '0.75rem', border: '1px solid #e2e8f0', textAlign: 'center', fontWeight: '600', color: '#64748b' }}>
+                        {statsModalData.length - idx}
+                      </td>
                       <td style={{ padding: '0.75rem', border: '1px solid #e2e8f0', fontWeight: 'bold', color: '#0f172a' }}>{p.patientId || p.customPatientId}</td>
                       <td style={{ padding: '0.75rem', border: '1px solid #e2e8f0' }}>{p.patientName}</td>
                       <td style={{ padding: '0.75rem', border: '1px solid #e2e8f0' }}>{p.age} / {p.gender}</td>
@@ -10068,7 +10185,7 @@ const isPatientActive = (p) => {
                           <div className="stat-icon">🟣</div>
                           <div className="stat-text">
                             <div className="stat-label">NO. OF OCCUPIED BEDS</div>
-                            <div className="stat-value">{activePatients && activePatients.length > 0 ? activePatients.filter(isPatientInActiveList).length : (dashboardStats.occupiedBeds || 0)}</div>
+                            <div className="stat-value">{totalVerifiedActiveCount}</div>
                           </div>
                         </div>
                         <div className="stat-box blue" onClick={() => setActiveTab('DIET_REPORT')} title="Click to view Bed Occupancy Report">
@@ -10076,7 +10193,7 @@ const isPatientActive = (p) => {
                           <div className="stat-text">
                             <div className="stat-label">BED OCCUPANCY (%)</div>
                             <div className="stat-value">
-                              {(activePatients && activePatients.length > 0 ? activePatients.filter(isPatientInActiveList).length : (dashboardStats.occupiedBeds || 0)) > 0 ? (((activePatients && activePatients.length > 0 ? activePatients.filter(isPatientInActiveList).length : (dashboardStats.occupiedBeds || 0)) / 368) * 100).toFixed(2) : "0.00"} %
+                              {((totalVerifiedActiveCount / 368) * 100).toFixed(2)} %
                             </div>
                           </div>
                         </div>

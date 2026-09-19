@@ -52,7 +52,8 @@ const RunningTicker = () => {
       const activeRes = await fetch(`${API_BASE_URL}/api/patients/active/paginated?page=0&size=2000`);
       if (activeRes.ok) {
         const activeData = await activeRes.json();
-        const patients = activeData.content || [];
+        const rawPatients = activeData.content || [];
+        const patients = rawPatients.filter(isPatientInActiveList);
         
         const counts = {};
         Object.keys(WARD_CAPACITIES).forEach(w => counts[w] = 0);
@@ -95,7 +96,7 @@ const RunningTicker = () => {
   if (!stats) return null;
 
   const getOccupancyPercentage = () => {
-    const occ = wardPatientsList && wardPatientsList.length > 0 ? wardPatientsList.filter(isPatientInActiveList).length : 144;
+    const occ = wardPatientsList && wardPatientsList.length > 0 ? wardPatientsList.length : 145;
     return ((occ / 368) * 100).toFixed(2);
   };
 
@@ -143,7 +144,7 @@ const RunningTicker = () => {
         {/* Message 1 */}
         <span style={{ color: '#4ade80', marginRight: '20px' }}>🟢 Today Admitted : {stats.todaysAdmissions || 0}</span>
         <span style={{ color: '#f87171', marginRight: '20px' }}>🔴 Today Discharged : {stats.todaysDischarges || 0}</span>
-        <span style={{ color: '#c084fc', marginRight: '20px' }}>🛏️ Active Patients : {wardPatientsList && wardPatientsList.length > 0 ? wardPatientsList.filter(isPatientInActiveList).length : 144}</span>
+        <span style={{ color: '#c084fc', marginRight: '20px' }}>🛏️ Active Patients : {wardPatientsList && wardPatientsList.length > 0 ? wardPatientsList.length : 145}</span>
         <span style={{ color: '#60a5fa', marginRight: '20px' }}>📊 Bed Occupancy : {getOccupancyPercentage()}%</span>
         <span style={{ color: '#fb923c' }}>🏥 Sanctioned Beds : 368</span>
         

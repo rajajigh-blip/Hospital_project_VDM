@@ -76,7 +76,7 @@ public class PatientService {
         
         Integer occupiedBeds = 0;
         try {
-            String occupiedBedsQuery = "SELECT COUNT(*) FROM active_patients WHERE status IS NULL OR UPPER(status) = 'ADMITTED' OR UPPER(status) <> 'DISCHARGED'";
+            String occupiedBedsQuery = "SELECT COUNT(*) FROM active_patients p WHERE COALESCE(UPPER(p.status), 'ADMITTED') <> 'DISCHARGED' AND NOT EXISTS (SELECT 1 FROM discharge_entry d WHERE d.custom_patient_id IS NOT NULL AND d.custom_patient_id = p.patient_id AND (d.discharge_number IS NULL OR d.discharge_number NOT LIKE '%-Re admitted%'))";
             occupiedBeds = jdbcTemplate.queryForObject(occupiedBedsQuery, Integer.class);
         } catch (Exception e) {
             System.err.println("Error fetching occupiedBeds: " + e.getMessage());
