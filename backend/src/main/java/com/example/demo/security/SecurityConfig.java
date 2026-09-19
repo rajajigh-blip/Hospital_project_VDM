@@ -83,7 +83,8 @@ public class SecurityConfig {
                     "/api/tenders/**",
                     "/api/paid-bills/**",
                     "/api/upload/**",
-                    "/api/server-time"
+                    "/api/server-time",
+                    "/error"
                 ).permitAll()
                 .anyRequest().authenticated()
             )
