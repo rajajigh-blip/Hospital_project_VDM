@@ -256,6 +256,107 @@ public class DischargeAccessController {
         return ResponseEntity.badRequest().body(Map.of("success", false, "message", "Officer not found"));
     }
 
+    @GetMapping("/wards")
+    public ResponseEntity<?> getIssuedWardNames() {
+        java.util.Set<String> wardSet = new java.util.TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+
+        // 1. Check if ward_master, master_wards, or wards table exists
+        try {
+            java.util.List<String> masterTables = jdbcTemplate.queryForList(
+                "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_name IN ('ward_master', 'master_wards', 'wards')",
+                String.class
+            );
+            for (String tbl : masterTables) {
+                try {
+                    java.util.List<String> cols = jdbcTemplate.queryForList(
+                        "SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = ?",
+                        String.class,
+                        tbl
+                    );
+                    String wardCol = cols.contains("ward_name") ? "ward_name" : (cols.contains("name") ? "name" : (cols.contains("ward") ? "ward" : null));
+                    if (wardCol != null) {
+                        java.util.List<String> wList = jdbcTemplate.queryForList(
+                            "SELECT DISTINCT " + wardCol + " FROM " + tbl + " WHERE " + wardCol + " IS NOT NULL AND TRIM(" + wardCol + ") != ''", 
+                            String.class
+                        );
+                        for (String w : wList) {
+                            if (w != null && !w.trim().isEmpty()) wardSet.add(w.trim());
+                        }
+                    }
+                } catch (Exception e) {
+                    System.err.println("Error querying table " + tbl + ": " + e.getMessage());
+                }
+            }
+        } catch (Exception ex) {
+            System.err.println("Error checking information_schema: " + ex.getMessage());
+        }
+
+        // 2. Query distinct ward_name from master_admission_table_of_patients (the issued database ward master records)
+        try {
+            java.util.List<String> fromMaster = jdbcTemplate.queryForList(
+                "SELECT DISTINCT ward_name FROM master_admission_table_of_patients WHERE ward_name IS NOT NULL AND TRIM(ward_name) != ''",
+                String.class
+            );
+            for (String w : fromMaster) {
+                if (w != null && !w.trim().isEmpty()) wardSet.add(w.trim());
+            }
+        } catch (Exception e) {
+            System.err.println("Error querying master_admission_table_of_patients: " + e.getMessage());
+        }
+
+        // 3. Query distinct ward_name from active_patients
+        try {
+            java.util.List<String> fromActive = jdbcTemplate.queryForList(
+                "SELECT DISTINCT ward_name FROM active_patients WHERE ward_name IS NOT NULL AND TRIM(ward_name) != ''",
+                String.class
+            );
+            for (String w : fromActive) {
+                if (w != null && !w.trim().isEmpty()) wardSet.add(w.trim());
+            }
+        } catch (Exception e) {
+            System.err.println("Error querying active_patients: " + e.getMessage());
+        }
+
+        // 4. Query distinct admission_ward and discharge_ward from discharge_entry
+        try {
+            java.util.List<String> fromAdmDischarge = jdbcTemplate.queryForList(
+                "SELECT DISTINCT admission_ward FROM discharge_entry WHERE admission_ward IS NOT NULL AND TRIM(admission_ward) != ''",
+                String.class
+            );
+            for (String w : fromAdmDischarge) {
+                if (w != null && !w.trim().isEmpty()) wardSet.add(w.trim());
+            }
+
+            java.util.List<String> fromDisDischarge = jdbcTemplate.queryForList(
+                "SELECT DISTINCT discharge_ward FROM discharge_entry WHERE discharge_ward IS NOT NULL AND TRIM(discharge_ward) != ''",
+                String.class
+            );
+            for (String w : fromDisDischarge) {
+                if (w != null && !w.trim().isEmpty()) wardSet.add(w.trim());
+            }
+        } catch (Exception e) {
+            System.err.println("Error querying discharge_entry: " + e.getMessage());
+        }
+
+        // 5. Query distinct ward_name from discharge_officers (excluding 'All Wards')
+        try {
+            java.util.List<String> fromOfficers = jdbcTemplate.queryForList(
+                "SELECT DISTINCT ward_name FROM discharge_officers WHERE ward_name IS NOT NULL AND TRIM(ward_name) != '' AND LOWER(ward_name) != 'all wards'",
+                String.class
+            );
+            for (String w : fromOfficers) {
+                if (w != null && !w.trim().isEmpty()) wardSet.add(w.trim());
+            }
+        } catch (Exception e) {
+            System.err.println("Error querying discharge_officers: " + e.getMessage());
+        }
+
+        java.util.List<String> resultList = new java.util.ArrayList<>(wardSet);
+        resultList.sort(String.CASE_INSENSITIVE_ORDER);
+
+        return ResponseEntity.ok(resultList);
+    }
+
     @PostMapping("/confirm")
     public ResponseEntity<?> confirmDischarge(@RequestBody Map<String, String> payload) {
         String patientId = payload.get("patientId");

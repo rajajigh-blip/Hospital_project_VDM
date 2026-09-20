@@ -5,24 +5,6 @@ import './LoginPage.css';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
 
-const HOSPITAL_WARDS = [
-  'Male Ward-1',
-  'Male Ward-2',
-  'Female Ward-1',
-  'Female Ward-2',
-  'Labour Ward',
-  'Children Ward',
-  'CH-Children Ward',
-  'Eye Ward',
-  '500 Ward Male',
-  '500 Ward Female',
-  'HD Unit',
-  'HD-Dialysis ward',
-  'PS Ward',
-  'SNCU',
-  'CMCHIS Male Ward',
-  'CMCHIS Female Ward'
-];
 
 const DEFAULT_REGISTERED_OFFICERS = [
   {
@@ -63,11 +45,42 @@ export default function DischargeLoginPage() {
   const [wardName, setWardName] = useState('');
   const [mobileNumber, setMobileNumber] = useState('');
   const [password, setPassword] = useState('');
+  const [wardOptions, setWardOptions] = useState(() => {
+    try {
+      const stored = localStorage.getItem('gh_db_issued_ward_names');
+      return stored ? JSON.parse(stored) : [];
+    } catch (e) {
+      return [];
+    }
+  });
+  const [isLoadingWards, setIsLoadingWards] = useState(false);
   
   const [error, setError] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const navigate = useNavigate();
+
+  useEffect(() => {
+    const fetchDbWards = async () => {
+      setIsLoadingWards(true);
+      try {
+        const res = await fetch(`${API_BASE_URL}/api/discharge/wards`);
+        if (res.ok) {
+          const list = await res.json();
+          if (Array.isArray(list)) {
+            const cleanList = Array.from(new Set(list.map(w => String(w || '').trim()).filter(Boolean)));
+            setWardOptions(cleanList);
+            localStorage.setItem('gh_db_issued_ward_names', JSON.stringify(cleanList));
+          }
+        }
+      } catch (err) {
+        console.warn('Could not fetch database ward master:', err);
+      } finally {
+        setIsLoadingWards(false);
+      }
+    };
+    fetchDbWards();
+  }, []);
 
   useEffect(() => {
     const existing = localStorage.getItem('gh_discharge_officers');
@@ -350,7 +363,7 @@ export default function DischargeLoginPage() {
                   }}
                 >
                   <option value="">-- Select Ward --</option>
-                  {HOSPITAL_WARDS.map((w) => (
+                  {wardOptions.map((w) => (
                     <option key={w} value={w} style={{ color: '#0f172a' }}>{w}</option>
                   ))}
                 </select>

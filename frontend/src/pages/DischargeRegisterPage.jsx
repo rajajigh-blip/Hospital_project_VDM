@@ -1,31 +1,20 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { UserPlus, Bed, User, Phone, Lock, ShieldCheck, AlertCircle, ArrowLeft, CheckCircle2 } from 'lucide-react';
 import './LoginPage.css';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
 
-const HOSPITAL_WARDS = [
-  'Male Ward-1',
-  'Male Ward-2',
-  'Female Ward-1',
-  'Female Ward-2',
-  'Labour Ward',
-  'Children Ward',
-  'CH-Children Ward',
-  'Eye Ward',
-  '500 Ward Male',
-  '500 Ward Female',
-  'HD Unit',
-  'HD-Dialysis ward',
-  'PS Ward',
-  'SNCU',
-  'CMCHIS Male Ward',
-  'CMCHIS Female Ward'
-];
-
 export default function DischargeRegisterPage() {
   const [wardName, setWardName] = useState('');
+  const [wardOptions, setWardOptions] = useState(() => {
+    try {
+      const stored = localStorage.getItem('gh_db_issued_ward_names');
+      return stored ? JSON.parse(stored) : [];
+    } catch (e) {
+      return [];
+    }
+  });
   const [officerName, setOfficerName] = useState('');
   const [mobileNumber, setMobileNumber] = useState('');
   const [password, setPassword] = useState('');
@@ -35,6 +24,25 @@ export default function DischargeRegisterPage() {
   const [submitted, setSubmitted] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const navigate = useNavigate();
+
+  useEffect(() => {
+    const fetchDbWards = async () => {
+      try {
+        const res = await fetch(`${API_BASE_URL}/api/discharge/wards`);
+        if (res.ok) {
+          const list = await res.json();
+          if (Array.isArray(list)) {
+            const cleanList = Array.from(new Set(list.map(w => String(w || '').trim()).filter(Boolean)));
+            setWardOptions(cleanList);
+            localStorage.setItem('gh_db_issued_ward_names', JSON.stringify(cleanList));
+          }
+        }
+      } catch (err) {
+        console.warn('Could not fetch database ward master:', err);
+      }
+    };
+    fetchDbWards();
+  }, []);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -215,8 +223,8 @@ export default function DischargeRegisterPage() {
                         color: wardName ? '#0f172a' : '#94a3b8'
                       }}
                     >
-                      <option value="">-- Select Ward (Optional) --</option>
-                      {HOSPITAL_WARDS.map((w) => (
+                      <option value="">-- Select Ward --</option>
+                      {wardOptions.map((w) => (
                         <option key={w} value={w} style={{ color: '#0f172a' }}>{w}</option>
                       ))}
                     </select>
