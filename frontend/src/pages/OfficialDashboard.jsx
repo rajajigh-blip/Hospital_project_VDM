@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ShieldCheck, LogOut, Check, X, Clock, UserCheck, Lock, Unlock } from 'lucide-react';
+import { ShieldCheck, LogOut, Check, X, Clock, UserCheck, Lock, Unlock, Phone } from 'lucide-react';
 import { LiveReportModal } from '../components/LiveReportModal';
 import './OfficialDashboard.css';
 
@@ -172,7 +172,10 @@ const OfficialDashboard = () => {
         }
       });
 
-      setPendingMobileOfficers(combinedPending);
+      const grantedMobileSet = new Set(combinedGranted.map(sg => (sg.mobileNumber || sg.phoneNumber || '').toString().trim()).filter(Boolean));
+      const filteredPending = combinedPending.filter(sp => !grantedMobileSet.has((sp.mobileNumber || sp.phoneNumber || '').toString().trim()));
+
+      setPendingMobileOfficers(filteredPending);
       setGrantedMobileOfficers(combinedGranted);
 
     } catch (err) {
@@ -567,6 +570,7 @@ const OfficialDashboard = () => {
         if (searchColumn === 'All Columns') {
           return (
             checkMatch(item.name) ||
+            checkMatch(item.officerName) ||
             checkMatch(item.email) ||
             checkMatch(item.phone || item.phoneNumber || item.mobileNumber) ||
             checkMatch(item._section || item.officerType || item.assistantType || item.ward || item.wardName) ||
@@ -576,7 +580,7 @@ const OfficialDashboard = () => {
 
         const valueToCheck = (() => {
           switch (searchColumn) {
-            case 'Name': return item.name;
+            case 'Name': return item.name || item.officerName;
             case 'Email': return item.email;
             case 'Phone': return item.phone || item.phoneNumber || item.mobileNumber;
             case 'Role': return item._section || item.officerType || item.assistantType || item.ward || item.wardName;
@@ -730,6 +734,177 @@ const OfficialDashboard = () => {
           ))}
         </tbody>
       </table>
+    );
+  };
+
+  const renderMobileRegisteredSection = () => {
+    const grantedPhones = new Set(grantedMobileOfficers.map(g => (g.mobileNumber || g.phoneNumber || '').toString().trim()).filter(Boolean));
+    const activePending = pendingMobileOfficers.filter(p => !grantedPhones.has((p.mobileNumber || p.phoneNumber || '').toString().trim()));
+    const filteredPending = applyFilter(activePending);
+    const filteredGranted = applyFilter(grantedMobileOfficers);
+
+    if (activePending.length === 0 && grantedMobileOfficers.length === 0) {
+      return (
+        <div className="empty-state">
+          <UserCheck size={48} className="empty-icon" />
+          <h3>No Mobile Registered Officers</h3>
+          <p>There are no discharge officers registered via mobile number yet.</p>
+        </div>
+      );
+    }
+
+    return (
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '2rem' }}>
+        {/* Pending Approvals Section */}
+        {activePending.length > 0 && (
+          <div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', marginBottom: '0.85rem' }}>
+              <span style={{
+                backgroundColor: '#fef3c7',
+                color: '#b45309',
+                padding: '0.35rem 0.85rem',
+                borderRadius: '9999px',
+                fontSize: '0.88rem',
+                fontWeight: '700',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.4rem',
+                border: '1px solid #fde68a'
+              }}>
+                <Clock size={16} /> Pending Mobile Approvals ({filteredPending.length})
+              </span>
+              <span style={{ fontSize: '0.85rem', color: '#64748b' }}>
+                Review and approve mobile registrations to grant login access
+              </span>
+            </div>
+
+            <table className="official-table">
+              <thead>
+                <tr>
+                  <th style={{ width: '60px' }}>Sl.No</th>
+                  <th>Officer Name</th>
+                  <th>Assigned Ward</th>
+                  <th>Mobile Number</th>
+                  <th>Registration Date</th>
+                  <th>Status</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filteredPending.map((item, index) => (
+                  <tr key={item.id}>
+                    <td><span style={{ fontWeight: 'bold', color: '#64748b' }}>{index + 1}</span></td>
+                    <td><strong>{item.officerName || item.name}</strong></td>
+                    <td>
+                      <span className="badge" style={{ backgroundColor: '#e2e8f0', padding: '0.25rem 0.5rem', borderRadius: '0.25rem', color: '#1e293b', fontWeight: '500' }}>
+                        {item.wardName || item.ward || 'All Wards (Optional)'}
+                      </span>
+                    </td>
+                    <td><strong style={{ color: '#0f172a' }}>{item.mobileNumber || item.phoneNumber || 'N/A'}</strong></td>
+                    <td>{item.createdAt ? new Date(item.createdAt).toLocaleString() : 'Just now'}</td>
+                    <td>
+                      <span className="status-badge pending" style={{ color: '#d97706', backgroundColor: '#fef3c7' }}>
+                        <Clock size={14} /> PENDING
+                      </span>
+                    </td>
+                    <td className="action-cell">
+                      <button 
+                        className="btn-action approve" 
+                        onClick={() => handleApproveMobileOfficer(item.id)}
+                        title="Approve Account & Grant Access"
+                      >
+                        <Check size={18} /> Approve
+                      </button>
+                      <button 
+                        className="btn-action reject" 
+                        onClick={() => handleRejectMobileOfficer(item.id)}
+                        title="Reject Account"
+                      >
+                        <X size={18} /> Reject
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {/* Approved & Active Mobile Officers Section */}
+        {grantedMobileOfficers.length > 0 && (
+          <div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', marginBottom: '0.85rem' }}>
+              <span style={{
+                backgroundColor: '#dcfce7',
+                color: '#15803d',
+                padding: '0.35rem 0.85rem',
+                borderRadius: '9999px',
+                fontSize: '0.88rem',
+                fontWeight: '700',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.4rem',
+                border: '1px solid #bbf7d0'
+              }}>
+                <Check size={16} /> Approved & Active Mobile Officers ({filteredGranted.length})
+              </span>
+              <span style={{ fontSize: '0.85rem', color: '#64748b' }}>
+                Discharge officers with active mobile access
+              </span>
+            </div>
+
+            <table className="official-table">
+              <thead>
+                <tr>
+                  <th style={{ width: '60px' }}>Sl.No</th>
+                  <th>Officer Name</th>
+                  <th>Assigned Ward</th>
+                  <th>Mobile Number</th>
+                  <th>Registration Date</th>
+                  <th>Status</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filteredGranted.map((item, index) => (
+                  <tr key={item.id}>
+                    <td><span style={{ fontWeight: 'bold', color: '#64748b' }}>{index + 1}</span></td>
+                    <td><strong>{item.officerName || item.name}</strong></td>
+                    <td>
+                      <span className="badge" style={{ backgroundColor: '#e2e8f0', padding: '0.25rem 0.5rem', borderRadius: '0.25rem', color: '#1e293b', fontWeight: '500' }}>
+                        {item.wardName || item.ward || 'All Wards'}
+                      </span>
+                    </td>
+                    <td><strong style={{ color: '#0f172a' }}>{item.mobileNumber || item.phoneNumber || item.phone || 'N/A'}</strong></td>
+                    <td>{item.createdAt ? new Date(item.createdAt).toLocaleString() : 'N/A'}</td>
+                    <td>
+                      <span className={`status-badge ${item.status === 'PAUSED' ? 'reject' : 'approve'}`} style={{ color: item.status === 'PAUSED' ? '#ef4444' : '#10b981', backgroundColor: item.status === 'PAUSED' ? 'rgba(239, 68, 68, 0.1)' : 'rgba(16, 185, 129, 0.1)' }}>
+                        {item.status === 'PAUSED' ? <X size={14} /> : <Check size={14} />} {item.status || 'APPROVED'}
+                      </span>
+                    </td>
+                    <td className="action-cell">
+                      <button 
+                        className={`btn-action ${item.status === 'PAUSED' ? 'approve' : 'reject'}`} 
+                        onClick={() => handleTogglePauseMobileOfficer(item.id)}
+                        title={item.status === 'PAUSED' ? 'Resume Officer Access' : 'Pause Officer Access'}
+                      >
+                        {item.status === 'PAUSED' ? <Check size={18} /> : <Clock size={18} />} {item.status === 'PAUSED' ? 'Resume' : 'Pause'}
+                      </button>
+                      <button 
+                        className="btn-action reject" 
+                        onClick={() => handleRemoveGrantedMobileOfficer(item.id)}
+                        title="Completely Remove Officer"
+                      >
+                        <X size={18} /> Remove
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
     );
   };
 
@@ -903,6 +1078,14 @@ const OfficialDashboard = () => {
     );
   };
 
+  const grantedMobileSet = new Set(
+    grantedMobileOfficers.map(g => (g.mobileNumber || g.phoneNumber || '').toString().trim()).filter(Boolean)
+  );
+  const activePendingMobile = pendingMobileOfficers.filter(
+    p => !grantedMobileSet.has((p.mobileNumber || p.phoneNumber || '').toString().trim())
+  );
+  const totalMobileCount = activePendingMobile.length + grantedMobileOfficers.length;
+
   return (
     <div className="official-dashboard-wrapper">
       <nav className="official-navbar">
@@ -993,10 +1176,25 @@ const OfficialDashboard = () => {
               borderColor: '#e11d48',
               color: activeTab === 'mobile' ? '#fff' : '#e11d48',
               backgroundColor: activeTab === 'mobile' ? '#e11d48' : 'transparent',
-              fontWeight: '600'
+              fontWeight: '600',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '0.4rem'
             }}
           >
-            MOBILE REGISTERED ({pendingMobileOfficers.length})
+            <span>MOBILE REGISTERED ({totalMobileCount})</span>
+            {activePendingMobile.length > 0 && (
+              <span style={{
+                backgroundColor: activeTab === 'mobile' ? '#fff' : '#e11d48',
+                color: activeTab === 'mobile' ? '#e11d48' : '#fff',
+                padding: '2px 7px',
+                borderRadius: '10px',
+                fontSize: '0.72rem',
+                fontWeight: '700'
+              }}>
+                {activePendingMobile.length} PENDING
+              </span>
+            )}
           </button>
           <button 
             className={`btn ${activeTab === 'pending_bills_access' ? 'btn-primary' : 'btn-outline'}`}
@@ -1079,21 +1277,7 @@ const OfficialDashboard = () => {
               : activeTab === 'accounts'
               ? renderTable(pendingAccounts, handleApproveAccounts, handleRejectAccounts)
               : activeTab === 'mobile'
-              ? renderTable(
-                  pendingMobileOfficers.map(m => ({
-                    id: m.id,
-                    name: m.officerName || m.name,
-                    ward: m.wardName || 'All Wards (Optional)',
-                    email: m.wardName ? `Ward: ${m.wardName}` : 'All Wards',
-                    phone: m.mobileNumber,
-                    createdAt: m.createdAt,
-                    status: m.status
-                  })),
-                  handleApproveMobileOfficer,
-                  handleRejectMobileOfficer,
-                  'ward',
-                  'Assigned Ward'
-                )
+              ? renderMobileRegisteredSection()
               : activeTab === 'pending_bills_access'
               ? renderPendingBillsAccessTable()
               : activeTab === 'granted'
