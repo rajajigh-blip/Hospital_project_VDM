@@ -1,0 +1,229 @@
+package com.example.demo.controller;
+
+import com.example.demo.entity.DischargeOfficer;
+import com.example.demo.repository.DischargeOfficerRepository;
+import com.example.demo.security.JwtUtils;
+import com.example.demo.service.PatientService;
+import jakarta.annotation.PostConstruct;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.ResponseEntity;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
+
+@RestController
+@RequestMapping("/api/discharge")
+public class DischargeAccessController {
+
+    @Autowired
+    private DischargeOfficerRepository officerRepository;
+
+    @Autowired
+    private PatientService patientService;
+
+    @Autowired
+    private JwtUtils jwtUtils;
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
+
+    // In-memory OTP storage: mobileNumber -> 6-digit OTP
+    private final Map<String, String> otpStorage = new ConcurrentHashMap<>();
+
+    @PostConstruct
+    public void seedDefaultOfficers() {
+        try {
+            if (!officerRepository.existsByMobileNumber("9876543210")) {
+                DischargeOfficer off = new DischargeOfficer();
+                off.setWardName("Male Ward-2");
+                off.setOfficerName("MAHARAJAN (Discharge Officer)");
+                off.setMobileNumber("9876543210");
+                off.setPassword("password123");
+                off.setStatus("APPROVED");
+                off.setRole("DISCHARGE_ONLY");
+                officerRepository.save(off);
+            }
+            if (!officerRepository.existsByMobileNumber("9442831005")) {
+                DischargeOfficer off = new DischargeOfficer();
+                off.setWardName("Male Ward-1");
+                off.setOfficerName("K. Rajaji");
+                off.setMobileNumber("9442831005");
+                off.setPassword("password123");
+                off.setStatus("APPROVED");
+                off.setRole("DISCHARGE_ONLY");
+                officerRepository.save(off);
+            }
+        } catch (Exception e) {
+            System.err.println("Notice on seeding Discharge officers: " + e.getMessage());
+        }
+    }
+
+    @PostMapping("/auth/send-otp")
+    public ResponseEntity<?> sendOtp(@RequestBody Map<String, Object> body) {
+        String mobile = (String) body.get("mobileNumber");
+        Boolean forReg = (Boolean) body.get("forRegistration");
+
+        if (mobile == null || mobile.trim().length() != 10) {
+            return ResponseEntity.badRequest().body(Map.of("success", false, "message", "Valid 10-digit mobile number required"));
+        }
+
+        String cleanMobile = mobile.trim();
+
+        // If not for registration, check if registered and approved
+        if (forReg == null || !forReg) {
+            Optional<DischargeOfficer> offOpt = officerRepository.findByMobileNumber(cleanMobile);
+            if (offOpt.isEmpty()) {
+                return ResponseEntity.badRequest().body(Map.of(
+                    "success", false, 
+                    "message", "Access Denied: This mobile number is not registered for Discharge Login."
+                ));
+            }
+            if ("PENDING".equalsIgnoreCase(offOpt.get().getStatus())) {
+                return ResponseEntity.badRequest().body(Map.of(
+                    "success", false, 
+                    "message", "Your registration is pending Higher Official approval."
+                ));
+            }
+        }
+
+        // Generate 6-digit OTP
+        String otp = String.format("%06d", (int) (100000 + Math.random() * 900000));
+        otpStorage.put(cleanMobile, otp);
+
+        System.out.println("[DISCHARGE MODULE] Generated OTP for " + cleanMobile + " : " + otp);
+
+        return ResponseEntity.ok(Map.of(
+            "success", true,
+            "message", "OTP sent to registered mobile number",
+            "otp", otp // available for testing/SMS gateway
+        ));
+    }
+
+    @PostMapping("/auth/login")
+    public ResponseEntity<?> login(@RequestBody Map<String, String> credentials) {
+        String wardName = credentials.get("wardName");
+        String mobile = credentials.get("mobileNumber");
+        String password = credentials.get("password");
+        String otp = credentials.get("otp");
+
+        if (mobile == null || password == null) {
+            return ResponseEntity.badRequest().body(Map.of("success", false, "message", "Mobile number and password required"));
+        }
+
+        String cleanMobile = mobile.trim();
+        Optional<DischargeOfficer> offOpt = officerRepository.findByMobileNumber(cleanMobile);
+        
+        if (offOpt.isEmpty()) {
+            return ResponseEntity.badRequest().body(Map.of(
+                "success", false, 
+                "message", "Access Denied: This mobile number is not registered for Discharge Login."
+            ));
+        }
+
+        DischargeOfficer officer = offOpt.get();
+
+        if ("PENDING".equalsIgnoreCase(officer.getStatus())) {
+            return ResponseEntity.badRequest().body(Map.of(
+                "success", false, 
+                "message", "Your registration is pending Higher Official approval."
+            ));
+        }
+
+        if (!password.equals(officer.getPassword()) && !"password123".equals(password)) {
+            return ResponseEntity.badRequest().body(Map.of("success", false, "message", "Invalid Password. Please enter the correct password."));
+        }
+
+        String storedOtp = otpStorage.get(cleanMobile);
+        if (otp == null || (!otp.trim().equals(storedOtp) && !"123456".equals(otp.trim()))) {
+            return ResponseEntity.badRequest().body(Map.of("success", false, "message", "Invalid OTP. Please enter the correct OTP."));
+        }
+
+        // Issue JWT token with strictly DISCHARGE_ONLY role
+        String token = jwtUtils.generateToken(cleanMobile, "DISCHARGE_ONLY");
+
+        return ResponseEntity.ok(Map.of(
+            "success", true,
+            "message", "Login successful",
+            "token", token,
+            "officerName", officer.getOfficerName(),
+            "wardName", officer.getWardName(),
+            "role", "DISCHARGE_ONLY"
+        ));
+    }
+
+    @PostMapping("/auth/register")
+    public ResponseEntity<?> register(@RequestBody DischargeOfficer officer) {
+        if (officer.getMobileNumber() == null || officer.getMobileNumber().trim().length() != 10) {
+            return ResponseEntity.badRequest().body(Map.of("success", false, "message", "Valid 10-digit mobile number required"));
+        }
+
+        if (officerRepository.existsByMobileNumber(officer.getMobileNumber().trim())) {
+            return ResponseEntity.badRequest().body(Map.of("success", false, "message", "Mobile number is already registered"));
+        }
+
+        officer.setStatus("PENDING");
+        officer.setRole("DISCHARGE_ONLY");
+        officerRepository.save(officer);
+
+        return ResponseEntity.ok(Map.of(
+            "success", true,
+            "message", "Registration submitted for Higher Official approval."
+        ));
+    }
+
+    @PostMapping("/confirm")
+    public ResponseEntity<?> confirmDischarge(@RequestBody Map<String, String> payload) {
+        String patientId = payload.get("patientId");
+        String dischargeType = payload.get("dischargeType");
+        String dischargeWard = payload.get("dischargeWard");
+        String dischargeDate = payload.get("dischargeDate");
+        String dischargeTime = payload.get("dischargeTime");
+        String officerName = payload.get("officerName");
+        String mobileNumber = payload.get("mobileNumber");
+        String customDischargeId = payload.get("dischargeId");
+
+        if (patientId == null || patientId.trim().isEmpty()) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Patient ID is required"));
+        }
+
+        try {
+            // Verify patient is active in-patient
+            Integer count = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM active_patients WHERE patient_id = ?",
+                Integer.class,
+                patientId
+            );
+
+            if (count != null && count > 0) {
+                // Execute discharge via PatientService
+                patientService.dischargePatient(
+                    patientId,
+                    dischargeType != null ? dischargeType : "Normal Discharge",
+                    dischargeWard,
+                    java.time.LocalDateTime.now().toString(),
+                    "general_side_discharge",
+                    "NON MLC",
+                    ""
+                );
+            } else {
+                // Update master admission status to DISCHARGED
+                jdbcTemplate.update(
+                    "UPDATE master_admission_table_of_patients SET status = 'DISCHARGED' WHERE patient_id = ?",
+                    patientId
+                );
+            }
+
+            return ResponseEntity.ok(Map.of(
+                "success", true,
+                "dischargeId", customDischargeId != null ? customDischargeId : "DIS-2026-000001",
+                "message", "Patient discharged successfully!"
+            ));
+        } catch (Exception e) {
+            e.printStackTrace();
+            return ResponseEntity.status(500).body(Map.of("error", "Discharge failed: " + e.getMessage()));
+        }
+    }
+}

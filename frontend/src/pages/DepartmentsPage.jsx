@@ -17,7 +17,8 @@ import {
   ChevronRight,
   Info,
   Stethoscope,
-  Receipt
+  Receipt,
+  Bed
 } from 'lucide-react';
 import './DepartmentsPage.css';
 
@@ -290,8 +291,8 @@ const DepartmentsPage = () => {
             </div>
           </div>
 
-          {/* Separate Button for Paid Bills (old) */}
-          <div style={{ marginTop: '1.75rem', display: 'flex', alignItems: 'center', justifyContent: 'flex-start' }}>
+          {/* Bottom Action Buttons: Paid Bills (old) and DISCHARGE */}
+          <div style={{ marginTop: '1.75rem', display: 'flex', alignItems: 'center', gap: '1.25rem', justifyContent: 'flex-start', flexWrap: 'wrap' }}>
             <button 
               onClick={() => navigate('/paid-bill-login')} 
               style={{
@@ -316,6 +317,40 @@ const DepartmentsPage = () => {
               <Receipt size={22} />
               <span>Paid Bills (old)</span>
               <ChevronRight size={18} />
+            </button>
+
+            {/* NEW DISCHARGE BUTTON EXACTLY AS IN USER SCREENSHOT */}
+            <button 
+              onClick={() => navigate('/discharge-login')} 
+              style={{
+                backgroundColor: '#facc15',
+                color: '#0f172a',
+                border: '2px solid #eab308',
+                borderRadius: '8px',
+                padding: '0.8rem 2rem',
+                fontSize: '1.05rem',
+                fontWeight: '800',
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.65rem',
+                boxShadow: '0 4px 12px rgba(234, 179, 8, 0.35)',
+                transition: 'all 0.2s ease',
+                letterSpacing: '0.04em',
+                textTransform: 'uppercase'
+              }}
+              onMouseEnter={(e) => {
+                e.currentTarget.style.backgroundColor = '#eab308';
+                e.currentTarget.style.transform = 'translateY(-2px)';
+              }}
+              onMouseLeave={(e) => {
+                e.currentTarget.style.backgroundColor = '#facc15';
+                e.currentTarget.style.transform = 'none';
+              }}
+            >
+              <Bed size={22} color="#0f172a" />
+              <span>DISCHARGE</span>
+              <ChevronRight size={18} color="#0f172a" />
             </button>
           </div>
         </div>

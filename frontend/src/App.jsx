@@ -10,6 +10,9 @@ import ErrorBoundary from './components/ErrorBoundary';
 import AccountsLoginPage from './pages/AccountsLoginPage';
 import AccountsRegisterPage from './pages/AccountsRegisterPage';
 import DischargePage from './pages/DischargePage';
+import DischargeLoginPage from './pages/DischargeLoginPage';
+import DischargeRegisterPage from './pages/DischargeRegisterPage';
+import DischargeStandalonePage from './pages/DischargeStandalonePage';
 import BillRegisterLoginPage from './pages/BillRegisterLoginPage';
 import BillRegisterRegisterPage from './pages/BillRegisterRegisterPage';
 import BillDashboard from './pages/BillDashboard';
@@ -252,6 +255,16 @@ function PaidBillProtectedRoute({ children }) {
   return children;
 }
 
+// ✅ Dedicated guard for Standalone Discharge Module (DISCHARGE_ONLY)
+function DischargeProtectedRoute({ children }) {
+  const token = localStorage.getItem('dischargeToken') || localStorage.getItem('jwtToken');
+  if (!isTokenValid(token)) {
+    localStorage.removeItem('dischargeToken');
+    return <Navigate to="/discharge-login" replace />;
+  }
+  return children;
+}
+
 // Paths where the global app header should be HIDDEN (fullscreen login/register pages)
 const HIDE_HEADER_PATHS = [
   '/', '/home',
@@ -266,6 +279,7 @@ const HIDE_HEADER_PATHS = [
   '/accounts', '/accounts-login', '/accounts-register', '/tally-dashboard', '/cash-balance-tally',
   '/accounts-map', '/plan-map',
   '/bill-section-login', '/bill-section-register',
+  '/discharge-login', '/discharge-register', '/discharge-module',
   '/departments', '/discharge', '/admin', '/stock-dashboard', '/bill-section-dashboard'
 ];
 
@@ -351,10 +365,28 @@ function AppLayout() {
           <Route path="/manager" element={<Navigate to="/petty-cash-login" replace />} />
           <Route path="/manager-dashboard" element={<Navigate to="/petty-cash-login" replace />} />
 
+          {/* Dedicated Standalone Discharge Module */}
+          <Route path="/discharge-login" element={
+            <PublicRoute tokenKey="dischargeToken" loginRedirect="/discharge-module">
+              <DischargeLoginPage />
+            </PublicRoute>
+          } />
+          <Route path="/discharge-register" element={<DischargeRegisterPage />} />
+          <Route path="/discharge-module" element={
+            <DischargeProtectedRoute>
+              <DischargeStandalonePage />
+            </DischargeProtectedRoute>
+          } />
           <Route path="/discharge" element={
-            <ProtectedRoute allowedRoles={['ADMIN']} redirectTo="/login">
-              <DischargePage />
-            </ProtectedRoute>
+            localStorage.getItem('dischargeToken') ? (
+              <DischargeProtectedRoute>
+                <DischargeStandalonePage />
+              </DischargeProtectedRoute>
+            ) : (
+              <ProtectedRoute allowedRoles={['ADMIN']} redirectTo="/login">
+                <DischargePage />
+              </ProtectedRoute>
+            )
           } />
           
           <Route path="/bill-login" element={

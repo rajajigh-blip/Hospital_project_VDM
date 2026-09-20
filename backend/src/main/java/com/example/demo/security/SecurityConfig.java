@@ -82,6 +82,7 @@ public class SecurityConfig {
                     "/api/stock-transactions/**",
                     "/api/tenders/**",
                     "/api/paid-bills/**",
+                    "/api/discharge/**",
                     "/api/upload/**",
                     "/api/server-time",
                     "/error"
