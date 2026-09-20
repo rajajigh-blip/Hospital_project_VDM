@@ -605,6 +605,7 @@ const OfficialDashboard = () => {
       <table className="official-table">
         <thead>
           <tr>
+            <th style={{ width: '60px' }}>Sl.No</th>
             <th>Name</th>
             {typeField && <th>{typeLabel}</th>}
             <th>Email</th>
@@ -615,8 +616,9 @@ const OfficialDashboard = () => {
           </tr>
         </thead>
         <tbody>
-          {applyFilter(data).map(item => (
+          {applyFilter(data).map((item, index) => (
             <tr key={item.id}>
+              <td><span style={{ fontWeight: 'bold', color: '#64748b' }}>{index + 1}</span></td>
               <td><strong>{item.name}</strong></td>
               {typeField && <td><span className="badge" style={{backgroundColor: '#e2e8f0', padding: '0.25rem 0.5rem', borderRadius: '0.25rem', color: '#1e293b', fontWeight: '500'}}>{item[typeField]}</span></td>}
               <td>{item.email}</td>
@@ -792,6 +794,7 @@ const OfficialDashboard = () => {
       <table className="official-table">
         <thead>
           <tr>
+            <th style={{ width: '60px' }}>Sl.No</th>
             <th>Name</th>
             <th>Section</th>
             <th>Email</th>
@@ -801,8 +804,9 @@ const OfficialDashboard = () => {
           </tr>
         </thead>
         <tbody>
-          {applyFilter(combinedData).map(item => (
+          {applyFilter(combinedData).map((item, index) => (
             <tr key={`${item._section}-${item.id}`}>
+              <td><span style={{ fontWeight: 'bold', color: '#64748b' }}>{index + 1}</span></td>
               <td><strong>{item.name}</strong></td>
               <td><span className="badge" style={{backgroundColor: '#e2e8f0', padding: '0.25rem 0.5rem', borderRadius: '0.25rem', color: '#1e293b', fontWeight: '500'}}>{item._section}</span></td>
               <td>{item.email}</td>

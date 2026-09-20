@@ -151,8 +151,8 @@ export default function DischargeLoginPage() {
     setSuccessMsg('');
 
     const cleanMobile = mobileNumber.replace(/\D/g, '');
-    if (!cleanMobile || cleanMobile.length !== 10) {
-      setError('Please enter a valid 10-digit registered mobile number.');
+    if (!cleanMobile || cleanMobile.length < 1) {
+      setError('Please enter a valid registered mobile number.');
       return;
     }
 
@@ -221,8 +221,8 @@ export default function DischargeLoginPage() {
       return;
     }
 
-    if (!cleanMobile || cleanMobile.length !== 10) {
-      setError('Please enter a valid 10-digit registered mobile number.');
+    if (!cleanMobile || cleanMobile.length < 1) {
+      setError('Please enter a valid registered mobile number.');
       setIsLoading(false);
       return;
     }
@@ -435,7 +435,7 @@ export default function DischargeLoginPage() {
                       type="tel"
                       placeholder="Enter registered mobile number"
                       value={mobileNumber}
-                      maxLength="10"
+                      maxLength="15"
                       onChange={(e) => setMobileNumber(e.target.value.replace(/\D/g, ''))}
                       required
                       style={{

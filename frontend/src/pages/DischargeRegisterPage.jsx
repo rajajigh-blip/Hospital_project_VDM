@@ -56,8 +56,8 @@ export default function DischargeRegisterPage() {
   const handleSendOtp = async () => {
     setError('');
     const cleanMobile = mobileNumber.replace(/\D/g, '');
-    if (!cleanMobile || cleanMobile.length !== 10) {
-      setError('Please enter a valid 10-digit mobile number.');
+    if (!cleanMobile || cleanMobile.length < 1) {
+      setError('Please enter a valid mobile number (1 to 15 digits).');
       return;
     }
 
@@ -94,8 +94,8 @@ export default function DischargeRegisterPage() {
       setError('Officer Name is required.');
       return;
     }
-    if (!cleanMobile || cleanMobile.length !== 10) {
-      setError('Please enter a valid 10-digit mobile number.');
+    if (!cleanMobile || cleanMobile.length < 1) {
+      setError('Please enter a valid mobile number (1 to 15 digits).');
       return;
     }
     if (!password) {
@@ -317,9 +317,9 @@ export default function DischargeRegisterPage() {
                     <Phone size={18} style={{ position: 'absolute', left: '12px', color: '#64748b', pointerEvents: 'none' }} />
                     <input
                       type="tel"
-                      placeholder="Enter 10 digit mobile number"
+                      placeholder="Enter mobile number"
                       value={mobileNumber}
-                      maxLength="10"
+                      maxLength="15"
                       onChange={(e) => setMobileNumber(e.target.value.replace(/\D/g, ''))}
                       required
                       style={{

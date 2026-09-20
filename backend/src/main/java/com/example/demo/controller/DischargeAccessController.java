@@ -66,8 +66,8 @@ public class DischargeAccessController {
         String mobile = (String) body.get("mobileNumber");
         Boolean forReg = (Boolean) body.get("forRegistration");
 
-        if (mobile == null || mobile.trim().length() != 10) {
-            return ResponseEntity.badRequest().body(Map.of("success", false, "message", "Valid 10-digit mobile number required"));
+        if (mobile == null || mobile.trim().isEmpty() || mobile.trim().length() > 15) {
+            return ResponseEntity.badRequest().body(Map.of("success", false, "message", "Valid mobile number required"));
         }
 
         String cleanMobile = mobile.trim();
@@ -169,8 +169,8 @@ public class DischargeAccessController {
 
     @PostMapping("/auth/register")
     public ResponseEntity<?> register(@RequestBody DischargeOfficer officer) {
-        if (officer.getMobileNumber() == null || officer.getMobileNumber().trim().length() != 10) {
-            return ResponseEntity.badRequest().body(Map.of("success", false, "message", "Valid 10-digit mobile number required"));
+        if (officer.getMobileNumber() == null || officer.getMobileNumber().trim().isEmpty() || officer.getMobileNumber().trim().length() > 15) {
+            return ResponseEntity.badRequest().body(Map.of("success", false, "message", "Valid mobile number required"));
         }
 
         if (officerRepository.existsByMobileNumber(officer.getMobileNumber().trim())) {
