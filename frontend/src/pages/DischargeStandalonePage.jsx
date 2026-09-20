@@ -142,6 +142,45 @@ export default function DischargeStandalonePage() {
     }
   };
 
+  // Quick keyboard and selection handler for Discharge Type (N for Normal, A for Abscond, D for Death, R for Refer)
+  const handleDischargeTypeChange = (value) => {
+    const upperVal = (value || '').toUpperCase();
+    let selectedType = value;
+    let shouldAdvance = false;
+
+    if (upperVal === 'N') {
+      selectedType = 'Normal Discharge';
+      shouldAdvance = true;
+    } else if (upperVal === 'R') {
+      selectedType = 'Refer Higher Institution';
+      shouldAdvance = true;
+    } else if (upperVal === 'D') {
+      selectedType = 'Death';
+      shouldAdvance = true;
+    } else if (upperVal === 'A') {
+      selectedType = 'Abscond';
+      shouldAdvance = true;
+    } else {
+      const matches = ['Normal Discharge', 'Refer Higher Institution', 'Death', 'Abscond'].map(t => t.toUpperCase());
+      const idx = matches.indexOf(upperVal);
+      if (idx !== -1) {
+        selectedType = ['Normal Discharge', 'Refer Higher Institution', 'Death', 'Abscond'][idx];
+        shouldAdvance = true;
+      }
+    }
+
+    setDischargeType(selectedType);
+
+    if (shouldAdvance) {
+      setTimeout(() => {
+        const confirmBtn = document.getElementById('confirmDischargeButton');
+        if (confirmBtn) {
+          confirmBtn.focus();
+        }
+      }, 50);
+    }
+  };
+
   // Validate and trigger Confirmation Modal (Step 6)
   const handleOpenConfirmModal = (e) => {
     e.preventDefault();
@@ -489,35 +528,53 @@ export default function DischargeStandalonePage() {
               </div>
             </div>
 
-            {/* Discharge Type */}
+            {/* Discharge Type with Autocomplete Datalist */}
             <div style={{ marginBottom: '1.75rem' }}>
               <label style={{ display: 'block', fontSize: '0.88rem', fontWeight: 700, color: '#334155', marginBottom: '0.4rem' }}>
                 Discharge Type <span style={{ color: '#dc2626' }}>*</span>
               </label>
-              <select
-                value={dischargeType}
-                onChange={(e) => setDischargeType(e.target.value)}
-                required
-                style={{
-                  width: '100%',
-                  padding: '0.7rem 1rem',
-                  borderRadius: '8px',
-                  border: '1.5px solid #cbd5e1',
-                  fontSize: '0.95rem',
-                  fontWeight: 600,
-                  backgroundColor: '#ffffff',
-                  color: dischargeType ? '#0f172a' : '#94a3b8'
-                }}
-              >
-                <option value="">-- Select Discharge Type --</option>
-                {DISCHARGE_TYPES.map((t) => (
-                  <option key={t} value={t} style={{ color: '#0f172a' }}>{t}</option>
-                ))}
-              </select>
+              <div style={{ position: 'relative' }}>
+                <input
+                  id="dischargeTypeInput"
+                  list="dischargeTypes"
+                  value={dischargeType}
+                  onChange={(e) => handleDischargeTypeChange(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      const confirmBtn = document.getElementById('confirmDischargeButton');
+                      if (confirmBtn) {
+                        confirmBtn.focus();
+                      }
+                    }
+                  }}
+                  placeholder="Type or select (e.g. N for Normal)"
+                  required
+                  autoComplete="off"
+                  style={{
+                    width: '100%',
+                    padding: '0.7rem 1rem',
+                    borderRadius: '8px',
+                    border: '1.5px solid #cbd5e1',
+                    fontSize: '0.95rem',
+                    fontWeight: 600,
+                    backgroundColor: '#ffffff',
+                    color: '#0f172a',
+                    outline: 'none'
+                  }}
+                />
+                <datalist id="dischargeTypes">
+                  <option value="Normal Discharge" />
+                  <option value="Abscond" />
+                  <option value="Death" />
+                  <option value="Refer Higher Institution" />
+                </datalist>
+              </div>
             </div>
 
             {/* Confirm Discharge Button */}
             <button
+              id="confirmDischargeButton"
               type="submit"
               disabled={!patientData || isSubmitting}
               style={{
