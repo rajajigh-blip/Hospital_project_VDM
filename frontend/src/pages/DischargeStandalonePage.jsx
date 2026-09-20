@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { 
   Search, Bed, CheckCircle2, AlertTriangle, LogOut, ShieldAlert,
-  Calendar, Clock, UserCheck
+  Calendar, Clock, UserCheck, ShieldCheck
 } from 'lucide-react';
 import tnLogo from '../../asserts/tn_logo.jpg';
 
@@ -10,10 +10,9 @@ const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org
 
 const DISCHARGE_TYPES = [
   'Normal Discharge',
-  'LAMA / DAMA',
-  'Referred',
+  'Abscond',
   'Death',
-  'Other'
+  'Refer Higher Institution'
 ];
 
 export default function DischargeStandalonePage() {
@@ -198,6 +197,17 @@ export default function DischargeStandalonePage() {
 
       // Fallback: Also try legacy discharge endpoint if present
       if (!res || !res.ok) {
+        let targetTable = 'general_side_discharge';
+        if (dischargeType === 'Death') {
+          targetTable = 'death_discharge';
+        } else if (patientData.caseType === 'MLC') {
+          targetTable = 'mlc_discharge';
+        } else if (['Labour Ward', 'CH-Children Ward', 'SNCU', 'Children Ward'].includes(patientData.wardName)) {
+          targetTable = 'maternity_block_discharge';
+        } else if (['HD-Dialysis ward', 'CMCHIS Male Ward', 'CMCHIS Female Ward', 'Dialysis Ward'].includes(patientData.wardName)) {
+          targetTable = 'insurance_block_discharge';
+        }
+
         await fetch(`${API_BASE_URL}/api/patients/${patientData.patientId}/discharge`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
@@ -205,7 +215,7 @@ export default function DischargeStandalonePage() {
             dischargeType,
             dischargeWard: patientData.wardName,
             dischargeDate: new Date().toISOString(),
-            destinationTable: 'general_side_discharge',
+            destinationTable: targetTable,
             caseType: patientData.caseType,
             summaryText: ''
           })
@@ -389,21 +399,33 @@ export default function DischargeStandalonePage() {
             </div>
           )}
 
-          {/* Patient Details Card (Light Green Box) */}
+          {/* Patient Details Card (Light Green Box) & Status Badges */}
           {patientData && (
-            <div style={{ backgroundColor: '#ecfdf5', border: '1px solid #86efac', borderRadius: '10px', padding: '1.1rem 1.35rem', marginBottom: '1.5rem' }}>
-              <div style={{ display: 'grid', gridTemplateColumns: '150px 20px 1fr', rowGap: '0.65rem', alignItems: 'center', fontSize: '0.95rem' }}>
-                <span style={{ color: '#065f46', fontWeight: 700 }}>Patient Name</span>
-                <span style={{ color: '#065f46', fontWeight: 700 }}>:</span>
-                <span style={{ color: '#065f46', fontWeight: 800, textTransform: 'uppercase' }}>{patientData.patientName}</span>
+            <div style={{ marginBottom: '1.5rem' }}>
+              {/* Active Status & Discharge Status Badges */}
+              <div style={{ display: 'flex', gap: '0.75rem', marginBottom: '1rem', flexWrap: 'wrap' }}>
+                <span style={{ backgroundColor: '#dcfce7', color: '#15803d', border: '1px solid #86efac', padding: '0.4rem 1rem', borderRadius: '20px', fontWeight: 'bold', fontSize: '0.92rem', display: 'inline-flex', alignItems: 'center', gap: '0.45rem' }}>
+                  <CheckCircle2 size={18} /> Active Status: ACTIVE
+                </span>
+                <span style={{ backgroundColor: '#dcfce7', color: '#15803d', border: '1px solid #86efac', padding: '0.4rem 1rem', borderRadius: '20px', fontWeight: 'bold', fontSize: '0.92rem', display: 'inline-flex', alignItems: 'center', gap: '0.45rem' }}>
+                  <ShieldCheck size={18} /> Discharge Status: ALLOWED
+                </span>
+              </div>
 
-                <span style={{ color: '#065f46', fontWeight: 700 }}>Admission Ward</span>
-                <span style={{ color: '#065f46', fontWeight: 700 }}>:</span>
-                <span style={{ color: '#065f46', fontWeight: 800 }}>{patientData.wardName}</span>
+              <div style={{ backgroundColor: '#ecfdf5', border: '1px solid #86efac', borderRadius: '10px', padding: '1.1rem 1.35rem' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: '150px 20px 1fr', rowGap: '0.65rem', alignItems: 'center', fontSize: '0.95rem' }}>
+                  <span style={{ color: '#065f46', fontWeight: 700 }}>Patient Name</span>
+                  <span style={{ color: '#065f46', fontWeight: 700 }}>:</span>
+                  <span style={{ color: '#065f46', fontWeight: 800, textTransform: 'uppercase' }}>{patientData.patientName}</span>
 
-                <span style={{ color: '#065f46', fontWeight: 700 }}>Case Type</span>
-                <span style={{ color: '#065f46', fontWeight: 700 }}>:</span>
-                <span style={{ color: '#065f46', fontWeight: 800 }}>{patientData.caseType}</span>
+                  <span style={{ color: '#065f46', fontWeight: 700 }}>Admission Ward</span>
+                  <span style={{ color: '#065f46', fontWeight: 700 }}>:</span>
+                  <span style={{ color: '#065f46', fontWeight: 800 }}>{patientData.wardName}</span>
+
+                  <span style={{ color: '#065f46', fontWeight: 700 }}>Case Type</span>
+                  <span style={{ color: '#065f46', fontWeight: 700 }}>:</span>
+                  <span style={{ color: '#065f46', fontWeight: 800 }}>{patientData.caseType}</span>
+                </div>
               </div>
             </div>
           )}
