@@ -10,4 +10,6 @@ import java.util.Optional;
 public interface DischargeOfficerRepository extends JpaRepository<DischargeOfficer, Long> {
     Optional<DischargeOfficer> findByMobileNumber(String mobileNumber);
     boolean existsByMobileNumber(String mobileNumber);
+    java.util.List<DischargeOfficer> findByStatus(String status);
+    java.util.List<DischargeOfficer> findByStatusIn(java.util.List<String> statuses);
 }

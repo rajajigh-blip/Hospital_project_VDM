@@ -24,10 +24,12 @@ const OfficialDashboard = () => {
   const [grantedLetters, setGrantedLetters] = useState([]);
   const [pendingAccounts, setPendingAccounts] = useState([]);
   const [grantedAccounts, setGrantedAccounts] = useState([]);
+  const [pendingMobileOfficers, setPendingMobileOfficers] = useState([]);
+  const [grantedMobileOfficers, setGrantedMobileOfficers] = useState([]);
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [activeTab, setActiveTab] = useState('admins'); // 'admins', 'billing', 'stock', 'distribute', 'assistant', 'granted'
+  const [activeTab, setActiveTab] = useState('admins'); // 'admins', 'billing', 'stock', 'distribute', 'assistant', 'mobile', 'granted'
   const [filters, setFilters] = useState([{ column: 'All Columns', value: '' }]);
   const navigate = useNavigate();
 
@@ -51,7 +53,9 @@ const OfficialDashboard = () => {
         assistantGranted: '/api/assistant-access/granted',
         letterGranted: '/api/letters/granted',
         accountsPending: '/api/accounts-access/pending',
-        accountsGranted: '/api/accounts-access/granted'
+        accountsGranted: '/api/accounts-access/granted',
+        mobilePending: '/api/discharge/pending',
+        mobileGranted: '/api/discharge/granted'
       };
 
       const results = {};
@@ -85,6 +89,30 @@ const OfficialDashboard = () => {
       setGrantedAssistants(results.assistantGranted || []);
       setGrantedLetters(results.letterGranted || []);
       setGrantedAccounts(results.accountsGranted || []);
+
+      // Merge Discharge Mobile Registered officers from server and local storage
+      const localOfficers = JSON.parse(localStorage.getItem('gh_discharge_officers') || '[]');
+      const localPending = localOfficers.filter(o => o.status === 'PENDING');
+      const localGranted = localOfficers.filter(o => o.status === 'APPROVED' || o.status === 'PAUSED');
+
+      const serverPending = results.mobilePending || [];
+      const combinedPending = [...serverPending];
+      localPending.forEach(lp => {
+        if (!combinedPending.some(sp => sp.mobileNumber === lp.mobileNumber)) {
+          combinedPending.push({ ...lp, id: lp.id || lp.mobileNumber });
+        }
+      });
+
+      const serverGranted = results.mobileGranted || [];
+      const combinedGranted = [...serverGranted];
+      localGranted.forEach(lg => {
+        if (!combinedGranted.some(sg => sg.mobileNumber === lg.mobileNumber)) {
+          combinedGranted.push({ ...lg, id: lg.id || lg.mobileNumber });
+        }
+      });
+
+      setPendingMobileOfficers(combinedPending);
+      setGrantedMobileOfficers(combinedGranted);
 
     } catch (err) {
       setError('Failed to fetch pending requests');
@@ -294,6 +322,84 @@ const OfficialDashboard = () => {
     }
   };
 
+  const handleApproveMobileOfficer = async (id) => {
+    try {
+      await fetch(`${API_BASE_URL}/api/discharge/approve/${id}`, { method: 'PUT' }).catch(() => null);
+      const target = pendingMobileOfficers.find(o => o.id === id);
+      setPendingMobileOfficers(prev => prev.filter(o => o.id !== id));
+      if (target) {
+        setGrantedMobileOfficers(prev => [...prev, { ...target, status: 'APPROVED' }]);
+      }
+
+      // Update localStorage for instant offline synchronization
+      const localOfficers = JSON.parse(localStorage.getItem('gh_discharge_officers') || '[]');
+      const updated = localOfficers.map(o => {
+        if (o.id === id || o.mobileNumber === target?.mobileNumber || o.mobileNumber === id) {
+          return { ...o, status: 'APPROVED' };
+        }
+        return o;
+      });
+      localStorage.setItem('gh_discharge_officers', JSON.stringify(updated));
+    } catch (err) {
+      console.error('Failed to approve mobile officer', err);
+    }
+  };
+
+  const handleRejectMobileOfficer = async (id) => {
+    if (!window.confirm('Are you sure you want to reject this registered mobile number?')) return;
+    try {
+      await fetch(`${API_BASE_URL}/api/discharge/reject/${id}`, { method: 'DELETE' }).catch(() => null);
+      const target = pendingMobileOfficers.find(o => o.id === id);
+      setPendingMobileOfficers(prev => prev.filter(o => o.id !== id));
+
+      // Update localStorage
+      const localOfficers = JSON.parse(localStorage.getItem('gh_discharge_officers') || '[]');
+      const updated = localOfficers.filter(o => o.id !== id && o.mobileNumber !== target?.mobileNumber && o.mobileNumber !== id);
+      localStorage.setItem('gh_discharge_officers', JSON.stringify(updated));
+    } catch (err) {
+      console.error('Failed to reject mobile officer', err);
+    }
+  };
+
+  const handleTogglePauseMobileOfficer = async (id) => {
+    try {
+      await fetch(`${API_BASE_URL}/api/discharge/toggle-pause/${id}`, { method: 'PUT' }).catch(() => null);
+      setGrantedMobileOfficers(prev => prev.map(o => {
+        if (o.id === id) {
+          const nextStatus = o.status === 'PAUSED' ? 'APPROVED' : 'PAUSED';
+          return { ...o, status: nextStatus };
+        }
+        return o;
+      }));
+
+      const localOfficers = JSON.parse(localStorage.getItem('gh_discharge_officers') || '[]');
+      const updated = localOfficers.map(o => {
+        if (o.id === id || o.mobileNumber === id) {
+          const nextStatus = o.status === 'PAUSED' ? 'APPROVED' : 'PAUSED';
+          return { ...o, status: nextStatus };
+        }
+        return o;
+      });
+      localStorage.setItem('gh_discharge_officers', JSON.stringify(updated));
+    } catch (err) {
+      console.error('Failed to toggle pause for mobile officer', err);
+    }
+  };
+
+  const handleRemoveGrantedMobileOfficer = async (id) => {
+    if (!window.confirm('Are you sure you want to completely remove this granted discharge officer?')) return;
+    try {
+      await fetch(`${API_BASE_URL}/api/discharge/remove/${id}`, { method: 'DELETE' }).catch(() => null);
+      setGrantedMobileOfficers(prev => prev.filter(o => o.id !== id));
+
+      const localOfficers = JSON.parse(localStorage.getItem('gh_discharge_officers') || '[]');
+      const updated = localOfficers.filter(o => o.id !== id && o.mobileNumber !== id);
+      localStorage.setItem('gh_discharge_officers', JSON.stringify(updated));
+    } catch (err) {
+      console.error('Failed to remove granted mobile officer', err);
+    }
+  };
+
   const handleLogout = () => {
     localStorage.clear();
     sessionStorage.clear();
@@ -384,8 +490,8 @@ const OfficialDashboard = () => {
           return (
             checkMatch(item.name) ||
             checkMatch(item.email) ||
-            checkMatch(item.phone || item.phoneNumber) ||
-            checkMatch(item._section || item.officerType || item.assistantType) ||
+            checkMatch(item.phone || item.phoneNumber || item.mobileNumber) ||
+            checkMatch(item._section || item.officerType || item.assistantType || item.ward || item.wardName) ||
             checkMatch(item.status)
           );
         }
@@ -394,8 +500,8 @@ const OfficialDashboard = () => {
           switch (searchColumn) {
             case 'Name': return item.name;
             case 'Email': return item.email;
-            case 'Phone': return item.phone || item.phoneNumber;
-            case 'Role': return item._section || item.officerType || item.assistantType;
+            case 'Phone': return item.phone || item.phoneNumber || item.mobileNumber;
+            case 'Role': return item._section || item.officerType || item.assistantType || item.ward || item.wardName;
             case 'Status': return item.status;
             default: return null;
           }
@@ -554,7 +660,20 @@ const OfficialDashboard = () => {
       ...grantedStockOfficers.map(u => ({ ...u, _section: `Stock Officer - ${u.officerType}`, _toggleEndpoint: '/api/stock-officer-access/toggle-pause', _fetchEndpoint: '/api/stock-officer-access/granted', _setter: setGrantedStockOfficers, _originalData: grantedStockOfficers })),
       ...grantedAssistants.map(u => ({ ...u, _section: `Assistant - ${u.assistantType}`, _toggleEndpoint: '/api/assistant-access/toggle-pause', _fetchEndpoint: '/api/assistant-access/granted', _setter: setGrantedAssistants, _originalData: grantedAssistants })),
       ...grantedLetters.map(u => ({ ...u, name: u.username, _section: `Letters Staff - ${u.role}`, _toggleEndpoint: `/api/letters/toggle-pause`, _fetchEndpoint: '/api/letters/granted', _setter: setGrantedLetters, _originalData: grantedLetters })),
-      ...grantedAccounts.map(u => ({ ...u, _section: 'Accounts Officer', _toggleEndpoint: '/api/accounts-access/toggle-pause', _fetchEndpoint: '/api/accounts-access/granted', _setter: setGrantedAccounts, _originalData: grantedAccounts }))
+      ...grantedAccounts.map(u => ({ ...u, _section: 'Accounts Officer', _toggleEndpoint: '/api/accounts-access/toggle-pause', _fetchEndpoint: '/api/accounts-access/granted', _setter: setGrantedAccounts, _originalData: grantedAccounts })),
+      ...grantedMobileOfficers.map(u => ({
+        ...u,
+        name: u.officerName || u.name,
+        phone: u.mobileNumber,
+        email: u.wardName ? `Ward: ${u.wardName}` : 'All Wards',
+        _section: `Discharge (Mobile) - ${u.wardName || 'All Wards'}`,
+        _customToggle: () => handleTogglePauseMobileOfficer(u.id),
+        _customRemove: () => handleRemoveGrantedMobileOfficer(u.id),
+        _toggleEndpoint: '/api/discharge/toggle-pause',
+        _fetchEndpoint: '/api/discharge/granted',
+        _setter: setGrantedMobileOfficers,
+        _originalData: grantedMobileOfficers
+      }))
     ];
 
     combinedData.sort((a, b) => {
@@ -567,7 +686,8 @@ const OfficialDashboard = () => {
           'Stock Officer': 3,
           'Assistant': 5,
           'Letters Staff': 6,
-          'Accounts Officer': 7
+          'Accounts Officer': 7,
+          'Discharge': 8
         };
         const getWeight = (sec) => {
           for (let key in sectionOrder) {
@@ -681,14 +801,14 @@ const OfficialDashboard = () => {
                 )}
                 <button 
                   className={`btn-action ${item.status === 'PAUSED' ? 'approve' : 'reject'}`} 
-                  onClick={() => handleTogglePauseGeneric(item.id, item._toggleEndpoint, item._fetchEndpoint, item._setter)}
+                  onClick={() => item._customToggle ? item._customToggle() : handleTogglePauseGeneric(item.id, item._toggleEndpoint, item._fetchEndpoint, item._setter)}
                   title={item.status === 'PAUSED' ? 'Resume Access' : 'Pause Access'}
                 >
                   {item.status === 'PAUSED' ? <Check size={18} /> : <Clock size={18} />} {item.status === 'PAUSED' ? 'Resume' : 'Pause'}
                 </button>
                 <button 
                   className="btn-action reject" 
-                  onClick={() => handleRemoveGrantedGeneric(item.id, item._toggleEndpoint.replace('toggle-pause', 'remove'), item._fetchEndpoint, item._setter, item._originalData)}
+                  onClick={() => item._customRemove ? item._customRemove() : handleRemoveGrantedGeneric(item.id, item._toggleEndpoint.replace('toggle-pause', 'remove'), item._fetchEndpoint, item._setter, item._originalData)}
                   title="Completely Remove Access"
                 >
                   <X size={18} /> Remove
@@ -785,6 +905,18 @@ const OfficialDashboard = () => {
             Accounts ({pendingAccounts.length})
           </button>
           <button 
+            className={`btn ${activeTab === 'mobile' ? 'btn-primary' : 'btn-outline'}`}
+            onClick={() => setActiveTab('mobile')}
+            style={{
+              borderColor: '#e11d48',
+              color: activeTab === 'mobile' ? '#fff' : '#e11d48',
+              backgroundColor: activeTab === 'mobile' ? '#e11d48' : 'transparent',
+              fontWeight: '600'
+            }}
+          >
+            MOBILE REGISTERED ({pendingMobileOfficers.length})
+          </button>
+          <button 
             className={`btn ${activeTab === 'pending_bills_access' ? 'btn-primary' : 'btn-outline'}`}
             onClick={() => setActiveTab('pending_bills_access')}
             style={{ borderColor: '#3b82f6', color: activeTab === 'pending_bills_access' ? '#fff' : '#3b82f6', backgroundColor: activeTab === 'pending_bills_access' ? '#3b82f6' : 'transparent' }}
@@ -796,7 +928,7 @@ const OfficialDashboard = () => {
             onClick={() => setActiveTab('granted')}
             style={{ marginLeft: 'auto', backgroundColor: activeTab === 'granted' ? '#10b981' : 'transparent', color: activeTab === 'granted' ? '#fff' : '#10b981', borderColor: '#10b981' }}
           >
-            Granted ({grantedAdmins.length + grantedBillAccesses.length + grantedStockOfficers.length + grantedAssistants.length + grantedLetters.length + grantedAccounts.length})
+            Granted ({grantedAdmins.length + grantedBillAccesses.length + grantedStockOfficers.length + grantedAssistants.length + grantedLetters.length + grantedAccounts.length + grantedMobileOfficers.length})
           </button>
         </div>
 
@@ -864,6 +996,22 @@ const OfficialDashboard = () => {
               ? renderTable(pendingLetters.map(l => ({...l, name: l.username})), handleApproveLetters, handleRejectLetters, 'role', 'Letters Role')
               : activeTab === 'accounts'
               ? renderTable(pendingAccounts, handleApproveAccounts, handleRejectAccounts)
+              : activeTab === 'mobile'
+              ? renderTable(
+                  pendingMobileOfficers.map(m => ({
+                    id: m.id,
+                    name: m.officerName || m.name,
+                    ward: m.wardName || 'All Wards (Optional)',
+                    email: m.wardName ? `Ward: ${m.wardName}` : 'All Wards',
+                    phone: m.mobileNumber,
+                    createdAt: m.createdAt,
+                    status: m.status
+                  })),
+                  handleApproveMobileOfficer,
+                  handleRejectMobileOfficer,
+                  'ward',
+                  'Assigned Ward'
+                )
               : activeTab === 'pending_bills_access'
               ? renderPendingBillsAccessTable()
               : activeTab === 'granted'

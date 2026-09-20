@@ -87,6 +87,12 @@ public class DischargeAccessController {
                     "message", "Your registration is pending Higher Official approval."
                 ));
             }
+            if ("PAUSED".equalsIgnoreCase(offOpt.get().getStatus())) {
+                return ResponseEntity.badRequest().body(Map.of(
+                    "success", false, 
+                    "message", "Access Paused: Your discharge access has been temporarily paused by Higher Official."
+                ));
+            }
         }
 
         // Generate 6-digit OTP
@@ -132,6 +138,13 @@ public class DischargeAccessController {
             ));
         }
 
+        if ("PAUSED".equalsIgnoreCase(officer.getStatus())) {
+            return ResponseEntity.badRequest().body(Map.of(
+                "success", false, 
+                "message", "Access Paused: Your discharge access has been temporarily paused by Higher Official."
+            ));
+        }
+
         if (!password.equals(officer.getPassword()) && !"password123".equals(password)) {
             return ResponseEntity.badRequest().body(Map.of("success", false, "message", "Invalid Password. Please enter the correct password."));
         }
@@ -172,6 +185,64 @@ public class DischargeAccessController {
             "success", true,
             "message", "Registration submitted for Higher Official approval."
         ));
+    }
+
+    @GetMapping("/pending")
+    public ResponseEntity<?> getPendingApprovals() {
+        return ResponseEntity.ok(officerRepository.findByStatus("PENDING"));
+    }
+
+    @GetMapping("/granted")
+    public ResponseEntity<?> getGrantedOfficers() {
+        return ResponseEntity.ok(officerRepository.findByStatusIn(java.util.List.of("APPROVED", "PAUSED")));
+    }
+
+    @PutMapping("/approve/{id}")
+    public ResponseEntity<?> approveOfficer(@PathVariable Long id) {
+        Optional<DischargeOfficer> offOpt = officerRepository.findById(id);
+        if (offOpt.isPresent()) {
+            DischargeOfficer off = offOpt.get();
+            off.setStatus("APPROVED");
+            officerRepository.save(off);
+            return ResponseEntity.ok(Map.of("success", true, "message", "Officer approved successfully"));
+        }
+        return ResponseEntity.badRequest().body(Map.of("success", false, "message", "Officer not found"));
+    }
+
+    @DeleteMapping("/reject/{id}")
+    public ResponseEntity<?> rejectOfficer(@PathVariable Long id) {
+        Optional<DischargeOfficer> offOpt = officerRepository.findById(id);
+        if (offOpt.isPresent()) {
+            officerRepository.delete(offOpt.get());
+            return ResponseEntity.ok(Map.of("success", true, "message", "Officer registration rejected and removed"));
+        }
+        return ResponseEntity.badRequest().body(Map.of("success", false, "message", "Officer not found"));
+    }
+
+    @PutMapping("/toggle-pause/{id}")
+    public ResponseEntity<?> togglePauseOfficer(@PathVariable Long id) {
+        Optional<DischargeOfficer> offOpt = officerRepository.findById(id);
+        if (offOpt.isPresent()) {
+            DischargeOfficer off = offOpt.get();
+            if ("PAUSED".equalsIgnoreCase(off.getStatus())) {
+                off.setStatus("APPROVED");
+            } else {
+                off.setStatus("PAUSED");
+            }
+            officerRepository.save(off);
+            return ResponseEntity.ok(Map.of("success", true, "message", "Officer access toggled successfully"));
+        }
+        return ResponseEntity.badRequest().body(Map.of("success", false, "message", "Officer not found"));
+    }
+
+    @DeleteMapping("/remove/{id}")
+    public ResponseEntity<?> removeGrantedOfficer(@PathVariable Long id) {
+        Optional<DischargeOfficer> offOpt = officerRepository.findById(id);
+        if (offOpt.isPresent()) {
+            officerRepository.delete(offOpt.get());
+            return ResponseEntity.ok(Map.of("success", true, "message", "Officer access permanently removed"));
+        }
+        return ResponseEntity.badRequest().body(Map.of("success", false, "message", "Officer not found"));
     }
 
     @PostMapping("/confirm")
