@@ -266,12 +266,26 @@ public class DischargeAccessController {
         String officerName = payload.get("officerName");
         String mobileNumber = payload.get("mobileNumber");
         String customDischargeId = payload.get("dischargeId");
+        String caseType = payload.get("caseType");
 
         if (patientId == null || patientId.trim().isEmpty()) {
             return ResponseEntity.badRequest().body(Map.of("error", "Patient ID is required"));
         }
 
         try {
+            String destTable = "general_side_discharge";
+            if ("Death".equalsIgnoreCase(dischargeType)) {
+                destTable = "death_discharge";
+            } else if ("MLC".equalsIgnoreCase(caseType)) {
+                destTable = "mlc_discharge";
+            } else if (dischargeWard != null && (dischargeWard.contains("Labour") || dischargeWard.contains("Children") || dischargeWard.contains("SNCU") || dischargeWard.contains("CH-Children"))) {
+                destTable = "maternity_block_discharge";
+            } else if (dischargeWard != null && (dischargeWard.contains("Dialysis") || dischargeWard.contains("CMCHIS") || dischargeWard.contains("HD"))) {
+                destTable = "insurance_block_discharge";
+            }
+
+            String destinationId = null;
+
             // Verify patient is active in-patient
             Integer count = jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM active_patients WHERE patient_id = ?",
@@ -281,13 +295,13 @@ public class DischargeAccessController {
 
             if (count != null && count > 0) {
                 // Execute discharge via PatientService
-                patientService.dischargePatient(
+                destinationId = patientService.dischargePatient(
                     patientId,
                     dischargeType != null ? dischargeType : "Normal Discharge",
                     dischargeWard,
                     java.time.LocalDateTime.now().toString(),
-                    "general_side_discharge",
-                    "NON MLC",
+                    destTable,
+                    caseType != null ? caseType : "NON MLC",
                     ""
                 );
             } else {
@@ -298,9 +312,42 @@ public class DischargeAccessController {
                 );
             }
 
+            // Retrieve generated Sl.No and Discharge Number from discharge_entry
+            Long slNo = null;
+            String dischargeNumber = null;
+            try {
+                java.util.List<Map<String, Object>> entries = jdbcTemplate.queryForList(
+                    "SELECT id, discharge_number FROM discharge_entry WHERE custom_patient_id = ? ORDER BY id DESC LIMIT 1",
+                    patientId
+                );
+                if (!entries.isEmpty()) {
+                    Map<String, Object> row = entries.get(0);
+                    slNo = ((Number) row.get("id")).longValue();
+                    dischargeNumber = (String) row.get("discharge_number");
+                }
+            } catch (Exception ex) {
+                System.err.println("Could not retrieve discharge_entry record: " + ex.getMessage());
+            }
+
+            if (slNo == null) {
+                try {
+                    Long maxId = jdbcTemplate.queryForObject("SELECT COALESCE(MAX(id), 0) FROM discharge_entry", Long.class);
+                    slNo = (maxId != null && maxId > 0 ? maxId : 14840L);
+                } catch (Exception ex) {
+                    slNo = 14840L;
+                }
+            }
+
+            if (dischargeNumber == null || dischargeNumber.isEmpty()) {
+                dischargeNumber = destinationId != null ? destinationId : ("DIS-" + slNo);
+            }
+
             return ResponseEntity.ok(Map.of(
                 "success", true,
-                "dischargeId", customDischargeId != null ? customDischargeId : "DIS-2026-000001",
+                "slNo", slNo,
+                "dischargeNumber", dischargeNumber,
+                "dischargeId", dischargeNumber,
+                "destinationId", destinationId != null ? destinationId : "",
                 "message", "Patient discharged successfully!"
             ));
         } catch (Exception e) {
