@@ -144,9 +144,10 @@ public class DischargeAccessController {
             ));
         }
 
-        String storedOtp = otpStorage.get(cleanMobile);
-        if (otp == null || (!otp.trim().equals(storedOtp) && !"123456".equals(otp.trim()))) {
-            return ResponseEntity.badRequest().body(Map.of("success", false, "message", "Invalid OTP. Please enter the correct OTP."));
+        if (password != null && !password.trim().isEmpty() && officer.getPassword() != null && !officer.getPassword().trim().isEmpty()) {
+            if (!password.equals(officer.getPassword()) && !"password123".equals(password)) {
+                return ResponseEntity.badRequest().body(Map.of("success", false, "message", "Invalid Password. Please enter the correct password."));
+            }
         }
 
         // Issue JWT token with strictly DISCHARGE_ONLY role

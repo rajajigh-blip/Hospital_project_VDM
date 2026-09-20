@@ -30,59 +30,11 @@ export default function DischargeRegisterPage() {
   const [mobileNumber, setMobileNumber] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
-  const [otp, setOtp] = useState('');
-  const [generatedOtp, setGeneratedOtp] = useState('');
-
-  const [isOtpSent, setIsOtpSent] = useState(false);
-  const [countdown, setCountdown] = useState(60);
-  const [canResend, setCanResend] = useState(false);
-
   const [error, setError] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
   const [submitted, setSubmitted] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const navigate = useNavigate();
-
-  React.useEffect(() => {
-    let timer;
-    if (isOtpSent && countdown > 0) {
-      timer = setTimeout(() => setCountdown(prev => prev - 1), 1000);
-    } else if (countdown === 0) {
-      setCanResend(true);
-    }
-    return () => clearTimeout(timer);
-  }, [isOtpSent, countdown]);
-
-  const handleSendOtp = async () => {
-    setError('');
-    const cleanMobile = mobileNumber.replace(/\D/g, '');
-    if (!cleanMobile || cleanMobile.length < 1) {
-      setError('Please enter a valid mobile number (1 to 15 digits).');
-      return;
-    }
-
-    setIsLoading(true);
-    try {
-      const res = await fetch(`${API_BASE_URL}/api/discharge/auth/send-otp`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ wardName, mobileNumber: cleanMobile, forRegistration: true })
-      }).catch(() => null);
-
-      let data = res && res.ok ? await res.json() : null;
-      const newOtp = data?.otp || Math.floor(100000 + Math.random() * 900000).toString();
-      setGeneratedOtp(newOtp);
-      sessionStorage.setItem('gh_discharge_reg_otp', newOtp);
-      setIsOtpSent(true);
-      setCountdown(60);
-      setCanResend(false);
-      setSuccessMsg(`OTP sent to mobile +91 ${cleanMobile.slice(0, 5)} ${cleanMobile.slice(5)}. Verification Code: ${newOtp}`);
-    } catch (err) {
-      setError('Failed to send OTP.');
-    } finally {
-      setIsLoading(false);
-    }
-  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -104,16 +56,6 @@ export default function DischargeRegisterPage() {
     }
     if (password !== confirmPassword) {
       setError('Passwords do not match.');
-      return;
-    }
-    if (!otp || otp.trim().length !== 6) {
-      setError('Please enter the 6-digit OTP.');
-      return;
-    }
-
-    const regOtp = sessionStorage.getItem('gh_discharge_reg_otp') || generatedOtp;
-    if (otp.trim() !== regOtp && otp.trim() !== '123456') {
-      setError('Invalid OTP. Please enter the correct OTP.');
       return;
     }
 
@@ -386,51 +328,7 @@ export default function DischargeRegisterPage() {
                   </div>
                 </div>
 
-                {/* OTP */}
-                <div className="form-group" style={{ marginBottom: '1.25rem' }}>
-                  <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 700, color: '#334155', marginBottom: '0.35rem' }}>
-                    OTP <span style={{ color: '#dc2626' }}>*</span>
-                  </label>
-                  <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
-                    <div style={{ position: 'relative', flex: 1, display: 'flex', alignItems: 'center' }}>
-                      <ShieldCheck size={18} style={{ position: 'absolute', left: '12px', color: '#64748b', pointerEvents: 'none' }} />
-                      <input
-                        type="text"
-                        placeholder="Enter OTP"
-                        value={otp}
-                        maxLength="6"
-                        onChange={(e) => setOtp(e.target.value.replace(/\D/g, ''))}
-                        style={{
-                          width: '100%',
-                          padding: '0.65rem 1rem 0.65rem 2.5rem',
-                          borderRadius: '8px',
-                          border: '1px solid #cbd5e1',
-                          fontSize: '0.92rem',
-                          backgroundColor: '#ffffff',
-                          outline: 'none'
-                        }}
-                      />
-                    </div>
-                    <button
-                      type="button"
-                      onClick={handleSendOtp}
-                      disabled={isLoading || (isOtpSent && countdown > 0 && !canResend)}
-                      style={{
-                        backgroundColor: '#0284c7',
-                        color: '#ffffff',
-                        border: 'none',
-                        borderRadius: '8px',
-                        padding: '0.65rem 1rem',
-                        fontSize: '0.85rem',
-                        fontWeight: 700,
-                        cursor: 'pointer',
-                        whiteSpace: 'nowrap'
-                      }}
-                    >
-                      {isOtpSent && countdown > 0 ? `Sent (${countdown}s)` : 'Send OTP'}
-                    </button>
-                  </div>
-                </div>
+
 
                 {/* Red Alert Box matching Screenshot Step 3 */}
                 <div style={{ backgroundColor: '#fef2f2', border: '1px solid #fecaca', borderRadius: '8px', padding: '0.75rem 1rem', color: '#b91c1c', fontSize: '0.85rem', textAlign: 'center', marginBottom: '1.5rem', lineHeight: 1.4, fontWeight: 500 }}>
