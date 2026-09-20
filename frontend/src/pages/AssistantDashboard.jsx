@@ -10,6 +10,7 @@ import { ClearAllStepModal } from '../components/ClearAllStepModal';
 import MasterBillsView from './MasterBillsView';
 import { RobotoRegular } from '../assets/Roboto-Regular';
 import ReceivedBillsSection, { getDashboardReceivedDate, formatDateDisplay } from '../components/dashboard/ReceivedBillsSection';
+import { exportStandardBillsToExcel, exportStandardBillsToPDF, formatCompanyName, calculateNoOfDays } from '../utils/billExportUtils';
 import './StockDashboard.css';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
@@ -623,6 +624,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
   const [filters, setFilters] = useState([{ column: 'All Columns', value: '' }]);
   const [selectedGrossSectionFilter, setSelectedGrossSectionFilter] = useState('ALL');
   const [appliedGrossSectionFilter, setAppliedGrossSectionFilter] = useState('ALL');
+  const [receivedFilteredBills, setReceivedFilteredBills] = useState(null);
 
   // Dynamic Real-time Calculation for Selected Bills Net Amount
   const selectedBillsSummary = useMemo(() => {
@@ -2461,47 +2463,8 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
   };
 
   const handleExportExcel = () => {
-    const dataToExport = filteredBills.map((b, i) => {
-      const parts = b.companyNameAndAddress ? b.companyNameAndAddress.split(', ') : [''];
-      const bBatchNo = (b.batchNo && String(b.batchNo).trim()) 
-        ? formatBatchNumber(String(b.batchNo).trim()) 
-        : (b.assistantTypeSource ? `${b.assistantTypeSource}-Batch` : (b.status?.includes('A1') ? 'A1-Batch' : b.status?.includes('A2') ? 'A2-Batch' : b.status?.includes('A3') ? 'A3-Batch' : (b.status?.includes('A4') || b.status?.includes('CMCHIS')) ? 'CMCHIS-Batch' : '-'));
-      return {
-        'Sl.No': i + 1,
-        'Bill Reg No': b.billRegisterNo,
-        'Status': b.status === 'REJECTED' 
-          ? 'REJECTED' 
-          : (b.status === 'FORWARDED_TO_DISTRIBUTE' || b.status === 'FORWARDED_TO_JAO') 
-            ? (['JAO', 'JAO_APPROVER'].includes(assistantType) ? 'waiting for approval' : 'Forwarded to JAO') 
-            : (b.paymentMode || b.paymentChequeTokenNo || b.paidDate) 
-              ? 'Ready to Forward' 
-              : 'Pending Update',
-        'Batch No': bBatchNo,
-        'Received Date': b.receivedDate || '-',
-        'Company Name': (parts[0] || '').substring(0, 20),
-        'Address': parts.length > 1 ? parts.slice(1).join(', ') : '-',
-        'Invoice No': b.invoiceNo || '-',
-        'Invoice Date': b.invoiceDate || '-',
-        'Amount': b.amount || 0,
-        'Supply Order No': b.supplyOrderNo || '-',
-        'Supply Order Date': b.supplyOrderDate || '-',
-        'Sub Head': getSubHead(b),
-        'Detail Head': getDetailHead(b),
-        'Stock Book': b.stockBookName || '-',
-        'Page No': b.stockBookPageNo || '-',
-        'Payment Status': b.pendingPaid || 'Pending',
-        'Payment Mode': b.paymentMode || '-',
-        'Paid Invoice Amount': b.paidInvoiceAmount || '-',
-        'Bill Net Amount': b.billNetAmount || '-',
-        'Paid Date': b.paidDate || '-',
-        'Cheque/Token No': b.paymentChequeTokenNo || '-'
-      };
-    });
-
-    const worksheet = XLSX.utils.json_to_sheet(dataToExport);
-    const workbook = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(workbook, worksheet, `Assistant_${assistantType}_Bills`);
-    XLSX.writeFile(workbook, `Assistant_${assistantType}_Bills_Report.xlsx`);
+    const list = filteredBills && filteredBills.length > 0 ? filteredBills : bills;
+    exportStandardBillsToExcel(list, `Assistant_${assistantType}_Bills_Report.xlsx`, `Assistant_${assistantType}`);
   };
 
   const calculatePendingDays = (billOrInvoiceDate, fallbackReceivedDate) => {
@@ -2996,22 +2959,20 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         const bodyData = c.bills.map((b, idx) => {
           const amt = parseFloat(b.amount || 0);
           cumulativeSum += amt;
-          const subHead = getSubHead(b);
-          const detailHead = getDetailHead(b);
-          const bBatchNo = (b.batchNo && String(b.batchNo).trim()) 
-            ? formatBatchNumber(String(b.batchNo).trim()) 
-            : (b.assistantTypeSource ? `${b.assistantTypeSource}` : (b.status?.includes('A1') ? 'A1' : b.status?.includes('A2') ? 'A2' : b.status?.includes('A3') ? 'A3' : (b.status?.includes('A4') || b.status?.includes('CMCHIS')) ? 'CMCHIS' : '-'));
+          const recDate = formatDate(b.receivedDate || b.b1ReceivedAt || b.createdAt);
+          const comp = formatCompanyName(b.companyNameAndAddress || b.companyName);
+          const invNo = b.invoiceNo || '-';
+          const invDate = formatDate(b.invoiceDate);
+          const noOfDays = calculateNoOfDays(b);
           return [
             idx + 1,
-            bBatchNo,
-            b.billRegisterNo ? b.billRegisterNo.split('-').pop() : '-',
-            b.invoiceNo || '-',
-            formatDate(b.invoiceDate),
-            subHead,
-            detailHead,
+            recDate,
+            comp,
+            invNo,
+            invDate,
             `₹ ${amt.toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`,
             `₹ ${cumulativeSum.toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`,
-            getPendingDaysStr(b.invoiceDate)
+            noOfDays
           ];
         });
 
@@ -3019,14 +2980,11 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         bodyData.push([
           "",
           "",
-          "",
-          "",
-          "",
-          "",
-          "",
           `Total Bills : ${c.bills.length}`,
+          "",
           "Company Total :",
           `₹ ${c.totalAmount.toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`,
+          `₹ ${cumulativeSum.toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`,
           ""
         ]);
 
@@ -3034,7 +2992,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         let pageTotals = {};
 
         autoTable(doc, {
-          head: [["S.No", "Batch No", "BR No", "Invoice No", "Invoice Date", "Sub Head", "Detail Head", "Amount (₹)", "Running Total (₹)", "Pending Days"]],
+          head: [["Sl.No", "Received Date", "Company Name", "Invoice No", "Invoice Date", "Amount (₹)", "Running Total (₹)", "No. of Days"]],
           body: bodyData,
           startY: 33,
           margin: { top: 33, bottom: 25, left: 14, right: 14 },
@@ -3042,16 +3000,14 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
           headStyles: { fillColor: compColor.primary, textColor: [255, 255, 255], fontStyle: 'bold', fontSize: 8.5, lineWidth: 0.1, lineColor: [203, 213, 225] },
           styles: { fontSize: 7.8, cellPadding: 1.6, textColor: [51, 65, 85], font: 'Roboto' },
           columnStyles: {
-            0: { cellWidth: 10, halign: 'center' },
-            1: { cellWidth: 16, halign: 'center' },
-            2: { cellWidth: 14, halign: 'center' },
-            3: { cellWidth: 18, halign: 'center' },
-            4: { cellWidth: 20, halign: 'center' },
-            5: { cellWidth: 17, halign: 'left' },
-            6: { cellWidth: 17, halign: 'left' },
-            7: { cellWidth: 22, halign: 'right' },
-            8: { cellWidth: 24, halign: 'right' },
-            9: { cellWidth: 24, halign: 'center' }
+            0: { cellWidth: 12, halign: 'center' },
+            1: { cellWidth: 22, halign: 'center' },
+            2: { cellWidth: 46, halign: 'left' },
+            3: { cellWidth: 22, halign: 'center' },
+            4: { cellWidth: 22, halign: 'center' },
+            5: { cellWidth: 25, halign: 'right' },
+            6: { cellWidth: 28, halign: 'right' },
+            7: { cellWidth: 15, halign: 'center' }
           },
           alternateRowStyles: { fillColor: [248, 250, 252] },
           didParseCell: function (data) {
@@ -3227,28 +3183,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
 
   const handleExportPendingReport = () => {
     const pendingBillsList = bills.filter(b => b.pendingPaid !== 'Paid' && b.pendingPaid !== 'paid');
-    const dataToExport = pendingBillsList.map((b, i) => {
-      const bBatchNo = (b.batchNo && String(b.batchNo).trim()) 
-        ? formatBatchNumber(String(b.batchNo).trim()) 
-        : (b.assistantTypeSource ? `${b.assistantTypeSource}-Batch` : (b.status?.includes('A1') ? 'A1-Batch' : b.status?.includes('A2') ? 'A2-Batch' : b.status?.includes('A3') ? 'A3-Batch' : (b.status?.includes('A4') || b.status?.includes('CMCHIS')) ? 'CMCHIS-Batch' : '-'));
-      return {
-        'Sl.No': i + 1,
-        'Batch No': bBatchNo,
-        'Bill Register No': b.billRegisterNo || '-',
-        'Company Name': (b.companyNameAndAddress || '').substring(0, 20),
-        'Invoice No': b.invoiceNo || '-',
-        'Invoice Date': b.invoiceDate || '-',
-        'Bill Amount': parseFloat(b.amount || b.billNetAmount || 0) || 0,
-        'Current Status': getDescriptiveStatus(b),
-        'Pending With': `Assistant ${getAssistantLabel(assistantType)}`,
-        'Number of Pending Days': calculatePendingDays(b.invoiceDate || b.receivedDate)
-      };
-    });
-
-    const worksheet = XLSX.utils.json_to_sheet(dataToExport);
-    const workbook = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(workbook, worksheet, `Pending_Report_${assistantType}`);
-    XLSX.writeFile(workbook, `Assistant_${assistantType}_Pending_Report.xlsx`);
+    exportStandardBillsToExcel(pendingBillsList, `Assistant_${assistantType}_Pending_Report.xlsx`, `Pending_${assistantType}`);
   };
 
     const openBulkEditModal = () => {
@@ -3491,8 +3426,11 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         return bNo === selectedSuperintendentBatch;
       });
     }
+    if (receivedFilteredBills) {
+      return receivedFilteredBills;
+    }
     return source;
-  }, [activeTab, paidBills, forwardedBills, allBills, bills, isSuperintendent, isJao, selectedSuperintendentBatch, appliedGrossSectionFilter]);
+  }, [activeTab, paidBills, forwardedBills, allBills, bills, isSuperintendent, isJao, selectedSuperintendentBatch, appliedGrossSectionFilter, receivedFilteredBills]);
 
 
   const filteredBills = currentSourceBills.filter(bill => {
@@ -5860,6 +5798,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
               bills={bills}
               dashboardKey={assistantType}
               dashboardTitle={dashInfo.profileName || dashInfo.dashboardTitle || assistantType}
+              onFilteredBillsChange={setReceivedFilteredBills}
             />
           )}
 

@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { BookOpen, Download, ArrowLeft, RefreshCw, Edit2, Check, X, Trash2, AlertCircle } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { SuccessModal, ConfirmModal } from '../components/UIComponents';
+import { formatCompanyName, calculateNoOfDays } from '../utils/billExportUtils';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
 
@@ -1368,17 +1369,16 @@ Please verify the Invoice Number before proceeding.`);
       // Add Company Title Row
       aoaData.push([`Title: ${companyKey}`]);
       
-      // Add Headers Row
+      // Add Headers Row (Strictly 8 allowed columns with Running Total)
       aoaData.push([
         'Sl.No',
+        'Received Date',
         'Company Name',
-        'Bill Register No',
         'Invoice No',
-        'Date',
-        'Sub Head',
-        'Detail Head',
+        'Invoice Date',
         'Amount',
-        'Running Total Amount'
+        'Running Total',
+        'No. of Days'
       ]);
 
       let runningTotal = 0;
@@ -1399,16 +1399,21 @@ Please verify the Invoice Number before proceeding.`);
           }
         }
 
+        const recDate = formatDateStr(b.receivedDate || b.b1ReceivedAt || b.createdAt);
+        const comp = formatCompanyName(companyKey);
+        const invNo = b.invoiceNo || '';
+        const invDate = formatDateStr(b.invoiceDate);
+        const noOfDays = calculateNoOfDays(b);
+
         aoaData.push([
           index + 1,
-          companyKey.substring(0, 20),
-          b.billRegisterNo || '',
-          b.invoiceNo || '',
-          b.invoiceDate || '',
-          getSubHead(b),
-          getDetailHead(b),
+          recDate,
+          comp,
+          invNo,
+          invDate,
           amt,
-          runningTotal
+          runningTotal,
+          noOfDays
         ]);
       });
 

@@ -4,6 +4,7 @@ import jsPDF from 'jspdf';
 import 'jspdf-autotable';
 import { LiveReportModal } from '../components/LiveReportModal';
 import ReceivedBillsSection, { formatDateDisplay } from '../components/dashboard/ReceivedBillsSection';
+import { exportStandardBillsToExcel, exportStandardBillsToPDF, formatCompanyName, calculateNoOfDays } from '../utils/billExportUtils';
 import './BillSectionOfficerDashboard.css';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
@@ -279,6 +280,7 @@ const BillSectionOfficerDashboard = () => {
   const [showDuplicatesOnly, setShowDuplicatesOnly] = useState(false);
   const [showLiveReportModal, setShowLiveReportModal] = useState(false);
   const [filters, setFilters] = useState([{ column: 'All Columns', value: '', selectedCompanies: [] }]);
+  const [receivedFilteredBills, setReceivedFilteredBills] = useState(null);
 
   useEffect(() => {
     const token = localStorage.getItem('billSectionToken') || localStorage.getItem('jwtToken');
@@ -468,6 +470,9 @@ const BillSectionOfficerDashboard = () => {
 
   // Filtered Pending Bills based on Duplicate toggle and Filters
   const displayedPendingBills = useMemo(() => {
+    if (receivedFilteredBills) {
+      return receivedFilteredBills;
+    }
     const list = Array.isArray(pendingBills) ? pendingBills : [];
     let result = list;
     if (showDuplicatesOnly) {
@@ -984,79 +989,26 @@ const BillSectionOfficerDashboard = () => {
 
   // Header Direct Excel Download (No print window!)
   const handleHeaderExcelDownload = () => {
-    const pendingData = pendingBills.map((b, idx) => ({
-      'S.No': idx + 1,
-      'BR No': b.billRegisterNo || '',
-      'Company Name': b.companyNameAndAddress ? b.companyNameAndAddress.split(',')[0].trim() : (b.companyName || ''),
-      'Invoice No': b.invoiceNo || '',
-      'Invoice Date': b.invoiceDate || '',
-      'Amount (₹)': b.amount || 0,
-      'Received Date': formatDateDisplay(b.billSectionOfficerReceivedAt || b.receivedDate || '')
-    }));
-
-    const abstractData = companyAbstract.map((item, idx) => ({
-      'S.No': idx + 1,
-      'Company Name': item.companyName,
-      'Total Pending Bills': item.totalBills,
-      'Total Amount (₹)': item.totalAmount
-    }));
-
-    const wb = XLSX.utils.book_new();
-    const wsPending = XLSX.utils.json_to_sheet(pendingData);
-    const wsAbstract = XLSX.utils.json_to_sheet(abstractData);
-
-    XLSX.utils.book_append_sheet(wb, wsPending, "Pending Bills");
-    XLSX.utils.book_append_sheet(wb, wsAbstract, "Company Abstract");
-
-    XLSX.writeFile(wb, "Bill_Section_Officer_Route2_Report.xlsx");
+    const list = displayedPendingBills && displayedPendingBills.length > 0 ? displayedPendingBills : pendingBills;
+    exportStandardBillsToExcel(list, "Bill_Section_Officer_Route2_Report.xlsx", "Pending Bills");
   };
 
   // Header Direct PDF Download (No print window!)
   const handleHeaderPdfDownload = () => {
-    const headers = ['S.No', 'BR No', 'Company Name', 'Invoice No', 'Invoice Date', 'Amount (INR)'];
-    const rows = pendingBills.map((b, i) => [
-      i + 1,
-      b.billRegisterNo || '-',
-      b.companyNameAndAddress ? b.companyNameAndAddress.split(',')[0].trim() : (b.companyName || '-'),
-      b.invoiceNo || '-',
-      b.invoiceDate || '-',
-      `Rs. ${(b.amount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`
-    ]);
-    downloadDirectPdfFile("Bill Section Officer Route-2 Report", headers, rows, "Bill_Section_Officer_Route2_Report.pdf");
+    const list = displayedPendingBills && displayedPendingBills.length > 0 ? displayedPendingBills : pendingBills;
+    exportStandardBillsToPDF(list, "Bill Section Officer Route-2 Report", "Bill_Section_Officer_Route2_Report.pdf");
   };
 
   // Filtered Duplicate Excel Download
   const handleDuplicateExcelDownload = () => {
     const allDuplicateBills = duplicateGroups.flatMap(g => g.bills);
-    const reportData = allDuplicateBills.map((b, idx) => ({
-      'S.No': idx + 1,
-      'BR No': b.billRegisterNo || '',
-      'Company Name': b.companyNameAndAddress ? b.companyNameAndAddress.split(',')[0].trim() : (b.companyName || ''),
-      'Invoice No': b.invoiceNo || '',
-      'Invoice Date': b.invoiceDate || '',
-      'Amount (₹)': b.amount || 0,
-      'Received Date': formatDateDisplay(b.billSectionOfficerReceivedAt || b.receivedDate || '')
-    }));
-
-    const wb = XLSX.utils.book_new();
-    const ws = XLSX.utils.json_to_sheet(reportData);
-    XLSX.utils.book_append_sheet(wb, ws, "Duplicate Bills");
-    XLSX.writeFile(wb, `Duplicate_Bills_Report_${duplicateGroups.length}_Groups.xlsx`);
+    exportStandardBillsToExcel(allDuplicateBills, `Duplicate_Bills_Report_${duplicateGroups.length}_Groups.xlsx`, "Duplicate Bills");
   };
 
   // Filtered Duplicate PDF Download (No print window!)
   const handleDuplicatePdfDownload = () => {
     const allDuplicateBills = duplicateGroups.flatMap(g => g.bills);
-    const headers = ['S.No', 'BR No', 'Company Name', 'Invoice No', 'Invoice Date', 'Amount (INR)'];
-    const rows = allDuplicateBills.map((b, i) => [
-      i + 1,
-      b.billRegisterNo || '-',
-      b.companyNameAndAddress ? b.companyNameAndAddress.split(',')[0].trim() : (b.companyName || '-'),
-      b.invoiceNo || '-',
-      b.invoiceDate || '-',
-      `Rs. ${(b.amount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`
-    ]);
-    downloadDirectPdfFile(`Duplicate Bills Only Report (${duplicateGroups.length} Groups)`, headers, rows, `Duplicate_Bills_Report_${duplicateGroups.length}_Groups.pdf`);
+    exportStandardBillsToPDF(allDuplicateBills, `Duplicate Bills Only Report (${duplicateGroups.length} Groups)`, `Duplicate_Bills_Report_${duplicateGroups.length}_Groups.pdf`);
   };
 
   // Per-Company Excel Download (No print window!)
@@ -1066,23 +1018,8 @@ const BillSectionOfficerDashboard = () => {
       const comp = parts[0] ? parts[0].trim() : (b.companyName || 'Unknown Company');
       return comp.toLowerCase() === companyName.toLowerCase();
     });
-
-    const reportData = companyBills.map((b, idx) => ({
-      'S.No': idx + 1,
-      'BR No': b.billRegisterNo || '',
-      'Company Name': companyName,
-      'Invoice No': b.invoiceNo || '',
-      'Invoice Date': b.invoiceDate || '',
-      'Amount (₹)': b.amount || 0,
-      'Received Date': formatDateDisplay(b.billSectionOfficerReceivedAt || b.receivedDate || '')
-    }));
-
-    const wb = XLSX.utils.book_new();
-    const ws = XLSX.utils.json_to_sheet(reportData);
-    XLSX.utils.book_append_sheet(wb, ws, "Company Pending Bills");
-
     const safeFileName = companyName.replace(/[^a-zA-Z0-9]/g, '_');
-    XLSX.writeFile(wb, `${safeFileName}_Pending_Bills.xlsx`);
+    exportStandardBillsToExcel(companyBills, `${safeFileName}_Pending_Bills.xlsx`, "Company Pending Bills");
   };
 
   // Per-Company PDF Download (No print window!)
@@ -1092,18 +1029,8 @@ const BillSectionOfficerDashboard = () => {
       const comp = parts[0] ? parts[0].trim() : (b.companyName || 'Unknown Company');
       return comp.toLowerCase() === companyName.toLowerCase();
     });
-
-    const headers = ['S.No', 'BR No', 'Invoice No', 'Invoice Date', 'Amount (INR)'];
-    const rows = companyBills.map((b, i) => [
-      i + 1,
-      b.billRegisterNo || '-',
-      b.invoiceNo || '-',
-      b.invoiceDate || '-',
-      `Rs. ${(b.amount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`
-    ]);
-
     const safeFileName = companyName.replace(/[^a-zA-Z0-9]/g, '_');
-    downloadDirectPdfFile(`Company Pending Statement - ${companyName}`, headers, rows, `${safeFileName}_Pending_Bills.pdf`);
+    exportStandardBillsToPDF(companyBills, `Company Pending Statement - ${companyName}`, `${safeFileName}_Pending_Bills.pdf`);
   };
 
   const calculateRunningTotalAndDays = (billsList) => {

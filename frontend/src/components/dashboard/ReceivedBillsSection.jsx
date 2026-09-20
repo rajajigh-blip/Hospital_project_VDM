@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from 'react';
-import { Calendar, Filter, X, Printer, FileText, ChevronDown, ChevronUp, Building2, Hash, IndianRupee } from 'lucide-react';
+import { Filter, X, Printer, FileText, Download, FileSpreadsheet } from 'lucide-react';
+import { formatCompanyName, calculateNoOfDays, exportStandardBillsToExcel } from '../../utils/billExportUtils';
 
 /**
  * Normalizes any date string or ISO timestamp into YYYY-MM-DD
@@ -77,7 +78,6 @@ export const getDashboardReceivedDate = (bill, dashboardKey) => {
     return bill.billSectionOfficerReceivedAt || bill.receivedDate || bill.createdAt || '';
   }
 
-  // Generic fallback if none matched
   return bill.receivedDate || bill.createdAt || '';
 };
 
@@ -121,7 +121,7 @@ export default function ReceivedBillsSection({
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
   const [selectedCompany, setSelectedCompany] = useState('');
-  const [showTable, setShowTable] = useState(false);
+  const [isFilterActive, setIsFilterActive] = useState(false);
 
   // Extract unique sorted companies
   const companyOptions = useMemo(() => {
@@ -146,51 +146,42 @@ export default function ReceivedBillsSection({
       return true;
     });
 
-    const sorted = sortReceivedBills(result, dashboardKey);
-    if (onFilteredBillsChange) {
-      onFilteredBillsChange(sorted);
-    }
-    return sorted;
-  }, [bills, dashboardKey, fromDate, toDate, selectedCompany, onFilteredBillsChange]);
+    return sortReceivedBills(result, dashboardKey);
+  }, [bills, dashboardKey, fromDate, toDate, selectedCompany]);
 
-  // Summary Metrics
-  const summaryMetrics = useMemo(() => {
-    const totalBills = filteredAndSortedBills.length;
-    const uniqueComps = new Set(
-      filteredAndSortedBills
-        .map(b => (b.companyNameAndAddress || b.companyName || '').trim())
-        .filter(Boolean)
-    ).size;
-    const totalAmount = filteredAndSortedBills.reduce((acc, b) => {
+  const totalAmount = useMemo(() => {
+    return filteredAndSortedBills.reduce((acc, b) => {
       const amt = parseFloat(b.amount || b.invoiceAmount || 0);
       return acc + (isNaN(amt) ? 0 : amt);
     }, 0);
+  }, [filteredAndSortedBills]);
 
-    let dateRangeText = 'All Received Dates / அனைத்து தேதிகளும்';
-    if (fromDate && toDate) {
-      dateRangeText = `${formatDateDisplay(fromDate)} to ${formatDateDisplay(toDate)}`;
-    } else if (fromDate) {
-      dateRangeText = `From ${formatDateDisplay(fromDate)}`;
-    } else if (toDate) {
-      dateRangeText = `Up to ${formatDateDisplay(toDate)}`;
-    }
-
-    return {
-      totalBills,
-      uniqueCompanies: uniqueComps,
-      totalAmount,
-      dateRangeText
-    };
-  }, [filteredAndSortedBills, fromDate, toDate]);
+  const formattedTotalAmount = totalAmount.toLocaleString('en-IN', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2
+  });
 
   const handleApplyFilter = () => {
-    setShowTable(true);
+    setIsFilterActive(true);
+    if (onFilteredBillsChange) {
+      onFilteredBillsChange(filteredAndSortedBills);
+    }
   };
 
   const handleClearFilter = () => {
     setFromDate('');
     setToDate('');
     setSelectedCompany('');
+    setIsFilterActive(false);
+    if (onFilteredBillsChange) {
+      onFilteredBillsChange(null);
+    }
+  };
+
+  // Excel Download function
+  const handleExportExcel = () => {
+    const safeTitle = dashboardTitle.replace(/[^a-zA-Z0-9]/g, '_');
+    exportStandardBillsToExcel(filteredAndSortedBills, `${safeTitle}_Received_Bills.xlsx`, "Received Bills");
   };
 
   // Print function
@@ -201,36 +192,52 @@ export default function ReceivedBillsSection({
       return;
     }
 
+    let dateRangeText = 'All Received Dates';
+    if (fromDate && toDate) {
+      dateRangeText = `${formatDateDisplay(fromDate)} to ${formatDateDisplay(toDate)}`;
+    } else if (fromDate) {
+      dateRangeText = `From ${formatDateDisplay(fromDate)}`;
+    } else if (toDate) {
+      dateRangeText = `Up to ${formatDateDisplay(toDate)}`;
+    }
+
+    const uniqueCompsCount = new Set(
+      filteredAndSortedBills
+        .map(b => (b.companyNameAndAddress || b.companyName || '').trim())
+        .filter(Boolean)
+    ).size;
+
+    let cumulativeSum = 0;
     const tableRowsHtml = filteredAndSortedBills.map((b, idx) => {
       const recDate = formatDateDisplay(getDashboardReceivedDate(b, dashboardKey));
-      const comp = b.companyNameAndAddress || b.companyName || '—';
+      const comp = formatCompanyName(b.companyNameAndAddress || b.companyName);
       const invNo = b.invoiceNo || '—';
       const invDate = formatDateDisplay(b.invoiceDate);
-      const regNo = b.billRegisterNo || '—';
-      const amt = Number(b.amount || b.invoiceAmount || 0).toLocaleString('en-IN', {
+      const amtNum = parseFloat(b.amount || b.invoiceAmount || 0) || 0;
+      cumulativeSum += amtNum;
+      const noOfDays = calculateNoOfDays(b);
+      const amtStr = amtNum.toLocaleString('en-IN', {
         minimumFractionDigits: 2,
         maximumFractionDigits: 2
       });
-      const dept = b.supplyTo || b.stockBookName || '—';
+      const runTotStr = cumulativeSum.toLocaleString('en-IN', {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2
+      });
 
       return `
         <tr style="border-bottom: 1px solid #cbd5e1;">
           <td style="padding: 6px 8px; text-align: center; font-size: 11px;">${idx + 1}</td>
           <td style="padding: 6px 8px; text-align: center; font-size: 11px; font-weight: bold; color: #1e293b;">${recDate}</td>
-          <td style="padding: 6px 8px; text-align: center; font-size: 11px; font-weight: bold; color: #0284c7;">${regNo}</td>
-          <td style="padding: 6px 8px; text-align: left; font-size: 11px;">${comp}</td>
+          <td style="padding: 6px 8px; text-align: left; font-size: 11px; font-weight: 500;">${comp}</td>
           <td style="padding: 6px 8px; text-align: center; font-size: 11px; font-weight: bold;">${invNo}</td>
           <td style="padding: 6px 8px; text-align: center; font-size: 11px;">${invDate}</td>
-          <td style="padding: 6px 8px; text-align: left; font-size: 11px;">${dept}</td>
-          <td style="padding: 6px 8px; text-align: right; font-size: 11px; font-weight: bold;">₹${amt}</td>
+          <td style="padding: 6px 8px; text-align: right; font-size: 11px; font-weight: bold;">₹${amtStr}</td>
+          <td style="padding: 6px 8px; text-align: right; font-size: 11px; font-weight: bold; color: #1e3a8a;">₹${runTotStr}</td>
+          <td style="padding: 6px 8px; text-align: center; font-size: 11px; font-weight: bold; color: #9f1239;">${noOfDays}</td>
         </tr>
       `;
     }).join('');
-
-    const formattedTotalAmount = summaryMetrics.totalAmount.toLocaleString('en-IN', {
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2
-    });
 
     const htmlContent = `
       <!DOCTYPE html>
@@ -257,7 +264,6 @@ export default function ReceivedBillsSection({
             .title-main {
               font-size: 18px;
               font-weight: 800;
-              letter-spacing: 0.5px;
               color: #0f172a;
               margin: 0;
             }
@@ -282,56 +288,15 @@ export default function ReceivedBillsSection({
               padding: 10px 14px;
               margin-bottom: 14px;
             }
-            .info-item {
-              font-size: 11px;
-            }
-            .info-label {
-              font-weight: 700;
-              color: #64748b;
-              text-transform: uppercase;
-              font-size: 10px;
-            }
-            .info-value {
-              font-weight: 700;
-              color: #0f172a;
-              font-size: 12px;
-              margin-top: 2px;
-            }
-            table {
-              width: 100%;
-              border-collapse: collapse;
-              margin-bottom: 24px;
-            }
-            th {
-              background-color: #0f172a;
-              color: #ffffff;
-              padding: 8px 6px;
-              font-size: 11px;
-              font-weight: 700;
-              text-align: center;
-              border: 1px solid #334155;
-            }
-            td {
-              border: 1px solid #cbd5e1;
-            }
-            .total-row {
-              background-color: #f1f5f9;
-              font-weight: bold;
-            }
-            .footer-sigs {
-              display: flex;
-              justify-content: space-between;
-              margin-top: 40px;
-              padding: 0 20px;
-            }
-            .sig-box {
-              text-align: center;
-              font-size: 12px;
-              font-weight: 600;
-              border-top: 1px dashed #64748b;
-              padding-top: 6px;
-              width: 180px;
-            }
+            .info-item { font-size: 11px; }
+            .info-label { font-weight: 700; color: #64748b; text-transform: uppercase; font-size: 10px; }
+            .info-value { font-weight: 700; color: #0f172a; font-size: 12px; margin-top: 2px; }
+            table { width: 100%; border-collapse: collapse; margin-bottom: 24px; }
+            th { background-color: #0f172a; color: #ffffff; padding: 8px 6px; font-size: 11px; font-weight: 700; text-align: center; border: 1px solid #334155; }
+            td { border: 1px solid #cbd5e1; }
+            .total-row { background-color: #f1f5f9; font-weight: bold; }
+            .footer-sigs { display: flex; justify-content: space-between; margin-top: 40px; padding: 0 20px; }
+            .sig-box { text-align: center; font-size: 12px; font-weight: 600; border-top: 1px dashed #64748b; padding-top: 6px; width: 180px; }
           </style>
         </head>
         <body>
@@ -344,15 +309,15 @@ export default function ReceivedBillsSection({
           <div class="info-grid">
             <div class="info-item">
               <div class="info-label">RECEIVED DATE / RANGE</div>
-              <div class="info-value">${summaryMetrics.dateRangeText}</div>
+              <div class="info-value">${dateRangeText}</div>
             </div>
             <div class="info-item">
               <div class="info-label">TOTAL RECEIVED BILLS</div>
-              <div class="info-value">${summaryMetrics.totalBills} Bills</div>
+              <div class="info-value">${filteredAndSortedBills.length} Bills</div>
             </div>
             <div class="info-item">
               <div class="info-label">TOTAL COMPANIES</div>
-              <div class="info-value">${summaryMetrics.uniqueCompanies} Companies</div>
+              <div class="info-value">${uniqueCompsCount} Companies</div>
             </div>
             <div class="info-item">
               <div class="info-label">TOTAL AMOUNT</div>
@@ -363,14 +328,14 @@ export default function ReceivedBillsSection({
           <table>
             <thead>
               <tr>
-                <th style="width: 35px;">S.NO</th>
-                <th style="width: 90px;">RECEIVED DATE<br><span style="font-size: 9px; font-weight: normal;">(பெறப்பட்ட தேதி)</span></th>
-                <th style="width: 85px;">BILL REG NO</th>
-                <th>COMPANY NAME & ADDRESS<br><span style="font-size: 9px; font-weight: normal;">(நிறுவனத்தின் பெயர்)</span></th>
-                <th style="width: 85px;">INVOICE NO</th>
-                <th style="width: 85px;">INVOICE DATE</th>
-                <th style="width: 110px;">DEPARTMENT / HEAD</th>
-                <th style="width: 110px;">AMOUNT (₹)</th>
+                <th style="width: 40px;">Sl.No</th>
+                <th style="width: 95px;">Received Date</th>
+                <th>Company Name (max 20 letters)</th>
+                <th style="width: 90px;">Invoice No</th>
+                <th style="width: 90px;">Invoice Date</th>
+                <th style="width: 110px;">Amount</th>
+                <th style="width: 120px;">Running Total</th>
+                <th style="width: 80px;">No. of Days</th>
               </tr>
             </thead>
             <tbody>
@@ -378,8 +343,10 @@ export default function ReceivedBillsSection({
             </tbody>
             <tfoot>
               <tr class="total-row">
-                <td colspan="7" style="text-align: right; padding: 8px 12px; font-size: 12px;">TOTAL AMOUNT / மொத்த தொகை:</td>
+                <td colspan="5" style="text-align: right; padding: 8px 12px; font-size: 12px;">TOTAL:</td>
                 <td style="text-align: right; padding: 8px; font-size: 12px; color: #15803d;">₹ ${formattedTotalAmount}</td>
+                <td style="text-align: right; padding: 8px; font-size: 12px; color: #1e3a8a;">₹ ${formattedTotalAmount}</td>
+                <td></td>
               </tr>
             </tfoot>
           </table>
@@ -408,222 +375,114 @@ export default function ReceivedBillsSection({
     printWindow.document.close();
   };
 
-  const formattedTotalAmount = summaryMetrics.totalAmount.toLocaleString('en-IN', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2
-  });
-
   return (
     <div
       style={{
         backgroundColor: '#ffffff',
-        border: '1px solid #bfdbfe',
-        borderRadius: '12px',
-        padding: '1.25rem',
-        marginBottom: '1.5rem',
-        boxShadow: '0 4px 12px -2px rgba(30, 58, 138, 0.08), 0 2px 6px -1px rgba(30, 58, 138, 0.04)'
+        border: '1.5px solid #bfdbfe',
+        borderRadius: '8px',
+        padding: '0.45rem 0.75rem',
+        marginBottom: '0.65rem',
+        boxShadow: '0 1px 3px rgba(0,0,0,0.04)',
+        display: 'flex',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: '0.45rem'
       }}
     >
-      {/* Header Bar */}
-      <div
-        style={{
-          display: 'flex',
-          flexWrap: 'wrap',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          borderBottom: '2px solid #eff6ff',
-          paddingBottom: '0.85rem',
-          marginBottom: '1rem',
-          gap: '0.75rem'
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-          <div
-            style={{
-              backgroundColor: '#1e40af',
-              color: '#ffffff',
-              borderRadius: '8px',
-              padding: '0.5rem 0.65rem',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              boxShadow: '0 2px 4px rgba(30, 64, 175, 0.2)'
-            }}
-          >
-            <FileText size={20} />
-          </div>
-          <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-              <h3
-                style={{
-                  margin: 0,
-                  fontSize: '1.15rem',
-                  fontWeight: '800',
-                  color: '#1e3a8a',
-                  letterSpacing: '0.5px'
-                }}
-              >
-                RECEIVED BILLS
-              </h3>
-              <span
-                style={{
-                  backgroundColor: '#dbeafe',
-                  color: '#1e40af',
-                  fontSize: '0.75rem',
-                  fontWeight: '700',
-                  padding: '2px 8px',
-                  borderRadius: '12px'
-                }}
-              >
-                {dashboardTitle}
-              </span>
-            </div>
-            <div
-              style={{
-                fontSize: '0.82rem',
-                fontWeight: '600',
-                color: '#2563eb',
-                marginTop: '1px'
-              }}
-            >
-              பெறப்பட்ட பில்கள் (Dashboard-Specific Filter & Print)
-            </div>
-          </div>
+      {/* Left: Compact Badge & Title */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+        <div
+          style={{
+            backgroundColor: '#1e40af',
+            color: '#ffffff',
+            borderRadius: '5px',
+            padding: '0.22rem 0.38rem',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center'
+          }}
+        >
+          <FileText size={15} />
         </div>
-
-        {/* Quick View Button */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-          <button
-            type="button"
-            onClick={() => setShowTable(prev => !prev)}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', flexWrap: 'wrap' }}>
+          <span style={{ fontSize: '0.88rem', fontWeight: '800', color: '#1e3a8a', letterSpacing: '0.3px' }}>
+            RECEIVED BILLS
+          </span>
+          <span style={{ fontSize: '0.78rem', fontWeight: '700', color: '#2563eb' }}>
+            (பெறப்பட்ட பில்கள்)
+          </span>
+          <span
             style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '0.35rem',
-              backgroundColor: showTable ? '#e0f2fe' : '#f1f5f9',
-              color: showTable ? '#0369a1' : '#475569',
-              border: `1px solid ${showTable ? '#7dd3fc' : '#cbd5e1'}`,
-              borderRadius: '6px',
-              padding: '0.4rem 0.75rem',
-              fontSize: '0.8rem',
-              fontWeight: '600',
-              cursor: 'pointer'
+              backgroundColor: '#dbeafe',
+              color: '#1e40af',
+              fontSize: '0.72rem',
+              fontWeight: '700',
+              padding: '1px 6px',
+              borderRadius: '10px'
             }}
           >
-            {showTable ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
-            {showTable ? 'Hide Table View' : `View Filtered List (${filteredAndSortedBills.length})`}
-          </button>
+            {dashboardTitle}
+          </span>
         </div>
       </div>
 
-      {/* Filter Inputs Grid */}
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))',
-          gap: '0.85rem',
-          alignItems: 'flex-end',
-          backgroundColor: '#f8fafc',
-          padding: '1rem',
-          borderRadius: '8px',
-          border: '1px solid #e2e8f0'
-        }}
-      >
+      {/* Right / Inline Filter Controls: From Date, To Date, Company, Filter, Clear, Print */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
         {/* From Date */}
-        <div>
-          <label
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.2rem' }}>
+          <label style={{ fontSize: '0.74rem', fontWeight: '700', color: '#475569' }}>From:</label>
+          <input
+            type="date"
+            value={fromDate}
+            onChange={e => setFromDate(e.target.value)}
             style={{
-              display: 'block',
-              fontSize: '0.78rem',
-              fontWeight: '700',
-              color: '#475569',
-              marginBottom: '0.3rem'
+              padding: '0.25rem 0.4rem',
+              fontSize: '0.76rem',
+              border: '1px solid #cbd5e1',
+              borderRadius: '4px',
+              outline: 'none',
+              backgroundColor: '#ffffff'
             }}
-          >
-            From Date (முதல் தேதி)
-          </label>
-          <div style={{ position: 'relative' }}>
-            <input
-              type="date"
-              value={fromDate}
-              onChange={e => setFromDate(e.target.value)}
-              style={{
-                width: '100%',
-                padding: '0.45rem 0.6rem',
-                fontSize: '0.85rem',
-                border: '1px solid #cbd5e1',
-                borderRadius: '6px',
-                backgroundColor: '#ffffff',
-                color: '#1e293b',
-                outline: 'none',
-                boxSizing: 'border-box'
-              }}
-            />
-          </div>
+          />
         </div>
 
         {/* To Date */}
-        <div>
-          <label
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.2rem' }}>
+          <label style={{ fontSize: '0.74rem', fontWeight: '700', color: '#475569' }}>To:</label>
+          <input
+            type="date"
+            value={toDate}
+            onChange={e => setToDate(e.target.value)}
             style={{
-              display: 'block',
-              fontSize: '0.78rem',
-              fontWeight: '700',
-              color: '#475569',
-              marginBottom: '0.3rem'
+              padding: '0.25rem 0.4rem',
+              fontSize: '0.76rem',
+              border: '1px solid #cbd5e1',
+              borderRadius: '4px',
+              outline: 'none',
+              backgroundColor: '#ffffff'
             }}
-          >
-            To Date (வரை தேதி)
-          </label>
-          <div style={{ position: 'relative' }}>
-            <input
-              type="date"
-              value={toDate}
-              onChange={e => setToDate(e.target.value)}
-              style={{
-                width: '100%',
-                padding: '0.45rem 0.6rem',
-                fontSize: '0.85rem',
-                border: '1px solid #cbd5e1',
-                borderRadius: '6px',
-                backgroundColor: '#ffffff',
-                color: '#1e293b',
-                outline: 'none',
-                boxSizing: 'border-box'
-              }}
-            />
-          </div>
+          />
         </div>
 
         {/* Company Dropdown */}
-        <div>
-          <label
-            style={{
-              display: 'block',
-              fontSize: '0.78rem',
-              fontWeight: '700',
-              color: '#475569',
-              marginBottom: '0.3rem'
-            }}
-          >
-            Company Name (நிறுவனத்தின் பெயர்)
-          </label>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.2rem' }}>
+          <label style={{ fontSize: '0.74rem', fontWeight: '700', color: '#475569' }}>Company:</label>
           <select
             value={selectedCompany}
             onChange={e => setSelectedCompany(e.target.value)}
             style={{
-              width: '100%',
-              padding: '0.45rem 0.6rem',
-              fontSize: '0.85rem',
+              maxWidth: '160px',
+              padding: '0.25rem 0.4rem',
+              fontSize: '0.76rem',
               border: '1px solid #cbd5e1',
-              borderRadius: '6px',
-              backgroundColor: '#ffffff',
-              color: '#1e293b',
+              borderRadius: '4px',
               outline: 'none',
-              boxSizing: 'border-box'
+              backgroundColor: '#ffffff'
             }}
           >
-            <option value="">All Companies (அனைத்து நிறுவனங்கள்)</option>
+            <option value="">All Companies (அனைத்தும்)</option>
             {companyOptions.map((c, i) => (
               <option key={i} value={c}>
                 {c}
@@ -632,290 +491,114 @@ export default function ReceivedBillsSection({
           </select>
         </div>
 
-        {/* Buttons Action Group */}
-        <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
-          <button
-            type="button"
-            onClick={handleApplyFilter}
-            style={{
-              flex: '1',
-              minWidth: '100px',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: '0.35rem',
-              backgroundColor: '#2563eb',
-              color: '#ffffff',
-              border: 'none',
-              borderRadius: '6px',
-              padding: '0.5rem 0.85rem',
-              fontSize: '0.82rem',
-              fontWeight: '700',
-              cursor: 'pointer',
-              boxShadow: '0 2px 4px rgba(37, 99, 235, 0.2)'
-            }}
-          >
-            <Filter size={15} />
-            SEARCH / FILTER
-          </button>
-
-          <button
-            type="button"
-            onClick={handleClearFilter}
-            disabled={!fromDate && !toDate && !selectedCompany}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: '0.3rem',
-              backgroundColor: '#f1f5f9',
-              color: '#64748b',
-              border: '1px solid #cbd5e1',
-              borderRadius: '6px',
-              padding: '0.5rem 0.75rem',
-              fontSize: '0.82rem',
-              fontWeight: '600',
-              cursor: (!fromDate && !toDate && !selectedCompany) ? 'not-allowed' : 'pointer',
-              opacity: (!fromDate && !toDate && !selectedCompany) ? 0.6 : 1
-            }}
-          >
-            <X size={15} />
-            CLEAR
-          </button>
-
-          <button
-            type="button"
-            onClick={handlePrint}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: '0.35rem',
-              backgroundColor: '#059669',
-              color: '#ffffff',
-              border: 'none',
-              borderRadius: '6px',
-              padding: '0.5rem 0.85rem',
-              fontSize: '0.82rem',
-              fontWeight: '700',
-              cursor: 'pointer',
-              boxShadow: '0 2px 4px rgba(5, 150, 105, 0.2)'
-            }}
-          >
-            <Printer size={15} />
-            PRINT FILTERED LIST
-          </button>
-        </div>
-      </div>
-
-      {/* Summary Metrics Banner */}
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
-          gap: '0.75rem',
-          marginTop: '1rem',
-          backgroundColor: '#eff6ff',
-          border: '1px solid #bfdbfe',
-          borderRadius: '8px',
-          padding: '0.85rem 1rem'
-        }}
-      >
-        {/* Date Range */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
-          <div style={{ color: '#2563eb' }}>
-            <Calendar size={20} />
-          </div>
-          <div>
-            <div style={{ fontSize: '0.7rem', fontWeight: '700', color: '#1e40af', textTransform: 'uppercase' }}>
-              RECEIVED DATE / RANGE
-            </div>
-            <div style={{ fontSize: '0.88rem', fontWeight: '700', color: '#1e293b' }}>
-              {summaryMetrics.dateRangeText}
-            </div>
-          </div>
-        </div>
-
-        {/* Total Bills */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
-          <div style={{ color: '#2563eb' }}>
-            <Hash size={20} />
-          </div>
-          <div>
-            <div style={{ fontSize: '0.7rem', fontWeight: '700', color: '#1e40af', textTransform: 'uppercase' }}>
-              TOTAL BILLS
-            </div>
-            <div style={{ fontSize: '0.88rem', fontWeight: '700', color: '#1e293b' }}>
-              {summaryMetrics.totalBills} Bills
-            </div>
-          </div>
-        </div>
-
-        {/* Total Companies */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
-          <div style={{ color: '#2563eb' }}>
-            <Building2 size={20} />
-          </div>
-          <div>
-            <div style={{ fontSize: '0.7rem', fontWeight: '700', color: '#1e40af', textTransform: 'uppercase' }}>
-              TOTAL COMPANIES
-            </div>
-            <div style={{ fontSize: '0.88rem', fontWeight: '700', color: '#1e293b' }}>
-              {summaryMetrics.uniqueCompanies} Companies
-            </div>
-          </div>
-        </div>
-
-        {/* Total Amount */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
-          <div style={{ color: '#16a34a' }}>
-            <IndianRupee size={20} />
-          </div>
-          <div>
-            <div style={{ fontSize: '0.7rem', fontWeight: '700', color: '#15803d', textTransform: 'uppercase' }}>
-              TOTAL AMOUNT
-            </div>
-            <div style={{ fontSize: '0.95rem', fontWeight: '800', color: '#15803d' }}>
-              ₹ {formattedTotalAmount}
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Sorting Rule Indicator */}
-      <div
-        style={{
-          marginTop: '0.5rem',
-          fontSize: '0.73rem',
-          color: '#64748b',
-          display: 'flex',
-          alignItems: 'center',
-          gap: '0.4rem'
-        }}
-      >
-        <span style={{ fontWeight: '700', color: '#475569' }}>Sorting Priority:</span>
-        <span>1. Received Date (Ascending) &rarr; 2. Company Name (A-Z) &rarr; 3. Invoice Number (Ascending)</span>
-      </div>
-
-      {/* Expandable Filtered Bills Table */}
-      {showTable && (
-        <div
+        {/* SEARCH / FILTER Button */}
+        <button
+          type="button"
+          onClick={handleApplyFilter}
           style={{
-            marginTop: '1rem',
-            border: '1px solid #e2e8f0',
-            borderRadius: '8px',
-            overflow: 'hidden'
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '0.25rem',
+            backgroundColor: '#2563eb',
+            color: '#ffffff',
+            border: 'none',
+            borderRadius: '4px',
+            padding: '0.3rem 0.6rem',
+            fontSize: '0.76rem',
+            fontWeight: '700',
+            cursor: 'pointer'
           }}
         >
-          <div
+          <Filter size={12} />
+          SEARCH / FILTER
+        </button>
+
+        {/* CLEAR Button */}
+        <button
+          type="button"
+          onClick={handleClearFilter}
+          disabled={!fromDate && !toDate && !selectedCompany && !isFilterActive}
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '0.2rem',
+            backgroundColor: '#f1f5f9',
+            color: '#64748b',
+            border: '1px solid #cbd5e1',
+            borderRadius: '4px',
+            padding: '0.3rem 0.5rem',
+            fontSize: '0.76rem',
+            fontWeight: '600',
+            cursor: (!fromDate && !toDate && !selectedCompany && !isFilterActive) ? 'not-allowed' : 'pointer',
+            opacity: (!fromDate && !toDate && !selectedCompany && !isFilterActive) ? 0.5 : 1
+          }}
+        >
+          <X size={12} />
+          CLEAR
+        </button>
+
+        {/* PRINT FILTERED LIST Button */}
+        <button
+          type="button"
+          onClick={handlePrint}
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '0.25rem',
+            backgroundColor: '#059669',
+            color: '#ffffff',
+            border: 'none',
+            borderRadius: '4px',
+            padding: '0.3rem 0.6rem',
+            fontSize: '0.76rem',
+            fontWeight: '700',
+            cursor: 'pointer'
+          }}
+        >
+          <Printer size={12} />
+          PRINT FILTERED LIST
+        </button>
+
+        {/* EXCEL DOWNLOAD Button */}
+        <button
+          type="button"
+          onClick={handleExportExcel}
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '0.25rem',
+            backgroundColor: '#0284c7',
+            color: '#ffffff',
+            border: 'none',
+            borderRadius: '4px',
+            padding: '0.3rem 0.6rem',
+            fontSize: '0.76rem',
+            fontWeight: '700',
+            cursor: 'pointer'
+          }}
+          title="Download Excel with exactly 8 columns and Running Total"
+        >
+          <Download size={12} />
+          EXCEL DOWNLOAD
+        </button>
+
+        {/* Active Filter Indicator */}
+        {isFilterActive && (
+          <span
             style={{
-              padding: '0.6rem 0.85rem',
-              backgroundColor: '#f1f5f9',
-              borderBottom: '1px solid #e2e8f0',
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center'
+              backgroundColor: '#ecfdf5',
+              color: '#047857',
+              border: '1px solid #a7f3d0',
+              padding: '0.2rem 0.45rem',
+              borderRadius: '4px',
+              fontSize: '0.74rem',
+              fontWeight: '700'
             }}
           >
-            <span style={{ fontSize: '0.82rem', fontWeight: '700', color: '#334155' }}>
-              FILTERED BILLS LIST ({filteredAndSortedBills.length} records)
-            </span>
-            <span style={{ fontSize: '0.75rem', color: '#64748b' }}>
-              Showing bills in exact sorted order
-            </span>
-          </div>
-
-          <div style={{ overflowX: 'auto', maxHeight: '420px' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem' }}>
-              <thead>
-                <tr style={{ backgroundColor: '#f8fafc', borderBottom: '2px solid #cbd5e1' }}>
-                  <th style={{ padding: '0.6rem 0.5rem', textAlign: 'center', color: '#475569' }}>#</th>
-                  <th style={{ padding: '0.6rem 0.6rem', textAlign: 'center', color: '#1e40af', fontWeight: '700' }}>
-                    Received Date
-                  </th>
-                  <th style={{ padding: '0.6rem 0.6rem', textAlign: 'center', color: '#475569' }}>Bill Reg No</th>
-                  <th style={{ padding: '0.6rem 0.6rem', textAlign: 'left', color: '#475569' }}>Company Name</th>
-                  <th style={{ padding: '0.6rem 0.6rem', textAlign: 'center', color: '#475569' }}>Invoice No</th>
-                  <th style={{ padding: '0.6rem 0.6rem', textAlign: 'center', color: '#475569' }}>Invoice Date</th>
-                  <th style={{ padding: '0.6rem 0.6rem', textAlign: 'right', color: '#475569' }}>Amount (₹)</th>
-                  <th style={{ padding: '0.6rem 0.6rem', textAlign: 'left', color: '#475569' }}>Dept / Supply</th>
-                  <th style={{ padding: '0.6rem 0.6rem', textAlign: 'center', color: '#475569' }}>Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredAndSortedBills.length === 0 ? (
-                  <tr>
-                    <td colSpan="9" style={{ textAlign: 'center', padding: '1.5rem', color: '#64748b' }}>
-                      No bills match the selected filter criteria.
-                    </td>
-                  </tr>
-                ) : (
-                  filteredAndSortedBills.map((b, idx) => {
-                    const recDate = formatDateDisplay(getDashboardReceivedDate(b, dashboardKey));
-                    const comp = b.companyNameAndAddress || b.companyName || '—';
-                    const invNo = b.invoiceNo || '—';
-                    const invDate = formatDateDisplay(b.invoiceDate);
-                    const regNo = b.billRegisterNo || '—';
-                    const amt = Number(b.amount || b.invoiceAmount || 0).toLocaleString('en-IN', {
-                      minimumFractionDigits: 2,
-                      maximumFractionDigits: 2
-                    });
-                    const dept = b.supplyTo || b.stockBookName || '—';
-                    const status = b.status || b.pendingPaid || '—';
-
-                    return (
-                      <tr
-                        key={b.id || idx}
-                        style={{
-                          borderBottom: '1px solid #f1f5f9',
-                          backgroundColor: idx % 2 === 0 ? '#ffffff' : '#fcfcfd'
-                        }}
-                      >
-                        <td style={{ padding: '0.5rem', textAlign: 'center', color: '#94a3b8' }}>{idx + 1}</td>
-                        <td style={{ padding: '0.5rem', textAlign: 'center', fontWeight: '700', color: '#1e40af' }}>
-                          {recDate}
-                        </td>
-                        <td style={{ padding: '0.5rem', textAlign: 'center', fontWeight: '600', color: '#0284c7' }}>
-                          {regNo}
-                        </td>
-                        <td style={{ padding: '0.5rem', textAlign: 'left', fontWeight: '500', maxWidth: '240px' }}>
-                          {comp}
-                        </td>
-                        <td style={{ padding: '0.5rem', textAlign: 'center', fontWeight: '700' }}>
-                          {invNo}
-                        </td>
-                        <td style={{ padding: '0.5rem', textAlign: 'center', color: '#475569' }}>
-                          {invDate}
-                        </td>
-                        <td style={{ padding: '0.5rem', textAlign: 'right', fontWeight: '700', color: '#0f766e' }}>
-                          ₹ {amt}
-                        </td>
-                        <td style={{ padding: '0.5rem', textAlign: 'left', color: '#64748b', fontSize: '0.76rem' }}>
-                          {dept}
-                        </td>
-                        <td style={{ padding: '0.5rem', textAlign: 'center' }}>
-                          <span
-                            style={{
-                              backgroundColor: '#e2e8f0',
-                              color: '#334155',
-                              padding: '2px 6px',
-                              borderRadius: '4px',
-                              fontSize: '0.72rem',
-                              fontWeight: '600'
-                            }}
-                          >
-                            {status}
-                          </span>
-                        </td>
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
+            ✓ Filtered: {filteredAndSortedBills.length} Bills • ₹{formattedTotalAmount}
+          </span>
+        )}
+      </div>
     </div>
   );
 }

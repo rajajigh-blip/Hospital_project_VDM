@@ -8,6 +8,7 @@ import { SuccessModal, ConfirmModal } from '../components/UIComponents';
 import { ReturnForCorrectionModal } from '../components/ReturnForCorrectionModal';
 import { BillAuditTrailModal } from '../components/BillAuditTrailModal';
 import ReceivedBillsSection, { getDashboardReceivedDate, formatDateDisplay } from '../components/dashboard/ReceivedBillsSection';
+import { exportStandardBillsToExcel, exportStandardBillsToPDF, formatCompanyName, calculateNoOfDays } from '../utils/billExportUtils';
 import './StockDashboard.css';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
@@ -232,6 +233,7 @@ const StockOfficerDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => 
   const [isProcessingBulk, setIsProcessingBulk] = useState(false);
   const [filters, setFilters] = useState([{ column: 'All Columns', value: '' }]);
   const [showDuplicatesOnly, setShowDuplicatesOnly] = useState(false);
+  const [receivedFilteredBills, setReceivedFilteredBills] = useState(null);
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
   const [bulkStockBookName, setBulkStockBookName] = useState('');
@@ -622,66 +624,23 @@ const StockOfficerDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => 
   };
 
   const handleExportExcel = () => {
-    const reportData = bills.map((b, idx) => ({
-      'S.No': idx + 1,
-      'Bill Register No': formatBillRegisterNo(b.billRegisterNo, b.receivedDate, b.invoiceDate, b.id),
-      'Status': b.status || 'Pending',
-      'Received Date': b.receivedDate || '',
-      'Company Name': b.companyNameAndAddress ? b.companyNameAndAddress.split(',')[0].trim() : (b.companyName || ''),
-      'Address': b.companyNameAndAddress ? b.companyNameAndAddress.split(',').slice(1).join(', ').trim() : '',
-      'Invoice No': b.invoiceNo || '',
-      'Invoice Date': b.invoiceDate || '',
-      'Amount (₹)': b.amount || 0,
-      'Supply Order No': b.supplyOrderNo || 'N/A',
-      'Supply Order Date': b.supplyOrderDate || 'N/A',
-      'Sub Head': getSubHead(b),
-      'Detail Head': getDetailHead(b)
-    }));
+    const list = filteredBills && filteredBills.length > 0 ? filteredBills : bills;
+    exportStandardBillsToExcel(list, `Stock_Officer_${officerType}_Assigned_Bills.xlsx`, "Assigned Bills");
+  };
 
-    const wb = XLSX.utils.book_new();
-    const ws = XLSX.utils.json_to_sheet(reportData);
-    XLSX.utils.book_append_sheet(wb, ws, "Assigned Bills");
-    XLSX.writeFile(wb, `Stock_Officer_${officerType}_Assigned_Bills.xlsx`);
+  const handleExportPdf = () => {
+    const list = filteredBills && filteredBills.length > 0 ? filteredBills : bills;
+    exportStandardBillsToPDF(list, `Stock Officer - ${officerType ? officerType.replace(/\D+/g, '') : '1'} Bills`, `Stock_Officer_${officerType}_Assigned_Bills.pdf`);
   };
 
   const handleDuplicateExcelDownload = () => {
     const allDuplicateBills = duplicateGroups.flatMap(g => g.bills);
-    const reportData = allDuplicateBills.map((b, idx) => ({
-      'S.No': idx + 1,
-      'Bill Register No': formatBillRegisterNo(b.billRegisterNo, b.receivedDate, b.invoiceDate, b.id),
-      'Status': b.status || 'Pending',
-      'Received Date': b.receivedDate || '',
-      'Company Name': b.companyNameAndAddress ? b.companyNameAndAddress.split(',')[0].trim() : (b.companyName || ''),
-      'Address': b.companyNameAndAddress ? b.companyNameAndAddress.split(',').slice(1).join(', ').trim() : '',
-      'Invoice No': b.invoiceNo || '',
-      'Invoice Date': b.invoiceDate || '',
-      'Amount (₹)': b.amount || 0,
-      'Supply Order No': b.supplyOrderNo || 'N/A',
-      'Sub Head': getSubHead(b),
-      'Detail Head': getDetailHead(b)
-    }));
-
-    const wb = XLSX.utils.book_new();
-    const ws = XLSX.utils.json_to_sheet(reportData);
-    XLSX.utils.book_append_sheet(wb, ws, "Duplicate Bills");
-    XLSX.writeFile(wb, `Duplicate_Bills_Report_${duplicateGroups.length}_Groups.xlsx`);
+    exportStandardBillsToExcel(allDuplicateBills, `Duplicate_Bills_Report_${duplicateGroups.length}_Groups.xlsx`, "Duplicate Bills");
   };
 
   const handleDuplicatePdfDownload = () => {
     const allDuplicateBills = duplicateGroups.flatMap(g => g.bills);
-    const headers = ['S.No', 'BR No', 'Status', 'Company Name', 'Invoice No', 'Invoice Date', 'Amount (INR)', 'Sub Head', 'Detail Head'];
-    const rows = allDuplicateBills.map((b, i) => [
-      i + 1,
-      formatBillRegisterNo(b.billRegisterNo, b.receivedDate, b.invoiceDate, b.id),
-      b.status || 'Pending',
-      b.companyNameAndAddress ? b.companyNameAndAddress.split(',')[0].trim() : (b.companyName || ''),
-      b.invoiceNo || '-',
-      b.invoiceDate || '-',
-      `Rs. ${(parseFloat(b.amount) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`,
-      getSubHead(b),
-      getDetailHead(b)
-    ]);
-    downloadDirectPdfFile(`Stock Officer Duplicate Bills Report (${duplicateGroups.length} Groups)`, headers, rows, `Stock_Officer_Duplicate_Bills_${duplicateGroups.length}_Groups.pdf`);
+    exportStandardBillsToPDF(allDuplicateBills, `Stock Officer Duplicate Bills (${duplicateGroups.length} Groups)`, `Stock_Officer_Duplicate_Bills_${duplicateGroups.length}_Groups.pdf`);
   };
 
   const handleDeleteAllDuplicates = () => {
@@ -804,6 +763,9 @@ const StockOfficerDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => 
   };
 
   const filteredBills = useMemo(() => {
+    if (receivedFilteredBills && currentView === 'pending') {
+      return receivedFilteredBills;
+    }
     const sourceBills = currentView === 'paid' ? paidBills : bills;
     const duplicateInvoices = new Set(duplicateGroups.map(g => g.invoiceNo.toLowerCase()));
     return sourceBills.filter(bill => {
@@ -865,7 +827,7 @@ const StockOfficerDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => 
         return checkMatch(valueToCheck);
       });
     });
-  }, [bills, paidBills, currentView, showDuplicatesOnly, duplicateGroups, filters]);
+  }, [bills, paidBills, currentView, showDuplicatesOnly, duplicateGroups, filters, receivedFilteredBills]);
 
   const billsWithStats = useMemo(() => {
     let sum = 0;
@@ -1030,8 +992,17 @@ const StockOfficerDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => 
               <button
                 onClick={handleExportExcel}
                 style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.55rem 1rem', borderRadius: '0.4rem', border: '1.5px solid #10b981', backgroundColor: '#ecfdf5', color: '#059669', cursor: 'pointer', fontWeight: '700', fontSize: '0.88rem' }}
+                title="Export strictly 8 columns with Running Total to Excel"
               >
                 <Download size={16} /> Export Excel
+              </button>
+
+              <button
+                onClick={handleExportPdf}
+                style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.55rem 1rem', borderRadius: '0.4rem', border: '1.5px solid #3b82f6', backgroundColor: '#eff6ff', color: '#1d4ed8', cursor: 'pointer', fontWeight: '700', fontSize: '0.88rem' }}
+                title="Export strictly 8 columns with Running Total to PDF"
+              >
+                <FileText size={16} /> Export PDF
               </button>
 
               <button
@@ -1213,6 +1184,7 @@ const StockOfficerDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => 
             bills={bills}
             dashboardKey={officerType}
             dashboardTitle={`Stock Officer - ${officerType ? officerType.replace(/\D+/g, '') : '1'}`}
+            onFilteredBillsChange={setReceivedFilteredBills}
           />
 
           {/* Filter Section */}
