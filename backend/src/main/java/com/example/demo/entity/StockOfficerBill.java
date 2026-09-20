@@ -26,6 +26,42 @@ public class StockOfficerBill {
     @Column(name = "received_date")
     private LocalDate receivedDate;
 
+    @Column(name = "stock_received_at")
+    private LocalDateTime stockReceivedAt;
+
+    @Column(name = "stock_1_received_at")
+    private LocalDateTime stock1ReceivedAt;
+
+    @Column(name = "stock_2_received_at")
+    private LocalDateTime stock2ReceivedAt;
+
+    @Column(name = "stock_3_received_at")
+    private LocalDateTime stock3ReceivedAt;
+
+    @Column(name = "stock_4_received_at")
+    private LocalDateTime stock4ReceivedAt;
+
+    @Column(name = "stock_5_received_at")
+    private LocalDateTime stock5ReceivedAt;
+
+    public LocalDateTime getStockReceivedAt() { return stockReceivedAt; }
+    public void setStockReceivedAt(LocalDateTime stockReceivedAt) { this.stockReceivedAt = stockReceivedAt; }
+
+    public LocalDateTime getStock1ReceivedAt() { return stock1ReceivedAt; }
+    public void setStock1ReceivedAt(LocalDateTime stock1ReceivedAt) { this.stock1ReceivedAt = stock1ReceivedAt; }
+
+    public LocalDateTime getStock2ReceivedAt() { return stock2ReceivedAt; }
+    public void setStock2ReceivedAt(LocalDateTime stock2ReceivedAt) { this.stock2ReceivedAt = stock2ReceivedAt; }
+
+    public LocalDateTime getStock3ReceivedAt() { return stock3ReceivedAt; }
+    public void setStock3ReceivedAt(LocalDateTime stock3ReceivedAt) { this.stock3ReceivedAt = stock3ReceivedAt; }
+
+    public LocalDateTime getStock4ReceivedAt() { return stock4ReceivedAt; }
+    public void setStock4ReceivedAt(LocalDateTime stock4ReceivedAt) { this.stock4ReceivedAt = stock4ReceivedAt; }
+
+    public LocalDateTime getStock5ReceivedAt() { return stock5ReceivedAt; }
+    public void setStock5ReceivedAt(LocalDateTime stock5ReceivedAt) { this.stock5ReceivedAt = stock5ReceivedAt; }
+
     @Column(name = "company_name_address", length = 500)
     private String companyNameAndAddress;
 

@@ -9,6 +9,7 @@ import { LiveReportModal } from '../components/LiveReportModal';
 import { ClearAllStepModal } from '../components/ClearAllStepModal';
 import MasterBillsView from './MasterBillsView';
 import { RobotoRegular } from '../assets/Roboto-Regular';
+import ReceivedBillsSection, { getDashboardReceivedDate, formatDateDisplay } from '../components/dashboard/ReceivedBillsSection';
 import './StockDashboard.css';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
@@ -426,7 +427,6 @@ export const fetchGlobalBatchSequence = async (asstPrefix, localBills = []) => {
 
 const FILTER_COLUMNS = [
   'Bill Reg No',
-  'Received Date',
   'Company Name',
   'Address',
   'Invoice No',
@@ -5854,7 +5854,14 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
             </div>
           )}
 
-          {error && <div className="error-alert">{error}</div>}
+          {/* RECEIVED BILLS (பெறப்பட்ட பில்கள்) - Dashboard-specific received bills section */}
+          {!isSuperintendent && !isJao && ['RC', 'A1', 'A2', 'A3', 'A4', 'CMCHIS'].includes(String(assistantType).toUpperCase()) && (
+            <ReceivedBillsSection
+              bills={bills}
+              dashboardKey={assistantType}
+              dashboardTitle={dashInfo.profileName || dashInfo.dashboardTitle || assistantType}
+            />
+          )}
 
           {/* UNIFIED COMPACT CONTROL CENTER (Selection + Quick Select + Actions + Filters) */}
           <div style={{
@@ -7119,7 +7126,11 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                     <th style={{ padding: '0.75rem', color: '#831843', fontWeight: '600', fontSize: '0.85rem' }}>Sl.No</th>
                     <th style={{ padding: '0.75rem', color: '#831843', fontWeight: '600', fontSize: '0.85rem' }}>Bill Register No</th>
                     <th style={{ padding: '0.75rem', color: '#831843', fontWeight: '700', fontSize: '0.85rem' }}>Status / Batch No (தொகுதி எண்)</th>
-                    <th style={{ padding: '0.75rem', color: '#831843', fontWeight: '600', fontSize: '0.85rem' }}>Bill Received Date(Billing entry Dashbord)</th>
+                    <th style={{ padding: '0.75rem', color: '#831843', fontWeight: '700', fontSize: '0.85rem' }}>
+                      {!isSuperintendent && !isJao && ['RC', 'A1', 'A2', 'A3', 'A4', 'CMCHIS'].includes(String(assistantType).toUpperCase())
+                        ? `Received Date (${dashInfo.userType || assistantType})`
+                        : 'Bill Received Date'}
+                    </th>
                     <th style={{ padding: '0.75rem', color: '#831843', fontWeight: '600', fontSize: '0.85rem' }}>Company Name</th>
                     <th style={{ padding: '0.75rem', color: '#831843', fontWeight: '600', fontSize: '0.85rem' }}>Address</th>
                     <th style={{ padding: '0.75rem', color: '#831843', fontWeight: '600', fontSize: '0.85rem' }}>Invoice No</th>
@@ -7256,8 +7267,10 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                           </span>
                         </div>
                       </td>
-                      <td style={{ padding: '0.75rem', whiteSpace: 'nowrap', fontWeight: (bill.receivedDate && String(bill.receivedDate).trim() !== '' && String(bill.receivedDate).trim().toUpperCase() !== 'NULL' && String(bill.receivedDate).trim().toUpperCase() !== 'NIL') ? '500' : '700', color: (bill.receivedDate && String(bill.receivedDate).trim() !== '' && String(bill.receivedDate).trim().toUpperCase() !== 'NULL' && String(bill.receivedDate).trim().toUpperCase() !== 'NIL') ? 'inherit' : '#64748b' }}>
-                        {(bill.receivedDate && String(bill.receivedDate).trim() !== '' && String(bill.receivedDate).trim().toUpperCase() !== 'NULL' && String(bill.receivedDate).trim().toUpperCase() !== 'NIL') ? bill.receivedDate : 'NIL'}
+                      <td style={{ padding: '0.75rem', whiteSpace: 'nowrap', fontWeight: '600', color: '#1e40af' }}>
+                        {!isSuperintendent && !isJao && ['RC', 'A1', 'A2', 'A3', 'A4', 'CMCHIS'].includes(String(assistantType).toUpperCase())
+                          ? formatDateDisplay(getDashboardReceivedDate(bill, assistantType))
+                          : ((bill.receivedDate && String(bill.receivedDate).trim() !== '' && String(bill.receivedDate).trim().toUpperCase() !== 'NULL' && String(bill.receivedDate).trim().toUpperCase() !== 'NIL') ? bill.receivedDate : 'NIL')}
                       </td>
                       <td style={{ padding: '0.75rem', maxWidth: '130px' }}>{cName?.length > 25 ? cName.substring(0, 25) + '...' : cName}</td>
                       <td style={{ padding: '0.75rem', maxWidth: '180px' }}>{cAddr}</td>

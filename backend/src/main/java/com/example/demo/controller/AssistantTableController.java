@@ -1001,21 +1001,26 @@ public class AssistantTableController {
             bill.setStatus("FORWARDED_TO_" + targetAssistant);
             assistantBillRepository.save(bill);
 
+            LocalDateTime now = LocalDateTime.now();
             if ("A1".equals(targetAssistant)) {
                 A1 a1 = new A1();
                 copyBaseFields(bill, a1);
+                a1.setB1ReceivedAt(now);
                 a1Repository.save(a1);
             } else if ("A2".equals(targetAssistant)) {
                 A2 a2 = new A2();
                 copyBaseFields(bill, a2);
+                a2.setB2ReceivedAt(now);
                 a2Repository.save(a2);
             } else if ("A3".equals(targetAssistant)) {
                 A3 a3 = new A3();
                 copyBaseFields(bill, a3);
+                a3.setB3ReceivedAt(now);
                 a3Repository.save(a3);
             } else if ("A4".equals(targetAssistant) || "CMCHIS".equals(targetAssistant)) {
                 A4 a4 = new A4();
                 copyBaseFields(bill, a4);
+                a4.setCmchisReceivedAt(now);
                 a4Repository.save(a4);
             }
 
@@ -1055,18 +1060,22 @@ public class AssistantTableController {
                     if ("A1".equals(targetAssistant)) {
                         A1 a1 = new A1();
                         copyBaseFields(bill, a1);
+                        a1.setB1ReceivedAt(LocalDateTime.now());
                         a1Repository.save(a1);
                     } else if ("A2".equals(targetAssistant)) {
                         A2 a2 = new A2();
                         copyBaseFields(bill, a2);
+                        a2.setB2ReceivedAt(LocalDateTime.now());
                         a2Repository.save(a2);
                     } else if ("A3".equals(targetAssistant)) {
                         A3 a3 = new A3();
                         copyBaseFields(bill, a3);
+                        a3.setB3ReceivedAt(LocalDateTime.now());
                         a3Repository.save(a3);
                     } else if ("A4".equals(targetAssistant) || "CMCHIS".equals(targetAssistant)) {
                         A4 a4 = new A4();
                         copyBaseFields(bill, a4);
+                        a4.setCmchisReceivedAt(LocalDateTime.now());
                         a4Repository.save(a4);
                     }
                     syncNewBillDetailStatus(bill.getBillRegisterNo(), "FORWARDED_TO_" + targetAssistant);
@@ -1104,6 +1113,17 @@ public class AssistantTableController {
         target.setAttachedSupplyOrderName(source.getAttachedSupplyOrderName());
         target.setAttachedSupplyOrderType(source.getAttachedSupplyOrderType());
         target.setAttachedSupplyOrderData(source.getAttachedSupplyOrderData());
+        target.setStock1ReceivedAt(source.getStock1ReceivedAt());
+        target.setStock2ReceivedAt(source.getStock2ReceivedAt());
+        target.setStock3ReceivedAt(source.getStock3ReceivedAt());
+        target.setStock4ReceivedAt(source.getStock4ReceivedAt());
+        target.setStock5ReceivedAt(source.getStock5ReceivedAt());
+        target.setRecordClerkReceivedAt(source.getRecordClerkReceivedAt());
+        target.setB1ReceivedAt(source.getB1ReceivedAt());
+        target.setB2ReceivedAt(source.getB2ReceivedAt());
+        target.setB3ReceivedAt(source.getB3ReceivedAt());
+        target.setCmchisReceivedAt(source.getCmchisReceivedAt());
+        target.setBillSectionOfficerReceivedAt(source.getBillSectionOfficerReceivedAt());
         target.setStatus("ACTIVE");
     }
 
@@ -1144,6 +1164,16 @@ public class AssistantTableController {
         if (opt.isPresent()) {
             NewBillDetail nb = opt.get();
             nb.setBillStatus(status);
+            LocalDateTime now = LocalDateTime.now();
+            if (status.contains("FORWARDED_TO_A1") && nb.getB1ReceivedAt() == null) {
+                nb.setB1ReceivedAt(now);
+            } else if (status.contains("FORWARDED_TO_A2") && nb.getB2ReceivedAt() == null) {
+                nb.setB2ReceivedAt(now);
+            } else if (status.contains("FORWARDED_TO_A3") && nb.getB3ReceivedAt() == null) {
+                nb.setB3ReceivedAt(now);
+            } else if ((status.contains("FORWARDED_TO_A4") || status.contains("FORWARDED_TO_CMCHIS")) && nb.getCmchisReceivedAt() == null) {
+                nb.setCmchisReceivedAt(now);
+            }
             newBillDetailRepository.save(nb);
         }
     }

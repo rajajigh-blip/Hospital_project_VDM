@@ -231,6 +231,19 @@ public class BillWorkflowController {
                 if (stockBookName != null) bill.setStockBookName(stockBookName);
                 if (pageNo != null) bill.setStockBookPageNo(pageNo);
 
+                LocalDateTime now = LocalDateTime.now();
+                if (("RECORD_CLERK".equalsIgnoreCase(targetStage) || "RC".equalsIgnoreCase(targetStage)) && bill.getRecordClerkReceivedAt() == null) {
+                    bill.setRecordClerkReceivedAt(now);
+                } else if ("A1".equalsIgnoreCase(targetStage) && bill.getB1ReceivedAt() == null) {
+                    bill.setB1ReceivedAt(now);
+                } else if ("A2".equalsIgnoreCase(targetStage) && bill.getB2ReceivedAt() == null) {
+                    bill.setB2ReceivedAt(now);
+                } else if ("A3".equalsIgnoreCase(targetStage) && bill.getB3ReceivedAt() == null) {
+                    bill.setB3ReceivedAt(now);
+                } else if (("A4".equalsIgnoreCase(targetStage) || "CMCHIS".equalsIgnoreCase(targetStage)) && bill.getCmchisReceivedAt() == null) {
+                    bill.setCmchisReceivedAt(now);
+                }
+
                 if ("PAID_CLOSED".equalsIgnoreCase(targetStage)) {
                     bill.setCurrentStage("PAID_CLOSED");
                     bill.setBillStatus("PAID_CLOSED");
@@ -247,6 +260,7 @@ public class BillWorkflowController {
             if (billRegNo != null) {
                 String finalRegNo = billRegNo;
                 java.time.LocalDate today = java.time.LocalDate.now();
+                LocalDateTime nowTime = LocalDateTime.now();
                 approvalBillRepository.findByBillRegisterNo(finalRegNo).ifPresent(app -> {
                     if ("PAID_CLOSED".equalsIgnoreCase(targetStage)) {
                         app.setStatus("PAID_CLOSED");
@@ -264,14 +278,17 @@ public class BillWorkflowController {
                         if (rc.getPaidDate() == null) rc.setPaidDate(today);
                     } else {
                         rc.setStatus("FORWARDED_TO_" + targetStage);
+                        if (rc.getRecordClerkReceivedAt() == null && ("RECORD_CLERK".equalsIgnoreCase(targetStage) || "RC".equalsIgnoreCase(targetStage))) {
+                            rc.setRecordClerkReceivedAt(nowTime);
+                        }
                     }
                     assistantBillRepository.save(rc);
                 });
                 final String fStage = "PAID_CLOSED".equalsIgnoreCase(targetStage) ? "PAID_CLOSED" : "FORWARDED_TO_" + targetStage;
-                a1Repository.findByBillRegisterNo(finalRegNo).ifPresent(a -> { a.setStatus(fStage); if ("PAID_CLOSED".equalsIgnoreCase(targetStage)) { a.setPendingPaid("Paid"); if (a.getPaidDate() == null) a.setPaidDate(today); } a1Repository.save(a); });
-                a2Repository.findByBillRegisterNo(finalRegNo).ifPresent(a -> { a.setStatus(fStage); if ("PAID_CLOSED".equalsIgnoreCase(targetStage)) { a.setPendingPaid("Paid"); if (a.getPaidDate() == null) a.setPaidDate(today); } a2Repository.save(a); });
-                a3Repository.findByBillRegisterNo(finalRegNo).ifPresent(a -> { a.setStatus(fStage); if ("PAID_CLOSED".equalsIgnoreCase(targetStage)) { a.setPendingPaid("Paid"); if (a.getPaidDate() == null) a.setPaidDate(today); } a3Repository.save(a); });
-                a4Repository.findByBillRegisterNo(finalRegNo).ifPresent(a -> { a.setStatus(fStage); if ("PAID_CLOSED".equalsIgnoreCase(targetStage)) { a.setPendingPaid("Paid"); if (a.getPaidDate() == null) a.setPaidDate(today); } a4Repository.save(a); });
+                a1Repository.findByBillRegisterNo(finalRegNo).ifPresent(a -> { a.setStatus(fStage); if (a.getB1ReceivedAt() == null && "A1".equalsIgnoreCase(targetStage)) a.setB1ReceivedAt(nowTime); if ("PAID_CLOSED".equalsIgnoreCase(targetStage)) { a.setPendingPaid("Paid"); if (a.getPaidDate() == null) a.setPaidDate(today); } a1Repository.save(a); });
+                a2Repository.findByBillRegisterNo(finalRegNo).ifPresent(a -> { a.setStatus(fStage); if (a.getB2ReceivedAt() == null && "A2".equalsIgnoreCase(targetStage)) a.setB2ReceivedAt(nowTime); if ("PAID_CLOSED".equalsIgnoreCase(targetStage)) { a.setPendingPaid("Paid"); if (a.getPaidDate() == null) a.setPaidDate(today); } a2Repository.save(a); });
+                a3Repository.findByBillRegisterNo(finalRegNo).ifPresent(a -> { a.setStatus(fStage); if (a.getB3ReceivedAt() == null && "A3".equalsIgnoreCase(targetStage)) a.setB3ReceivedAt(nowTime); if ("PAID_CLOSED".equalsIgnoreCase(targetStage)) { a.setPendingPaid("Paid"); if (a.getPaidDate() == null) a.setPaidDate(today); } a3Repository.save(a); });
+                a4Repository.findByBillRegisterNo(finalRegNo).ifPresent(a -> { a.setStatus(fStage); if (a.getCmchisReceivedAt() == null && ("A4".equalsIgnoreCase(targetStage) || "CMCHIS".equalsIgnoreCase(targetStage))) a.setCmchisReceivedAt(nowTime); if ("PAID_CLOSED".equalsIgnoreCase(targetStage)) { a.setPendingPaid("Paid"); if (a.getPaidDate() == null) a.setPaidDate(today); } a4Repository.save(a); });
 
                 if ("PAID_CLOSED".equalsIgnoreCase(targetStage)) {
 

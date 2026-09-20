@@ -1288,12 +1288,22 @@ public class NewBillDetailService {
             Optional<NewBillDetail> opt = repository.findById(id);
             if (opt.isPresent()) {
                 NewBillDetail bill = opt.get();
+                LocalDateTime now = LocalDateTime.now();
                 bill.setBillForwardTo(stockOfficer);
                 bill.setTargetStockOfficer(stockOfficer);
                 bill.setCurrentStage("STOCK_OFFICER");
                 bill.setBillStatus("FORWARDED_TO_STOCK");
                 bill.setPendingPaid("Process");
-                bill.setUpdatedAt(LocalDateTime.now());
+                bill.setUpdatedAt(now);
+
+                String soStr = (stockOfficer != null) ? stockOfficer.toUpperCase() : "";
+                if (soStr.contains("1") && bill.getStock1ReceivedAt() == null) bill.setStock1ReceivedAt(now);
+                else if (soStr.contains("2") && bill.getStock2ReceivedAt() == null) bill.setStock2ReceivedAt(now);
+                else if (soStr.contains("3") && bill.getStock3ReceivedAt() == null) bill.setStock3ReceivedAt(now);
+                else if (soStr.contains("4") && bill.getStock4ReceivedAt() == null) bill.setStock4ReceivedAt(now);
+                else if (soStr.contains("5") && bill.getStock5ReceivedAt() == null) bill.setStock5ReceivedAt(now);
+                if (bill.getBillSectionOfficerReceivedAt() == null) bill.setBillSectionOfficerReceivedAt(now);
+
                 repository.save(bill);
 
                 // Also create/update StockOfficerBill entry
@@ -1316,7 +1326,13 @@ public class NewBillDetailService {
                 officerBill.setSupplyOrderNo(bill.getSupplyOrderNo());
                 officerBill.setSupplyOrderDate(bill.getSupplyOrderDate());
                 officerBill.setSupplyTo(bill.getSupplyTo());
-                officerBill.setCreatedAt(LocalDateTime.now());
+                if (officerBill.getStockReceivedAt() == null) officerBill.setStockReceivedAt(now);
+                if (soStr.contains("1") && officerBill.getStock1ReceivedAt() == null) officerBill.setStock1ReceivedAt(now);
+                else if (soStr.contains("2") && officerBill.getStock2ReceivedAt() == null) officerBill.setStock2ReceivedAt(now);
+                else if (soStr.contains("3") && officerBill.getStock3ReceivedAt() == null) officerBill.setStock3ReceivedAt(now);
+                else if (soStr.contains("4") && officerBill.getStock4ReceivedAt() == null) officerBill.setStock4ReceivedAt(now);
+                else if (soStr.contains("5") && officerBill.getStock5ReceivedAt() == null) officerBill.setStock5ReceivedAt(now);
+                officerBill.setCreatedAt(now);
                 stockOfficerBillRepository.save(officerBill);
 
                 // Also create/update BillSectionOfficerBill entry (Route 2)
@@ -1328,8 +1344,11 @@ public class NewBillDetailService {
                 sectionBill.setInvoiceNo(bill.getInvoiceNo());
                 sectionBill.setInvoiceDate(bill.getInvoiceDate());
                 sectionBill.setAmount(bill.getAmount());
+                if (sectionBill.getBillSectionOfficerReceivedAt() == null) {
+                    sectionBill.setBillSectionOfficerReceivedAt(now);
+                }
                 if (sectionBill.getCreatedAt() == null) {
-                    sectionBill.setCreatedAt(LocalDateTime.now());
+                    sectionBill.setCreatedAt(now);
                 }
                 sectionBill.setStatus("PENDING");
                 billSectionOfficerBillRepository.save(sectionBill);

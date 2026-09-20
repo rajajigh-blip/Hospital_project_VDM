@@ -78,7 +78,66 @@ public class AssistantBaseTable {
     private String paymentRef;
 
     @Column(name = "status")
-    private String status = "ACTIVE";  // ACTIVE, FORWARDED_TO_DISTRIBUTE
+    private String status = "PENDING";
+
+    @Column(name = "stock_1_received_at")
+    private java.time.LocalDateTime stock1ReceivedAt;
+    @Column(name = "stock_2_received_at")
+    private java.time.LocalDateTime stock2ReceivedAt;
+    @Column(name = "stock_3_received_at")
+    private java.time.LocalDateTime stock3ReceivedAt;
+    @Column(name = "stock_4_received_at")
+    private java.time.LocalDateTime stock4ReceivedAt;
+    @Column(name = "stock_5_received_at")
+    private java.time.LocalDateTime stock5ReceivedAt;
+
+    @Column(name = "record_clerk_received_at")
+    private java.time.LocalDateTime recordClerkReceivedAt;
+
+    @Column(name = "b1_received_at")
+    private java.time.LocalDateTime b1ReceivedAt;
+    @Column(name = "b2_received_at")
+    private java.time.LocalDateTime b2ReceivedAt;
+    @Column(name = "b3_received_at")
+    private java.time.LocalDateTime b3ReceivedAt;
+    @Column(name = "cmchis_received_at")
+    private java.time.LocalDateTime cmchisReceivedAt;
+
+    @Column(name = "bill_section_officer_received_at")
+    private java.time.LocalDateTime billSectionOfficerReceivedAt;
+
+    public java.time.LocalDateTime getStock1ReceivedAt() { return stock1ReceivedAt; }
+    public void setStock1ReceivedAt(java.time.LocalDateTime stock1ReceivedAt) { this.stock1ReceivedAt = stock1ReceivedAt; }
+
+    public java.time.LocalDateTime getStock2ReceivedAt() { return stock2ReceivedAt; }
+    public void setStock2ReceivedAt(java.time.LocalDateTime stock2ReceivedAt) { this.stock2ReceivedAt = stock2ReceivedAt; }
+
+    public java.time.LocalDateTime getStock3ReceivedAt() { return stock3ReceivedAt; }
+    public void setStock3ReceivedAt(java.time.LocalDateTime stock3ReceivedAt) { this.stock3ReceivedAt = stock3ReceivedAt; }
+
+    public java.time.LocalDateTime getStock4ReceivedAt() { return stock4ReceivedAt; }
+    public void setStock4ReceivedAt(java.time.LocalDateTime stock4ReceivedAt) { this.stock4ReceivedAt = stock4ReceivedAt; }
+
+    public java.time.LocalDateTime getStock5ReceivedAt() { return stock5ReceivedAt; }
+    public void setStock5ReceivedAt(java.time.LocalDateTime stock5ReceivedAt) { this.stock5ReceivedAt = stock5ReceivedAt; }
+
+    public java.time.LocalDateTime getRecordClerkReceivedAt() { return recordClerkReceivedAt; }
+    public void setRecordClerkReceivedAt(java.time.LocalDateTime recordClerkReceivedAt) { this.recordClerkReceivedAt = recordClerkReceivedAt; }
+
+    public java.time.LocalDateTime getB1ReceivedAt() { return b1ReceivedAt; }
+    public void setB1ReceivedAt(java.time.LocalDateTime b1ReceivedAt) { this.b1ReceivedAt = b1ReceivedAt; }
+
+    public java.time.LocalDateTime getB2ReceivedAt() { return b2ReceivedAt; }
+    public void setB2ReceivedAt(java.time.LocalDateTime b2ReceivedAt) { this.b2ReceivedAt = b2ReceivedAt; }
+
+    public java.time.LocalDateTime getB3ReceivedAt() { return b3ReceivedAt; }
+    public void setB3ReceivedAt(java.time.LocalDateTime b3ReceivedAt) { this.b3ReceivedAt = b3ReceivedAt; }
+
+    public java.time.LocalDateTime getCmchisReceivedAt() { return cmchisReceivedAt; }
+    public void setCmchisReceivedAt(java.time.LocalDateTime cmchisReceivedAt) { this.cmchisReceivedAt = cmchisReceivedAt; }
+
+    public java.time.LocalDateTime getBillSectionOfficerReceivedAt() { return billSectionOfficerReceivedAt; }
+    public void setBillSectionOfficerReceivedAt(java.time.LocalDateTime billSectionOfficerReceivedAt) { this.billSectionOfficerReceivedAt = billSectionOfficerReceivedAt; }  // ACTIVE, FORWARDED_TO_DISTRIBUTE
 
     @Transient
     private String assistantTypeSource;

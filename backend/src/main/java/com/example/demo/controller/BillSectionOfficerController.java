@@ -94,11 +94,16 @@ public class BillSectionOfficerController {
                     bsob.setInvoiceDate(mb.getInvoiceDate());
                     bsob.setAmount(mb.getAmount());
                     bsob.setCreatedAt(mb.getCreatedAt() != null ? mb.getCreatedAt() : java.time.LocalDateTime.now());
+                    bsob.setBillSectionOfficerReceivedAt(mb.getBillSectionOfficerReceivedAt() != null ? mb.getBillSectionOfficerReceivedAt() : bsob.getCreatedAt());
                     bsob.setStatus("FINAL_PAID".equalsIgnoreCase(mb.getBillStatus()) || "Paid".equalsIgnoreCase(mb.getPendingPaid()) ? "FINAL PAID" : "PENDING");
                     repository.save(bsob);
                 } else {
                     BillSectionOfficerBill bsob = opt.get();
                     boolean changed = false;
+                    if (bsob.getBillSectionOfficerReceivedAt() == null) {
+                        bsob.setBillSectionOfficerReceivedAt(mb.getBillSectionOfficerReceivedAt() != null ? mb.getBillSectionOfficerReceivedAt() : bsob.getCreatedAt());
+                        changed = true;
+                    }
                     if (mb.getAmount() != null && !mb.getAmount().equals(bsob.getAmount())) {
                         bsob.setAmount(mb.getAmount());
                         changed = true;

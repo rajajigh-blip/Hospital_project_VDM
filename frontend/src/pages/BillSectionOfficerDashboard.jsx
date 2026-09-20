@@ -3,6 +3,7 @@ import * as XLSX from 'xlsx';
 import jsPDF from 'jspdf';
 import 'jspdf-autotable';
 import { LiveReportModal } from '../components/LiveReportModal';
+import ReceivedBillsSection, { formatDateDisplay } from '../components/dashboard/ReceivedBillsSection';
 import './BillSectionOfficerDashboard.css';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
@@ -990,7 +991,7 @@ const BillSectionOfficerDashboard = () => {
       'Invoice No': b.invoiceNo || '',
       'Invoice Date': b.invoiceDate || '',
       'Amount (₹)': b.amount || 0,
-      'Received Date': b.receivedDate || ''
+      'Received Date': formatDateDisplay(b.billSectionOfficerReceivedAt || b.receivedDate || '')
     }));
 
     const abstractData = companyAbstract.map((item, idx) => ({
@@ -1034,7 +1035,7 @@ const BillSectionOfficerDashboard = () => {
       'Invoice No': b.invoiceNo || '',
       'Invoice Date': b.invoiceDate || '',
       'Amount (₹)': b.amount || 0,
-      'Received Date': b.receivedDate || ''
+      'Received Date': formatDateDisplay(b.billSectionOfficerReceivedAt || b.receivedDate || '')
     }));
 
     const wb = XLSX.utils.book_new();
@@ -1073,7 +1074,7 @@ const BillSectionOfficerDashboard = () => {
       'Invoice No': b.invoiceNo || '',
       'Invoice Date': b.invoiceDate || '',
       'Amount (₹)': b.amount || 0,
-      'Received Date': b.receivedDate || ''
+      'Received Date': formatDateDisplay(b.billSectionOfficerReceivedAt || b.receivedDate || '')
     }));
 
     const wb = XLSX.utils.book_new();
@@ -1388,6 +1389,13 @@ const BillSectionOfficerDashboard = () => {
         {activeTab === 'final-bill-list' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
             
+            {/* RECEIVED BILLS (பெறப்பட்ட பில்கள்) - Dashboard-Specific Section */}
+            <ReceivedBillsSection
+              bills={pendingBills}
+              dashboardKey="BSO"
+              dashboardTitle="Bill Section Officer (Route-2)"
+            />
+
             {/* Advanced Filters Section */}
             <div style={{ backgroundColor: 'white', padding: '1rem 1.25rem', borderRadius: '0.75rem', boxShadow: '0 2px 4px rgba(0,0,0,0.05)', border: '1px solid #e2e8f0', maxWidth: '750px' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>

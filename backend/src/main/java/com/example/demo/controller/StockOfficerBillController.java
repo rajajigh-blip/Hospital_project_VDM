@@ -542,6 +542,12 @@ public class StockOfficerBillController {
                     rcBill.setSupplyTo(bill.getSupplyTo());
                     rcBill.setStatus("FORWARDED_TO_RECORD_CLERK");
                     rcBill.setForwardedAt(now);
+                    rcBill.setRecordClerkReceivedAt(now);
+                    rcBill.setStock1ReceivedAt(bill.getStock1ReceivedAt());
+                    rcBill.setStock2ReceivedAt(bill.getStock2ReceivedAt());
+                    rcBill.setStock3ReceivedAt(bill.getStock3ReceivedAt());
+                    rcBill.setStock4ReceivedAt(bill.getStock4ReceivedAt());
+                    rcBill.setStock5ReceivedAt(bill.getStock5ReceivedAt());
                     rcBillsToSave.add(rcBill);
                 } else if ("REJECT".equalsIgnoreCase(action)) {
                     bill.setStatus("REJECTED");
@@ -576,7 +582,13 @@ public class StockOfficerBillController {
                 for (int i = 0; i < regList.size(); i += 500) {
                     List<String> chunk = regList.subList(i, Math.min(i + 500, regList.size()));
                     if ("RECORD_CLERK".equalsIgnoreCase(action) || "DISTRIBUTE".equalsIgnoreCase(action)) {
-                        entityManager.createQuery("UPDATE NewBillDetail nb SET nb.stockBookName = :sb, nb.stockBookPageNo = :pg, nb.billStatus = 'FORWARDED_TO_RECORD_CLERK', nb.currentStage = 'RECORD_CLERK', nb.pendingPaid = 'Process' WHERE nb.billRegisterNo IN :regs")
+                        entityManager.createQuery("UPDATE NewBillDetail nb SET nb.stockBookName = :sb, nb.stockBookPageNo = :pg, nb.billStatus = 'FORWARDED_TO_RECORD_CLERK', nb.currentStage = 'RECORD_CLERK', nb.pendingPaid = 'Process', nb.recordClerkReceivedAt = :rcAt WHERE nb.billRegisterNo IN :regs AND nb.recordClerkReceivedAt IS NULL")
+                                .setParameter("sb", stockBookName)
+                                .setParameter("pg", pageNo)
+                                .setParameter("rcAt", now)
+                                .setParameter("regs", chunk)
+                                .executeUpdate();
+                        entityManager.createQuery("UPDATE NewBillDetail nb SET nb.stockBookName = :sb, nb.stockBookPageNo = :pg, nb.billStatus = 'FORWARDED_TO_RECORD_CLERK', nb.currentStage = 'RECORD_CLERK', nb.pendingPaid = 'Process' WHERE nb.billRegisterNo IN :regs AND nb.recordClerkReceivedAt IS NOT NULL")
                                 .setParameter("sb", stockBookName)
                                 .setParameter("pg", pageNo)
                                 .setParameter("regs", chunk)

@@ -7,6 +7,7 @@ import { Package, LogOut, FileText, Download, Calendar, IndianRupee, ArrowLeft, 
 import { SuccessModal, ConfirmModal } from '../components/UIComponents';
 import { ReturnForCorrectionModal } from '../components/ReturnForCorrectionModal';
 import { BillAuditTrailModal } from '../components/BillAuditTrailModal';
+import ReceivedBillsSection, { getDashboardReceivedDate, formatDateDisplay } from '../components/dashboard/ReceivedBillsSection';
 import './StockDashboard.css';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
@@ -35,7 +36,6 @@ const formatDateDDMMYYYY = (dateVal) => {
 
 const FILTER_COLUMNS = [
   'Bill Register No',
-  'Received Date',
   'Company Name',
   'Address',
   'Invoice No',
@@ -1206,8 +1206,14 @@ const StockOfficerDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => 
                 {selectedBills.size} item(s) selected
               </span>
             </div>
-
           </div>
+
+          {/* RECEIVED BILLS - Dashboard Specific Section */}
+          <ReceivedBillsSection
+            bills={bills}
+            dashboardKey={officerType}
+            dashboardTitle={`Stock Officer - ${officerType ? officerType.replace(/\D+/g, '') : '1'}`}
+          />
 
           {/* Filter Section */}
           <div style={{ backgroundColor: 'white', padding: '0.75rem 1rem', borderRadius: '0.5rem', marginBottom: '1rem', boxShadow: '0 2px 4px rgba(0,0,0,0.05)', border: '1px solid #e2e8f0' }}>
@@ -1385,7 +1391,7 @@ const StockOfficerDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => 
                                     ● {b.status || 'Pending Verification'}
                                   </span>
                                 </td>
-                                <td style={{ padding: '0.6rem', fontSize: '0.85rem' }}>📅 {formatDateDDMMYYYY(b.receivedDate)}</td>
+                                <td style={{ padding: '0.6rem', fontSize: '0.85rem' }}>📅 {formatDateDisplay(getDashboardReceivedDate(b, officerType))}</td>
                                 <td style={{ fontWeight: '600', padding: '0.6rem', fontSize: '0.88rem' }}>{b.companyNameAndAddress ? b.companyNameAndAddress.split(',')[0].trim() : (b.companyName || '—')}</td>
                                 <td style={{ fontSize: '0.82rem', color: '#64748b', padding: '0.6rem' }}>{b.companyNameAndAddress ? b.companyNameAndAddress.split(',').slice(1).join(', ').trim() : '—'}</td>
                                 <td style={{ fontWeight: '700', color: '#1d4ed8', padding: '0.6rem', fontSize: '0.88rem' }}>{b.invoiceNo || '—'}</td>
@@ -1566,7 +1572,7 @@ const StockOfficerDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => 
                                   ● {bill.status || 'Pending Verification'}
                                 </span>
                               </td>
-                              <td style={{ padding: '1rem' }}>📅 {formatDateDDMMYYYY(bill.receivedDate)}</td>
+                              <td style={{ padding: '1rem' }}>📅 {formatDateDisplay(getDashboardReceivedDate(bill, officerType))}</td>
                               <td style={{ padding: '1rem', fontWeight: '600' }}>{companyName}</td>
                               <td style={{ padding: '1rem', fontSize: '0.88rem', color: '#64748b' }}>{address}</td>
                               <td style={{ padding: '1rem', fontWeight: '600', color: '#1d4ed8' }}>{bill.invoiceNo || '—'}</td>

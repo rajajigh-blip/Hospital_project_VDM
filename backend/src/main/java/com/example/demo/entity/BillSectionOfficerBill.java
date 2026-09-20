@@ -39,6 +39,12 @@ public class BillSectionOfficerBill {
     @Column(name = "paid_date")
     private LocalDate paidDate;
 
+    @Column(name = "bill_section_officer_received_at")
+    private LocalDateTime billSectionOfficerReceivedAt;
+
+    public LocalDateTime getBillSectionOfficerReceivedAt() { return billSectionOfficerReceivedAt; }
+    public void setBillSectionOfficerReceivedAt(LocalDateTime billSectionOfficerReceivedAt) { this.billSectionOfficerReceivedAt = billSectionOfficerReceivedAt; }
+
     // Getters and Setters
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }

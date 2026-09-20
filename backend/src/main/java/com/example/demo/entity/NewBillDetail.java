@@ -117,8 +117,74 @@ public class NewBillDetail {
     @Column(name = "route1_status")
     private String route1Status = "PENDING";
 
+    @Column(name = "stock_1_received_at")
+    private LocalDateTime stock1ReceivedAt;
+
+    @Column(name = "stock_2_received_at")
+    private LocalDateTime stock2ReceivedAt;
+
+    @Column(name = "stock_3_received_at")
+    private LocalDateTime stock3ReceivedAt;
+
+    @Column(name = "stock_4_received_at")
+    private LocalDateTime stock4ReceivedAt;
+
+    @Column(name = "stock_5_received_at")
+    private LocalDateTime stock5ReceivedAt;
+
+    @Column(name = "record_clerk_received_at")
+    private LocalDateTime recordClerkReceivedAt;
+
+    @Column(name = "b1_received_at")
+    private LocalDateTime b1ReceivedAt;
+
+    @Column(name = "b2_received_at")
+    private LocalDateTime b2ReceivedAt;
+
+    @Column(name = "b3_received_at")
+    private LocalDateTime b3ReceivedAt;
+
+    @Column(name = "cmchis_received_at")
+    private LocalDateTime cmchisReceivedAt;
+
+    @Column(name = "bill_section_officer_received_at")
+    private LocalDateTime billSectionOfficerReceivedAt;
+
     public String getRoute1Status() { return route1Status; }
     public void setRoute1Status(String route1Status) { this.route1Status = route1Status; }
+
+    public LocalDateTime getStock1ReceivedAt() { return stock1ReceivedAt; }
+    public void setStock1ReceivedAt(LocalDateTime stock1ReceivedAt) { this.stock1ReceivedAt = stock1ReceivedAt; }
+
+    public LocalDateTime getStock2ReceivedAt() { return stock2ReceivedAt; }
+    public void setStock2ReceivedAt(LocalDateTime stock2ReceivedAt) { this.stock2ReceivedAt = stock2ReceivedAt; }
+
+    public LocalDateTime getStock3ReceivedAt() { return stock3ReceivedAt; }
+    public void setStock3ReceivedAt(LocalDateTime stock3ReceivedAt) { this.stock3ReceivedAt = stock3ReceivedAt; }
+
+    public LocalDateTime getStock4ReceivedAt() { return stock4ReceivedAt; }
+    public void setStock4ReceivedAt(LocalDateTime stock4ReceivedAt) { this.stock4ReceivedAt = stock4ReceivedAt; }
+
+    public LocalDateTime getStock5ReceivedAt() { return stock5ReceivedAt; }
+    public void setStock5ReceivedAt(LocalDateTime stock5ReceivedAt) { this.stock5ReceivedAt = stock5ReceivedAt; }
+
+    public LocalDateTime getRecordClerkReceivedAt() { return recordClerkReceivedAt; }
+    public void setRecordClerkReceivedAt(LocalDateTime recordClerkReceivedAt) { this.recordClerkReceivedAt = recordClerkReceivedAt; }
+
+    public LocalDateTime getB1ReceivedAt() { return b1ReceivedAt; }
+    public void setB1ReceivedAt(LocalDateTime b1ReceivedAt) { this.b1ReceivedAt = b1ReceivedAt; }
+
+    public LocalDateTime getB2ReceivedAt() { return b2ReceivedAt; }
+    public void setB2ReceivedAt(LocalDateTime b2ReceivedAt) { this.b2ReceivedAt = b2ReceivedAt; }
+
+    public LocalDateTime getB3ReceivedAt() { return b3ReceivedAt; }
+    public void setB3ReceivedAt(LocalDateTime b3ReceivedAt) { this.b3ReceivedAt = b3ReceivedAt; }
+
+    public LocalDateTime getCmchisReceivedAt() { return cmchisReceivedAt; }
+    public void setCmchisReceivedAt(LocalDateTime cmchisReceivedAt) { this.cmchisReceivedAt = cmchisReceivedAt; }
+
+    public LocalDateTime getBillSectionOfficerReceivedAt() { return billSectionOfficerReceivedAt; }
+    public void setBillSectionOfficerReceivedAt(LocalDateTime billSectionOfficerReceivedAt) { this.billSectionOfficerReceivedAt = billSectionOfficerReceivedAt; }
 
     public String getWorkflowType() { return workflowType; }
     public void setWorkflowType(String workflowType) { this.workflowType = workflowType; }

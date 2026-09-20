@@ -112,6 +112,48 @@ public class DataSeeder implements CommandLineRunner {
             System.out.println("Startup Migration: voucher_no DROP NOT NULL skipped - " + e.getMessage());
         }
 
+        // Add dashboard-specific received_at columns
+        try {
+            jdbcTemplate.execute("ALTER TABLE new_bill_details ADD COLUMN IF NOT EXISTS stock_1_received_at TIMESTAMP;");
+            jdbcTemplate.execute("ALTER TABLE new_bill_details ADD COLUMN IF NOT EXISTS stock_2_received_at TIMESTAMP;");
+            jdbcTemplate.execute("ALTER TABLE new_bill_details ADD COLUMN IF NOT EXISTS stock_3_received_at TIMESTAMP;");
+            jdbcTemplate.execute("ALTER TABLE new_bill_details ADD COLUMN IF NOT EXISTS stock_4_received_at TIMESTAMP;");
+            jdbcTemplate.execute("ALTER TABLE new_bill_details ADD COLUMN IF NOT EXISTS stock_5_received_at TIMESTAMP;");
+            jdbcTemplate.execute("ALTER TABLE new_bill_details ADD COLUMN IF NOT EXISTS record_clerk_received_at TIMESTAMP;");
+            jdbcTemplate.execute("ALTER TABLE new_bill_details ADD COLUMN IF NOT EXISTS b1_received_at TIMESTAMP;");
+            jdbcTemplate.execute("ALTER TABLE new_bill_details ADD COLUMN IF NOT EXISTS b2_received_at TIMESTAMP;");
+            jdbcTemplate.execute("ALTER TABLE new_bill_details ADD COLUMN IF NOT EXISTS b3_received_at TIMESTAMP;");
+            jdbcTemplate.execute("ALTER TABLE new_bill_details ADD COLUMN IF NOT EXISTS cmchis_received_at TIMESTAMP;");
+            jdbcTemplate.execute("ALTER TABLE new_bill_details ADD COLUMN IF NOT EXISTS bill_section_officer_received_at TIMESTAMP;");
+
+            jdbcTemplate.execute("ALTER TABLE stock_officer_bills ADD COLUMN IF NOT EXISTS stock_received_at TIMESTAMP;");
+            jdbcTemplate.execute("ALTER TABLE stock_officer_bills ADD COLUMN IF NOT EXISTS stock_1_received_at TIMESTAMP;");
+            jdbcTemplate.execute("ALTER TABLE stock_officer_bills ADD COLUMN IF NOT EXISTS stock_2_received_at TIMESTAMP;");
+            jdbcTemplate.execute("ALTER TABLE stock_officer_bills ADD COLUMN IF NOT EXISTS stock_3_received_at TIMESTAMP;");
+            jdbcTemplate.execute("ALTER TABLE stock_officer_bills ADD COLUMN IF NOT EXISTS stock_4_received_at TIMESTAMP;");
+            jdbcTemplate.execute("ALTER TABLE stock_officer_bills ADD COLUMN IF NOT EXISTS stock_5_received_at TIMESTAMP;");
+
+            jdbcTemplate.execute("ALTER TABLE assistant_bills ADD COLUMN IF NOT EXISTS record_clerk_received_at TIMESTAMP;");
+            jdbcTemplate.execute("ALTER TABLE a1_bills ADD COLUMN IF NOT EXISTS b1_received_at TIMESTAMP;");
+            jdbcTemplate.execute("ALTER TABLE a2_bills ADD COLUMN IF NOT EXISTS b2_received_at TIMESTAMP;");
+            jdbcTemplate.execute("ALTER TABLE a3_bills ADD COLUMN IF NOT EXISTS b3_received_at TIMESTAMP;");
+            jdbcTemplate.execute("ALTER TABLE a4_bills ADD COLUMN IF NOT EXISTS cmchis_received_at TIMESTAMP;");
+            jdbcTemplate.execute("ALTER TABLE bill_section_officer_bills ADD COLUMN IF NOT EXISTS bill_section_officer_received_at TIMESTAMP;");
+
+            // Backfill existing records
+            try { jdbcTemplate.execute("UPDATE stock_officer_bills SET stock_received_at = COALESCE(received_date::timestamp, created_at, NOW()) WHERE stock_received_at IS NULL;"); } catch (Exception ignored) {}
+            try { jdbcTemplate.execute("UPDATE assistant_bills SET record_clerk_received_at = COALESCE(received_date::timestamp, created_at, NOW()) WHERE record_clerk_received_at IS NULL;"); } catch (Exception ignored) {}
+            try { jdbcTemplate.execute("UPDATE a1_bills SET b1_received_at = COALESCE(received_date::timestamp, created_at, NOW()) WHERE b1_received_at IS NULL;"); } catch (Exception ignored) {}
+            try { jdbcTemplate.execute("UPDATE a2_bills SET b2_received_at = COALESCE(received_date::timestamp, created_at, NOW()) WHERE b2_received_at IS NULL;"); } catch (Exception ignored) {}
+            try { jdbcTemplate.execute("UPDATE a3_bills SET b3_received_at = COALESCE(received_date::timestamp, created_at, NOW()) WHERE b3_received_at IS NULL;"); } catch (Exception ignored) {}
+            try { jdbcTemplate.execute("UPDATE a4_bills SET cmchis_received_at = COALESCE(received_date::timestamp, created_at, NOW()) WHERE cmchis_received_at IS NULL;"); } catch (Exception ignored) {}
+            try { jdbcTemplate.execute("UPDATE bill_section_officer_bills SET bill_section_officer_received_at = COALESCE(received_date::timestamp, created_at, NOW()) WHERE bill_section_officer_received_at IS NULL;"); } catch (Exception ignored) {}
+
+            System.out.println("Startup Migration: Verified dashboard-specific received_at columns and backfilled records.");
+        } catch (Exception e) {
+            System.err.println("Startup Migration notice for received_at: " + e.getMessage());
+        }
+
         // Backfill existing records
         try {
             String[] destTables = {"mlc_discharge", "death_discharge", "maternity_block_discharge", "insurance_block_discharge", "general_side_discharge", "x6", "x7"};
