@@ -81,14 +81,22 @@ const OfficialDashboard = () => {
       setPendingStockOfficers(results.stockPending || []);
       setPendingAssistants(results.assistantPending || []);
       setPendingLetters(results.letterPending || []);
-      setPendingAccounts(results.accountsPending || []);
+      // Separate Accounts from Discharge Mobile Registrations in remote PostgreSQL
+      const rawAccountsPending = results.accountsPending || [];
+      const dischargePendingFromAccounts = rawAccountsPending.filter(a => (a.email && a.email.startsWith('discharge_')) || (a.name && a.name.includes('[Discharge')));
+      const realAccountsPending = rawAccountsPending.filter(a => !(a.email && a.email.startsWith('discharge_')) && !(a.name && a.name.includes('[Discharge')));
+      setPendingAccounts(realAccountsPending);
 
       setGrantedAdmins(results.adminGranted || []);
       setGrantedBillAccesses(results.billGranted || []);
       setGrantedStockOfficers(results.stockGranted || []);
       setGrantedAssistants(results.assistantGranted || []);
       setGrantedLetters(results.letterGranted || []);
-      setGrantedAccounts(results.accountsGranted || []);
+
+      const rawAccountsGranted = results.accountsGranted || [];
+      const dischargeGrantedFromAccounts = rawAccountsGranted.filter(a => (a.email && a.email.startsWith('discharge_')) || (a.name && a.name.includes('[Discharge')));
+      const realAccountsGranted = rawAccountsGranted.filter(a => !(a.email && a.email.startsWith('discharge_')) && !(a.name && a.name.includes('[Discharge')));
+      setGrantedAccounts(realAccountsGranted);
 
       // Merge Discharge Mobile Registered officers from server and local storage
       const localOfficers = JSON.parse(localStorage.getItem('gh_discharge_officers') || '[]');
@@ -97,6 +105,33 @@ const OfficialDashboard = () => {
 
       const serverPending = results.mobilePending || [];
       const combinedPending = [...serverPending];
+
+      // Integrate discharge registrations from persistent remote accounts table
+      dischargePendingFromAccounts.forEach(da => {
+        const phone = da.phoneNumber || (da.email ? da.email.replace('discharge_', '').replace('@ghvdm.org', '') : '');
+        let offName = da.name || '';
+        let ward = '';
+        if (da.name && da.name.includes('[Discharge:')) {
+          const parts = da.name.split('[Discharge:');
+          offName = parts[0].trim();
+          ward = parts[1].replace(']', '').trim();
+        }
+        if (!combinedPending.some(sp => sp.mobileNumber === phone || sp.phoneNumber === phone || sp.id === da.id)) {
+          combinedPending.push({
+            id: da.id,
+            officerName: offName,
+            name: offName,
+            wardName: ward,
+            ward: ward,
+            mobileNumber: phone,
+            phoneNumber: phone,
+            status: da.status || 'PENDING',
+            createdAt: da.createdAt,
+            _source: 'accounts_table'
+          });
+        }
+      });
+
       localPending.forEach(lp => {
         if (!combinedPending.some(sp => sp.mobileNumber === lp.mobileNumber)) {
           combinedPending.push({ ...lp, id: lp.id || lp.mobileNumber });
@@ -105,6 +140,32 @@ const OfficialDashboard = () => {
 
       const serverGranted = results.mobileGranted || [];
       const combinedGranted = [...serverGranted];
+
+      dischargeGrantedFromAccounts.forEach(da => {
+        const phone = da.phoneNumber || (da.email ? da.email.replace('discharge_', '').replace('@ghvdm.org', '') : '');
+        let offName = da.name || '';
+        let ward = '';
+        if (da.name && da.name.includes('[Discharge:')) {
+          const parts = da.name.split('[Discharge:');
+          offName = parts[0].trim();
+          ward = parts[1].replace(']', '').trim();
+        }
+        if (!combinedGranted.some(sg => sg.mobileNumber === phone || sg.phoneNumber === phone || sg.id === da.id)) {
+          combinedGranted.push({
+            id: da.id,
+            officerName: offName,
+            name: offName,
+            wardName: ward,
+            ward: ward,
+            mobileNumber: phone,
+            phoneNumber: phone,
+            status: da.status || 'APPROVED',
+            createdAt: da.createdAt,
+            _source: 'accounts_table'
+          });
+        }
+      });
+
       localGranted.forEach(lg => {
         if (!combinedGranted.some(sg => sg.mobileNumber === lg.mobileNumber)) {
           combinedGranted.push({ ...lg, id: lg.id || lg.mobileNumber });
@@ -324,14 +385,24 @@ const OfficialDashboard = () => {
 
   const handleApproveMobileOfficer = async (id) => {
     try {
-      await fetch(`${API_BASE_URL}/api/discharge/approve/${id}`, { method: 'PUT' }).catch(() => null);
       const target = pendingMobileOfficers.find(o => o.id === id);
+
+      // 1. Update in remote PostgreSQL database via accounts-access
+      await fetch(`${API_BASE_URL}/api/accounts-access/${id}/status`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: 'APPROVED' })
+      }).catch(() => null);
+
+      // 2. Also notify discharge endpoint
+      await fetch(`${API_BASE_URL}/api/discharge/approve/${id}`, { method: 'PUT' }).catch(() => null);
+
       setPendingMobileOfficers(prev => prev.filter(o => o.id !== id));
       if (target) {
         setGrantedMobileOfficers(prev => [...prev, { ...target, status: 'APPROVED' }]);
       }
 
-      // Update localStorage for instant offline synchronization
+      // 3. Update localStorage for instant offline synchronization
       const localOfficers = JSON.parse(localStorage.getItem('gh_discharge_officers') || '[]');
       const updated = localOfficers.map(o => {
         if (o.id === id || o.mobileNumber === target?.mobileNumber || o.mobileNumber === id) {
@@ -340,6 +411,7 @@ const OfficialDashboard = () => {
         return o;
       });
       localStorage.setItem('gh_discharge_officers', JSON.stringify(updated));
+      alert('Officer approved successfully! Login access granted.');
     } catch (err) {
       console.error('Failed to approve mobile officer', err);
     }
@@ -348,11 +420,15 @@ const OfficialDashboard = () => {
   const handleRejectMobileOfficer = async (id) => {
     if (!window.confirm('Are you sure you want to reject this registered mobile number?')) return;
     try {
-      await fetch(`${API_BASE_URL}/api/discharge/reject/${id}`, { method: 'DELETE' }).catch(() => null);
       const target = pendingMobileOfficers.find(o => o.id === id);
+
+      // 1. Remove from remote PostgreSQL database
+      await fetch(`${API_BASE_URL}/api/accounts-access/remove/${id}`, { method: 'DELETE' }).catch(() => null);
+      await fetch(`${API_BASE_URL}/api/discharge/reject/${id}`, { method: 'DELETE' }).catch(() => null);
+
       setPendingMobileOfficers(prev => prev.filter(o => o.id !== id));
 
-      // Update localStorage
+      // 2. Update localStorage
       const localOfficers = JSON.parse(localStorage.getItem('gh_discharge_officers') || '[]');
       const updated = localOfficers.filter(o => o.id !== id && o.mobileNumber !== target?.mobileNumber && o.mobileNumber !== id);
       localStorage.setItem('gh_discharge_officers', JSON.stringify(updated));
@@ -363,6 +439,7 @@ const OfficialDashboard = () => {
 
   const handleTogglePauseMobileOfficer = async (id) => {
     try {
+      await fetch(`${API_BASE_URL}/api/accounts-access/toggle-pause/${id}`, { method: 'PUT' }).catch(() => null);
       await fetch(`${API_BASE_URL}/api/discharge/toggle-pause/${id}`, { method: 'PUT' }).catch(() => null);
       setGrantedMobileOfficers(prev => prev.map(o => {
         if (o.id === id) {
@@ -389,6 +466,7 @@ const OfficialDashboard = () => {
   const handleRemoveGrantedMobileOfficer = async (id) => {
     if (!window.confirm('Are you sure you want to completely remove this granted discharge officer?')) return;
     try {
+      await fetch(`${API_BASE_URL}/api/accounts-access/remove/${id}`, { method: 'DELETE' }).catch(() => null);
       await fetch(`${API_BASE_URL}/api/discharge/remove/${id}`, { method: 'DELETE' }).catch(() => null);
       setGrantedMobileOfficers(prev => prev.filter(o => o.id !== id));
 

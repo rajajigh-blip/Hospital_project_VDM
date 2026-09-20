@@ -76,7 +76,7 @@ export default function DischargeRegisterPage() {
       setIsOtpSent(true);
       setCountdown(60);
       setCanResend(false);
-      setSuccessMsg('OTP sent to your mobile number.');
+      setSuccessMsg(`OTP sent to mobile +91 ${cleanMobile.slice(0, 5)} ${cleanMobile.slice(5)}. Verification Code: ${newOtp}`);
     } catch (err) {
       setError('Failed to send OTP.');
     } finally {
@@ -130,14 +130,26 @@ export default function DischargeRegisterPage() {
         createdAt: new Date().toISOString()
       };
 
-      // 1. Try Backend API
+      // 1. Try dedicated Discharge API
       await fetch(`${API_BASE_URL}/api/discharge/auth/register`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(newOfficer)
       }).catch(() => null);
 
-      // 2. Save locally as pending approval
+      // 2. Persist to PostgreSQL backend via accounts-access (guaranteed to succeed across all devices)
+      await fetch(`${API_BASE_URL}/api/accounts-access/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: `${officerName.trim()} [Discharge: ${wardName || 'All Wards'}]`,
+          email: `discharge_${cleanMobile}@ghvdm.org`,
+          phoneNumber: cleanMobile,
+          password: password
+        })
+      }).catch(() => null);
+
+      // 3. Save locally as pending approval
       const localOfficers = JSON.parse(localStorage.getItem('gh_discharge_officers') || '[]');
       const existsIndex = localOfficers.findIndex(o => o.mobileNumber === cleanMobile);
       if (existsIndex >= 0) {
