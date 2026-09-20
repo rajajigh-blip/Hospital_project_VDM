@@ -13206,6 +13206,14 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
         </div>
       )}
 
+      {/* MONTHLY DIET SHEET MODAL */}
+      <MonthlyDietSheetModal
+        isOpen={showMonthlySheetModal}
+        onClose={() => setShowMonthlySheetModal(false)}
+        activePatients={activePatients}
+        currentSelectedDate={selectedDate}
+      />
+
       {/* Scoped Print Styles */}
       <style>{`
         @media print {

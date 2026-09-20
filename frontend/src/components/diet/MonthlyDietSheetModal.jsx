@@ -464,6 +464,194 @@ export default function MonthlyDietSheetModal({ isOpen, onClose, activePatients 
     doc.save(`Monthly_Diet_Sheet_${currentMonthName}_${selectedYear}.pdf`);
   };
 
+  // Individual Contractor PDF Exports matching Flow Map
+  const handleExportContractorPDF = (contractorId) => {
+    const doc = new jsPDF({
+      orientation: contractorId === 'ALL' || contractorId === 2 ? 'landscape' : 'portrait',
+      unit: 'mm',
+      format: 'a4'
+    });
+
+    const contractorTitles = {
+      1: 'Contractor 1: Dry Items, Egg, Banana / ஒப்பந்ததாரர் 1: உலர் பொருட்கள், முட்டை, பழம்',
+      2: 'Contractor 2: Vegetables, Onion, Tomato / ஒப்பந்ததாரர் 2: காய்கறி, வெங்காயம், தக்காளி',
+      3: 'Contractor 3: Groceries & Spices / ஒப்பந்ததாரர் 3: மளிகைப் பொருட்கள் & மசாலா',
+      ALL: 'Monthly Diet Sheet - All Contractors / மாதாந்திர உணவு விவரத் தாள் - அனைத்து ஒப்பந்ததாரர்கள்'
+    };
+
+    doc.setFontSize(13);
+    doc.setTextColor(3, 70, 148);
+    doc.text('GOVERNMENT HOSPITAL, VIRUDHACHALAM • CUDDALORE DISTRICT', 14, 11);
+    
+    doc.setFontSize(10);
+    doc.setTextColor(15, 23, 42);
+    doc.text(contractorTitles[contractorId] || 'Monthly Diet Sheet', 14, 16);
+
+    doc.setFontSize(8.5);
+    doc.setTextColor(71, 85, 105);
+    doc.text(`Month: ${currentMonthName} ${selectedYear}    |    Generated: ${new Date().toLocaleDateString('en-GB')}`, 14, 21);
+
+    let head = [];
+    let body = [];
+    let foot = [];
+
+    if (contractorId === 1) {
+      // Contractor 1: Dry items, Egg, Fruits
+      head = [
+        ['S.No', 'Date', 'Diet Count', 'Egg (ம.பே)', 'கருவே+கொத்த (Kg)', 'கொ.கடலை (Kg)', 'உ.பருப்பு (Kg)', 'உப்பு (Kg)', 'வாழை பழம் (Nos)']
+      ];
+      body = dailyData.map(row => {
+        const c = getRowCalculations(row.dietCount, row.eggCount);
+        return [
+          row.sNo,
+          row.dateStr,
+          row.dietCount,
+          c.egg,
+          c.curryCoriander.toFixed(3),
+          c.bengalGram.toFixed(3),
+          c.uradDal.toFixed(3),
+          c.salt.toFixed(3),
+          c.banana
+        ];
+      });
+      foot = [
+        [
+          'Total', '-',
+          grandTotals.dietCount,
+          grandTotals.egg,
+          grandTotals.curryCoriander.toFixed(3),
+          grandTotals.bengalGram.toFixed(3),
+          grandTotals.uradDal.toFixed(3),
+          grandTotals.salt.toFixed(3),
+          grandTotals.banana
+        ]
+      ];
+    } else if (contractorId === 2) {
+      // Contractor 2: Vegetables, Onion, Tomato
+      head = [
+        [
+          { content: 'S.No', rowSpan: 2, styles: { halign: 'center', valign: 'middle' } },
+          { content: 'Date', rowSpan: 2, styles: { halign: 'center', valign: 'middle' } },
+          { content: 'No.of Diet', rowSpan: 2, styles: { halign: 'center', valign: 'middle' } },
+          { content: 'காய்கறி (Vegetables)', colSpan: 3, styles: { halign: 'center', fillColor: [220, 252, 231] } },
+          { content: 'வெங்காயம் (Onion)', colSpan: 3, styles: { halign: 'center', fillColor: [254, 249, 195] } },
+          { content: 'தக்காளி (Tomato)', colSpan: 3, styles: { halign: 'center', fillColor: [254, 226, 226] } }
+        ],
+        [
+          'தேவை (Kg)', '1/4 கழிவு', 'வழங்க வேண்டியவை',
+          'தேவை (Kg)', '1/8 கழிவு', 'வழங்க வேண்டியவை',
+          'தேவை (Kg)', '1/8 கழிவு', 'வழங்க வேண்டியவை'
+        ]
+      ];
+      body = dailyData.map(row => {
+        const c = getRowCalculations(row.dietCount, row.eggCount);
+        return [
+          row.sNo,
+          row.dateStr,
+          row.dietCount,
+          c.vegReq.toFixed(3),
+          c.vegWaste.toFixed(3),
+          c.vegSupply.toFixed(3),
+          c.onionReq.toFixed(3),
+          c.onionWaste.toFixed(3),
+          c.onionSupply.toFixed(3),
+          c.tomatoReq.toFixed(3),
+          c.tomatoWaste.toFixed(3),
+          c.tomatoSupply.toFixed(3)
+        ];
+      });
+      foot = [
+        [
+          'Total', '-',
+          grandTotals.dietCount,
+          grandTotals.vegReq.toFixed(3),
+          grandTotals.vegWaste.toFixed(3),
+          grandTotals.vegSupply.toFixed(3),
+          grandTotals.onionReq.toFixed(3),
+          grandTotals.onionWaste.toFixed(3),
+          grandTotals.onionSupply.toFixed(3),
+          grandTotals.tomatoReq.toFixed(3),
+          grandTotals.tomatoWaste.toFixed(3),
+          grandTotals.tomatoSupply.toFixed(3)
+        ]
+      ];
+    } else if (contractorId === 3) {
+      // Contractor 3: Groceries & Spices
+      head = [
+        ['S.No', 'Date', 'Diet Count', 'கடுகு (0.002)', 'புளி (0.010)', 'ரவா (0.050)', 'து.பருப்பு (0.040)', 'எண்ணெய் (0.020)', 'மிளகாய் (0.005)']
+      ];
+      let tMustard = 0, tTamarind = 0, tRava = 0, tToor = 0, tOil = 0, tChilli = 0;
+      body = dailyData.map(row => {
+        const d = row.dietCount;
+        const mustard = d * 0.002;
+        const tamarind = d * 0.010;
+        const rava = d * 0.050;
+        const toor = d * 0.040;
+        const oil = d * 0.020;
+        const chilli = d * 0.005;
+        tMustard += mustard; tTamarind += tamarind; tRava += rava; tToor += toor; tOil += oil; tChilli += chilli;
+        return [
+          row.sNo,
+          row.dateStr,
+          row.dietCount,
+          mustard.toFixed(3),
+          tamarind.toFixed(3),
+          rava.toFixed(3),
+          toor.toFixed(3),
+          oil.toFixed(3),
+          chilli.toFixed(3)
+        ];
+      });
+      foot = [
+        [
+          'Total', '-', grandTotals.dietCount,
+          tMustard.toFixed(3), tTamarind.toFixed(3), tRava.toFixed(3),
+          tToor.toFixed(3), tOil.toFixed(3), tChilli.toFixed(3)
+        ]
+      ];
+    } else {
+      return handleExportPDF();
+    }
+
+    autoTable(doc, {
+      head,
+      body,
+      foot,
+      startY: 25,
+      styles: {
+        fontSize: 7.5,
+        cellPadding: 1.2,
+        halign: 'center',
+        valign: 'middle',
+        lineColor: [148, 163, 184],
+        lineWidth: 0.1
+      },
+      headStyles: {
+        fillColor: [30, 58, 138],
+        textColor: [255, 255, 255],
+        fontStyle: 'bold'
+      },
+      footStyles: {
+        fillColor: [226, 232, 240],
+        textColor: [15, 23, 42],
+        fontStyle: 'bold'
+      },
+      theme: 'grid'
+    });
+
+    const finalY = (doc.lastAutoTable ? doc.lastAutoTable.finalY : 200) + 12;
+    if (finalY < 185) {
+      doc.setFontSize(8.5);
+      doc.setTextColor(15, 23, 42);
+      doc.text('Prepared By: _______________', 14, finalY);
+      doc.text('Checked By: _______________', 70, finalY);
+      doc.text('Hospital Seal: _______________', 130, finalY);
+      doc.text('Contractor Signature: _______________', 190, finalY);
+    }
+
+    doc.save(`Monthly_Diet_Contractor_${contractorId}_${currentMonthName}_${selectedYear}.pdf`);
+  };
+
   const handlePrint = () => {
     window.print();
   };
@@ -616,7 +804,92 @@ export default function MonthlyDietSheetModal({ isOpen, onClose, activePatients 
           </div>
 
           {/* Action buttons */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+            {/* 4 Contractor A4 PDF Buttons as in Flow Map */}
+            <button
+              onClick={() => handleExportContractorPDF(1)}
+              style={{
+                backgroundColor: '#15803d',
+                color: '#ffffff',
+                border: 'none',
+                borderRadius: '6px',
+                padding: '0.4rem 0.75rem',
+                fontWeight: '700',
+                fontSize: '0.8rem',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.3rem',
+                cursor: 'pointer',
+                boxShadow: '0 1px 3px rgba(21, 128, 61, 0.25)'
+              }}
+              title="Contractor 1: Dry Items, Egg, Fruits A4 PDF"
+            >
+              👤 Contractor 1 - A4
+            </button>
+
+            <button
+              onClick={() => handleExportContractorPDF(2)}
+              style={{
+                backgroundColor: '#0284c7',
+                color: '#ffffff',
+                border: 'none',
+                borderRadius: '6px',
+                padding: '0.4rem 0.75rem',
+                fontWeight: '700',
+                fontSize: '0.8rem',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.3rem',
+                cursor: 'pointer',
+                boxShadow: '0 1px 3px rgba(2, 132, 199, 0.25)'
+              }}
+              title="Contractor 2: Vegetables, Onion, Tomato A4 PDF"
+            >
+              👤 Contractor 2 - A4
+            </button>
+
+            <button
+              onClick={() => handleExportContractorPDF(3)}
+              style={{
+                backgroundColor: '#d97706',
+                color: '#ffffff',
+                border: 'none',
+                borderRadius: '6px',
+                padding: '0.4rem 0.75rem',
+                fontWeight: '700',
+                fontSize: '0.8rem',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.3rem',
+                cursor: 'pointer',
+                boxShadow: '0 1px 3px rgba(217, 119, 6, 0.25)'
+              }}
+              title="Contractor 3: Groceries & Spices A4 PDF"
+            >
+              👤 Contractor 3 - A4
+            </button>
+
+            <button
+              onClick={handleExportPDF}
+              style={{
+                backgroundColor: '#7c3aed',
+                color: '#ffffff',
+                border: 'none',
+                borderRadius: '6px',
+                padding: '0.4rem 0.75rem',
+                fontWeight: '700',
+                fontSize: '0.8rem',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.3rem',
+                cursor: 'pointer',
+                boxShadow: '0 1px 3px rgba(124, 58, 237, 0.25)'
+              }}
+              title="All Contractors Combined A4 PDF Sheet"
+            >
+              👥 All Contractors - A4
+            </button>
+
             <button
               onClick={handleExportExcel}
               style={{
