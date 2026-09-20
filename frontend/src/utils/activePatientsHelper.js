@@ -319,15 +319,68 @@ export const DIET_ITEM_MASTER = [
   }
 ];
 
+export const DEFAULT_CONTRACTORS = [
+  { code: 1, name: 'Contractor 1 (முட்டை, மசாலா & பழங்கள்)', shortName: 'Contractor 1', category: 'முட்டை, பழங்கள் & மசாலா' },
+  { code: 2, name: 'Contractor 2 (காய்கறிகள் & கீரை)', shortName: 'Contractor 2', category: 'காய்கறிகள் & கீரை' },
+  { code: 3, name: 'Contractor 3 (மளிகை & எண்ணெய்)', shortName: 'Contractor 3', category: 'மளிகை & எண்ணெய்' },
+  { code: 4, name: 'Contractor 4', shortName: 'Contractor 4', category: 'கூடுதல் சப்ளையர்' },
+  { code: 5, name: 'Contractor 5', shortName: 'Contractor 5', category: 'சிறப்பு சப்ளையர்' }
+];
+
+export const getStoredContractors = () => {
+  try {
+    const raw = localStorage.getItem('gh_diet_contractors_master');
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+    }
+  } catch (e) {
+    console.error('Failed to parse gh_diet_contractors_master', e);
+  }
+  return DEFAULT_CONTRACTORS;
+};
+
+export const saveStoredContractors = (contractors) => {
+  try {
+    localStorage.setItem('gh_diet_contractors_master', JSON.stringify(contractors));
+  } catch (e) {
+    console.error('Failed to save gh_diet_contractors_master', e);
+  }
+};
+
+export const getStoredDietItems = () => {
+  try {
+    const raw = localStorage.getItem('gh_diet_food_items_master');
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+    }
+  } catch (e) {
+    console.error('Failed to parse gh_diet_food_items_master', e);
+  }
+  return DIET_ITEM_MASTER;
+};
+
+export const saveStoredDietItems = (items) => {
+  try {
+    localStorage.setItem('gh_diet_food_items_master', JSON.stringify(items));
+  } catch (e) {
+    console.error('Failed to save gh_diet_food_items_master', e);
+  }
+};
+
 // Helper to compute calculated quantities given Diet Count and Egg Count
-export const calculateDietSupplies = (totalDietCount, totalEggCount) => {
-  return DIET_ITEM_MASTER.map((item, idx) => {
+export const calculateDietSupplies = (totalDietCount, totalEggCount, customItemsList = null) => {
+  const items = (Array.isArray(customItemsList) && customItemsList.length > 0) ? customItemsList : getStoredDietItems();
+  return items.map((item, idx) => {
     const count = item.isEgg ? totalEggCount : totalDietCount;
-    const required = count * item.perPersonQty;
-    const wastage = required * item.wastageRate;
+    const qty = Number(item.perPersonQty) || 0;
+    const required = count * qty;
+    const wRate = Number(item.wastageRate) || 0;
+    const wastage = required * wRate;
     const supply = required + wastage;
 
-    const wastageFractionStr = item.wastageRate === 0.25 ? '1/4' : (item.wastageRate === 0.125 ? '1/8' : '—');
+    const wastageFractionStr = wRate === 0.25 ? '1/4' : (wRate === 0.125 ? '1/8' : (wRate === 0 ? '—' : `${(wRate * 100).toFixed(0)}%`));
 
     return {
       slNo: idx + 1,
@@ -335,7 +388,7 @@ export const calculateDietSupplies = (totalDietCount, totalEggCount) => {
       count,
       requiredFormatted: item.unit === 'Nos' ? Math.round(required).toString() : required.toFixed(3),
       wastageFraction: wastageFractionStr,
-      wastageFormatted: item.unit === 'Nos' || item.wastageRate === 0 ? '—' : wastage.toFixed(3),
+      wastageFormatted: item.unit === 'Nos' || wRate === 0 ? '—' : wastage.toFixed(3),
       supplyFormatted: item.unit === 'Nos' ? Math.round(supply).toString() : supply.toFixed(3),
       requiredVal: required,
       wastageVal: wastage,
@@ -343,3 +396,4 @@ export const calculateDietSupplies = (totalDietCount, totalEggCount) => {
     };
   });
 };
+

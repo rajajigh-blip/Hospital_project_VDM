@@ -35,8 +35,10 @@ import autoTable from 'jspdf-autotable';
 import AdmissionReport from '../components/reports/AdmissionReport';
 import DietReport from '../components/reports/DietReport';
 import DischargeReport from '../components/reports/DischargeReport';
-import { DIET_ITEM_MASTER, calculateDietSupplies } from '../utils/activePatientsHelper';
+import { DIET_ITEM_MASTER, calculateDietSupplies, getStoredContractors, getStoredDietItems } from '../utils/activePatientsHelper';
 import MonthlyDietSheetModal from '../components/diet/MonthlyDietSheetModal';
+import FoodItemSupplierModal from '../components/diet/FoodItemSupplierModal';
+
 
 const OCCUPATION_OPTIONS = {
   "Student": ["School Student", "College Student", "Diploma Student", "Coaching / Training"],
@@ -12801,8 +12803,12 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
   const [isSendingEmail, setIsSendingEmail] = React.useState(false);
   const [currentPage, setCurrentPage] = React.useState(1);
   const [isPrinting, setIsPrinting] = React.useState(false);
-  const [activeContractorModal, setActiveContractorModal] = React.useState(null); // null, 1, 2, 3, 'ALL'
+  const [activeContractorModal, setActiveContractorModal] = React.useState(null); // null, 1, 2, 3, 4, 5, 'ALL'
   const [showMonthlySheetModal, setShowMonthlySheetModal] = React.useState(false);
+  const [showSupplierModal, setShowSupplierModal] = React.useState(false);
+  const [supplierModalTab, setSupplierModalTab] = React.useState('assignment'); // 'assignment' | 'contractors'
+  const [contractorsList, setContractorsList] = React.useState(() => getStoredContractors());
+  const [dietItemsList, setDietItemsList] = React.useState(() => getStoredDietItems());
   const rowsPerPage = 50;
 
   const handleSendEmail = async () => {
@@ -13069,8 +13075,9 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
   const totalDietPatientsCount = grandTotal.dietReq;
   const totalEggPatientsCount = grandTotal.eggReq;
 
-  // Calculate 18 food items according to official formula
-  const calculatedItems = calculateDietSupplies(totalDietPatientsCount, totalEggPatientsCount);
+  // Calculate food items according to official formula and supplier assignments
+  const calculatedItems = calculateDietSupplies(totalDietPatientsCount, totalEggPatientsCount, dietItemsList);
+
 
   const handlePrint = () => {
     setIsPrinting(true);
@@ -13144,6 +13151,60 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
             >
               📅 Monthly Sheet
             </button>
+
+            {/* Food Items supplier Button */}
+            <button
+              type="button"
+              onClick={() => {
+                setSupplierModalTab('assignment');
+                setShowSupplierModal(true);
+              }}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.45rem',
+                backgroundColor: '#ffffff',
+                color: '#dc2626',
+                border: '2px solid #dc2626',
+                borderRadius: '7px',
+                padding: '0.4rem 1.1rem',
+                fontWeight: '800',
+                fontSize: '0.95rem',
+                cursor: 'pointer',
+                boxShadow: '0 2px 5px rgba(220, 38, 38, 0.15)',
+                transition: 'all 0.2s ease'
+              }}
+              title="Food Item–Supplier Assignment (உணவுப் பொருள் – சப்ளையர் ஒதுக்கீடு)"
+            >
+              🍲 Food Items supplier
+            </button>
+
+            {/* Contractor code Button */}
+            <button
+              type="button"
+              onClick={() => {
+                setSupplierModalTab('contractors');
+                setShowSupplierModal(true);
+              }}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.45rem',
+                backgroundColor: '#ffffff',
+                color: '#dc2626',
+                border: '2px solid #dc2626',
+                borderRadius: '7px',
+                padding: '0.4rem 1.1rem',
+                fontWeight: '800',
+                fontSize: '0.95rem',
+                cursor: 'pointer',
+                boxShadow: '0 2px 5px rgba(220, 38, 38, 0.15)',
+                transition: 'all 0.2s ease'
+              }}
+              title="Contractor code Table (1=Typing, 2=Typing, 3=Typing, 4=Typing, 5=Typing)"
+            >
+              🏷️ Contractor code
+            </button>
           </div>
         </div>
 
@@ -13167,33 +13228,50 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
         </div>
       </div>
 
-      {/* 4 Contractor A4 Print Buttons (Highlighted by User) */}
-      <div className="no-print" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.75rem', marginBottom: '1.5rem', padding: '0.75rem', backgroundColor: '#ffffff', borderRadius: '8px', border: '1px solid #e2e8f0', boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}>
-        <button
-          onClick={() => handlePrintContractor(1)}
-          style={{ padding: '0.65rem 1rem', backgroundColor: '#3b82f6', color: 'white', border: 'none', borderRadius: '6px', fontWeight: 'bold', fontSize: '0.95rem', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', transition: 'all 0.2s ease' }}
-          title="Print Contractor 1 Items (Egg, Spices, Banana)"
-        >
-          📄 Contractor 1 – A4
-        </button>
-        <button
-          onClick={() => handlePrintContractor(2)}
-          style={{ padding: '0.65rem 1rem', backgroundColor: '#0284c7', color: 'white', border: 'none', borderRadius: '6px', fontWeight: 'bold', fontSize: '0.95rem', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', transition: 'all 0.2s ease' }}
-          title="Print Contractor 2 Items (Vegetables, Onion, Tomato, Beans, Carrot, Greens)"
-        >
-          📄 Contractor 2 – A4
-        </button>
-        <button
-          onClick={() => handlePrintContractor(3)}
-          style={{ padding: '0.65rem 1rem', backgroundColor: '#6366f1', color: 'white', border: 'none', borderRadius: '6px', fontWeight: 'bold', fontSize: '0.95rem', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', transition: 'all 0.2s ease' }}
-          title="Print Contractor 3 Items (Mustard, Tamarind, Rava, Dal, Oil, Chilli)"
-        >
-          📄 Contractor 3 – A4
-        </button>
+      {/* Dynamic Contractor A4 Print Buttons (Contractor 1 to 5 + All) */}
+      <div className="no-print" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.75rem', marginBottom: '1.5rem', padding: '0.75rem', backgroundColor: '#ffffff', borderRadius: '8px', border: '1px solid #e2e8f0', boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}>
+        {contractorsList.map((c) => {
+          const btnColors = [
+            '#3b82f6', // Code 1
+            '#0284c7', // Code 2
+            '#6366f1', // Code 3
+            '#7c3aed', // Code 4
+            '#c026d3'  // Code 5
+          ];
+          const color = btnColors[(c.code - 1) % btnColors.length] || '#3b82f6';
+          const assignedCount = calculatedItems.filter(item => item.contractorId === c.code).length;
+          const displayLabel = c.name ? (c.name.length > 20 ? `${c.name.slice(0, 18)}...` : c.name) : `Contractor ${c.code}`;
+
+          return (
+            <button
+              key={c.code}
+              onClick={() => handlePrintContractor(c.code)}
+              style={{
+                padding: '0.65rem 0.85rem',
+                backgroundColor: color,
+                color: 'white',
+                border: 'none',
+                borderRadius: '6px',
+                fontWeight: 'bold',
+                fontSize: '0.9rem',
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '0.4rem',
+                transition: 'all 0.2s ease',
+                boxShadow: '0 1px 3px rgba(0,0,0,0.1)'
+              }}
+              title={`Print Contractor ${c.code} (${c.name || ''}) – ${assignedCount} assigned items`}
+            >
+              📄 Contractor {c.code} – A4 ({assignedCount})
+            </button>
+          );
+        })}
         <button
           onClick={() => handlePrintContractor('ALL')}
           style={{ padding: '0.65rem 1rem', backgroundColor: '#0f172a', color: 'white', border: 'none', borderRadius: '6px', fontWeight: 'bold', fontSize: '0.95rem', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', transition: 'all 0.2s ease' }}
-          title="Print All 18 Items Combined Daily Diet Requirement"
+          title="Print All Items Combined Daily Diet Requirement"
         >
           📑 All Contractors – A4
         </button>
@@ -13379,124 +13457,149 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
       )}
 
       {/* Contractor A4 Print Modal */}
-      {activeContractorModal && (
-        <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 9999, padding: '1rem' }}>
-          <div style={{ backgroundColor: '#ffffff', borderRadius: '12px', maxWidth: '950px', width: '100%', maxHeight: '92vh', display: 'flex', flexDirection: 'column', boxShadow: '0 25px 50px -12px rgba(0,0,0,0.25)' }}>
-            
-            {/* Modal Header */}
-            <div className="no-print" style={{ padding: '1rem 1.5rem', borderBottom: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', backgroundColor: '#f8fafc', borderRadius: '12px 12px 0 0' }}>
-              <div>
-                <h3 style={{ margin: 0, fontSize: '1.2rem', color: '#0f172a', fontWeight: 'bold' }}>
-                  {activeContractorModal === 'ALL' ? 'All Contractors Combined – A4 Daily Diet Requirement' : `Contractor ${activeContractorModal} – A4 Diet Requirement Sheet`}
-                </h3>
-                <span style={{ fontSize: '0.85rem', color: '#64748b' }}>
-                  Date: {formattedSelectedDate} | Total Diet: {totalDietPatientsCount} | Egg Count: {totalEggPatientsCount}
-                </span>
+      {activeContractorModal && (() => {
+        const currentContractorObj = contractorsList.find(c => c.code === activeContractorModal);
+        const contractorTitle = activeContractorModal === 'ALL'
+          ? 'All Contractors Combined – A4 Daily Diet Requirement'
+          : `${currentContractorObj?.name ? currentContractorObj.name : `Contractor ${activeContractorModal}`} – A4 Diet Requirement Sheet`;
+        const contractorNoDisplay = activeContractorModal === 'ALL'
+          ? 'All Contractors'
+          : `${activeContractorModal} (${currentContractorObj?.name || `Contractor ${activeContractorModal}`})`;
+
+        return (
+          <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 9999, padding: '1rem' }}>
+            <div style={{ backgroundColor: '#ffffff', borderRadius: '12px', maxWidth: '950px', width: '100%', maxHeight: '92vh', display: 'flex', flexDirection: 'column', boxShadow: '0 25px 50px -12px rgba(0,0,0,0.25)' }}>
+              
+              {/* Modal Header */}
+              <div className="no-print" style={{ padding: '1rem 1.5rem', borderBottom: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', backgroundColor: '#f8fafc', borderRadius: '12px 12px 0 0' }}>
+                <div>
+                  <h3 style={{ margin: 0, fontSize: '1.2rem', color: '#0f172a', fontWeight: 'bold' }}>
+                    {contractorTitle}
+                  </h3>
+                  <span style={{ fontSize: '0.85rem', color: '#64748b' }}>
+                    Date: {formattedSelectedDate} | Total Diet: {totalDietPatientsCount} | Egg Count: {totalEggPatientsCount}
+                  </span>
+                </div>
+                <div style={{ display: 'flex', gap: '0.75rem' }}>
+                  <button 
+                    onClick={executePrintContractorSheet}
+                    className="btn btn-primary"
+                    style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', backgroundColor: '#2563eb', padding: '0.5rem 1.25rem', fontWeight: 'bold', fontSize: '0.95rem' }}
+                  >
+                    🖨️ Print A4 Sheet
+                  </button>
+                  <button 
+                    onClick={() => setActiveContractorModal(null)}
+                    className="btn btn-outline"
+                    style={{ padding: '0.5rem 1rem', fontWeight: 600 }}
+                  >
+                    ✕ Close
+                  </button>
+                </div>
               </div>
-              <div style={{ display: 'flex', gap: '0.75rem' }}>
-                <button 
-                  onClick={executePrintContractorSheet}
-                  className="btn btn-primary"
-                  style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', backgroundColor: '#2563eb', padding: '0.5rem 1.25rem', fontWeight: 'bold', fontSize: '0.95rem' }}
-                >
-                  🖨️ Print A4 Sheet
-                </button>
-                <button 
-                  onClick={() => setActiveContractorModal(null)}
-                  className="btn btn-outline"
-                  style={{ padding: '0.5rem 1rem', fontWeight: 600 }}
-                >
-                  ✕ Close
-                </button>
+
+              {/* Printable A4 Sheet Area */}
+              <div className="printable-contractor-sheet" style={{ padding: '2rem 2.5rem', overflowY: 'auto', flexGrow: 1, backgroundColor: '#ffffff' }}>
+                <div style={{ textAlign: 'center', marginBottom: '1.5rem', borderBottom: '2px solid #0f172a', paddingBottom: '1rem' }}>
+                  <h2 style={{ margin: '0 0 0.25rem 0', fontSize: '1.4rem', fontWeight: '800', letterSpacing: '0.5px', color: '#0f172a' }}>
+                    GOVERNMENT HOSPITAL, VIRUDHACHALAM
+                  </h2>
+                  <h4 style={{ margin: '0 0 0.5rem 0', fontSize: '1.05rem', fontWeight: '600', color: '#334155' }}>
+                    CUDDALORE DISTRICT
+                  </h4>
+                  <h3 style={{ margin: '0.5rem 0 0.25rem 0', fontSize: '1.2rem', fontWeight: '700', textDecoration: 'underline', color: '#1e3a8a' }}>
+                    DAILY DIET REQUIREMENT
+                  </h3>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '1rem', fontSize: '1rem', fontWeight: '600', color: '#1e293b', flexWrap: 'wrap', gap: '0.5rem' }}>
+                    <span>Date: <strong>{formattedSelectedDate}</strong></span>
+                    <span>Total Diet Patients: <strong>{totalDietPatientsCount}</strong></span>
+                    <span>Total Egg Count: <strong>{totalEggPatientsCount}</strong></span>
+                    <span>Contractor No.: <strong>{contractorNoDisplay}</strong></span>
+                  </div>
+                </div>
+
+                {/* Items Table with Exact Wastage Calculation */}
+                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.95rem', marginBottom: '2.5rem' }}>
+                  <thead>
+                    <tr style={{ backgroundColor: '#f1f5f9', borderBottom: '2px solid #0f172a' }}>
+                      <th style={{ border: '1px solid #64748b', padding: '0.6rem 0.5rem', textAlign: 'center', width: '50px' }}>Sl.No</th>
+                      <th style={{ border: '1px solid #64748b', padding: '0.6rem 0.75rem', textAlign: 'left' }}>உணவுப்பொருள் (Food Item)</th>
+                      <th style={{ border: '1px solid #64748b', padding: '0.6rem 0.75rem', textAlign: 'center' }}>ஒருவருக்கான அளவு (Per Person)</th>
+                      <th style={{ border: '1px solid #64748b', padding: '0.6rem 0.75rem', textAlign: 'center' }}>Diet Count</th>
+                      <th style={{ border: '1px solid #64748b', padding: '0.6rem 0.75rem', textAlign: 'right' }}>தேவையான அளவு (Required)</th>
+                      <th style={{ border: '1px solid #64748b', padding: '0.6rem 0.75rem', textAlign: 'center' }}>கழிவு (Wastage)</th>
+                      <th style={{ border: '1px solid #64748b', padding: '0.6rem 0.75rem', textAlign: 'right', fontWeight: 'bold' }}>வழங்க வேண்டிய அளவு (To be Supplied)</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {calculatedItems
+                      .filter(item => activeContractorModal === 'ALL' ? true : item.contractorId === activeContractorModal)
+                      .map((row, idx) => (
+                        <tr key={row.itemId || idx} style={{ borderBottom: '1px solid #94a3b8' }}>
+                          <td style={{ border: '1px solid #94a3b8', padding: '0.55rem 0.5rem', textAlign: 'center', fontWeight: '500' }}>{idx + 1}</td>
+                          <td style={{ border: '1px solid #94a3b8', padding: '0.55rem 0.75rem', fontWeight: '600' }}>
+                            {row.itemName} <span style={{ fontSize: '0.85rem', color: '#475569', fontWeight: 'normal' }}>({row.itemNameEn})</span>
+                          </td>
+                          <td style={{ border: '1px solid #94a3b8', padding: '0.55rem 0.75rem', textAlign: 'center' }}>
+                            {row.unit === 'Nos' ? `${row.perPersonQty} No` : `${row.perPersonQty} ${row.unit}`}
+                          </td>
+                          <td style={{ border: '1px solid #94a3b8', padding: '0.55rem 0.75rem', textAlign: 'center', fontWeight: '600' }}>
+                            {row.count}
+                          </td>
+                          <td style={{ border: '1px solid #94a3b8', padding: '0.55rem 0.75rem', textAlign: 'right', fontWeight: '500' }}>
+                            {row.requiredFormatted} {row.unit}
+                          </td>
+                          <td style={{ border: '1px solid #94a3b8', padding: '0.55rem 0.75rem', textAlign: 'center', color: row.wastageFraction !== '—' ? '#b45309' : '#64748b', fontWeight: row.wastageFraction !== '—' ? 'bold' : 'normal' }}>
+                            {row.wastageFraction !== '—' ? `${row.wastageFraction} (${row.wastageFormatted} ${row.unit})` : '—'}
+                          </td>
+                          <td style={{ border: '1px solid #94a3b8', padding: '0.55rem 0.75rem', textAlign: 'right', fontWeight: 'bold', fontSize: '1rem', color: '#0f172a', backgroundColor: '#fafafa' }}>
+                            {row.supplyFormatted} {row.unit}
+                          </td>
+                        </tr>
+                      ))}
+                  </tbody>
+                </table>
+
+                {/* Official 4-Signature Block as Specified */}
+                <div style={{ marginTop: '4rem', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', fontSize: '0.95rem', fontWeight: 'bold', color: '#0f172a', pageBreakInside: 'avoid' }}>
+                  <div style={{ textAlign: 'center', width: '22%' }}>
+                    <div style={{ borderBottom: '1.5px dotted #000', marginBottom: '0.5rem', height: '30px' }}></div>
+                    <span>Prepared By</span>
+                  </div>
+                  <div style={{ textAlign: 'center', width: '22%' }}>
+                    <div style={{ borderBottom: '1.5px dotted #000', marginBottom: '0.5rem', height: '30px' }}></div>
+                    <span>Checked By</span>
+                  </div>
+                  <div style={{ textAlign: 'center', width: '22%' }}>
+                    <div style={{ borderBottom: '1.5px dotted #000', marginBottom: '0.5rem', height: '30px' }}></div>
+                    <span>Hospital Seal</span>
+                  </div>
+                  <div style={{ textAlign: 'center', width: '25%' }}>
+                    <div style={{ borderBottom: '1.5px dotted #000', marginBottom: '0.5rem', height: '30px' }}></div>
+                    <span>{activeContractorModal === 'ALL' ? 'Contractor Signature' : `${currentContractorObj?.name || 'Contractor'} Signature`}</span>
+                  </div>
+                </div>
               </div>
+
             </div>
-
-            {/* Printable A4 Sheet Area */}
-            <div className="printable-contractor-sheet" style={{ padding: '2rem 2.5rem', overflowY: 'auto', flexGrow: 1, backgroundColor: '#ffffff' }}>
-              <div style={{ textAlign: 'center', marginBottom: '1.5rem', borderBottom: '2px solid #0f172a', paddingBottom: '1rem' }}>
-                <h2 style={{ margin: '0 0 0.25rem 0', fontSize: '1.4rem', fontWeight: '800', letterSpacing: '0.5px', color: '#0f172a' }}>
-                  GOVERNMENT HOSPITAL, VIRUDHACHALAM
-                </h2>
-                <h4 style={{ margin: '0 0 0.5rem 0', fontSize: '1.05rem', fontWeight: '600', color: '#334155' }}>
-                  CUDDALORE DISTRICT
-                </h4>
-                <h3 style={{ margin: '0.5rem 0 0.25rem 0', fontSize: '1.2rem', fontWeight: '700', textDecoration: 'underline', color: '#1e3a8a' }}>
-                  DAILY DIET REQUIREMENT
-                </h3>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '1rem', fontSize: '1rem', fontWeight: '600', color: '#1e293b' }}>
-                  <span>Date: <strong>{formattedSelectedDate}</strong></span>
-                  <span>Total Diet Patients: <strong>{totalDietPatientsCount}</strong></span>
-                  <span>Total Egg Count: <strong>{totalEggPatientsCount}</strong></span>
-                  <span>Contractor No.: <strong>{activeContractorModal === 'ALL' ? '1, 2 & 3' : activeContractorModal}</strong></span>
-                </div>
-              </div>
-
-              {/* Items Table with Exact Wastage Calculation */}
-              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.95rem', marginBottom: '2.5rem' }}>
-                <thead>
-                  <tr style={{ backgroundColor: '#f1f5f9', borderBottom: '2px solid #0f172a' }}>
-                    <th style={{ border: '1px solid #64748b', padding: '0.6rem 0.5rem', textAlign: 'center', width: '50px' }}>Sl.No</th>
-                    <th style={{ border: '1px solid #64748b', padding: '0.6rem 0.75rem', textAlign: 'left' }}>உணவுப்பொருள் (Food Item)</th>
-                    <th style={{ border: '1px solid #64748b', padding: '0.6rem 0.75rem', textAlign: 'center' }}>ஒருவருக்கான அளவு (Per Person)</th>
-                    <th style={{ border: '1px solid #64748b', padding: '0.6rem 0.75rem', textAlign: 'center' }}>Diet Count</th>
-                    <th style={{ border: '1px solid #64748b', padding: '0.6rem 0.75rem', textAlign: 'right' }}>தேவையான அளவு (Required)</th>
-                    <th style={{ border: '1px solid #64748b', padding: '0.6rem 0.75rem', textAlign: 'center' }}>கழிவு (Wastage)</th>
-                    <th style={{ border: '1px solid #64748b', padding: '0.6rem 0.75rem', textAlign: 'right', fontWeight: 'bold' }}>வழங்க வேண்டிய அளவு (To be Supplied)</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {calculatedItems
-                    .filter(item => activeContractorModal === 'ALL' ? true : item.contractorId === activeContractorModal)
-                    .map((row, idx) => (
-                      <tr key={row.itemId} style={{ borderBottom: '1px solid #94a3b8' }}>
-                        <td style={{ border: '1px solid #94a3b8', padding: '0.55rem 0.5rem', textAlign: 'center', fontWeight: '500' }}>{idx + 1}</td>
-                        <td style={{ border: '1px solid #94a3b8', padding: '0.55rem 0.75rem', fontWeight: '600' }}>
-                          {row.itemName} <span style={{ fontSize: '0.85rem', color: '#475569', fontWeight: 'normal' }}>({row.itemNameEn})</span>
-                        </td>
-                        <td style={{ border: '1px solid #94a3b8', padding: '0.55rem 0.75rem', textAlign: 'center' }}>
-                          {row.unit === 'Nos' ? `${row.perPersonQty} No` : `${row.perPersonQty} ${row.unit}`}
-                        </td>
-                        <td style={{ border: '1px solid #94a3b8', padding: '0.55rem 0.75rem', textAlign: 'center', fontWeight: '600' }}>
-                          {row.count}
-                        </td>
-                        <td style={{ border: '1px solid #94a3b8', padding: '0.55rem 0.75rem', textAlign: 'right', fontWeight: '500' }}>
-                          {row.requiredFormatted} {row.unit}
-                        </td>
-                        <td style={{ border: '1px solid #94a3b8', padding: '0.55rem 0.75rem', textAlign: 'center', color: row.wastageFraction !== '—' ? '#b45309' : '#64748b', fontWeight: row.wastageFraction !== '—' ? 'bold' : 'normal' }}>
-                          {row.wastageFraction !== '—' ? `${row.wastageFraction} (${row.wastageFormatted} ${row.unit})` : '—'}
-                        </td>
-                        <td style={{ border: '1px solid #94a3b8', padding: '0.55rem 0.75rem', textAlign: 'right', fontWeight: 'bold', fontSize: '1rem', color: '#0f172a', backgroundColor: '#fafafa' }}>
-                          {row.supplyFormatted} {row.unit}
-                        </td>
-                      </tr>
-                    ))}
-                </tbody>
-              </table>
-
-              {/* Official 4-Signature Block as Specified */}
-              <div style={{ marginTop: '4rem', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', fontSize: '0.95rem', fontWeight: 'bold', color: '#0f172a', pageBreakInside: 'avoid' }}>
-                <div style={{ textAlign: 'center', width: '22%' }}>
-                  <div style={{ borderBottom: '1.5px dotted #000', marginBottom: '0.5rem', height: '30px' }}></div>
-                  <span>Prepared By</span>
-                </div>
-                <div style={{ textAlign: 'center', width: '22%' }}>
-                  <div style={{ borderBottom: '1.5px dotted #000', marginBottom: '0.5rem', height: '30px' }}></div>
-                  <span>Checked By</span>
-                </div>
-                <div style={{ textAlign: 'center', width: '22%' }}>
-                  <div style={{ borderBottom: '1.5px dotted #000', marginBottom: '0.5rem', height: '30px' }}></div>
-                  <span>Hospital Seal</span>
-                </div>
-                <div style={{ textAlign: 'center', width: '25%' }}>
-                  <div style={{ borderBottom: '1.5px dotted #000', marginBottom: '0.5rem', height: '30px' }}></div>
-                  <span>Contractor Signature</span>
-                </div>
-              </div>
-            </div>
-
           </div>
-        </div>
-      )}
+        );
+      })()}
+
+      {/* FOOD ITEM – SUPPLIER ASSIGNMENT & CONTRACTOR CODE MODAL */}
+      <FoodItemSupplierModal
+        isOpen={showSupplierModal}
+        onClose={() => setShowSupplierModal(false)}
+        initialTab={supplierModalTab}
+        onAssignmentsUpdated={(newItems, newContractors) => {
+          setDietItemsList(newItems);
+          setContractorsList(newContractors);
+        }}
+        onOpenContractorSheet={(contractorCode) => {
+          setShowSupplierModal(false);
+          setActiveContractorModal(contractorCode);
+        }}
+      />
 
       {/* MONTHLY DIET SHEET MODAL */}
       <MonthlyDietSheetModal
