@@ -103,6 +103,42 @@ public class PatientService {
         if (todaysAdmissions == null) todaysAdmissions = 0;
         if (todaysDischarges == null) todaysDischarges = 0;
         if (occupiedBeds == null) occupiedBeds = 0;
+
+        java.util.Map<String, Integer> wardOccupiedCounts = new java.util.HashMap<>();
+        try {
+            String wardOccQuery = "SELECT COALESCE(ward_name, 'Other') as ward, COUNT(*) as cnt " +
+                "FROM active_patients p " +
+                "WHERE COALESCE(UPPER(p.status), 'ADMITTED') <> 'DISCHARGED' " +
+                "AND NOT EXISTS (SELECT 1 FROM discharge_entry d WHERE d.custom_patient_id IS NOT NULL AND d.custom_patient_id = p.patient_id AND (d.discharge_number IS NULL OR d.discharge_number NOT LIKE '%-Re admitted%')) " +
+                "GROUP BY COALESCE(ward_name, 'Other')";
+            java.util.List<java.util.Map<String, Object>> rows = jdbcTemplate.queryForList(wardOccQuery);
+            for (java.util.Map<String, Object> r : rows) {
+                String w = (String) r.get("ward");
+                Number c = (Number) r.get("cnt");
+                if (w != null && c != null) {
+                    wardOccupiedCounts.put(w, c.intValue());
+                }
+            }
+        } catch (Exception e) {
+            System.err.println("Error calculating ward occupied counts: " + e.getMessage());
+        }
+
+        java.util.Map<String, Integer> wardDischargeCounts = new java.util.HashMap<>();
+        try {
+            String wardDisQuery = "SELECT COALESCE(ward_name, 'Other') as ward, COUNT(*) as cnt " +
+                "FROM discharge_entry WHERE discharge_date = ? " +
+                "GROUP BY COALESCE(ward_name, 'Other')";
+            java.util.List<java.util.Map<String, Object>> rows = jdbcTemplate.queryForList(wardDisQuery, sqlToday);
+            for (java.util.Map<String, Object> r : rows) {
+                String w = (String) r.get("ward");
+                Number c = (Number) r.get("cnt");
+                if (w != null && c != null) {
+                    wardDischargeCounts.put(w, c.intValue());
+                }
+            }
+        } catch (Exception e) {
+            System.err.println("Error calculating ward discharge counts: " + e.getMessage());
+        }
         
         java.util.Map<String, Object> stats = new java.util.HashMap<>();
         stats.put("todaysAdmissions", todaysAdmissions);
@@ -113,6 +149,8 @@ public class PatientService {
         stats.put("shift2Admissions", shift2);
         stats.put("shift3Admissions", shift3);
         stats.put("shift4Admissions", shift4);
+        stats.put("wardOccupiedCounts", wardOccupiedCounts);
+        stats.put("wardDischargeCounts", wardDischargeCounts);
         return stats;
     }
 
