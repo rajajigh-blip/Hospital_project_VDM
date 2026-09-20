@@ -247,7 +247,6 @@ export default function DischargeRegisterPage() {
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', padding: '0.75rem 1rem', backgroundColor: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: '8px', color: '#16a34a', fontSize: '0.85rem', marginBottom: '1.25rem' }}>
                   <CheckCircle2 size={18} style={{ flexShrink: 0 }} />
                   <span>{successMsg}</span>
-                  {generatedOtp && <span style={{ marginLeft: 'auto', fontWeight: 'bold' }}>Demo OTP: {generatedOtp}</span>}
                 </div>
               )}
 

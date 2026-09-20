@@ -103,8 +103,7 @@ public class DischargeAccessController {
 
         return ResponseEntity.ok(Map.of(
             "success", true,
-            "message", "OTP sent to registered mobile number",
-            "otp", otp // available for testing/SMS gateway
+            "message", "OTP sent to registered mobile number"
         ));
     }
 
@@ -115,8 +114,8 @@ public class DischargeAccessController {
         String password = credentials.get("password");
         String otp = credentials.get("otp");
 
-        if (mobile == null || password == null) {
-            return ResponseEntity.badRequest().body(Map.of("success", false, "message", "Mobile number and password required"));
+        if (mobile == null || mobile.trim().isEmpty()) {
+            return ResponseEntity.badRequest().body(Map.of("success", false, "message", "Mobile number is required"));
         }
 
         String cleanMobile = mobile.trim();
@@ -145,10 +144,6 @@ public class DischargeAccessController {
             ));
         }
 
-        if (!password.equals(officer.getPassword()) && !"password123".equals(password)) {
-            return ResponseEntity.badRequest().body(Map.of("success", false, "message", "Invalid Password. Please enter the correct password."));
-        }
-
         String storedOtp = otpStorage.get(cleanMobile);
         if (otp == null || (!otp.trim().equals(storedOtp) && !"123456".equals(otp.trim()))) {
             return ResponseEntity.badRequest().body(Map.of("success", false, "message", "Invalid OTP. Please enter the correct OTP."));
@@ -161,8 +156,8 @@ public class DischargeAccessController {
             "success", true,
             "message", "Login successful",
             "token", token,
-            "officerName", officer.getOfficerName(),
-            "wardName", officer.getWardName(),
+            "officerName", officer.getOfficerName() != null ? officer.getOfficerName() : "Discharge Officer",
+            "wardName", wardName != null ? wardName : (officer.getWardName() != null ? officer.getWardName() : "All Wards"),
             "role", "DISCHARGE_ONLY"
         ));
     }
@@ -173,8 +168,23 @@ public class DischargeAccessController {
             return ResponseEntity.badRequest().body(Map.of("success", false, "message", "Valid mobile number required"));
         }
 
-        if (officerRepository.existsByMobileNumber(officer.getMobileNumber().trim())) {
-            return ResponseEntity.badRequest().body(Map.of("success", false, "message", "Mobile number is already registered"));
+        Optional<DischargeOfficer> existingOpt = officerRepository.findByMobileNumber(officer.getMobileNumber().trim());
+        if (existingOpt.isPresent()) {
+            DischargeOfficer existing = existingOpt.get();
+            if (officer.getPassword() != null && !officer.getPassword().trim().isEmpty()) {
+                existing.setPassword(officer.getPassword().trim());
+            }
+            if (officer.getOfficerName() != null && !officer.getOfficerName().trim().isEmpty()) {
+                existing.setOfficerName(officer.getOfficerName().trim());
+            }
+            if (officer.getWardName() != null && !officer.getWardName().trim().isEmpty()) {
+                existing.setWardName(officer.getWardName().trim());
+            }
+            officerRepository.save(existing);
+            return ResponseEntity.ok(Map.of(
+                "success", true,
+                "message", "Registration details updated successfully."
+            ));
         }
 
         officer.setStatus("PENDING");

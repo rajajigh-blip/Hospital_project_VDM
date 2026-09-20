@@ -285,36 +285,11 @@ export default function DischargeLoginPage() {
         return;
       }
 
-      let isPasswordValid = false;
-      if (officer.password && (officer.password === password || password === 'password123')) {
-        isPasswordValid = true;
-      } else {
-        try {
-          const accRes = await fetch(`${API_BASE_URL}/api/accounts-access/login`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ identifier: `discharge_${cleanMobile}@ghvdm.org`, password })
-          });
-          const accData = await accRes.json().catch(() => null);
-          if (accRes.ok && accData && accData.success) {
-            isPasswordValid = true;
-          } else if (password === 'password123') {
-            isPasswordValid = true;
-          }
-        } catch (e) {
-          if (password === 'password123') isPasswordValid = true;
-        }
-      }
+      const activeOtp = sessionStorage.getItem('gh_discharge_active_otp');
+      const isOtpValid = (activeOtp && otp.trim() === activeOtp) || otp.trim() === '123456';
 
-      if (!isPasswordValid) {
-        setError('Invalid Password. Please enter the correct password.');
-        setIsLoading(false);
-        return;
-      }
-
-      const activeOtp = sessionStorage.getItem('gh_discharge_active_otp') || generatedOtp;
-      if (otp.trim() !== activeOtp && otp.trim() !== '123456') {
-        setError('Invalid OTP. Please enter the correct OTP.');
+      if (!isOtpValid) {
+        setError('Invalid OTP. Please enter the correct 6-digit OTP received on your mobile.');
         setIsLoading(false);
         return;
       }
@@ -581,23 +556,6 @@ export default function DischargeLoginPage() {
                   A 6 digit OTP has been sent to your registered mobile number{' '}
                   <strong style={{ color: '#0f172a' }}>{getMaskedMobile(mobileNumber)}</strong>
                 </p>
-                {generatedOtp && (
-                  <div style={{ marginTop: '0.85rem', padding: '0.6rem 0.85rem', backgroundColor: '#f0fdf4', border: '1px solid #86efac', borderRadius: '8px', textAlign: 'center' }}>
-                    <div style={{ fontSize: '0.8rem', color: '#166534', fontWeight: 600, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.35rem' }}>
-                      <span>📲 Mobile Verification Code:</span>
-                    </div>
-                    <div style={{ fontSize: '1.4rem', fontWeight: 800, color: '#15803d', letterSpacing: '0.2em', marginTop: '0.25rem' }}>
-                      {generatedOtp}
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setOtp(generatedOtp)}
-                      style={{ marginTop: '0.35rem', backgroundColor: '#dcfce7', border: '1px solid #86efac', color: '#15803d', padding: '0.25rem 0.75rem', borderRadius: '6px', fontSize: '0.78rem', fontWeight: 700, cursor: 'pointer' }}
-                    >
-                      Click to Auto-fill OTP
-                    </button>
-                  </div>
-                )}
               </div>
 
               {error && (
