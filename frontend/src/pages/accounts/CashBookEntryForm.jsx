@@ -452,6 +452,109 @@ export default function CashBookEntryForm({
 
   const [loading, setLoading] = useState(false);
   const [msg, setMsg] = useState({ type: '', text: '' });
+  const [lastSavedSuccessText, setLastSavedSuccessText] = useState('');
+  const [sessionReceiptsBookNos, setSessionReceiptsBookNos] = useState(() => new Set());
+
+  // Check for duplicate Receipts Book No across transactions prop, localStorage, and current session
+  const findDuplicateReceiptsBookNo = (bookNo, excludeId, excludeVoucher) => {
+    if (!bookNo) return null;
+    const cleanNo = String(bookNo).trim();
+    if (!cleanNo) return null;
+    const numCleanNo = Number(cleanNo);
+
+    // 1. Check in props transactions
+    const txList = Array.isArray(transactions) ? transactions : [];
+    for (const t of txList) {
+      if (!t) continue;
+      const tId = t.id || t._id;
+      if (excludeId && String(tId) === String(excludeId)) continue;
+      if (excludeVoucher && (t.voucherNo === excludeVoucher || t.dueSheetNo === excludeVoucher)) continue;
+
+      const tBookNo = String(t.receiptsBookNo || t.receiptNo || '').trim();
+      if (tBookNo && (tBookNo === cleanNo || (!isNaN(numCleanNo) && Number(tBookNo) === numCleanNo))) {
+        return t;
+      }
+      if (t.voucherNo && !isNaN(numCleanNo) && t.voucherNo === `CSH-${String(numCleanNo).padStart(4, '0')}`) {
+        return t;
+      }
+      const detailsStr = String(t.particulars || t.details || t.purposeParticulars || '');
+      const match = detailsStr.match(/Receipt(?:s)?\s*Book\s*No:?\s*(\d+)/i);
+      if (match && (match[1] === cleanNo || (!isNaN(numCleanNo) && Number(match[1]) === numCleanNo))) {
+        return t;
+      }
+    }
+
+    // 2. Check in localStorage ghvdm_cash_flow_transactions
+    try {
+      const localRaw = localStorage.getItem('ghvdm_cash_flow_transactions');
+      if (localRaw) {
+        const localList = JSON.parse(localRaw);
+        if (Array.isArray(localList)) {
+          for (const t of localList) {
+            if (!t) continue;
+            const tId = t.id || t._id;
+            if (excludeId && String(tId) === String(excludeId)) continue;
+            if (excludeVoucher && (t.voucherNo === excludeVoucher || t.dueSheetNo === excludeVoucher)) continue;
+
+            const tBookNo = String(t.receiptsBookNo || t.receiptNo || '').trim();
+            if (tBookNo && (tBookNo === cleanNo || (!isNaN(numCleanNo) && Number(tBookNo) === numCleanNo))) {
+              return t;
+            }
+            if (t.voucherNo && !isNaN(numCleanNo) && t.voucherNo === `CSH-${String(numCleanNo).padStart(4, '0')}`) {
+              return t;
+            }
+            const detailsStr = String(t.particulars || t.details || t.purposeParticulars || '');
+            const match = detailsStr.match(/Receipt(?:s)?\s*Book\s*No:?\s*(\d+)/i);
+            if (match && (match[1] === cleanNo || (!isNaN(numCleanNo) && Number(match[1]) === numCleanNo))) {
+              return t;
+            }
+          }
+        }
+      }
+    } catch (e) {}
+
+    // 3. Check in localStorage GHVDM_CASH_FLOW_STORAGE_KEY entries
+    try {
+      const liveRaw = localStorage.getItem(GHVDM_CASH_FLOW_STORAGE_KEY);
+      if (liveRaw) {
+        const liveState = JSON.parse(liveRaw);
+        const entries = Array.isArray(liveState?.entries) ? liveState.entries : [];
+        for (const t of entries) {
+          if (!t) continue;
+          const tId = t.id || t._id;
+          if (excludeId && String(tId) === String(excludeId)) continue;
+          if (excludeVoucher && (t.voucherNo === excludeVoucher || t.dueSheetNo === excludeVoucher)) continue;
+
+          const tBookNo = String(t.receiptsBookNo || t.receiptNo || '').trim();
+          if (tBookNo && (tBookNo === cleanNo || (!isNaN(numCleanNo) && Number(tBookNo) === numCleanNo))) {
+            return t;
+          }
+          if (t.voucherNo && !isNaN(numCleanNo) && t.voucherNo === `CSH-${String(numCleanNo).padStart(4, '0')}`) {
+            return t;
+          }
+          const detailsStr = String(t.particulars || t.details || t.purposeParticulars || '');
+          const match = detailsStr.match(/Receipt(?:s)?\s*Book\s*No:?\s*(\d+)/i);
+          if (match && (match[1] === cleanNo || (!isNaN(numCleanNo) && Number(match[1]) === numCleanNo))) {
+            return t;
+          }
+        }
+      }
+    } catch (e) {}
+
+    // 4. Check in session-saved Receipts Book Nos
+    if (sessionReceiptsBookNos.has(cleanNo) || (!isNaN(numCleanNo) && sessionReceiptsBookNos.has(String(numCleanNo)))) {
+      return { autoNo: 'Session', id: 'Recent', receiptsBookNo: cleanNo };
+    }
+
+    return null;
+  };
+
+  const duplicateReceiptRecord = useMemo(() => {
+    if (entryType !== 'CASH') return null;
+    const val = String(formData.receiptsBookNo || '').trim();
+    if (!val) return null;
+    return findDuplicateReceiptsBookNo(val, editTransaction?.id || editTransaction?._id, editTransaction?.voucherNo);
+  }, [entryType, formData.receiptsBookNo, transactions, editTransaction, sessionReceiptsBookNos]);
 
   // Focus refs for Fast Continuous Keyboard Entry
   const firstInputRef = useRef(null);
@@ -941,7 +1044,7 @@ export default function CashBookEntryForm({
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    setMsg({ type: '', text: '' });
+    if (msg.type === 'error') setMsg({ type: '', text: '' });
 
     // Sequential Auto Number determination (auto-assign if blank)
     let parsedAutoNo = Number(formData.autoNo);
@@ -998,12 +1101,25 @@ export default function CashBookEntryForm({
       return;
     }
 
-    // Receipts Book No validation for CASH mode
+    // Receipts Book No validation for CASH mode (5. Receipts Book No) — Reject duplicates
     if (entryType === 'CASH') {
       const recBookNo = String(formData.receiptsBookNo || '').trim();
       if (!recBookNo) {
         setMsg({ type: 'error', text: 'Please enter Receipts Book No (5. Receipts Book No).' });
         receiptsBookNoRef.current?.focus();
+        return;
+      }
+
+      const dupRec = findDuplicateReceiptsBookNo(recBookNo, currentEditId, currentVoucher);
+      if (dupRec) {
+        const dupAuto = dupRec.autoNo || dupRec.autoNumber || dupRec.voucherNo || '';
+        const dupId = dupRec.id || dupRec._id || '';
+        setMsg({ 
+          type: 'error', 
+          text: `❌ Duplicate Receipts Book No! Book No '${recBookNo}' has already been entered in Auto #${dupAuto}${dupId ? ` (ID: ${dupId})` : ''}. Duplicate repeat entry is not allowed!` 
+        });
+        receiptsBookNoRef.current?.focus();
+        receiptsBookNoRef.current?.select?.();
         return;
       }
     }
@@ -1595,12 +1711,17 @@ export default function CashBookEntryForm({
         detailSuffix = ` | Due Sheet No: ${dueNo} | Amount: ₹${formattedAmount}`;
       }
 
-      setMsg({ 
-        type: 'success', 
-        text: editTransaction
-          ? `✅ Transaction #${savedTxRecord.autoNo || ''} (Transaction ID: ${confirmedDbId}) Updated Successfully!${detailSuffix}`
-          : `✅ Transaction Saved Successfully – Transaction ID: ${confirmedDbId} | Auto Number: #${savedTxRecord.autoNo}${detailSuffix}`
-      });
+      const successText = editTransaction
+        ? `✅ Transaction #${savedTxRecord.autoNo || ''} (Transaction ID: ${confirmedDbId}) Updated Successfully!${detailSuffix}`
+        : `✅ Transaction Saved Successfully – Transaction ID: ${confirmedDbId} | Auto Number: #${savedTxRecord.autoNo}${detailSuffix}`;
+
+      setLastSavedSuccessText(successText);
+      setMsg({ type: '', text: '' });
+
+      // Track the saved receiptsBookNo to prevent duplicate repeat entry
+      if (formData.receiptsBookNo) {
+        setSessionReceiptsBookNos(prev => new Set([...prev, String(formData.receiptsBookNo).trim()]));
+      }
 
       // Clear ONLY the UI Form input values for next clean entry (Preserve Date & Head, Auto Number increments)
       resetFormInputs(parsedAutoNo + 1);
@@ -1886,11 +2007,19 @@ export default function CashBookEntryForm({
         </div>
       </div>
 
-      {/* Feedback Alert */}
-      {msg.text && (
-        <div className={'cb-alert-msg ' + (msg.type === 'error' ? 'cb-alert-error' : 'cb-alert-success')}>
-          {msg.type === 'error' ? <AlertCircle size={18} /> : <CheckCircle size={18} />}
+      {/* Feedback Alert: Red Error Banner */}
+      {msg.text && msg.type === 'error' && (
+        <div className="cb-alert-msg cb-alert-error">
+          <AlertCircle size={18} />
           <span>{msg.text}</span>
+        </div>
+      )}
+
+      {/* Persistent Green Success Banner - Stays visible continuously until next value/entry is saved */}
+      {lastSavedSuccessText && (
+        <div className="cb-alert-msg cb-alert-success">
+          <CheckCircle size={18} />
+          <span>{lastSavedSuccessText}</span>
         </div>
       )}
 
@@ -2064,7 +2193,7 @@ export default function CashBookEntryForm({
               <div className="cb-number-badge cb-num-cash">5</div>
               <div className="cb-label-wrap">
                 <div className="cb-field-label">Receipts Book No <span className="cb-req-star">*</span></div>
-                <div style={{ fontSize: '0.74rem', color: '#64748b' }}>Quick Numeric Entry (Numbers Only)</div>
+                <div style={{ fontSize: '0.74rem', color: '#64748b' }}>Quick Numeric Entry (Numbers Only) — No Duplicates</div>
               </div>
               <div className="cb-control-wrap">
                 <input 
@@ -2078,12 +2207,40 @@ export default function CashBookEntryForm({
                   onChange={(e) => {
                     const val = e.target.value.replace(/[^0-9]/g, '');
                     setFormData(prev => ({ ...prev, receiptsBookNo: val, purposeParticulars: val }));
+                    if (msg.type === 'error') {
+                      setMsg({ type: '', text: '' });
+                    }
                   }}
                   onKeyDown={handleReceiptsBookNoKeyDown}
                   required 
                   className="cb-text-input" 
-                  style={{ fontWeight: '700', fontSize: '1.05rem', maxWidth: '280px' }}
+                  style={{ 
+                    fontWeight: '700', 
+                    fontSize: '1.05rem', 
+                    maxWidth: '280px',
+                    ...(duplicateReceiptRecord ? { borderColor: '#dc2626', backgroundColor: '#fef2f2', color: '#991b1b' } : {})
+                  }}
                 />
+                {duplicateReceiptRecord && (
+                  <div style={{
+                    marginTop: '6px',
+                    color: '#b91c1c',
+                    backgroundColor: '#fef2f2',
+                    border: '1.5px solid #fca5a5',
+                    borderRadius: '6px',
+                    padding: '5px 10px',
+                    fontSize: '0.78rem',
+                    fontWeight: '700',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '6px'
+                  }}>
+                    <AlertCircle size={15} />
+                    <span>
+                      ⚠️ Duplicate Entry: Receipts Book No '{formData.receiptsBookNo}' already exists (Auto #{duplicateReceiptRecord.autoNo || duplicateReceiptRecord.autoNumber || '?'}). Duplicate repeat entry is not allowed!
+                    </span>
+                  </div>
+                )}
               </div>
             </div>
           </>
