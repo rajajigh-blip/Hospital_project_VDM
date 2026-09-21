@@ -520,6 +520,7 @@ export default function CashBookEntryForm({
 
   // Debounced duplicate warning: input updates instantaneously on keystroke, check runs after typing pauses
   const [debouncedDuplicateRecord, setDebouncedDuplicateRecord] = useState(null);
+  const duplicateReceiptRecord = debouncedDuplicateRecord;
 
   useEffect(() => {
     if (entryType !== 'CASH') {
