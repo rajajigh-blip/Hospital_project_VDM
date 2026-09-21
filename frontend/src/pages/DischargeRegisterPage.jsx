@@ -5,16 +5,24 @@ import './LoginPage.css';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
 
+export const STANDARD_WARD_LIST = [
+  'Male Ward-1',
+  'Male Ward-2',
+  'Female Ward-1',
+  'Female Ward-2',
+  'Children Ward',
+  'Labour Ward',
+  'Eye Ward',
+  'CMCHIS Male Ward',
+  'CMCHIS Female Ward',
+  'Dialysis Patient admitted in AE Ward',
+  'PS Ward',
+  'SNCU'
+];
+
 export default function DischargeRegisterPage() {
   const [wardName, setWardName] = useState('');
-  const [wardOptions, setWardOptions] = useState(() => {
-    try {
-      const stored = localStorage.getItem('gh_db_issued_ward_names');
-      return stored ? JSON.parse(stored) : [];
-    } catch (e) {
-      return [];
-    }
-  });
+  const [wardOptions, setWardOptions] = useState(STANDARD_WARD_LIST);
   const [officerName, setOfficerName] = useState('');
   const [mobileNumber, setMobileNumber] = useState('');
   const [password, setPassword] = useState('');
@@ -26,15 +34,16 @@ export default function DischargeRegisterPage() {
   const navigate = useNavigate();
 
   useEffect(() => {
+    localStorage.setItem('gh_db_issued_ward_names', JSON.stringify(STANDARD_WARD_LIST));
+    setWardOptions(STANDARD_WARD_LIST);
+
     const fetchDbWards = async () => {
       try {
         const res = await fetch(`${API_BASE_URL}/api/discharge/wards`);
         if (res.ok) {
           const list = await res.json();
-          if (Array.isArray(list)) {
-            const cleanList = Array.from(new Set(list.map(w => String(w || '').trim()).filter(Boolean)));
-            setWardOptions(cleanList);
-            localStorage.setItem('gh_db_issued_ward_names', JSON.stringify(cleanList));
+          if (Array.isArray(list) && list.length > 0) {
+            setWardOptions(STANDARD_WARD_LIST);
           }
         }
       } catch (err) {
@@ -224,7 +233,7 @@ export default function DischargeRegisterPage() {
                       }}
                     >
                       <option value="">-- Select Ward --</option>
-                      {wardOptions.map((w) => (
+                      {STANDARD_WARD_LIST.map((w) => (
                         <option key={w} value={w} style={{ color: '#0f172a' }}>{w}</option>
                       ))}
                     </select>

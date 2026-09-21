@@ -852,16 +852,16 @@ const DischargePage = () => {
                           style={{ width: '100%', padding: '0.25rem', borderRadius: '0.25rem', border: '1px solid var(--border-color)', marginTop: '0.25rem', backgroundColor: 'white' }}
                         >
                           <option value="">Select Ward</option>
-                          <option value="CH-Children Ward">CH-Children Ward</option>
-                          <option value="CMCHIS Female Ward">CMCHIS Female Ward</option>
-                          <option value="CMCHIS Male Ward">CMCHIS Male Ward</option>
-                          <option value="Eye Ward">Eye Ward</option>
-                          <option value="F1-Female Ward-1">F1-Female Ward-1</option>
-                          <option value="F2-Female Ward-2">F2-Female Ward-2</option>
-                          <option value="HD-Dialysis ward">HD-Dialysis ward</option>
+                          <option value="Male Ward-1">Male Ward-1</option>
+                          <option value="Male Ward-2">Male Ward-2</option>
+                          <option value="Female Ward-1">Female Ward-1</option>
+                          <option value="Female Ward-2">Female Ward-2</option>
+                          <option value="Children Ward">Children Ward</option>
                           <option value="Labour Ward">Labour Ward</option>
-                          <option value="M1-Male Ward-1">M1-Male Ward-1</option>
-                          <option value="M2-Male Ward-2">M2-Male Ward-2</option>
+                          <option value="Eye Ward">Eye Ward</option>
+                          <option value="CMCHIS Male Ward">CMCHIS Male Ward</option>
+                          <option value="CMCHIS Female Ward">CMCHIS Female Ward</option>
+                          <option value="Dialysis Patient admitted in AE Ward">Dialysis Patient admitted in AE Ward</option>
                           <option value="PS Ward">PS Ward</option>
                           <option value="SNCU">SNCU</option>
                         </select>
