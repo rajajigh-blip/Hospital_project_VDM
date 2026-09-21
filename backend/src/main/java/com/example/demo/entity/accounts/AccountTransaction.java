@@ -1,6 +1,7 @@
 package com.example.demo.entity.accounts;
 
 import com.fasterxml.jackson.annotation.JsonAlias;
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import jakarta.persistence.*;
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -8,6 +9,7 @@ import java.time.LocalDateTime;
 
 @Entity
 @Table(name = "account_transaction")
+@JsonIgnoreProperties(ignoreUnknown = true)
 public class AccountTransaction {
 
     @Id

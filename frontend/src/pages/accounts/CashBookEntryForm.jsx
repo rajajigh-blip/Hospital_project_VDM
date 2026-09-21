@@ -204,7 +204,6 @@ export default function CashBookEntryForm({
     return max + 1;
   };
 
-  // Form State
   const [formData, setFormData] = useState({
     // Common
     autoNo: '',
@@ -214,8 +213,9 @@ export default function CashBookEntryForm({
     
     // Cash Specific (5 fields)
     paidToReceivedFrom: '',
+    receiptsBookNo: '',
     purposeParticulars: '',
-    cashFlowType: 'Payment', // 'Payment' or 'Received'
+    cashFlowType: 'Received', // 'Received' (Default) or 'Payment'
 
     // Cheque Specific (11 fields)
     chequeNo: '',
@@ -259,25 +259,29 @@ export default function CashBookEntryForm({
     dueSheetTransferMode: 'BANK'
   });
 
-  // Clear ONLY the UI Form input values for next clean entry (Database records remain 100% untouched)
+  // Clear ONLY the UI Form input values for next clean entry (Preserve Date & Head across session)
   const resetFormInputs = (nextServerAutoNo) => {
     setFormData(prev => ({
+      ...prev,
       autoNo: nextServerAutoNo || (Number(prev.autoNo) ? Number(prev.autoNo) + 1 : ''),
-      date: getTodayISO(),
-      head: defaultLedger && defaultLedger !== 'All' ? defaultLedger : (prev.head || accountHeads[0]?.ledgerName || 'UDPR'),
+      // Session Date remains strictly preserved until manually changed
+      date: prev.date || getTodayISO(),
+      // Head / Account Head remains preserved across continuous entry
+      head: prev.head || (defaultLedger && defaultLedger !== 'All' ? defaultLedger : (accountHeads[0]?.ledgerName || 'UDPR')),
       amount: '',
       
-      // Cash Specific
+      // Cash Specific - Always reset to Received (In) by default for the next entry
       paidToReceivedFrom: '',
+      receiptsBookNo: '',
       purposeParticulars: '',
-      cashFlowType: 'Payment',
+      cashFlowType: 'Received',
 
       // Cheque Specific
       chequeNo: '',
       drawingOfficer: 'Medical Superintendent / Issuing Officer',
       payee: '',
       accountChequeDetails: 'SBI A/C: 11074361834 / Treasury Code: 0401',
-      chequeDate: getTodayISO(),
+      chequeDate: prev.date || getTodayISO(),
       bankDetails: 'State Bank of India - 11074361834',
       paymentDetails: 'Payment (Out)',
       chequePurpose: '',
@@ -287,13 +291,13 @@ export default function CashBookEntryForm({
       onlineDrawingOfficer: 'Medical Superintendent / DDO',
       onlinePayee: '',
       onlineAccountTreasury: 'SBI A/C: 11074361834 / Treasury Code: 0401',
-      onlineBankDate: getTodayISO(),
+      onlineBankDate: prev.date || getTodayISO(),
       onlineBankDetails: 'SBI Main Branch - Account: 11074361834',
       onlinePaymentDetails: 'Online Transfer (NEFT/RTGS/IMPS)',
       onlinePurpose: '',
 
       // Cash Deposit to General Bank
-      depositDate: getTodayISO(),
+      depositDate: prev.date || getTodayISO(),
       depositBank: 'General Bank (SBI A/C: 11074361834)',
       depositFlowType: 'Receipt',
       depositBankLedger: 'General Bank',
@@ -307,7 +311,7 @@ export default function CashBookEntryForm({
       dueSheetNo: '',
       dueSheetReceivedPayment: 'Payment',
       dueSheetInvoiceStatus: 'Invoice received',
-      dueSheetEntryDate: getTodayISO(),
+      dueSheetEntryDate: prev.date || getTodayISO(),
       dueSheetReferenceType: 'Cheque',
       dueSheetReferenceNumber: '',
       dueSheetDetails: '',
@@ -449,15 +453,25 @@ export default function CashBookEntryForm({
   const [loading, setLoading] = useState(false);
   const [msg, setMsg] = useState({ type: '', text: '' });
 
-  // Focus refs
+  // Focus refs for Fast Continuous Keyboard Entry
   const firstInputRef = useRef(null);
+  const dateInputRef = useRef(null);
+  const headSelectRef = useRef(null);
+  const amountInputRef = useRef(null);
+  const paidToReceivedSelectRef = useRef(null);
+  const paidToReceivedInputRef = useRef(null);
+  const receiptsBookNoRef = useRef(null);
 
   useEffect(() => {
     const timer = setTimeout(() => {
-      if (firstInputRef.current) firstInputRef.current.focus();
+      if (entryType === 'CASH' && !editTransaction) {
+        if (amountInputRef.current) amountInputRef.current.focus();
+      } else if (firstInputRef.current) {
+        firstInputRef.current.focus();
+      }
     }, 100);
     return () => clearTimeout(timer);
-  }, [entryType]);
+  }, [entryType, editTransaction]);
 
   // If editing an existing transaction
   useEffect(() => {
@@ -523,6 +537,7 @@ export default function CashBookEntryForm({
         amount: amountVal,
         
         paidToReceivedFrom: particularsVal,
+        receiptsBookNo: editTransaction.receiptsBookNo || editTransaction.receiptNo || (particularsVal.match(/Receipt(?:s)?\s*Book\s*No:?\s*(\d+)/i)?.[1] || purposeVal.match(/Receipt(?:s)?\s*Book\s*No:?\s*(\d+)/i)?.[1] || ''),
         purposeParticulars: purposeVal,
         cashFlowType: isReceipt ? 'Received' : 'Payment',
         
@@ -595,15 +610,78 @@ export default function CashBookEntryForm({
     });
   };
 
+  // Keyboard Navigation: Date -> Enter -> Head
+  const handleDateKeyDown = (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      headSelectRef.current?.focus();
+    }
+  };
+
+  // Keyboard Navigation: Head -> Type letter to jump/search, Enter moves to Amount
+  const handleHeadKeyDown = (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      amountInputRef.current?.focus();
+      amountInputRef.current?.select?.();
+      return;
+    }
+    if (e.key.length === 1 && /[a-zA-Z0-9]/.test(e.key)) {
+      const char = e.key.toLowerCase();
+      const matches = accountHeads.filter(h => (h.ledgerName || '').toLowerCase().startsWith(char));
+      if (matches.length > 0) {
+        const currentMatchIdx = matches.findIndex(h => (h.ledgerName || '').toLowerCase() === (formData.head || '').toLowerCase());
+        const nextMatch = (currentMatchIdx !== -1 && currentMatchIdx + 1 < matches.length)
+          ? matches[currentMatchIdx + 1]
+          : matches[0];
+        setFormData(prev => ({ ...prev, head: nextMatch.ledgerName }));
+      }
+    }
+  };
+
+  // Keyboard Navigation: 4. Paid To / Received From: 'r' for Received (In), 'p' for Payment (Out), Enter moves to 5. Receipts Book No
+  const handleCashFlowTypeKeyDown = (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      receiptsBookNoRef.current?.focus();
+      receiptsBookNoRef.current?.select?.();
+      return;
+    }
+    const char = e.key.toLowerCase();
+    if (char === 'r') {
+      e.preventDefault();
+      setFormData(prev => ({ ...prev, cashFlowType: 'Received' }));
+    } else if (char === 'p') {
+      e.preventDefault();
+      setFormData(prev => ({ ...prev, cashFlowType: 'Payment' }));
+    }
+  };
+
+  // Keyboard Navigation: 5. Receipts Book No: Enter triggers immediate SAVE
+  const handleReceiptsBookNoKeyDown = (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      handleSubmit(e);
+    }
+  };
+
   // Amount Handling: Support decimal values up to 2 digits across all modes (e.g. 3,44,56,456.56)
+  // Enter key moves directly to 4. Paid To / Received From
   const handleAmountKeyDown = (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      if (entryType === 'CASH') {
+        paidToReceivedSelectRef.current?.focus();
+      }
+      return;
+    }
     if (e.key === '.' || e.key === 'Decimal') {
       if (String(formData.amount || '').includes('.')) {
         e.preventDefault();
       }
       return;
     }
-    if (['Backspace', 'Delete', 'ArrowLeft', 'ArrowRight', 'Tab', 'Home', 'End', 'Enter'].includes(e.key) || e.ctrlKey || e.metaKey) {
+    if (['Backspace', 'Delete', 'ArrowLeft', 'ArrowRight', 'Tab', 'Home', 'End'].includes(e.key) || e.ctrlKey || e.metaKey) {
       return;
     }
     if (!/^[0-9]$/.test(e.key)) {
@@ -829,6 +907,7 @@ export default function CashBookEntryForm({
     // Amount validation
     if (formData.amount === '' || formData.amount === null || formData.amount === undefined) {
       setMsg({ type: 'error', text: 'Please enter a valid amount (e.g. 1000.00).' });
+      amountInputRef.current?.focus();
       return;
     }
 
@@ -836,7 +915,18 @@ export default function CashBookEntryForm({
     const numericAmount = Math.round(parseFloat(cleanedAmtStr) * 100) / 100;
     if (isNaN(numericAmount) || numericAmount <= 0) {
       setMsg({ type: 'error', text: 'Please enter a valid positive amount greater than 0.' });
+      amountInputRef.current?.focus();
       return;
+    }
+
+    // Receipts Book No validation for CASH mode
+    if (entryType === 'CASH') {
+      const recBookNo = String(formData.receiptsBookNo || '').trim();
+      if (!recBookNo) {
+        setMsg({ type: 'error', text: 'Please enter Receipts Book No (5. Receipts Book No).' });
+        receiptsBookNoRef.current?.focus();
+        return;
+      }
     }
 
     setLoading(true);
@@ -888,14 +978,18 @@ export default function CashBookEntryForm({
           entryType === 'ONLINE' ? ('ONL-' + String(effectiveRefNo).padStart(6, '0')) :
           entryType === 'DEPOSIT' ? ('DEP-' + Date.now().toString().slice(-6)) :
           entryType === 'DUESHEET' ? (formData.dueSheetNo || nextDueSheetNo) :
-          ('CSH-' + Date.now().toString().slice(-6))
+          ('CSH-' + (formData.receiptsBookNo ? String(formData.receiptsBookNo).padStart(4, '0') : Date.now().toString().slice(-6)))
         ))
       );
 
       let rawParticulars = (
         (entryType === 'CHEQUE' ? formData.payee || formData.chequePurpose : '') ||
         (entryType === 'ONLINE' ? formData.onlinePayee || formData.onlinePurpose : '') ||
-        (entryType === 'CASH' ? formData.paidToReceivedFrom || formData.purposeParticulars : '') ||
+        (entryType === 'CASH' ? (
+          formData.receiptsBookNo
+            ? (formData.paidToReceivedFrom ? `Receipt Book No: ${formData.receiptsBookNo} - ${formData.paidToReceivedFrom}` : `Receipt Book No: ${formData.receiptsBookNo}`)
+            : (formData.paidToReceivedFrom || formData.purposeParticulars || '')
+        ) : '') ||
         (entryType === 'DUESHEET' ? formData.dueSheetDetails : '') ||
         (entryType === 'DEPOSIT' ? (formData.depositPurpose || formData.depositRemarks || 'Cash Deposit to General Bank') : '') ||
         formData.payee || 
@@ -1101,6 +1195,8 @@ export default function CashBookEntryForm({
         paymentDetails: formData.paymentDetails || (isReceipt ? 'Receipt (In)' : 'Payment (Out)'),
         isDueSheet: entryType === 'DUESHEET',
         entryType: entryType,
+        receiptsBookNo: formData.receiptsBookNo || '',
+        receiptNo: formData.receiptsBookNo || '',
         user: editTransaction?.user || 'Admin',
         _updated: true,
         timestamp: new Date().toISOString()
@@ -1367,16 +1463,29 @@ export default function CashBookEntryForm({
         type: 'success', 
         text: editTransaction
           ? `✅ Transaction #${savedTxRecord.autoNo || ''} (Transaction ID: ${confirmedDbId}) Updated Successfully!`
-          : `✅ Transaction Saved Successfully – Transaction ID: ${confirmedDbId}`
+          : `✅ Transaction Saved Successfully – Transaction ID: ${confirmedDbId} | Auto Number: #${savedTxRecord.autoNo}`
       });
 
-      // Clear ONLY the UI Form input values for next clean entry (Database records remain 100% untouched)
-      resetFormInputs();
+      // Clear ONLY the UI Form input values for next clean entry (Preserve Date & Head, Auto Number increments)
+      resetFormInputs(parsedAutoNo + 1);
 
-      setTimeout(() => {
-        if (onSuccess) onSuccess(formData.date, savedTxRecord, freshAbstract);
-        if (onClose) onClose();
-      }, 700);
+      if (onSuccess) {
+        onSuccess(formData.date, savedTxRecord, { stayOpen: !editTransaction });
+      }
+
+      if (editTransaction) {
+        if (onClose) {
+          setTimeout(() => onClose(), 700);
+        }
+      } else {
+        // Continuous Fast Keyboard Entry: Stay on this form, immediately focus Amount field for next transaction
+        setTimeout(() => {
+          if (amountInputRef.current) {
+            amountInputRef.current.focus();
+            amountInputRef.current.select?.();
+          }
+        }, 60);
+      }
 
     } catch (err) {
       setMsg({ type: 'error', text: err.message || 'Failed to save entry. Please try again.' });
@@ -1701,14 +1810,16 @@ export default function CashBookEntryForm({
               <div className="cb-number-badge cb-num-cash">1</div>
               <div className="cb-label-wrap">
                 <div className="cb-field-label">Date <span className="cb-req-star">*</span></div>
+                <div style={{ fontSize: '0.74rem', color: '#64748b' }}>Select once per session</div>
               </div>
               <div className="cb-control-wrap">
                 <input 
                   type="date" 
-                  ref={firstInputRef}
+                  ref={dateInputRef}
                   name="date"
                   value={formData.date} 
                   onChange={handleChange} 
+                  onKeyDown={handleDateKeyDown}
                   required 
                   className="cb-text-input" 
                 />
@@ -1720,12 +1831,15 @@ export default function CashBookEntryForm({
               <div className="cb-number-badge cb-num-cash">2</div>
               <div className="cb-label-wrap">
                 <div className="cb-field-label">Head / Account Head <span className="cb-req-star">*</span></div>
+                <div style={{ fontSize: '0.74rem', color: '#64748b' }}>First letter jump (e.g. U → UDPR, P → PA GEN)</div>
               </div>
               <div className="cb-control-wrap">
                 <select 
+                  ref={headSelectRef}
                   name="head"
                   value={formData.head} 
                   onChange={handleChange}
+                  onKeyDown={handleHeadKeyDown}
                   className="cb-select-input"
                   required
                 >
@@ -1749,6 +1863,7 @@ export default function CashBookEntryForm({
                   <input 
                     type="text" 
                     inputMode="numeric"
+                    ref={amountInputRef}
                     name="amount"
                     placeholder="0.00 (e.g. 3,44,56,456.56)" 
                     value={formData.amount} 
@@ -1767,43 +1882,64 @@ export default function CashBookEntryForm({
               <div className="cb-number-badge cb-num-cash">4</div>
               <div className="cb-label-wrap">
                 <div className="cb-field-label">Paid To / Received From</div>
+                <div style={{ fontSize: '0.74rem', color: '#64748b' }}>Default: Received (In) | R / P to switch</div>
               </div>
               <div className="cb-control-wrap" style={{ display: 'flex', gap: '8px' }}>
                 <select 
+                  ref={paidToReceivedSelectRef}
                   name="cashFlowType"
                   value={formData.cashFlowType} 
                   onChange={handleChange}
+                  onKeyDown={handleCashFlowTypeKeyDown}
                   className="cb-select-input"
-                  style={{ width: '130px', flexShrink: 0 }}
+                  style={{ width: '155px', flexShrink: 0, fontWeight: '700' }}
                 >
-                  <option value="Payment">Payment (Out)</option>
                   <option value="Received">Received (In)</option>
+                  <option value="Payment">Payment (Out)</option>
                 </select>
                 <input 
+                  ref={paidToReceivedInputRef}
                   type="text" 
                   name="paidToReceivedFrom"
-                  placeholder="Vendor name, Patient, Staff, Supplier" 
+                  placeholder="Vendor name, Patient, Staff, Supplier (Optional)" 
                   value={formData.paidToReceivedFrom} 
                   onChange={handleChange}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      receiptsBookNoRef.current?.focus();
+                      receiptsBookNoRef.current?.select?.();
+                    }
+                  }}
                   className="cb-text-input" 
                 />
               </div>
             </div>
 
-            {/* 5. Purpose / Particulars */}
+            {/* 5. Receipts Book No */}
             <div className="cb-form-row">
               <div className="cb-number-badge cb-num-cash">5</div>
               <div className="cb-label-wrap">
-                <div className="cb-field-label">Purpose / Particulars</div>
+                <div className="cb-field-label">Receipts Book No <span className="cb-req-star">*</span></div>
+                <div style={{ fontSize: '0.74rem', color: '#64748b' }}>Quick Numeric Entry (Numbers Only)</div>
               </div>
               <div className="cb-control-wrap">
-                <textarea 
-                  rows={2}
-                  name="purposeParticulars"
-                  placeholder="Enter reason, bill reference or description" 
-                  value={formData.purposeParticulars} 
-                  onChange={handleChange}
-                  className="cb-text-input cb-textarea-input" 
+                <input 
+                  type="text" 
+                  inputMode="numeric"
+                  pattern="[0-9]*"
+                  ref={receiptsBookNoRef}
+                  name="receiptsBookNo"
+                  placeholder="e.g. 101, 102..." 
+                  value={formData.receiptsBookNo || ''} 
+                  onChange={(e) => {
+                    const val = e.target.value.replace(/[^0-9]/g, '');
+                    setFormData(prev => ({ ...prev, receiptsBookNo: val, purposeParticulars: val }));
+                  }}
+                  onKeyDown={handleReceiptsBookNoKeyDown}
+                  required 
+                  className="cb-text-input" 
+                  style={{ fontWeight: '700', fontSize: '1.05rem', maxWidth: '280px' }}
                 />
               </div>
             </div>

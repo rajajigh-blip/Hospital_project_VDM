@@ -1995,8 +1995,10 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
                 setEditingTx(null);
               }}
               onSuccess={(savedDate, savedTx, deleteInfo) => {
-                setShowEntryModal(false);
-                setEditingTx(null);
+                if (!deleteInfo?.stayOpen) {
+                  setShowEntryModal(false);
+                  setEditingTx(null);
+                }
                 if (deleteInfo && deleteInfo.deleted) {
                   if (deleteInfo.id) recentlySavedTxRef.current.delete(String(deleteInfo.id));
                   if (deleteInfo.voucherNo) recentlySavedTxRef.current.delete(deleteInfo.voucherNo);
