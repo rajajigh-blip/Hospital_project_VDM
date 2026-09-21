@@ -17,10 +17,14 @@ public class DataSeeder implements CommandLineRunner {
     private AdminRepository adminRepository;
 
     @Autowired
+    private com.example.demo.repository.AccountsAccessRepository accountsAccessRepository;
+
+    @Autowired
     private JdbcTemplate jdbcTemplate;
 
     @Autowired
     private PasswordEncoder passwordEncoder;
+
 
     public void runDatabaseMigration() {
         String[] tables = {"mlc_discharge", "death_discharge", "maternity_block_discharge", "insurance_block_discharge", "general_side_discharge", "x6", "x7"};
@@ -216,6 +220,19 @@ public class DataSeeder implements CommandLineRunner {
                 defaultAdmin.setStatus("ACTIVE");
                 adminRepository.save(defaultAdmin);
                 System.out.println("Default Super Admin created: email='rajaji.gh@gmail.com' securely seeded.");
+            }
+
+            // Seed default Accounts Officer if not exists
+            Optional<com.example.demo.entity.AccountsAccess> defaultAccounts = accountsAccessRepository.findByEmailIgnoreCase("accounts@gmail.com");
+            if (defaultAccounts.isEmpty()) {
+                com.example.demo.entity.AccountsAccess acc = new com.example.demo.entity.AccountsAccess();
+                acc.setName("Accounts Officer");
+                acc.setEmail("accounts@gmail.com");
+                acc.setPhoneNumber("9442831005");
+                acc.setPassword(passwordEncoder.encode("Accounts@123"));
+                acc.setStatus(com.example.demo.entity.AccountsAccess.Status.APPROVED);
+                accountsAccessRepository.save(acc);
+                System.out.println("Default Accounts Officer 'accounts@gmail.com' seeded successfully.");
             }
         } catch (Exception e) {
             System.out.println("DataSeeder skipped: " + e.getMessage());
