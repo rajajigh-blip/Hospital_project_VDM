@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { 
   Trash2,
   Calendar, 
@@ -455,106 +455,103 @@ export default function CashBookEntryForm({
   const [lastSavedSuccessText, setLastSavedSuccessText] = useState('');
   const [sessionReceiptsBookNos, setSessionReceiptsBookNos] = useState(() => new Set());
 
-  // Check for duplicate Receipts Book No across transactions prop, localStorage, and current session
+  // Pre-index all known Receipts Book Numbers into an in-memory Map (runs ONCE or when transactions prop changes, NEVER on keystrokes)
+  const existingReceiptsBookNosMap = useMemo(() => {
+    const map = new Map();
+
+    const indexItem = (t) => {
+      if (!t) return;
+      const bNo = String(t.receiptsBookNo || t.receiptNo || '').trim();
+      if (bNo) {
+        const itemInfo = { autoNo: t.autoNo || t.autoNumber || '', id: t.id || t._id || '' };
+        map.set(bNo, itemInfo);
+        const num = Number(bNo);
+        if (!isNaN(num)) {
+          map.set(String(num), itemInfo);
+        }
+      }
+      if (t.voucherNo) {
+        const vMatch = String(t.voucherNo).match(/CSH-0*(\d+)/i);
+        if (vMatch) {
+          const numStr = String(Number(vMatch[1]));
+          map.set(numStr, { autoNo: t.autoNo || t.autoNumber || '', id: t.id || t._id || '' });
+        }
+      }
+      const detailsStr = String(t.particulars || t.details || t.purposeParticulars || '');
+      const dMatch = detailsStr.match(/Receipt(?:s)?\s*Book\s*No:?\s*(\d+)/i);
+      if (dMatch) {
+        const numStr = String(Number(dMatch[1]));
+        map.set(numStr, { autoNo: t.autoNo || t.autoNumber || '', id: t.id || t._id || '' });
+      }
+    };
+
+    (Array.isArray(transactions) ? transactions : []).forEach(indexItem);
+
+    try {
+      const localList = JSON.parse(localStorage.getItem('ghvdm_cash_flow_transactions') || '[]');
+      if (Array.isArray(localList)) localList.forEach(indexItem);
+    } catch (e) {}
+
+    try {
+      const liveState = JSON.parse(localStorage.getItem(GHVDM_CASH_FLOW_STORAGE_KEY) || '{}');
+      if (Array.isArray(liveState?.entries)) liveState.entries.forEach(indexItem);
+    } catch (e) {}
+
+    return map;
+  }, [transactions]);
+
+  // Lightning-fast O(1) duplicate checker (0ms, no JSON parse or disk access)
   const findDuplicateReceiptsBookNo = (bookNo, excludeId, excludeVoucher) => {
     if (!bookNo) return null;
     const cleanNo = String(bookNo).trim();
     if (!cleanNo) return null;
-    const numCleanNo = Number(cleanNo);
 
-    // 1. Check in props transactions
-    const txList = Array.isArray(transactions) ? transactions : [];
-    for (const t of txList) {
-      if (!t) continue;
-      const tId = t.id || t._id;
-      if (excludeId && String(tId) === String(excludeId)) continue;
-      if (excludeVoucher && (t.voucherNo === excludeVoucher || t.dueSheetNo === excludeVoucher)) continue;
-
-      const tBookNo = String(t.receiptsBookNo || t.receiptNo || '').trim();
-      if (tBookNo && (tBookNo === cleanNo || (!isNaN(numCleanNo) && Number(tBookNo) === numCleanNo))) {
-        return t;
-      }
-      if (t.voucherNo && !isNaN(numCleanNo) && t.voucherNo === `CSH-${String(numCleanNo).padStart(4, '0')}`) {
-        return t;
-      }
-      const detailsStr = String(t.particulars || t.details || t.purposeParticulars || '');
-      const match = detailsStr.match(/Receipt(?:s)?\s*Book\s*No:?\s*(\d+)/i);
-      if (match && (match[1] === cleanNo || (!isNaN(numCleanNo) && Number(match[1]) === numCleanNo))) {
-        return t;
-      }
+    const numClean = String(Number(cleanNo));
+    const match = existingReceiptsBookNosMap.get(cleanNo) || (numClean !== 'NaN' ? existingReceiptsBookNosMap.get(numClean) : null);
+    if (match) {
+      if (excludeId && String(match.id) === String(excludeId)) return null;
+      return match;
     }
-
-    // 2. Check in localStorage ghvdm_cash_flow_transactions
-    try {
-      const localRaw = localStorage.getItem('ghvdm_cash_flow_transactions');
-      if (localRaw) {
-        const localList = JSON.parse(localRaw);
-        if (Array.isArray(localList)) {
-          for (const t of localList) {
-            if (!t) continue;
-            const tId = t.id || t._id;
-            if (excludeId && String(tId) === String(excludeId)) continue;
-            if (excludeVoucher && (t.voucherNo === excludeVoucher || t.dueSheetNo === excludeVoucher)) continue;
-
-            const tBookNo = String(t.receiptsBookNo || t.receiptNo || '').trim();
-            if (tBookNo && (tBookNo === cleanNo || (!isNaN(numCleanNo) && Number(tBookNo) === numCleanNo))) {
-              return t;
-            }
-            if (t.voucherNo && !isNaN(numCleanNo) && t.voucherNo === `CSH-${String(numCleanNo).padStart(4, '0')}`) {
-              return t;
-            }
-            const detailsStr = String(t.particulars || t.details || t.purposeParticulars || '');
-            const match = detailsStr.match(/Receipt(?:s)?\s*Book\s*No:?\s*(\d+)/i);
-            if (match && (match[1] === cleanNo || (!isNaN(numCleanNo) && Number(match[1]) === numCleanNo))) {
-              return t;
-            }
-          }
-        }
-      }
-    } catch (e) {}
-
-    // 3. Check in localStorage GHVDM_CASH_FLOW_STORAGE_KEY entries
-    try {
-      const liveRaw = localStorage.getItem(GHVDM_CASH_FLOW_STORAGE_KEY);
-      if (liveRaw) {
-        const liveState = JSON.parse(liveRaw);
-        const entries = Array.isArray(liveState?.entries) ? liveState.entries : [];
-        for (const t of entries) {
-          if (!t) continue;
-          const tId = t.id || t._id;
-          if (excludeId && String(tId) === String(excludeId)) continue;
-          if (excludeVoucher && (t.voucherNo === excludeVoucher || t.dueSheetNo === excludeVoucher)) continue;
-
-          const tBookNo = String(t.receiptsBookNo || t.receiptNo || '').trim();
-          if (tBookNo && (tBookNo === cleanNo || (!isNaN(numCleanNo) && Number(tBookNo) === numCleanNo))) {
-            return t;
-          }
-          if (t.voucherNo && !isNaN(numCleanNo) && t.voucherNo === `CSH-${String(numCleanNo).padStart(4, '0')}`) {
-            return t;
-          }
-          const detailsStr = String(t.particulars || t.details || t.purposeParticulars || '');
-          const match = detailsStr.match(/Receipt(?:s)?\s*Book\s*No:?\s*(\d+)/i);
-          if (match && (match[1] === cleanNo || (!isNaN(numCleanNo) && Number(match[1]) === numCleanNo))) {
-            return t;
-          }
-        }
-      }
-    } catch (e) {}
-
-    // 4. Check in session-saved Receipts Book Nos
-    if (sessionReceiptsBookNos.has(cleanNo) || (!isNaN(numCleanNo) && sessionReceiptsBookNos.has(String(numCleanNo)))) {
-      return { autoNo: 'Session', id: 'Recent', receiptsBookNo: cleanNo };
+    if (sessionReceiptsBookNos.has(cleanNo) || (numClean !== 'NaN' && sessionReceiptsBookNos.has(numClean))) {
+      return { autoNo: 'Recent', id: 'Session' };
     }
-
     return null;
   };
 
-  const duplicateReceiptRecord = useMemo(() => {
-    if (entryType !== 'CASH') return null;
+  // Debounced duplicate warning: input updates instantaneously on keystroke, check runs after typing pauses
+  const [debouncedDuplicateRecord, setDebouncedDuplicateRecord] = useState(null);
+
+  useEffect(() => {
+    if (entryType !== 'CASH') {
+      setDebouncedDuplicateRecord(null);
+      return;
+    }
     const val = String(formData.receiptsBookNo || '').trim();
-    if (!val) return null;
-    return findDuplicateReceiptsBookNo(val, editTransaction?.id || editTransaction?._id, editTransaction?.voucherNo);
-  }, [entryType, formData.receiptsBookNo, transactions, editTransaction, sessionReceiptsBookNos]);
+    if (!val) {
+      setDebouncedDuplicateRecord(null);
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      const dup = findDuplicateReceiptsBookNo(val, editTransaction?.id || editTransaction?._id, editTransaction?.voucherNo);
+      setDebouncedDuplicateRecord(dup);
+    }, 250);
+
+    return () => clearTimeout(timer);
+  }, [formData.receiptsBookNo, entryType, existingReceiptsBookNosMap, sessionReceiptsBookNos, editTransaction]);
+
+  // Debounce formData sent to heavy LiveLedgerReport so typing is 100% lag-free
+  const [debouncedFormDataForReport, setDebouncedFormDataForReport] = useState(formData);
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedFormDataForReport(formData);
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [formData]);
+
+  const handleLiveReportRefresh = useCallback(() => {
+    fetchLiveBalancesFromSQL(formData.date);
+  }, [formData.date]);
 
   // Focus refs for Fast Continuous Keyboard Entry
   const firstInputRef = useRef(null);
@@ -825,28 +822,15 @@ export default function CashBookEntryForm({
   };
 
   // 5. Amount -> Enter triggers immediate SAVE for Cheque Entry
+  // 5. Amount -> Enter triggers immediate SAVE for Cheque Entry
   const handleChequeAmountKeyDown = (e) => {
     if (e.key === 'Enter') {
       e.preventDefault();
       handleSubmit(e);
-      return;
-    }
-    if (e.key === '.' || e.key === 'Decimal') {
-      if (String(formData.amount || '').includes('.')) {
-        e.preventDefault();
-      }
-      return;
-    }
-    if (['Backspace', 'Delete', 'ArrowLeft', 'ArrowRight', 'Tab', 'Home', 'End'].includes(e.key) || e.ctrlKey || e.metaKey) {
-      return;
-    }
-    if (!/^[0-9]$/.test(e.key)) {
-      e.preventDefault();
     }
   };
 
-  // Amount Handling: Support decimal values up to 2 digits across all modes (e.g. 3,44,56,456.56)
-  // Enter key moves directly to 4. Paid To / Received From in Cash mode or submits in Cheque mode
+  // Amount Handling: Enter key moves directly to 4. Paid To / Received From in Cash mode or submits in Cheque mode
   const handleAmountKeyDown = (e) => {
     if (e.key === 'Enter') {
       e.preventDefault();
@@ -855,33 +839,16 @@ export default function CashBookEntryForm({
       } else if (entryType === 'CHEQUE') {
         handleSubmit(e);
       }
-      return;
-    }
-    if (e.key === '.' || e.key === 'Decimal') {
-      if (String(formData.amount || '').includes('.')) {
-        e.preventDefault();
-      }
-      return;
-    }
-    if (['Backspace', 'Delete', 'ArrowLeft', 'ArrowRight', 'Tab', 'Home', 'End'].includes(e.key) || e.ctrlKey || e.metaKey) {
-      return;
-    }
-    if (!/^[0-9]$/.test(e.key)) {
-      e.preventDefault();
     }
   };
 
   const handleAmountChange = (e) => {
     const raw = e.target.value;
-    // Allow decimal numbers only, up to 2 decimal places. Example: 3,44,56,456.56
+    // Keep digits and at most one decimal point with up to 2 decimal places (e.g. 34456.56, 1000)
     let cleaned = raw.replace(/[^0-9.]/g, '');
-    const parts = cleaned.split('.');
-    if (parts.length > 2) {
-      cleaned = parts[0] + '.' + parts.slice(1).join('');
-    }
-    if (cleaned.includes('.')) {
-      const [intPart, decPart] = cleaned.split('.');
-      cleaned = intPart + '.' + decPart.slice(0, 2);
+    const dotIdx = cleaned.indexOf('.');
+    if (dotIdx !== -1) {
+      cleaned = cleaned.slice(0, dotIdx + 1) + cleaned.slice(dotIdx + 1).replace(/\./g, '').slice(0, 2);
     }
     if (cleaned.length > 1 && cleaned.startsWith('0') && !cleaned.startsWith('0.')) {
       cleaned = cleaned.replace(/^0+/, '') || '0';
@@ -3182,13 +3149,13 @@ export default function CashBookEntryForm({
           <LiveLedgerReport 
             ledgerName={entryType === 'DEPOSIT' ? 'CASH DEPOSIT' : (entryType === 'DUESHEET' ? 'General Account' : (formData.head || defaultLedger || 'UDPR'))}
             ledgers={accountHeads}
-            currentFormData={formData}
+            currentFormData={debouncedFormDataForReport}
             isCurrentModeReceipt={isCurrentModeReceipt}
             editTransaction={editTransaction}
             transactions={transactions}
             entryType={entryType}
             currentBalances={currentBalances}
-            onRefresh={() => fetchLiveBalancesFromSQL(formData.date)}
+            onRefresh={handleLiveReportRefresh}
           />
         </div>
       </div>

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef, memo } from 'react';
 import { 
   RefreshCw, 
   IndianRupee, 
@@ -41,7 +41,7 @@ const formatDateDMY = (dateVal) => {
   return `${day}-${month}-${year}`;
 };
 
-export default function LiveLedgerReport({
+function LiveLedgerReport({
   ledgerName = 'UDPR',
   ledgers = [],
   currentFormData = {},
@@ -114,14 +114,19 @@ export default function LiveLedgerReport({
     };
   }, [transactions, currentFormData?.date]);
 
+  const onRefreshRef = useRef(onRefresh);
+  useEffect(() => {
+    onRefreshRef.current = onRefresh;
+  }, [onRefresh]);
+
   // 10s Auto Refresh Live Balances directly from SQL
   useEffect(() => {
     const timer = setInterval(() => {
       fetchLiveSQLReport();
-      if (onRefresh) onRefresh();
+      if (onRefreshRef.current) onRefreshRef.current();
     }, 10000);
     return () => clearInterval(timer);
-  }, [onRefresh, currentFormData?.date]);
+  }, [currentFormData?.date]);
 
   const handleRefresh = async () => {
     setIsRefreshing(true);
@@ -669,3 +674,5 @@ export default function LiveLedgerReport({
     </div>
   );
 }
+
+export default memo(LiveLedgerReport);
