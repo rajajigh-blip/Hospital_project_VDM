@@ -1069,7 +1069,8 @@ export default function CashBookEntryForm({
       return;
     }
 
-    // Receipts Book No validation for CASH mode (5. Receipts Book No) — Reject duplicates
+    // Receipts Book No validation for CASH mode (5. Receipts Book No) — Duplicate allowed, warning notice showed
+    let duplicateNotice = '';
     if (entryType === 'CASH') {
       const recBookNo = String(formData.receiptsBookNo || '').trim();
       if (!recBookNo) {
@@ -1081,14 +1082,7 @@ export default function CashBookEntryForm({
       const dupRec = findDuplicateReceiptsBookNo(recBookNo, currentEditId, currentVoucher);
       if (dupRec) {
         const dupAuto = dupRec.autoNo || dupRec.autoNumber || dupRec.voucherNo || '';
-        const dupId = dupRec.id || dupRec._id || '';
-        setMsg({ 
-          type: 'error', 
-          text: `❌ Duplicate Receipts Book No! Book No '${recBookNo}' has already been entered in Auto #${dupAuto}${dupId ? ` (ID: ${dupId})` : ''}. Duplicate repeat entry is not allowed!` 
-        });
-        receiptsBookNoRef.current?.focus();
-        receiptsBookNoRef.current?.select?.();
-        return;
+        duplicateNotice = ` | ⚠️ Notice: Duplicate Book No #${recBookNo} (Previous Auto #${dupAuto})`;
       }
     }
 
@@ -1680,8 +1674,8 @@ export default function CashBookEntryForm({
       }
 
       const successText = editTransaction
-        ? `✅ Transaction #${savedTxRecord.autoNo || ''} (Transaction ID: ${confirmedDbId}) Updated Successfully!${detailSuffix}`
-        : `✅ Transaction Saved Successfully – Transaction ID: ${confirmedDbId} | Auto Number: #${savedTxRecord.autoNo}${detailSuffix}`;
+        ? `✅ Transaction #${savedTxRecord.autoNo || ''} (Transaction ID: ${confirmedDbId}) Updated Successfully!${detailSuffix}${duplicateNotice}`
+        : `✅ Transaction Saved Successfully – Transaction ID: ${confirmedDbId} | Auto Number: #${savedTxRecord.autoNo}${detailSuffix}${duplicateNotice}`;
 
       setLastSavedSuccessText(successText);
       setMsg({ type: '', text: '' });
@@ -2186,15 +2180,15 @@ export default function CashBookEntryForm({
                     fontWeight: '700', 
                     fontSize: '1.05rem', 
                     maxWidth: '280px',
-                    ...(duplicateReceiptRecord ? { borderColor: '#dc2626', backgroundColor: '#fef2f2', color: '#991b1b' } : {})
+                    ...(duplicateReceiptRecord ? { borderColor: '#f97316', backgroundColor: '#fffaf5', color: '#9a3412' } : {})
                   }}
                 />
                 {duplicateReceiptRecord && (
                   <div style={{
                     marginTop: '6px',
-                    color: '#b91c1c',
-                    backgroundColor: '#fef2f2',
-                    border: '1.5px solid #fca5a5',
+                    color: '#c2410c',
+                    backgroundColor: '#fff7ed',
+                    border: '1.5px solid #fdba74',
                     borderRadius: '6px',
                     padding: '5px 10px',
                     fontSize: '0.78rem',
@@ -2203,9 +2197,9 @@ export default function CashBookEntryForm({
                     alignItems: 'center',
                     gap: '6px'
                   }}>
-                    <AlertCircle size={15} />
+                    <AlertCircle size={15} color="#ea580c" />
                     <span>
-                      ⚠️ Duplicate Entry: Receipts Book No '{formData.receiptsBookNo}' already exists (Auto #{duplicateReceiptRecord.autoNo || duplicateReceiptRecord.autoNumber || '?'}). Duplicate repeat entry is not allowed!
+                      ⚠️ Duplicate Entry Notice: Receipts Book No '{formData.receiptsBookNo}' was already used in Auto #{duplicateReceiptRecord.autoNo || duplicateReceiptRecord.autoNumber || '?'}. (Duplicate entry is allowed).
                     </span>
                   </div>
                 )}
