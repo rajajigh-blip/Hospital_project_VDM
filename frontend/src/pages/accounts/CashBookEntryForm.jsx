@@ -259,15 +259,15 @@ export default function CashBookEntryForm({
     dueSheetTransferMode: 'BANK'
   });
 
-  // Clear ONLY the UI Form input values for next clean entry (Preserve Date & Head across session)
+  // Clear ONLY the UI Form input values for next clean entry (Preserve Date across session)
   const resetFormInputs = (nextServerAutoNo) => {
     setFormData(prev => ({
       ...prev,
       autoNo: nextServerAutoNo || (Number(prev.autoNo) ? Number(prev.autoNo) + 1 : ''),
       // Session Date remains strictly preserved until manually changed
       date: prev.date || getTodayISO(),
-      // Head / Account Head remains preserved across continuous entry
-      head: prev.head || (defaultLedger && defaultLedger !== 'All' ? defaultLedger : (accountHeads[0]?.ledgerName || 'UDPR')),
+      // Head / Account Head: for CASH preserve, for CHEQUE reset to blank for new entry
+      head: entryType === 'CHEQUE' ? '' : (prev.head || (defaultLedger && defaultLedger !== 'All' ? defaultLedger : (accountHeads[0]?.ledgerName || 'UDPR'))),
       amount: '',
       
       // Cash Specific - Always reset to Received (In) by default for the next entry
@@ -276,12 +276,12 @@ export default function CashBookEntryForm({
       purposeParticulars: '',
       cashFlowType: 'Received',
 
-      // Cheque Specific
+      // Cheque Specific - Cheque No, Head, Cheque Date, Amount blanked out for new entry
       chequeNo: '',
-      drawingOfficer: 'Medical Superintendent / Issuing Officer',
+      chequeDate: '',
       payee: '',
+      drawingOfficer: 'Medical Superintendent / Issuing Officer',
       accountChequeDetails: 'SBI A/C: 11074361834 / Treasury Code: 0401',
-      chequeDate: prev.date || getTodayISO(),
       bankDetails: 'State Bank of India - 11074361834',
       paymentDetails: 'Payment (Out)',
       chequePurpose: '',
@@ -462,9 +462,18 @@ export default function CashBookEntryForm({
   const paidToReceivedInputRef = useRef(null);
   const receiptsBookNoRef = useRef(null);
 
+  // Cheque Mode Navigation Refs
+  const chequeDateInputRef = useRef(null);
+  const chequeNoInputRef = useRef(null);
+  const chequeHeadSelectRef = useRef(null);
+  const chequeBankDateInputRef = useRef(null);
+  const chequeAmountInputRef = useRef(null);
+
   useEffect(() => {
     const timer = setTimeout(() => {
-      if (entryType === 'CASH' && !editTransaction) {
+      if (entryType === 'CHEQUE' && !editTransaction) {
+        if (chequeNoInputRef.current) chequeNoInputRef.current.focus();
+      } else if (entryType === 'CASH' && !editTransaction) {
         if (amountInputRef.current) amountInputRef.current.focus();
       } else if (firstInputRef.current) {
         firstInputRef.current.focus();
@@ -665,13 +674,83 @@ export default function CashBookEntryForm({
     }
   };
 
+  // Keyboard Navigation for Cheque Mode:
+  // 1. Date -> Enter -> 2. Cheque No
+  const handleChequeDateKeyDown = (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      chequeNoInputRef.current?.focus();
+      chequeNoInputRef.current?.select?.();
+    }
+  };
+
+  // 2. Cheque No -> Enter -> 3. Head
+  const handleChequeNoKeyDown = (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      chequeHeadSelectRef.current?.focus();
+    }
+  };
+
+  // 3. Head -> Type letter to jump, Enter -> 4. Cheque Date / Bank Date
+  const handleChequeHeadKeyDown = (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      chequeBankDateInputRef.current?.focus();
+      return;
+    }
+    if (e.key.length === 1 && /[a-zA-Z0-9]/.test(e.key)) {
+      const char = e.key.toLowerCase();
+      const matches = accountHeads.filter(h => (h.ledgerName || '').toLowerCase().startsWith(char));
+      if (matches.length > 0) {
+        const currentMatchIdx = matches.findIndex(h => (h.ledgerName || '').toLowerCase() === (formData.head || '').toLowerCase());
+        const nextMatch = (currentMatchIdx !== -1 && currentMatchIdx + 1 < matches.length)
+          ? matches[currentMatchIdx + 1]
+          : matches[0];
+        setFormData(prev => ({ ...prev, head: nextMatch.ledgerName }));
+      }
+    }
+  };
+
+  // 4. Cheque Date / Bank Date -> Enter -> 5. Amount
+  const handleChequeBankDateKeyDown = (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      chequeAmountInputRef.current?.focus();
+      chequeAmountInputRef.current?.select?.();
+    }
+  };
+
+  // 5. Amount -> Enter triggers immediate SAVE for Cheque Entry
+  const handleChequeAmountKeyDown = (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      handleSubmit(e);
+      return;
+    }
+    if (e.key === '.' || e.key === 'Decimal') {
+      if (String(formData.amount || '').includes('.')) {
+        e.preventDefault();
+      }
+      return;
+    }
+    if (['Backspace', 'Delete', 'ArrowLeft', 'ArrowRight', 'Tab', 'Home', 'End'].includes(e.key) || e.ctrlKey || e.metaKey) {
+      return;
+    }
+    if (!/^[0-9]$/.test(e.key)) {
+      e.preventDefault();
+    }
+  };
+
   // Amount Handling: Support decimal values up to 2 digits across all modes (e.g. 3,44,56,456.56)
-  // Enter key moves directly to 4. Paid To / Received From
+  // Enter key moves directly to 4. Paid To / Received From in Cash mode or submits in Cheque mode
   const handleAmountKeyDown = (e) => {
     if (e.key === 'Enter') {
       e.preventDefault();
       if (entryType === 'CASH') {
         paidToReceivedSelectRef.current?.focus();
+      } else if (entryType === 'CHEQUE') {
+        handleSubmit(e);
       }
       return;
     }
@@ -925,6 +1004,37 @@ export default function CashBookEntryForm({
       if (!recBookNo) {
         setMsg({ type: 'error', text: 'Please enter Receipts Book No (5. Receipts Book No).' });
         receiptsBookNoRef.current?.focus();
+        return;
+      }
+    }
+
+    // Validation for CHEQUE mode (1–5 compulsory fields)
+    if (entryType === 'CHEQUE') {
+      if (!formData.date) {
+        setMsg({ type: 'error', text: '1. Date is compulsory. Please select Date.' });
+        chequeDateInputRef.current?.focus();
+        return;
+      }
+      if (!formData.chequeNo || String(formData.chequeNo).trim() === '') {
+        setMsg({ type: 'error', text: '2. Cheque Number is compulsory. Please enter Cheque Number (numeric only).' });
+        chequeNoInputRef.current?.focus();
+        return;
+      }
+      if (!formData.head || String(formData.head).trim() === '') {
+        setMsg({ type: 'error', text: '3. Head / Account Head is compulsory. Please select Head / Account Head.' });
+        chequeHeadSelectRef.current?.focus();
+        return;
+      }
+      if (!formData.chequeDate || String(formData.chequeDate).trim() === '') {
+        setMsg({ type: 'error', text: '4. Cheque Date / Bank Date is compulsory. Please select Cheque Date.' });
+        chequeBankDateInputRef.current?.focus();
+        return;
+      }
+      const cleanedChequeAmt = String(formData.amount || '').replace(/[^0-9.]/g, '');
+      const numChequeAmt = parseFloat(cleanedChequeAmt);
+      if (!formData.amount || isNaN(numChequeAmt) || numChequeAmt <= 0) {
+        setMsg({ type: 'error', text: '5. Amount (₹) is compulsory. Please enter a valid amount greater than 0.' });
+        chequeAmountInputRef.current?.focus();
         return;
       }
     }
@@ -1478,11 +1588,18 @@ export default function CashBookEntryForm({
           setTimeout(() => onClose(), 700);
         }
       } else {
-        // Continuous Fast Keyboard Entry: Stay on this form, immediately focus Amount field for next transaction
+        // Continuous Fast Keyboard Entry: Stay on this form, immediately focus next entry field
         setTimeout(() => {
-          if (amountInputRef.current) {
-            amountInputRef.current.focus();
-            amountInputRef.current.select?.();
+          if (entryType === 'CHEQUE') {
+            if (chequeNoInputRef.current) {
+              chequeNoInputRef.current.focus();
+              chequeNoInputRef.current.select?.();
+            }
+          } else if (entryType === 'CASH') {
+            if (amountInputRef.current) {
+              amountInputRef.current.focus();
+              amountInputRef.current.select?.();
+            }
           }
         }, 60);
       }
@@ -1948,6 +2065,7 @@ export default function CashBookEntryForm({
 
         {/* ========================================================= */}
         {/* MODE 2: CHEQUE ENTRY FORM (11 QUESTIONS) */}
+        {/* 1–5 COMPULSORY FIELDS: 1. Date, 2. Cheque No, 3. Head, 4. Cheque Date, 5. Amount */}
         {/* ========================================================= */}
         {entryType === 'CHEQUE' && (
           <>
@@ -1956,14 +2074,16 @@ export default function CashBookEntryForm({
               <div className="cb-number-badge cb-num-cheque">1</div>
               <div className="cb-label-wrap">
                 <div className="cb-field-label">Date <span className="cb-req-star">*</span></div>
+                <div style={{ fontSize: '0.74rem', color: '#64748b' }}>Select once per session (Preserved on save)</div>
               </div>
               <div className="cb-control-wrap">
                 <input 
                   type="date" 
-                  ref={firstInputRef}
+                  ref={chequeDateInputRef}
                   name="date"
                   value={formData.date} 
                   onChange={handleChange} 
+                  onKeyDown={handleChequeDateKeyDown}
                   required 
                   className="cb-text-input" 
                 />
@@ -1975,16 +2095,25 @@ export default function CashBookEntryForm({
               <div className="cb-number-badge cb-num-cheque">2</div>
               <div className="cb-label-wrap">
                 <div className="cb-field-label">Cheque Number <span className="cb-req-star">*</span></div>
+                <div style={{ fontSize: '0.74rem', color: '#64748b' }}>Numeric digits only (e.g. 001245, 582104)</div>
               </div>
               <div className="cb-control-wrap">
                 <input 
                   type="text" 
+                  inputMode="numeric"
+                  pattern="[0-9]*"
+                  ref={chequeNoInputRef}
                   name="chequeNo"
                   placeholder="e.g. 001245 or 582104" 
-                  value={formData.chequeNo} 
-                  onChange={handleChange}
+                  value={formData.chequeNo || ''} 
+                  onChange={(e) => {
+                    const val = e.target.value.replace(/[^0-9]/g, '');
+                    setFormData(prev => ({ ...prev, chequeNo: val }));
+                  }}
+                  onKeyDown={handleChequeNoKeyDown}
                   required 
                   className="cb-text-input" 
+                  style={{ fontWeight: '700', fontSize: '1.05rem' }}
                 />
               </div>
             </div>
@@ -1994,15 +2123,19 @@ export default function CashBookEntryForm({
               <div className="cb-number-badge cb-num-cheque">3</div>
               <div className="cb-label-wrap">
                 <div className="cb-field-label">Head / Account Head <span className="cb-req-star">*</span></div>
+                <div style={{ fontSize: '0.74rem', color: '#64748b' }}>First letter jump (e.g. U → UDPR, P → PA GEN)</div>
               </div>
               <div className="cb-control-wrap">
                 <select 
+                  ref={chequeHeadSelectRef}
                   name="head"
-                  value={formData.head} 
+                  value={formData.head || ''} 
                   onChange={handleChange}
+                  onKeyDown={handleChequeHeadKeyDown}
                   className="cb-select-input"
                   required
                 >
+                  <option value="">-- Select Head --</option>
                   {accountHeads.map((h, idx) => (
                     <option key={h.id || idx} value={h.ledgerName}>
                       {h.ledgerName}
@@ -2012,9 +2145,56 @@ export default function CashBookEntryForm({
               </div>
             </div>
 
-            {/* 4. Drawing Officer */}
+            {/* 4. Cheque Date / Bank Date */}
             <div className="cb-form-row">
               <div className="cb-number-badge cb-num-cheque">4</div>
+              <div className="cb-label-wrap">
+                <div className="cb-field-label">Cheque Date / Bank Date <span className="cb-req-star">*</span></div>
+                <div style={{ fontSize: '0.74rem', color: '#64748b' }}>Bank / Cheque issue date</div>
+              </div>
+              <div className="cb-control-wrap">
+                <input 
+                  type="date" 
+                  ref={chequeBankDateInputRef}
+                  name="chequeDate"
+                  value={formData.chequeDate || ''} 
+                  onChange={handleChange} 
+                  onKeyDown={handleChequeBankDateKeyDown}
+                  required 
+                  className="cb-text-input" 
+                />
+              </div>
+            </div>
+
+            {/* 5. Amount */}
+            <div className="cb-form-row">
+              <div className="cb-number-badge cb-num-cheque">5</div>
+              <div className="cb-label-wrap">
+                <div className="cb-field-label">Amount (₹) <span className="cb-req-star">*</span></div>
+                <div style={{ fontSize: '0.74rem', color: '#64748b' }}>Decimal allowed (e.g. 34456.56, 3,44,56,456.56)</div>
+              </div>
+              <div className="cb-control-wrap">
+                <div className="cb-currency-wrap">
+                  <input 
+                    type="text" 
+                    inputMode="numeric"
+                    ref={chequeAmountInputRef}
+                    name="amount"
+                    placeholder="0.00 (e.g. 3,44,56,456.56)" 
+                    value={formData.amount} 
+                    onKeyDown={handleChequeAmountKeyDown}
+                    onChange={handleAmountChange}
+                    required 
+                    className="cb-text-input cb-currency-input" 
+                  />
+                  <span className="cb-rupee-symbol">₹</span>
+                </div>
+              </div>
+            </div>
+
+            {/* 6. Drawing Officer */}
+            <div className="cb-form-row">
+              <div className="cb-number-badge cb-num-cheque">6</div>
               <div className="cb-label-wrap">
                 <div className="cb-field-label">Drawing / Issuing Officer</div>
               </div>
@@ -2029,33 +2209,9 @@ export default function CashBookEntryForm({
               </div>
             </div>
 
-            {/* 5. Amount */}
+            {/* 7. Payee */}
             <div className="cb-form-row">
-              <div className="cb-number-badge cb-num-cheque">5</div>
-              <div className="cb-label-wrap">
-                <div className="cb-field-label">Amount (₹) <span className="cb-req-star">*</span></div>
-              </div>
-              <div className="cb-control-wrap">
-                <div className="cb-currency-wrap">
-                  <input 
-                    type="text" 
-                    inputMode="numeric"
-                    name="amount"
-                    placeholder="0.00 (e.g. 3,44,56,456.56)" 
-                    value={formData.amount} 
-                    onKeyDown={handleAmountKeyDown}
-                    onChange={handleAmountChange}
-                    required 
-                    className="cb-text-input cb-currency-input" 
-                  />
-                  <span className="cb-rupee-symbol">₹</span>
-                </div>
-              </div>
-            </div>
-
-            {/* 6. Payee */}
-            <div className="cb-form-row">
-              <div className="cb-number-badge cb-num-cheque">6</div>
+              <div className="cb-number-badge cb-num-cheque">7</div>
               <div className="cb-label-wrap">
                 <div className="cb-field-label">Payee / Person</div>
               </div>
@@ -2071,9 +2227,9 @@ export default function CashBookEntryForm({
               </div>
             </div>
 
-            {/* 7. Account No / Treasury */}
+            {/* 8. Account No / Treasury */}
             <div className="cb-form-row">
-              <div className="cb-number-badge cb-num-cheque">7</div>
+              <div className="cb-number-badge cb-num-cheque">8</div>
               <div className="cb-label-wrap">
                 <div className="cb-field-label">Account No. / Treasury</div>
               </div>
@@ -2083,24 +2239,6 @@ export default function CashBookEntryForm({
                   name="accountChequeDetails"
                   value={formData.accountChequeDetails} 
                   onChange={handleChange}
-                  className="cb-text-input" 
-                />
-              </div>
-            </div>
-
-            {/* 8. Cheque Date */}
-            <div className="cb-form-row">
-              <div className="cb-number-badge cb-num-cheque">8</div>
-              <div className="cb-label-wrap">
-                <div className="cb-field-label">Cheque Date / Bank Date <span className="cb-req-star">*</span></div>
-              </div>
-              <div className="cb-control-wrap">
-                <input 
-                  type="date" 
-                  name="chequeDate"
-                  value={formData.chequeDate} 
-                  onChange={handleChange} 
-                  required 
                   className="cb-text-input" 
                 />
               </div>
@@ -2782,6 +2920,30 @@ export default function CashBookEntryForm({
               <span>Down (8-11)</span>
             </button>
           </div>
+
+          {entryType === 'CHEQUE' && (
+            <div style={{
+              fontSize: '0.78rem',
+              color: '#1e40af',
+              backgroundColor: '#eff6ff',
+              border: '1.5px solid #93c5fd',
+              borderRadius: '8px',
+              padding: '6px 12px',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '2px',
+              lineHeight: '1.3',
+              flex: 1,
+              maxWidth: '560px'
+            }}>
+              <span style={{ fontWeight: '800', color: '#1d4ed8' }}>
+                💡 Entry Help: Enter Cheque Number → Head → Cheque Date → Amount → Save. Date remains unchanged for the next entry.
+              </span>
+              <span style={{ fontSize: '0.73rem', color: '#475569', fontWeight: '600' }}>
+                Required Fields: Cheque Number, Head / Account Head, Cheque Date / Bank Date and Amount.
+              </span>
+            </div>
+          )}
 
           <div className="cb-action-right-buttons">
             <button 
