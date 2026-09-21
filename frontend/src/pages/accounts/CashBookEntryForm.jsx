@@ -1569,11 +1569,37 @@ export default function CashBookEntryForm({
 
       // Verified confirmation message (Database -> API -> Calculation Engine -> Ledger -> Abstract -> Balance confirmed)
       const confirmedDbId = savedTxRecord.id || savedFromApi?.id || numericId || '';
+
+      const formattedAmount = Number(numericAmount).toLocaleString('en-IN', {
+        minimumFractionDigits: Number.isInteger(numericAmount) ? 0 : 2,
+        maximumFractionDigits: 2
+      });
+
+      let detailSuffix = '';
+      if (entryType === 'CASH') {
+        const bookNo = savedTxRecord.receiptsBookNo || formData.receiptsBookNo || '-';
+        detailSuffix = ` | 5. Receipts Book No: ${bookNo} | 3. Amount: ₹${formattedAmount}`;
+      } else if (entryType === 'CHEQUE') {
+        const chqNo = savedTxRecord.chequeNo || formData.chequeNo || '-';
+        const chqHead = savedTxRecord.head || formData.head || '-';
+        detailSuffix = ` | 2. Cheque No: ${chqNo} | 3. Head: ${chqHead} | 5. Amount: ₹${formattedAmount}`;
+      } else if (entryType === 'ONLINE') {
+        const refNo = savedTxRecord.refNo || formData.refUtrNo || '-';
+        const onlHead = savedTxRecord.head || formData.head || '-';
+        detailSuffix = ` | Ref / UTR No: ${refNo} | Head: ${onlHead} | Amount: ₹${formattedAmount}`;
+      } else if (entryType === 'DEPOSIT') {
+        const slipNo = savedTxRecord.challanNo || formData.payInSlipNo || '-';
+        detailSuffix = ` | Pay-in Slip No: ${slipNo} | Amount: ₹${formattedAmount}`;
+      } else if (entryType === 'DUESHEET') {
+        const dueNo = savedTxRecord.dueSheetNo || formData.dueSheetNo || '-';
+        detailSuffix = ` | Due Sheet No: ${dueNo} | Amount: ₹${formattedAmount}`;
+      }
+
       setMsg({ 
         type: 'success', 
         text: editTransaction
-          ? `✅ Transaction #${savedTxRecord.autoNo || ''} (Transaction ID: ${confirmedDbId}) Updated Successfully!`
-          : `✅ Transaction Saved Successfully – Transaction ID: ${confirmedDbId} | Auto Number: #${savedTxRecord.autoNo}`
+          ? `✅ Transaction #${savedTxRecord.autoNo || ''} (Transaction ID: ${confirmedDbId}) Updated Successfully!${detailSuffix}`
+          : `✅ Transaction Saved Successfully – Transaction ID: ${confirmedDbId} | Auto Number: #${savedTxRecord.autoNo}${detailSuffix}`
       });
 
       // Clear ONLY the UI Form input values for next clean entry (Preserve Date & Head, Auto Number increments)
