@@ -30,6 +30,7 @@ import BankReconciliation from './BankReconciliation';
 import DayClosingView from './DayClosingView';
 import CashBalanceTallyDashboard from './CashBalanceTallyDashboard';
 import BankStatementLetterView from './BankStatementLetterView';
+import MonthlyAbstractDailyView from './MonthlyAbstractDailyView';
 import './AccountsDashboard.css';
 
 const ACCOUNTS_MANAGEMENT_TABS = [
@@ -103,6 +104,8 @@ const AccountsDashboard = ({ initialTab = 'Cash Book' }) => {
       case 'Month Closing':
       case 'Year Closing':
         return <AbstractView reportType={activeTab} />;
+      case '01 TO 30 DAYS':
+        return <MonthlyAbstractDailyView />;
       case 'Cash Book':
         return <CashBookMasterFilter />;
       case 'Tally Dashboard':
@@ -182,6 +185,10 @@ const AccountsDashboard = ({ initialTab = 'Cash Book' }) => {
 
           <a href="#" className={`nav-item ${activeTab === 'Daily Abstract' ? 'active' : ''}`} onClick={(e) => { e.preventDefault(); setActiveTab('Daily Abstract'); }}>
             <FileText size={20} /> Daily Abstract
+          </a>
+
+          <a href="#" className={`nav-item ${activeTab === '01 TO 30 DAYS' ? 'active' : ''}`} onClick={(e) => { e.preventDefault(); setActiveTab('01 TO 30 DAYS'); }}>
+            <CalendarRange size={20} /> 01 TO 30 DAYS
           </a>
 
           <a href="#" className={`nav-item ${activeTab === 'General Bank' ? 'active' : ''}`} onClick={(e) => { e.preventDefault(); setActiveTab('General Bank'); }}>
