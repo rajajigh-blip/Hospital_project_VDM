@@ -696,10 +696,12 @@ public class PatientController {
     }
 
     @PostMapping("/send-diet-email")
-    public ResponseEntity<?> sendDietEmail(@RequestParam(value = "date", required = false) String dateStr) {
+    public ResponseEntity<?> sendDietEmail(
+            @RequestParam(value = "date", required = false) String dateStr,
+            @RequestBody(required = false) java.util.List<java.util.Map<String, Object>> explicitPatients) {
         try {
             java.time.LocalDate date = dateStr != null ? java.time.LocalDate.parse(dateStr) : java.time.LocalDate.now();
-            dietReportService.sendDietReportEmail(date);
+            dietReportService.sendDietReportEmail(date, explicitPatients);
             return ResponseEntity.ok(java.util.Map.of("message", "Diet Report Email successfully sent!"));
         } catch (Exception e) {
             e.printStackTrace();

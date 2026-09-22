@@ -44,14 +44,108 @@ public class DietReportService {
         return ward != null ? ward : "";
     }
 
+    private boolean isHdWard(String ward) {
+        if (ward == null) return false;
+        String lower = ward.toLowerCase();
+        return lower.contains("hd unit") || lower.contains("dialysis");
+    }
+
+    private boolean isEggWard(String ward) {
+        if (ward == null) return false;
+        String lower = ward.toLowerCase();
+        return lower.contains("labour") || 
+               lower.contains("ps ward") || 
+               lower.contains("maternity") || 
+               lower.contains("family welfare") ||
+               ward.contains("மகப்பேறு") ||
+               ward.contains("குடும்பநலம்");
+    }
+
+    private boolean isBabyName(String name) {
+        if (name == null) return false;
+        String lower = name.toLowerCase();
+        return lower.contains("b/o") || lower.contains("baby of");
+    }
+
+    private String formatTime12Hour(Object timeObj) {
+        if (timeObj == null) return "";
+        String str = timeObj.toString().trim();
+        if (str.isEmpty()) return "";
+        if (str.toUpperCase().contains("AM") || str.toUpperCase().contains("PM")) {
+            return str;
+        }
+        try {
+            String[] parts = str.split(":");
+            int hour = Integer.parseInt(parts[0].trim());
+            int minute = parts.length > 1 ? Integer.parseInt(parts[1].trim()) : 0;
+            String ampm = hour >= 12 ? "PM" : "AM";
+            int h12 = hour % 12;
+            if (h12 == 0) h12 = 12;
+            return String.format("%02d:%02d %s", h12, minute, ampm);
+        } catch (Exception e) {
+            return str;
+        }
+    }
+
+    private String formatAgeSex(Object ageObj, Object genderObj) {
+        String ageStr = ageObj != null ? ageObj.toString() : "";
+        String genderStr = "";
+        if (genderObj != null) {
+            String g = genderObj.toString().trim();
+            if (!g.isEmpty()) {
+                genderStr = g.substring(0, 1).toUpperCase();
+            }
+        }
+        return ageStr + " / " + genderStr;
+    }
+
+    private String getDietDateStr(Map<String, Object> p) {
+        Object dd = p.get("dietDate");
+        if (dd != null && !dd.toString().trim().isEmpty()) {
+            return dd.toString().trim();
+        }
+        Object admDateObj = p.get("admissionDate");
+        if (admDateObj == null) return "";
+        try {
+            LocalDate admDate = LocalDate.parse(admDateObj.toString().substring(0, 10));
+            Object admTimeObj = p.get("admissionTime");
+            int mins = 0;
+            if (admTimeObj != null) {
+                String t = admTimeObj.toString().toUpperCase();
+                boolean isPm = t.contains("PM");
+                boolean isAm = t.contains("AM");
+                String digits = t.replaceAll("[^0-9:]", "");
+                String[] parts = digits.split(":");
+                int hh = parts.length > 0 && !parts[0].isEmpty() ? Integer.parseInt(parts[0]) : 0;
+                int mm = parts.length > 1 && !parts[1].isEmpty() ? Integer.parseInt(parts[1]) : 0;
+                if (isPm && hh != 12) hh += 12;
+                if (isAm && hh == 12) hh = 0;
+                mins = hh * 60 + mm;
+            }
+            int addDays = (mins >= 840) ? 2 : 1;
+            return admDate.plusDays(addDays).toString();
+        } catch (Exception e) {
+            return admDateObj.toString();
+        }
+    }
+
     /**
      * Generates a PDF byte array for the diet report on a specific date.
      */
     public byte[] generateDietReportPdf(LocalDate date) throws Exception {
-        List<Map<String, Object>> patients = patientService.getActivePatientsOnDate(date);
+        return generateDietReportPdf(date, null);
+    }
+
+    /**
+     * Generates a PDF byte array for the diet report matching Picture 5 layout.
+     */
+    public byte[] generateDietReportPdf(LocalDate date, List<Map<String, Object>> explicitPatients) throws Exception {
+        List<Map<String, Object>> patients = (explicitPatients != null && !explicitPatients.isEmpty())
+                ? explicitPatients
+                : patientService.getActivePatientsOnDate(date);
         String formattedDate = date.format(DateTimeFormatter.ofPattern("dd-MM-yyyy"));
 
-        Document document = new Document(PageSize.A4, 36, 36, 36, 36);
+        Document document = new Document(PageSize.A4.rotate(), 15, 15, 20, 20);
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         PdfWriter.getInstance(document, out);
         document.open();
@@ -61,105 +155,115 @@ public class DietReportService {
         banner.setWidthPercentage(100);
         
         PdfPCell titleCell = new PdfPCell(new Paragraph("INPATIENTS FOOD SUPPLY CALCULATION", 
-                FontFactory.getFont(FontFactory.HELVETICA_BOLD, 16, Font.BOLD, Color.WHITE)));
+                FontFactory.getFont(FontFactory.HELVETICA_BOLD, 15, Font.BOLD, Color.WHITE)));
         titleCell.setBackgroundColor(new Color(15, 59, 140)); // #0f3b8c
         titleCell.setHorizontalAlignment(Element.ALIGN_CENTER);
-        titleCell.setPadding(10);
+        titleCell.setPadding(8);
         titleCell.setBorder(Rectangle.NO_BORDER);
         banner.addCell(titleCell);
 
         PdfPCell subtitleCell = new PdfPCell(new Paragraph(
                 "Date: " + formattedDate + " (As of 2:00 PM)    |    Hospital: Government Hospital, Virudhachalam", 
-                FontFactory.getFont(FontFactory.HELVETICA_BOLD, 10, Font.BOLD, Color.WHITE)));
+                FontFactory.getFont(FontFactory.HELVETICA_BOLD, 9, Font.BOLD, Color.WHITE)));
         subtitleCell.setBackgroundColor(new Color(15, 59, 140));
         subtitleCell.setHorizontalAlignment(Element.ALIGN_CENTER);
-        subtitleCell.setPadding(8);
+        subtitleCell.setPadding(6);
         subtitleCell.setBorder(Rectangle.NO_BORDER);
         banner.addCell(subtitleCell);
         
         document.add(banner);
-        document.add(new Paragraph("\n"));
+        document.add(new Paragraph(" "));
 
-        // 2. Patients Details Table
-        float[] columnWidths = {3f, 10f, 12f, 5f, 5f, 4f, 9f};
+        // 2. Patients Details Table - 12 Columns matching Picture 5 exactly
+        float[] columnWidths = {3.5f, 7.5f, 13.5f, 5.5f, 14f, 7.5f, 6.5f, 7.5f, 5.5f, 5.5f, 5f, 18.5f};
         PdfPTable table = new PdfPTable(columnWidths);
         table.setWidthPercentage(100);
+        table.setHeaderRows(1);
 
-        String[] headers = {"S.No.", "Ward", "Patient Name", "Diet Req.", "Self Food", "Egg", "Remarks"};
+        String[] headers = {"Sl.No", "IP No.", "Patient Name", "Age / Sex", "Ward Name", "Adm Date", "Time", "Diet Date", "Diet Req", "Self Food", "Egg", "Remarks"};
         for (String header : headers) {
             PdfPCell cell = new PdfPCell(new Paragraph(header, 
-                    FontFactory.getFont(FontFactory.HELVETICA_BOLD, 10, Font.BOLD, new Color(15, 59, 140))));
+                    FontFactory.getFont(FontFactory.HELVETICA_BOLD, 8.5f, Font.BOLD, new Color(15, 59, 140))));
             cell.setBackgroundColor(new Color(241, 245, 249)); // #f1f5f9
-            cell.setHorizontalAlignment(Element.ALIGN_CENTER);
-            cell.setPadding(6);
+            cell.setHorizontalAlignment(
+                (header.equals("Patient Name") || header.equals("Ward Name") || header.equals("Remarks")) 
+                    ? Element.ALIGN_LEFT : Element.ALIGN_CENTER
+            );
+            cell.setPadding(5);
             cell.setBorderColor(new Color(203, 213, 225));
             table.addCell(cell);
         }
 
         if (patients.isEmpty()) {
             PdfPCell emptyCell = new PdfPCell(new Paragraph("No active inpatients found for this date.", 
-                    FontFactory.getFont(FontFactory.HELVETICA, 10)));
-            emptyCell.setColspan(7);
+                    FontFactory.getFont(FontFactory.HELVETICA, 9)));
+            emptyCell.setColspan(12);
             emptyCell.setHorizontalAlignment(Element.ALIGN_CENTER);
             emptyCell.setPadding(15);
             table.addCell(emptyCell);
         } else {
             int sNo = 1;
             for (Map<String, Object> p : patients) {
-                String patientId = (String) p.get("patientId");
-                String patientName = (String) p.get("patientName");
-                String wardName = (String) p.get("wardName");
-                Boolean dietReq = (Boolean) p.get("dietRequired");
-                Boolean selfFood = (Boolean) p.get("selfFood");
-                Boolean eggReq = (Boolean) p.get("eggRequired");
-                String remarks = (String) p.get("dietRemarks");
+                String patientId = p.get("patientId") != null ? p.get("patientId").toString() : "";
+                String patientName = p.get("patientName") != null ? p.get("patientName").toString() : "";
+                String wardName = p.get("wardName") != null ? p.get("wardName").toString() : "";
+                Object ageObj = p.get("age");
+                Object genderObj = p.get("gender");
+                String ageSex = formatAgeSex(ageObj, genderObj);
+                String admDate = p.get("admissionDate") != null ? p.get("admissionDate").toString() : "N/A";
+                String admTime = formatTime12Hour(p.get("admissionTime"));
+                String dietDate = getDietDateStr(p);
 
-                // Check for HD unit override
-                boolean isHd = "HD Unit".equalsIgnoreCase(wardName);
-                if (isHd) {
-                    dietReq = false;
-                    selfFood = true;
-                    eggReq = false;
-                }
+                boolean isHd = isHdWard(wardName);
+                boolean isSncu = "SNCU".equalsIgnoreCase(wardName);
+                boolean isBaby = isBabyName(patientName);
+                boolean noDietAllowed = isHd || isSncu || isBaby;
 
-                // Check for egg allowance override
-                boolean isEggAllowed = "Labour Ward".equalsIgnoreCase(wardName) || 
-                                       "PS Ward".equalsIgnoreCase(wardName) || 
-                                       "Family Welfare Ward".equalsIgnoreCase(wardName);
-                if (!isEggAllowed || isBabyName(patientName)) {
-                    eggReq = false;
-                }
+                boolean dietReq = noDietAllowed ? false : Boolean.TRUE.equals(p.get("dietRequired"));
+                boolean selfFood = noDietAllowed ? true : Boolean.TRUE.equals(p.get("selfFood"));
 
-                table.addCell(createCell(String.valueOf(sNo++), Element.ALIGN_CENTER));
-                table.addCell(createCell(getDisplayWardName(wardName), Element.ALIGN_LEFT));
-                table.addCell(createCell(patientName, Element.ALIGN_LEFT));
-                table.addCell(createCell(Boolean.TRUE.equals(dietReq) ? "[ X ]" : "[   ]", Element.ALIGN_CENTER));
-                table.addCell(createCell(Boolean.TRUE.equals(selfFood) ? "[ X ]" : "[   ]", Element.ALIGN_CENTER));
-                table.addCell(createCell(Boolean.TRUE.equals(eggReq) ? "[ X ]" : "[   ]", Element.ALIGN_CENTER));
-                table.addCell(createCell(remarks != null ? remarks : "", Element.ALIGN_LEFT));
+                boolean isEggAllowed = isEggWard(wardName);
+                boolean eggReq = (isEggAllowed && !isBaby && !noDietAllowed) ? Boolean.TRUE.equals(p.get("eggRequired")) : false;
+
+                String remarks = p.get("dietRemarks") != null ? p.get("dietRemarks").toString() : "";
+
+                table.addCell(createCell(String.valueOf(sNo++), Element.ALIGN_CENTER, 8));
+                table.addCell(createCell(patientId, Element.ALIGN_CENTER, 8));
+                table.addCell(createCell(patientName, Element.ALIGN_LEFT, 8));
+                table.addCell(createCell(ageSex, Element.ALIGN_CENTER, 8));
+                table.addCell(createCell(getDisplayWardName(wardName), Element.ALIGN_LEFT, 8));
+                table.addCell(createCell(admDate, Element.ALIGN_CENTER, 8));
+                table.addCell(createCell(admTime, Element.ALIGN_CENTER, 8));
+                table.addCell(createCellBold(dietDate, Element.ALIGN_CENTER, 8));
+                table.addCell(createCell(dietReq ? "[ X ]" : "[   ]", Element.ALIGN_CENTER, 8));
+                table.addCell(createCell(selfFood ? "[ X ]" : "[   ]", Element.ALIGN_CENTER, 8));
+                table.addCell(createCell(eggReq ? "[ X ]" : "[   ]", Element.ALIGN_CENTER, 8));
+                table.addCell(createCell(remarks, Element.ALIGN_LEFT, 8));
             }
         }
         document.add(table);
-        document.add(new Paragraph("\n"));
+        document.add(new Paragraph(" "));
 
         // 3. Abstract Section
         Paragraph absTitle = new Paragraph("Ward-wise Abstract", 
-                FontFactory.getFont(FontFactory.HELVETICA_BOLD, 12, Font.BOLD, new Color(15, 59, 140)));
+                FontFactory.getFont(FontFactory.HELVETICA_BOLD, 11, Font.BOLD, new Color(15, 59, 140)));
         absTitle.setAlignment(Element.ALIGN_CENTER);
         document.add(absTitle);
-        document.add(new Paragraph("\n"));
+        document.add(new Paragraph(" "));
 
-        float[] absWidths = {12f, 6f, 6f, 6f, 6f};
+        float[] absWidths = {22f, 10f, 10f, 10f, 10f};
         PdfPTable absTable = new PdfPTable(absWidths);
-        absTable.setWidthPercentage(100);
+        absTable.setWidthPercentage(80);
+        absTable.setHorizontalAlignment(Element.ALIGN_CENTER);
+        absTable.setHeaderRows(1);
 
         String[] absHeaders = {"Ward", "Total Patients", "Diet Required", "Self Food", "Egg"};
         for (String header : absHeaders) {
             PdfPCell cell = new PdfPCell(new Paragraph(header, 
-                    FontFactory.getFont(FontFactory.HELVETICA_BOLD, 10, Font.BOLD, new Color(15, 59, 140))));
+                    FontFactory.getFont(FontFactory.HELVETICA_BOLD, 9, Font.BOLD, new Color(15, 59, 140))));
             cell.setBackgroundColor(new Color(248, 250, 252)); // #f8fafc
-            cell.setHorizontalAlignment(Element.ALIGN_CENTER);
-            cell.setPadding(6);
+            cell.setHorizontalAlignment(header.equals("Ward") ? Element.ALIGN_LEFT : Element.ALIGN_CENTER);
+            cell.setPadding(5);
             cell.setBorderColor(new Color(203, 213, 225));
             absTable.addCell(cell);
         }
@@ -182,24 +286,24 @@ public class DietReportService {
             int self = 0;
             int egg = 0;
 
-            boolean isHd = "HD Unit".equalsIgnoreCase(ward);
-            boolean isEggAllowed = "Labour Ward".equalsIgnoreCase(ward) || 
-                                   "PS Ward".equalsIgnoreCase(ward) || 
-                                   "Family Welfare Ward".equalsIgnoreCase(ward);
+            boolean noDietWard = isHdWard(ward) || "SNCU".equalsIgnoreCase(ward);
+            boolean isEggAllowed = isEggWard(ward);
 
             for (Map<String, Object> p : patients) {
                 String pWardRaw = (String) p.get("wardName");
                 String pWard = pWardRaw != null && !pWardRaw.trim().isEmpty() ? pWardRaw.trim() : "Unassigned";
-                boolean matches = pWard.equals(ward);
-                
-                if (matches) {
+                if (pWard.equalsIgnoreCase(ward)) {
                     total++;
-                    if (isHd) {
+                    String pName = (String) p.get("patientName");
+                    boolean isBaby = isBabyName(pName);
+                    boolean noDietAllowed = noDietWard || isBaby;
+
+                    if (noDietAllowed) {
                         self++;
                     } else {
                         if (Boolean.TRUE.equals(p.get("dietRequired"))) diet++;
                         if (Boolean.TRUE.equals(p.get("selfFood"))) self++;
-                        if (isEggAllowed && Boolean.TRUE.equals(p.get("eggRequired")) && !isBabyName((String) p.get("patientName"))) egg++;
+                        if (isEggAllowed && Boolean.TRUE.equals(p.get("eggRequired"))) egg++;
                     }
                 }
             }
@@ -209,34 +313,34 @@ public class DietReportService {
             grandTotalSelf += self;
             grandTotalEgg += egg;
 
-            absTable.addCell(createCell(getDisplayWardName(ward), Element.ALIGN_LEFT));
-            absTable.addCell(createCell(String.valueOf(total), Element.ALIGN_CENTER));
-            absTable.addCell(createCell(String.valueOf(diet), Element.ALIGN_CENTER));
-            absTable.addCell(createCell(String.valueOf(self), Element.ALIGN_CENTER));
-            absTable.addCell(createCell(String.valueOf(egg), Element.ALIGN_CENTER));
+            absTable.addCell(createCell(getDisplayWardName(ward), Element.ALIGN_LEFT, 8.5f));
+            absTable.addCell(createCell(String.valueOf(total), Element.ALIGN_CENTER, 8.5f));
+            absTable.addCell(createCellBold(String.valueOf(diet), Element.ALIGN_CENTER, 8.5f));
+            absTable.addCell(createCell(String.valueOf(self), Element.ALIGN_CENTER, 8.5f));
+            absTable.addCell(createCell(String.valueOf(egg), Element.ALIGN_CENTER, 8.5f));
         }
 
         // Grand Total row
-        PdfPCell gtLabelCell = new PdfPCell(new Paragraph("Grand Total", 
-                FontFactory.getFont(FontFactory.HELVETICA_BOLD, 10, Font.BOLD, new Color(15, 59, 140))));
+        PdfPCell gtLabelCell = new PdfPCell(new Paragraph("Total", 
+                FontFactory.getFont(FontFactory.HELVETICA_BOLD, 9, Font.BOLD, new Color(15, 59, 140))));
         gtLabelCell.setBackgroundColor(new Color(241, 245, 249));
-        gtLabelCell.setPadding(6);
+        gtLabelCell.setPadding(5);
         gtLabelCell.setBorderColor(new Color(203, 213, 225));
         absTable.addCell(gtLabelCell);
 
-        absTable.addCell(createCellBold(String.valueOf(grandTotalPatients), Element.ALIGN_CENTER));
-        absTable.addCell(createCellBold(String.valueOf(grandTotalDiet), Element.ALIGN_CENTER));
-        absTable.addCell(createCellBold(String.valueOf(grandTotalSelf), Element.ALIGN_CENTER));
-        absTable.addCell(createCellBold(String.valueOf(grandTotalEgg), Element.ALIGN_CENTER));
+        absTable.addCell(createCellBold(String.valueOf(grandTotalPatients), Element.ALIGN_CENTER, 9));
+        absTable.addCell(createCellBold(String.valueOf(grandTotalDiet), Element.ALIGN_CENTER, 9));
+        absTable.addCell(createCellBold(String.valueOf(grandTotalSelf), Element.ALIGN_CENTER, 9));
+        absTable.addCell(createCellBold(String.valueOf(grandTotalEgg), Element.ALIGN_CENTER, 9));
 
         document.add(absTable);
-        document.add(new Paragraph("\n\n\n"));
+        document.add(new Paragraph(" \n"));
 
         // 4. Signature Block
         PdfPTable sigTable = new PdfPTable(1);
-        sigTable.setWidthPercentage(100);
+        sigTable.setWidthPercentage(90);
         PdfPCell sigCell = new PdfPCell(new Paragraph("Signature of Nursing Superintendent\n\n___________________", 
-                FontFactory.getFont(FontFactory.HELVETICA_BOLD, 10, Font.BOLD)));
+                FontFactory.getFont(FontFactory.HELVETICA_BOLD, 9.5f, Font.BOLD)));
         sigCell.setHorizontalAlignment(Element.ALIGN_RIGHT);
         sigCell.setBorder(Rectangle.NO_BORDER);
         sigTable.addCell(sigCell);
@@ -246,25 +350,19 @@ public class DietReportService {
         return out.toByteArray();
     }
 
-    private boolean isBabyName(String name) {
-        if (name == null) return false;
-        String lower = name.toLowerCase();
-        return lower.contains("b/o") || lower.contains("baby of");
-    }
-
-    private PdfPCell createCell(String text, int alignment) {
-        PdfPCell cell = new PdfPCell(new Paragraph(text, FontFactory.getFont(FontFactory.HELVETICA, 9)));
+    private PdfPCell createCell(String text, int alignment, float fontSize) {
+        PdfPCell cell = new PdfPCell(new Paragraph(text != null ? text : "", FontFactory.getFont(FontFactory.HELVETICA, fontSize)));
         cell.setHorizontalAlignment(alignment);
-        cell.setPadding(5);
+        cell.setPadding(4);
         cell.setBorderColor(new Color(203, 213, 225));
         return cell;
     }
 
-    private PdfPCell createCellBold(String text, int alignment) {
-        PdfPCell cell = new PdfPCell(new Paragraph(text, FontFactory.getFont(FontFactory.HELVETICA_BOLD, 9, Font.BOLD)));
-        cell.setBackgroundColor(new Color(241, 245, 249));
+    private PdfPCell createCellBold(String text, int alignment, float fontSize) {
+        PdfPCell cell = new PdfPCell(new Paragraph(text != null ? text : "", FontFactory.getFont(FontFactory.HELVETICA_BOLD, fontSize, Font.BOLD)));
+        cell.setBackgroundColor(new Color(248, 250, 252));
         cell.setHorizontalAlignment(alignment);
-        cell.setPadding(5);
+        cell.setPadding(4);
         cell.setBorderColor(new Color(203, 213, 225));
         return cell;
     }
@@ -273,7 +371,14 @@ public class DietReportService {
      * Sends the diet report email for a specific date to the configured addresses.
      */
     public void sendDietReportEmail(LocalDate date) throws Exception {
-        byte[] pdfBytes = generateDietReportPdf(date);
+        sendDietReportEmail(date, null);
+    }
+
+    /**
+     * Sends the diet report email for a specific date with optional explicit patient records.
+     */
+    public void sendDietReportEmail(LocalDate date, List<Map<String, Object>> explicitPatients) throws Exception {
+        byte[] pdfBytes = generateDietReportPdf(date, explicitPatients);
         String formattedDate = date.format(DateTimeFormatter.ofPattern("dd-MM-yyyy"));
 
         MimeMessage message = mailSender.createMimeMessage();

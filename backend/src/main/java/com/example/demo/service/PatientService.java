@@ -1750,19 +1750,21 @@ public class PatientService {
     private void dummyKeepImports(PreparedStatement ps, Statement st, KeyHolder kh, GeneratedKeyHolder gkh) {}
 
     public java.util.List<java.util.Map<String, Object>> getActivePatientsOnDate(java.time.LocalDate date) {
-        String sql = "SELECT m.patient_id, m.patient_name, m.ward_name, m.gender, m.age, " +
-                     "       m.admission_date, m.admission_time, " +
-                     "       COALESCE(m.diet_required, true) as diet_required, " +
-                     "       COALESCE(m.self_food, false) as self_food, " +
-                     "       COALESCE(m.egg_required, true) as egg_required, " +
-                     "       COALESCE(m.diet_remarks, '') as diet_remarks " +
-                     "FROM master_admission_table_of_patients m " +
-                     "LEFT JOIN discharge_entry d ON m.patient_id = d.custom_patient_id " +
-                     "WHERE (m.admission_date < ? OR (m.admission_date = ? AND m.admission_time <= '14:00:00')) " +
-                     "  AND (d.custom_patient_id IS NULL OR d.discharge_date > ? OR (d.discharge_date = ? AND d.discharge_time > '14:00:00')) " +
-                     "ORDER BY m.ward_name, m.patient_name";
+        String sql = "SELECT p.patient_id, p.patient_name, p.ward_name, p.gender, p.age, " +
+                     "       COALESCE(p.admission_date, m.admission_date) as admission_date, " +
+                     "       COALESCE(p.admission_time, m.admission_time) as admission_time, " +
+                     "       COALESCE(p.diet_required, m.diet_required, true) as diet_required, " +
+                     "       COALESCE(p.self_food, m.self_food, false) as self_food, " +
+                     "       COALESCE(p.egg_required, m.egg_required, true) as egg_required, " +
+                     "       COALESCE(p.diet_remarks, m.diet_remarks, '') as diet_remarks " +
+                     "FROM active_patients p " +
+                     "LEFT JOIN master_admission_table_of_patients m ON p.patient_id = m.patient_id " +
+                     "LEFT JOIN discharge_entry d ON p.patient_id = d.custom_patient_id AND (d.discharge_number IS NULL OR d.discharge_number NOT LIKE '%-Re admitted%') " +
+                     "WHERE COALESCE(UPPER(p.status), 'ADMITTED') <> 'DISCHARGED' " +
+                     "  AND d.custom_patient_id IS NULL " +
+                     "ORDER BY p.ward_name, p.patient_name";
                      
-        return jdbcTemplate.query(sql, (rs, rowNum) -> {
+        java.util.List<java.util.Map<String, Object>> rawList = jdbcTemplate.query(sql, (rs, rowNum) -> {
             java.util.Map<String, Object> map = new java.util.HashMap<>();
             map.put("patientId", rs.getString("patient_id"));
             map.put("patientName", rs.getString("patient_name"));
@@ -1776,7 +1778,101 @@ public class PatientService {
             map.put("eggRequired", rs.getBoolean("egg_required"));
             map.put("dietRemarks", rs.getString("diet_remarks"));
             return map;
-        }, date, date, date, date);
+        });
+
+        if (rawList.isEmpty()) {
+            String fallbackSql = "SELECT m.patient_id, m.patient_name, m.ward_name, m.gender, m.age, " +
+                         "       m.admission_date, m.admission_time, " +
+                         "       COALESCE(m.diet_required, true) as diet_required, " +
+                         "       COALESCE(m.self_food, false) as self_food, " +
+                         "       COALESCE(m.egg_required, true) as egg_required, " +
+                         "       COALESCE(m.diet_remarks, '') as diet_remarks " +
+                         "FROM master_admission_table_of_patients m " +
+                         "LEFT JOIN discharge_entry d ON m.patient_id = d.custom_patient_id AND (d.discharge_number IS NULL OR d.discharge_number NOT LIKE '%-Re admitted%') " +
+                         "WHERE d.custom_patient_id IS NULL " +
+                         "ORDER BY m.ward_name, m.patient_name";
+            rawList = jdbcTemplate.query(fallbackSql, (rs, rowNum) -> {
+                java.util.Map<String, Object> map = new java.util.HashMap<>();
+                map.put("patientId", rs.getString("patient_id"));
+                map.put("patientName", rs.getString("patient_name"));
+                map.put("wardName", rs.getString("ward_name"));
+                map.put("gender", rs.getString("gender"));
+                map.put("age", rs.getInt("age"));
+                map.put("admissionDate", rs.getDate("admission_date") != null ? rs.getDate("admission_date").toString() : null);
+                map.put("admissionTime", rs.getTime("admission_time") != null ? rs.getTime("admission_time").toString() : null);
+                map.put("dietRequired", rs.getBoolean("diet_required"));
+                map.put("selfFood", rs.getBoolean("self_food"));
+                map.put("eggRequired", rs.getBoolean("egg_required"));
+                map.put("dietRemarks", rs.getString("diet_remarks"));
+                return map;
+            });
+        }
+
+        // Apply Diet Start Date rule (dietStartDate <= date)
+        java.util.List<java.util.Map<String, Object>> filteredList = new java.util.ArrayList<>();
+        for (java.util.Map<String, Object> p : rawList) {
+            String admDateStr = (String) p.get("admissionDate");
+            String admTimeStr = (String) p.get("admissionTime");
+            
+            if (admDateStr == null || admDateStr.trim().isEmpty()) {
+                p.put("dietDate", "");
+                filteredList.add(p);
+                continue;
+            }
+            
+            java.time.LocalDate admDate;
+            try {
+                admDate = java.time.LocalDate.parse(admDateStr.substring(0, 10));
+            } catch (Exception e) {
+                p.put("dietDate", admDateStr);
+                filteredList.add(p);
+                continue;
+            }
+
+            int mins = 0;
+            if (admTimeStr != null && !admTimeStr.trim().isEmpty()) {
+                try {
+                    String t = admTimeStr.toUpperCase();
+                    boolean isPm = t.contains("PM");
+                    boolean isAm = t.contains("AM");
+                    String digits = t.replaceAll("[^0-9:]", "");
+                    String[] parts = digits.split(":");
+                    int hh = parts.length > 0 && !parts[0].isEmpty() ? Integer.parseInt(parts[0]) : 0;
+                    int mm = parts.length > 1 && !parts[1].isEmpty() ? Integer.parseInt(parts[1]) : 0;
+                    if (isPm && hh != 12) hh += 12;
+                    if (isAm && hh == 12) hh = 0;
+                    mins = hh * 60 + mm;
+                } catch (Exception e) {}
+            }
+
+            int addDays = (mins >= 840) ? 2 : 1; // 840 mins = 14:00 (2:00 PM)
+            java.time.LocalDate dietStart = admDate.plusDays(addDays);
+            
+            if (date != null && dietStart.isAfter(date)) {
+                // Diet has not started yet on the selected date
+                continue;
+            }
+
+            p.put("dietDate", dietStart.toString());
+            filteredList.add(p);
+        }
+
+        // Sort by Ward Name, then Patient Name
+        filteredList.sort((a, b) -> {
+            String wA = (String) a.get("wardName");
+            String wB = (String) b.get("wardName");
+            if (wA == null) wA = "";
+            if (wB == null) wB = "";
+            int cmp = wA.compareToIgnoreCase(wB);
+            if (cmp != 0) return cmp;
+            String nA = (String) a.get("patientName");
+            String nB = (String) b.get("patientName");
+            if (nA == null) nA = "";
+            if (nB == null) nB = "";
+            return nA.compareToIgnoreCase(nB);
+        });
+
+        return filteredList;
     }
 
     @Transactional

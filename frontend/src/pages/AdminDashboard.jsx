@@ -12814,8 +12814,26 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
   const handleSendEmail = async () => {
     setIsSendingEmail(true);
     try {
+      const payloadList = Array.isArray(patients) && patients.length > 0 ? patients.map(p => ({
+        patientId: p.patientId,
+        patientName: p.patientName,
+        wardName: p.wardName,
+        age: p.age,
+        gender: p.gender,
+        admissionDate: p.admissionDate,
+        admissionTime: p.admissionTime,
+        dietRequired: p.dietRequired,
+        selfFood: p.selfFood,
+        eggRequired: p.eggRequired,
+        dietRemarks: p.dietRemarks
+      })) : null;
+
       const response = await fetch(`${API_BASE_URL}/api/patients/send-diet-email?date=${selectedDate}`, {
-        method: 'POST'
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: payloadList ? JSON.stringify(payloadList) : undefined
       });
       if (!response.ok) {
         const errData = await response.json().catch(() => ({}));
