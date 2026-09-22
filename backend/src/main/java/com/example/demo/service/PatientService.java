@@ -451,7 +451,135 @@ public class PatientService {
     }
 
     @org.springframework.transaction.annotation.Transactional
+    public int purgeDischargedFromActivePatients() {
+        int totalDeleted = 0;
+        try {
+            // Rule 1: Delete any records in active_patients where status is marked DISCHARGED or COMPLETED
+            totalDeleted += jdbcTemplate.update(
+                "DELETE FROM active_patients WHERE COALESCE(UPPER(status), '') IN ('DISCHARGED', 'COMPLETED')"
+            );
+
+            // Rule 2: Delete from active_patients if master_admission_table_of_patients has status DISCHARGED
+            totalDeleted += jdbcTemplate.update(
+                "DELETE FROM active_patients a WHERE EXISTS (" +
+                "  SELECT 1 FROM master_admission_table_of_patients m " +
+                "  WHERE (m.patient_id = a.patient_id " +
+                "     OR (m.patient_id IS NOT NULL AND a.patient_id LIKE CONCAT('%-', m.patient_id)) " +
+                "     OR (a.patient_id IS NOT NULL AND m.patient_id LIKE CONCAT('%-', a.patient_id))) " +
+                "    AND UPPER(COALESCE(m.status, '')) IN ('DISCHARGED', 'COMPLETED')" +
+                ")"
+            );
+
+            // Rule 3: Delete from active_patients if present in discharge_entry (and not re-admitted)
+            totalDeleted += jdbcTemplate.update(
+                "DELETE FROM active_patients a WHERE EXISTS (" +
+                "  SELECT 1 FROM discharge_entry d " +
+                "  WHERE (d.custom_patient_id = a.patient_id " +
+                "     OR (d.custom_patient_id IS NOT NULL AND a.patient_id LIKE CONCAT('%-', d.custom_patient_id)) " +
+                "     OR (a.patient_id IS NOT NULL AND d.custom_patient_id LIKE CONCAT('%-', a.patient_id)) " +
+                "     OR (d.patient_db_id IS NOT NULL AND d.patient_db_id = a.id)) " +
+                "    AND (d.discharge_number IS NULL OR d.discharge_number NOT LIKE '%-Re admitted%')" +
+                ")"
+            );
+
+            // Rule 4: Delete from active_patients if present in any destination discharge table (and not re-admitted)
+            String[] destTables = {"general_side_discharge", "mlc_discharge", "death_discharge", "maternity_block_discharge", "insurance_block_discharge", "x6", "x7"};
+            for (String tbl : destTables) {
+                try {
+                    totalDeleted += jdbcTemplate.update(
+                        "DELETE FROM active_patients a WHERE EXISTS (" +
+                        "  SELECT 1 FROM " + tbl + " t " +
+                        "  WHERE (t.custom_patient_id = a.patient_id " +
+                        "     OR (t.custom_patient_id IS NOT NULL AND a.patient_id LIKE CONCAT('%-', t.custom_patient_id)) " +
+                        "     OR (a.patient_id IS NOT NULL AND t.custom_patient_id LIKE CONCAT('%-', a.patient_id)) " +
+                        "     OR (t.patient_db_id IS NOT NULL AND t.patient_db_id = a.id)) " +
+                        ") AND NOT EXISTS (" +
+                        "  SELECT 1 FROM discharge_entry d " +
+                        "  WHERE (d.custom_patient_id = a.patient_id " +
+                        "     OR (d.custom_patient_id IS NOT NULL AND a.patient_id LIKE CONCAT('%-', d.custom_patient_id)) " +
+                        "     OR (a.patient_id IS NOT NULL AND d.custom_patient_id LIKE CONCAT('%-', a.patient_id)) " +
+                        "     OR (d.patient_db_id IS NOT NULL AND d.patient_db_id = a.id)) " +
+                        "    AND d.discharge_number LIKE '%-Re admitted%'" +
+                        ")"
+                    );
+                } catch (Exception ignored) {}
+            }
+
+            if (totalDeleted > 0) {
+                System.out.println("Strict Business Rule: Purged " + totalDeleted + " discharged patient records from active_patients.");
+            }
+        } catch (Exception e) {
+            System.err.println("Notice on purgeDischargedFromActivePatients: " + e.getMessage());
+        }
+        return totalDeleted;
+    }
+
+    public java.util.Set<String> getAllDischargedPatientIds() {
+        java.util.Set<String> set = new java.util.HashSet<>();
+        try {
+            // From master admissions marked DISCHARGED
+            java.util.List<String> masterIds = jdbcTemplate.queryForList(
+                "SELECT patient_id FROM master_admission_table_of_patients WHERE UPPER(COALESCE(status, '')) IN ('DISCHARGED', 'COMPLETED')",
+                String.class
+            );
+            for (String id : masterIds) {
+                if (id != null && !id.trim().isEmpty()) {
+                    set.add(id.trim());
+                    if (id.contains("-")) set.add(id.substring(id.lastIndexOf("-") + 1).trim());
+                }
+            }
+
+            // From discharge_entry where not re-admitted
+            java.util.List<String> dischargeIds = jdbcTemplate.queryForList(
+                "SELECT custom_patient_id FROM discharge_entry WHERE custom_patient_id IS NOT NULL AND (discharge_number IS NULL OR discharge_number NOT LIKE '%-Re admitted%')",
+                String.class
+            );
+            for (String id : dischargeIds) {
+                if (id != null && !id.trim().isEmpty()) {
+                    set.add(id.trim());
+                    if (id.contains("-")) set.add(id.substring(id.lastIndexOf("-") + 1).trim());
+                }
+            }
+
+            // From destination discharge tables
+            String[] destTables = {"general_side_discharge", "mlc_discharge", "death_discharge", "maternity_block_discharge", "insurance_block_discharge", "x6", "x7"};
+            for (String tbl : destTables) {
+                try {
+                    java.util.List<String> tblIds = jdbcTemplate.queryForList(
+                        "SELECT custom_patient_id FROM " + tbl + " WHERE custom_patient_id IS NOT NULL",
+                        String.class
+                    );
+                    for (String id : tblIds) {
+                        if (id != null && !id.trim().isEmpty()) {
+                            set.add(id.trim());
+                            if (id.contains("-")) set.add(id.substring(id.lastIndexOf("-") + 1).trim());
+                        }
+                    }
+                } catch (Exception ignored) {}
+            }
+
+            // Remove any patients that are currently re-admitted
+            java.util.List<String> reAdmitted = jdbcTemplate.queryForList(
+                "SELECT custom_patient_id FROM discharge_entry WHERE discharge_number LIKE '%-Re admitted%'",
+                String.class
+            );
+            for (String r : reAdmitted) {
+                if (r != null) {
+                    set.remove(r.trim());
+                    if (r.contains("-")) set.remove(r.substring(r.lastIndexOf("-") + 1).trim());
+                }
+            }
+        } catch (Exception e) {
+            System.err.println("Error getting discharged patient IDs: " + e.getMessage());
+        }
+        return set;
+    }
+
+    @org.springframework.transaction.annotation.Transactional
     public int syncActivePatientsFromMaster() {
+        // Purge any discharged patients before syncing
+        purgeDischargedFromActivePatients();
+
         String sql = "INSERT INTO active_patients (" +
             "patient_id, patient_name, age, mother_name, admission_date, admission_time, " +
             "ward_name, mobile_no, aadhar_no, occupation, income, address, case_type, " +
@@ -466,12 +594,15 @@ public class PatientService {
             "m.date_of_birth, m.time_of_birth, m.birth_weight, m.baby_length, m.head_circumference, " +
             "m.delivery_type, m.place_of_birth, m.diet_required, m.self_food, m.egg_required, m.diet_remarks " +
             "FROM master_admission_table_of_patients m " +
-            "WHERE COALESCE(UPPER(m.status), 'ADMITTED') <> 'DISCHARGED' " +
+            "WHERE COALESCE(UPPER(m.status), 'ADMITTED') NOT IN ('DISCHARGED', 'COMPLETED') " +
             "AND NOT EXISTS (" +
             "    SELECT 1 FROM discharge_entry d " +
-            "    WHERE d.custom_patient_id IS NOT NULL " +
-            "      AND d.custom_patient_id = m.patient_id " +
-            "      AND (d.discharge_number IS NULL OR d.discharge_number NOT LIKE '%-Re admitted%')" +
+            "    WHERE (" +
+            "      d.custom_patient_id = m.patient_id " +
+            "      OR (d.custom_patient_id IS NOT NULL AND m.patient_id LIKE CONCAT('%-', d.custom_patient_id)) " +
+            "      OR (m.patient_id IS NOT NULL AND d.custom_patient_id LIKE CONCAT('%-', m.patient_id)) " +
+            "    )" +
+            "    AND (d.discharge_number IS NULL OR d.discharge_number NOT LIKE '%-Re admitted%')" +
             ") " +
             "AND NOT EXISTS (" +
             "    SELECT 1 FROM active_patients a " +
@@ -480,6 +611,7 @@ public class PatientService {
         try {
             int inserted = jdbcTemplate.update(sql);
             System.out.println("Fast synced " + inserted + " active patients from master table.");
+            purgeDischargedFromActivePatients();
             return inserted;
         } catch (Exception e) {
             System.err.println("Error fast syncing active patients from master: " + e.getMessage());
@@ -591,9 +723,11 @@ public class PatientService {
     }
 
     public java.util.List<Patient> getAllPatients() {
+        purgeDischargedFromActivePatients();
         org.springframework.data.domain.Page<Patient> pageRes = patientRepository.findActivePatientsPaginatedAll(org.springframework.data.domain.Pageable.unpaged());
         if (pageRes.isEmpty()) {
             syncActivePatientsFromMaster();
+            purgeDischargedFromActivePatients();
             pageRes = patientRepository.findActivePatientsPaginatedAll(org.springframework.data.domain.Pageable.unpaged());
         }
         return pageRes.getContent();
@@ -855,6 +989,9 @@ public class PatientService {
     }
 
     public org.springframework.data.domain.Page<Patient> getActivePatientsPaginated(String query, int page, int size) {
+        // Enforce Strict Business Rule: Discharged patients must NEVER appear in active patients list
+        purgeDischargedFromActivePatients();
+
         org.springframework.data.domain.Pageable pageable = org.springframework.data.domain.PageRequest.of(page, size, org.springframework.data.domain.Sort.by(org.springframework.data.domain.Sort.Direction.DESC, "id"));
         org.springframework.data.domain.Page<Patient> result;
         if (query != null && !query.trim().isEmpty()) {
@@ -864,6 +1001,7 @@ public class PatientService {
         }
         if (result.isEmpty() && (query == null || query.trim().isEmpty())) {
             syncActivePatientsFromMaster();
+            purgeDischargedFromActivePatients();
             result = patientRepository.findActivePatientsPaginatedAll(pageable);
         }
         return result;
@@ -1372,8 +1510,18 @@ public class PatientService {
             throw new RuntimeException("Replication failed: " + e.getMessage());
         }
 
-        // Step 4: DELETE patient from active patients table
-        jdbcTemplate.update("DELETE FROM active_patients WHERE patient_id = ?", patientId);
+        // Step 4: DELETE patient from active patients table robustly
+        String cleanPId = patientId != null ? patientId.trim() : "";
+        String numPart = cleanPId.contains("-") ? cleanPId.substring(cleanPId.lastIndexOf("-") + 1).trim() : cleanPId;
+        try {
+            jdbcTemplate.update(
+                "DELETE FROM active_patients WHERE patient_id = ? OR patient_id = ? OR patient_id LIKE ? OR id = ?",
+                cleanPId, numPart, "%-" + numPart, patient.getId()
+            );
+        } catch (Exception e) {
+            jdbcTemplate.update("DELETE FROM active_patients WHERE patient_id = ?", patientId);
+        }
+        purgeDischargedFromActivePatients();
 
         return generatedId;
     }
@@ -1409,6 +1557,13 @@ public class PatientService {
                 System.out.println("Auto-executed fixSpecificIpAndSync on startup.");
             } catch (Exception syncEx) {
                 System.err.println("Notice: Startup sync: " + syncEx.getMessage());
+            }
+
+            // Strictly enforce Business Rule: purge any discharged patients from active_patients
+            try {
+                purgeDischargedFromActivePatients();
+            } catch (Exception purgeEx) {
+                System.err.println("Notice: Startup purge: " + purgeEx.getMessage());
             }
         } catch (Exception e) {
             System.err.println("Notice: Duplicate discharge cleanup: " + e.getMessage());
@@ -1789,7 +1944,8 @@ public class PatientService {
                          "       COALESCE(m.diet_remarks, '') as diet_remarks " +
                          "FROM master_admission_table_of_patients m " +
                          "LEFT JOIN discharge_entry d ON m.patient_id = d.custom_patient_id AND (d.discharge_number IS NULL OR d.discharge_number NOT LIKE '%-Re admitted%') " +
-                         "WHERE d.custom_patient_id IS NULL " +
+                         "WHERE COALESCE(UPPER(m.status), 'ADMITTED') NOT IN ('DISCHARGED', 'COMPLETED') " +
+                         "  AND d.custom_patient_id IS NULL " +
                          "ORDER BY m.ward_name, m.patient_name";
             rawList = jdbcTemplate.query(fallbackSql, (rs, rowNum) -> {
                 java.util.Map<String, Object> map = new java.util.HashMap<>();

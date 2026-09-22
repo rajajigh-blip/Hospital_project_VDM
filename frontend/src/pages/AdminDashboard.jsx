@@ -2592,6 +2592,21 @@ const AdminDashboard = () => {
   });
   const [todaysDischargesList, setTodaysDischargesList] = useState([]);
   const [loadingTodaysDischarges, setLoadingTodaysDischarges] = useState(false);
+  const [allDischargedIds, setAllDischargedIds] = useState(new Set());
+
+  const fetchDischargedPatientIds = async () => {
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/patients/discharged-ids`);
+      if (res.ok) {
+        const idList = await res.json();
+        if (Array.isArray(idList)) {
+          setAllDischargedIds(new Set(idList.map(id => String(id).trim().toUpperCase())));
+        }
+      }
+    } catch (err) {
+      console.error('Failed to fetch discharged IDs', err);
+    }
+  };
 
   const fetchTodaysDischarges = async () => {
     try {
@@ -3791,10 +3806,12 @@ const AdminDashboard = () => {
         }
       };
 
+      fetchDischargedPatientIds();
       fetchActivePatients(false);
       fetchTodaysDischarges();
       fetchStats();
       intervalId = setInterval(() => {
+        fetchDischargedPatientIds();
         fetchActivePatients(true);
         fetchTodaysDischarges();
         fetchStats();
@@ -3817,10 +3834,12 @@ const AdminDashboard = () => {
           console.error('Failed to fetch stats', err);
         }
       };
+      fetchDischargedPatientIds();
       fetchActivePatients(false);
       fetchTodaysDischarges();
       fetchStats();
       intervalId = setInterval(() => {
+        fetchDischargedPatientIds();
         fetchActivePatients(true);
         fetchTodaysDischarges();
         fetchStats();
@@ -3952,13 +3971,16 @@ const AdminDashboard = () => {
       setLoadingActivePatients(true);
     }
     try {
+      fetchDischargedPatientIds();
       const response = await fetch(`${API_BASE_URL}/api/patients/active/paginated?page=0&size=2000&query=${encodeURIComponent(query || '')}`);
       if (!response.ok) return;
       const contentType = response.headers.get('content-type');
       if (contentType && contentType.includes('application/json')) {
         const data = await response.json();
         setActivePatientsTotalPages(data.totalPages || 1);
-        setActivePatients(data.content || []);
+        const rawContent = data.content || [];
+        const cleanContent = rawContent.filter(isPatientActive);
+        setActivePatients(cleanContent);
       }
     } catch (err) {
       console.error('Failed to fetch active patients', err);
@@ -4117,24 +4139,34 @@ const AdminDashboard = () => {
     });
   });
 
-// Helper to check if a patient is strictly ACTIVE and NOT DISCHARGED (Image 32 Requirement)
+// Helper to check if a patient is strictly ACTIVE and NOT DISCHARGED (Strict Business Rule)
 const isPatientActive = (p) => {
   if (!p) return false;
-  const statusStr = String(p.status || '').toUpperCase();
-  const dischStatusStr = String(p.dischargeStatus || '').toUpperCase();
-  if (statusStr === 'DISCHARGED' || dischStatusStr === 'COMPLETED' || statusStr === 'COMPLETED') return false;
+  const statusStr = String(p.status || '').trim().toUpperCase();
+  const dischStatusStr = String(p.dischargeStatus || '').trim().toUpperCase();
+  if (statusStr === 'DISCHARGED' || statusStr === 'COMPLETED' || dischStatusStr === 'COMPLETED') return false;
   if (p.dischargeDate && String(p.dischargeDate).trim() !== '' && String(p.dischargeDate).trim() !== '—') return false;
+  if (p.dischargeTime && String(p.dischargeTime).trim() !== '' && String(p.dischargeTime).trim() !== '—') return false;
 
-  // Cross-check against discharge records (discharge_entry and category discharge tables)
-  if (dischargeRecords && dischargeRecords.length > 0) {
-    const pId = p.patientId || p.customPatientId;
-    if (pId) {
-      const normP = String(pId).trim().toUpperCase();
+  const rawPId = String(p.patientId || p.customPatientId || '').trim();
+  if (rawPId) {
+    const numPart = rawPId.includes('-') ? rawPId.substring(rawPId.lastIndexOf('-') + 1).trim() : rawPId;
+    const normP = rawPId.toUpperCase();
+
+    // Check against allDischargedIds set from backend
+    if (allDischargedIds && allDischargedIds.size > 0) {
+      if (allDischargedIds.has(normP) || allDischargedIds.has(numPart.toUpperCase())) {
+        return false;
+      }
+    }
+
+    // Cross-check against discharge records (discharge_entry and category discharge tables)
+    if (dischargeRecords && dischargeRecords.length > 0) {
       const isDischarged = dischargeRecords.some(d => {
-        const dId = d.customPatientId || (d.patient && d.patient.patientId);
+        const dId = String(d.customPatientId || (d.patient && d.patient.patientId) || '').trim().toUpperCase();
         if (!dId) return false;
-        const normD = String(dId).trim().toUpperCase();
-        if (normP === normD) {
+        const dNumPart = dId.includes('-') ? dId.substring(dId.lastIndexOf('-') + 1).trim() : dId;
+        if (normP === dId || normP.endsWith('-' + dId) || dId.endsWith('-' + normP) || numPart === dNumPart) {
           const disNo = String(d.dischargeNumber || '');
           return !disNo.endsWith('-Re admitted');
         }

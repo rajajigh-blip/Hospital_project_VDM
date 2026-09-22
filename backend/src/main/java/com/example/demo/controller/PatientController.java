@@ -528,6 +528,17 @@ public class PatientController {
         }
     }
 
+    @GetMapping("/discharged-ids")
+    public ResponseEntity<java.util.Set<String>> getAllDischargedPatientIds() {
+        return ResponseEntity.ok(patientService.getAllDischargedPatientIds());
+    }
+
+    @PostMapping("/purge-discharged")
+    public ResponseEntity<java.util.Map<String, Object>> purgeDischargedPatients() {
+        int purged = patientService.purgeDischargedFromActivePatients();
+        return ResponseEntity.ok(java.util.Map.of("purgedCount", purged, "success", true));
+    }
+
 
     @Autowired
     private org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;

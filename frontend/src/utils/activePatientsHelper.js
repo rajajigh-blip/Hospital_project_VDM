@@ -45,17 +45,25 @@ export const isTrueActivePatient = (p, promotedSet = null) => {
 };
 
 // Check if patient is currently active (not discharged)
-export const isPatientActive = (p) => {
+export const isPatientActive = (p, dischargedIdsSet = null) => {
   if (!p) return false;
-  if (p.dischargeDate || p.dischargeTime) return false;
   const st = String(p.status || '').trim().toUpperCase();
-  if (st === 'DISCHARGED') return false;
+  const dst = String(p.dischargeStatus || '').trim().toUpperCase();
+  if (st === 'DISCHARGED' || st === 'COMPLETED' || dst === 'COMPLETED') return false;
+  if (p.dischargeDate && String(p.dischargeDate).trim() !== '' && String(p.dischargeDate).trim() !== '—') return false;
+  if (p.dischargeTime && String(p.dischargeTime).trim() !== '' && String(p.dischargeTime).trim() !== '—') return false;
+
+  const id = String(p.patientId || p.customPatientId || '').trim();
+  if (id && dischargedIdsSet) {
+    const numPart = id.includes('-') ? id.substring(id.lastIndexOf('-') + 1).trim() : id;
+    if (dischargedIdsSet.has(id) || dischargedIdsSet.has(numPart)) return false;
+  }
   return true;
 };
 
 // Check if a patient qualifies for verified active list
-export const isPatientInActiveList = (p, promotedSet = null) => {
-  if (!isPatientActive(p)) return false;
+export const isPatientInActiveList = (p, promotedSet = null, dischargedIdsSet = null) => {
+  if (!isPatientActive(p, dischargedIdsSet)) return false;
   return isTrueActivePatient(p, promotedSet);
 };
 

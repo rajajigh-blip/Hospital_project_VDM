@@ -307,30 +307,39 @@ public class DischargeAccessController {
 
             String destinationId = null;
 
-            // Verify patient is active in-patient
-            Integer count = jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM active_patients WHERE patient_id = ?",
-                Integer.class,
-                patientId
-            );
+            // Resolve patient whether passed with prefix or without prefix
+            String cleanPId = patientId != null ? patientId.trim() : "";
+            String numPart = cleanPId.contains("-") ? cleanPId.substring(cleanPId.lastIndexOf("-") + 1).trim() : cleanPId;
 
-            if (count != null && count > 0) {
+            // Check if patient exists in active_patients (either format)
+            String activePatientSql = "SELECT patient_id FROM active_patients WHERE patient_id = ? OR patient_id = ? OR patient_id LIKE ? LIMIT 1";
+            java.util.List<String> activeIds = jdbcTemplate.queryForList(activePatientSql, String.class, cleanPId, numPart, "%-" + numPart);
+            String targetPatientId = !activeIds.isEmpty() ? activeIds.get(0) : cleanPId;
+
+            try {
                 // Execute discharge via PatientService
                 destinationId = patientService.dischargePatient(
-                    patientId,
+                    targetPatientId,
                     dischargeType != null ? dischargeType : "Normal Discharge",
                     dischargeWard,
-                    java.time.LocalDateTime.now().toString(),
+                    (dischargeDate != null && dischargeTime != null && !dischargeDate.isEmpty() && !dischargeTime.isEmpty())
+                        ? (dischargeDate + "T" + dischargeTime)
+                        : java.time.LocalDateTime.now().toString(),
                     destTable,
                     caseType != null ? caseType : "NON MLC",
                     ""
                 );
-            } else {
-                // Update master admission status to DISCHARGED
+            } catch (Exception ex) {
+                // Fallback update master admission status to DISCHARGED
                 jdbcTemplate.update(
-                    "UPDATE master_admission_table_of_patients SET status = 'DISCHARGED' WHERE patient_id = ?",
-                    patientId
+                    "UPDATE master_admission_table_of_patients SET status = 'DISCHARGED' WHERE patient_id = ? OR patient_id = ? OR patient_id LIKE ?",
+                    cleanPId, numPart, "%-" + numPart
                 );
+                jdbcTemplate.update(
+                    "DELETE FROM active_patients WHERE patient_id = ? OR patient_id = ? OR patient_id LIKE ?",
+                    cleanPId, numPart, "%-" + numPart
+                );
+                patientService.purgeDischargedFromActivePatients();
             }
 
             // Retrieve generated Sl.No and Discharge Number from discharge_entry
