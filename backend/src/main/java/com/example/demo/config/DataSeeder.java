@@ -225,14 +225,23 @@ public class DataSeeder implements CommandLineRunner {
             // Seed default Accounts Officer if not exists
             Optional<com.example.demo.entity.AccountsAccess> defaultAccounts = accountsAccessRepository.findByEmailIgnoreCase("accounts@gmail.com");
             if (defaultAccounts.isEmpty()) {
-                com.example.demo.entity.AccountsAccess acc = new com.example.demo.entity.AccountsAccess();
-                acc.setName("Accounts Officer");
-                acc.setEmail("accounts@gmail.com");
-                acc.setPhoneNumber("9442831005");
-                acc.setPassword(passwordEncoder.encode("Accounts@123"));
-                acc.setStatus(com.example.demo.entity.AccountsAccess.Status.APPROVED);
-                accountsAccessRepository.save(acc);
-                System.out.println("Default Accounts Officer 'accounts@gmail.com' seeded successfully.");
+                Optional<com.example.demo.entity.AccountsAccess> byPhone = accountsAccessRepository.findByPhoneNumber("9442831005");
+                if (byPhone.isPresent()) {
+                    com.example.demo.entity.AccountsAccess acc = byPhone.get();
+                    acc.setEmail("accounts@gmail.com");
+                    acc.setStatus(com.example.demo.entity.AccountsAccess.Status.APPROVED);
+                    accountsAccessRepository.save(acc);
+                    System.out.println("Default Accounts Officer updated to 'accounts@gmail.com' for existing phone 9442831005.");
+                } else {
+                    com.example.demo.entity.AccountsAccess acc = new com.example.demo.entity.AccountsAccess();
+                    acc.setName("Accounts Officer");
+                    acc.setEmail("accounts@gmail.com");
+                    acc.setPhoneNumber("9442831005");
+                    acc.setPassword(passwordEncoder.encode("Accounts@123"));
+                    acc.setStatus(com.example.demo.entity.AccountsAccess.Status.APPROVED);
+                    accountsAccessRepository.save(acc);
+                    System.out.println("Default Accounts Officer 'accounts@gmail.com' seeded successfully.");
+                }
             }
         } catch (Exception e) {
             System.out.println("DataSeeder skipped: " + e.getMessage());

@@ -37,7 +37,7 @@ public class AccountsAccessController {
             String password = credentials.get("password");
             AccountsAccess user = service.login(identifier, password);
             
-            if ("PENDING".equals(user.getStatus())) {
+            if (user.getStatus() == AccountsAccess.Status.PENDING) {
                 user.setStatus(AccountsAccess.Status.APPROVED);
                 service.save(user);
             }
@@ -47,11 +47,15 @@ public class AccountsAccessController {
                     "message", "Login successful",
                     "success", true,
                     "token", token,
-                    "name", user.getName(),
+                    "name", user.getName() != null ? user.getName() : "Accounts Officer",
                     "id", user.getId()
             ));
         } catch (Exception e) {
-            return ResponseEntity.badRequest().body(Map.of("message", e.getMessage(), "success", false));
+            String msg = e.getMessage();
+            if (msg != null && (msg.contains("duplicate key") || msg.contains("violates unique constraint"))) {
+                msg = "Login credential error. Please login using phone number 9442831005 or accounts@gmail.com";
+            }
+            return ResponseEntity.badRequest().body(Map.of("message", msg != null ? msg : "Login failed", "success", false));
         }
     }
 
