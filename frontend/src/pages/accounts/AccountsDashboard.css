@@ -106,3 +106,108 @@
   overflow-y: auto;
   background-color: #f1f5f9;
 }
+
+/* Print Rules for Accounts Dashboard, Ledgers, and Daily Abstract */
+@media print {
+  @page {
+    size: landscape;
+    margin: 8mm 10mm;
+  }
+
+  body, html {
+    background-color: #ffffff !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    width: 100% !important;
+    height: auto !important;
+    overflow: visible !important;
+  }
+
+  .accounts-sidebar,
+  .sidebar-footer,
+  .back-btn,
+  .dashboard-header .action-buttons,
+  .filter-section,
+  .stat-grid,
+  .pagination,
+  .cb-screen-only,
+  .no-print,
+  button {
+    display: none !important;
+  }
+
+  .accounts-dashboard-container {
+    display: block !important;
+    height: auto !important;
+    min-height: auto !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+
+  .accounts-main-content {
+    display: block !important;
+    height: auto !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+
+  .admin-dashboard {
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+
+  .dashboard-header {
+    display: none !important;
+  }
+
+  .ledger-print-header {
+    display: block !important;
+    margin-bottom: 12px !important;
+  }
+
+  .table-container {
+    box-shadow: none !important;
+    border: none !important;
+    overflow: visible !important;
+    width: 100% !important;
+  }
+
+  .patients-table {
+    width: 100% !important;
+    border: 1.5px solid #0f172a !important;
+    border-collapse: collapse !important;
+    font-size: 11px !important;
+  }
+
+  .patients-table th {
+    background-color: #0e4b8a !important;
+    color: #ffffff !important;
+    border: 1px solid #0f172a !important;
+    padding: 5px 6px !important;
+    font-size: 11px !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  .patients-table td {
+    border: 1px solid #cbd5e1 !important;
+    padding: 4px 6px !important;
+    font-size: 11px !important;
+    color: #0f172a !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  .patients-table tfoot tr {
+    background-color: #f1f5f9 !important;
+    border-top: 2px solid #0f172a !important;
+    font-weight: 800 !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+}
+

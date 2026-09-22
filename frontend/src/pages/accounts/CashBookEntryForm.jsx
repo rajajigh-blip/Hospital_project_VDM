@@ -48,6 +48,52 @@ const DEFAULT_ACCOUNT_HEADS = [
   { id: 14, ledgerName: 'Cash Deposit (To Bank)' }
 ];
 
+export const resolveEntryType = (tx) => {
+  if (!tx) return 'CASH';
+  const vNo = String(tx.voucherNo || '').toUpperCase().trim();
+  const eType = String(tx.entryType || '').toUpperCase().trim();
+  const tMode = String(tx.transactionMode || '').toUpperCase().trim();
+  const pMode = String(tx.paymentMode || '').toUpperCase().trim();
+
+  // 1. Explicit Cash indicator
+  const isExplicitCash = eType === 'CASH' || vNo.startsWith('CSH-') || (tMode === 'CASH' && !tx.isContra && !tx.isDueSheet && eType !== 'DEPOSIT' && eType !== 'DUESHEET');
+
+  // 2. Deposit indicator
+  const isDep = Boolean(
+    tx.isContra || 
+    eType === 'DEPOSIT' ||
+    vNo.startsWith('DEP-') ||
+    (tx.details && (String(tx.details).toUpperCase().includes('CASH DEPOSIT') || String(tx.details).toLowerCase().includes('cash deposited')))
+  );
+
+  // 3. Due Sheet indicator
+  const isDue = Boolean(
+    tx.isDueSheet || 
+    tx.dueSheetNo || 
+    eType === 'DUESHEET' || 
+    vNo.startsWith('DS-') || 
+    String(tx.ledgerName || '').toLowerCase().includes('due sheet') ||
+    (typeof tx.ledger === 'object' && String(tx.ledger?.ledgerName || '').toLowerCase().includes('due sheet'))
+  );
+
+  if (isExplicitCash && !isDep && !isDue) return 'CASH';
+  if (isDep) return 'DEPOSIT';
+  if (isDue) return 'DUESHEET';
+
+  // 4. Online indicator
+  const hasRef = Boolean(tx.refNo && tx.refNo !== '-' && tx.refNo !== 'null' && tx.refNo !== 'undefined');
+  const hasUtr = Boolean(tx.utrNo && tx.utrNo !== '-' && tx.utrNo !== 'null' && tx.utrNo !== 'undefined');
+  if (eType === 'ONLINE' || vNo.startsWith('ONL-') || pMode === 'ONLINE' || hasRef || hasUtr) return 'ONLINE';
+
+  // 5. Cheque indicator (ensure chequeNo is valid and not '-')
+  const hasChqNo = Boolean(tx.chequeNo && tx.chequeNo !== '-' && tx.chequeNo !== 'null' && tx.chequeNo !== 'undefined');
+  if (eType === 'CHEQUE' || vNo.startsWith('CHQ-') || (hasChqNo && tMode === 'BANK')) return 'CHEQUE';
+
+  if (tMode === 'BANK') return 'CHEQUE';
+
+  return eType || 'CASH';
+};
+
 export default function CashBookEntryForm({ 
   ledgers = [], 
   transactions = [],
@@ -62,25 +108,7 @@ export default function CashBookEntryForm({
 }) {
   const [entryType, setEntryType] = useState(() => {
     if (editTransaction) {
-      const isDep = Boolean(
-        editTransaction.isContra || 
-        editTransaction.entryType === 'DEPOSIT' ||
-        (editTransaction.voucherNo && String(editTransaction.voucherNo).toUpperCase().startsWith('DEP-')) ||
-        (editTransaction.details && (String(editTransaction.details).toUpperCase().includes('CASH DEPOSIT') || String(editTransaction.details).toLowerCase().includes('cash deposited')))
-      );
-      if (isDep) return 'DEPOSIT';
-      const isDue = Boolean(
-        editTransaction.isDueSheet || 
-        editTransaction.dueSheetNo || 
-        editTransaction.entryType === 'DUESHEET' || 
-        (editTransaction.voucherNo && String(editTransaction.voucherNo).toUpperCase().startsWith('DS-')) || 
-        String(editTransaction.ledgerName || '').toLowerCase().includes('due sheet') ||
-        (typeof editTransaction.ledger === 'object' && String(editTransaction.ledger?.ledgerName || '').toLowerCase().includes('due sheet'))
-      );
-      if (isDue) return 'DUESHEET';
-      if (editTransaction.paymentMode === 'ONLINE' || editTransaction.refNo || editTransaction.utrNo) return 'ONLINE';
-      if (editTransaction.chequeNo || editTransaction.transactionMode === 'BANK') return 'CHEQUE';
-      return 'CASH';
+      return resolveEntryType(editTransaction);
     }
     if (defaultLedger && defaultLedger.toLowerCase().includes('due sheet')) return 'DUESHEET';
     if (defaultLedger && (defaultLedger.toLowerCase().includes('deposit') || defaultLedger.toLowerCase().includes('contra'))) return 'DEPOSIT';
@@ -586,24 +614,13 @@ export default function CashBookEntryForm({
   // If editing an existing transaction
   useEffect(() => {
     if (editTransaction) {
-      const isDep = Boolean(
-        editTransaction.isContra || 
-        editTransaction.entryType === 'DEPOSIT' ||
-        (editTransaction.voucherNo && String(editTransaction.voucherNo).toUpperCase().startsWith('DEP-')) ||
-        (editTransaction.details && (String(editTransaction.details).toUpperCase().includes('CASH DEPOSIT') || String(editTransaction.details).toLowerCase().includes('cash deposited')))
-      );
-      const isDue = !isDep && Boolean(
-        editTransaction.isDueSheet || 
-        editTransaction.dueSheetNo || 
-        editTransaction.entryType === 'DUESHEET' ||
-        (editTransaction.voucherNo && String(editTransaction.voucherNo).toUpperCase().startsWith('DS-')) ||
-        String(editTransaction.ledgerName || '').toLowerCase().includes('due sheet') ||
-        (typeof editTransaction.ledger === 'object' && String(editTransaction.ledger?.ledgerName || '').toLowerCase().includes('due sheet'))
-      );
-      const isOnline = !isDep && !isDue && (editTransaction.paymentMode === 'ONLINE' || editTransaction.refNo || editTransaction.utrNo);
-      const isChq = !isDep && !isOnline && !isDue && (editTransaction.chequeNo || editTransaction.transactionMode === 'BANK');
+      const resolvedMode = resolveEntryType(editTransaction);
+      const isDep = resolvedMode === 'DEPOSIT';
+      const isDue = resolvedMode === 'DUESHEET';
+      const isOnline = resolvedMode === 'ONLINE';
+      const isChq = resolvedMode === 'CHEQUE';
       
-      setEntryType(isDep ? 'DEPOSIT' : isDue ? 'DUESHEET' : isOnline ? 'ONLINE' : isChq ? 'CHEQUE' : 'CASH');
+      setEntryType(resolvedMode);
       
       // Accurately resolve transaction date
       const rawDate = editTransaction.transactionDate || editTransaction.date || editTransaction.chequeDate || editTransaction.entryDate;
@@ -639,6 +656,22 @@ export default function CashBookEntryForm({
       const purposeVal = editTransaction.notes || editTransaction.purpose || editTransaction.chequePurpose || editTransaction.details || '';
       const chequeNoVal = editTransaction.chequeNo || editTransaction.referenceNumber || editTransaction.refNo || '';
       
+      // Clean background auto text from particulars so field 4 only has what user explicitly typed
+      let cleanPaidTo = (particularsVal || '').trim();
+      const isAutoReceipt = /^RECEIVED\s*-\s*Receipt(?:s)?\s*Book\s*No:?\s*\d+$/i.test(cleanPaidTo) || /^Receipt(?:s)?\s*Book\s*No:?\s*\d+$/i.test(cleanPaidTo);
+      const isAutoHead = ledgerNameResolved && (
+        cleanPaidTo.toLowerCase() === `received - ${ledgerNameResolved.trim().toLowerCase()}` ||
+        cleanPaidTo.toLowerCase() === ledgerNameResolved.trim().toLowerCase()
+      );
+      if (isAutoReceipt || isAutoHead) {
+        cleanPaidTo = '';
+      } else {
+        const customMatch = cleanPaidTo.match(/(?:RECEIVED\s*-\s*)?Receipt(?:s)?\s*Book\s*No:?\s*\d+\s*[-–:]\s*(.+)/i);
+        if (customMatch && customMatch[1]) {
+          cleanPaidTo = customMatch[1].trim();
+        }
+      }
+
       setFormData(prev => ({
         ...prev,
         autoNo: editTransaction.autoNo || editTransaction.autoNumber || editTransaction.id || prev.autoNo,
@@ -646,8 +679,8 @@ export default function CashBookEntryForm({
         head: ledgerNameResolved,
         amount: amountVal,
         
-        paidToReceivedFrom: particularsVal,
-        receiptsBookNo: editTransaction.receiptsBookNo || editTransaction.receiptNo || (particularsVal.match(/Receipt(?:s)?\s*Book\s*No:?\s*(\d+)/i)?.[1] || purposeVal.match(/Receipt(?:s)?\s*Book\s*No:?\s*(\d+)/i)?.[1] || ''),
+        paidToReceivedFrom: cleanPaidTo,
+        receiptsBookNo: editTransaction.receiptsBookNo || editTransaction.receiptNo || (particularsVal.match(/Receipt(?:s)?\s*Book\s*No:?\s*(\d+)/i)?.[1] || purposeVal.match(/Receipt(?:s)?\s*Book\s*No:?\s*(\d+)/i)?.[1] || (String(editTransaction.voucherNo || '').match(/^CSH-(\d+)/i)?.[1] || '')),
         purposeParticulars: purposeVal,
         cashFlowType: isReceipt ? 'Received' : 'Payment',
         
@@ -1170,22 +1203,20 @@ export default function CashBookEntryForm({
         ))
       );
 
-      let rawParticulars = (
-        (entryType === 'CHEQUE' ? formData.payee || formData.chequePurpose : '') ||
-        (entryType === 'ONLINE' ? formData.onlinePayee || formData.onlinePurpose : '') ||
-        (entryType === 'CASH' ? (
-          formData.receiptsBookNo
-            ? (formData.paidToReceivedFrom ? `Receipt Book No: ${formData.receiptsBookNo} - ${formData.paidToReceivedFrom}` : `Receipt Book No: ${formData.receiptsBookNo}`)
-            : (formData.paidToReceivedFrom || formData.purposeParticulars || '')
-        ) : '') ||
-        (entryType === 'DUESHEET' ? formData.dueSheetDetails : '') ||
-        (entryType === 'DEPOSIT' ? (formData.depositPurpose || formData.depositRemarks || 'Cash Deposit to General Bank') : '') ||
-        formData.payee || 
-        formData.paidToReceivedFrom || 
-        formData.onlinePayee || 
-        formData.head || 
-        'Entry'
-      ).trim();
+      let rawParticulars = '';
+      if (entryType === 'CASH') {
+        // Only use what the user explicitly typed in paidToReceivedFrom (e.g. RECEIVED - Balaji Hospital)
+        // Background receipt book no or ledger head must NOT be injected into particulars
+        rawParticulars = (formData.paidToReceivedFrom || '').trim();
+      } else if (entryType === 'CHEQUE') {
+        rawParticulars = (formData.payee || formData.chequePurpose || '').trim();
+      } else if (entryType === 'ONLINE') {
+        rawParticulars = (formData.onlinePayee || formData.onlinePurpose || '').trim();
+      } else if (entryType === 'DUESHEET') {
+        rawParticulars = (formData.dueSheetDetails || '').trim();
+      } else if (entryType === 'DEPOSIT') {
+        rawParticulars = (formData.depositPurpose || formData.depositRemarks || 'Cash Deposit to General Bank').trim();
+      }
 
       // Clean existing prefix if already present to prevent duplicate "RECEIVED - RECEIVED - ..."
       if (rawParticulars.toUpperCase().startsWith('RECEIVED - ')) {
@@ -3066,7 +3097,7 @@ export default function CashBookEntryForm({
             </button>
           </div>
 
-          {entryType === 'CHEQUE' && (
+          {entryType === 'CHEQUE' && !editTransaction && (
             <div style={{
               fontSize: '0.78rem',
               color: '#1e40af',

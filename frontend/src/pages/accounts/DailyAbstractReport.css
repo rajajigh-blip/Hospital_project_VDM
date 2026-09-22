@@ -407,30 +407,31 @@
   .abstract-report-table {
     border: 1.5px solid #0e4b8a !important;
     margin-bottom: 8px !important;
-    font-size: 16px !important;
+    font-size: 12px !important;
     width: 100% !important;
+    border-collapse: collapse !important;
   }
 
   .abstract-report-table th {
     background-color: #0e4b8a !important;
     color: #ffffff !important;
-    font-size: 14px !important;
+    font-size: 11px !important;
     padding: 3px 4px !important;
     line-height: 1.1 !important;
   }
 
   .abstract-report-table td {
-    font-size: 16px !important;
-    padding: 2px 5px !important;
+    font-size: 11.5px !important;
+    padding: 2px 4px !important;
     line-height: 1.1 !important;
   }
 
   .summary-row {
     padding: 1px 0 !important;
-    font-size: 15px !important;
+    font-size: 12px !important;
   }
   .summary-label, .summary-colon, .summary-value {
-    font-size: 15px !important;
+    font-size: 12px !important;
   }
 
   .abstract-report-table th,

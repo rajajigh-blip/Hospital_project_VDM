@@ -33,6 +33,30 @@ const formatDateDMY = (dateVal) => {
   return `${day}-${month}-${year}`;
 };
 
+export const getCleanParticulars = (tx, activeLedgerName) => {
+  if (!tx) return '-';
+  if (tx.isOB || tx.voucherNo === 'OB') return 'Opening Balance';
+  const text = (tx.details || tx.particulars || '').trim();
+  if (!text) return '-';
+
+  // 1. If text is pure background auto receipt book no: "RECEIVED - Receipt Book No: 123" or "Receipt Book No: 123"
+  if (/^RECEIVED\s*-\s*Receipt(?:s)?\s*Book\s*No:?\s*\d+$/i.test(text) || /^Receipt(?:s)?\s*Book\s*No:?\s*\d+$/i.test(text)) {
+    return '-';
+  }
+  // 2. If text is pure ledger head name: "RECEIVED - Blood Bank" or "Blood Bank"
+  const lName = (activeLedgerName || tx.ledgerName || '').trim().toLowerCase();
+  if (lName && (text.toLowerCase() === `received - ${lName}` || text.toLowerCase() === lName)) {
+    return '-';
+  }
+  // 3. If text has Receipt Book prefix with custom text after it: "Receipt Book No: 123 - Balaji Hospital"
+  const m = text.match(/(?:RECEIVED\s*-\s*)?Receipt(?:s)?\s*Book\s*No:?\s*\d+\s*[-–:]\s*(.+)/i);
+  if (m && m[1]) {
+    const custom = m[1].trim();
+    return custom.toUpperCase().startsWith('RECEIVED') ? custom : `RECEIVED - ${custom}`;
+  }
+  return text;
+};
+
 const ALL_MASTER_LEDGERS = [
   "UDPR",
   "PA GEN",
@@ -1036,13 +1060,21 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
         p = 0;
       }
 
-      const bal = balanceMap.has(tx.id || tx.voucherNo) ? balanceMap.get(tx.id || tx.voucherNo) : depRunning;
+      const rowOB = depRunning;
+      const rowRd = 0;
+      const rowGA = rowOB;
+      depRunning = Math.round((rowGA - p) * 100) / 100;
+      const rowBal = depRunning;
 
       return {
         ...tx,
         _parsedReceipt: 0,
         _parsedExpenditure: p,
-        currentBalance: bal
+        rowOB,
+        rowRd,
+        rowGA,
+        rowBal,
+        currentBalance: rowBal
       };
     });
   } else {
@@ -1071,7 +1103,17 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
         }
       }
 
-      runningBalance = runningBalance + r - p;
+      if (tx.isOB || tx.voucherNo === 'OB') {
+        r = 0;
+        p = 0;
+      }
+
+      const rowOB = runningBalance;
+      const rowRd = r;
+      const rowGA = Math.round((rowOB + rowRd) * 100) / 100;
+      const rowBal = Math.round((rowGA - p) * 100) / 100;
+      runningBalance = rowBal;
+
       totalReceipts += r;
       totalPayments += p;
 
@@ -1085,7 +1127,11 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
         ...tx,
         _parsedReceipt: r,
         _parsedExpenditure: p,
-        currentBalance: runningBalance
+        rowOB,
+        rowRd,
+        rowGA,
+        rowBal,
+        currentBalance: rowBal
       };
     });
   }
@@ -1140,51 +1186,126 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
   const totalPages = Math.ceil(displayData.length / rowsPerPage) || 1;
   const paginatedData = displayData.slice(page * rowsPerPage, (page + 1) * rowsPerPage);
 
-  // Exports
+  // Exports with Short Treasury Columns: Sl.No, Date, Receipts No, Particulars, OB, Rd, GA, Ex, Bal
   const exportToExcel = () => {
-    if (filteredData.length === 0) return;
-    const headers = ['Voucher No', 'Date', 'Ledger', 'Particulars', 'Receipt (₹)', 'Payment (₹)', 'Balance (₹)', 'Mode', 'Ref No', 'User'];
-    const rows = displayData.map(tx => [
-      tx.id,
-      tx.transactionDate,
-      tx.ledgerName || getLedgerName(tx.ledger) || '-',
-      tx.details || '-',
-      tx.receiptAmount || 0,
-      tx.expenditureAmount || 0,
-      tx.currentBalance || 0,
-      tx.transactionMode || '-',
-      tx.chequeNo || tx.voucherNo || '-',
-      tx.createdBy || '-'
+    if (displayData.length === 0) return;
+    const ledgerTitle = isDepositView
+      ? 'Cash Deposit (To Bank) Ledger'
+      : isDueSheetView
+      ? 'Due Sheet Ledger'
+      : ledgerFilter === 'All'
+      ? 'Cash Book Master'
+      : `${ledgerFilter} Ledger`;
+
+    const headers = ['Sl.No', 'Date', 'Receipts No', 'Particulars', 'OB', 'Rd', 'GA', 'Ex', 'Bal'];
+    const rows = displayData.map((tx, idx) => {
+      const isOBRow = Boolean(tx.isOB || tx.voucherNo === 'OB');
+      const vNo = isOBRow ? 'OB' : (tx.voucherNo || tx.chequeNo || tx.id || '-');
+      const dt = isOBRow ? formatDateDMY(startDate) : formatDateDMY(tx.transactionDate);
+      const part = getCleanParticulars(tx, ledgerFilter);
+      const ob = (tx.rowOB !== undefined ? tx.rowOB : openingBalance);
+      const rd = (tx.rowRd !== undefined ? tx.rowRd : (tx._parsedReceipt || 0));
+      const ga = (tx.rowGA !== undefined ? tx.rowGA : (ob + rd));
+      const ex = (tx._parsedExpenditure || 0);
+      const bal = (tx.rowBal !== undefined ? tx.rowBal : tx.currentBalance);
+
+      return [
+        idx + 1,
+        dt,
+        vNo,
+        part,
+        ob,
+        rd > 0 ? rd : '-',
+        ga,
+        ex > 0 ? ex : '-',
+        bal
+      ];
+    });
+
+    const worksheet = XLSX.utils.aoa_to_sheet([
+      [`GOVT HOSPITAL VIRUDHACHALAM - ${ledgerTitle}`],
+      [`Period: ${formatDateDMY(startDate)} to ${formatDateDMY(endDate)}`],
+      [],
+      headers,
+      ...rows,
+      [],
+      ['Total', '', '', '', openingBalance, totalReceipts, (openingBalance + totalReceipts), totalPayments, closingBalance]
     ]);
-    const worksheet = XLSX.utils.aoa_to_sheet([headers, ...rows]);
     const workbook = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(workbook, worksheet, "Cash Book Master");
-    XLSX.writeFile(workbook, `CashBook_Master_${startDate}_to_${endDate}.xlsx`);
+    XLSX.utils.book_append_sheet(workbook, worksheet, ledgerTitle.slice(0, 31));
+    XLSX.writeFile(workbook, `${ledgerTitle.replace(/[^a-zA-Z0-9]/g, '_')}_${startDate}_to_${endDate}.xlsx`);
   };
 
   const exportToPDF = () => {
-    if (filteredData.length === 0) return;
+    if (displayData.length === 0) return;
     const doc = new jsPDF('landscape');
-    doc.setFontSize(16);
-    doc.text(`Cash Book Master Report (${startDate} to ${endDate})`, 14, 15);
+    const ledgerTitle = isDepositView
+      ? 'Cash Deposit (To Bank) Ledger'
+      : isDueSheetView
+      ? 'Due Sheet Ledger'
+      : ledgerFilter === 'All'
+      ? 'Cash Book Master'
+      : `${ledgerFilter} Ledger`;
+
+    doc.setFontSize(14);
+    doc.text(`GOVT HOSPITAL VIRUDHACHALAM - ${ledgerTitle}`, 14, 12);
+    doc.setFontSize(10);
+    doc.text(`Period: ${formatDateDMY(startDate)} to ${formatDateDMY(endDate)}`, 14, 18);
     
     doc.autoTable({
-      startY: 25,
-      head: [['V.No', 'Date', 'Ledger', 'Particulars', 'Receipt', 'Payment', 'Balance', 'Mode', 'Ref No']],
-      body: displayData.map(tx => [
-        tx.id,
-        tx.transactionDate,
-        tx.ledgerName || getLedgerName(tx.ledger) || '-',
-        tx.details || '-',
-        (tx.receiptAmount || 0).toFixed(2),
-        (tx.expenditureAmount || 0).toFixed(2),
-        (tx.currentBalance || 0).toFixed(2),
-        tx.transactionMode || '-',
-        tx.chequeNo || tx.voucherNo || '-'
-      ]),
-      styles: { fontSize: 8 },
-      headStyles: { fillColor: [41, 128, 185] }
+      startY: 22,
+      head: [['Sl.No', 'Date', 'Receipts No', 'Particulars', 'OB', 'Rd', 'GA', 'Ex', 'Bal']],
+      body: [
+        ...displayData.map((tx, idx) => {
+          const isOBRow = Boolean(tx.isOB || tx.voucherNo === 'OB');
+          const vNo = isOBRow ? 'OB' : (tx.voucherNo || tx.chequeNo || tx.id || '-');
+          const dt = isOBRow ? formatDateDMY(startDate) : formatDateDMY(tx.transactionDate);
+          const part = getCleanParticulars(tx, ledgerFilter);
+          const ob = (tx.rowOB !== undefined ? tx.rowOB : openingBalance);
+          const rd = (tx.rowRd !== undefined ? tx.rowRd : (tx._parsedReceipt || 0));
+          const ga = (tx.rowGA !== undefined ? tx.rowGA : (ob + rd));
+          const ex = (tx._parsedExpenditure || 0);
+          const bal = (tx.rowBal !== undefined ? tx.rowBal : tx.currentBalance);
+
+          return [
+            idx + 1,
+            dt,
+            vNo,
+            part,
+            ob.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+            rd > 0 ? rd.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '-',
+            ga.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+            ex > 0 ? ex.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '-',
+            bal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+          ];
+        }),
+        [
+          'Total',
+          '-',
+          '-',
+          '-',
+          openingBalance.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+          totalReceipts.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+          (openingBalance + totalReceipts).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+          totalPayments.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+          closingBalance.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+        ]
+      ],
+      styles: { fontSize: 8, cellPadding: 2.5 },
+      headStyles: { fillColor: [14, 75, 138], textColor: [255, 255, 255], fontStyle: 'bold' },
+      columnStyles: {
+        0: { halign: 'center', cellWidth: 14 },
+        1: { halign: 'center', cellWidth: 22 },
+        2: { halign: 'center', cellWidth: 26 },
+        3: { halign: 'left' },
+        4: { halign: 'right', cellWidth: 26 },
+        5: { halign: 'right', cellWidth: 26 },
+        6: { halign: 'right', cellWidth: 26 },
+        7: { halign: 'right', cellWidth: 26 },
+        8: { halign: 'right', cellWidth: 26 }
+      }
     });
+    doc.save(`${ledgerTitle.replace(/[^a-zA-Z0-9]/g, '_')}_${startDate}_to_${endDate}.pdf`);
   };
 
   const handleDeleteTransaction = async (tx) => {
@@ -1593,37 +1714,54 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
 
       {/* Data Table */}
       <div className="table-container" style={{ backgroundColor: 'white', borderRadius: '10px', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)', overflow: 'hidden' }}>
+        {/* Print Only Header */}
+        <div className="ledger-print-header" style={{ display: 'none' }}>
+          <div style={{ textAlign: 'center', marginBottom: '10px' }}>
+            <h2 style={{ margin: '0 0 4px 0', fontSize: '18px', fontWeight: '800', color: '#0e4b8a' }}>
+              GOVT HOSPITAL VIRUDHACHALAM
+            </h2>
+            <h3 style={{ margin: '0 0 4px 0', fontSize: '15px', fontWeight: '700', color: '#1e293b' }}>
+              {isDepositView ? 'Cash Deposit (To Bank) Ledger' : isDueSheetView ? 'Due Sheet Ledger' : ledgerFilter === 'All' ? 'Cash Book Master' : `${ledgerFilter} Ledger`}
+            </h3>
+            <div style={{ fontSize: '12px', color: '#475569' }}>
+              <strong>Period:</strong> {formatDateDMY(startDate)} to {formatDateDMY(endDate)}
+            </div>
+          </div>
+        </div>
+
         <div style={{ overflowX: 'auto' }}>
           <table className="patients-table" style={{ width: 'max-content', minWidth: '100%', borderCollapse: 'collapse' }}>
             <thead>
               <tr style={{ backgroundColor: '#f8fafc', borderBottom: '2px solid #e2e8f0' }}>
-                <th style={{ padding: '8px 10px', textAlign: 'center', color: '#1e293b', fontWeight: '700', whiteSpace: 'nowrap', width: '50px' }}>Sl. No</th>
-                <th style={{ padding: '8px 10px', textAlign: 'center', color: '#1d4ed8', fontWeight: '800', whiteSpace: 'nowrap', width: '90px' }}>Transaction ID</th>
-                <th style={{ padding: '8px 10px', textAlign: 'center', color: '#1e293b', fontWeight: '700', whiteSpace: 'nowrap', width: '60px' }}>Auto No</th>
-                <th style={{ padding: '8px 10px', textAlign: 'center', color: '#475569', fontWeight: '600', whiteSpace: 'nowrap' }}>Action</th>
-                <th style={{ padding: '8px 10px', textAlign: 'left', color: '#475569', fontWeight: '600', whiteSpace: 'nowrap' }}>Voucher No</th>
-                <th style={{ padding: '8px 10px', textAlign: 'left', color: '#475569', fontWeight: '600', whiteSpace: 'nowrap' }}>Date</th>
-                <th style={{ padding: '8px 10px', textAlign: 'left', color: '#475569', fontWeight: '600', whiteSpace: 'nowrap' }}>Ledger</th>
-                <th style={{ padding: '8px 10px', textAlign: 'left', color: '#475569', fontWeight: '600', whiteSpace: 'nowrap' }}>Particulars</th>
-                <th style={{ padding: '8px 10px', textAlign: 'right', color: '#475569', fontWeight: '600', whiteSpace: 'nowrap' }}>Receipt (₹)</th>
-                <th style={{ padding: '8px 10px', textAlign: 'right', color: '#475569', fontWeight: '600', whiteSpace: 'nowrap' }}>Payment (₹)</th>
-                <th style={{ padding: '8px 10px', textAlign: 'right', color: '#475569', fontWeight: '600', whiteSpace: 'nowrap' }}>Balance (₹)</th>
-                <th style={{ padding: '8px 10px', textAlign: 'center', color: '#475569', fontWeight: '600', whiteSpace: 'nowrap' }}>Cash/Bank</th>
-                <th style={{ padding: '8px 10px', textAlign: 'left', color: '#475569', fontWeight: '600', whiteSpace: 'nowrap' }}>Ref No</th>
-                <th style={{ padding: '8px 10px', textAlign: 'left', color: '#475569', fontWeight: '600', whiteSpace: 'nowrap' }}>User</th>
+                <th style={{ padding: '8px 10px', textAlign: 'center', color: '#1e293b', fontWeight: '700', whiteSpace: 'nowrap', width: '50px' }}>Sl.No</th>
+                <th className="cb-screen-only" style={{ padding: '8px 10px', textAlign: 'center', color: '#1d4ed8', fontWeight: '800', whiteSpace: 'nowrap', width: '90px' }}>Transaction ID</th>
+                <th className="cb-screen-only" style={{ padding: '8px 10px', textAlign: 'center', color: '#1e293b', fontWeight: '700', whiteSpace: 'nowrap', width: '60px' }}>Auto No</th>
+                <th className="cb-screen-only" style={{ padding: '8px 10px', textAlign: 'center', color: '#475569', fontWeight: '600', whiteSpace: 'nowrap' }}>Action</th>
+                <th style={{ padding: '8px 10px', textAlign: 'left', color: '#1e293b', fontWeight: '700', whiteSpace: 'nowrap' }}>Receipts No</th>
+                <th style={{ padding: '8px 10px', textAlign: 'left', color: '#1e293b', fontWeight: '700', whiteSpace: 'nowrap' }}>Date</th>
+                <th className="cb-screen-only" style={{ padding: '8px 10px', textAlign: 'left', color: '#475569', fontWeight: '600', whiteSpace: 'nowrap' }}>Ledger</th>
+                <th style={{ padding: '8px 10px', textAlign: 'left', color: '#1e293b', fontWeight: '700', whiteSpace: 'nowrap' }}>Particulars</th>
+                <th style={{ padding: '8px 10px', textAlign: 'right', color: '#1e293b', fontWeight: '800', whiteSpace: 'nowrap' }} title="Opening Balance">OB</th>
+                <th style={{ padding: '8px 10px', textAlign: 'right', color: '#16a34a', fontWeight: '800', whiteSpace: 'nowrap' }} title="Received Amount (Receipt)">Rd</th>
+                <th style={{ padding: '8px 10px', textAlign: 'right', color: '#0284c7', fontWeight: '800', whiteSpace: 'nowrap' }} title="Grand Total (OB + Rd)">GA</th>
+                <th style={{ padding: '8px 10px', textAlign: 'right', color: '#dc2626', fontWeight: '800', whiteSpace: 'nowrap' }} title="Expenditure (Payment)">Ex</th>
+                <th style={{ padding: '8px 10px', textAlign: 'right', color: '#0369a1', fontWeight: '900', whiteSpace: 'nowrap' }} title="Closing Balance">Bal</th>
+                <th className="cb-screen-only" style={{ padding: '8px 10px', textAlign: 'center', color: '#475569', fontWeight: '600', whiteSpace: 'nowrap' }}>Cash/Bank</th>
+                <th className="cb-screen-only" style={{ padding: '8px 10px', textAlign: 'left', color: '#475569', fontWeight: '600', whiteSpace: 'nowrap' }}>Ref No</th>
+                <th className="cb-screen-only" style={{ padding: '8px 10px', textAlign: 'left', color: '#475569', fontWeight: '600', whiteSpace: 'nowrap' }}>User</th>
               </tr>
             </thead>
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan="14" style={{ padding: '30px', textAlign: 'center', color: '#64748b' }}>
+                  <td colSpan="16" style={{ padding: '30px', textAlign: 'center', color: '#64748b' }}>
                     <RefreshCw size={24} className="spin" style={{ marginBottom: '10px' }} />
                     <p>Loading transactions...</p>
                   </td>
                 </tr>
               ) : paginatedData.length === 0 ? (
                 <tr>
-                  <td colSpan="14" style={{ padding: '30px', textAlign: 'center', color: '#64748b' }}>
+                  <td colSpan="16" style={{ padding: '30px', textAlign: 'center', color: '#64748b' }}>
                     No transactions found for the selected criteria.
                   </td>
                 </tr>
@@ -1653,10 +1791,10 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
                     <td style={{ padding: '8px 10px', textAlign: 'center', fontWeight: '600', color: '#475569', backgroundColor: '#f8fafc', whiteSpace: 'nowrap' }}>
                       {page * rowsPerPage + idx + 1}
                     </td>
-                    <td style={{ padding: '8px 10px', textAlign: 'center', fontWeight: '800', color: '#1d4ed8', backgroundColor: '#eff6ff', whiteSpace: 'nowrap' }}>
+                    <td className="cb-screen-only" style={{ padding: '8px 10px', textAlign: 'center', fontWeight: '800', color: '#1d4ed8', backgroundColor: '#eff6ff', whiteSpace: 'nowrap' }}>
                       {isOBRow ? '-' : (tx.id || tx._id || '-')}
                     </td>
-                    <td style={{ padding: '8px 10px', textAlign: 'center', fontWeight: '800', color: '#1e40af', backgroundColor: '#f8fafc', whiteSpace: 'nowrap' }}>
+                    <td className="cb-screen-only" style={{ padding: '8px 10px', textAlign: 'center', fontWeight: '800', color: '#1e40af', backgroundColor: '#f8fafc', whiteSpace: 'nowrap' }}>
                       {isDepositView ? (
                         <span>
                           {page * rowsPerPage + idx + 1}
@@ -1668,7 +1806,7 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
                               fontSize: '0.65rem', 
                               padding: '1px 5px', 
                               borderRadius: '4px', 
-                              fontWeight: '800',
+                              fontWeight: '800', 
                               letterSpacing: '0.5px' 
                             }}>
                               LIVE
@@ -1679,7 +1817,7 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
                         `#${autoNo}`
                       )}
                     </td>
-                    <td style={{ padding: '8px 10px', whiteSpace: 'nowrap', textAlign: 'center' }}>
+                    <td className="cb-screen-only" style={{ padding: '8px 10px', whiteSpace: 'nowrap', textAlign: 'center' }}>
                       {isOBRow ? (
                         <span style={{ color: '#94a3b8', fontSize: '0.8rem', fontWeight: '600' }}>-</span>
                       ) : (
@@ -1712,9 +1850,13 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
                         </div>
                       )}
                     </td>
-                    <td style={{ padding: '8px 10px', fontWeight: '500', whiteSpace: 'nowrap' }}>{tx.voucherNo || tx.id}</td>
-                    <td style={{ padding: '8px 10px', whiteSpace: 'nowrap', fontWeight: '600' }}>{formatDateDMY(tx.transactionDate)}</td>
-                    <td style={{ padding: '8px 10px', whiteSpace: 'nowrap' }}>
+                    <td style={{ padding: '8px 10px', fontWeight: '700', whiteSpace: 'nowrap' }}>
+                      {isOBRow ? 'OB' : (tx.voucherNo || tx.chequeNo || tx.id || '-')}
+                    </td>
+                    <td style={{ padding: '8px 10px', whiteSpace: 'nowrap', fontWeight: '600' }}>
+                      {isOBRow ? formatDateDMY(startDate) : formatDateDMY(tx.transactionDate)}
+                    </td>
+                    <td className="cb-screen-only" style={{ padding: '8px 10px', whiteSpace: 'nowrap' }}>
                       {isDepItem ? (
                         <span style={{ 
                           backgroundColor: '#dcfce7', 
@@ -1743,19 +1885,25 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
                         </span>
                       )}
                     </td>
-                    <td style={{ padding: '8px 10px', maxWidth: '250px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={tx.details || tx.particulars}>
-                      {tx.details || tx.particulars || '-'}
+                    <td style={{ padding: '8px 10px', maxWidth: '280px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={getCleanParticulars(tx, ledgerFilter)}>
+                      {getCleanParticulars(tx, ledgerFilter)}
                     </td>
-                    <td style={{ padding: '8px 10px', textAlign: 'right', color: '#16a34a', fontWeight: '800', fontSize: '1.25rem', whiteSpace: 'nowrap' }}>
-                      {(tx._parsedReceipt || Number(tx.receiptAmount) || 0) > 0 ? ('₹' + formatINR(tx._parsedReceipt || tx.receiptAmount)) : '-'}
+                    <td style={{ padding: '8px 10px', textAlign: 'right', color: '#1e293b', fontWeight: '700', fontSize: '1.05rem', whiteSpace: 'nowrap' }}>
+                      ₹{formatINR(tx.rowOB !== undefined ? tx.rowOB : (isDepositView ? openingBalance : 0))}
                     </td>
-                    <td style={{ padding: '8px 10px', textAlign: 'right', color: '#dc2626', fontWeight: '800', fontSize: '1.25rem', whiteSpace: 'nowrap' }}>
-                      {(tx._parsedExpenditure || Number(tx.expenditureAmount) || 0) > 0 ? ('₹' + formatINR(tx._parsedExpenditure || tx.expenditureAmount)) : '-'}
+                    <td style={{ padding: '8px 10px', textAlign: 'right', color: '#16a34a', fontWeight: '800', fontSize: '1.05rem', whiteSpace: 'nowrap' }}>
+                      {(tx.rowRd !== undefined ? tx.rowRd : (tx._parsedReceipt || 0)) > 0 ? ('₹' + formatINR(tx.rowRd !== undefined ? tx.rowRd : tx._parsedReceipt)) : '-'}
                     </td>
-                    <td style={{ padding: '8px 10px', textAlign: 'right', fontWeight: '800', fontSize: '1.25rem', color: '#0369a1', whiteSpace: 'nowrap' }}>
-                      ₹{formatINR(tx.currentBalance || 0)}
+                    <td style={{ padding: '8px 10px', textAlign: 'right', color: '#0284c7', fontWeight: '800', fontSize: '1.05rem', whiteSpace: 'nowrap' }}>
+                      ₹{formatINR(tx.rowGA !== undefined ? tx.rowGA : ((tx.rowOB || 0) + (tx.rowRd || 0)))}
                     </td>
-                    <td style={{ padding: '8px 10px', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                    <td style={{ padding: '8px 10px', textAlign: 'right', color: '#dc2626', fontWeight: '800', fontSize: '1.05rem', whiteSpace: 'nowrap' }}>
+                      {(tx._parsedExpenditure || 0) > 0 ? ('₹' + formatINR(tx._parsedExpenditure)) : '-'}
+                    </td>
+                    <td style={{ padding: '8px 10px', textAlign: 'right', fontWeight: '900', fontSize: '1.1rem', color: '#0369a1', whiteSpace: 'nowrap' }}>
+                      ₹{formatINR(tx.rowBal !== undefined ? tx.rowBal : tx.currentBalance || 0)}
+                    </td>
+                    <td className="cb-screen-only" style={{ padding: '8px 10px', textAlign: 'center', whiteSpace: 'nowrap' }}>
                       {isDepItem ? (
                         <span style={{ 
                           backgroundColor: '#fef3c7', 
@@ -1775,8 +1923,8 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
                         </span>
                       )}
                     </td>
-                    <td style={{ padding: '8px 10px', whiteSpace: 'nowrap' }}>{tx.chequeNo || tx.voucherNo || '-'}</td>
-                    <td style={{ padding: '8px 10px', fontSize: '0.85rem', color: '#64748b', whiteSpace: 'nowrap' }}>{tx.createdBy || 'Admin'}</td>
+                    <td className="cb-screen-only" style={{ padding: '8px 10px', whiteSpace: 'nowrap' }}>{tx.chequeNo || tx.voucherNo || '-'}</td>
+                    <td className="cb-screen-only" style={{ padding: '8px 10px', fontSize: '0.85rem', color: '#64748b', whiteSpace: 'nowrap' }}>{tx.createdBy || 'Admin'}</td>
                   </tr>
                 );
               })
@@ -1784,11 +1932,22 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
             </tbody>
             <tfoot>
               <tr style={{ backgroundColor: '#f8fafc', borderTop: '2px solid #334155', fontWeight: '800' }}>
-                <td colSpan={isDepositView ? 7 : 8} style={{ padding: '12px 14px', textAlign: 'right', color: '#0f172a', fontSize: '1rem', letterSpacing: '0.5px' }}>
+                <td style={{ padding: '12px 14px', textAlign: 'center', color: '#0f172a', fontSize: '1rem', letterSpacing: '0.5px' }}>
                   Total
+                </td>
+                <td colSpan={3} className="cb-screen-only"></td>
+                <td style={{ padding: '12px 14px', color: '#64748b' }}>-</td>
+                <td style={{ padding: '12px 14px', color: '#64748b' }}>-</td>
+                <td className="cb-screen-only"></td>
+                <td style={{ padding: '12px 14px', color: '#64748b' }}>-</td>
+                <td style={{ padding: '12px 14px', textAlign: 'right', color: '#1e293b', fontSize: '1rem', fontWeight: '800', whiteSpace: 'nowrap' }}>
+                  ₹{formatINR(openingBalance)}
                 </td>
                 <td style={{ padding: '12px 14px', textAlign: 'right', color: '#16a34a', fontSize: '1.05rem', fontWeight: '800', whiteSpace: 'nowrap' }}>
                   ₹{formatINR(totalReceipts)}
+                </td>
+                <td style={{ padding: '12px 14px', textAlign: 'right', color: '#0284c7', fontSize: '1.05rem', fontWeight: '800', whiteSpace: 'nowrap' }}>
+                  ₹{formatINR(openingBalance + totalReceipts)}
                 </td>
                 <td style={{ padding: '12px 14px', textAlign: 'right', color: '#dc2626', fontSize: '1.05rem', fontWeight: '800', whiteSpace: 'nowrap' }}>
                   ₹{formatINR(totalPayments)}
@@ -1796,7 +1955,7 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
                 <td style={{ padding: '12px 14px', textAlign: 'right', color: '#0369a1', fontSize: '1.1rem', fontWeight: '900', whiteSpace: 'nowrap' }}>
                   ₹{formatINR(closingBalance)}
                 </td>
-                <td colSpan={isDepositView ? 4 : 3}></td>
+                <td colSpan={3} className="cb-screen-only"></td>
               </tr>
             </tfoot>
           </table>
