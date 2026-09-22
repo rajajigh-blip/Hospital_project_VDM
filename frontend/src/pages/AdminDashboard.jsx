@@ -5504,7 +5504,7 @@ const isPatientActive = (p) => {
 
       {/* Main Content */}
       <main className={`main-content ${isSidebarOpen ? 'sidebar-open' : ''} ${activeTab === 'ADMISSION' ? 'main-content-admission-override' : ''} ${activeTab === 'ADMISSION' && viewMode === 'FORM' ? 'admission-active' : ''}`}>
-        <header className="content-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: activeTab === 'ADMISSION' ? '0.25rem' : '2rem' }}>
+        <header className="content-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: (activeTab === 'ADMISSION' || activeTab === 'ACTIVE_PATIENTS') ? '0.35rem' : '2rem' }}>
           <div style={{ flexGrow: 1 }}>
             {activeTab === 'ADMISSION' ? null : activeTab === 'DASHBOARD' ? (
               <div>
@@ -5558,8 +5558,8 @@ const isPatientActive = (p) => {
             </div>
           ) : activeTab === 'ACTIVE_PATIENTS' ? (
             <div>
-              <h1>Active Patients</h1>
-              <p className="subtitle">Currently admitted patients — live view from the patients table.</p>
+              <h1 style={{ margin: '0 0 2px 0', fontSize: '1.35rem', lineHeight: '1.2' }}>Active Patients</h1>
+              <p className="subtitle" style={{ margin: 0, fontSize: '0.82rem', color: '#64748b' }}>Currently admitted patients — live view from the patients table.</p>
             </div>
           ) : activeTab === 'TEMPORARY_ACTIVE_PATIENTS' ? (
             <div>
@@ -5575,7 +5575,7 @@ const isPatientActive = (p) => {
           </div>
           
           <div style={{ display: 'flex', gap: '0.75rem', marginLeft: '1rem', alignItems: 'center', flexWrap: 'wrap' }}>
-            {(activeTab === 'ACTIVE_PATIENTS' || activeTab === 'TEMPORARY_ACTIVE_PATIENTS' || activeTab === 'RECORDS' || activeTab === 'DISCHARGE_RECORDS') && (
+            {(activeTab === 'TEMPORARY_ACTIVE_PATIENTS' || activeTab === 'RECORDS' || activeTab === 'DISCHARGE_RECORDS') && (
               <div className="no-print" style={{ marginTop: '0.5rem' }}>
                 <button 
                   type="button"
@@ -6593,29 +6593,53 @@ const isPatientActive = (p) => {
               )}
 
               {activeTab !== 'RECORDS' && (
-  <div className="records-controls" style={{ marginBottom: '1.5rem', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+  <div className="records-controls" style={{ 
+    marginBottom: activeTab === 'ACTIVE_PATIENTS' ? '0.35rem' : '1.5rem', 
+    display: 'flex', 
+    flexDirection: 'column', 
+    gap: activeTab === 'ACTIVE_PATIENTS' ? '0.35rem' : '0.75rem',
+    padding: activeTab === 'ACTIVE_PATIENTS' ? '0.35rem 0.6rem' : undefined,
+    backgroundColor: activeTab === 'ACTIVE_PATIENTS' ? '#ffffff' : undefined,
+    border: activeTab === 'ACTIVE_PATIENTS' ? '1px solid #e2e8f0' : undefined,
+    borderRadius: activeTab === 'ACTIVE_PATIENTS' ? '6px' : undefined,
+    boxShadow: activeTab === 'ACTIVE_PATIENTS' ? '0 1px 2px rgba(0,0,0,0.03)' : undefined
+  }}>
                 {filters.map((filter, index) => (
-                  <div key={index} style={{ display: 'flex', gap: '1rem', alignItems: 'center' }}>
+                  <div key={index} style={{ display: 'flex', gap: activeTab === 'ACTIVE_PATIENTS' ? '0.35rem' : '1rem', alignItems: 'center' }}>
                     {filter.subType === 'Between' ? (
-                      <div style={{ display: 'flex', gap: '0.5rem', flexGrow: 1 }}>
+                      <div style={{ display: 'flex', gap: '0.4rem', flexGrow: 1 }}>
                         <input
                           type={filter.column === 'Admission Date' || filter.column === 'Discharge Date' ? 'date' : 'time'}
                           value={filter.rangeStart || ''}
                           onChange={(e) => updateFilter(index, 'rangeStart', e.target.value)}
                           className="search-input"
-                          style={{ width: '50%', padding: '0.75rem 1rem', borderRadius: '0.5rem', border: '1px solid var(--border-color)', fontSize: '1rem' }}
+                          style={{ 
+                            width: '50%', 
+                            padding: activeTab === 'ACTIVE_PATIENTS' ? '0.3rem 0.6rem' : '0.75rem 1rem', 
+                            height: activeTab === 'ACTIVE_PATIENTS' ? '30px' : undefined,
+                            borderRadius: '0.4rem', 
+                            border: '1px solid var(--border-color)', 
+                            fontSize: activeTab === 'ACTIVE_PATIENTS' ? '0.82rem' : '1rem' 
+                          }}
                         />
-                        <span style={{ alignSelf: 'center' }}>to</span>
+                        <span style={{ alignSelf: 'center', fontSize: activeTab === 'ACTIVE_PATIENTS' ? '0.8rem' : undefined }}>to</span>
                         <input
                           type={filter.column === 'Admission Date' || filter.column === 'Discharge Date' ? 'date' : 'time'}
                           value={filter.rangeEnd || ''}
                           onChange={(e) => updateFilter(index, 'rangeEnd', e.target.value)}
                           className="search-input"
-                          style={{ width: '50%', padding: '0.75rem 1rem', borderRadius: '0.5rem', border: '1px solid var(--border-color)', fontSize: '1rem' }}
+                          style={{ 
+                            width: '50%', 
+                            padding: activeTab === 'ACTIVE_PATIENTS' ? '0.3rem 0.6rem' : '0.75rem 1rem', 
+                            height: activeTab === 'ACTIVE_PATIENTS' ? '30px' : undefined,
+                            borderRadius: '0.4rem', 
+                            border: '1px solid var(--border-color)', 
+                            fontSize: activeTab === 'ACTIVE_PATIENTS' ? '0.82rem' : '1rem' 
+                          }}
                         />
                       </div>
                     ) : (filter.subType === 'AM' || filter.subType === 'PM') ? (
-                      <div style={{ flexGrow: 1, padding: '0.75rem 1rem', borderRadius: '0.5rem', border: '1px dashed var(--primary)', backgroundColor: 'rgba(59, 130, 246, 0.05)', color: 'var(--primary)', textAlign: 'center', fontWeight: 'bold' }}>
+                      <div style={{ flexGrow: 1, padding: activeTab === 'ACTIVE_PATIENTS' ? '0.35rem 0.6rem' : '0.75rem 1rem', borderRadius: '0.4rem', border: '1px dashed var(--primary)', backgroundColor: 'rgba(59, 130, 246, 0.05)', color: 'var(--primary)', textAlign: 'center', fontWeight: 'bold', fontSize: activeTab === 'ACTIVE_PATIENTS' ? '0.82rem' : undefined }}>
                         Showing {filter.subType} Patients Only
                       </div>
                     ) : (
@@ -6639,11 +6663,12 @@ const isPatientActive = (p) => {
                           className="search-input"
                           style={{
                             width: '100%',
-                            padding: '0.75rem 1rem',
-                            borderRadius: '0.5rem',
+                            padding: activeTab === 'ACTIVE_PATIENTS' ? '0.3rem 0.6rem' : '0.75rem 1rem',
+                            height: activeTab === 'ACTIVE_PATIENTS' ? '30px' : undefined,
+                            borderRadius: '0.4rem',
                             border: '1px solid var(--border-color)',
                             backgroundColor: 'white',
-                            fontSize: '1rem',
+                            fontSize: activeTab === 'ACTIVE_PATIENTS' ? '0.82rem' : '1rem',
                             transition: 'all 0.2s ease',
                             boxSizing: 'border-box'
                           }}
@@ -6653,7 +6678,15 @@ const isPatientActive = (p) => {
                     <select
                       value={filter.column}
                       onChange={(e) => updateFilter(index, 'column', e.target.value)}
-                      style={{ padding: '0.75rem 1rem', borderRadius: '0.5rem', border: '1px solid var(--border-color)', fontSize: '1rem', backgroundColor: 'white', minWidth: '180px' }}
+                      style={{ 
+                        padding: activeTab === 'ACTIVE_PATIENTS' ? '0.3rem 0.55rem' : '0.75rem 1rem', 
+                        height: activeTab === 'ACTIVE_PATIENTS' ? '30px' : undefined,
+                        borderRadius: '0.4rem', 
+                        border: '1px solid var(--border-color)', 
+                        fontSize: activeTab === 'ACTIVE_PATIENTS' ? '0.82rem' : '1rem', 
+                        backgroundColor: 'white', 
+                        minWidth: activeTab === 'ACTIVE_PATIENTS' ? '135px' : '180px' 
+                      }}
                     >
                       <option value="All Columns">All Columns</option>
                       {FILTER_COLUMNS[activeTab]?.map(col => (
@@ -6664,7 +6697,15 @@ const isPatientActive = (p) => {
                       <select
                         value={filter.addressType || 'All'}
                         onChange={(e) => updateFilter(index, 'addressType', e.target.value)}
-                        style={{ padding: '0.75rem 1rem', borderRadius: '0.5rem', border: '1px solid var(--border-color)', fontSize: '1rem', backgroundColor: 'white', minWidth: '150px' }}
+                        style={{ 
+                          padding: activeTab === 'ACTIVE_PATIENTS' ? '0.3rem 0.5rem' : '0.75rem 1rem', 
+                          height: activeTab === 'ACTIVE_PATIENTS' ? '30px' : undefined,
+                          borderRadius: '0.4rem', 
+                          border: '1px solid var(--border-color)', 
+                          fontSize: activeTab === 'ACTIVE_PATIENTS' ? '0.82rem' : '1rem', 
+                          backgroundColor: 'white', 
+                          minWidth: activeTab === 'ACTIVE_PATIENTS' ? '110px' : '150px' 
+                        }}
                       >
                         <option value="All">Full Address</option>
                         <option value="Village">Village / Town</option>
@@ -6676,7 +6717,15 @@ const isPatientActive = (p) => {
                       <select
                         value={filter.subType || 'All'}
                         onChange={(e) => updateFilter(index, 'subType', e.target.value)}
-                        style={{ padding: '0.75rem 1rem', borderRadius: '0.5rem', border: '1px solid var(--border-color)', fontSize: '1rem', backgroundColor: 'white', minWidth: '130px' }}
+                        style={{ 
+                          padding: activeTab === 'ACTIVE_PATIENTS' ? '0.3rem 0.5rem' : '0.75rem 1rem', 
+                          height: activeTab === 'ACTIVE_PATIENTS' ? '30px' : undefined,
+                          borderRadius: '0.4rem', 
+                          border: '1px solid var(--border-color)', 
+                          fontSize: activeTab === 'ACTIVE_PATIENTS' ? '0.82rem' : '1rem', 
+                          backgroundColor: 'white', 
+                          minWidth: activeTab === 'ACTIVE_PATIENTS' ? '110px' : '130px' 
+                        }}
                       >
                         <option value="All">Exact Date</option>
                         <option value="Date">Day</option>
@@ -6689,7 +6738,15 @@ const isPatientActive = (p) => {
                       <select
                         value={filter.subType || 'All'}
                         onChange={(e) => updateFilter(index, 'subType', e.target.value)}
-                        style={{ padding: '0.75rem 1rem', borderRadius: '0.5rem', border: '1px solid var(--border-color)', fontSize: '1rem', backgroundColor: 'white', minWidth: '130px' }}
+                        style={{ 
+                          padding: activeTab === 'ACTIVE_PATIENTS' ? '0.3rem 0.5rem' : '0.75rem 1rem', 
+                          height: activeTab === 'ACTIVE_PATIENTS' ? '30px' : undefined,
+                          borderRadius: '0.4rem', 
+                          border: '1px solid var(--border-color)', 
+                          fontSize: activeTab === 'ACTIVE_PATIENTS' ? '0.82rem' : '1rem', 
+                          backgroundColor: 'white', 
+                          minWidth: activeTab === 'ACTIVE_PATIENTS' ? '110px' : '130px' 
+                        }}
                       >
                         <option value="All">Exact Time</option>
                         <option value="Hour">Hour</option>
@@ -6702,7 +6759,17 @@ const isPatientActive = (p) => {
                     {filters.length > 1 && (
                       <button
                         onClick={() => removeFilter(index)}
-                        style={{ padding: '0.75rem', borderRadius: '0.5rem', border: 'none', backgroundColor: '#fee2e2', color: '#ef4444', cursor: 'pointer', fontWeight: 'bold' }}
+                        style={{ 
+                          padding: activeTab === 'ACTIVE_PATIENTS' ? '0.2rem 0.45rem' : '0.75rem', 
+                          height: activeTab === 'ACTIVE_PATIENTS' ? '30px' : undefined,
+                          borderRadius: '0.4rem', 
+                          border: 'none', 
+                          backgroundColor: '#fee2e2', 
+                          color: '#ef4444', 
+                          cursor: 'pointer', 
+                          fontWeight: 'bold',
+                          fontSize: activeTab === 'ACTIVE_PATIENTS' ? '0.8rem' : undefined
+                        }}
                         title="Remove Filter"
                       >
                         X
@@ -6710,10 +6777,20 @@ const isPatientActive = (p) => {
                     )}
                   </div>
                 ))}
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem' }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.35rem', marginTop: activeTab === 'ACTIVE_PATIENTS' ? '2px' : undefined }}>
                   <button
                     onClick={addFilter}
-                    style={{ padding: '0.5rem 1rem', borderRadius: '0.5rem', border: '1px dashed var(--primary)', backgroundColor: 'transparent', color: 'var(--primary)', cursor: 'pointer', fontWeight: '500', fontSize: '0.9rem' }}
+                    style={{ 
+                      padding: activeTab === 'ACTIVE_PATIENTS' ? '0.2rem 0.55rem' : '0.5rem 1rem', 
+                      height: activeTab === 'ACTIVE_PATIENTS' ? '26px' : undefined,
+                      borderRadius: '0.4rem', 
+                      border: '1px dashed var(--primary)', 
+                      backgroundColor: 'transparent', 
+                      color: 'var(--primary)', 
+                      cursor: 'pointer', 
+                      fontWeight: '500', 
+                      fontSize: activeTab === 'ACTIVE_PATIENTS' ? '0.78rem' : '0.9rem' 
+                    }}
                   >
                     + Add Filter
                   </button>
@@ -7287,13 +7364,13 @@ const isPatientActive = (p) => {
                   <div className="records-range-toolbar" style={{
                     backgroundColor: '#ffffff',
                     border: '1px solid #e2e8f0',
-                    borderRadius: '8px',
-                    padding: '1rem',
-                    marginBottom: '1rem',
-                    boxShadow: '0 1px 3px rgba(0,0,0,0.05)',
+                    borderRadius: '6px',
+                    padding: '0.45rem 0.75rem',
+                    marginBottom: '0.35rem',
+                    boxShadow: '0 1px 2px rgba(0,0,0,0.03)',
                     display: 'flex',
                     flexDirection: 'column',
-                    gap: '0.85rem'
+                    gap: '0.35rem'
                   }}>
                     {/* Row 1: Range Dropdown, Navigation Arrows, Pagination Numbers, Go To Page */}
                     <div style={{
@@ -7301,11 +7378,11 @@ const isPatientActive = (p) => {
                       alignItems: 'center',
                       justifyContent: 'space-between',
                       flexWrap: 'wrap',
-                      gap: '0.75rem'
+                      gap: '0.45rem'
                     }}>
                       {/* Left: Range Dropdown */}
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
-                        <label style={{ fontWeight: '700', fontSize: '0.9rem', color: '#166534', whiteSpace: 'nowrap' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                        <label style={{ fontWeight: '700', fontSize: '0.82rem', color: '#166534', whiteSpace: 'nowrap' }}>
                           Select IP Number Range:
                         </label>
                         <select
@@ -7322,13 +7399,14 @@ const isPatientActive = (p) => {
                             setActiveRangeGoToPage('1');
                           }}
                           style={{
-                            padding: '0.5rem 0.85rem',
-                            borderRadius: '6px',
-                            border: '2px solid #16a34a',
+                            padding: '0.25rem 0.55rem',
+                            height: '29px',
+                            borderRadius: '5px',
+                            border: '1.5px solid #16a34a',
                             backgroundColor: '#f0fdf4',
                             color: '#166534',
                             fontWeight: '700',
-                            fontSize: '0.95rem',
+                            fontSize: '0.82rem',
                             cursor: 'pointer',
                             outline: 'none'
                           }}
@@ -7343,19 +7421,20 @@ const isPatientActive = (p) => {
                       </div>
 
                       {/* Center / Navigation Arrows & Controls */}
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', flexWrap: 'wrap' }}>
                         <button
                           type="button"
                           onClick={() => setActivePatientsPage(prev => Math.max(prev - 1, 0))}
                           disabled={activePatientsPage === 0}
                           style={{
-                            padding: '0.45rem 0.85rem',
+                            padding: '0.25rem 0.55rem',
+                            height: '29px',
                             backgroundColor: activePatientsPage === 0 ? '#f1f5f9' : '#ffffff',
                             color: activePatientsPage === 0 ? '#94a3b8' : '#1e293b',
                             border: '1px solid #cbd5e1',
-                            borderRadius: '6px',
+                            borderRadius: '5px',
                             fontWeight: '600',
-                            fontSize: '0.85rem',
+                            fontSize: '0.8rem',
                             cursor: activePatientsPage === 0 ? 'not-allowed' : 'pointer'
                           }}
                         >
@@ -7366,13 +7445,14 @@ const isPatientActive = (p) => {
                           onClick={() => setActivePatientsPage(prev => Math.min(prev + 1, activePatientsTotalPages - 1))}
                           disabled={activePatientsPage >= activePatientsTotalPages - 1}
                           style={{
-                            padding: '0.45rem 0.85rem',
+                            padding: '0.25rem 0.55rem',
+                            height: '29px',
                             backgroundColor: activePatientsPage >= activePatientsTotalPages - 1 ? '#f1f5f9' : '#ffffff',
                             color: activePatientsPage >= activePatientsTotalPages - 1 ? '#94a3b8' : '#1e293b',
                             border: '1px solid #cbd5e1',
-                            borderRadius: '6px',
+                            borderRadius: '5px',
                             fontWeight: '600',
-                            fontSize: '0.85rem',
+                            fontSize: '0.8rem',
                             cursor: activePatientsPage >= activePatientsTotalPages - 1 ? 'not-allowed' : 'pointer'
                           }}
                         >
@@ -7382,13 +7462,14 @@ const isPatientActive = (p) => {
                           type="button"
                           onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
                           style={{
-                            padding: '0.45rem 0.75rem',
+                            padding: '0.25rem 0.5rem',
+                            height: '29px',
                             backgroundColor: '#ffffff',
                             color: '#1e293b',
                             border: '1px solid #cbd5e1',
-                            borderRadius: '6px',
+                            borderRadius: '5px',
                             fontWeight: '600',
-                            fontSize: '0.85rem',
+                            fontSize: '0.8rem',
                             cursor: 'pointer'
                           }}
                           title="Scroll to Top"
@@ -7399,13 +7480,14 @@ const isPatientActive = (p) => {
                           type="button"
                           onClick={() => window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' })}
                           style={{
-                            padding: '0.45rem 0.75rem',
+                            padding: '0.25rem 0.5rem',
+                            height: '29px',
                             backgroundColor: '#ffffff',
                             color: '#1e293b',
                             border: '1px solid #cbd5e1',
-                            borderRadius: '6px',
+                            borderRadius: '5px',
                             fontWeight: '600',
-                            fontSize: '0.85rem',
+                            fontSize: '0.8rem',
                             cursor: 'pointer'
                           }}
                           title="Scroll to Bottom"
@@ -7421,8 +7503,8 @@ const isPatientActive = (p) => {
                         if (!isNaN(pNum) && pNum >= 1 && pNum <= activePatientsTotalPages) {
                           setActivePatientsPage(pNum - 1);
                         }
-                      }} style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                        <span style={{ fontSize: '0.85rem', color: '#475569', fontWeight: '600' }}>Go to page:</span>
+                      }} style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                        <span style={{ fontSize: '0.8rem', color: '#475569', fontWeight: '600' }}>Go to page:</span>
                         <input
                           type="number"
                           min="1"
@@ -7430,25 +7512,27 @@ const isPatientActive = (p) => {
                           value={activeRangeGoToPage}
                           onChange={(e) => setActiveRangeGoToPage(e.target.value)}
                           style={{
-                            width: '55px',
-                            padding: '0.35rem 0.4rem',
+                            width: '45px',
+                            padding: '0.2rem 0.35rem',
+                            height: '29px',
                             borderRadius: '4px',
                             border: '1px solid #cbd5e1',
                             textAlign: 'center',
-                            fontSize: '0.85rem'
+                            fontSize: '0.82rem'
                           }}
                         />
                         <button
                           type="submit"
                           style={{
-                            padding: '0.35rem 0.75rem',
+                            padding: '0.25rem 0.6rem',
+                            height: '29px',
                             backgroundColor: '#16a34a',
                             color: '#ffffff',
                             border: 'none',
                             borderRadius: '4px',
                             cursor: 'pointer',
                             fontWeight: '600',
-                            fontSize: '0.85rem'
+                            fontSize: '0.8rem'
                           }}
                         >
                           Go
@@ -7462,11 +7546,11 @@ const isPatientActive = (p) => {
                       alignItems: 'center',
                       justifyContent: 'space-between',
                       flexWrap: 'wrap',
-                      gap: '0.75rem',
+                      gap: '0.45rem',
                       borderTop: '1px solid #f1f5f9',
-                      paddingTop: '0.75rem'
+                      paddingTop: '0.35rem'
                     }}>
-                      <div style={{ flexGrow: 1, minWidth: '280px' }}>
+                      <div style={{ flexGrow: 1, minWidth: '260px' }}>
                         <input
                           type="text"
                           placeholder="Search in Active Patients (ID, Name, Ward, Phone, Case Type)..."
@@ -7478,16 +7562,18 @@ const isPatientActive = (p) => {
                           className="search-input"
                           style={{
                             width: '100%',
-                            padding: '0.55rem 0.85rem',
-                            borderRadius: '6px',
+                            padding: '0.35rem 0.65rem',
+                            height: '31px',
+                            borderRadius: '5px',
                             border: '1px solid #cbd5e1',
-                            fontSize: '0.9rem',
-                            backgroundColor: '#ffffff'
+                            fontSize: '0.84rem',
+                            backgroundColor: '#ffffff',
+                            boxSizing: 'border-box'
                           }}
                         />
                       </div>
 
-                      <div style={{ display: 'flex', gap: '0.6rem', alignItems: 'center', flexWrap: 'wrap' }}>
+                      <div style={{ display: 'flex', gap: '0.45rem', alignItems: 'center', flexWrap: 'wrap' }}>
                         <button
                           type="button"
                           className="btn"
@@ -7495,257 +7581,299 @@ const isPatientActive = (p) => {
                           style={{
                             display: 'inline-flex',
                             alignItems: 'center',
-                            gap: '0.5rem',
+                            gap: '0.4rem',
                             backgroundColor: '#0891b2',
                             color: '#ffffff',
                             border: 'none',
-                            borderRadius: '6px',
-                            padding: '0.55rem 1.1rem',
+                            borderRadius: '5px',
+                            padding: '0.3rem 0.75rem',
+                            height: '31px',
                             fontWeight: '700',
-                            fontSize: '0.9rem',
+                            fontSize: '0.82rem',
                             cursor: 'pointer',
-                            boxShadow: '0 2px 4px rgba(8, 145, 178, 0.25)'
+                            boxShadow: '0 1px 2px rgba(8, 145, 178, 0.2)'
                           }}
                           title="Open Temporary Active Patients Module"
                         >
-                          <Clock size={17} />
+                          <Clock size={15} />
                           <span>Temporary Active Patients ({filteredTemporaryActivePatients ? filteredTemporaryActivePatients.length : 596})</span>
                         </button>
                       </div>
                     </div>
                   </div>
 
-{/* RESTORED ACTIVE PATIENTS FILTER UI */}
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', backgroundColor: '#f8fafc', padding: '1rem', borderRadius: '4px', marginBottom: '1rem', border: '1px solid #e2e8f0', flexWrap: 'wrap', gap: '1rem' }}>
-                        <div style={{ display: 'flex', gap: '1.5rem', alignItems: 'center', flexWrap: 'wrap', width: '100%' }}>
-                          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-                            <span style={{ color: '#312e81', fontWeight: 'bold', fontSize: '1.1rem' }}>Male</span>
-                            <span style={{ fontSize: '1.2rem', fontWeight: 'bold' }}>{getActiveReportStats().maleCount}</span>
+                  {/* RESTORED ACTIVE PATIENTS FILTER UI */}
+                  {(() => {
+                    const stats = getActiveReportStats();
+                    const totalAdmitted = (stats.maleCount || 0) + (stats.femaleCount || 0) + (stats.maleChildCount || 0) + (stats.femaleChildCount || 0);
+                    return (
+                      <div style={{ 
+                        display: 'flex', 
+                        alignItems: 'center', 
+                        justifyContent: 'space-between', 
+                        backgroundColor: '#f8fafc', 
+                        padding: '0.35rem 0.75rem', 
+                        borderRadius: '6px', 
+                        marginBottom: '0.35rem', 
+                        border: '1px solid #e2e8f0', 
+                        flexWrap: 'wrap', 
+                        gap: '0.5rem' 
+                      }}>
+                        {/* Summary counts */}
+                        <div style={{ display: 'flex', gap: '0.85rem', alignItems: 'center', flexWrap: 'wrap' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
+                            <span style={{ color: '#4338ca', fontWeight: '700', fontSize: '0.8rem' }}>Male</span>
+                            <span style={{ fontSize: '0.95rem', fontWeight: '800', color: '#1e293b' }}>{stats.maleCount}</span>
                           </div>
-                          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-                            <span style={{ color: '#312e81', fontWeight: 'bold', fontSize: '1.1rem' }}>Female</span>
-                            <span style={{ fontSize: '1.2rem', fontWeight: 'bold' }}>{getActiveReportStats().femaleCount}</span>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
+                            <span style={{ color: '#4338ca', fontWeight: '700', fontSize: '0.8rem' }}>Female</span>
+                            <span style={{ fontSize: '0.95rem', fontWeight: '800', color: '#1e293b' }}>{stats.femaleCount}</span>
                           </div>
-                          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-                            <span style={{ color: '#312e81', fontWeight: 'bold', fontSize: '1.1rem' }}>Male chiled</span>
-                            <span style={{ fontSize: '1.2rem', fontWeight: 'bold' }}>{getActiveReportStats().maleChildCount}</span>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
+                            <span style={{ color: '#4338ca', fontWeight: '700', fontSize: '0.8rem' }}>Male Childed</span>
+                            <span style={{ fontSize: '0.95rem', fontWeight: '800', color: '#1e293b' }}>{stats.maleChildCount}</span>
                           </div>
-                          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-                            <span style={{ color: '#312e81', fontWeight: 'bold', fontSize: '1.1rem' }}>Female chiled</span>
-                            <span style={{ fontSize: '1.2rem', fontWeight: 'bold' }}>{getActiveReportStats().femaleChildCount}</span>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
+                            <span style={{ color: '#4338ca', fontWeight: '700', fontSize: '0.8rem' }}>Female Childed</span>
+                            <span style={{ fontSize: '0.95rem', fontWeight: '800', color: '#1e293b' }}>{stats.femaleChildCount}</span>
                           </div>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.3rem', backgroundColor: '#fee2e2', padding: '0.15rem 0.5rem', borderRadius: '4px', border: '1px solid #fecaca' }}>
+                            <span style={{ color: '#991b1b', fontWeight: '800', fontSize: '0.82rem' }}>Total</span>
+                            <span style={{ fontSize: '1rem', fontWeight: '800', color: '#b91c1c' }}>{totalAdmitted || stats.total || sortedFilteredActivePatients.length}</span>
+                          </div>
+                        </div>
 
-                          <div style={{ display: 'flex', flexDirection: 'column' }}>
-                            <span style={{ color: '#312e81', fontWeight: 'bold', fontSize: '1.1rem', marginBottom: '4px' }}>Ward Name</span>
-                            <select value={activeReportWard} onChange={(e) => setActiveReportWard(e.target.value)} style={{ padding: '0.4rem', border: '1px solid #cbd5e1', borderRadius: '4px', outline: 'none' }}>
+                        {/* Ward Name & Dates in the SAME compact row */}
+                        <div style={{ display: 'flex', gap: '0.6rem', alignItems: 'center', flexWrap: 'wrap' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
+                            <span style={{ color: '#312e81', fontWeight: '700', fontSize: '0.8rem', whiteSpace: 'nowrap' }}>Ward Name</span>
+                            <select 
+                              value={activeReportWard} 
+                              onChange={(e) => setActiveReportWard(e.target.value)} 
+                              style={{ padding: '0.2rem 0.45rem', height: '28px', border: '1px solid #cbd5e1', borderRadius: '4px', outline: 'none', fontSize: '0.82rem', backgroundColor: '#ffffff' }}
+                            >
                               <option value="">All Wards</option>
                               {ALLOWED_WARDS.map(w => <option key={w} value={w}>{w}</option>)}
                             </select>
                           </div>
 
-                          <div style={{ display: 'flex', flexDirection: 'column' }}>
-                            <span style={{ color: '#312e81', fontWeight: 'bold', fontSize: '1.1rem', marginBottom: '4px' }}>Period From</span>
-                            <input type="date" value={activeReportDateFrom} onChange={(e) => setActiveReportDateFrom(e.target.value)} style={{ padding: '0.4rem', border: '1px solid #cbd5e1', borderRadius: '4px', outline: 'none' }} />
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
+                            <span style={{ color: '#312e81', fontWeight: '700', fontSize: '0.8rem', whiteSpace: 'nowrap' }}>Period From</span>
+                            <input 
+                              type="date" 
+                              value={activeReportDateFrom} 
+                              onChange={(e) => setActiveReportDateFrom(e.target.value)} 
+                              style={{ padding: '0.2rem 0.4rem', height: '28px', border: '1px solid #cbd5e1', borderRadius: '4px', outline: 'none', fontSize: '0.82rem', backgroundColor: '#ffffff' }} 
+                            />
                           </div>
 
-                          <div style={{ display: 'flex', flexDirection: 'column' }}>
-                            <span style={{ color: '#312e81', fontWeight: 'bold', fontSize: '1.1rem', marginBottom: '4px' }}>To</span>
-                            <input type="date" value={activeReportDateTo} onChange={(e) => setActiveReportDateTo(e.target.value)} style={{ padding: '0.4rem', border: '1px solid #cbd5e1', borderRadius: '4px', outline: 'none' }} />
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
+                            <span style={{ color: '#312e81', fontWeight: '700', fontSize: '0.8rem', whiteSpace: 'nowrap' }}>To</span>
+                            <input 
+                              type="date" 
+                              value={activeReportDateTo} 
+                              onChange={(e) => setActiveReportDateTo(e.target.value)} 
+                              style={{ padding: '0.2rem 0.4rem', height: '28px', border: '1px solid #cbd5e1', borderRadius: '4px', outline: 'none', fontSize: '0.82rem', backgroundColor: '#ffffff' }} 
+                            />
                           </div>
                         </div>
                       </div>
+                    );
+                  })()}
 
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', flexWrap: 'wrap', gap: '0.75rem' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
-                          <div style={{ fontWeight: '600', color: '#16a34a' }}>
-                            {sortedFilteredActivePatients.length} active patient{sortedFilteredActivePatients.length !== 1 ? 's' : ''} currently admitted
-                          </div>
-                          <span style={{ fontSize: '0.85rem', fontWeight: '700', color: '#166534', backgroundColor: '#f0fdf4', padding: '0.4rem 0.75rem', borderRadius: '6px', border: '1px solid #bbf7d0' }}>
-                            வரிசை: <strong>{activeDuplicateFilter ? `${activeDuplicateFilter.column} (Duplicate)` : activePatientsSort.column}</strong> ({activeDuplicateFilter || activePatientsSort.direction === 'desc' ? 'இறங்கு வரிசை Z-A, 10,9,8,7,6...' : 'ஏறு வரிசை A-Z, 1,2,3,4,5...'})
-                          </span>
-                        </div>
-                        <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
-                          <button 
-                            type="button"
-                            className="btn"
-                            onClick={() => handleOpenDuplicateSearch('ACTIVE_PATIENTS')}
-                            style={{
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: '0.5rem',
-                              backgroundColor: '#4f46e5',
-                              color: '#ffffff',
-                              border: 'none',
-                              borderRadius: '6px',
-                              padding: '0.55rem 1rem',
-                              fontWeight: '600',
-                              fontSize: '0.9rem',
-                              cursor: 'pointer',
-                              boxShadow: '0 2px 4px rgba(79, 70, 229, 0.25)'
-                            }}
-                            title="Duplicate Search in Active Patients"
-                          >
-                            <Copy size={18} />
-                            <span>Duplicate Search</span>
-                          </button>
-
-                          <button 
-                            type="button"
-                            className="btn no-print"
-                            onClick={handleOpenMissingIpModal}
-                            style={{
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: '0.5rem',
-                              backgroundColor: '#ffff00',
-                              color: '#991b1b',
-                              border: '2px solid #eab308',
-                              borderRadius: '6px',
-                              padding: '0.55rem 1rem',
-                              fontWeight: '700',
-                              fontSize: '0.9rem',
-                              cursor: 'pointer',
-                              boxShadow: '0 2px 4px rgba(234, 179, 8, 0.35)'
-                            }}
-                            title="Missing IP Number / விடுபட்ட IP எண்கள்"
-                          >
-                            <span>⚠️</span>
-                            <span>MISSING IP NUMBER (விடுபட்ட IP எண்கள்)</span>
-                            {missingIpData && missingIpData.totalMissingIpNumbers > 0 && (
-                              <span style={{ backgroundColor: '#dc2626', color: '#ffffff', borderRadius: '10px', padding: '1px 6px', fontSize: '11px', fontWeight: '800' }}>
-                                {missingIpData.totalMissingIpNumbers}
-                              </span>
-                            )}
-                          </button>
-                          <button onClick={generateActiveReportPDF} className="btn btn-primary" style={{ backgroundColor: '#2563eb', borderColor: '#2563eb', display: 'flex', alignItems: 'center', gap: '0.5rem', opacity: 1 }}>
-                            📄 PDF Report (A4)
-                          </button>
-                          <button onClick={downloadActiveAsExcel}  className="btn btn-primary" style={{ backgroundColor: '#107c41', borderColor: '#107c41', display: 'flex', alignItems: 'center', gap: '0.5rem', opacity: 1 }}>
-                            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg> Download Excel
-                          </button>
-                        </div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.35rem', flexWrap: 'wrap', gap: '0.45rem' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                      <div style={{ fontWeight: '700', color: '#16a34a', fontSize: '0.84rem' }}>
+                        {sortedFilteredActivePatients.length} active patient{sortedFilteredActivePatients.length !== 1 ? 's' : ''} currently admitted
                       </div>
+                      <span style={{ fontSize: '0.78rem', fontWeight: '700', color: '#166534', backgroundColor: '#f0fdf4', padding: '0.2rem 0.5rem', borderRadius: '4px', border: '1px solid #bbf7d0' }}>
+                        வரிசை: <strong>{activeDuplicateFilter ? `${activeDuplicateFilter.column} (Duplicate)` : activePatientsSort.column}</strong> ({activeDuplicateFilter || activePatientsSort.direction === 'desc' ? 'இறங்கு வரிசை Z-A, 10,9,8,7,6...' : 'ஏறு வரிசை A-Z, 1,2,3,4,5...'})
+                      </span>
+                    </div>
+                    <div style={{ display: 'flex', gap: '0.35rem', alignItems: 'center', flexWrap: 'wrap' }}>
+                      <button 
+                        type="button"
+                        className="btn"
+                        onClick={() => handleOpenDuplicateSearch('ACTIVE_PATIENTS')}
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '0.35rem',
+                          backgroundColor: '#4f46e5',
+                          color: '#ffffff',
+                          border: 'none',
+                          borderRadius: '5px',
+                          padding: '0.3rem 0.75rem',
+                          height: '29px',
+                          fontWeight: '600',
+                          fontSize: '0.82rem',
+                          cursor: 'pointer',
+                          boxShadow: '0 1px 2px rgba(79, 70, 229, 0.2)'
+                        }}
+                        title="Duplicate Search in Active Patients"
+                      >
+                        <Copy size={15} />
+                        <span>Duplicate Search</span>
+                      </button>
 
-                      <DragScrollContainer>
-                        <table className="records-table" style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', whiteSpace: 'nowrap' }}>
-                          <thead>
-                            <tr style={{ backgroundColor: '#f0fdf4', borderBottom: '2px solid #86efac' }}>
-                              <th style={{ padding: '1rem', width: '70px', textAlign: 'center', fontWeight: 'bold', color: '#166534' }}>Sl.No</th>
-                              {renderSortTh('Patient ID', activePatientsSort, handleSortActivePatients)}
-                              {renderSortTh('Name', activePatientsSort, handleSortActivePatients)}
-                              {renderSortTh('Age', activePatientsSort, handleSortActivePatients)}
-                              {renderSortTh('Gender', activePatientsSort, handleSortActivePatients)}
-                              {renderSortTh('Case Type', activePatientsSort, handleSortActivePatients)}
-                              {renderSortTh('Admission Date', activePatientsSort, handleSortActivePatients, { backgroundColor: '#dcfce7', color: '#166534', fontWeight: '800' })}
-                              <th style={{ padding: '1rem', fontWeight: 'bold', color: '#15803d', textAlign: 'center' }}>Full Details</th>
-                              <th style={{ padding: '1rem', width: '90px', textAlign: 'center', fontWeight: 'bold' }}>Actions</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {loadingActivePatients ? (
-                              <tr>
-                                <td colSpan={26} style={{ textAlign: 'center', padding: '2.5rem', color: '#64748b' }}>
-                                  Loading active patients...
-                                </td>
-                              </tr>
-                            ) : sortedFilteredActivePatients.length === 0 ? (
-                              <tr>
-                                <td colSpan={26} style={{ textAlign: 'center', padding: '2.5rem', color: '#64748b', fontSize: '1rem' }}>
-                                  No active patients found.
-                                </td>
-                              </tr>
-                            ) : (
-                              sortedFilteredActivePatients
-                              .slice(activePatientsPage * (rowsPerPage || 50), (activePatientsPage + 1) * (rowsPerPage || 50))
-                              .map((patient, pIdx) => {
-                                const slNo = sortedFilteredActivePatients.length - (activePatientsPage * (rowsPerPage || 50) + pIdx);
-                                return (
-                                  <React.Fragment key={patient.id || patient.patientId}>
-                                    <tr key={patient.id} style={{ borderBottom: '1px solid var(--border-color)' }}>
-                                      <td style={{ padding: '1rem', fontWeight: '700', color: '#64748b', textAlign: 'center', backgroundColor: '#f8fafc' }}>
-                                        {slNo}
-                                      </td>
-                                      <td style={{ padding: '1rem', fontWeight: '700', color: '#16a34a', fontFamily: 'monospace' }}>{patient.patientId || 'N/A'}</td>
-                                      <td style={{ padding: '1rem', fontWeight: '600' }}>{patient.patientName}</td>
-                                      <td style={{ padding: '1rem' }}>{patient.age}</td>
-                                      <td style={{ padding: '1rem' }}>{patient.gender || 'N/A'}</td>
-                                      <td style={{ padding: '1rem' }}>{patient.caseType || 'N/A'}</td>
-                                      <td style={{ padding: '1rem', fontWeight: '800', color: '#166534', backgroundColor: '#f0fdf4' }}>{formatDateDDMMYYYY(patient.admissionDate)}</td>
-                                      <td style={{ padding: '0.65rem 1rem', textAlign: 'center' }}>
-                                        <button
-                                          type="button"
-                                          onClick={() => openPatientFullDetailsModal(patient)}
-                                          style={{
-                                            display: 'inline-flex',
-                                            alignItems: 'center',
-                                            gap: '0.35rem',
-                                            backgroundColor: '#2563eb',
-                                            color: '#ffffff',
-                                            border: 'none',
-                                            borderRadius: '6px',
-                                            padding: '0.4rem 0.85rem',
-                                            fontWeight: '700',
-                                            fontSize: '0.84rem',
-                                            cursor: 'pointer',
-                                            boxShadow: '0 1px 3px rgba(37, 99, 235, 0.3)'
-                                          }}
-                                          title="Click to view complete patient details in popup"
-                                        >
-                                          📄 Full Details
-                                        </button>
-                                      </td>
-                                      <td style={{ padding: '0.5rem', textAlign: 'center' }}>
-                                        <button onClick={() => handleEditClick(patient)} style={{ padding: '0.4rem 0.8rem', backgroundColor: 'var(--primary)', color: 'white', border: 'none', borderRadius: '0.25rem', cursor: 'pointer', fontSize: '0.85rem', fontWeight: '500' }}>Edit</button>
-                                      </td>
-                                    </tr>
-                                  </React.Fragment>
-                                );
-                              })
-                          )}
-                          </tbody>
-                        </table>
-                      </DragScrollContainer>
-                      {activePatients.length > 0 && (
-                        <div className="no-print" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '1.5rem', marginBottom: '1.5rem', padding: '1rem', backgroundColor: '#f8fafc', borderRadius: '0.5rem', border: '1px solid #e2e8f0', flexWrap: 'wrap', gap: '1rem' }}>
-                          <div style={{ display: 'flex', gap: '1rem' }}>
-                            <button 
-                              onClick={() => setActivePatientsPage(prev => Math.max(prev - 1, 0))} 
-                              disabled={activePatientsPage === 0}
-                              style={{ padding: '0.5rem 1.25rem', backgroundColor: activePatientsPage === 0 ? '#f1f5f9' : '#e2e8f0', color: activePatientsPage === 0 ? '#94a3b8' : '#334155', border: '1px solid #cbd5e1', borderRadius: '6px', fontWeight: 'bold', cursor: activePatientsPage === 0 ? 'not-allowed' : 'pointer' }}
-                            >
-                              Previous
-                            </button>
-                            <button 
-                              onClick={() => setActivePatientsPage(prev => Math.min(prev + 1, activePatientsTotalPages - 1))} 
-                              disabled={activePatientsPage >= activePatientsTotalPages - 1}
-                              style={{ padding: '0.5rem 1.25rem', backgroundColor: activePatientsPage >= activePatientsTotalPages - 1 ? '#f1f5f9' : '#e2e8f0', color: activePatientsPage >= activePatientsTotalPages - 1 ? '#94a3b8' : '#334155', border: '1px solid #cbd5e1', borderRadius: '6px', fontWeight: 'bold', cursor: activePatientsPage >= activePatientsTotalPages - 1 ? 'not-allowed' : 'pointer' }}
-                            >
-                              Next
-                            </button>
-                          </div>
-                          <span style={{ color: '#475569', fontWeight: '500' }}>
-                            Page {activePatientsPage + 1} of {activePatientsTotalPages || 1}
+                      <button 
+                        type="button"
+                        className="btn no-print"
+                        onClick={handleOpenMissingIpModal}
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '0.35rem',
+                          backgroundColor: '#ffff00',
+                          color: '#991b1b',
+                          border: '1.5px solid #eab308',
+                          borderRadius: '5px',
+                          padding: '0.3rem 0.75rem',
+                          height: '29px',
+                          fontWeight: '700',
+                          fontSize: '0.82rem',
+                          cursor: 'pointer',
+                          boxShadow: '0 1px 2px rgba(234, 179, 8, 0.25)'
+                        }}
+                        title="Missing IP Number / விடுபட்ட IP எண்கள்"
+                      >
+                        <span>⚠️</span>
+                        <span>MISSING IP NUMBER (விடுபட்ட IP எண்கள்)</span>
+                        {missingIpData && missingIpData.totalMissingIpNumbers > 0 && (
+                          <span style={{ backgroundColor: '#dc2626', color: '#ffffff', borderRadius: '10px', padding: '0px 5px', fontSize: '10px', fontWeight: '800' }}>
+                            {missingIpData.totalMissingIpNumbers}
                           </span>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                            <label style={{ fontSize: '0.85rem', color: '#475569', fontWeight: 'bold' }}>Records per page:</label>
-                            <select 
-                              value={rowsPerPage} 
-                              onChange={(e) => { 
-                                setRowsPerPage(Number(e.target.value)); 
-                                setPatientsPage(0); setActivePatientsPage(0); setDischargePage(0); setRecordMovementPage(0); setDestinationPage(0);
-                              }}
-                              style={{ padding: '0.35rem', borderRadius: '4px', border: '1px solid #cbd5e1', cursor: 'pointer' }}
-                            >
-                              <option value={10}>10 (Load Less)</option>
-                              <option value={25}>25</option>
-                              <option value={50}>50</option>
-                              <option value={100}>100</option>
-                              <option value={500}>500</option>
-                              <option value={10000}>All</option>
-                            </select>
-                          </div>
-                        </div>
+                        )}
+                      </button>
+                      <button onClick={generateActiveReportPDF} className="btn btn-primary" style={{ backgroundColor: '#2563eb', borderColor: '#2563eb', display: 'inline-flex', alignItems: 'center', gap: '0.35rem', padding: '0.3rem 0.75rem', height: '29px', fontSize: '0.82rem', borderRadius: '5px', opacity: 1 }}>
+                        📄 PDF Report (A4)
+                      </button>
+                      <button onClick={downloadActiveAsExcel} className="btn btn-primary" style={{ backgroundColor: '#107c41', borderColor: '#107c41', display: 'inline-flex', alignItems: 'center', gap: '0.35rem', padding: '0.3rem 0.75rem', height: '29px', fontSize: '0.82rem', borderRadius: '5px', opacity: 1 }}>
+                        <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg> Download Excel
+                      </button>
+                    </div>
+                  </div>
+
+                  <DragScrollContainer>
+                    <table className="records-table" style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', whiteSpace: 'nowrap' }}>
+                      <thead>
+                        <tr style={{ backgroundColor: '#f0fdf4', borderBottom: '2px solid #86efac' }}>
+                          <th style={{ padding: '0.4rem 0.5rem', width: '50px', textAlign: 'center', fontWeight: 'bold', color: '#166534', fontSize: '0.82rem' }}>Sl.No</th>
+                          {renderSortTh('Patient ID', activePatientsSort, handleSortActivePatients, { padding: '0.4rem 0.55rem', fontSize: '0.82rem' })}
+                          {renderSortTh('Name', activePatientsSort, handleSortActivePatients, { padding: '0.4rem 0.55rem', fontSize: '0.82rem' })}
+                          {renderSortTh('Age', activePatientsSort, handleSortActivePatients, { padding: '0.4rem 0.55rem', fontSize: '0.82rem' })}
+                          {renderSortTh('Gender', activePatientsSort, handleSortActivePatients, { padding: '0.4rem 0.55rem', fontSize: '0.82rem' })}
+                          {renderSortTh('Case Type', activePatientsSort, handleSortActivePatients, { padding: '0.4rem 0.55rem', fontSize: '0.82rem' })}
+                          {renderSortTh('Admission Date', activePatientsSort, handleSortActivePatients, { backgroundColor: '#dcfce7', color: '#166534', fontWeight: '800', padding: '0.4rem 0.55rem', fontSize: '0.82rem' })}
+                          <th style={{ padding: '0.4rem 0.55rem', fontWeight: 'bold', color: '#15803d', textAlign: 'center', fontSize: '0.82rem' }}>Full Details</th>
+                          <th style={{ padding: '0.4rem 0.55rem', width: '75px', textAlign: 'center', fontWeight: 'bold', fontSize: '0.82rem' }}>Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {loadingActivePatients ? (
+                          <tr>
+                            <td colSpan={26} style={{ textAlign: 'center', padding: '1.5rem', color: '#64748b', fontSize: '0.85rem' }}>
+                              Loading active patients...
+                            </td>
+                          </tr>
+                        ) : sortedFilteredActivePatients.length === 0 ? (
+                          <tr>
+                            <td colSpan={26} style={{ textAlign: 'center', padding: '1.5rem', color: '#64748b', fontSize: '0.85rem' }}>
+                              No active patients found.
+                            </td>
+                          </tr>
+                        ) : (
+                          sortedFilteredActivePatients
+                          .slice(activePatientsPage * (rowsPerPage || 50), (activePatientsPage + 1) * (rowsPerPage || 50))
+                          .map((patient, pIdx) => {
+                            const slNo = sortedFilteredActivePatients.length - (activePatientsPage * (rowsPerPage || 50) + pIdx);
+                            return (
+                              <React.Fragment key={patient.id || patient.patientId}>
+                                <tr key={patient.id} style={{ borderBottom: '1px solid var(--border-color)', height: '32px' }}>
+                                  <td style={{ padding: '0.35rem 0.4rem', fontWeight: '700', color: '#64748b', textAlign: 'center', backgroundColor: '#f8fafc', fontSize: '0.82rem' }}>
+                                    {slNo}
+                                  </td>
+                                  <td style={{ padding: '0.35rem 0.55rem', fontWeight: '700', color: '#16a34a', fontFamily: 'monospace', fontSize: '0.82rem' }}>{patient.patientId || 'N/A'}</td>
+                                  <td style={{ padding: '0.35rem 0.55rem', fontWeight: '600', fontSize: '0.82rem' }}>{patient.patientName}</td>
+                                  <td style={{ padding: '0.35rem 0.55rem', fontSize: '0.82rem' }}>{patient.age}</td>
+                                  <td style={{ padding: '0.35rem 0.55rem', fontSize: '0.82rem' }}>{patient.gender || 'N/A'}</td>
+                                  <td style={{ padding: '0.35rem 0.55rem', fontSize: '0.82rem' }}>{patient.caseType || 'N/A'}</td>
+                                  <td style={{ padding: '0.35rem 0.55rem', fontWeight: '800', color: '#166534', backgroundColor: '#f0fdf4', fontSize: '0.82rem' }}>{formatDateDDMMYYYY(patient.admissionDate)}</td>
+                                  <td style={{ padding: '0.25rem 0.55rem', textAlign: 'center' }}>
+                                    <button
+                                      type="button"
+                                      onClick={() => openPatientFullDetailsModal(patient)}
+                                      style={{
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                        gap: '0.25rem',
+                                        backgroundColor: '#2563eb',
+                                        color: '#ffffff',
+                                        border: 'none',
+                                        borderRadius: '4px',
+                                        padding: '0.2rem 0.55rem',
+                                        fontWeight: '700',
+                                        fontSize: '0.78rem',
+                                        cursor: 'pointer',
+                                        boxShadow: '0 1px 2px rgba(37, 99, 235, 0.25)'
+                                      }}
+                                      title="Click to view complete patient details in popup"
+                                    >
+                                      📄 Full Details
+                                    </button>
+                                  </td>
+                                  <td style={{ padding: '0.25rem 0.4rem', textAlign: 'center' }}>
+                                    <button onClick={() => handleEditClick(patient)} style={{ padding: '0.2rem 0.55rem', backgroundColor: 'var(--primary)', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '0.78rem', fontWeight: '600' }}>Edit</button>
+                                  </td>
+                                </tr>
+                              </React.Fragment>
+                            );
+                          })
                       )}
+                      </tbody>
+                    </table>
+                  </DragScrollContainer>
+                  {activePatients.length > 0 && (
+                    <div className="no-print" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '0.4rem', marginBottom: '0.5rem', padding: '0.35rem 0.75rem', backgroundColor: '#f8fafc', borderRadius: '5px', border: '1px solid #e2e8f0', flexWrap: 'wrap', gap: '0.5rem' }}>
+                      <div style={{ display: 'flex', gap: '0.4rem' }}>
+                        <button 
+                          onClick={() => setActivePatientsPage(prev => Math.max(prev - 1, 0))} 
+                          disabled={activePatientsPage === 0}
+                          style={{ padding: '0.25rem 0.75rem', height: '28px', backgroundColor: activePatientsPage === 0 ? '#f1f5f9' : '#e2e8f0', color: activePatientsPage === 0 ? '#94a3b8' : '#334155', border: '1px solid #cbd5e1', borderRadius: '4px', fontWeight: 'bold', cursor: activePatientsPage === 0 ? 'not-allowed' : 'pointer', fontSize: '0.8rem' }}
+                        >
+                          Previous
+                        </button>
+                        <button 
+                          onClick={() => setActivePatientsPage(prev => Math.min(prev + 1, activePatientsTotalPages - 1))} 
+                          disabled={activePatientsPage >= activePatientsTotalPages - 1}
+                          style={{ padding: '0.25rem 0.75rem', height: '28px', backgroundColor: activePatientsPage >= activePatientsTotalPages - 1 ? '#f1f5f9' : '#e2e8f0', color: activePatientsPage >= activePatientsTotalPages - 1 ? '#94a3b8' : '#334155', border: '1px solid #cbd5e1', borderRadius: '4px', fontWeight: 'bold', cursor: activePatientsPage >= activePatientsTotalPages - 1 ? 'not-allowed' : 'pointer', fontSize: '0.8rem' }}
+                        >
+                          Next
+                        </button>
+                      </div>
+                      <span style={{ color: '#475569', fontWeight: '600', fontSize: '0.82rem' }}>
+                        Page {activePatientsPage + 1} of {activePatientsTotalPages || 1}
+                      </span>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                        <label style={{ fontSize: '0.8rem', color: '#475569', fontWeight: 'bold' }}>Records per page:</label>
+                        <select 
+                          value={rowsPerPage} 
+                          onChange={(e) => { 
+                            setRowsPerPage(Number(e.target.value)); 
+                            setPatientsPage(0); setActivePatientsPage(0); setDischargePage(0); setRecordMovementPage(0); setDestinationPage(0);
+                          }}
+                          style={{ padding: '0.2rem 0.35rem', height: '28px', borderRadius: '4px', border: '1px solid #cbd5e1', cursor: 'pointer', fontSize: '0.8rem' }}
+                        >
+                          <option value={10}>10 (Load Less)</option>
+                          <option value={25}>25</option>
+                          <option value={50}>50</option>
+                          <option value={100}>100</option>
+                          <option value={500}>500</option>
+                          <option value={10000}>All</option>
+                        </select>
+                      </div>
+                    </div>
+                  )}
 
                       {/* Active Patient List Filter Success Banner (Image 32 AFTER Match) */}
                       <div style={{
