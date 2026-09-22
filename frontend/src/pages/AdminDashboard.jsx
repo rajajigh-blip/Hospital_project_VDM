@@ -13364,31 +13364,43 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                         <td style={{ border: '1px solid #cbd5e1', padding: '0.6rem 0.75rem', textAlign: 'center', fontSize: '0.9rem' }}>{patient.admissionTime ? formatTime12Hour(patient.admissionTime) : ''}</td>
                         <td style={{ border: '1px solid #cbd5e1', padding: '0.6rem 0.75rem', textAlign: 'center', fontSize: '0.9rem', fontWeight: 'bold' }}>{calcDate}</td>
                         <td style={{ border: '1px solid #cbd5e1', padding: '0.6rem 0.75rem', textAlign: 'center' }}>
-                          <input 
-                            type="checkbox" 
-                            checked={currentDiet} 
-                            disabled={noDietAllowed || savingId === patient.patientId}
-                            onChange={(e) => handleUpdateDiet(patient.patientId, { dietRequired: e.target.checked })}
-                            style={{ width: '18px', height: '18px', cursor: noDietAllowed ? 'not-allowed' : 'pointer' }}
-                          />
+                          {isPrinting ? (
+                            currentDiet ? <span style={{ fontSize: '1.25rem', fontWeight: 'bold', color: '#16a34a' }}>✔</span> : <span style={{ color: '#cbd5e1', fontSize: '1.1rem' }}>☐</span>
+                          ) : (
+                            <input 
+                              type="checkbox" 
+                              checked={currentDiet} 
+                              disabled={noDietAllowed || savingId === patient.patientId}
+                              onChange={(e) => handleUpdateDiet(patient.patientId, { dietRequired: e.target.checked })}
+                              style={{ width: '18px', height: '18px', cursor: noDietAllowed ? 'not-allowed' : 'pointer' }}
+                            />
+                          )}
                         </td>
                         <td style={{ border: '1px solid #cbd5e1', padding: '0.6rem 0.75rem', textAlign: 'center' }}>
-                          <input 
-                            type="checkbox" 
-                            checked={currentSelf} 
-                            disabled={noDietAllowed || savingId === patient.patientId}
-                            onChange={(e) => handleUpdateDiet(patient.patientId, { selfFood: e.target.checked })}
-                            style={{ width: '18px', height: '18px', cursor: noDietAllowed ? 'not-allowed' : 'pointer' }}
-                          />
+                          {isPrinting ? (
+                            currentSelf ? <span style={{ fontSize: '1.25rem', fontWeight: 'bold', color: '#16a34a' }}>✔</span> : <span style={{ color: '#cbd5e1', fontSize: '1.1rem' }}>☐</span>
+                          ) : (
+                            <input 
+                              type="checkbox" 
+                              checked={currentSelf} 
+                              disabled={noDietAllowed || savingId === patient.patientId}
+                              onChange={(e) => handleUpdateDiet(patient.patientId, { selfFood: e.target.checked })}
+                              style={{ width: '18px', height: '18px', cursor: noDietAllowed ? 'not-allowed' : 'pointer' }}
+                            />
+                          )}
                         </td>
                         <td style={{ border: '1px solid #cbd5e1', padding: '0.6rem 0.75rem', textAlign: 'center' }}>
-                          <input 
-                            type="checkbox" 
-                            checked={currentEgg} 
-                            disabled={!eggAllowed || isBaby || noDietAllowed || savingId === patient.patientId}
-                            onChange={(e) => handleUpdateDiet(patient.patientId, { eggRequired: e.target.checked })}
-                            style={{ width: '18px', height: '18px', cursor: (!eggAllowed || isBaby || noDietAllowed) ? 'not-allowed' : 'pointer' }}
-                          />
+                          {isPrinting ? (
+                            currentEgg ? <span style={{ fontSize: '1.25rem', fontWeight: 'bold', color: '#16a34a' }}>✔</span> : <span style={{ color: '#cbd5e1', fontSize: '1.1rem' }}>☐</span>
+                          ) : (
+                            <input 
+                              type="checkbox" 
+                              checked={currentEgg} 
+                              disabled={!eggAllowed || isBaby || noDietAllowed || savingId === patient.patientId}
+                              onChange={(e) => handleUpdateDiet(patient.patientId, { eggRequired: e.target.checked })}
+                              style={{ width: '18px', height: '18px', cursor: (!eggAllowed || isBaby || noDietAllowed) ? 'not-allowed' : 'pointer' }}
+                            />
+                          )}
                         </td>
                         <td style={{ border: '1px solid #cbd5e1', padding: '0.4rem 0.75rem' }}>
                           <input 

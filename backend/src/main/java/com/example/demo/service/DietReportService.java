@@ -235,9 +235,9 @@ public class DietReportService {
                 table.addCell(createCell(admDate, Element.ALIGN_CENTER, 8));
                 table.addCell(createCell(admTime, Element.ALIGN_CENTER, 8));
                 table.addCell(createCellBold(dietDate, Element.ALIGN_CENTER, 8));
-                table.addCell(createCell(dietReq ? "[ X ]" : "[   ]", Element.ALIGN_CENTER, 8));
-                table.addCell(createCell(selfFood ? "[ X ]" : "[   ]", Element.ALIGN_CENTER, 8));
-                table.addCell(createCell(eggReq ? "[ X ]" : "[   ]", Element.ALIGN_CENTER, 8));
+                table.addCell(createCheckmarkCell(dietReq));
+                table.addCell(createCheckmarkCell(selfFood));
+                table.addCell(createCheckmarkCell(eggReq));
                 table.addCell(createCell(remarks, Element.ALIGN_LEFT, 8));
             }
         }
@@ -364,6 +364,58 @@ public class DietReportService {
         cell.setHorizontalAlignment(alignment);
         cell.setPadding(4);
         cell.setBorderColor(new Color(203, 213, 225));
+        return cell;
+    }
+
+    static class CheckmarkCellEvent implements PdfPCellEvent {
+        private final boolean checked;
+
+        public CheckmarkCellEvent(boolean checked) {
+            this.checked = checked;
+        }
+
+        @Override
+        public void cellLayout(PdfPCell cell, Rectangle position, PdfContentByte[] canvases) {
+            PdfContentByte cb = canvases[PdfPTable.TEXTCANVAS];
+            float cx = (position.getLeft() + position.getRight()) / 2f;
+            float cy = (position.getBottom() + position.getTop()) / 2f;
+
+            float boxSize = 12f;
+            float bx = cx - boxSize / 2f;
+            float by = cy - boxSize / 2f;
+
+            cb.saveState();
+            // Draw checkbox square
+            cb.setLineWidth(0.8f);
+            cb.setColorStroke(new Color(148, 163, 184)); // #94a3b8
+            cb.setColorFill(checked ? new Color(240, 253, 244) : Color.WHITE);
+            cb.roundRectangle(bx, by, boxSize, boxSize, 2f);
+            cb.fillStroke();
+
+            if (checked) {
+                // Draw prominent large bold checkmark (பெரிய டிக்)
+                cb.setLineWidth(2.2f);
+                cb.setLineCap(PdfContentByte.LINE_CAP_ROUND);
+                cb.setLineJoin(PdfContentByte.LINE_JOIN_ROUND);
+                cb.setColorStroke(new Color(22, 101, 52)); // Dark Green #166534
+                cb.moveTo(cx - 3.8f, cy + 0.3f);
+                cb.lineTo(cx - 0.8f, cy - 3.3f);
+                cb.lineTo(cx + 4.5f, cy + 4.5f);
+                cb.stroke();
+            }
+            cb.restoreState();
+        }
+    }
+
+    private PdfPCell createCheckmarkCell(boolean checked) {
+        PdfPCell cell = new PdfPCell();
+        cell.setHorizontalAlignment(Element.ALIGN_CENTER);
+        cell.setVerticalAlignment(Element.ALIGN_MIDDLE);
+        cell.setPadding(3);
+        cell.setBorderColor(new Color(203, 213, 225));
+        cell.setCellEvent(new CheckmarkCellEvent(checked));
+        Paragraph p = new Paragraph(" ", FontFactory.getFont(FontFactory.HELVETICA, 8));
+        cell.addElement(p);
         return cell;
     }
 
