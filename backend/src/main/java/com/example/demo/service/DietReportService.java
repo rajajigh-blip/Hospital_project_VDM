@@ -37,17 +37,57 @@ public class DietReportService {
     @org.springframework.beans.factory.annotation.Value("${whatsapp.recipients:}")
     private String whatsappRecipients;
 
-    private String getDisplayWardName(String ward) {
-        if ("Dialysis Ward".equalsIgnoreCase(ward)) {
-            return "Dialysis Patient admitted in AE Ward";
+    public static final List<String> STANDARD_WARDS_ORDER = java.util.Arrays.asList(
+        "Male Ward-1",
+        "Male Ward-2",
+        "Female Ward-1",
+        "Female Ward-2",
+        "Children Ward",
+        "Labour Ward",
+        "Eye Ward",
+        "CMCHIS Male Ward",
+        "CMCHIS Female Ward",
+        "Dialysis Patient admitted in AE Ward",
+        "PS Ward",
+        "SNCU"
+    );
+
+    public static String normalizeWardName(String ward) {
+        if (ward == null || ward.trim().isEmpty()) return "Other Ward";
+        String s = ward.trim().toLowerCase().replaceAll("[\\s\\-_.]", "");
+        if (s.contains("sncu")) return "SNCU";
+        if (s.equals("ps") || s.startsWith("ps") || s.contains("plasticsurgery")) return "PS Ward";
+        if (s.contains("dialysis") || s.contains("hd") || s.contains("ae")) return "Dialysis Patient admitted in AE Ward";
+        if (s.contains("cmchis")) {
+            if (s.contains("female") || s.endsWith("f") || s.contains("fem")) return "CMCHIS Female Ward";
+            return "CMCHIS Male Ward";
         }
-        return ward != null ? ward : "";
+        if (s.contains("labour") || s.contains("labor") || s.equals("labw")) return "Labour Ward";
+        if (s.contains("child") || s.equals("ch")) return "Children Ward";
+        if (s.contains("eye")) return "Eye Ward";
+        if (s.contains("female")) {
+            if (s.contains("2") || s.equals("f2")) return "Female Ward-2";
+            return "Female Ward-1";
+        }
+        if (s.equals("f1")) return "Female Ward-1";
+        if (s.equals("f2")) return "Female Ward-2";
+        if (s.contains("male")) {
+            if (s.contains("2") || s.equals("m2")) return "Male Ward-2";
+            return "Male Ward-1";
+        }
+        if (s.equals("m1")) return "Male Ward-1";
+        if (s.equals("m2")) return "Male Ward-2";
+        return ward.trim();
+    }
+
+    private String getDisplayWardName(String ward) {
+        return normalizeWardName(ward);
     }
 
     private boolean isHdWard(String ward) {
         if (ward == null) return false;
         String lower = ward.toLowerCase();
-        return lower.contains("hd unit") || lower.contains("dialysis");
+        return lower.contains("hd") || lower.contains("dialysis") || lower.contains("ae");
     }
 
     private boolean isEggWard(String ward) {
@@ -235,9 +275,12 @@ public class DietReportService {
                 table.addCell(createCell(admDate, Element.ALIGN_CENTER, 8));
                 table.addCell(createCell(admTime, Element.ALIGN_CENTER, 8));
                 table.addCell(createCellBold(dietDate, Element.ALIGN_CENTER, 8));
-                table.addCell(createCheckmarkCell(dietReq));
-                table.addCell(createCheckmarkCell(selfFood));
-                table.addCell(createCheckmarkCell(eggReq));
+                Color greenTick = new Color(22, 163, 74); // #16a34a Bold Green
+                Color redTick = new Color(220, 38, 38);   // #dc2626 Bold Red
+
+                table.addCell(createCheckmarkCell(dietReq, greenTick));
+                table.addCell(createCheckmarkCell(selfFood, redTick));
+                table.addCell(createCheckmarkCell(eggReq, greenTick));
                 table.addCell(createCell(remarks, Element.ALIGN_LEFT, 8));
             }
         }
@@ -273,14 +316,29 @@ public class DietReportService {
         int grandTotalSelf = 0;
         int grandTotalEgg = 0;
 
-        List<String> dynamicWardList = patients.stream()
+        for (Map<String, Object> p : patients) {
+            String pWard = (String) p.get("wardName");
+            p.put("wardName", normalizeWardName(pWard));
+        }
+
+        List<String> presentWards = patients.stream()
                 .map(p -> (String) p.get("wardName"))
-                .map(w -> w != null && !w.trim().isEmpty() ? w.trim() : "Unassigned")
                 .distinct()
-                .sorted()
                 .collect(java.util.stream.Collectors.toList());
 
-        for (String ward : dynamicWardList) {
+        List<String> sortedWards = new ArrayList<>();
+        for (String stdWard : STANDARD_WARDS_ORDER) {
+            if (presentWards.contains(stdWard)) {
+                sortedWards.add(stdWard);
+            }
+        }
+        for (String w : presentWards) {
+            if (!sortedWards.contains(w)) {
+                sortedWards.add(w);
+            }
+        }
+
+        for (String ward : sortedWards) {
             int total = 0;
             int diet = 0;
             int self = 0;
@@ -290,9 +348,8 @@ public class DietReportService {
             boolean isEggAllowed = isEggWard(ward);
 
             for (Map<String, Object> p : patients) {
-                String pWardRaw = (String) p.get("wardName");
-                String pWard = pWardRaw != null && !pWardRaw.trim().isEmpty() ? pWardRaw.trim() : "Unassigned";
-                if (pWard.equalsIgnoreCase(ward)) {
+                String pWard = (String) p.get("wardName");
+                if (ward.equalsIgnoreCase(pWard)) {
                     total++;
                     String pName = (String) p.get("patientName");
                     boolean isBaby = isBabyName(pName);
@@ -313,7 +370,7 @@ public class DietReportService {
             grandTotalSelf += self;
             grandTotalEgg += egg;
 
-            absTable.addCell(createCell(getDisplayWardName(ward), Element.ALIGN_LEFT, 8.5f));
+            absTable.addCell(createCell(ward, Element.ALIGN_LEFT, 8.5f));
             absTable.addCell(createCell(String.valueOf(total), Element.ALIGN_CENTER, 8.5f));
             absTable.addCell(createCellBold(String.valueOf(diet), Element.ALIGN_CENTER, 8.5f));
             absTable.addCell(createCell(String.valueOf(self), Element.ALIGN_CENTER, 8.5f));
@@ -369,51 +426,41 @@ public class DietReportService {
 
     static class CheckmarkCellEvent implements PdfPCellEvent {
         private final boolean checked;
+        private final Color strokeColor;
 
-        public CheckmarkCellEvent(boolean checked) {
+        public CheckmarkCellEvent(boolean checked, Color strokeColor) {
             this.checked = checked;
+            this.strokeColor = strokeColor;
         }
 
         @Override
         public void cellLayout(PdfPCell cell, Rectangle position, PdfContentByte[] canvases) {
+            if (!checked) return;
             PdfContentByte cb = canvases[PdfPTable.TEXTCANVAS];
             float cx = (position.getLeft() + position.getRight()) / 2f;
             float cy = (position.getBottom() + position.getTop()) / 2f;
 
-            float boxSize = 12f;
-            float bx = cx - boxSize / 2f;
-            float by = cy - boxSize / 2f;
-
             cb.saveState();
-            // Draw checkbox square
-            cb.setLineWidth(0.8f);
-            cb.setColorStroke(new Color(148, 163, 184)); // #94a3b8
-            cb.setColorFill(checked ? new Color(240, 253, 244) : Color.WHITE);
-            cb.roundRectangle(bx, by, boxSize, boxSize, 2f);
-            cb.fillStroke();
-
-            if (checked) {
-                // Draw prominent large bold checkmark (பெரிய டிக்)
-                cb.setLineWidth(2.2f);
-                cb.setLineCap(PdfContentByte.LINE_CAP_ROUND);
-                cb.setLineJoin(PdfContentByte.LINE_JOIN_ROUND);
-                cb.setColorStroke(new Color(22, 101, 52)); // Dark Green #166534
-                cb.moveTo(cx - 3.8f, cy + 0.3f);
-                cb.lineTo(cx - 0.8f, cy - 3.3f);
-                cb.lineTo(cx + 4.5f, cy + 4.5f);
-                cb.stroke();
-            }
+            // Draw prominent thick bold checkmark (பெரிய தடித்த டிக்)
+            cb.setLineWidth(2.5f);
+            cb.setLineCap(PdfContentByte.LINE_CAP_ROUND);
+            cb.setLineJoin(PdfContentByte.LINE_JOIN_ROUND);
+            cb.setColorStroke(strokeColor != null ? strokeColor : new Color(22, 163, 74));
+            cb.moveTo(cx - 4.5f, cy + 0.2f);
+            cb.lineTo(cx - 1.0f, cy - 4.0f);
+            cb.lineTo(cx + 5.5f, cy + 5.5f);
+            cb.stroke();
             cb.restoreState();
         }
     }
 
-    private PdfPCell createCheckmarkCell(boolean checked) {
+    private PdfPCell createCheckmarkCell(boolean checked, Color strokeColor) {
         PdfPCell cell = new PdfPCell();
         cell.setHorizontalAlignment(Element.ALIGN_CENTER);
         cell.setVerticalAlignment(Element.ALIGN_MIDDLE);
         cell.setPadding(3);
         cell.setBorderColor(new Color(203, 213, 225));
-        cell.setCellEvent(new CheckmarkCellEvent(checked));
+        cell.setCellEvent(new CheckmarkCellEvent(checked, strokeColor));
         Paragraph p = new Paragraph(" ", FontFactory.getFont(FontFactory.HELVETICA, 8));
         cell.addElement(p);
         return cell;

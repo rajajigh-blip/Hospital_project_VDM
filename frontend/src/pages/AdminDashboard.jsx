@@ -13130,21 +13130,48 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
         };
       });
 
-      // Apply previous calculation rule:
+      // Apply calculation rule:
       // 1. Patient not discharged
-      // 2. Diet start date <= dateStr
+      // 2. All active patients are included (matching Bed Occupancy count)
+      // 3. Dialysis, SNCU, baby of, and dietStart > dateStr -> dietRequired = false, selfFood = true
       const filteredData = enrichedData.filter(p => {
         const isDischarged = p.dischargeDate || p.status === 'Discharged';
         if (isDischarged) return false;
-        
+        return true;
+      }).map(p => {
         const dietStart = getDietStartDate(p);
-        if (!dietStart) return true;
+        let dietReq = p.dietRequired;
+        let selfFood = p.selfFood;
+        let eggReq = p.eggRequired;
         
-        const y = dietStart.getFullYear();
-        const m = String(dietStart.getMonth() + 1).padStart(2, '0');
-        const d = String(dietStart.getDate()).padStart(2, '0');
-        const calcDateStr = `${y}-${m}-${d}`;
-        return calcDateStr <= dateStr;
+        if (dietStart) {
+          const y = dietStart.getFullYear();
+          const m = String(dietStart.getMonth() + 1).padStart(2, '0');
+          const d = String(dietStart.getDate()).padStart(2, '0');
+          const calcDateStr = `${y}-${m}-${d}`;
+          if (calcDateStr > dateStr) {
+            // Occupies bed, but diet starts in future
+            dietReq = false;
+            selfFood = true;
+            eggReq = false;
+          }
+        }
+
+        const isHd = isHdUnit(p.wardName);
+        const isSncu = p.wardName === 'SNCU';
+        const isBaby = isBabyName(p.patientName);
+        if (isHd || isSncu || isBaby) {
+          dietReq = false;
+          selfFood = true;
+          eggReq = false;
+        }
+
+        return {
+          ...p,
+          dietRequired: dietReq,
+          selfFood: selfFood,
+          eggRequired: eggReq
+        };
       });
 
       // Sort by Ward Name, then Patient Name
@@ -13525,41 +13552,77 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                         <td style={{ border: '1px solid #cbd5e1', padding: '0.6rem 0.75rem', textAlign: 'center', fontSize: '0.9rem', fontWeight: 'bold' }}>{calcDate}</td>
                         <td style={{ border: '1px solid #cbd5e1', padding: '0.6rem 0.75rem', textAlign: 'center' }}>
                           {isPrinting ? (
-                            currentDiet ? <span style={{ fontSize: '1.25rem', fontWeight: 'bold', color: '#16a34a' }}>✔</span> : <span style={{ color: '#cbd5e1', fontSize: '1.1rem' }}>☐</span>
+                            currentDiet ? <span style={{ fontSize: '1.4rem', fontWeight: '900', color: '#16a34a' }}>✔</span> : null
                           ) : (
-                            <input 
-                              type="checkbox" 
-                              checked={currentDiet} 
+                            <button
+                              type="button"
                               disabled={noDietAllowed || savingId === patient.patientId}
-                              onChange={(e) => handleUpdateDiet(patient.patientId, { dietRequired: e.target.checked })}
-                              style={{ width: '18px', height: '18px', cursor: noDietAllowed ? 'not-allowed' : 'pointer' }}
-                            />
+                              onClick={() => handleUpdateDiet(patient.patientId, { dietRequired: !currentDiet })}
+                              style={{
+                                background: 'transparent',
+                                border: 'none',
+                                cursor: noDietAllowed ? 'not-allowed' : 'pointer',
+                                fontSize: '1.4rem',
+                                fontWeight: '900',
+                                color: currentDiet ? '#16a34a' : '#cbd5e1',
+                                padding: '2px 8px',
+                                borderRadius: '4px',
+                                lineHeight: 1
+                              }}
+                              title={currentDiet ? "Diet Required (Click to toggle)" : "Click to mark Diet Required"}
+                            >
+                              {currentDiet ? '✔' : '—'}
+                            </button>
                           )}
                         </td>
                         <td style={{ border: '1px solid #cbd5e1', padding: '0.6rem 0.75rem', textAlign: 'center' }}>
                           {isPrinting ? (
-                            currentSelf ? <span style={{ fontSize: '1.25rem', fontWeight: 'bold', color: '#16a34a' }}>✔</span> : <span style={{ color: '#cbd5e1', fontSize: '1.1rem' }}>☐</span>
+                            currentSelf ? <span style={{ fontSize: '1.4rem', fontWeight: '900', color: '#dc2626' }}>✔</span> : null
                           ) : (
-                            <input 
-                              type="checkbox" 
-                              checked={currentSelf} 
+                            <button
+                              type="button"
                               disabled={noDietAllowed || savingId === patient.patientId}
-                              onChange={(e) => handleUpdateDiet(patient.patientId, { selfFood: e.target.checked })}
-                              style={{ width: '18px', height: '18px', cursor: noDietAllowed ? 'not-allowed' : 'pointer' }}
-                            />
+                              onClick={() => handleUpdateDiet(patient.patientId, { selfFood: !currentSelf })}
+                              style={{
+                                background: 'transparent',
+                                border: 'none',
+                                cursor: noDietAllowed ? 'not-allowed' : 'pointer',
+                                fontSize: '1.4rem',
+                                fontWeight: '900',
+                                color: currentSelf ? '#dc2626' : '#cbd5e1',
+                                padding: '2px 8px',
+                                borderRadius: '4px',
+                                lineHeight: 1
+                              }}
+                              title={currentSelf ? "Self Food (Click to toggle)" : "Click to mark Self Food"}
+                            >
+                              {currentSelf ? '✔' : '—'}
+                            </button>
                           )}
                         </td>
                         <td style={{ border: '1px solid #cbd5e1', padding: '0.6rem 0.75rem', textAlign: 'center' }}>
                           {isPrinting ? (
-                            currentEgg ? <span style={{ fontSize: '1.25rem', fontWeight: 'bold', color: '#16a34a' }}>✔</span> : <span style={{ color: '#cbd5e1', fontSize: '1.1rem' }}>☐</span>
+                            currentEgg ? <span style={{ fontSize: '1.4rem', fontWeight: '900', color: '#16a34a' }}>✔</span> : null
                           ) : (
-                            <input 
-                              type="checkbox" 
-                              checked={currentEgg} 
+                            <button
+                              type="button"
                               disabled={!eggAllowed || isBaby || noDietAllowed || savingId === patient.patientId}
-                              onChange={(e) => handleUpdateDiet(patient.patientId, { eggRequired: e.target.checked })}
-                              style={{ width: '18px', height: '18px', cursor: (!eggAllowed || isBaby || noDietAllowed) ? 'not-allowed' : 'pointer' }}
-                            />
+                              onClick={() => handleUpdateDiet(patient.patientId, { eggRequired: !currentEgg })}
+                              style={{
+                                background: 'transparent',
+                                border: 'none',
+                                cursor: (!eggAllowed || isBaby || noDietAllowed) ? 'not-allowed' : 'pointer',
+                                fontSize: '1.4rem',
+                                fontWeight: '900',
+                                color: currentEgg ? '#16a34a' : '#cbd5e1',
+                                padding: '2px 8px',
+                                borderRadius: '4px',
+                                lineHeight: 1
+                              }}
+                              title={currentEgg ? "Egg Required (Click to toggle)" : "Click to mark Egg Required"}
+                            >
+                              {currentEgg ? '✔' : '—'}
+                            </button>
                           )}
                         </td>
                         <td style={{ border: '1px solid #cbd5e1', padding: '0.4rem 0.75rem' }}>
