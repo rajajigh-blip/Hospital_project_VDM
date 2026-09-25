@@ -13375,7 +13375,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
         },
         styles: {
           fontSize: 8,
-          cellPadding: 1.5,
+          cellPadding: 2.0,
           lineColor: [203, 213, 225],
           lineWidth: 0.2,
           valign: 'middle'
@@ -13391,7 +13391,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
         },
         didParseCell: function(data) {
           if (data.section === 'body' && (data.column.index === 3 || data.column.index === 4 || data.column.index === 5)) {
-            data.cell.text = []; // Strictly no text allowed, only symbol
+            data.cell.text = []; // Strictly no text allowed, only beautiful symbol
           }
         },
         didDrawCell: function(data) {
@@ -13403,15 +13403,15 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
               const cy = data.cell.y + data.cell.height / 2;
               doc.saveGraphicsState();
               if (tick === 'GREEN') {
-                doc.setDrawColor(22, 163, 74); // Bold Green #16a34a
+                doc.setDrawColor(22, 163, 74); // Vibrant Green #16a34a
               } else {
-                doc.setDrawColor(220, 38, 38); // Bold Red #dc2626
+                doc.setDrawColor(220, 38, 38); // Vibrant Red #dc2626
               }
-              doc.setLineWidth(1.0);
+              doc.setLineWidth(0.95);
               doc.setLineCap('round');
               doc.setLineJoin('round');
-              doc.line(cx - 2.8, cy + 0.3, cx - 0.8, cy + 2.4);
-              doc.line(cx - 0.8, cy + 2.4, cx + 3.2, cy - 2.8);
+              doc.line(cx - 2.3, cy - 0.2, cx - 0.6, cy + 2.0);
+              doc.line(cx - 0.6, cy + 2.0, cx + 3.0, cy - 2.6);
               doc.restoreGraphicsState();
             }
           }
