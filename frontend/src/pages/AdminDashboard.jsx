@@ -13294,6 +13294,200 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
     }, 150);
   };
 
+  const handleDownloadDietPdf = () => {
+    try {
+      const doc = new jsPDF({
+        orientation: 'portrait',
+        unit: 'mm',
+        format: 'a4'
+      });
+
+      const formattedDate = selectedDate.split('-').reverse().join('-');
+
+      // 1. Banner background
+      doc.setFillColor(15, 59, 140); // #0f3b8c
+      doc.rect(10, 10, 190, 22, 'F');
+
+      // Title
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(14);
+      doc.setTextColor(255, 255, 255);
+      doc.text('INPATIENTS FOOD SUPPLY CALCULATION', 105, 17, { align: 'center' });
+
+      // Subtitle
+      doc.setFontSize(8.5);
+      doc.text(`Date: ${formattedDate} (As of 2:00 PM)    |    Hospital: Government Hospital, Virudhachalam`, 105, 22, { align: 'center' });
+
+      // Top Summary Bar requested by User: TOTAL DIET and No. of EGGS (English only)
+      doc.setFillColor(10, 42, 102); // #0a2a66
+      doc.rect(10, 25, 190, 7, 'F');
+      doc.setFontSize(9.5);
+      doc.text(`TOTAL DIET: ${totalDietPatientsCount}        |        No. of EGGS: ${totalEggPatientsCount}`, 105, 29.8, { align: 'center' });
+
+      // 2. Main Patients Table - 7 Columns matching user's requested layout
+      const tableHeaders = [['S.No.', 'Ward', 'Patient Name', 'Diet Req.', 'Self Food', 'Egg', 'Remarks']];
+      
+      const tableBody = safePatients.map((p, idx) => {
+        const pName = p.patientName || '';
+        const wName = getDisplayWardName(p.wardName);
+        const hd = isHdUnit(p.wardName);
+        const sncu = p.wardName === 'SNCU';
+        const baby = isBabyName(pName);
+        const noDiet = hd || sncu || baby;
+        const dietReq = noDiet ? false : !!p.dietRequired;
+        const selfFood = noDiet ? true : !!p.selfFood;
+        const eggReq = (isEggAllowed(p.wardName) && !baby && !noDiet) ? !!p.eggRequired : false;
+        const remarks = p.dietRemarks || '';
+
+        return [
+          idx + 1,
+          wName,
+          pName,
+          dietReq ? 'GREEN_TICK' : '',
+          selfFood ? 'RED_TICK' : '',
+          eggReq ? 'GREEN_TICK' : '',
+          remarks
+        ];
+      });
+
+      const callAutoTable = (options) => {
+        if (typeof autoTable === 'function') {
+          autoTable(doc, options);
+        } else if (typeof doc.autoTable === 'function') {
+          doc.autoTable(options);
+        }
+      };
+
+      callAutoTable({
+        startY: 34,
+        margin: { left: 10, right: 10 },
+        head: tableHeaders,
+        body: tableBody,
+        theme: 'grid',
+        headStyles: {
+          fillColor: [241, 245, 249],
+          textColor: [15, 59, 140],
+          fontStyle: 'bold',
+          fontSize: 8.5,
+          halign: 'center',
+          lineColor: [203, 213, 225],
+          lineWidth: 0.2
+        },
+        styles: {
+          fontSize: 8,
+          cellPadding: 1.5,
+          lineColor: [203, 213, 225],
+          lineWidth: 0.2,
+          valign: 'middle'
+        },
+        columnStyles: {
+          0: { cellWidth: 12, halign: 'center' },
+          1: { cellWidth: 42, halign: 'left' },
+          2: { cellWidth: 50, halign: 'left' },
+          3: { cellWidth: 18, halign: 'center' },
+          4: { cellWidth: 18, halign: 'center' },
+          5: { cellWidth: 16, halign: 'center' },
+          6: { cellWidth: 34, halign: 'left' }
+        },
+        didDrawCell: function(data) {
+          if (data.section === 'body' && (data.column.index === 3 || data.column.index === 4 || data.column.index === 5)) {
+            const rawVal = data.cell.raw;
+            if (rawVal === 'GREEN_TICK' || rawVal === 'RED_TICK') {
+              const cx = data.cell.x + data.cell.width / 2;
+              const cy = data.cell.y + data.cell.height / 2;
+              doc.saveGraphicsState();
+              if (rawVal === 'GREEN_TICK') {
+                doc.setDrawColor(22, 163, 74);
+              } else {
+                doc.setDrawColor(220, 38, 38);
+              }
+              doc.setLineWidth(0.7);
+              doc.setLineCap('round');
+              doc.setLineJoin('round');
+              doc.line(cx - 2.2, cy, cx - 0.5, cy + 1.8);
+              doc.line(cx - 0.5, cy + 1.8, cx + 2.5, cy - 2.2);
+              doc.restoreGraphicsState();
+            }
+          }
+        }
+      });
+
+      // 3. Ward-wise Abstract Table
+      let finalY = (doc.lastAutoTable ? doc.lastAutoTable.finalY : 200) + 8;
+      if (finalY > 230) {
+        doc.addPage();
+        finalY = 20;
+      }
+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(11);
+      doc.setTextColor(15, 59, 140);
+      doc.text('Ward-wise Abstract', 105, finalY, { align: 'center' });
+
+      const abstractHeaders = [['Ward', 'Total Patients', 'Diet Required', 'Self Food', 'Egg']];
+      const abstractBody = wardAbstracts.map(w => [
+        w.ward,
+        w.totalPatients,
+        w.dietReq,
+        w.selfFood,
+        w.eggReq
+      ]);
+      abstractBody.push(['Total', grandTotal.totalPatients, grandTotal.dietReq, grandTotal.selfFood, grandTotal.eggReq]);
+
+      callAutoTable({
+        startY: finalY + 4,
+        margin: { left: 25, right: 25 },
+        head: abstractHeaders,
+        body: abstractBody,
+        theme: 'grid',
+        headStyles: {
+          fillColor: [248, 250, 252],
+          textColor: [15, 59, 140],
+          fontStyle: 'bold',
+          fontSize: 8.5,
+          halign: 'center',
+          lineColor: [203, 213, 225],
+          lineWidth: 0.2
+        },
+        styles: {
+          fontSize: 8,
+          cellPadding: 1.8,
+          lineColor: [203, 213, 225],
+          lineWidth: 0.2,
+          valign: 'middle'
+        },
+        columnStyles: {
+          0: { cellWidth: 60, halign: 'left' },
+          1: { cellWidth: 25, halign: 'center' },
+          2: { cellWidth: 25, halign: 'center', fontStyle: 'bold' },
+          3: { cellWidth: 25, halign: 'center' },
+          4: { cellWidth: 25, halign: 'center' }
+        },
+        didParseCell: function(data) {
+          if (data.row.index === abstractBody.length - 1) {
+            data.cell.styles.fontStyle = 'bold';
+            data.cell.styles.fillColor = [241, 245, 249];
+          }
+        }
+      });
+
+      // Signature Block
+      let sigY = (doc.lastAutoTable ? doc.lastAutoTable.finalY : 240) + 15;
+      if (sigY > 270) {
+        doc.addPage();
+        sigY = 30;
+      }
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(9);
+      doc.setTextColor(0, 0, 0);
+      doc.text('Signature of Nursing Superintendent\n\n___________________', 195, sigY, { align: 'right' });
+
+      doc.save(`Hospital-Diet-${formattedDate}.pdf`);
+    } catch (err) {
+      alert('Error generating PDF: ' + err.message);
+    }
+  };
+
   const handlePrintContractor = (contractorId) => {
     setActiveContractorModal(contractorId);
   };
@@ -13416,6 +13610,14 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
         {/* Action Buttons */}
         <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
           <button 
+            onClick={handleDownloadDietPdf}
+            className="btn btn-primary"
+            style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.5rem 1rem', backgroundColor: '#2563eb', color: 'white', borderRadius: '6px', border: 'none', cursor: 'pointer', fontWeight: 600, fontSize: '0.9rem' }}
+            title="Download Diet Report PDF (A4 Portrait, 7 Columns, Bold Checkmarks)"
+          >
+            📥 Download PDF Report
+          </button>
+          <button 
             onClick={handleSendEmail}
             disabled={isSendingEmail || isLoading}
             className="btn btn-secondary"
@@ -13495,6 +13697,10 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
             <div style={{ color: '#ffffff', display: 'flex', justifyContent: 'center', gap: '2rem', fontSize: '1rem', fontWeight: '500', opacity: 0.95, flexWrap: 'wrap' }}>
               <span>Date: {formattedSelectedDate} (As of 2:00 PM)</span>
               <span>Hospital: Government Hospital, Virudhachalam</span>
+            </div>
+            {/* Top Summary Banner: TOTAL DIET and No. of EGGS (English only) */}
+            <div style={{ marginTop: '0.75rem', padding: '0.5rem', backgroundColor: '#0a2a66', borderRadius: '6px', fontWeight: 'bold', fontSize: '1.05rem', letterSpacing: '0.5px', color: '#ffffff' }}>
+              TOTAL DIET: {totalDietPatientsCount} &nbsp;&nbsp;&nbsp;&nbsp;|&nbsp;&nbsp;&nbsp;&nbsp; No. of EGGS: {totalEggPatientsCount}
             </div>
           </div>
 
