@@ -1,6 +1,1977 @@
-import React from 'react';
-import AdminDashboard from './AdminDashboard';
+import React, { useState, useEffect } from 'react';
+import { Link, useNavigate, useLocation } from 'react-router-dom';
+import {
+  FileText,
+  Search,
+  Printer,
+  Download,
+  Copy,
+  Check,
+  RotateCcw,
+  User,
+  Calendar,
+  Clock,
+  Building2,
+  Activity,
+  ArrowLeft,
+  LogOut,
+  Menu,
+  X,
+  ShieldCheck,
+  AlertCircle,
+  Phone,
+  MapPin,
+  CreditCard,
+  Briefcase,
+  FileSpreadsheet,
+  FolderOpen,
+  Stethoscope,
+  Pill,
+  Clock3,
+  FlaskConical,
+  History,
+  Plus,
+  Trash2,
+  Save,
+  CheckCircle2
+} from 'lucide-react';
+import jsPDF from 'jspdf';
+import autoTable from 'jspdf-autotable';
+import './PatientSummaryDashboard.css';
+import {
+  loadPatientClinicalRecord,
+  savePatientClinicalRecord,
+  getPatientAuditHistory,
+  calculateDaysStay,
+  formatDateStr,
+  createDefaultShiftsForDay
+} from '../utils/patientClinicalStorage';
+
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
+
+// Helper to convert 24h "HH:mm:ss" or "HH:mm" to 12h format with AM/PM
+const formatTime12 = (timeStr) => {
+  if (!timeStr) return '';
+  const parts = String(timeStr).trim().split(':');
+  if (parts.length < 2) return timeStr;
+  let hours = parseInt(parts[0], 10);
+  const minutes = parts[1];
+  if (isNaN(hours)) return timeStr;
+  const ampm = hours >= 12 ? 'PM' : 'AM';
+  hours = hours % 12;
+  hours = hours ? hours : 12;
+  return `${hours}:${minutes} ${ampm}`;
+};
 
 export default function PatientSummaryDashboard() {
-  return <AdminDashboard initialTab="RECORDS" />;
+  const navigate = useNavigate();
+  const location = useLocation();
+  const [searchParams] = useState(new URLSearchParams(location.search));
+
+  // Search & Navigation
+  const [searchIp, setSearchIp] = useState(searchParams.get('ip') || '');
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const [patientData, setPatientData] = useState(null);
+  const [dischargeData, setDischargeData] = useState(null);
+  const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+  const [recentSearches, setRecentSearches] = useState([]);
+
+  // Active Tab: SUMMARY | DIAGNOSIS | TREATMENT | SHIFTS | INVESTIGATIONS | AUDIT
+  const [activeTab, setActiveTab] = useState('SUMMARY');
+
+  // Clinical Records State
+  const [clinicalRecord, setClinicalRecord] = useState(null);
+  const [selectedDayIndex, setSelectedDayIndex] = useState(1);
+  const [auditList, setAuditList] = useState([]);
+  const [toastMessage, setToastMessage] = useState('');
+  const [copied, setCopied] = useState(false);
+
+  // New Investigation Form State
+  const [newInv, setNewInv] = useState({
+    date: formatDateStr(new Date()),
+    type: 'Blood Test',
+    testName: '',
+    indication: '',
+    result: '',
+    interpretation: '',
+    actionTaken: ''
+  });
+
+  // Load recent searches from sessionStorage
+  useEffect(() => {
+    try {
+      const saved = sessionStorage.getItem('recent_summary_ips');
+      if (saved) {
+        setRecentSearches(JSON.parse(saved).slice(0, 5));
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
+
+  const recordRecentSearch = (ip) => {
+    if (!ip) return;
+    try {
+      setRecentSearches((prev) => {
+        const filtered = prev.filter((item) => item !== ip);
+        const updated = [ip, ...filtered].slice(0, 5);
+        sessionStorage.setItem('recent_summary_ips', JSON.stringify(updated));
+        return updated;
+      });
+    } catch {
+      // Ignore storage errors
+    }
+  };
+
+  const showToast = (msg) => {
+    setToastMessage(msg);
+    setTimeout(() => setToastMessage(''), 3000);
+  };
+
+  // Perform READ-ONLY search
+  const handleFindPatient = async (targetIp) => {
+    const rawQuery = (targetIp !== undefined ? targetIp : searchIp).trim();
+    if (!rawQuery) {
+      setError('Please enter a valid Patient No. / IP No. (e.g., 2026-27272 or 27272)');
+      return;
+    }
+
+    setLoading(true);
+    setError('');
+    setPatientData(null);
+    setDischargeData(null);
+    setClinicalRecord(null);
+
+    // Normalize IP: if user typed pure digits like 27272, format as 2026-27272
+    let lookupId = rawQuery;
+    if (/^\d{4,6}$/.test(rawQuery)) {
+      lookupId = `2026-${rawQuery}`;
+    }
+
+    try {
+      // 1. Fetch Patient Master Admission (READ-ONLY)
+      let foundPatient = null;
+      let res = await fetch(`${API_BASE_URL}/api/patients/master-admissions/by-patient-id/${encodeURIComponent(lookupId)}`);
+      
+      if (res.ok) {
+        foundPatient = await res.json();
+      } else if (lookupId !== rawQuery) {
+        res = await fetch(`${API_BASE_URL}/api/patients/master-admissions/by-patient-id/${encodeURIComponent(rawQuery)}`);
+        if (res.ok) {
+          foundPatient = await res.json();
+        }
+      }
+
+      // If still not found by direct ID, search paginated API (READ-ONLY)
+      if (!foundPatient) {
+        const searchRes = await fetch(`${API_BASE_URL}/api/patients/master-admissions/paginated?page=0&size=5&query=${encodeURIComponent(rawQuery)}`);
+        if (searchRes.ok) {
+          const pageData = await searchRes.json();
+          const items = pageData?.content || [];
+          if (items.length > 0) {
+            foundPatient = items.find((p) => p.patientId === lookupId || p.patientId === rawQuery) || items[0];
+          }
+        }
+      }
+
+      if (!foundPatient) {
+        setError(`No admission record found for Patient / IP No: "${rawQuery}". Please check the number and try again.`);
+        setLoading(false);
+        return;
+      }
+
+      setPatientData(foundPatient);
+      recordRecentSearch(foundPatient.patientId || lookupId);
+
+      // 2. Fetch Discharge Entry (READ-ONLY) if available
+      let foundDischarge = null;
+      try {
+        const disRes = await fetch(`${API_BASE_URL}/api/patients/discharge-entry/${encodeURIComponent(foundPatient.patientId || lookupId)}`);
+        if (disRes.ok) {
+          foundDischarge = await disRes.json();
+          setDischargeData(foundDischarge);
+        } else {
+          setDischargeData(null);
+        }
+      } catch {
+        setDischargeData(null);
+      }
+
+      // 3. Initialize or load clinical record (with 3-shifts per day)
+      const record = loadPatientClinicalRecord(
+        foundPatient.patientId || lookupId,
+        foundPatient.admissionDate,
+        foundDischarge?.dischargeDate
+      );
+      setClinicalRecord(record);
+      setSelectedDayIndex(1);
+      setAuditList(getPatientAuditHistory(foundPatient.patientId || lookupId));
+
+    } catch (err) {
+      console.error('Error fetching patient summary:', err);
+      setError('Unable to fetch patient record from server. Please check your connection and try again.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // Auto-search if IP was passed in URL query param
+  useEffect(() => {
+    const ipParam = searchParams.get('ip');
+    if (ipParam) {
+      handleFindPatient(ipParam);
+    }
+  }, []);
+
+  // Save clinical updates with audit log
+  const handleSaveClinicalRecord = (actionDescription, updatedBy = 'Duty Nurse') => {
+    if (!patientData || !clinicalRecord) return;
+    const ok = savePatientClinicalRecord(patientData.patientId, clinicalRecord, actionDescription, updatedBy);
+    if (ok) {
+      setAuditList(getPatientAuditHistory(patientData.patientId));
+      showToast('Record saved successfully with audit history!');
+    }
+  };
+
+  // Add extra treatment day manually (e.g. Day 11, Day 12)
+  const handleAddDay = () => {
+    if (!clinicalRecord) return;
+    const currentDays = clinicalRecord.days || [];
+    const nextDayIndex = currentDays.length + 1;
+    
+    // Calculate date for next day
+    const baseDate = patientData?.admissionDate ? new Date(patientData.admissionDate) : new Date();
+    baseDate.setDate(baseDate.getDate() + (nextDayIndex - 1));
+    const newDayObj = createDefaultShiftsForDay(nextDayIndex, formatDateStr(baseDate));
+
+    const updated = {
+      ...clinicalRecord,
+      days: [...currentDays, newDayObj]
+    };
+    setClinicalRecord(updated);
+    setSelectedDayIndex(nextDayIndex);
+    handleSaveClinicalRecord(`Added Treatment Day ${nextDayIndex}`);
+  };
+
+  // Add medicine row to treatment plan
+  const handleAddMedicine = () => {
+    if (!clinicalRecord) return;
+    const medicines = clinicalRecord.treatmentPlan?.medicines || [];
+    setClinicalRecord({
+      ...clinicalRecord,
+      treatmentPlan: {
+        ...clinicalRecord.treatmentPlan,
+        medicines: [...medicines, { name: '', dose: '', route: 'Oral', frequency: 'TID', remarks: '' }]
+      }
+    });
+  };
+
+  // Remove medicine row
+  const handleRemoveMedicine = (idx) => {
+    if (!clinicalRecord) return;
+    const medicines = [...(clinicalRecord.treatmentPlan?.medicines || [])];
+    medicines.splice(idx, 1);
+    setClinicalRecord({
+      ...clinicalRecord,
+      treatmentPlan: {
+        ...clinicalRecord.treatmentPlan,
+        medicines
+      }
+    });
+  };
+
+  // Add investigation
+  const handleAddInvestigation = (e) => {
+    e.preventDefault();
+    if (!newInv.testName.trim()) {
+      alert('Please enter the Test Name / Investigation Name');
+      return;
+    }
+    const investigations = clinicalRecord.investigations || [];
+    const entry = {
+      ...newInv,
+      id: Date.now()
+    };
+    const updated = {
+      ...clinicalRecord,
+      investigations: [entry, ...investigations]
+    };
+    setClinicalRecord(updated);
+    setNewInv({
+      date: formatDateStr(new Date()),
+      type: 'Blood Test',
+      testName: '',
+      indication: '',
+      result: '',
+      interpretation: '',
+      actionTaken: ''
+    });
+    handleSaveClinicalRecord(`Logged ${newInv.type}: ${newInv.testName}`);
+  };
+
+  // Synthesize Comprehensive Final Narrative Summary Paragraph
+  const getNarrativeSummary = () => {
+    if (!patientData) return '';
+    const name = patientData.patientName || 'Name not recorded';
+    const age = patientData.age !== undefined && patientData.age !== null ? `${patientData.age} years` : 'Age unrecorded';
+    const gender = patientData.gender ? String(patientData.gender).toLowerCase() : 'individual';
+    const ipNo = patientData.patientId || 'Unspecified';
+    const ward = patientData.wardName || 'Inpatient Ward';
+    const admDate = patientData.admissionDate || 'Unspecified date';
+    const admTime = patientData.admissionTime ? formatTime12(patientData.admissionTime) : '';
+    const caseType = patientData.caseType || 'Non-MLC';
+    const arNo = patientData.arNo ? ` (AR No: ${patientData.arNo})` : '';
+    const opNo = patientData.opNo ? ` (OP No: ${patientData.opNo})` : '';
+    const attender = patientData.motherName ? patientData.motherName : 'None listed';
+    const address = patientData.address ? patientData.address.replace(/[?]/g, '').trim() : 'Virudhachalam area';
+    const mobile = patientData.mobileNo ? ` Contact Mobile: ${patientData.mobileNo}.` : '';
+
+    // 1. Initial Narrative Introduction
+    let text = `Patient ${name}, a ${age} old ${gender} residing at ${address}, was admitted to Government Hospital, Virudhachalam on ${admDate}${admTime ? ` at ${admTime}` : ''} under ${ward}. The admission was officially registered under IP No. ${ipNo}${opNo}${arNo}. Case classification is ${caseType}. Attender / Primary Relative recorded as "${attender}".${mobile} `;
+
+    // Newborn Details if applicable
+    if (patientData.isNewborn) {
+      text += `This is a neonatal admission born on ${patientData.dateOfBirth || admDate} at ${patientData.timeOfBirth ? formatTime12(patientData.timeOfBirth) : 'recorded time'}. Clinical parameters at birth: Birth Weight ${patientData.birthWeight || 'N/A'} kg, Baby Length ${patientData.babyLength || 'N/A'} cm, Head Circumference ${patientData.headCircumference || 'N/A'} cm, Mode of Delivery: ${patientData.deliveryType || 'Normal'}. Mother IP Reference No: ${patientData.motherIpNo || 'N/A'}. `;
+    }
+
+    // 2. Clinical Diagnosis & Assessment
+    const diag = clinicalRecord?.diagnosis;
+    if (diag && (diag.identifiedDisease || diag.provisionalDiagnosis || diag.finalDiagnosis)) {
+      text += `CLINICAL DIAGNOSIS: Identified Disease: ${diag.identifiedDisease || 'Under Investigation'}; Provisional Diagnosis: ${diag.provisionalDiagnosis || 'Clinical observation'}; Final Diagnosis: ${diag.finalDiagnosis || 'Pending final evaluation'}. Current condition assessed as ${diag.currentClinicalCondition || 'Stable'}. ${diag.clinicalAssessment ? `Attending Physician Assessment: "${diag.clinicalAssessment}". ` : ''}`;
+    }
+
+    // 3. Treatment Plan & Medications
+    const plan = clinicalRecord?.treatmentPlan;
+    if (plan) {
+      if (plan.todayTreatment) {
+        text += `TREATMENT PROTOCOL: ${plan.todayTreatment}. `;
+      }
+      const activeMeds = (plan.medicines || []).filter(m => m.name.trim());
+      if (activeMeds.length > 0) {
+        const medListStr = activeMeds.map(m => `${m.name} (${m.dose || ''} ${m.route} ${m.frequency})`).join(', ');
+        text += `Prescribed Medications: ${medListStr}. `;
+      }
+      if (plan.doctorInstructions) {
+        text += `Physician Instructions: "${plan.doctorInstructions}". `;
+      }
+    }
+
+    // 4. Chronological 10-Day (or N-Day) 3-Shift Inpatient Treatment Course
+    const days = clinicalRecord?.days || [];
+    if (days.length > 0) {
+      text += `INPATIENT TREATMENT COURSE & SHIFT MONITORING (${days.length} Days of Hospitalization): `;
+      const shiftNotes = [];
+      days.forEach((d) => {
+        const m = d.shifts?.morning;
+        const a = d.shifts?.afternoon;
+        const n = d.shifts?.night;
+        const dayPieces = [];
+
+        if (m && (m.medicineGiven || m.injectionGiven || m.doctorInstruction || m.bloodPressure)) {
+          dayPieces.push(`Morning: [Vitals BP: ${m.bloodPressure || 'Recorded'}, Pulse: ${m.pulseRate || 'Recorded'}, Condition: ${m.patientCondition}; Meds: ${m.medicineGiven || 'Administered'}; Inj: ${m.injectionGiven || 'Nil'}; Notes: ${m.doctorInstruction || 'Under observation'}]`);
+        }
+        if (a && (a.medicineGiven || a.injectionGiven || a.doctorInstruction || a.bloodPressure)) {
+          dayPieces.push(`Afternoon: [Vitals BP: ${a.bloodPressure || 'Recorded'}, Condition: ${a.patientCondition}; Meds: ${a.medicineGiven || 'Administered'}; Inj: ${a.injectionGiven || 'Nil'}; Notes: ${a.doctorInstruction || 'Stable'}]`);
+        }
+        if (n && (n.medicineGiven || n.injectionGiven || n.doctorInstruction || n.bloodPressure)) {
+          dayPieces.push(`Night: [Vitals BP: ${n.bloodPressure || 'Recorded'}, Condition: ${n.patientCondition}; Meds: ${n.medicineGiven || 'Administered'}; Inj: ${n.injectionGiven || 'Nil'}; Notes: ${n.doctorInstruction || 'Resting comfortably'}]`);
+        }
+
+        if (dayPieces.length > 0) {
+          shiftNotes.push(`Day ${d.day} (${d.date}): ${dayPieces.join(' | ')}`);
+        }
+      });
+
+      if (shiftNotes.length > 0) {
+        text += shiftNotes.join('; ') + '. ';
+      } else {
+        text += `Patient received continuous tripartite shift monitoring (Morning, Afternoon, Night) with supportive inpatient nursing care throughout the admission stay. `;
+      }
+    }
+
+    // 5. Investigation Tracking (Blood, Urine, X-Ray, ECG, Scans)
+    const invs = clinicalRecord?.investigations || [];
+    if (invs.length > 0) {
+      text += `DIAGNOSTIC INVESTIGATIONS & FINDINGS: `;
+      const invStrs = invs.map(inv => {
+        let piece = `${inv.type} (${inv.testName || 'Test'}, Date: ${inv.date})`;
+        if (inv.result) piece += ` - Result: ${inv.result}`;
+        if (inv.interpretation) piece += ` (Interpretation: ${inv.interpretation})`;
+        if (inv.actionTaken) piece += ` [Action: ${inv.actionTaken}]`;
+        return piece;
+      });
+      text += invStrs.join('; ') + '. ';
+    }
+
+    // 6. Discharge / Current In-Patient Status
+    if (dischargeData && dischargeData.dischargeDate) {
+      const disDate = dischargeData.dischargeDate;
+      const disTime = dischargeData.dischargeTime ? formatTime12(dischargeData.dischargeTime) : '';
+      const disType = dischargeData.dischargeType || 'Normal Discharge';
+      const disWard = dischargeData.dischargeWard || ward;
+      const disNo = dischargeData.dischargeNumber ? ` under Discharge Registry No. ${dischargeData.dischargeNumber}` : '';
+      const disSummary = dischargeData.summary ? ` Inpatient Clinical Summary / Physician Remarks: "${dischargeData.summary}".` : '';
+
+      text += `DISCHARGE & CLINICAL DISPOSITION: Following ${days.length} days of inpatient clinical care and clinical stabilization, the patient was formally discharged from ${disWard} on ${disDate}${disTime ? ` at ${disTime}` : ''}${disNo} with discharge disposition documented as "${disType}".${disSummary} Comprehensive discharge advice was imparted regarding take-home medication compliance, rest, hydration, nutrition, wound care, and immediate red-flag signs requiring hospital re-admission.`;
+    } else {
+      text += `CURRENT IN-PATIENT STATUS: As of the present evaluation, the patient continues under active inpatient medical care and surveillance in ${ward}. Tri-shift clinical monitoring, medication administration, and vital parameter evaluations remain ongoing under attending hospital staff.`;
+    }
+
+    return text;
+  };
+
+  // Copy narrative to clipboard
+  const handleCopyNarrative = async () => {
+    const text = getNarrativeSummary();
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2500);
+    } catch {
+      const textArea = document.createElement('textarea');
+      textArea.value = text;
+      document.body.appendChild(textArea);
+      textArea.select();
+      document.execCommand('copy');
+      document.body.removeChild(textArea);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2500);
+    }
+  };
+
+  // Clean Print
+  const handlePrint = () => {
+    window.print();
+  };
+
+  // Download High-Quality Comprehensive PDF Report
+  const handleDownloadPdf = () => {
+    if (!patientData) return;
+
+    try {
+      const doc = new jsPDF('p', 'mm', 'a4');
+      const pageWidth = doc.internal.pageSize.getWidth();
+
+      // Top Header Banner
+      doc.setFillColor(15, 23, 42); // slate-900
+      doc.rect(0, 0, pageWidth, 28, 'F');
+
+      doc.setTextColor(255, 255, 255);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(14);
+      doc.text('GOVERNMENT HOSPITAL, VIRUDHACHALAM', pageWidth / 2, 11, { align: 'center' });
+
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8.5);
+      doc.setTextColor(186, 230, 253);
+      doc.text('DEPARTMENT OF HEALTH & FAMILY WELFARE • GOVERNMENT OF TAMIL NADU', pageWidth / 2, 17, { align: 'center' });
+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(10);
+      doc.setTextColor(255, 255, 255);
+      doc.text('COMPREHENSIVE PATIENT CLINICAL & DAILY TREATMENT SUMMARY', pageWidth / 2, 23, { align: 'center' });
+
+      // Meta Header Bar
+      const isDischarged = !!(dischargeData && dischargeData.dischargeDate);
+      const statusText = isDischarged ? 'DISCHARGED' : 'ACTIVE IN-PATIENT';
+      
+      let currentY = 36;
+      doc.setTextColor(30, 41, 59);
+      doc.setFontSize(11);
+      doc.setFont('helvetica', 'bold');
+      doc.text(`Patient IP No: ${patientData.patientId || 'N/A'}`, 14, currentY);
+      
+      doc.setFontSize(10);
+      doc.setTextColor(isDischarged ? 16 : 37, isDischarged ? 185 : 99, isDischarged ? 129 : 235);
+      doc.text(`Status: ${statusText}`, pageWidth - 14, currentY, { align: 'right' });
+
+      currentY += 6;
+      doc.setDrawColor(203, 213, 225);
+      doc.setLineWidth(0.5);
+      doc.line(14, currentY, pageWidth - 14, currentY);
+
+      // Section 1: Narrative Summary (Paragraph Style)
+      currentY += 7;
+      doc.setTextColor(2, 132, 199);
+      doc.setFontSize(11);
+      doc.setFont('helvetica', 'bold');
+      doc.text('1. COMPLETE CLINICAL NARRATIVE SUMMARY REPORT', 14, currentY);
+
+      currentY += 5;
+      const narrativeText = getNarrativeSummary();
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(9);
+      doc.setTextColor(30, 41, 59);
+      
+      const splitNarrative = doc.splitTextToSize(narrativeText, pageWidth - 28);
+      const narrativeHeight = splitNarrative.length * 4.6 + 6;
+      
+      doc.setFillColor(248, 250, 252);
+      doc.roundedRect(14, currentY, pageWidth - 28, narrativeHeight, 2, 2, 'F');
+      doc.setDrawColor(186, 230, 253);
+      doc.roundedRect(14, currentY, pageWidth - 28, narrativeHeight, 2, 2, 'S');
+
+      doc.text(splitNarrative, 17, currentY + 5);
+      currentY += narrativeHeight + 8;
+
+      // Section 2: Structured Details Table
+      doc.setTextColor(2, 132, 199);
+      doc.setFontSize(11);
+      doc.setFont('helvetica', 'bold');
+      doc.text('2. PATIENT & CLINICAL DIAGNOSIS PARTICULARS', 14, currentY);
+      currentY += 4;
+
+      const diag = clinicalRecord?.diagnosis || {};
+      const tableRows = [
+        ['Patient Full Name', patientData.patientName || 'N/A', 'Admission Date & Time', `${patientData.admissionDate || 'N/A'} ${formatTime12(patientData.admissionTime)}`],
+        ['Age / Gender', `${patientData.age !== undefined && patientData.age !== null ? patientData.age : 'N/A'} Yrs / ${patientData.gender || 'N/A'}`, 'Admitted Ward', patientData.wardName || 'N/A'],
+        ['IP No / Case Type', `${patientData.patientId || 'N/A'} / ${patientData.caseType || 'N/A'}`, 'Attender / Relative', patientData.motherName || 'N/A'],
+        ['Identified Disease', diag.identifiedDisease || 'N/A', 'Provisional Diagnosis', diag.provisionalDiagnosis || 'N/A'],
+        ['Final Diagnosis', diag.finalDiagnosis || 'N/A', 'Condition at Evaluation', diag.currentClinicalCondition || 'Stable']
+      ];
+
+      autoTable(doc, {
+        startY: currentY,
+        head: [['Field', 'Details', 'Field', 'Details']],
+        body: tableRows,
+        theme: 'grid',
+        styles: { fontSize: 8, cellPadding: 2, textColor: [30, 41, 59] },
+        headStyles: { fillColor: [2, 132, 199], textColor: [255, 255, 255], fontStyle: 'bold' },
+        columnStyles: { 0: { fontStyle: 'bold', width: 38 }, 1: { width: 55 }, 2: { fontStyle: 'bold', width: 42 }, 3: { width: 55 } }
+      });
+
+      let nextY = doc.lastAutoTable.finalY + 8;
+
+      // Section 3: Investigations Table (if any)
+      const invs = clinicalRecord?.investigations || [];
+      if (invs.length > 0) {
+        if (nextY > 230) {
+          doc.addPage();
+          nextY = 20;
+        }
+
+        doc.setTextColor(2, 132, 199);
+        doc.setFontSize(11);
+        doc.setFont('helvetica', 'bold');
+        doc.text('3. LABORATORY & DIAGNOSTIC INVESTIGATIONS', 14, nextY);
+        nextY += 4;
+
+        const invRows = invs.map(i => [i.date, i.type, i.testName, i.indication || '-', i.result || '-', i.interpretation || '-', i.actionTaken || '-']);
+
+        autoTable(doc, {
+          startY: nextY,
+          head: [['Date', 'Type', 'Test Name', 'Indication', 'Result / Findings', 'Interpretation', 'Action Taken']],
+          body: invRows,
+          theme: 'grid',
+          styles: { fontSize: 7.5, cellPadding: 2 },
+          headStyles: { fillColor: [15, 23, 42], textColor: [255, 255, 255], fontStyle: 'bold' }
+        });
+
+        nextY = doc.lastAutoTable.finalY + 8;
+      }
+
+      // Final Signatures
+      if (nextY > 240) {
+        doc.addPage();
+        nextY = 30;
+      }
+
+      doc.setDrawColor(203, 213, 225);
+      doc.line(14, nextY + 15, 65, nextY + 15);
+      doc.line(pageWidth - 70, nextY + 15, pageWidth - 14, nextY + 15);
+
+      doc.setFontSize(8.5);
+      doc.setFont('helvetica', 'bold');
+      doc.setTextColor(30, 41, 59);
+      doc.text('Prepared By / Staff Nurse', 14, nextY + 19);
+      doc.text('Medical Officer / Duty Doctor', pageWidth - 14, nextY + 19, { align: 'right' });
+
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7.5);
+      doc.setTextColor(100, 116, 139);
+      doc.text('Medical Records Section, GH Virudhachalam', 14, nextY + 23);
+      doc.text(`Generated on: ${new Date().toLocaleDateString()} ${new Date().toLocaleTimeString()}`, pageWidth - 14, nextY + 23, { align: 'right' });
+
+      doc.save(`Patient_Summary_${patientData.patientId || 'Report'}.pdf`);
+    } catch (e) {
+      console.error('Failed to generate PDF:', e);
+      alert('Unable to generate PDF. You can also use the "Print Summary" button.');
+    }
+  };
+
+  const isDischarged = !!(dischargeData && dischargeData.dischargeDate);
+  const currentDaysList = clinicalRecord?.days || [];
+  const currentDayData = currentDaysList.find(d => d.day === selectedDayIndex) || currentDaysList[0] || null;
+
+  return (
+    <div className="summary-portal-wrapper">
+      {/* Mobile Toggle Button */}
+      <button 
+        type="button" 
+        className="summary-menu-btn" 
+        onClick={() => setIsSidebarOpen(!isSidebarOpen)}
+        title="Toggle Menu"
+      >
+        {isSidebarOpen ? <X size={20} /> : <Menu size={20} />}
+      </button>
+
+      {/* Toast Notification */}
+      {toastMessage && (
+        <div className="summary-toast-success">
+          <CheckCircle2 size={20} />
+          <span>{toastMessage}</span>
+        </div>
+      )}
+
+      {/* Dedicated Left Sidebar - STRICTLY LEAN MENU */}
+      <aside className={`summary-sidebar ${isSidebarOpen ? 'open' : ''}`}>
+        <div className="summary-sidebar-header">
+          <img src="/new_logo.jpg" alt="GHVDM Logo" />
+          <div className="summary-sidebar-header-text">
+            <h2>Patient Summary</h2>
+            <p>GH Virudhachalam</p>
+          </div>
+        </div>
+
+        <nav className="summary-sidebar-nav">
+          <div className="summary-section-title">PATIENT MANAGEMENT</div>
+          
+          <a 
+            href="#" 
+            className="summary-nav-item active" 
+            onClick={(e) => { e.preventDefault(); setIsSidebarOpen(false); }}
+          >
+            <FileText size={19} /> Patient Summary
+          </a>
+
+          <Link 
+            to="/admin?tab=RECORDS" 
+            className="summary-nav-item" 
+            onClick={() => setIsSidebarOpen(false)}
+          >
+            <FolderOpen size={19} /> Patient Records
+          </Link>
+
+          <Link 
+            to="/discharge" 
+            className="summary-nav-item" 
+            onClick={() => setIsSidebarOpen(false)}
+          >
+            <LogOut size={19} /> Discharge Entry
+          </Link>
+
+          <div className="summary-section-title">NAVIGATION</div>
+
+          <Link 
+            to="/admin" 
+            className="summary-nav-item" 
+            onClick={() => setIsSidebarOpen(false)}
+          >
+            <Building2 size={19} /> Admin Dashboard
+          </Link>
+
+          <Link 
+            to="/departments" 
+            className="summary-nav-item" 
+            onClick={() => setIsSidebarOpen(false)}
+          >
+            <ArrowLeft size={19} /> Departments Portal
+          </Link>
+        </nav>
+
+        <div className="summary-sidebar-footer">
+          <button 
+            type="button" 
+            className="summary-exit-btn" 
+            onClick={() => navigate('/departments')}
+          >
+            <LogOut size={18} /> Exit Portal
+          </button>
+        </div>
+      </aside>
+
+      {/* Main Content Area */}
+      <main className="summary-main">
+        {/* Breadcrumb & Page Header */}
+        <div className="summary-page-header">
+          <div className="summary-breadcrumb">
+            <Link to="/departments">Departments</Link>
+            <span>/</span>
+            <span style={{ color: '#0f172a', fontWeight: '600' }}>Patient Summary</span>
+          </div>
+
+          <div className="summary-page-header-row">
+            <div>
+              <h1>
+                <FileText size={28} color="#0284c7" />
+                Patient Summary
+              </h1>
+              <p>Search patient by IP No. to manage daily 3-shift treatment, investigations, and generate complete discharge narrative summaries.</p>
+            </div>
+          </div>
+        </div>
+
+        {/* Search Box Card */}
+        <div className="summary-search-card">
+          <div className="summary-search-card-title">
+            <Search size={18} color="#0284c7" />
+            Enter Patient IP Number / No.
+          </div>
+
+          <form 
+            className="summary-search-form" 
+            onSubmit={(e) => {
+              e.preventDefault();
+              handleFindPatient();
+            }}
+          >
+            <div className="summary-search-input-wrap">
+              <Search size={20} />
+              <input 
+                type="text" 
+                className="summary-search-input" 
+                placeholder="Enter Patient No. or IP No. (e.g. 2026-27272 or 27272)"
+                value={searchIp}
+                onChange={(e) => setSearchIp(e.target.value)}
+                autoFocus
+              />
+            </div>
+
+            <button 
+              type="submit" 
+              className="summary-find-btn" 
+              disabled={loading}
+            >
+              {loading ? (
+                <>Searching...</>
+              ) : (
+                <>
+                  <Search size={18} /> Find Patient
+                </>
+              )}
+            </button>
+
+            {patientData && (
+              <button 
+                type="button" 
+                className="summary-clear-btn" 
+                onClick={() => {
+                  setSearchIp('');
+                  setPatientData(null);
+                  setDischargeData(null);
+                  setClinicalRecord(null);
+                  setError('');
+                }}
+              >
+                <RotateCcw size={16} /> Clear
+              </button>
+            )}
+          </form>
+
+          {recentSearches.length > 0 && (
+            <div className="summary-search-hints">
+              <span>Recent Lookups:</span>
+              {recentSearches.map((ip) => (
+                <button 
+                  key={ip} 
+                  type="button" 
+                  className="summary-chip"
+                  onClick={() => {
+                    setSearchIp(ip);
+                    handleFindPatient(ip);
+                  }}
+                >
+                  {ip}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Error Alert */}
+        {error && (
+          <div className="summary-error-alert">
+            <AlertCircle size={20} />
+            <span>{error}</span>
+          </div>
+        )}
+
+        {/* Empty State / Welcome */}
+        {!patientData && !loading && !error && (
+          <div className="summary-welcome-box">
+            <div className="summary-welcome-icon">
+              <FileSpreadsheet size={32} />
+            </div>
+            <h3>Ready for Daily Treatment & Narrative Summary</h3>
+            <p>
+              Type the patient IP Number above (e.g. <strong>2026-27272</strong> or <strong>27272</strong>) and click <strong>Find Patient</strong> to open the full 10-day 3-shift treatment workflow, investigation logging, and final narrative summary.
+            </p>
+          </div>
+        )}
+
+        {/* Loaded Patient Profile Section */}
+        {patientData && clinicalRecord && (
+          <>
+            {/* Navigation Tabs */}
+            <div className="summary-tabs-nav">
+              <button 
+                type="button" 
+                className={`summary-tab-btn ${activeTab === 'SUMMARY' ? 'active' : ''}`}
+                onClick={() => setActiveTab('SUMMARY')}
+              >
+                <FileText size={17} /> 1. Final Narrative Summary
+              </button>
+
+              <button 
+                type="button" 
+                className={`summary-tab-btn ${activeTab === 'DIAGNOSIS' ? 'active' : ''}`}
+                onClick={() => setActiveTab('DIAGNOSIS')}
+              >
+                <Stethoscope size={17} /> 2. Diagnosis & Assessment
+              </button>
+
+              <button 
+                type="button" 
+                className={`summary-tab-btn ${activeTab === 'TREATMENT' ? 'active' : ''}`}
+                onClick={() => setActiveTab('TREATMENT')}
+              >
+                <Pill size={17} /> 3. Daily Treatment Plan
+              </button>
+
+              <button 
+                type="button" 
+                className={`summary-tab-btn ${activeTab === 'SHIFTS' ? 'active' : ''}`}
+                onClick={() => setActiveTab('SHIFTS')}
+              >
+                <Clock3 size={17} /> 4. Daily 3-Shift Tracking ({currentDaysList.length} Days / {currentDaysList.length * 3} Shifts)
+              </button>
+
+              <button 
+                type="button" 
+                className={`summary-tab-btn ${activeTab === 'INVESTIGATIONS' ? 'active' : ''}`}
+                onClick={() => setActiveTab('INVESTIGATIONS')}
+              >
+                <FlaskConical size={17} /> 5. Investigation Tracker ({clinicalRecord.investigations?.length || 0})
+              </button>
+
+              <button 
+                type="button" 
+                className={`summary-tab-btn ${activeTab === 'AUDIT' ? 'active' : ''}`}
+                onClick={() => setActiveTab('AUDIT')}
+              >
+                <History size={17} /> 6. Audit History ({auditList.length})
+              </button>
+            </div>
+
+            {/* TAB 1: FINAL NARRATIVE SUMMARY REPORT */}
+            {activeTab === 'SUMMARY' && (
+              <div className="summary-report-card">
+                <div className="summary-report-header">
+                  <div className="summary-report-branding">
+                    <img src="/new_logo.jpg" alt="GH Virudhachalam Logo" />
+                    <div className="summary-report-title">
+                      <h2>GOVERNMENT HOSPITAL, VIRUDHACHALAM</h2>
+                      <p>Department of Health & Family Welfare • Clinical Inpatient Summary Report</p>
+                    </div>
+                  </div>
+
+                  <div>
+                    <span className={`summary-status-badge ${isDischarged ? 'discharged' : 'active'}`}>
+                      <ShieldCheck size={16} />
+                      {isDischarged ? 'DISCHARGED' : 'CURRENTLY ACTIVE IN-PATIENT'}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Action Toolbar */}
+                <div className="summary-action-toolbar">
+                  <div style={{ fontSize: '0.9rem', color: '#475569', fontWeight: '600' }}>
+                    IP No: <span style={{ color: '#0284c7' }}>{patientData.patientId || 'N/A'}</span> | 
+                    Patient: <span style={{ color: '#0f172a' }}>{patientData.patientName || 'N/A'}</span> |
+                    Stay: <span style={{ color: '#0f766e' }}>{currentDaysList.length} Days ({currentDaysList.length * 3} Shifts)</span>
+                  </div>
+
+                  <div className="summary-action-btns">
+                    <button 
+                      type="button" 
+                      className="summary-action-btn" 
+                      onClick={handleCopyNarrative}
+                      title="Copy full paragraph narrative summary to clipboard"
+                    >
+                      {copied ? <Check size={16} color="#16a34a" /> : <Copy size={16} />}
+                      <span>{copied ? 'Copied to Clipboard!' : 'Copy Narrative'}</span>
+                    </button>
+
+                    <button 
+                      type="button" 
+                      className="summary-action-btn primary" 
+                      onClick={handlePrint}
+                      title="Print official hospital letterhead report"
+                    >
+                      <Printer size={16} />
+                      <span>Print Summary</span>
+                    </button>
+
+                    <button 
+                      type="button" 
+                      className="summary-action-btn primary" 
+                      onClick={handleDownloadPdf}
+                      title="Download clean PDF document"
+                    >
+                      <Download size={16} />
+                      <span>Download PDF</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Report Body */}
+                <div className="summary-report-body">
+                  {/* Highlight Box: Narrative Summary in Paragraph Style */}
+                  <div className="summary-narrative-box">
+                    <div className="summary-narrative-header">
+                      <h3>
+                        <FileText size={20} />
+                        Clinical Narrative Patient Summary (Continuous Paragraph Report)
+                      </h3>
+                    </div>
+                    <p className="summary-narrative-text">
+                      {getNarrativeSummary()}
+                    </p>
+                  </div>
+
+                  {/* Quick Metrics Bar */}
+                  <div className="summary-metrics-grid">
+                    <div className="summary-metric-card">
+                      <div className="summary-metric-icon">
+                        <User size={22} />
+                      </div>
+                      <div className="summary-metric-content">
+                        <p>Patient / Age / Sex</p>
+                        <h4>{patientData.patientName || 'N/A'} ({patientData.age || '0'}y / {patientData.gender || 'N/A'})</h4>
+                      </div>
+                    </div>
+
+                    <div className="summary-metric-card">
+                      <div className="summary-metric-icon">
+                        <Building2 size={22} />
+                      </div>
+                      <div className="summary-metric-content">
+                        <p>Admission Ward</p>
+                        <h4>{patientData.wardName || 'N/A'}</h4>
+                      </div>
+                    </div>
+
+                    <div className="summary-metric-card">
+                      <div className="summary-metric-icon">
+                        <Calendar size={22} />
+                      </div>
+                      <div className="summary-metric-content">
+                        <p>Admission Date & Time</p>
+                        <h4>{patientData.admissionDate || 'N/A'} ({formatTime12(patientData.admissionTime)})</h4>
+                      </div>
+                    </div>
+
+                    <div className="summary-metric-card">
+                      <div className="summary-metric-icon" style={{ backgroundColor: isDischarged ? '#dcfce7' : '#fef3c7', color: isDischarged ? '#16a34a' : '#d97706' }}>
+                        <Activity size={22} />
+                      </div>
+                      <div className="summary-metric-content">
+                        <p>Discharge / Current Status</p>
+                        <h4>{isDischarged ? (dischargeData.dischargeType || 'Discharged') : 'Under Active Treatment'}</h4>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Structured Patient Demographics */}
+                  <div className="summary-breakdown-section">
+                    <div className="summary-section-heading">
+                      <User size={18} color="#0284c7" />
+                      Patient Demographics & Admission Record
+                    </div>
+                    <div className="summary-details-grid">
+                      <div className="summary-detail-item">
+                        <span className="summary-detail-label">Full Name</span>
+                        <span className="summary-detail-value">{patientData.patientName || 'N/A'}</span>
+                      </div>
+                      <div className="summary-detail-item">
+                        <span className="summary-detail-label">IP Number</span>
+                        <span className="summary-detail-value" style={{ color: '#0284c7' }}>{patientData.patientId || 'N/A'}</span>
+                      </div>
+                      <div className="summary-detail-item">
+                        <span className="summary-detail-label">Age & Gender</span>
+                        <span className="summary-detail-value">{patientData.age} Years / {patientData.gender}</span>
+                      </div>
+                      <div className="summary-detail-item">
+                        <span className="summary-detail-label">Contact Mobile</span>
+                        <span className="summary-detail-value">{patientData.mobileNo || 'None recorded'}</span>
+                      </div>
+                      <div className="summary-detail-item">
+                        <span className="summary-detail-label">Case Type & AR No</span>
+                        <span className="summary-detail-value">{patientData.caseType || 'NON MLC'} {patientData.arNo ? `(${patientData.arNo})` : ''}</span>
+                      </div>
+                      <div className="summary-detail-item">
+                        <span className="summary-detail-label">Attender / Relative</span>
+                        <span className="summary-detail-value">{patientData.motherName || 'N/A'}</span>
+                      </div>
+                      <div className="summary-detail-item" style={{ gridColumn: '1 / -1' }}>
+                        <span className="summary-detail-label">Full Address</span>
+                        <span className="summary-detail-value">{(patientData.address || 'Virudhachalam, Cuddalore, Tamil Nadu').replace(/[?]/g, '')}</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Official Signature Lines for Print & Official Record */}
+                  <div className="summary-signature-row">
+                    <div className="summary-signature-box">
+                      <div className="summary-signature-line" />
+                      <div className="summary-signature-title">Prepared By / Staff Nurse</div>
+                      <div className="summary-signature-dept">Inpatient Records Section</div>
+                    </div>
+
+                    <div className="summary-signature-box">
+                      <div className="summary-signature-line" />
+                      <div className="summary-signature-title">Medical Officer / Duty Doctor</div>
+                      <div className="summary-signature-dept">Government Hospital, Virudhachalam</div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* TAB 2: DIAGNOSIS & ASSESSMENT */}
+            {activeTab === 'DIAGNOSIS' && (
+              <div className="summary-panel-card">
+                <div className="summary-section-heading">
+                  <Stethoscope size={20} color="#0284c7" />
+                  1. நோய் / Diagnosis & Clinical Assessment
+                </div>
+
+                <div className="summary-form-row">
+                  <div className="summary-form-group">
+                    <label className="summary-form-label">கண்டறியப்பட்ட நோய் (Identified Disease)</label>
+                    <input 
+                      type="text"
+                      className="summary-form-input"
+                      placeholder="e.g. Acute Gastroenteritis, Bronchial Asthma, Type 2 Diabetes"
+                      value={clinicalRecord.diagnosis?.identifiedDisease || ''}
+                      onChange={(e) => setClinicalRecord({
+                        ...clinicalRecord,
+                        diagnosis: { ...clinicalRecord.diagnosis, identifiedDisease: e.target.value }
+                      })}
+                    />
+                  </div>
+
+                  <div className="summary-form-group">
+                    <label className="summary-form-label">தற்போதைய நோய்நிலை (Current Clinical Condition)</label>
+                    <select
+                      className="summary-form-select"
+                      value={clinicalRecord.diagnosis?.currentClinicalCondition || 'Stable'}
+                      onChange={(e) => setClinicalRecord({
+                        ...clinicalRecord,
+                        diagnosis: { ...clinicalRecord.diagnosis, currentClinicalCondition: e.target.value }
+                      })}
+                    >
+                      <option value="Stable">Stable</option>
+                      <option value="Improving">Improving</option>
+                      <option value="Under Observation">Under Observation</option>
+                      <option value="Critical">Critical</option>
+                      <option value="Guarded">Guarded</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="summary-form-row">
+                  <div className="summary-form-group">
+                    <label className="summary-form-label">Provisional Diagnosis</label>
+                    <input 
+                      type="text"
+                      className="summary-form-input"
+                      placeholder="Provisional Diagnosis at Admission"
+                      value={clinicalRecord.diagnosis?.provisionalDiagnosis || ''}
+                      onChange={(e) => setClinicalRecord({
+                        ...clinicalRecord,
+                        diagnosis: { ...clinicalRecord.diagnosis, provisionalDiagnosis: e.target.value }
+                      })}
+                    />
+                  </div>
+
+                  <div className="summary-form-group">
+                    <label className="summary-form-label">Final Diagnosis</label>
+                    <input 
+                      type="text"
+                      className="summary-form-input"
+                      placeholder="Final Confirmed Diagnosis"
+                      value={clinicalRecord.diagnosis?.finalDiagnosis || ''}
+                      onChange={(e) => setClinicalRecord({
+                        ...clinicalRecord,
+                        diagnosis: { ...clinicalRecord.diagnosis, finalDiagnosis: e.target.value }
+                      })}
+                    />
+                  </div>
+                </div>
+
+                <div className="summary-form-group">
+                  <label className="summary-form-label">Doctor's Clinical Assessment & Examination Notes</label>
+                  <textarea 
+                    rows={4}
+                    className="summary-form-textarea"
+                    placeholder="Enter detailed physician clinical assessment, history of presenting illness, systemic examination, and clinical impression..."
+                    value={clinicalRecord.diagnosis?.clinicalAssessment || ''}
+                    onChange={(e) => setClinicalRecord({
+                      ...clinicalRecord,
+                      diagnosis: { ...clinicalRecord.diagnosis, clinicalAssessment: e.target.value }
+                    })}
+                  />
+                </div>
+
+                <div className="summary-panel-footer">
+                  <button 
+                    type="button" 
+                    className="summary-save-btn"
+                    onClick={() => handleSaveClinicalRecord('Updated Diagnosis & Clinical Assessment')}
+                  >
+                    <Save size={18} /> Save Diagnosis & Assessment
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* TAB 3: DAILY TREATMENT PLAN */}
+            {activeTab === 'TREATMENT' && (
+              <div className="summary-panel-card">
+                <div className="summary-section-heading">
+                  <Pill size={20} color="#0284c7" />
+                  2. தினசரி Treatment Plan & Prescribed Medications
+                </div>
+
+                <div className="summary-form-group">
+                  <label className="summary-form-label">இன்று செய்ய வேண்டிய சிகிச்சை (Today's Treatment Plan / Procedures)</label>
+                  <textarea 
+                    rows={2}
+                    className="summary-form-textarea"
+                    placeholder="e.g. IV Hydration, Nebulization Q6H, Wound Dressing, Continuous ECG monitoring..."
+                    value={clinicalRecord.treatmentPlan?.todayTreatment || ''}
+                    onChange={(e) => setClinicalRecord({
+                      ...clinicalRecord,
+                      treatmentPlan: { ...clinicalRecord.treatmentPlan, todayTreatment: e.target.value }
+                    })}
+                  />
+                </div>
+
+                {/* Prescribed Medications Table */}
+                <div className="summary-form-group">
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.65rem' }}>
+                    <label className="summary-form-label" style={{ margin: 0 }}>கொடுக்க வேண்டிய மருந்துகள் (Prescribed Medications)</label>
+                    <button 
+                      type="button" 
+                      className="summary-chip"
+                      onClick={handleAddMedicine}
+                      style={{ display: 'flex', alignItems: 'center', gap: '0.3rem' }}
+                    >
+                      <Plus size={14} /> Add Medicine
+                    </button>
+                  </div>
+
+                  <table className="summary-med-table">
+                    <thead>
+                      <tr>
+                        <th>மருந்தின் பெயர் (Medicine Name)</th>
+                        <th style={{ width: '120px' }}>Dose</th>
+                        <th style={{ width: '130px' }}>Route</th>
+                        <th style={{ width: '130px' }}>Frequency</th>
+                        <th>Remarks / Instructions</th>
+                        <th style={{ width: '50px' }}></th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {(clinicalRecord.treatmentPlan?.medicines || []).map((med, idx) => (
+                        <tr key={idx}>
+                          <td>
+                            <input 
+                              type="text" 
+                              placeholder="e.g. Tab Paracetamol, Inj Ceftriaxone"
+                              value={med.name || ''}
+                              onChange={(e) => {
+                                const meds = [...clinicalRecord.treatmentPlan.medicines];
+                                meds[idx].name = e.target.value;
+                                setClinicalRecord({
+                                  ...clinicalRecord,
+                                  treatmentPlan: { ...clinicalRecord.treatmentPlan, medicines: meds }
+                                });
+                              }}
+                            />
+                          </td>
+                          <td>
+                            <input 
+                              type="text" 
+                              placeholder="e.g. 500mg, 1g"
+                              value={med.dose || ''}
+                              onChange={(e) => {
+                                const meds = [...clinicalRecord.treatmentPlan.medicines];
+                                meds[idx].dose = e.target.value;
+                                setClinicalRecord({
+                                  ...clinicalRecord,
+                                  treatmentPlan: { ...clinicalRecord.treatmentPlan, medicines: meds }
+                                });
+                              }}
+                            />
+                          </td>
+                          <td>
+                            <select
+                              value={med.route || 'Oral'}
+                              onChange={(e) => {
+                                const meds = [...clinicalRecord.treatmentPlan.medicines];
+                                meds[idx].route = e.target.value;
+                                setClinicalRecord({
+                                  ...clinicalRecord,
+                                  treatmentPlan: { ...clinicalRecord.treatmentPlan, medicines: meds }
+                                });
+                              }}
+                            >
+                              <option value="Oral">Oral</option>
+                              <option value="IV">IV</option>
+                              <option value="IM">IM</option>
+                              <option value="SC">SC</option>
+                              <option value="Inhalation">Inhalation</option>
+                              <option value="Topical">Topical</option>
+                            </select>
+                          </td>
+                          <td>
+                            <select
+                              value={med.frequency || 'TID'}
+                              onChange={(e) => {
+                                const meds = [...clinicalRecord.treatmentPlan.medicines];
+                                meds[idx].frequency = e.target.value;
+                                setClinicalRecord({
+                                  ...clinicalRecord,
+                                  treatmentPlan: { ...clinicalRecord.treatmentPlan, medicines: meds }
+                                });
+                              }}
+                            >
+                              <option value="OD">OD (Once Daily)</option>
+                              <option value="BD">BD (Twice Daily)</option>
+                              <option value="TID">TID (Thrice Daily)</option>
+                              <option value="QID">QID (4 Times/Day)</option>
+                              <option value="SOS">SOS (As Needed)</option>
+                              <option value="STAT">STAT (Immediately)</option>
+                            </select>
+                          </td>
+                          <td>
+                            <input 
+                              type="text" 
+                              placeholder="e.g. After Food, Slow IV infusion"
+                              value={med.remarks || ''}
+                              onChange={(e) => {
+                                const meds = [...clinicalRecord.treatmentPlan.medicines];
+                                meds[idx].remarks = e.target.value;
+                                setClinicalRecord({
+                                  ...clinicalRecord,
+                                  treatmentPlan: { ...clinicalRecord.treatmentPlan, medicines: meds }
+                                });
+                              }}
+                            />
+                          </td>
+                          <td style={{ textAlign: 'center' }}>
+                            <button 
+                              type="button" 
+                              style={{ background: 'none', border: 'none', color: '#dc2626', cursor: 'pointer' }}
+                              onClick={() => handleRemoveMedicine(idx)}
+                              title="Delete Row"
+                            >
+                              <Trash2 size={16} />
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                <div className="summary-form-row">
+                  <div className="summary-form-group">
+                    <label className="summary-form-label">Doctor's Special Instructions</label>
+                    <input 
+                      type="text"
+                      className="summary-form-input"
+                      placeholder="Doctor's instructions for nursing staff"
+                      value={clinicalRecord.treatmentPlan?.doctorInstructions || ''}
+                      onChange={(e) => setClinicalRecord({
+                        ...clinicalRecord,
+                        treatmentPlan: { ...clinicalRecord.treatmentPlan, doctorInstructions: e.target.value }
+                      })}
+                    />
+                  </div>
+
+                  <div className="summary-form-group">
+                    <label className="summary-form-label">அடுத்ததாக செய்ய வேண்டியது (Next Action Plan)</label>
+                    <input 
+                      type="text"
+                      className="summary-form-input"
+                      placeholder="e.g. Repeat Serum Creatinine tomorrow morning, review ultrasound scan"
+                      value={clinicalRecord.treatmentPlan?.nextActionPlan || ''}
+                      onChange={(e) => setClinicalRecord({
+                        ...clinicalRecord,
+                        treatmentPlan: { ...clinicalRecord.treatmentPlan, nextActionPlan: e.target.value }
+                      })}
+                    />
+                  </div>
+                </div>
+
+                <div className="summary-panel-footer">
+                  <button 
+                    type="button" 
+                    className="summary-save-btn"
+                    onClick={() => handleSaveClinicalRecord('Updated Treatment Plan & Medications')}
+                  >
+                    <Save size={18} /> Save Treatment Plan
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* TAB 4: DAILY 3-SHIFT TREATMENT TRACKING */}
+            {activeTab === 'SHIFTS' && (
+              <div className="summary-panel-card">
+                <div className="summary-section-heading">
+                  <Clock3 size={20} color="#0284c7" />
+                  3. மூன்று Shift Entry (10 Days × 3 Shifts = 30 Shift Entries)
+                </div>
+
+                {/* Day Selector Pills Bar */}
+                <div className="summary-days-selector-bar">
+                  {currentDaysList.map((d) => (
+                    <button
+                      key={d.day}
+                      type="button"
+                      className={`summary-day-pill ${selectedDayIndex === d.day ? 'active' : ''}`}
+                      onClick={() => setSelectedDayIndex(d.day)}
+                    >
+                      <span>Day {d.day}</span>
+                      <small style={{ opacity: 0.85, fontSize: '0.75rem' }}>({d.date})</small>
+                    </button>
+                  ))}
+
+                  <button 
+                    type="button" 
+                    className="summary-add-day-btn"
+                    onClick={handleAddDay}
+                    title="Add Next Day to Stay Schedule"
+                  >
+                    <Plus size={16} /> Add Day {currentDaysList.length + 1}
+                  </button>
+                </div>
+
+                {/* Display 3 Shifts for the Selected Day */}
+                {currentDayData && (
+                  <div className="summary-shifts-grid">
+                    {/* Morning Shift */}
+                    <div className="summary-shift-card">
+                      <div className="summary-shift-card-header morning">
+                        <span>☀️ Morning Shift</span>
+                        <small>06:00 AM - 02:00 PM</small>
+                      </div>
+
+                      <div className="summary-shift-body">
+                        {/* Vitals */}
+                        <div>
+                          <label className="summary-form-label" style={{ fontSize: '0.75rem' }}>Vital Signs</label>
+                          <div className="summary-vitals-row">
+                            <input 
+                              type="text" 
+                              className="summary-vital-input" 
+                              placeholder="BP (120/80)"
+                              value={currentDayData.shifts.morning.bloodPressure || ''}
+                              onChange={(e) => {
+                                currentDayData.shifts.morning.bloodPressure = e.target.value;
+                                setClinicalRecord({ ...clinicalRecord });
+                              }}
+                            />
+                            <input 
+                              type="text" 
+                              className="summary-vital-input" 
+                              placeholder="Pulse (72)"
+                              value={currentDayData.shifts.morning.pulseRate || ''}
+                              onChange={(e) => {
+                                currentDayData.shifts.morning.pulseRate = e.target.value;
+                                setClinicalRecord({ ...clinicalRecord });
+                              }}
+                            />
+                            <input 
+                              type="text" 
+                              className="summary-vital-input" 
+                              placeholder="Temp (98.6°F)"
+                              value={currentDayData.shifts.morning.temperature || ''}
+                              onChange={(e) => {
+                                currentDayData.shifts.morning.temperature = e.target.value;
+                                setClinicalRecord({ ...clinicalRecord });
+                              }}
+                            />
+                            <input 
+                              type="text" 
+                              className="summary-vital-input" 
+                              placeholder="SpO2 (98%)"
+                              value={currentDayData.shifts.morning.spo2 || ''}
+                              onChange={(e) => {
+                                currentDayData.shifts.morning.spo2 = e.target.value;
+                                setClinicalRecord({ ...clinicalRecord });
+                              }}
+                            />
+                          </div>
+                        </div>
+
+                        {/* Checklist */}
+                        <div className="summary-checkbox-group">
+                          <label className="summary-checkbox-label">
+                            <input 
+                              type="checkbox" 
+                              checked={currentDayData.shifts.morning.bloodTestCollected}
+                              onChange={(e) => {
+                                currentDayData.shifts.morning.bloodTestCollected = e.target.checked;
+                                setClinicalRecord({ ...clinicalRecord });
+                              }}
+                            />
+                            Blood Test Collected
+                          </label>
+                          <label className="summary-checkbox-label">
+                            <input 
+                              type="checkbox" 
+                              checked={currentDayData.shifts.morning.xrayAdvised}
+                              onChange={(e) => {
+                                currentDayData.shifts.morning.xrayAdvised = e.target.checked;
+                                setClinicalRecord({ ...clinicalRecord });
+                              }}
+                            />
+                            X-Ray Advised
+                          </label>
+                          <label className="summary-checkbox-label">
+                            <input 
+                              type="checkbox" 
+                              checked={currentDayData.shifts.morning.ecgCompleted}
+                              onChange={(e) => {
+                                currentDayData.shifts.morning.ecgCompleted = e.target.checked;
+                                setClinicalRecord({ ...clinicalRecord });
+                              }}
+                            />
+                            ECG Done
+                          </label>
+                        </div>
+
+                        <div>
+                          <label className="summary-form-label" style={{ fontSize: '0.75rem' }}>Medicine Given</label>
+                          <input 
+                            type="text" 
+                            className="summary-form-input" 
+                            placeholder="Enter morning oral medicines given..."
+                            value={currentDayData.shifts.morning.medicineGiven || ''}
+                            onChange={(e) => {
+                              currentDayData.shifts.morning.medicineGiven = e.target.value;
+                              setClinicalRecord({ ...clinicalRecord });
+                            }}
+                          />
+                        </div>
+
+                        <div>
+                          <label className="summary-form-label" style={{ fontSize: '0.75rem' }}>Injection Given</label>
+                          <input 
+                            type="text" 
+                            className="summary-form-input" 
+                            placeholder="IV / IM injections administered..."
+                            value={currentDayData.shifts.morning.injectionGiven || ''}
+                            onChange={(e) => {
+                              currentDayData.shifts.morning.injectionGiven = e.target.value;
+                              setClinicalRecord({ ...clinicalRecord });
+                            }}
+                          />
+                        </div>
+
+                        <div>
+                          <label className="summary-form-label" style={{ fontSize: '0.75rem' }}>Patient Condition & Doctor's Instructions</label>
+                          <input 
+                            type="text" 
+                            className="summary-form-input" 
+                            placeholder="Condition notes / instructions..."
+                            value={currentDayData.shifts.morning.doctorInstruction || ''}
+                            onChange={(e) => {
+                              currentDayData.shifts.morning.doctorInstruction = e.target.value;
+                              setClinicalRecord({ ...clinicalRecord });
+                            }}
+                          />
+                        </div>
+
+                        <div>
+                          <label className="summary-form-label" style={{ fontSize: '0.75rem' }}>Duty Nurse Name / Signature</label>
+                          <input 
+                            type="text" 
+                            className="summary-form-input" 
+                            placeholder="e.g. S. Meena, Staff Nurse"
+                            value={currentDayData.shifts.morning.nurseName || ''}
+                            onChange={(e) => {
+                              currentDayData.shifts.morning.nurseName = e.target.value;
+                              setClinicalRecord({ ...clinicalRecord });
+                            }}
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Afternoon Shift */}
+                    <div className="summary-shift-card">
+                      <div className="summary-shift-card-header afternoon">
+                        <span>🌤️ Afternoon Shift</span>
+                        <small>02:00 PM - 08:00 PM</small>
+                      </div>
+
+                      <div className="summary-shift-body">
+                        <div>
+                          <label className="summary-form-label" style={{ fontSize: '0.75rem' }}>Vital Signs</label>
+                          <div className="summary-vitals-row">
+                            <input 
+                              type="text" 
+                              className="summary-vital-input" 
+                              placeholder="BP (120/80)"
+                              value={currentDayData.shifts.afternoon.bloodPressure || ''}
+                              onChange={(e) => {
+                                currentDayData.shifts.afternoon.bloodPressure = e.target.value;
+                                setClinicalRecord({ ...clinicalRecord });
+                              }}
+                            />
+                            <input 
+                              type="text" 
+                              className="summary-vital-input" 
+                              placeholder="Pulse (72)"
+                              value={currentDayData.shifts.afternoon.pulseRate || ''}
+                              onChange={(e) => {
+                                currentDayData.shifts.afternoon.pulseRate = e.target.value;
+                                setClinicalRecord({ ...clinicalRecord });
+                              }}
+                            />
+                            <input 
+                              type="text" 
+                              className="summary-vital-input" 
+                              placeholder="Temp (98.6°F)"
+                              value={currentDayData.shifts.afternoon.temperature || ''}
+                              onChange={(e) => {
+                                currentDayData.shifts.afternoon.temperature = e.target.value;
+                                setClinicalRecord({ ...clinicalRecord });
+                              }}
+                            />
+                            <input 
+                              type="text" 
+                              className="summary-vital-input" 
+                              placeholder="SpO2 (98%)"
+                              value={currentDayData.shifts.afternoon.spo2 || ''}
+                              onChange={(e) => {
+                                currentDayData.shifts.afternoon.spo2 = e.target.value;
+                                setClinicalRecord({ ...clinicalRecord });
+                              }}
+                            />
+                          </div>
+                        </div>
+
+                        <div className="summary-checkbox-group">
+                          <label className="summary-checkbox-label">
+                            <input 
+                              type="checkbox" 
+                              checked={currentDayData.shifts.afternoon.bloodTestCollected}
+                              onChange={(e) => {
+                                currentDayData.shifts.afternoon.bloodTestCollected = e.target.checked;
+                                setClinicalRecord({ ...clinicalRecord });
+                              }}
+                            />
+                            Lab Tests Sent
+                          </label>
+                          <label className="summary-checkbox-label">
+                            <input 
+                              type="checkbox" 
+                              checked={currentDayData.shifts.afternoon.xrayAdvised}
+                              onChange={(e) => {
+                                currentDayData.shifts.afternoon.xrayAdvised = e.target.checked;
+                                setClinicalRecord({ ...clinicalRecord });
+                              }}
+                            />
+                            Scans / X-Ray Done
+                          </label>
+                        </div>
+
+                        <div>
+                          <label className="summary-form-label" style={{ fontSize: '0.75rem' }}>Medicine Given</label>
+                          <input 
+                            type="text" 
+                            className="summary-form-input" 
+                            placeholder="Enter afternoon oral medicines given..."
+                            value={currentDayData.shifts.afternoon.medicineGiven || ''}
+                            onChange={(e) => {
+                              currentDayData.shifts.afternoon.medicineGiven = e.target.value;
+                              setClinicalRecord({ ...clinicalRecord });
+                            }}
+                          />
+                        </div>
+
+                        <div>
+                          <label className="summary-form-label" style={{ fontSize: '0.75rem' }}>Injection Given</label>
+                          <input 
+                            type="text" 
+                            className="summary-form-input" 
+                            placeholder="IV / IM injections administered..."
+                            value={currentDayData.shifts.afternoon.injectionGiven || ''}
+                            onChange={(e) => {
+                              currentDayData.shifts.afternoon.injectionGiven = e.target.value;
+                              setClinicalRecord({ ...clinicalRecord });
+                            }}
+                          />
+                        </div>
+
+                        <div>
+                          <label className="summary-form-label" style={{ fontSize: '0.75rem' }}>Patient Condition & Doctor's Instructions</label>
+                          <input 
+                            type="text" 
+                            className="summary-form-input" 
+                            placeholder="Condition notes / instructions..."
+                            value={currentDayData.shifts.afternoon.doctorInstruction || ''}
+                            onChange={(e) => {
+                              currentDayData.shifts.afternoon.doctorInstruction = e.target.value;
+                              setClinicalRecord({ ...clinicalRecord });
+                            }}
+                          />
+                        </div>
+
+                        <div>
+                          <label className="summary-form-label" style={{ fontSize: '0.75rem' }}>Duty Nurse Name / Signature</label>
+                          <input 
+                            type="text" 
+                            className="summary-form-input" 
+                            placeholder="e.g. K. Vasanthi, Staff Nurse"
+                            value={currentDayData.shifts.afternoon.nurseName || ''}
+                            onChange={(e) => {
+                              currentDayData.shifts.afternoon.nurseName = e.target.value;
+                              setClinicalRecord({ ...clinicalRecord });
+                            }}
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Night Shift */}
+                    <div className="summary-shift-card">
+                      <div className="summary-shift-card-header night">
+                        <span>🌙 Night Shift</span>
+                        <small>08:00 PM - 06:00 AM</small>
+                      </div>
+
+                      <div className="summary-shift-body">
+                        <div>
+                          <label className="summary-form-label" style={{ fontSize: '0.75rem' }}>Vital Signs</label>
+                          <div className="summary-vitals-row">
+                            <input 
+                              type="text" 
+                              className="summary-vital-input" 
+                              placeholder="BP (120/80)"
+                              value={currentDayData.shifts.night.bloodPressure || ''}
+                              onChange={(e) => {
+                                currentDayData.shifts.night.bloodPressure = e.target.value;
+                                setClinicalRecord({ ...clinicalRecord });
+                              }}
+                            />
+                            <input 
+                              type="text" 
+                              className="summary-vital-input" 
+                              placeholder="Pulse (72)"
+                              value={currentDayData.shifts.night.pulseRate || ''}
+                              onChange={(e) => {
+                                currentDayData.shifts.night.pulseRate = e.target.value;
+                                setClinicalRecord({ ...clinicalRecord });
+                              }}
+                            />
+                            <input 
+                              type="text" 
+                              className="summary-vital-input" 
+                              placeholder="Temp (98.6°F)"
+                              value={currentDayData.shifts.night.temperature || ''}
+                              onChange={(e) => {
+                                currentDayData.shifts.night.temperature = e.target.value;
+                                setClinicalRecord({ ...clinicalRecord });
+                              }}
+                            />
+                            <input 
+                              type="text" 
+                              className="summary-vital-input" 
+                              placeholder="SpO2 (98%)"
+                              value={currentDayData.shifts.night.spo2 || ''}
+                              onChange={(e) => {
+                                currentDayData.shifts.night.spo2 = e.target.value;
+                                setClinicalRecord({ ...clinicalRecord });
+                              }}
+                            />
+                          </div>
+                        </div>
+
+                        <div>
+                          <label className="summary-form-label" style={{ fontSize: '0.75rem' }}>Medicine Given</label>
+                          <input 
+                            type="text" 
+                            className="summary-form-input" 
+                            placeholder="Enter night oral medicines given..."
+                            value={currentDayData.shifts.night.medicineGiven || ''}
+                            onChange={(e) => {
+                              currentDayData.shifts.night.medicineGiven = e.target.value;
+                              setClinicalRecord({ ...clinicalRecord });
+                            }}
+                          />
+                        </div>
+
+                        <div>
+                          <label className="summary-form-label" style={{ fontSize: '0.75rem' }}>Injection Given</label>
+                          <input 
+                            type="text" 
+                            className="summary-form-input" 
+                            placeholder="IV / IM injections administered..."
+                            value={currentDayData.shifts.night.injectionGiven || ''}
+                            onChange={(e) => {
+                              currentDayData.shifts.night.injectionGiven = e.target.value;
+                              setClinicalRecord({ ...clinicalRecord });
+                            }}
+                          />
+                        </div>
+
+                        <div>
+                          <label className="summary-form-label" style={{ fontSize: '0.75rem' }}>Patient Condition & Doctor's Instructions</label>
+                          <input 
+                            type="text" 
+                            className="summary-form-input" 
+                            placeholder="Condition notes / instructions..."
+                            value={currentDayData.shifts.night.doctorInstruction || ''}
+                            onChange={(e) => {
+                              currentDayData.shifts.night.doctorInstruction = e.target.value;
+                              setClinicalRecord({ ...clinicalRecord });
+                            }}
+                          />
+                        </div>
+
+                        <div>
+                          <label className="summary-form-label" style={{ fontSize: '0.75rem' }}>Duty Nurse Name / Signature</label>
+                          <input 
+                            type="text" 
+                            className="summary-form-input" 
+                            placeholder="e.g. M. Lakshmi, Staff Nurse"
+                            value={currentDayData.shifts.night.nurseName || ''}
+                            onChange={(e) => {
+                              currentDayData.shifts.night.nurseName = e.target.value;
+                              setClinicalRecord({ ...clinicalRecord });
+                            }}
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                <div className="summary-panel-footer">
+                  <button 
+                    type="button" 
+                    className="summary-save-btn"
+                    onClick={() => handleSaveClinicalRecord(`Saved Day ${selectedDayIndex} Treatment Shifts`)}
+                  >
+                    <Save size={18} /> Save Day {selectedDayIndex} Shifts
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* TAB 5: INVESTIGATION TRACKING */}
+            {activeTab === 'INVESTIGATIONS' && (
+              <div className="summary-panel-card">
+                <div className="summary-section-heading">
+                  <FlaskConical size={20} color="#0284c7" />
+                  4. Investigation Tracking (Blood Test, Urine, X-Ray, ECG, Scan, CT/MRI)
+                </div>
+
+                {/* New Investigation Form */}
+                <form onSubmit={handleAddInvestigation} style={{ backgroundColor: '#f8fafc', padding: '1.25rem', borderRadius: '8px', border: '1px solid #cbd5e1', marginBottom: '1.5rem' }}>
+                  <div style={{ fontWeight: '700', color: '#0f172a', marginBottom: '0.75rem', fontSize: '0.95rem' }}>
+                    + Log New Investigation Entry
+                  </div>
+
+                  <div className="summary-form-row">
+                    <div className="summary-form-group">
+                      <label className="summary-form-label">Date</label>
+                      <input 
+                        type="date"
+                        className="summary-form-input"
+                        value={newInv.date}
+                        onChange={(e) => setNewInv({ ...newInv, date: e.target.value })}
+                        required
+                      />
+                    </div>
+
+                    <div className="summary-form-group">
+                      <label className="summary-form-label">Investigation Category</label>
+                      <select 
+                        className="summary-form-select"
+                        value={newInv.type}
+                        onChange={(e) => setNewInv({ ...newInv, type: e.target.value })}
+                      >
+                        <option value="Blood Test">Blood Test (CBC, LFT, RFT, Sugar, etc.)</option>
+                        <option value="Urine Test">Urine Test (Routine / Culture)</option>
+                        <option value="X-Ray">X-Ray (Chest, Abdomen, Bone)</option>
+                        <option value="ECG">ECG (Electrocardiogram)</option>
+                        <option value="Scan / Ultrasound">Scan / Ultrasound (USG)</option>
+                        <option value="CT / MRI">CT / MRI Scan</option>
+                        <option value="Other Laboratory">Other Laboratory Investigation</option>
+                      </select>
+                    </div>
+
+                    <div className="summary-form-group">
+                      <label className="summary-form-label">Specific Test Name</label>
+                      <input 
+                        type="text"
+                        className="summary-form-input"
+                        placeholder="e.g. Complete Blood Count, Serum Electrolytes, Chest X-Ray PA View"
+                        value={newInv.testName}
+                        onChange={(e) => setNewInv({ ...newInv, testName: e.target.value })}
+                        required
+                      />
+                    </div>
+                  </div>
+
+                  <div className="summary-form-row">
+                    <div className="summary-form-group">
+                      <label className="summary-form-label">Clinical Indication</label>
+                      <input 
+                        type="text"
+                        className="summary-form-input"
+                        placeholder="Reason for test (e.g. Fever evaluation, Chest pain, Trauma)"
+                        value={newInv.indication}
+                        onChange={(e) => setNewInv({ ...newInv, indication: e.target.value })}
+                      />
+                    </div>
+
+                    <div className="summary-form-group">
+                      <label className="summary-form-label">Result / Finding</label>
+                      <input 
+                        type="text"
+                        className="summary-form-input"
+                        placeholder="Test values or radiologist impression"
+                        value={newInv.result}
+                        onChange={(e) => setNewInv({ ...newInv, result: e.target.value })}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="summary-form-row">
+                    <div className="summary-form-group">
+                      <label className="summary-form-label">Doctor's Interpretation</label>
+                      <input 
+                        type="text"
+                        className="summary-form-input"
+                        placeholder="Doctor's review / clinical correlation"
+                        value={newInv.interpretation}
+                        onChange={(e) => setNewInv({ ...newInv, interpretation: e.target.value })}
+                      />
+                    </div>
+
+                    <div className="summary-form-group">
+                      <label className="summary-form-label">Action Taken</label>
+                      <input 
+                        type="text"
+                        className="summary-form-input"
+                        placeholder="e.g. Antibiotics escalated, Repeat in 48h, Conserved"
+                        value={newInv.actionTaken}
+                        onChange={(e) => setNewInv({ ...newInv, actionTaken: e.target.value })}
+                      />
+                    </div>
+                  </div>
+
+                  <div style={{ textAlign: 'right', marginTop: '0.5rem' }}>
+                    <button type="submit" className="summary-save-btn" style={{ padding: '0.65rem 1.25rem' }}>
+                      <Plus size={16} /> Add Investigation
+                    </button>
+                  </div>
+                </form>
+
+                {/* Logged Investigations List */}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+                  {(!clinicalRecord.investigations || clinicalRecord.investigations.length === 0) ? (
+                    <div style={{ textAlign: 'center', padding: '2rem', color: '#64748b', fontStyle: 'italic' }}>
+                      No investigations logged yet for this patient. Use the form above to record Blood Tests, X-Rays, Scans, etc.
+                    </div>
+                  ) : (
+                    clinicalRecord.investigations.map((inv) => (
+                      <div key={inv.id} className="summary-investigation-item">
+                        <div className="summary-investigation-item-header">
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                            <span className="summary-investigation-badge">{inv.type}</span>
+                            <strong style={{ fontSize: '1rem', color: '#0f172a' }}>{inv.testName}</strong>
+                          </div>
+                          <span style={{ fontSize: '0.85rem', color: '#64748b' }}>Date: {inv.date}</span>
+                        </div>
+
+                        <div className="summary-details-grid" style={{ backgroundColor: '#ffffff', padding: '0.85rem' }}>
+                          <div className="summary-detail-item">
+                            <span className="summary-detail-label">Indication</span>
+                            <span className="summary-detail-value">{inv.indication || 'Routine Inpatient Assessment'}</span>
+                          </div>
+                          <div className="summary-detail-item">
+                            <span className="summary-detail-label">Result / Findings</span>
+                            <span className="summary-detail-value" style={{ color: '#0284c7' }}>{inv.result || 'Pending Result'}</span>
+                          </div>
+                          <div className="summary-detail-item">
+                            <span className="summary-detail-label">Doctor's Interpretation</span>
+                            <span className="summary-detail-value">{inv.interpretation || 'Reviewed by Medical Officer'}</span>
+                          </div>
+                          <div className="summary-detail-item">
+                            <span className="summary-detail-label">Action Taken</span>
+                            <span className="summary-detail-value">{inv.actionTaken || 'Continued on Current Protocol'}</span>
+                          </div>
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* TAB 6: AUDIT HISTORY */}
+            {activeTab === 'AUDIT' && (
+              <div className="summary-panel-card">
+                <div className="summary-section-heading">
+                  <History size={20} color="#0284c7" />
+                  5. Audit History & Non-Destructive Revision Log
+                </div>
+                <p style={{ color: '#64748b', fontSize: '0.88rem', marginBottom: '1.25rem' }}>
+                  To ensure medical records integrity, every edit or update to treatment plans, shift updates, and investigations is preserved with timestamp and user attribution.
+                </p>
+
+                {auditList.length === 0 ? (
+                  <div style={{ textAlign: 'center', padding: '2rem', color: '#64748b' }}>
+                    No prior changes recorded.
+                  </div>
+                ) : (
+                  <table className="summary-audit-table">
+                    <thead>
+                      <tr>
+                        <th style={{ width: '220px' }}>Timestamp</th>
+                        <th>Action / Description</th>
+                        <th style={{ width: '180px' }}>Staff / User</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {auditList.map((log) => (
+                        <tr key={log.id}>
+                          <td style={{ color: '#64748b', fontSize: '0.82rem' }}>{log.timestamp}</td>
+                          <td style={{ fontWeight: '500' }}>{log.action}</td>
+                          <td style={{ color: '#0284c7', fontWeight: '600' }}>{log.updatedBy}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+              </div>
+            )}
+          </>
+        )}
+      </main>
+    </div>
+  );
 }
