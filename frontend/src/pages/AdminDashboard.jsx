@@ -13343,9 +13343,9 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
           idx + 1,
           wName,
           pName,
-          { content: '', tick: dietReq ? 'GREEN' : '' },
-          { content: '', tick: selfFood ? 'RED' : '' },
-          { content: '', tick: eggReq ? 'GREEN' : '' },
+          { content: '', tick: dietReq ? 'GREEN' : 'DASH' },
+          { content: '', tick: selfFood ? 'RED' : 'DASH' },
+          { content: '', tick: eggReq ? 'GREEN' : 'DASH' },
           remarks
         ];
       });
@@ -13398,22 +13398,29 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
           if (data.section === 'body' && (data.column.index === 3 || data.column.index === 4 || data.column.index === 5)) {
             const rawVal = data.cell.raw;
             const tick = (rawVal && typeof rawVal === 'object') ? rawVal.tick : (rawVal === 'GREEN_TICK' ? 'GREEN' : rawVal === 'RED_TICK' ? 'RED' : '');
+            const cx = data.cell.x + data.cell.width / 2;
+            const cy = data.cell.y + data.cell.height / 2;
+            doc.saveGraphicsState();
             if (tick === 'GREEN' || tick === 'RED') {
-              const cx = data.cell.x + data.cell.width / 2;
-              const cy = data.cell.y + data.cell.height / 2;
-              doc.saveGraphicsState();
               if (tick === 'GREEN') {
                 doc.setDrawColor(22, 163, 74); // Vibrant Green #16a34a
               } else {
                 doc.setDrawColor(220, 38, 38); // Vibrant Red #dc2626
               }
-              doc.setLineWidth(0.95);
+              doc.setLineWidth(0.9);
               doc.setLineCap('round');
               doc.setLineJoin('round');
-              doc.line(cx - 2.3, cy - 0.2, cx - 0.6, cy + 2.0);
-              doc.line(cx - 0.6, cy + 2.0, cx + 3.0, cy - 2.6);
-              doc.restoreGraphicsState();
+              // Steep, tall, elegant checkmark matching Image 2 exactly
+              doc.line(cx - 1.8, cy + 0.4, cx - 0.4, cy + 2.1);
+              doc.line(cx - 0.4, cy + 2.1, cx + 1.9, cy - 2.8);
+            } else if (tick === 'DASH') {
+              // Subtle light gray dash matching Image 2
+              doc.setDrawColor(203, 213, 225);
+              doc.setLineWidth(0.5);
+              doc.setLineCap('round');
+              doc.line(cx - 1.8, cy, cx + 1.8, cy);
             }
+            doc.restoreGraphicsState();
           }
         }
       });

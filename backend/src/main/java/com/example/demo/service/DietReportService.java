@@ -455,21 +455,30 @@ public class DietReportService {
 
         @Override
         public void cellLayout(PdfPCell cell, Rectangle position, PdfContentByte[] canvases) {
-            if (!checked) return;
             PdfContentByte cb = canvases[PdfPTable.TEXTCANVAS];
             float cx = (position.getLeft() + position.getRight()) / 2f;
             float cy = (position.getBottom() + position.getTop()) / 2f;
 
             cb.saveState();
-            // Draw prominent thick bold checkmark (பெரிய தடித்த டிக்)
-            cb.setLineWidth(2.5f);
-            cb.setLineCap(PdfContentByte.LINE_CAP_ROUND);
-            cb.setLineJoin(PdfContentByte.LINE_JOIN_ROUND);
-            cb.setColorStroke(strokeColor != null ? strokeColor : new Color(22, 163, 74));
-            cb.moveTo(cx - 4.5f, cy + 0.2f);
-            cb.lineTo(cx - 1.0f, cy - 4.0f);
-            cb.lineTo(cx + 5.5f, cy + 5.5f);
-            cb.stroke();
+            if (checked) {
+                // Steep, tall, elegant checkmark matching Image 2
+                cb.setLineWidth(2.3f);
+                cb.setLineCap(PdfContentByte.LINE_CAP_ROUND);
+                cb.setLineJoin(PdfContentByte.LINE_JOIN_ROUND);
+                cb.setColorStroke(strokeColor != null ? strokeColor : new Color(22, 163, 74));
+                cb.moveTo(cx - 3.8f, cy - 0.5f);
+                cb.lineTo(cx - 0.8f, cy - 4.5f);
+                cb.lineTo(cx + 4.2f, cy + 6.0f);
+                cb.stroke();
+            } else {
+                // Subtle light gray dash matching Image 2
+                cb.setLineWidth(1.2f);
+                cb.setLineCap(PdfContentByte.LINE_CAP_ROUND);
+                cb.setColorStroke(new Color(203, 213, 225));
+                cb.moveTo(cx - 3.8f, cy);
+                cb.lineTo(cx + 3.8f, cy);
+                cb.stroke();
+            }
             cb.restoreState();
         }
     }
