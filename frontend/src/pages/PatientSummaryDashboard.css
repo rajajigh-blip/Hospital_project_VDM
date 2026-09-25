@@ -870,6 +870,21 @@
   border-color: #0369a1;
 }
 
+.summary-action-btn.entry-highlight-btn {
+  background-color: #059669 !important;
+  color: #ffffff !important;
+  border: 1.5px solid #047857 !important;
+  font-weight: 700 !important;
+  box-shadow: 0 2px 6px rgba(5, 150, 105, 0.3) !important;
+  letter-spacing: 0.02em;
+}
+
+.summary-action-btn.entry-highlight-btn:hover {
+  background-color: #047857 !important;
+  border-color: #065f46 !important;
+  transform: translateY(-1px);
+}
+
 .summary-report-body {
   padding: 2rem;
 }
