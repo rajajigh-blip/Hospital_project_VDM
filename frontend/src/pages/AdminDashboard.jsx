@@ -13343,9 +13343,9 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
           idx + 1,
           wName,
           pName,
-          dietReq ? 'GREEN_TICK' : '',
-          selfFood ? 'RED_TICK' : '',
-          eggReq ? 'GREEN_TICK' : '',
+          { content: '', tick: dietReq ? 'GREEN' : '' },
+          { content: '', tick: selfFood ? 'RED' : '' },
+          { content: '', tick: eggReq ? 'GREEN' : '' },
           remarks
         ];
       });
@@ -13389,23 +13389,29 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
           5: { cellWidth: 16, halign: 'center' },
           6: { cellWidth: 34, halign: 'left' }
         },
+        didParseCell: function(data) {
+          if (data.section === 'body' && (data.column.index === 3 || data.column.index === 4 || data.column.index === 5)) {
+            data.cell.text = []; // Strictly no text allowed, only symbol
+          }
+        },
         didDrawCell: function(data) {
           if (data.section === 'body' && (data.column.index === 3 || data.column.index === 4 || data.column.index === 5)) {
             const rawVal = data.cell.raw;
-            if (rawVal === 'GREEN_TICK' || rawVal === 'RED_TICK') {
+            const tick = (rawVal && typeof rawVal === 'object') ? rawVal.tick : (rawVal === 'GREEN_TICK' ? 'GREEN' : rawVal === 'RED_TICK' ? 'RED' : '');
+            if (tick === 'GREEN' || tick === 'RED') {
               const cx = data.cell.x + data.cell.width / 2;
               const cy = data.cell.y + data.cell.height / 2;
               doc.saveGraphicsState();
-              if (rawVal === 'GREEN_TICK') {
-                doc.setDrawColor(22, 163, 74);
+              if (tick === 'GREEN') {
+                doc.setDrawColor(22, 163, 74); // Bold Green #16a34a
               } else {
-                doc.setDrawColor(220, 38, 38);
+                doc.setDrawColor(220, 38, 38); // Bold Red #dc2626
               }
-              doc.setLineWidth(0.7);
+              doc.setLineWidth(1.0);
               doc.setLineCap('round');
               doc.setLineJoin('round');
-              doc.line(cx - 2.2, cy, cx - 0.5, cy + 1.8);
-              doc.line(cx - 0.5, cy + 1.8, cx + 2.5, cy - 2.2);
+              doc.line(cx - 2.8, cy + 0.3, cx - 0.8, cy + 2.4);
+              doc.line(cx - 0.8, cy + 2.4, cx + 3.2, cy - 2.8);
               doc.restoreGraphicsState();
             }
           }
