@@ -339,7 +339,7 @@ const DUPLICATE_SEARCH_FIELDS = [
 ];
 
 import indiaData from '../utils/states-and-districts.json';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useLocation } from 'react-router-dom';
 import DatePicker from 'react-datepicker';
 import 'react-datepicker/dist/react-datepicker.css';
 import './AdminDashboard.css';
@@ -901,8 +901,12 @@ const CustomDropdown = React.forwardRef(({
   );
 });
 
-const AdminDashboard = () => {
+const AdminDashboard = ({ initialTab }) => {
   const navigate = useNavigate();
+  const location = useLocation();
+  const searchParams = new URLSearchParams(location.search);
+  const tabFromQuery = searchParams.get('tab');
+  const defaultInitialTab = initialTab || tabFromQuery || 'ADMISSION';
   const getCurrentDate = () => {
     const d = new Date(Date.now() + globalServerTimeOffsetMs);
     return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().split('T')[0];
@@ -1871,7 +1875,12 @@ const AdminDashboard = () => {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [viewMode, setViewMode] = useState('FORM'); // 'FORM', 'SUCCESS', 'PRINT'
   const [isSidebarOpen, setIsSidebarOpen] = useState(window.innerWidth > 1024);
-  const [activeTab, setActiveTab] = useState('ADMISSION'); // 'ADMISSION', 'RECORDS'
+  const [activeTab, setActiveTab] = useState(defaultInitialTab); // 'ADMISSION', 'RECORDS'
+  useEffect(() => {
+    if (initialTab && activeTab !== initialTab) {
+      setActiveTab(initialTab);
+    }
+  }, [initialTab]);
   const [isDestinationDropdownOpen, setIsDestinationDropdownOpen] = useState(false);
   const [isReportDropdownOpen, setIsReportDropdownOpen] = useState(false);
   const [destinationRecords, setDestinationRecords] = useState([]);

@@ -356,7 +356,7 @@ const DepartmentsPage = () => {
 
             {/* NEW PATIENT SUMMARY BUTTON */}
             <button 
-              onClick={() => navigate('/patient-summary-login')} 
+              onClick={() => navigate('/patient-summary-dashboard')} 
               style={{
                 backgroundColor: '#0284c7',
                 color: '#ffffff',

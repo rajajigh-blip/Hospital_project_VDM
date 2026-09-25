@@ -505,12 +505,12 @@ function AppLayout() {
             </PaidBillProtectedRoute>
           } />
 
-          {/* Dedicated Patient Summary Portal */}
+          {/* Dedicated Patient Summary Portal (Patient Records) */}
           <Route path="/patient-summary-login" element={<PatientSummaryLoginPage />} />
           <Route path="/patient-summary-dashboard" element={
-            <PatientSummaryProtectedRoute>
+            <ErrorBoundary>
               <PatientSummaryDashboard />
-            </PatientSummaryProtectedRoute>
+            </ErrorBoundary>
           } />
           <Route path="/patient-summary" element={<Navigate to="/patient-summary-dashboard" replace />} />
 
