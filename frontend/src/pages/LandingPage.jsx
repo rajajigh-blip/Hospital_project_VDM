@@ -82,6 +82,7 @@ const LandingPage = () => {
                   <Link to="/accounts-login" className="dropdown-item">💼 Accounts</Link>
                   <Link to="/petty-cash-dashboard" className="dropdown-item" style={{ color: '#dc2626', fontWeight: 'bold' }}>💵 Petty Cash (Due sheet)</Link>
                   <Link to="/discharge-login" className="dropdown-item" style={{ color: '#db2777', fontWeight: 'bold' }}>🛏️ Discharge Department</Link>
+                  <Link to="/patient-summary-login" className="dropdown-item" style={{ color: '#0284c7', fontWeight: 'bold' }}>📊 Patient Summary</Link>
                 </div>
               )}
             </div>

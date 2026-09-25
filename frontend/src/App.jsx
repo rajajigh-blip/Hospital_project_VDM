@@ -42,6 +42,8 @@ import PettyCashLoginPage from './pages/accounts/PettyCashLoginPage';
 import PettyCashRegisterPage from './pages/accounts/PettyCashRegisterPage';
 import PettyCashPasswordResetPage from './pages/accounts/PettyCashPasswordResetPage';
 import CashBalanceTallyDashboard from './pages/accounts/CashBalanceTallyDashboard';
+import PatientSummaryLoginPage from './pages/PatientSummaryLoginPage';
+import PatientSummaryDashboard from './pages/PatientSummaryDashboard';
 
 
 import { useAutoLogout } from './hooks/useAutoLogout';
@@ -265,6 +267,15 @@ function DischargeProtectedRoute({ children }) {
   return children;
 }
 
+// Dedicated guard for Patient Summary Portal
+function PatientSummaryProtectedRoute({ children }) {
+  const token = localStorage.getItem('patientSummaryToken');
+  if (!token) {
+    return <Navigate to="/patient-summary-login" replace />;
+  }
+  return children;
+}
+
 // Paths where the global app header should be HIDDEN (fullscreen login/register pages)
 const HIDE_HEADER_PATHS = [
   '/', '/home',
@@ -272,6 +283,7 @@ const HIDE_HEADER_PATHS = [
   '/official-login',
   '/bill-login', '/bill-register',
   '/paid-bill-login', '/paid-bill-register', '/paid-bill-dashboard',
+  '/patient-summary-login', '/patient-summary-dashboard', '/patient-summary',
   '/stock-login', '/stock-register',
   '/distribute-login', '/distribute-register',
   '/assistant-login', '/assistant-register',
@@ -492,6 +504,15 @@ function AppLayout() {
               <PaidBillDashboard />
             </PaidBillProtectedRoute>
           } />
+
+          {/* Dedicated Patient Summary Portal */}
+          <Route path="/patient-summary-login" element={<PatientSummaryLoginPage />} />
+          <Route path="/patient-summary-dashboard" element={
+            <PatientSummaryProtectedRoute>
+              <PatientSummaryDashboard />
+            </PatientSummaryProtectedRoute>
+          } />
+          <Route path="/patient-summary" element={<Navigate to="/patient-summary-dashboard" replace />} />
 
         </Routes>
       </main>

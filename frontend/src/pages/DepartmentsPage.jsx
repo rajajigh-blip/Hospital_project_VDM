@@ -18,7 +18,8 @@ import {
   Info,
   Stethoscope,
   Receipt,
-  Bed
+  Bed,
+  Activity
 } from 'lucide-react';
 import './DepartmentsPage.css';
 
@@ -351,6 +352,40 @@ const DepartmentsPage = () => {
               <Bed size={22} color="#0f172a" />
               <span>DISCHARGE</span>
               <ChevronRight size={18} color="#0f172a" />
+            </button>
+
+            {/* NEW PATIENT SUMMARY BUTTON */}
+            <button 
+              onClick={() => navigate('/patient-summary-login')} 
+              style={{
+                backgroundColor: '#0284c7',
+                color: '#ffffff',
+                border: '2px solid #0369a1',
+                borderRadius: '8px',
+                padding: '0.8rem 2rem',
+                fontSize: '1.05rem',
+                fontWeight: '800',
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.65rem',
+                boxShadow: '0 4px 12px rgba(2, 132, 199, 0.35)',
+                transition: 'all 0.2s ease',
+                letterSpacing: '0.04em',
+                textTransform: 'uppercase'
+              }}
+              onMouseEnter={(e) => {
+                e.currentTarget.style.backgroundColor = '#0369a1';
+                e.currentTarget.style.transform = 'translateY(-2px)';
+              }}
+              onMouseLeave={(e) => {
+                e.currentTarget.style.backgroundColor = '#0284c7';
+                e.currentTarget.style.transform = 'none';
+              }}
+            >
+              <Activity size={22} color="#ffffff" />
+              <span>Patient summary</span>
+              <ChevronRight size={18} color="#ffffff" />
             </button>
           </div>
         </div>
