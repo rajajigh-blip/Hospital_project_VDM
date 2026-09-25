@@ -318,57 +318,6 @@ export default function PatientSummaryDashboard() {
 
       {/* Main Container */}
       <main className="ps-main">
-        {/* Metric Cards Row */}
-        <section className="ps-metrics-grid">
-          {/* 1. Active Inpatients */}
-          <div className="ps-card ps-card--blue" onClick={() => setActiveTab('ACTIVE_PATIENTS')}>
-            <div className="ps-card-icon">
-              <Bed size={28} />
-            </div>
-            <div className="ps-card-info">
-              <span className="ps-card-label">Total Inpatients (Active)</span>
-              <strong className="ps-card-val">{totalOccupied}</strong>
-              <small className="ps-card-desc">{overallOccupancyRate}% Bed Occupancy</small>
-            </div>
-          </div>
-
-          {/* 2. Today's Admissions */}
-          <div className="ps-card ps-card--green" onClick={() => setActiveTab('TODAY_ADMISSIONS')}>
-            <div className="ps-card-icon">
-              <UserCheck size={28} />
-            </div>
-            <div className="ps-card-info">
-              <span className="ps-card-label">Today's Admissions</span>
-              <strong className="ps-card-val">{todayAdmissions.length}</strong>
-              <small className="ps-card-desc">Newly Admitted Today</small>
-            </div>
-          </div>
-
-          {/* 3. Today's Discharges */}
-          <div className="ps-card ps-card--orange" onClick={() => setActiveTab('TODAY_DISCHARGES')}>
-            <div className="ps-card-icon">
-              <CheckCircle2 size={28} />
-            </div>
-            <div className="ps-card-info">
-              <span className="ps-card-label">Today's Discharges</span>
-              <strong className="ps-card-val">{todayDischarges.length}</strong>
-              <small className="ps-card-desc">Discharged Patients</small>
-            </div>
-          </div>
-
-          {/* 4. Diet Count */}
-          <div className="ps-card ps-card--purple">
-            <div className="ps-card-icon">
-              <Utensils size={28} />
-            </div>
-            <div className="ps-card-info">
-              <span className="ps-card-label">Diet Eligible Patients</span>
-              <strong className="ps-card-val">{totalDietEligible}</strong>
-              <small className="ps-card-desc">Active Diet List</small>
-            </div>
-          </div>
-        </section>
-
         {/* Tab Controls & Export Bar */}
         <div className="ps-toolbar">
           <div className="ps-tabs">
