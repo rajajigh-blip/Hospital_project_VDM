@@ -337,6 +337,7 @@ function RegisterModal({ onClose }) {
 const LettersLoginPage = () => {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [role, setRole] = useState('CLERK');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
@@ -359,12 +360,26 @@ const LettersLoginPage = () => {
       return;
     }
 
+    const ROLE_STEP_MAP = {
+      CLERK: 'STEP1_CLERK',
+      OS: 'STEP2_OS',
+      ASSISTANT_A1: 'STEP3_ASSISTANT',
+      ASSISTANT_A2: 'STEP3_ASSISTANT',
+      ASSISTANT_A3: 'STEP3_ASSISTANT',
+      OS_REPLY: 'STEP4_OS_REPLY',
+      MO: 'STEP5_MO',
+      FORWARDER: 'STEP6_GMAIL',
+      DISPATCHER: 'STEP7_DISPATCH'
+    };
+    const chosenStep = ROLE_STEP_MAP[role] || 'STEP1_CLERK';
+
     // ✅ Always clear old session before attempting a new login
     // Prevents stale token/role from a previous user persisting
     localStorage.removeItem('lettersToken');
     sessionStorage.removeItem('letterRole');
     sessionStorage.removeItem('letterUsername');
     sessionStorage.removeItem('letterActiveStep');
+    sessionStorage.removeItem('letterAssistantId');
 
     const isCommonLogin = 
       (cleanUser.toLowerCase() === 'letter@gmail.com' || cleanUser.toLowerCase() === 'letter') &&
@@ -382,9 +397,10 @@ const LettersLoginPage = () => {
       if (data.success) {
         localStorage.setItem('lettersToken', data.token);
         sessionStorage.setItem('letterUsername', data.username || cleanUser);
-        sessionStorage.setItem('letterRole', data.role || (isCommonLogin ? 'ALL' : 'CLERK'));
-        if (isCommonLogin) {
-          sessionStorage.setItem('letterActiveStep', 'STEP1_CLERK');
+        sessionStorage.setItem('letterRole', isCommonLogin ? 'ALL' : (data.role || role));
+        sessionStorage.setItem('letterActiveStep', chosenStep);
+        if (role.startsWith('ASSISTANT_')) {
+          sessionStorage.setItem('letterAssistantId', role);
         }
         setSuccessMsg('Login successful! Redirecting to Letters Dashboard...');
         setTimeout(() => navigate('/letters-dashboard'), 800);
@@ -393,7 +409,10 @@ const LettersLoginPage = () => {
         localStorage.setItem('lettersToken', 'letter-common-jwt-token');
         sessionStorage.setItem('letterUsername', 'letter@gmail.com');
         sessionStorage.setItem('letterRole', 'ALL');
-        sessionStorage.setItem('letterActiveStep', 'STEP1_CLERK');
+        sessionStorage.setItem('letterActiveStep', chosenStep);
+        if (role.startsWith('ASSISTANT_')) {
+          sessionStorage.setItem('letterAssistantId', role);
+        }
         setSuccessMsg('Universal login verified! Redirecting to Letters Dashboard...');
         setTimeout(() => navigate('/letters-dashboard'), 800);
       } else {
@@ -405,7 +424,10 @@ const LettersLoginPage = () => {
         localStorage.setItem('lettersToken', 'letter-common-jwt-token');
         sessionStorage.setItem('letterUsername', 'letter@gmail.com');
         sessionStorage.setItem('letterRole', 'ALL');
-        sessionStorage.setItem('letterActiveStep', 'STEP1_CLERK');
+        sessionStorage.setItem('letterActiveStep', chosenStep);
+        if (role.startsWith('ASSISTANT_')) {
+          sessionStorage.setItem('letterAssistantId', role);
+        }
         setSuccessMsg('Universal login verified! Redirecting to Letters Dashboard...');
         setTimeout(() => navigate('/letters-dashboard'), 800);
       } else {
@@ -491,10 +513,104 @@ const LettersLoginPage = () => {
             <form onSubmit={handleLogin} className="login-form" noValidate>
               {error && <div className="error-message"><AlertCircle size={16} /> {error}</div>}
               {successMsg && (
-                <div style={{ backgroundColor: '#e6fffa', color: '#00a389', padding: '0.75rem', borderRadius: '0.5rem', border: '1px solid #b2f5ea', display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.9rem' }}>
+                <div style={{ backgroundColor: '#e6fffa', color: '#00a389', padding: '0.75rem', borderRadius: '0.5rem', border: '1px solid #b2f5ea', display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.9rem', marginBottom: '1rem' }}>
                   <CheckCircle2 size={16} /> {successMsg}
                 </div>
               )}
+
+              {/* Role / Department Selection */}
+              <div className="form-group" style={{ marginBottom: '1.25rem' }}>
+                <label htmlFor="login-role" style={{ display: 'block', fontSize: '0.86rem', fontWeight: 700, color: '#334155', marginBottom: '0.35rem' }}>
+                  Role / Department
+                </label>
+                <div className="input-wrapper" style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+                  <ChevronDown className="input-icon" size={16} style={{ left: 'auto', right: '1rem', pointerEvents: 'none' }} />
+                  <select
+                    id="login-role"
+                    value={role}
+                    onChange={(e) => setRole(e.target.value)}
+                    style={{
+                      width: '100%',
+                      padding: '0.65rem 2.5rem 0.65rem 1rem',
+                      borderRadius: '8px',
+                      border: '1px solid #cbd5e1',
+                      fontSize: '0.92rem',
+                      backgroundColor: '#ffffff',
+                      appearance: 'none',
+                      outline: 'none',
+                      color: '#0f172a',
+                      fontWeight: '500'
+                    }}
+                  >
+                    {/* Step 1 — Entry */}
+                    <optgroup label="📥 Step 1 · Beginning Employee">
+                      <option value="CLERK">Clerk – Letter Entry (Beginning Employee)</option>
+                    </optgroup>
+
+                    {/* Step 2 — Received by OS */}
+                    <optgroup label="📬 Step 2 · Received">
+                      <option value="OS">OS – Received (Office Superintendent)</option>
+                    </optgroup>
+
+                    {/* Step 3 — Reply Assistants */}
+                    <optgroup label="✏️ Step 3 · Reply Assistants">
+                      <option value="ASSISTANT_A1">Reply Assistant A1</option>
+                      <option value="ASSISTANT_A2">Reply Assistant A2</option>
+                      <option value="ASSISTANT_A3">Reply Assistant A3</option>
+                    </optgroup>
+
+                    {/* Step 4 — OS receives the reply letter */}
+                    <optgroup label="📩 Step 4 · Received Reply Letter">
+                      <option value="OS_REPLY">OS – Received Reply Letter</option>
+                    </optgroup>
+
+                    {/* Step 5 — MO Approves */}
+                    <optgroup label="✅ Step 5 · Approver">
+                      <option value="MO">MO – Approver (Medical Officer)</option>
+                    </optgroup>
+
+                    {/* Step 6 — Forward to Gmail */}
+                    <optgroup label="📧 Step 6 · Forward to Gmail">
+                      <option value="FORWARDER">Forwarder – Forward to Gmail Account</option>
+                    </optgroup>
+
+                    {/* Step 7 — Dispatcher */}
+                    <optgroup label="📦 Step 7 · Dispatcher">
+                      <option value="DISPATCHER">Dispatcher – Final Dispatch</option>
+                    </optgroup>
+                  </select>
+                </div>
+                {/* Workflow hint sequence badges */}
+                <div className="workflow-hint" style={{ marginTop: '0.55rem' }}>
+                  <span className={`workflow-step ${role === 'CLERK' ? 'active-step' : ''}`} style={role === 'CLERK' ? { background: '#059669', color: '#fff', fontWeight: 700 } : {}}>
+                    📥 Letter Register
+                  </span>
+                  <span className="workflow-arrow">→</span>
+                  <span className={`workflow-step ${role === 'OS' ? 'active-step' : ''}`} style={role === 'OS' ? { background: '#059669', color: '#fff', fontWeight: 700 } : {}}>
+                    📬 OS
+                  </span>
+                  <span className="workflow-arrow">→</span>
+                  <span className={`workflow-step ${role.startsWith('ASSISTANT') ? 'active-step' : ''}`} style={role.startsWith('ASSISTANT') ? { background: '#059669', color: '#fff', fontWeight: 700 } : {}}>
+                    ✏️ Assistant
+                  </span>
+                  <span className="workflow-arrow">→</span>
+                  <span className={`workflow-step ${role === 'OS_REPLY' ? 'active-step' : ''}`} style={role === 'OS_REPLY' ? { background: '#059669', color: '#fff', fontWeight: 700 } : {}}>
+                    📩 OS
+                  </span>
+                  <span className="workflow-arrow">→</span>
+                  <span className={`workflow-step ${role === 'MO' ? 'active-step' : ''}`} style={role === 'MO' ? { background: '#059669', color: '#fff', fontWeight: 700 } : {}}>
+                    ✅ MO
+                  </span>
+                  <span className="workflow-arrow">→</span>
+                  <span className={`workflow-step ${role === 'FORWARDER' ? 'active-step' : ''}`} style={role === 'FORWARDER' ? { background: '#059669', color: '#fff', fontWeight: 700 } : {}}>
+                    📧 Gmail
+                  </span>
+                  <span className="workflow-arrow">→</span>
+                  <span className={`workflow-step ${role === 'DISPATCHER' ? 'active-step' : ''}`} style={role === 'DISPATCHER' ? { background: '#059669', color: '#fff', fontWeight: 700 } : {}}>
+                    📦 Dispatcher
+                  </span>
+                </div>
+              </div>
 
               <div className="form-group">
                 <label>Username / Email</label>
