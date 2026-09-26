@@ -37,6 +37,7 @@ const LettersDashboard = () => {
   // Step state for universal / common login (All 7 Steps)
   const [activeStep, setActiveStep] = useState(sessionStorage.getItem('letterActiveStep') || 'STEP1_CLERK');
   const [selectedAssistant, setSelectedAssistant] = useState('ASSISTANT_A1');
+  const [prepareNewLetterTrigger, setPrepareNewLetterTrigger] = useState(0);
 
   useEffect(() => {
     const token = localStorage.getItem('lettersToken');
@@ -139,35 +140,71 @@ const LettersDashboard = () => {
             <div style={{
               display: 'flex',
               alignItems: 'center',
-              gap: '0.5rem',
+              justifyContent: 'space-between',
+              gap: '0.65rem',
               background: '#ffffff',
               padding: '0.6rem 0.85rem',
               borderRadius: '8px',
               border: '1px solid #e2e8f0',
-              marginBottom: '1rem'
+              marginBottom: '1rem',
+              flexWrap: 'wrap'
             }}>
-              <span style={{ fontSize: '0.8rem', fontWeight: '700', color: '#475569' }}>Select Assistant View:</span>
-              {['ASSISTANT_A1', 'ASSISTANT_A2', 'ASSISTANT_A3', 'ALL'].map((ast) => (
-                <button
-                  key={ast}
-                  type="button"
-                  onClick={() => setSelectedAssistant(ast)}
-                  style={{
-                    padding: '4px 10px',
-                    borderRadius: '6px',
-                    fontSize: '0.78rem',
-                    fontWeight: selectedAssistant === ast ? '700' : '500',
-                    background: selectedAssistant === ast ? '#0284c7' : '#f1f5f9',
-                    color: selectedAssistant === ast ? '#ffffff' : '#334155',
-                    border: 'none',
-                    cursor: 'pointer'
-                  }}
-                >
-                  {ast === 'ALL' ? 'All Assistants' : ast.replace('ASSISTANT_', 'Assistant ')}
-                </button>
-              ))}
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                <span style={{ fontSize: '0.8rem', fontWeight: '700', color: '#475569' }}>Select Assistant View:</span>
+                {['ASSISTANT_A1', 'ASSISTANT_A2', 'ASSISTANT_A3', 'ALL'].map((ast) => (
+                  <button
+                    key={ast}
+                    type="button"
+                    onClick={() => setSelectedAssistant(ast)}
+                    style={{
+                      padding: '4px 10px',
+                      borderRadius: '6px',
+                      fontSize: '0.78rem',
+                      fontWeight: selectedAssistant === ast ? '700' : '500',
+                      background: selectedAssistant === ast ? '#0284c7' : '#f1f5f9',
+                      color: selectedAssistant === ast ? '#ffffff' : '#334155',
+                      border: 'none',
+                      cursor: 'pointer'
+                    }}
+                  >
+                    {ast === 'ALL' ? 'All Assistants' : ast.replace('ASSISTANT_', 'Assistant ')}
+                  </button>
+                ))}
+              </div>
+
+              {/* Exact button from Image 1: New letter prepar */}
+              <button
+                type="button"
+                id="btn-new-letter-prepare"
+                onClick={() => setPrepareNewLetterTrigger(prev => prev + 1)}
+                style={{
+                  backgroundColor: '#1d4ed8',
+                  color: '#ffffff',
+                  border: 'none',
+                  borderRadius: '6px',
+                  padding: '6px 14px',
+                  fontSize: '0.82rem',
+                  fontWeight: '700',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '4px',
+                  boxShadow: '0 2px 4px rgba(29, 78, 216, 0.25)',
+                  transition: 'all 0.15s ease'
+                }}
+                onMouseEnter={(e) => e.currentTarget.style.backgroundColor = '#1e40af'}
+                onMouseLeave={(e) => e.currentTarget.style.backgroundColor = '#1d4ed8'}
+              >
+                <span>New letter prepar</span>
+              </button>
             </div>
-            <AssistantWorkspace username={username} role={selectedAssistant} letters={letters} fetchLetters={fetchLetters} />
+            <AssistantWorkspace 
+              username={username} 
+              role={selectedAssistant} 
+              letters={letters} 
+              fetchLetters={fetchLetters} 
+              prepareNewLetterTrigger={prepareNewLetterTrigger}
+            />
           </div>
         );
       }
@@ -193,7 +230,7 @@ const LettersDashboard = () => {
       if (activeTab === 'dispatch') {
         return <DispatchWorkspace username={username} role={role} letters={letters} fetchLetters={fetchLetters} />;
       }
-      return <AssistantWorkspace username={username} role={role} letters={letters} fetchLetters={fetchLetters} />;
+      return <AssistantWorkspace username={username} role={role} letters={letters} fetchLetters={fetchLetters} prepareNewLetterTrigger={prepareNewLetterTrigger} />;
     }
     
     if (role === 'MO') return <MoWorkspace username={username} letters={letters} fetchLetters={fetchLetters} />;

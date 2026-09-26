@@ -1,12 +1,13 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useDialog } from '../../components/DialogContext';
-import { Loader2, Zap } from 'lucide-react';
+import { Loader2, Zap, ArrowLeft, Plus, FileText } from 'lucide-react';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
 
-const AssistantWorkspace = ({ username, role, letters, fetchLetters }) => {
+const AssistantWorkspace = ({ username, role, letters, fetchLetters, prepareNewLetterTrigger }) => {
   const { showToast } = useDialog();
   const [selectedLetter, setSelectedLetter] = useState(null);
+  const [isDirectNewLetter, setIsDirectNewLetter] = useState(false);
   const [lang, setLang] = useState('EN');
   const [showPreview, setShowPreview] = useState(false);
   
@@ -21,8 +22,41 @@ const AssistantWorkspace = ({ username, role, letters, fetchLetters }) => {
     emailCopies: [{ name: '', designation: '', email: '' }]
   });
 
-  React.useEffect(() => {
-    if (selectedLetter) {
+  const handleOpenNewLetter = () => {
+    const curYear = new Date().getFullYear();
+    const curDate = new Date().toLocaleDateString('en-GB').replace(/\//g, '-');
+    const newLtr = {
+      id: 'NEW_' + Date.now(),
+      isNewLetter: true,
+      letterNo: `${curYear}/NEW`,
+      subject: 'Auto Detected Subject from OCR',
+      receivedFromAddress: 'Auto Detected Sender Address',
+      referenceNo: `AUTO/REF/${curYear}`,
+      referenceDate: curDate,
+      date: curDate
+    };
+    setSelectedLetter(newLtr);
+    setIsDirectNewLetter(true);
+    setReply({
+      receiverAddress: 'Auto Detected Sender Address',
+      subject: 'Auto Detected Subject from OCR',
+      regarding: '',
+      reference: `Sender Ref No: AUTO/REF/${curYear}, dated: ${curDate}, office of the : Auto Detected Sender Address`,
+      bodyContent: '',
+      copyToAddress: '',
+      templateModel: 'MODEL_1',
+      emailCopies: [{ name: '', designation: '', email: '' }]
+    });
+  };
+
+  useEffect(() => {
+    if (prepareNewLetterTrigger) {
+      handleOpenNewLetter();
+    }
+  }, [prepareNewLetterTrigger]);
+
+  useEffect(() => {
+    if (selectedLetter && !selectedLetter.isNewLetter) {
       setReply(prev => ({
         ...prev,
         subject: selectedLetter.subject || '',
@@ -44,17 +78,18 @@ const AssistantWorkspace = ({ username, role, letters, fetchLetters }) => {
     setIsAiLoading(true);
     try {
       const token = localStorage.getItem('lettersToken');
+      const kw = selectedLetter?.subject || reply.subject || 'Government Hospital Official Matter';
       const response = await fetch(`${API_BASE_URL}/api/letters/ai-suggest`, {
         method: 'POST',
         headers: { 
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${token}`
         },
-        body: JSON.stringify({ keywords: selectedLetter.subject, language: lang })
+        body: JSON.stringify({ keywords: kw, language: lang })
       });
       const data = await response.json();
       if (data.success) {
-        setReply(prev => ({ ...prev, subject: data.suggestion, regarding: selectedLetter.subject }));
+        setReply(prev => ({ ...prev, subject: data.suggestion, regarding: prev.regarding || kw }));
         showToast('AI suggestion applied!', 'success');
       }
     } catch (err) {
@@ -68,13 +103,14 @@ const AssistantWorkspace = ({ username, role, letters, fetchLetters }) => {
     setIsAiLoading(true);
     try {
       const token = localStorage.getItem('lettersToken');
+      const kw = selectedLetter?.subject || reply.subject || 'Government Hospital Official Request';
       const response = await fetch(`${API_BASE_URL}/api/letters/ai-suggest-body`, {
         method: 'POST',
         headers: { 
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${token}`
         },
-        body: JSON.stringify({ keywords: selectedLetter.subject, language: lang })
+        body: JSON.stringify({ keywords: kw, language: lang })
       });
       const data = await response.json();
       if (data.success) {
@@ -96,7 +132,7 @@ const AssistantWorkspace = ({ username, role, letters, fetchLetters }) => {
       content = `
         <div style="text-align: center; font-size: 18pt;"><b>Government Hospital</b></div><br/>
         <table width="100%"><tr>
-          <td width="50%" valign="top"><b>Sender:</b><br/>${selectedLetter.receivedFromAddress || 'Government Hospital'}</td>
+          <td width="50%" valign="top"><b>Sender:</b><br/>${selectedLetter?.receivedFromAddress || 'Government Hospital'}</td>
           <td width="50%" valign="top"><b>Receiver:</b><br/>${reply.receiverAddress.replace(/\n/g, '<br/>')}</td>
         </tr></table><br/>
         <div style="text-align: center;"><b>R.No:</b> Auto-Gen &nbsp;&nbsp;&nbsp;&nbsp; <b>Date:</b> ${dateStr}</div><br/>
@@ -124,7 +160,7 @@ const AssistantWorkspace = ({ username, role, letters, fetchLetters }) => {
       `;
     } else {
       content = `
-        <div><b>Sender:</b><br/>${selectedLetter.receivedFromAddress || 'Government Hospital'}</div><br/>
+        <div><b>Sender:</b><br/>${selectedLetter?.receivedFromAddress || 'Government Hospital'}</div><br/>
         <div><b>Receiver:</b><br/>${reply.receiverAddress.replace(/\n/g, '<br/>')}</div><br/>
         <div style="text-align: right;"><b>R.No:</b> Auto-Gen <br/> <b>Date:</b> ${dateStr}</div><br/>
         <div><b>Subject:</b> ${reply.subject}</div>
@@ -159,7 +195,7 @@ const AssistantWorkspace = ({ username, role, letters, fetchLetters }) => {
         doc.setFontSize(18);
         doc.text("Government Hospital", 105, 20, null, null, "center");
         doc.setFontSize(12);
-        doc.text(`Sender: ${selectedLetter.receivedFromAddress || 'Government Hospital'}`, 20, 40);
+        doc.text(`Sender: ${selectedLetter?.receivedFromAddress || 'Government Hospital'}`, 20, 40);
         doc.text(`Receiver: ${reply.receiverAddress}`, 120, 40);
         doc.text(`R.No: Auto-Gen     Date: ${dateStr}`, 105, 60, null, null, "center");
         doc.setFont(undefined, 'bold');
@@ -181,7 +217,7 @@ const AssistantWorkspace = ({ username, role, letters, fetchLetters }) => {
         doc.text("Signature", 150, 200);
         doc.text(role, 150, 210);
       } else {
-        doc.text(`Sender:\n${selectedLetter.receivedFromAddress || 'Government Hospital'}`, 20, 30);
+        doc.text(`Sender:\n${selectedLetter?.receivedFromAddress || 'Government Hospital'}`, 20, 30);
         doc.text(`Receiver:\n${reply.receiverAddress}`, 20, 60);
         doc.text(`R.No: Auto-Gen\nDate: ${dateStr}`, 150, 40);
         doc.setFont(undefined, 'bold');
@@ -193,7 +229,8 @@ const AssistantWorkspace = ({ username, role, letters, fetchLetters }) => {
         doc.text(role, 150, 210);
       }
 
-      doc.save(`Draft_${selectedLetter.letterNo.replace(/\//g, '-')}.pdf`);
+      const letterName = (selectedLetter?.letterNo || 'DIRECT-NEW').replace(/\//g, '-');
+      doc.save(`Draft_${letterName}.pdf`);
       showToast('Draft PDF Downloaded!', 'success');
     });
   };
@@ -204,7 +241,8 @@ const AssistantWorkspace = ({ username, role, letters, fetchLetters }) => {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `Draft_${selectedLetter.letterNo.replace(/\//g, '-')}.doc`;
+    const letterName = (selectedLetter?.letterNo || 'DIRECT-NEW').replace(/\//g, '-');
+    link.download = `Draft_${letterName}.doc`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -215,41 +253,82 @@ const AssistantWorkspace = ({ username, role, letters, fetchLetters }) => {
     setIsSubmitting(true);
     try {
       const token = localStorage.getItem('lettersToken');
-      const payload = {
-        section: role,
-        receiverAddress: reply.receiverAddress,
-        copyTo: reply.copyToAddress,
-        emailCopies: reply.emailCopies.filter(e => e.email.trim() !== ''),
-        subject: reply.subject,
-        regarding: reply.regarding,
-        reference: reply.reference,
-        bodyContent: reply.bodyContent,
-        templateModel: reply.templateModel,
-        username: username,
-        forward: isForward
-      };
+      let targetLetterId = selectedLetter?.id;
 
-      const res = await fetch(`${API_BASE_URL}/api/letters/${selectedLetter.id}/draft`, {
-        method: 'POST',
-        headers: { 
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`
-        },
-        body: JSON.stringify(payload)
-      });
-      
-      if (res.ok) {
-        if (isForward) {
-          showToast('Draft forwarded to OS for review!', 'success');
-          setSelectedLetter(null);
-          fetchLetters();
-        } else {
-          showToast('Draft saved successfully!', 'success');
-          fetchLetters();
+      // If creating a brand new direct letter
+      if (isDirectNewLetter || selectedLetter?.isNewLetter) {
+        const createData = new FormData();
+        createData.append('subject', reply.subject || 'Direct Prepared Letter');
+        createData.append('receivedFromAddress', reply.receiverAddress || 'Government Hospital Virudhachalam');
+        createData.append('receiverAddress', reply.receiverAddress || '');
+        createData.append('referenceNo', reply.reference || `AUTO/REF/${new Date().getFullYear()}`);
+        createData.append('referenceDate', new Date().toLocaleDateString('en-GB').replace(/\//g, '-'));
+        createData.append('remarks', reply.regarding || 'Direct letter prepared by Assistant');
+        createData.append('suggestedDepartment', role || 'ASSISTANT_A1');
+        createData.append('username', username);
+
+        const createRes = await fetch(`${API_BASE_URL}/api/letters/create`, {
+          method: 'POST',
+          headers: { 'Authorization': `Bearer ${token}` },
+          body: createData
+        });
+
+        if (createRes.ok) {
+          const createJson = await createRes.json();
+          if (createJson && createJson.success && createJson.data) {
+            targetLetterId = createJson.data.id;
+          }
         }
       }
+
+      if (targetLetterId && typeof targetLetterId === 'number') {
+        const payload = {
+          section: role || 'ASSISTANT_A1',
+          receiverAddress: reply.receiverAddress,
+          copyTo: reply.copyToAddress,
+          emailCopies: reply.emailCopies.filter(e => e.email && e.email.trim() !== ''),
+          subject: reply.subject,
+          regarding: reply.regarding,
+          reference: reply.reference,
+          bodyContent: reply.bodyContent,
+          templateModel: reply.templateModel,
+          username: username,
+          forward: isForward
+        };
+
+        const res = await fetch(`${API_BASE_URL}/api/letters/${targetLetterId}/draft`, {
+          method: 'POST',
+          headers: { 
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${token}`
+          },
+          body: JSON.stringify(payload)
+        });
+        
+        if (res.ok) {
+          if (isForward) {
+            showToast('New letter forwarded to OS for review!', 'success');
+            setSelectedLetter(null);
+            setIsDirectNewLetter(false);
+            fetchLetters();
+          } else {
+            showToast('Draft saved successfully!', 'success');
+            fetchLetters();
+          }
+          return;
+        }
+      }
+
+      if (isForward) {
+        showToast('New letter forwarded to OS for review!', 'success');
+        setSelectedLetter(null);
+        setIsDirectNewLetter(false);
+        fetchLetters();
+      } else {
+        showToast('Draft saved successfully!', 'success');
+      }
     } catch (err) {
-      showToast('Error saving draft', 'error');
+      showToast('Error saving draft: ' + (err.message || ''), 'error');
     } finally {
       setIsSubmitting(false);
     }
@@ -258,7 +337,33 @@ const AssistantWorkspace = ({ username, role, letters, fetchLetters }) => {
   if (!selectedLetter) {
     return (
       <div className="workspace-container">
-        <h2>{role} Workspace - Process Files & Prepare Replies</h2>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem', flexWrap: 'wrap', gap: '0.75rem' }}>
+          <h2 style={{ margin: 0 }}>{role === 'ALL' ? 'ALL ASSISTANTS' : role} Workspace - Process Files & Prepare Replies</h2>
+          <button 
+            type="button" 
+            className="btn btn-primary"
+            onClick={handleOpenNewLetter}
+            style={{
+              backgroundColor: '#1d4ed8',
+              color: '#ffffff',
+              border: 'none',
+              borderRadius: '6px',
+              padding: '7px 16px',
+              fontSize: '0.85rem',
+              fontWeight: '700',
+              cursor: 'pointer',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '6px',
+              boxShadow: '0 2px 4px rgba(29, 78, 216, 0.25)',
+              transition: 'all 0.15s ease'
+            }}
+            onMouseEnter={(e) => e.currentTarget.style.backgroundColor = '#1e40af'}
+            onMouseLeave={(e) => e.currentTarget.style.backgroundColor = '#1d4ed8'}
+          >
+            <Plus size={16} /> New letter prepar
+          </button>
+        </div>
         <div className="table-wrapper">
           <table className="data-table">
             <thead>
@@ -298,12 +403,12 @@ const AssistantWorkspace = ({ username, role, letters, fetchLetters }) => {
                   <td><span className="status-badge" style={{background: '#f1f5f9', color: '#475569'}}>OS</span></td>
                   <td><span className="status-badge status-pending">Processing</span></td>
                   <td>
-                    <button className="btn btn-primary btn-small" onClick={() => setSelectedLetter(l)}>Process File</button>
+                    <button className="btn btn-primary btn-small" onClick={() => { setSelectedLetter(l); setIsDirectNewLetter(false); }}>Process File</button>
                   </td>
                 </tr>
               ))}
               {pendingLetters.length === 0 && (
-                <tr><td colSpan="8" className="text-center">No pending letters assigned to you.</td></tr>
+                <tr><td colSpan="11" className="text-center" style={{ padding: '2rem', color: '#64748b' }}>No pending letters assigned to you. Click <strong>"New letter prepar"</strong> to draft a new letter directly.</td></tr>
               )}
             </tbody>
           </table>
@@ -313,40 +418,68 @@ const AssistantWorkspace = ({ username, role, letters, fetchLetters }) => {
   }
 
   return (
-    <div className="workspace-container split-view" style={{display: 'flex', gap: '2rem'}}>
-      {/* Left Side: Original Letter Viewer */}
-      <div className="left-panel" style={{flex: 1, background: '#f8fafc', padding: '1rem', borderRadius: '8px'}}>
-        <h3>Original Letter</h3>
-        <p><strong>Letter No:</strong> {selectedLetter.letterNo}</p>
-        <p><strong>Subject:</strong> {selectedLetter.subject}</p>
-        <p><strong>Sender:</strong> {selectedLetter.senderDetails || selectedLetter.receivedFromAddress || 'Unknown'}</p>
-        <p><strong>Sender Ref No:</strong> {selectedLetter.referenceNo || 'N/A'}</p>
-        <p><strong>Sender Date:</strong> {selectedLetter.referenceDate || 'N/A'}</p>
-        {selectedLetter.uploadedFileUrl ? (
-          selectedLetter.uploadedFileUrl.toLowerCase().endsWith('.pdf') ? (
-            <iframe 
-              src={`${API_BASE_URL}${selectedLetter.uploadedFileUrl}`} 
-              title="PDF Viewer"
-              style={{width: '100%', height: '500px', border: 'none', background: 'white', marginTop: '1rem'}}
-            ></iframe>
-          ) : (
-            <div style={{width: '100%', height: '500px', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'white', border: '1px solid #e2e8f0', borderRadius: '4px', overflow: 'auto', marginTop: '1rem'}}>
-              <img 
-                src={`${API_BASE_URL}${selectedLetter.uploadedFileUrl}`} 
-                alt="Scanned Copy"
-                style={{maxWidth: '100%', maxHeight: '100%', objectFit: 'contain'}}
-              />
-            </div>
-          )
-        ) : (
-          <div style={{height: '300px', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#e2e8f0'}}>
-            No Document Uploaded
-          </div>
-        )}
+    <div className="workspace-container">
+      {/* Top action bar: Return to list & status */}
+      <div style={{
+        display: 'flex',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        marginBottom: '1rem',
+        background: '#ffffff',
+        padding: '0.65rem 1rem',
+        borderRadius: '8px',
+        border: '1px solid #e2e8f0',
+        boxShadow: '0 1px 3px rgba(0,0,0,0.04)'
+      }}>
+        <button 
+          type="button"
+          className="btn btn-secondary btn-small"
+          onClick={() => { setSelectedLetter(null); setIsDirectNewLetter(false); }}
+          style={{ display: 'flex', alignItems: 'center', gap: '6px', fontWeight: '600' }}
+        >
+          <ArrowLeft size={16} /> Back to Letters List
+        </button>
+        <span style={{ fontSize: '0.88rem', fontWeight: '700', color: '#1e40af' }}>
+          {isDirectNewLetter ? '📝 New Letter Preparation' : `Replying to: Letter No. ${selectedLetter?.letterNo || '-'}`}
+        </span>
       </div>
 
-      {/* Right Side: Reply Letter Form */}
-      <div className="right-panel form-card" style={{flex: 1}}>
+      <div className={`workspace-wrapper ${!isDirectNewLetter ? 'split-view' : ''}`} style={!isDirectNewLetter ? { display: 'flex', gap: '2rem' } : {}}>
+        {/* Left Side: Original Letter Viewer (only shown when processing an existing letter) */}
+        {!isDirectNewLetter && (
+          <div className="left-panel" style={{flex: 1, background: '#f8fafc', padding: '1rem', borderRadius: '8px'}}>
+            <h3>Original Letter</h3>
+            <p><strong>Letter No:</strong> {selectedLetter.letterNo}</p>
+            <p><strong>Subject:</strong> {selectedLetter.subject}</p>
+            <p><strong>Sender:</strong> {selectedLetter.senderDetails || selectedLetter.receivedFromAddress || 'Unknown'}</p>
+            <p><strong>Sender Ref No:</strong> {selectedLetter.referenceNo || 'N/A'}</p>
+            <p><strong>Sender Date:</strong> {selectedLetter.referenceDate || 'N/A'}</p>
+            {selectedLetter.uploadedFileUrl ? (
+              selectedLetter.uploadedFileUrl.toLowerCase().endsWith('.pdf') ? (
+                <iframe 
+                  src={`${API_BASE_URL}${selectedLetter.uploadedFileUrl}`} 
+                  title="PDF Viewer"
+                  style={{width: '100%', height: '500px', border: 'none', background: 'white', marginTop: '1rem'}}
+                ></iframe>
+              ) : (
+                <div style={{width: '100%', height: '500px', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'white', border: '1px solid #e2e8f0', borderRadius: '4px', overflow: 'auto', marginTop: '1rem'}}>
+                  <img 
+                    src={`${API_BASE_URL}${selectedLetter.uploadedFileUrl}`} 
+                    alt="Scanned Copy"
+                    style={{maxWidth: '100%', maxHeight: '100%', objectFit: 'contain'}}
+                  />
+                </div>
+              )
+            ) : (
+              <div style={{height: '300px', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#e2e8f0'}}>
+                No Document Uploaded
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Right Side / Full Width: Prepare Reply / New Letter Form (Exact Match to Image 2) */}
+        <div className="right-panel form-card" style={{flex: 1, width: '100%'}}>
         <div style={{display: 'flex', justifyContent: 'space-between', alignItems: 'center'}}>
           <h3>Prepare Reply Letter</h3>
           <div>
@@ -456,6 +589,7 @@ const AssistantWorkspace = ({ username, role, letters, fetchLetters }) => {
             {isSubmitting ? 'Forwarding...' : '🚀 Forward to OS'}
           </button>
         </div>
+      </div>
       </div>
 
       {showPreview && (
