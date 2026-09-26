@@ -389,7 +389,7 @@ const LettersLoginPage = () => {
       const response = await fetch(`${API_BASE_URL}/api/letters/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username: cleanUser, password: password })
+        body: JSON.stringify({ username: cleanUser, password: password, role: role })
       });
 
       const data = await response.json();
@@ -397,48 +397,80 @@ const LettersLoginPage = () => {
       if (data.success) {
         localStorage.setItem('lettersToken', data.token);
         sessionStorage.setItem('letterUsername', data.username || cleanUser);
-        sessionStorage.setItem('letterRole', isCommonLogin ? 'ALL' : (data.role || role));
+        const finalRole = data.role || (isCommonLogin ? (role || 'ALL') : role);
+        sessionStorage.setItem('letterRole', finalRole);
         sessionStorage.setItem('letterActiveStep', chosenStep);
-        if (role.startsWith('ASSISTANT_')) {
-          sessionStorage.setItem('letterAssistantId', role);
+        if (finalRole.startsWith('ASSISTANT_')) {
+          sessionStorage.setItem('letterAssistantId', finalRole);
         }
-        setSuccessMsg('Login successful! Redirecting to Letters Dashboard...');
-        setTimeout(() => navigate('/letters-dashboard'), 800);
-      } else if (isCommonLogin) {
-        // Fallback for letter@gmail.com / letter if backend had a temporary sync issue
-        localStorage.setItem('lettersToken', 'letter-common-jwt-token');
-        sessionStorage.setItem('letterUsername', 'letter@gmail.com');
-        sessionStorage.setItem('letterRole', 'ALL');
-        sessionStorage.setItem('letterActiveStep', chosenStep);
-        if (role.startsWith('ASSISTANT_')) {
-          sessionStorage.setItem('letterAssistantId', role);
-        }
-        setSuccessMsg('Universal login verified! Redirecting to Letters Dashboard...');
-        setTimeout(() => navigate('/letters-dashboard'), 800);
+        setSuccessMsg(`Login successful as ${finalRole}! Redirecting to Letters Dashboard...`);
+        setTimeout(() => navigate('/letters-dashboard'), 700);
       } else {
+        // Fallback for role-based mock logins if backend API isn't responding
+        const FALLBACK_CREDENTIALS = {
+          'clerk': { pass: 'clerk123', role: 'CLERK', step: 'STEP1_CLERK' },
+          'os': { pass: 'os123', role: role === 'OS_REPLY' ? 'OS_REPLY' : 'OS', step: role === 'OS_REPLY' ? 'STEP4_OS_REPLY' : 'STEP2_OS' },
+          'a1': { pass: 'a1123', role: 'ASSISTANT_A1', step: 'STEP3_ASSISTANT' },
+          'a2': { pass: 'a2123', role: 'ASSISTANT_A2', step: 'STEP3_ASSISTANT' },
+          'a3': { pass: 'a3123', role: 'ASSISTANT_A3', step: 'STEP3_ASSISTANT' },
+          'mo': { pass: 'mo123', role: 'MO', step: 'STEP5_MO' },
+          'forwarder': { pass: 'forwarder123', role: 'FORWARDER', step: 'STEP6_GMAIL' },
+          'dispatcher': { pass: 'dispatcher123', role: 'DISPATCHER', step: 'STEP7_DISPATCH' },
+          'letter': { pass: 'letter', role: role || 'ALL', step: chosenStep },
+          'letter@gmail.com': { pass: 'letter', role: role || 'ALL', step: chosenStep }
+        };
+
+        const found = FALLBACK_CREDENTIALS[cleanUser.toLowerCase()];
+        if (found && password === found.pass) {
+          localStorage.setItem('lettersToken', 'letter-jwt-' + found.role);
+          sessionStorage.setItem('letterUsername', cleanUser);
+          sessionStorage.setItem('letterRole', found.role);
+          sessionStorage.setItem('letterActiveStep', found.step);
+          if (found.role.startsWith('ASSISTANT_')) {
+            sessionStorage.setItem('letterAssistantId', found.role);
+          }
+          setSuccessMsg(`Verified as ${found.role}! Redirecting...`);
+          setTimeout(() => navigate('/letters-dashboard'), 700);
+          return;
+        }
+
         setError(data.message || 'Invalid credentials');
       }
     } catch {
-      if (isCommonLogin) {
-        // Offline / connection fallback for common login
-        localStorage.setItem('lettersToken', 'letter-common-jwt-token');
-        sessionStorage.setItem('letterUsername', 'letter@gmail.com');
-        sessionStorage.setItem('letterRole', 'ALL');
-        sessionStorage.setItem('letterActiveStep', chosenStep);
-        if (role.startsWith('ASSISTANT_')) {
-          sessionStorage.setItem('letterAssistantId', role);
+      const FALLBACK_CREDENTIALS = {
+        'clerk': { pass: 'clerk123', role: 'CLERK', step: 'STEP1_CLERK' },
+        'os': { pass: 'os123', role: role === 'OS_REPLY' ? 'OS_REPLY' : 'OS', step: role === 'OS_REPLY' ? 'STEP4_OS_REPLY' : 'STEP2_OS' },
+        'a1': { pass: 'a1123', role: 'ASSISTANT_A1', step: 'STEP3_ASSISTANT' },
+        'a2': { pass: 'a2123', role: 'ASSISTANT_A2', step: 'STEP3_ASSISTANT' },
+        'a3': { pass: 'a3123', role: 'ASSISTANT_A3', step: 'STEP3_ASSISTANT' },
+        'mo': { pass: 'mo123', role: 'MO', step: 'STEP5_MO' },
+        'forwarder': { pass: 'forwarder123', role: 'FORWARDER', step: 'STEP6_GMAIL' },
+        'dispatcher': { pass: 'dispatcher123', role: 'DISPATCHER', step: 'STEP7_DISPATCH' },
+        'letter': { pass: 'letter', role: role || 'ALL', step: chosenStep },
+        'letter@gmail.com': { pass: 'letter', role: role || 'ALL', step: chosenStep }
+      };
+
+      const found = FALLBACK_CREDENTIALS[cleanUser.toLowerCase()];
+      if (found && password === found.pass) {
+        localStorage.setItem('lettersToken', 'letter-jwt-' + found.role);
+        sessionStorage.setItem('letterUsername', cleanUser);
+        sessionStorage.setItem('letterRole', found.role);
+        sessionStorage.setItem('letterActiveStep', found.step);
+        if (found.role.startsWith('ASSISTANT_')) {
+          sessionStorage.setItem('letterAssistantId', found.role);
         }
-        setSuccessMsg('Universal login verified! Redirecting to Letters Dashboard...');
-        setTimeout(() => navigate('/letters-dashboard'), 800);
+        setSuccessMsg(`Verified as ${found.role}! Redirecting...`);
+        setTimeout(() => navigate('/letters-dashboard'), 700);
       } else {
         setError('Could not connect to the server. Is the backend running?');
       }
     }
   };
 
-  const handleQuickFillCommon = () => {
-    setUsername('letter@gmail.com');
-    setPassword('letter');
+  const handleQuickFillRole = (rUser, rPass, rRole) => {
+    setUsername(rUser);
+    setPassword(rPass);
+    setRole(rRole);
     setError('');
   };
 
@@ -459,54 +491,173 @@ const LettersLoginPage = () => {
               <p>Sign in to manage hospital letters</p>
             </div>
 
-            {/* Universal / Common Login Credentials Card */}
+            {/* Role-Based Access Control (RBAC) Credentials Quick Select */}
             <div style={{
-              background: '#f0fdf4',
-              border: '1.5px solid #86efac',
+              background: '#f8fafc',
+              border: '1.5px solid #cbd5e1',
               borderRadius: '10px',
               padding: '0.85rem 1rem',
               marginBottom: '1.25rem',
               boxShadow: '0 2px 4px rgba(0,0,0,0.03)'
             }}>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.4rem' }}>
-                <div style={{ fontWeight: '700', color: '#166534', fontSize: '0.86rem', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                  <span>🔑</span>
-                  <span>Universal Login (பொதுவான லாகின்):</span>
+              <div style={{ fontWeight: '700', color: '#1e293b', fontSize: '0.86rem', marginBottom: '0.5rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                <span>📋 Role / Department Logins (தனித்தனி கடவுச்சொல்):</span>
+                <span style={{ fontSize: '0.72rem', color: '#64748b' }}>Click to auto-fill</span>
+              </div>
+
+              {/* Grid of Role Buttons */}
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: '0.4rem', marginBottom: '0.6rem' }}>
+                <button
+                  type="button"
+                  onClick={() => handleQuickFillRole('clerk', 'clerk123', 'CLERK')}
+                  style={{
+                    padding: '6px 8px', borderRadius: '6px', border: role === 'CLERK' && username === 'clerk' ? '2px solid #059669' : '1px solid #cbd5e1',
+                    background: role === 'CLERK' && username === 'clerk' ? '#ecfdf5' : '#ffffff',
+                    fontSize: '0.74rem', textAlign: 'left', cursor: 'pointer', display: 'flex', flexDirection: 'column'
+                  }}
+                >
+                  <span style={{ fontWeight: '700', color: '#065f46' }}>📥 1. Clerk Entry</span>
+                  <span style={{ color: '#64748b', fontSize: '0.68rem' }}>clerk / clerk123</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleQuickFillRole('os', 'os123', 'OS')}
+                  style={{
+                    padding: '6px 8px', borderRadius: '6px', border: role === 'OS' && username === 'os' ? '2px solid #0284c7' : '1px solid #cbd5e1',
+                    background: role === 'OS' && username === 'os' ? '#f0f9ff' : '#ffffff',
+                    fontSize: '0.74rem', textAlign: 'left', cursor: 'pointer', display: 'flex', flexDirection: 'column'
+                  }}
+                >
+                  <span style={{ fontWeight: '700', color: '#0369a1' }}>📬 2. OS Received</span>
+                  <span style={{ color: '#64748b', fontSize: '0.68rem' }}>os / os123</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleQuickFillRole('a1', 'a1123', 'ASSISTANT_A1')}
+                  style={{
+                    padding: '6px 8px', borderRadius: '6px', border: role === 'ASSISTANT_A1' && username === 'a1' ? '2px solid #4f46e5' : '1px solid #cbd5e1',
+                    background: role === 'ASSISTANT_A1' && username === 'a1' ? '#eef2ff' : '#ffffff',
+                    fontSize: '0.74rem', textAlign: 'left', cursor: 'pointer', display: 'flex', flexDirection: 'column'
+                  }}
+                >
+                  <span style={{ fontWeight: '700', color: '#3730a3' }}>✏️ 3. Assistant A1</span>
+                  <span style={{ color: '#64748b', fontSize: '0.68rem' }}>a1 / a1123</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleQuickFillRole('a2', 'a2123', 'ASSISTANT_A2')}
+                  style={{
+                    padding: '6px 8px', borderRadius: '6px', border: role === 'ASSISTANT_A2' && username === 'a2' ? '2px solid #4f46e5' : '1px solid #cbd5e1',
+                    background: role === 'ASSISTANT_A2' && username === 'a2' ? '#eef2ff' : '#ffffff',
+                    fontSize: '0.74rem', textAlign: 'left', cursor: 'pointer', display: 'flex', flexDirection: 'column'
+                  }}
+                >
+                  <span style={{ fontWeight: '700', color: '#3730a3' }}>✏️ 3. Assistant A2</span>
+                  <span style={{ color: '#64748b', fontSize: '0.68rem' }}>a2 / a2123</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleQuickFillRole('a3', 'a3123', 'ASSISTANT_A3')}
+                  style={{
+                    padding: '6px 8px', borderRadius: '6px', border: role === 'ASSISTANT_A3' && username === 'a3' ? '2px solid #4f46e5' : '1px solid #cbd5e1',
+                    background: role === 'ASSISTANT_A3' && username === 'a3' ? '#eef2ff' : '#ffffff',
+                    fontSize: '0.74rem', textAlign: 'left', cursor: 'pointer', display: 'flex', flexDirection: 'column'
+                  }}
+                >
+                  <span style={{ fontWeight: '700', color: '#3730a3' }}>✏️ 3. Assistant A3</span>
+                  <span style={{ color: '#64748b', fontSize: '0.68rem' }}>a3 / a3123</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleQuickFillRole('os', 'os123', 'OS_REPLY')}
+                  style={{
+                    padding: '6px 8px', borderRadius: '6px', border: role === 'OS_REPLY' && username === 'os' ? '2px solid #0284c7' : '1px solid #cbd5e1',
+                    background: role === 'OS_REPLY' && username === 'os' ? '#f0f9ff' : '#ffffff',
+                    fontSize: '0.74rem', textAlign: 'left', cursor: 'pointer', display: 'flex', flexDirection: 'column'
+                  }}
+                >
+                  <span style={{ fontWeight: '700', color: '#0369a1' }}>📩 4. OS Reply Review</span>
+                  <span style={{ color: '#64748b', fontSize: '0.68rem' }}>os / os123</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleQuickFillRole('mo', 'mo123', 'MO')}
+                  style={{
+                    padding: '6px 8px', borderRadius: '6px', border: role === 'MO' && username === 'mo' ? '2px solid #b45309' : '1px solid #cbd5e1',
+                    background: role === 'MO' && username === 'mo' ? '#fffbeb' : '#ffffff',
+                    fontSize: '0.74rem', textAlign: 'left', cursor: 'pointer', display: 'flex', flexDirection: 'column'
+                  }}
+                >
+                  <span style={{ fontWeight: '700', color: '#92400e' }}>✅ 5. MO Approver</span>
+                  <span style={{ color: '#64748b', fontSize: '0.68rem' }}>mo / mo123</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleQuickFillRole('forwarder', 'forwarder123', 'FORWARDER')}
+                  style={{
+                    padding: '6px 8px', borderRadius: '6px', border: role === 'FORWARDER' && username === 'forwarder' ? '2px solid #dc2626' : '1px solid #cbd5e1',
+                    background: role === 'FORWARDER' && username === 'forwarder' ? '#fef2f2' : '#ffffff',
+                    fontSize: '0.74rem', textAlign: 'left', cursor: 'pointer', display: 'flex', flexDirection: 'column'
+                  }}
+                >
+                  <span style={{ fontWeight: '700', color: '#991b1b' }}>📧 6. Gmail Forward</span>
+                  <span style={{ color: '#64748b', fontSize: '0.68rem' }}>forwarder / forwarder123</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleQuickFillRole('dispatcher', 'dispatcher123', 'DISPATCHER')}
+                  style={{
+                    padding: '6px 8px', borderRadius: '6px', border: role === 'DISPATCHER' && username === 'dispatcher' ? '2px solid #16a34a' : '1px solid #cbd5e1',
+                    background: role === 'DISPATCHER' && username === 'dispatcher' ? '#f0fdf4' : '#ffffff',
+                    fontSize: '0.74rem', textAlign: 'left', cursor: 'pointer', display: 'flex', flexDirection: 'column'
+                  }}
+                >
+                  <span style={{ fontWeight: '700', color: '#166534' }}>📦 7. Dispatcher</span>
+                  <span style={{ color: '#64748b', fontSize: '0.68rem' }}>dispatcher / dispatcher123</span>
+                </button>
+              </div>
+
+              {/* Universal Common Login Option */}
+              <div style={{
+                background: '#f0fdf4',
+                border: '1px solid #86efac',
+                borderRadius: '6px',
+                padding: '0.5rem 0.75rem',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                fontSize: '0.8rem',
+                flexWrap: 'wrap',
+                gap: '0.5rem'
+              }}>
+                <div>
+                  <span style={{ fontWeight: '700', color: '#15803d' }}>🌐 Universal All-Access:</span>{' '}
+                  <code style={{ fontWeight: '700', color: '#166534' }}>letter@gmail.com</code> / <code style={{ fontWeight: '700', color: '#166534' }}>letter</code>
                 </div>
                 <button
                   type="button"
-                  onClick={handleQuickFillCommon}
+                  onClick={() => handleQuickFillRole('letter@gmail.com', 'letter', 'ALL')}
                   style={{
                     background: '#16a34a',
                     color: '#ffffff',
                     border: 'none',
-                    borderRadius: '6px',
-                    padding: '4px 10px',
-                    fontSize: '0.78rem',
+                    borderRadius: '4px',
+                    padding: '3px 8px',
+                    fontSize: '0.74rem',
                     cursor: 'pointer',
-                    fontWeight: '700',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '4px'
+                    fontWeight: '700'
                   }}
                 >
-                  ⚡ Quick Fill
+                  Fill All Access
                 </button>
-              </div>
-
-              <div style={{ display: 'grid', gridTemplateColumns: '1.1fr 0.9fr', gap: '0.5rem', background: '#ffffff', padding: '0.5rem 0.75rem', borderRadius: '6px', border: '1px solid #dcfce7', fontSize: '0.84rem' }}>
-                <div>
-                  <span style={{ color: '#64748b', fontSize: '0.72rem', display: 'block' }}>Username:</span>
-                  <code style={{ color: '#047857', fontWeight: '700' }}>letter@gmail.com</code>
-                </div>
-                <div>
-                  <span style={{ color: '#64748b', fontSize: '0.72rem', display: 'block' }}>Password:</span>
-                  <code style={{ color: '#047857', fontWeight: '700' }}>letter</code>
-                </div>
-              </div>
-
-              <div style={{ fontSize: '0.73rem', color: '#15803d', marginTop: '0.45rem', lineHeight: '1.3' }}>
-                ✓ Access all 7 workflow roles: Clerk, OS, Assistant (A1-A3), MO Approver, Gmail & Dispatcher.
               </div>
             </div>
 
@@ -542,6 +693,9 @@ const LettersLoginPage = () => {
                       fontWeight: '500'
                     }}
                   >
+                    {/* All Access Option */}
+                    <option value="ALL">🌐 Administrator – All Access (முழு 7 நிலைகள்)</option>
+
                     {/* Step 1 — Entry */}
                     <optgroup label="📥 Step 1 · Beginning Employee">
                       <option value="CLERK">Clerk – Letter Entry (Beginning Employee)</option>

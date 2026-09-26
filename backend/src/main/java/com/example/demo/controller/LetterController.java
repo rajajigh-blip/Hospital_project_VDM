@@ -51,17 +51,22 @@ public class LetterController {
     @PostMapping("/login")
     public ResponseEntity<?> login(@RequestBody Map<String, String> credentials) {
         try {
+            String requestedRole = credentials.get("role");
             LetterAccess access = letterService.login(credentials.get("username"), credentials.get("password"));
             if (access != null) {
-                String token = jwtUtils.generateToken(access.getUsername(), access.getRole());
+                String effectiveRole = access.getRole();
+                if ("ALL".equalsIgnoreCase(effectiveRole) && requestedRole != null && !requestedRole.isEmpty() && !"ALL".equalsIgnoreCase(requestedRole)) {
+                    effectiveRole = requestedRole;
+                }
+                String token = jwtUtils.generateToken(access.getUsername(), effectiveRole);
                 return ResponseEntity.ok(Map.of(
                         "success", true,
                         "token", token,
                         "username", access.getUsername(),
-                        "role", access.getRole()
+                        "role", effectiveRole
                 ));
             } else {
-                return ResponseEntity.badRequest().body(Map.of("success", false, "message", "Invalid Username"));
+                return ResponseEntity.badRequest().body(Map.of("success", false, "message", "Invalid Username or Password"));
             }
         } catch (RuntimeException e) {
             return ResponseEntity.badRequest().body(Map.of("success", false, "message", e.getMessage()));
@@ -218,7 +223,7 @@ public class LetterController {
         }
     }
 
-    @PreAuthorize("hasRole('CLERK')")
+    @PreAuthorize("hasAnyRole('CLERK','ALL','ADMIN')")
     @PatchMapping("/{id}/forward-os")
     public ResponseEntity<?> forwardToOs(@PathVariable Long id, @RequestBody Map<String, String> payload) {
         try {
@@ -228,7 +233,7 @@ public class LetterController {
         }
     }
 
-    @PreAuthorize("hasRole('OS')")
+    @PreAuthorize("hasAnyRole('OS','ALL','ADMIN')")
     @PatchMapping("/{id}/assign")
     public ResponseEntity<?> assignAssistant(@PathVariable Long id, @RequestBody Map<String, String> payload) {
         try {
@@ -239,7 +244,7 @@ public class LetterController {
         }
     }
 
-    @PreAuthorize("hasAnyRole('ASSISTANT_A1','ASSISTANT_A2','ASSISTANT_A3')")
+    @PreAuthorize("hasAnyRole('ASSISTANT_A1','ASSISTANT_A2','ASSISTANT_A3','ASSISTANT_A4','ALL','ADMIN')")
     @PostMapping("/{id}/draft")
     public ResponseEntity<?> saveDraftReply(@PathVariable Long id, @RequestBody Map<String, Object> payload) {
         try {
@@ -275,7 +280,7 @@ public class LetterController {
         }
     }
 
-    @PreAuthorize("hasRole('OS')")
+    @PreAuthorize("hasAnyRole('OS','ALL','ADMIN')")
     @PatchMapping("/{id}/forward-mo")
     public ResponseEntity<?> forwardToMo(@PathVariable Long id, @RequestBody Map<String, String> payload) {
         try {
@@ -285,7 +290,7 @@ public class LetterController {
         }
     }
 
-    @PreAuthorize("hasRole('MO')")
+    @PreAuthorize("hasAnyRole('MO','ALL','ADMIN')")
     @PatchMapping("/{id}/approve")
     public ResponseEntity<?> moApprove(@PathVariable Long id, @RequestBody Map<String, Object> payload) {
         try {
@@ -298,7 +303,7 @@ public class LetterController {
         }
     }
 
-    @PreAuthorize("hasAnyRole('ASSISTANT_A1','ASSISTANT_A2','ASSISTANT_A3')")
+    @PreAuthorize("hasAnyRole('ASSISTANT_A1','ASSISTANT_A2','ASSISTANT_A3','ASSISTANT_A4','FORWARDER','DISPATCHER','ALL','ADMIN')")
     @PostMapping(value = "/{id}/dispatch", consumes = {"multipart/form-data"})
     public ResponseEntity<?> dispatchLetter(
             @PathVariable Long id,
@@ -319,8 +324,27 @@ public class LetterController {
     }
 
     @GetMapping
-    public ResponseEntity<?> getAllLetters() {
-        return ResponseEntity.ok(Map.of("success", true, "data", letterService.getAllLetters()));
+    public ResponseEntity<?> getAllLetters(
+            @RequestHeader(value = "Authorization", required = false) String authHeader,
+            @RequestParam(value = "role", required = false) String queryRole) {
+        String effectiveRole = "ALL";
+        String effectiveUsername = null;
+
+        if (authHeader != null && authHeader.startsWith("Bearer ")) {
+            String token = authHeader.substring(7);
+            if (jwtUtils.validateToken(token)) {
+                effectiveRole = jwtUtils.getRoleFromToken(token);
+                effectiveUsername = jwtUtils.getUsernameFromToken(token);
+            }
+        }
+
+        // Allow query param override only for ALL / ADMIN caller
+        if (("ALL".equalsIgnoreCase(effectiveRole) || "ADMIN".equalsIgnoreCase(effectiveRole))
+                && queryRole != null && !queryRole.isEmpty() && !"ALL".equalsIgnoreCase(queryRole)) {
+            effectiveRole = queryRole;
+        }
+
+        return ResponseEntity.ok(Map.of("success", true, "data", letterService.getLettersForRole(effectiveRole, effectiveUsername)));
     }
     
     @GetMapping("/{id}/reply")

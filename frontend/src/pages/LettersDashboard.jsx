@@ -49,15 +49,17 @@ const LettersDashboard = () => {
     const storedUser = sessionStorage.getItem('letterUsername') || 'letter@gmail.com';
     setRole(storedRole);
     setUsername(storedUser);
-    fetchLetters();
+    fetchLetters(storedRole);
   }, [navigate, activeTab]);
 
-  const isAllAccess = role === 'ALL' || role === 'ADMIN' || (username && username.toLowerCase().includes('letter'));
+  const isAllAccess = role === 'ALL' || role === 'ADMIN';
 
-  const fetchLetters = async () => {
+  const fetchLetters = async (roleToFetch) => {
     try {
+      const activeRole = roleToFetch || role;
       const token = localStorage.getItem('lettersToken');
-      const response = await fetch(`${API_BASE_URL}/api/letters`, {
+      const roleParam = activeRole && activeRole !== 'ALL' ? `?role=${encodeURIComponent(activeRole)}` : '';
+      const response = await fetch(`${API_BASE_URL}/api/letters${roleParam}`, {
         headers: {
           'Authorization': `Bearer ${token}`
         }
@@ -85,6 +87,18 @@ const LettersDashboard = () => {
     sessionStorage.setItem('letterActiveStep', stepId);
   };
 
+  const filteredLetters = letters.filter(l => {
+    if (isAllAccess) return true;
+    if (role === 'CLERK') return l.status === 'ENTRY';
+    if (role === 'OS') return ['OS_REVIEW', 'OS_REPLY_REVIEW', 'PROCESSING'].includes(l.status);
+    if (role === 'OS_REPLY') return l.status === 'OS_REPLY_REVIEW';
+    if (role.startsWith('ASSISTANT_')) return l.assignedAssistant === role;
+    if (role === 'MO') return l.status === 'MO_APPROVAL';
+    if (role === 'FORWARDER') return l.status === 'DISPATCH_PENDING';
+    if (role === 'DISPATCHER') return ['DISPATCH_PENDING', 'COMPLETED'].includes(l.status);
+    return true;
+  });
+
   const renderWorkspace = () => {
     if (activeTab === 'completed') {
       return (
@@ -92,7 +106,7 @@ const LettersDashboard = () => {
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
             <h2 style={{ margin: 0, fontSize: '1.25rem', color: '#0f172a' }}>Completed / Dispatched Archive</h2>
             <span style={{ fontSize: '0.85rem', color: '#64748b' }}>
-              Total Completed: <strong>{letters.filter(l => l.status === 'COMPLETED').length}</strong>
+              Total Completed: <strong>{filteredLetters.filter(l => l.status === 'COMPLETED').length}</strong>
             </span>
           </div>
           <div className="table-wrapper">
@@ -106,7 +120,7 @@ const LettersDashboard = () => {
                 </tr>
               </thead>
               <tbody>
-                {letters.filter(l => l.status === 'COMPLETED').map(l => (
+                {filteredLetters.filter(l => l.status === 'COMPLETED').map(l => (
                   <tr key={l.id}>
                     <td>{l.letterNo}</td>
                     <td>{l.subject}</td>
@@ -114,7 +128,7 @@ const LettersDashboard = () => {
                     <td><span className="status-badge" style={{background: '#e0e7ff', color: '#4338ca'}}>Completed</span></td>
                   </tr>
                 ))}
-                {letters.filter(l => l.status === 'COMPLETED').length === 0 && (
+                {filteredLetters.filter(l => l.status === 'COMPLETED').length === 0 && (
                   <tr><td colSpan="4" className="text-center" style={{ padding: '2rem' }}>No completed letters found.</td></tr>
                 )}
               </tbody>
@@ -223,18 +237,18 @@ const LettersDashboard = () => {
     }
 
     // ── SPECIFIC SINGLE ROLE ROUTING ──
-    if (role === 'CLERK') return <ClerkWorkspace username={username} letters={letters} fetchLetters={fetchLetters} />;
-    if (role === 'OS') return <OsWorkspace username={username} letters={letters} fetchLetters={fetchLetters} />;
+    if (role === 'CLERK') return <ClerkWorkspace username={username} letters={filteredLetters} fetchLetters={fetchLetters} />;
+    if (role === 'OS' || role === 'OS_REPLY') return <OsWorkspace username={username} letters={filteredLetters} fetchLetters={fetchLetters} />;
     
     if (role.startsWith('ASSISTANT')) {
       if (activeTab === 'dispatch') {
-        return <DispatchWorkspace username={username} role={role} letters={letters} fetchLetters={fetchLetters} />;
+        return <DispatchWorkspace username={username} role={role} letters={filteredLetters} fetchLetters={fetchLetters} />;
       }
-      return <AssistantWorkspace username={username} role={role} letters={letters} fetchLetters={fetchLetters} prepareNewLetterTrigger={prepareNewLetterTrigger} />;
+      return <AssistantWorkspace username={username} role={role} letters={filteredLetters} fetchLetters={fetchLetters} prepareNewLetterTrigger={prepareNewLetterTrigger} />;
     }
     
-    if (role === 'MO') return <MoWorkspace username={username} letters={letters} fetchLetters={fetchLetters} />;
-    if (role === 'DISPATCHER' || role === 'FORWARDER') return <DispatchWorkspace username={username} role={role} letters={letters} fetchLetters={fetchLetters} />;
+    if (role === 'MO') return <MoWorkspace username={username} letters={filteredLetters} fetchLetters={fetchLetters} />;
+    if (role === 'DISPATCHER' || role === 'FORWARDER') return <DispatchWorkspace username={username} role={role} letters={filteredLetters} fetchLetters={fetchLetters} />;
 
     return <div>Invalid Role: {role}</div>;
   };
@@ -296,9 +310,11 @@ const LettersDashboard = () => {
             <>
               <button className={`nav-btn ${activeTab === 'workspace' ? 'active' : ''}`} onClick={() => setActiveTab('workspace')}>
                 {role === 'CLERK' && <><Upload size={20} /> Clerk Entry</>}
-                {role === 'OS' && <><UserCheck size={20} /> OS Review</>}
-                {role.startsWith('ASSISTANT') && <><Edit3 size={20} /> Process File</>}
-                {role === 'MO' && <><CheckCircle size={20} /> Final Approval</>}
+                {(role === 'OS' || role === 'OS_REPLY') && <><UserCheck size={20} /> OS Review & Approvals</>}
+                {role.startsWith('ASSISTANT') && <><Edit3 size={20} /> Process File ({role.replace('ASSISTANT_', 'Assistant ')})</>}
+                {role === 'MO' && <><CheckCircle size={20} /> MO Final Approval</>}
+                {role === 'FORWARDER' && <><Send size={20} /> Gmail Forward Queue</>}
+                {role === 'DISPATCHER' && <><Send size={20} /> Final Outward Dispatch</>}
               </button>
 
               {role.startsWith('ASSISTANT') && (

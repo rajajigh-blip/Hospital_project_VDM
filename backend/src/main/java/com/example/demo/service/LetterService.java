@@ -39,13 +39,15 @@ public class LetterService {
     public void seedDefaultUsers() {
         createOrUpdateCommonUser("letter@gmail.com", "letter", "ALL");
         createOrUpdateCommonUser("letter", "letter", "ALL");
-        createIfNotFound("clerk", "clerk123", "CLERK");
-        createIfNotFound("os", "os123", "OS");
-        createIfNotFound("mo", "mo123", "MO");
-        createIfNotFound("a1", "a1123", "ASSISTANT_A1");
-        createIfNotFound("a2", "a2123", "ASSISTANT_A2");
-        createIfNotFound("a3", "a3123", "ASSISTANT_A3");
-        createIfNotFound("a4", "a4123", "ASSISTANT_A4");
+        createOrUpdateUser("clerk", "clerk123", "CLERK", "Letter Entry Clerk");
+        createOrUpdateUser("os", "os123", "OS", "Office Superintendent");
+        createOrUpdateUser("mo", "mo123", "MO", "Medical Officer Approver");
+        createOrUpdateUser("a1", "a1123", "ASSISTANT_A1", "Reply Assistant A1");
+        createOrUpdateUser("a2", "a2123", "ASSISTANT_A2", "Reply Assistant A2");
+        createOrUpdateUser("a3", "a3123", "ASSISTANT_A3", "Reply Assistant A3");
+        createOrUpdateUser("a4", "a4123", "ASSISTANT_A4", "Reply Assistant A4");
+        createOrUpdateUser("forwarder", "forwarder123", "FORWARDER", "Gmail Forwarder");
+        createOrUpdateUser("dispatcher", "dispatcher123", "DISPATCHER", "Outward Dispatcher");
     }
 
     private void createOrUpdateCommonUser(String username, String password, String role) {
@@ -60,15 +62,16 @@ public class LetterService {
         accessRepository.save(user);
     }
 
-    private void createIfNotFound(String username, String password, String role) {
-        if (accessRepository.findByUsername(username).isEmpty()) {
-            LetterAccess user = new LetterAccess();
-            user.setUsername(username);
-            user.setPassword(passwordEncoder.encode(password));
-            user.setRole(role);
-            user.setStatus("ACTIVE");
-            accessRepository.save(user);
-        }
+    private void createOrUpdateUser(String username, String password, String role, String displayName) {
+        Optional<LetterAccess> existing = accessRepository.findByUsername(username);
+        LetterAccess user = existing.orElseGet(LetterAccess::new);
+        user.setUsername(username);
+        user.setPassword(passwordEncoder.encode(password));
+        user.setRole(role);
+        user.setStatus("ACTIVE");
+        user.setEmail(username.contains("@") ? username : username + "@ghvdm.org");
+        user.setName(displayName);
+        accessRepository.save(user);
     }
 
     public LetterAccess register(String username, String password, String role, String name, String section, String email, String phone) {
@@ -350,6 +353,40 @@ public class LetterService {
     
     public List<HospitalLetter> getAllLetters() {
         return letterRepository.findAll();
+    }
+
+    public List<HospitalLetter> getLettersForRole(String role, String username) {
+        if (role == null || "ALL".equalsIgnoreCase(role) || "ADMIN".equalsIgnoreCase(role)) {
+            return letterRepository.findAll();
+        }
+
+        switch (role.toUpperCase()) {
+            case "CLERK":
+                return letterRepository.findByStatus("ENTRY");
+            case "OS":
+                return letterRepository.findByStatusIn(List.of("OS_REVIEW", "OS_REPLY_REVIEW", "PROCESSING"));
+            case "OS_REPLY":
+                return letterRepository.findByStatus("OS_REPLY_REVIEW");
+            case "ASSISTANT_A1":
+                return letterRepository.findByAssignedAssistant("ASSISTANT_A1");
+            case "ASSISTANT_A2":
+                return letterRepository.findByAssignedAssistant("ASSISTANT_A2");
+            case "ASSISTANT_A3":
+                return letterRepository.findByAssignedAssistant("ASSISTANT_A3");
+            case "ASSISTANT_A4":
+                return letterRepository.findByAssignedAssistant("ASSISTANT_A4");
+            case "MO":
+                return letterRepository.findByStatus("MO_APPROVAL");
+            case "FORWARDER":
+                return letterRepository.findByStatus("DISPATCH_PENDING");
+            case "DISPATCHER":
+                return letterRepository.findByStatusIn(List.of("DISPATCH_PENDING", "COMPLETED"));
+            default:
+                if (role.startsWith("ASSISTANT_")) {
+                    return letterRepository.findByAssignedAssistant(role);
+                }
+                return letterRepository.findAll();
+        }
     }
 
     public List<HospitalLetter> getLettersByStatus(String status) {

@@ -93,22 +93,74 @@ const OsWorkspace = ({ username, letters, fetchLetters }) => {
   };
 
   const pendingLetters = letters.filter(l => l.status === 'OS_REVIEW');
+  const replyLetters = letters.filter(l => l.status === 'OS_REPLY_REVIEW');
+
+  const handleForwardToMo = async (letterId) => {
+    const confirmed = await showConfirm('Forward to MO', 'Forward this assistant reply draft to MO for final approval?');
+    if (!confirmed) return;
+    try {
+      const token = localStorage.getItem('lettersToken');
+      const res = await fetch(`${API_BASE_URL}/api/letters/${letterId}/forward-mo`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+        body: JSON.stringify({ username })
+      });
+      const data = await res.json();
+      if (data.success) {
+        showToast('Draft forwarded to MO for approval!', 'success');
+        fetchLetters();
+      } else {
+        showToast(data.message || 'Failed to forward to MO', 'error');
+      }
+    } catch {
+      showToast('Error forwarding to MO', 'error');
+    }
+  };
 
   return (
     <div className="workspace-container">
 
       {/* ── Tab Navigation ── */}
-      <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '1.5rem', borderBottom: '2px solid #e2e8f0', paddingBottom: '0' }}>
+      <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '1.5rem', borderBottom: '2px solid #e2e8f0', paddingBottom: '0', flexWrap: 'wrap' }}>
         <button
           onClick={() => setActiveTab('letters')}
           style={{
             padding: '0.6rem 1.2rem', border: 'none', background: 'none', cursor: 'pointer',
             borderBottom: activeTab === 'letters' ? '3px solid #3b82f6' : '3px solid transparent',
             color: activeTab === 'letters' ? '#3b82f6' : '#64748b',
-            fontWeight: activeTab === 'letters' ? '700' : '400', fontSize: '0.95rem'
+            fontWeight: activeTab === 'letters' ? '700' : '400', fontSize: '0.95rem',
+            display: 'flex', alignItems: 'center', gap: '0.4rem'
           }}
         >
-          📄 Letter Review
+          📥 Step 2: Clerk Received
+          {pendingLetters.length > 0 && (
+            <span style={{
+              background: '#0284c7', color: 'white', borderRadius: '999px',
+              padding: '0 6px', fontSize: '0.72rem', fontWeight: '700'
+            }}>
+              {pendingLetters.length}
+            </span>
+          )}
+        </button>
+        <button
+          onClick={() => setActiveTab('replies')}
+          style={{
+            padding: '0.6rem 1.2rem', border: 'none', background: 'none', cursor: 'pointer',
+            borderBottom: activeTab === 'replies' ? '3px solid #3b82f6' : '3px solid transparent',
+            color: activeTab === 'replies' ? '#3b82f6' : '#64748b',
+            fontWeight: activeTab === 'replies' ? '700' : '400', fontSize: '0.95rem',
+            display: 'flex', alignItems: 'center', gap: '0.4rem'
+          }}
+        >
+          📩 Step 4: Assistant Replies
+          {replyLetters.length > 0 && (
+            <span style={{
+              background: '#8b5cf6', color: 'white', borderRadius: '999px',
+              padding: '0 6px', fontSize: '0.72rem', fontWeight: '700'
+            }}>
+              {replyLetters.length}
+            </span>
+          )}
         </button>
         <button
           onClick={() => setActiveTab('approvals')}
@@ -120,7 +172,7 @@ const OsWorkspace = ({ username, letters, fetchLetters }) => {
             display: 'flex', alignItems: 'center', gap: '0.4rem'
           }}
         >
-          👤 Pending Approvals
+          👤 Registration Approvals
           {pendingUsers.length > 0 && (
             <span style={{
               background: '#ef4444', color: 'white', borderRadius: '999px',
@@ -177,6 +229,59 @@ const OsWorkspace = ({ username, letters, fetchLetters }) => {
                 ))}
                 {pendingLetters.length === 0 && (
                   <tr><td colSpan="10" className="text-center">No letters waiting for OS Review.</td></tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+
+      {/* ── STEP 4: ASSISTANT REPLY REVIEW TAB ── */}
+      {activeTab === 'replies' && (
+        <>
+          <h2>Step 4: Assistant Reply Review Workspace</h2>
+          <p style={{ color: '#64748b', marginBottom: '1rem', fontSize: '0.9rem' }}>
+            Review replies prepared by Assistants (A1, A2, A3) and forward to Medical Officer (MO) for final approval.
+          </p>
+          <div className="table-wrapper">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Letter No</th>
+                  <th>Received Date</th>
+                  <th>Sender</th>
+                  <th>Subject</th>
+                  <th>Assigned Assistant</th>
+                  <th>Status</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {replyLetters.map(l => (
+                  <tr key={l.id}>
+                    <td><strong>{l.letterNo || '-'}</strong></td>
+                    <td>{l.date || '-'}</td>
+                    <td>{l.receivedFromAddress || '-'}</td>
+                    <td>{l.subject || '-'}</td>
+                    <td>
+                      <span className="status-badge" style={{ background: '#e0e7ff', color: '#4338ca', fontWeight: '700' }}>
+                        {l.assignedAssistant || 'ASSISTANT'}
+                      </span>
+                    </td>
+                    <td><span className="status-badge" style={{ background: '#fef3c7', color: '#b45309' }}>Reply Ready</span></td>
+                    <td>
+                      <button
+                        className="btn btn-primary btn-small"
+                        style={{ backgroundColor: '#1d4ed8', color: '#fff', fontWeight: '700' }}
+                        onClick={() => handleForwardToMo(l.id)}
+                      >
+                        🚀 Forward to MO
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+                {replyLetters.length === 0 && (
+                  <tr><td colSpan="7" className="text-center" style={{ padding: '2rem', color: '#64748b' }}>No reply drafts currently awaiting OS review.</td></tr>
                 )}
               </tbody>
             </table>
