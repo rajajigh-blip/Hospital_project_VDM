@@ -57,6 +57,17 @@ const formatTime12 = (timeStr) => {
   return `${hours}:${minutes} ${ampm}`;
 };
 
+// Helper to format ISO date YYYY-MM-DD to DD/MM/YYYY
+const formatDateDDMMYYYY = (isoDateStr) => {
+  if (!isoDateStr) return '';
+  const parts = String(isoDateStr).trim().split('-');
+  if (parts.length === 3) {
+    const [y, m, d] = parts;
+    return `${d}/${m}/${y}`;
+  }
+  return isoDateStr;
+};
+
 export default function PatientSummaryDashboard() {
   const navigate = useNavigate();
   const location = useLocation();
@@ -194,12 +205,28 @@ export default function PatientSummaryDashboard() {
         setDischargeData(null);
       }
 
-      // 3. Initialize or load clinical record (with 3-shifts per day)
+      // 3. Initialize or load clinical record (with 3-shifts per day & discharge)
       const record = loadPatientClinicalRecord(
         foundPatient.patientId || lookupId,
         foundPatient.admissionDate,
         foundDischarge?.dischargeDate
       );
+
+      // Pre-fill discharge if loaded from server and not already set
+      if (foundDischarge && record.discharge && !record.discharge.dischargeDate) {
+        record.discharge = {
+          ...record.discharge,
+          isDischarged: true,
+          dischargeDate: foundDischarge.dischargeDate || '',
+          dischargeType: foundDischarge.dischargeType || 'Normal Discharge',
+          dischargeTime: foundDischarge.dischargeTime || '',
+          dischargeWard: foundDischarge.dischargeWard || foundPatient.wardName || '',
+          dischargeNumber: foundDischarge.dischargeNumber || '',
+          conditionAtDischarge: 'Stable / Improved',
+          summary: foundDischarge.summary || ''
+        };
+      }
+
       setClinicalRecord(record);
       setSelectedDayIndex(1);
       setAuditList(getPatientAuditHistory(foundPatient.patientId || lookupId));
@@ -393,15 +420,18 @@ export default function PatientSummaryDashboard() {
       text += invStrs.join('; ') + '. ';
     }
 
-    if (dischargeData && dischargeData.dischargeDate) {
-      const disDate = dischargeData.dischargeDate;
-      const disTime = dischargeData.dischargeTime ? formatTime12(dischargeData.dischargeTime) : '';
-      const disType = dischargeData.dischargeType || 'Normal Discharge';
-      const disWard = dischargeData.dischargeWard || ward;
-      const disNo = dischargeData.dischargeNumber ? ` under Discharge Registry No. ${dischargeData.dischargeNumber}` : '';
-      const disSummary = dischargeData.summary ? ` Inpatient Clinical Summary / Physician Remarks: "${dischargeData.summary}".` : '';
+    const dis = clinicalRecord?.discharge?.dischargeDate ? clinicalRecord.discharge : dischargeData;
+    if (dis && dis.dischargeDate) {
+      const disDate = formatDateDDMMYYYY(dis.dischargeDate);
+      const disTime = dis.dischargeTime ? formatTime12(dis.dischargeTime) : '';
+      const disType = dis.dischargeType || 'Normal Discharge';
+      const disWard = dis.dischargeWard || ward;
+      const disNo = dis.dischargeNumber ? ` under Discharge Registry No. ${dis.dischargeNumber}` : '';
+      const disCond = dis.conditionAtDischarge ? ` Clinical Condition at Discharge: ${dis.conditionAtDischarge}.` : '';
+      const disSummary = dis.summary ? ` Physician Discharge Summary / Remarks: "${dis.summary}".` : '';
+      const disAdvice = dis.dischargeAdvice ? ` Discharge Advice & Take-Home Medications: "${dis.dischargeAdvice}".` : '';
 
-      text += `DISCHARGE & CLINICAL DISPOSITION: Following ${days.length} days of inpatient clinical care and clinical stabilization, the patient was formally discharged from ${disWard} on ${disDate}${disTime ? ` at ${disTime}` : ''}${disNo} with discharge disposition documented as "${disType}".${disSummary} Comprehensive discharge advice was imparted regarding take-home medication compliance, rest, hydration, nutrition, wound care, and immediate red-flag signs requiring hospital re-admission.`;
+      text += `DISCHARGE & CLINICAL DISPOSITION: Following ${days.length} days of inpatient clinical care and clinical stabilization, the patient was formally discharged from ${disWard} on ${disDate}${disTime ? ` at ${disTime}` : ''}${disNo} with discharge disposition documented as "${disType}".${disCond}${disSummary}${disAdvice} Comprehensive discharge advice was imparted regarding take-home medication compliance, rest, hydration, nutrition, wound care, and immediate red-flag signs requiring hospital re-admission.`;
     } else {
       text += `CURRENT IN-PATIENT STATUS: As of the present evaluation, the patient continues under active inpatient medical care and surveillance in ${ward}. Tri-shift clinical monitoring, medication administration, and vital parameter evaluations remain ongoing under attending hospital staff.`;
     }
@@ -1062,6 +1092,14 @@ export default function PatientSummaryDashboard() {
                 onClick={() => setEntryTab('AUDIT')}
               >
                 <History size={17} /> 5. Audit History ({auditList.length})
+              </button>
+
+              <button 
+                type="button" 
+                className={`summary-tab-btn ${entryTab === 'DISCHARGE' ? 'active' : ''}`}
+                onClick={() => setEntryTab('DISCHARGE')}
+              >
+                <LogOut size={17} /> 6. Discharge
               </button>
             </div>
 
@@ -1987,6 +2025,227 @@ export default function PatientSummaryDashboard() {
                     </tbody>
                   </table>
                 )}
+              </div>
+            )}
+
+            {/* ENTRY TAB 6: DISCHARGE */}
+            {entryTab === 'DISCHARGE' && (
+              <div className="summary-panel-card">
+                <div className="summary-section-heading">
+                  <LogOut size={20} color="#059669" />
+                  6. Discharge Details & Disposition
+                </div>
+
+                <div className="summary-form-row">
+                  <div className="summary-form-group">
+                    <label className="summary-form-label">
+                      Discharge Date (dd/mm/yyyy)
+                    </label>
+                    <input 
+                      type="date"
+                      className="summary-form-input"
+                      value={clinicalRecord.discharge?.dischargeDate || ''}
+                      onChange={(e) => {
+                        const newDate = e.target.value;
+                        const updatedDischarge = {
+                          ...(clinicalRecord.discharge || {}),
+                          dischargeDate: newDate,
+                          isDischarged: !!newDate
+                        };
+                        setClinicalRecord({
+                          ...clinicalRecord,
+                          discharge: updatedDischarge
+                        });
+                      }}
+                    />
+                    {clinicalRecord.discharge?.dischargeDate && (
+                      <small style={{ color: '#0284c7', fontWeight: '600', marginTop: '0.35rem', display: 'block' }}>
+                        Selected Date: {formatDateDDMMYYYY(clinicalRecord.discharge.dischargeDate)} (DD/MM/YYYY)
+                      </small>
+                    )}
+                  </div>
+
+                  <div className="summary-form-group">
+                    <label className="summary-form-label">
+                      Discharge Type
+                    </label>
+                    <select
+                      className="summary-form-select"
+                      value={clinicalRecord.discharge?.dischargeType || 'Normal Discharge'}
+                      onChange={(e) => {
+                        const updatedDischarge = {
+                          ...(clinicalRecord.discharge || {}),
+                          dischargeType: e.target.value
+                        };
+                        setClinicalRecord({
+                          ...clinicalRecord,
+                          discharge: updatedDischarge
+                        });
+                      }}
+                    >
+                      <option value="Normal Discharge">Normal Discharge</option>
+                      <option value="Abscond">Abscond</option>
+                      <option value="LAMA (Left Against Medical Advice)">LAMA (Left Against Medical Advice)</option>
+                      <option value="Referred to Higher Centre">Referred to Higher Centre</option>
+                      <option value="Death">Death</option>
+                      <option value="Discharged on Request">Discharged on Request</option>
+                      <option value="Transferred to Other Hospital">Transferred to Other Hospital</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="summary-form-row">
+                  <div className="summary-form-group">
+                    <label className="summary-form-label">Discharge Time</label>
+                    <input 
+                      type="time"
+                      className="summary-form-input"
+                      value={clinicalRecord.discharge?.dischargeTime || ''}
+                      onChange={(e) => {
+                        const updatedDischarge = {
+                          ...(clinicalRecord.discharge || {}),
+                          dischargeTime: e.target.value
+                        };
+                        setClinicalRecord({
+                          ...clinicalRecord,
+                          discharge: updatedDischarge
+                        });
+                      }}
+                    />
+                  </div>
+
+                  <div className="summary-form-group">
+                    <label className="summary-form-label">Discharge Ward</label>
+                    <input 
+                      type="text"
+                      className="summary-form-input"
+                      placeholder="e.g. Male Ward-1, Children Ward"
+                      value={clinicalRecord.discharge?.dischargeWard || patientData?.wardName || ''}
+                      onChange={(e) => {
+                        const updatedDischarge = {
+                          ...(clinicalRecord.discharge || {}),
+                          dischargeWard: e.target.value
+                        };
+                        setClinicalRecord({
+                          ...clinicalRecord,
+                          discharge: updatedDischarge
+                        });
+                      }}
+                    />
+                  </div>
+
+                  <div className="summary-form-group">
+                    <label className="summary-form-label">Discharge Registry Number</label>
+                    <input 
+                      type="text"
+                      className="summary-form-input"
+                      placeholder="e.g. GEN-7643, MAT-3743"
+                      value={clinicalRecord.discharge?.dischargeNumber || ''}
+                      onChange={(e) => {
+                        const updatedDischarge = {
+                          ...(clinicalRecord.discharge || {}),
+                          dischargeNumber: e.target.value
+                        };
+                        setClinicalRecord({
+                          ...clinicalRecord,
+                          discharge: updatedDischarge
+                        });
+                      }}
+                    />
+                  </div>
+                </div>
+
+                <div className="summary-form-row">
+                  <div className="summary-form-group">
+                    <label className="summary-form-label">Condition at Discharge</label>
+                    <select
+                      className="summary-form-select"
+                      value={clinicalRecord.discharge?.conditionAtDischarge || 'Stable / Improved'}
+                      onChange={(e) => {
+                        const updatedDischarge = {
+                          ...(clinicalRecord.discharge || {}),
+                          conditionAtDischarge: e.target.value
+                        };
+                        setClinicalRecord({
+                          ...clinicalRecord,
+                          discharge: updatedDischarge
+                        });
+                      }}
+                    >
+                      <option value="Cured / Recovered">Cured / Recovered</option>
+                      <option value="Relieved / Improved">Relieved / Improved</option>
+                      <option value="Stable / Improved">Stable / Improved</option>
+                      <option value="Unchanged">Unchanged</option>
+                      <option value="Guarded">Guarded</option>
+                      <option value="Expired">Expired</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="summary-form-group">
+                  <label className="summary-form-label">Discharge Advice & Take-Home Medications</label>
+                  <textarea 
+                    rows={3}
+                    className="summary-form-textarea"
+                    placeholder="Enter prescribed take-home medications, diet instructions, wound dressing, follow-up date, and warning signs..."
+                    value={clinicalRecord.discharge?.dischargeAdvice || ''}
+                    onChange={(e) => {
+                      const updatedDischarge = {
+                        ...(clinicalRecord.discharge || {}),
+                        dischargeAdvice: e.target.value
+                      };
+                      setClinicalRecord({
+                        ...clinicalRecord,
+                        discharge: updatedDischarge
+                      });
+                    }}
+                  />
+                </div>
+
+                <div className="summary-form-group">
+                  <label className="summary-form-label">Physician Discharge Notes / Clinical Remarks</label>
+                  <textarea 
+                    rows={3}
+                    className="summary-form-textarea"
+                    placeholder="Physician's discharge evaluation remarks and final clinical summary..."
+                    value={clinicalRecord.discharge?.summary || ''}
+                    onChange={(e) => {
+                      const updatedDischarge = {
+                        ...(clinicalRecord.discharge || {}),
+                        summary: e.target.value
+                      };
+                      setClinicalRecord({
+                        ...clinicalRecord,
+                        discharge: updatedDischarge
+                      });
+                    }}
+                  />
+                </div>
+
+                <div className="summary-panel-footer">
+                  <button 
+                    type="button" 
+                    className="summary-save-btn"
+                    onClick={() => {
+                      const disDate = clinicalRecord.discharge?.dischargeDate;
+                      const disType = clinicalRecord.discharge?.dischargeType || 'Normal Discharge';
+                      if (disDate) {
+                        setDischargeData({
+                          ...(dischargeData || {}),
+                          dischargeDate: disDate,
+                          dischargeType: disType,
+                          dischargeTime: clinicalRecord.discharge?.dischargeTime || '',
+                          dischargeWard: clinicalRecord.discharge?.dischargeWard || patientData?.wardName || '',
+                          dischargeNumber: clinicalRecord.discharge?.dischargeNumber || '',
+                          summary: clinicalRecord.discharge?.summary || clinicalRecord.discharge?.dischargeAdvice || ''
+                        });
+                      }
+                      handleSaveClinicalRecord(`Discharge updated: Date ${formatDateDDMMYYYY(disDate)}, Type: ${disType}`);
+                    }}
+                  >
+                    <Save size={18} /> Save Discharge Details
+                  </button>
+                </div>
               </div>
             )}
           </div>

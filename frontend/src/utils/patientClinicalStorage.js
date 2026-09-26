@@ -136,12 +136,38 @@ export const loadPatientClinicalRecord = (patientId, admissionDate, dischargeDat
       },
       days: initialDays,
       investigations: [],
+      discharge: {
+        isDischarged: !!dischargeDate,
+        dischargeDate: dischargeDate || '',
+        dischargeTime: '',
+        dischargeType: 'Normal Discharge',
+        dischargeWard: '',
+        dischargeNumber: '',
+        conditionAtDischarge: 'Stable / Improved',
+        dischargeAdvice: '',
+        summary: ''
+      },
       createdAt: new Date().toISOString(),
       lastUpdatedAt: new Date().toISOString()
     };
 
     savePatientClinicalRecord(patientId, newRecord, 'Initial record creation');
     return newRecord;
+  }
+
+  // Ensure discharge field exists
+  if (!existing.discharge) {
+    existing.discharge = {
+      isDischarged: !!dischargeDate,
+      dischargeDate: dischargeDate || '',
+      dischargeTime: '',
+      dischargeType: 'Normal Discharge',
+      dischargeWard: '',
+      dischargeNumber: '',
+      conditionAtDischarge: 'Stable / Improved',
+      dischargeAdvice: '',
+      summary: ''
+    };
   }
 
   // Ensure all days up to daysCount exist
