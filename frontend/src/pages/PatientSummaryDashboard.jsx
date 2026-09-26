@@ -434,125 +434,157 @@ export default function PatientSummaryDashboard() {
     handleSaveClinicalRecord(`Logged ${newInv.type}: ${newInv.testName}`);
   };
 
-  // Synthesize Comprehensive Final Narrative Summary Paragraph
-  const getNarrativeSummary = () => {
-    if (!patientData) return '';
-    const name = patientData.patientName || 'Name not recorded';
-    const age = patientData.age !== undefined && patientData.age !== null ? `${patientData.age} years` : 'Age unrecorded';
-    const gender = patientData.gender ? String(patientData.gender).toLowerCase() : 'individual';
-    const ipNo = patientData.patientId || 'Unspecified';
-    const ward = patientData.wardName || 'Inpatient Ward';
-    const admDate = patientData.admissionDate || 'Unspecified date';
-    const admTime = patientData.admissionTime ? formatTime12(patientData.admissionTime) : '';
-    const caseType = patientData.caseType || 'Non-MLC';
-    const arNo = patientData.arNo ? ` (AR No: ${patientData.arNo})` : '';
-    const opNo = patientData.opNo ? ` (OP No: ${patientData.opNo})` : '';
-    const attender = patientData.motherName ? patientData.motherName : 'None listed';
-    const address = patientData.address ? patientData.address.replace(/[?]/g, '').trim() : 'Virudhachalam area';
-    const mobile = patientData.mobileNo ? ` Contact Mobile: ${patientData.mobileNo}.` : '';
-
-    let text = `Patient ${name}, a ${age} old ${gender} residing at ${address}, was admitted to Government Hospital, Virudhachalam on ${admDate}${admTime ? ` at ${admTime}` : ''} under ${ward}. The admission was officially registered under IP No. ${ipNo}${opNo}${arNo}. Case classification is ${caseType}. Attender / Primary Relative recorded as "${attender}".${mobile} `;
-
-    if (patientData.isNewborn) {
-      text += `This is a neonatal admission born on ${patientData.dateOfBirth || admDate} at ${patientData.timeOfBirth ? formatTime12(patientData.timeOfBirth) : 'recorded time'}. Clinical parameters at birth: Birth Weight ${patientData.birthWeight || 'N/A'} kg, Baby Length ${patientData.babyLength || 'N/A'} cm, Head Circumference ${patientData.headCircumference || 'N/A'} cm, Mode of Delivery: ${patientData.deliveryType || 'Normal'}. Mother IP Reference No: ${patientData.motherIpNo || 'N/A'}. `;
-    }
+  // Extract strictly typed / recorded Question-and-Answer items (NO auto-filled boilerplate)
+  const getStructuredQAList = () => {
+    if (!patientData) return [];
+    const qa = [];
 
     const diag = clinicalRecord?.diagnosis;
-    if (diag && (diag.identifiedDisease || diag.provisionalDiagnosis || diag.finalDiagnosis)) {
-      text += `CLINICAL DIAGNOSIS: Identified Disease: ${diag.identifiedDisease || 'Under Investigation'}; Provisional Diagnosis: ${diag.provisionalDiagnosis || 'Clinical observation'}; Final Diagnosis: ${diag.finalDiagnosis || 'Pending final evaluation'}. Current condition assessed as ${diag.currentClinicalCondition || 'Stable'}. ${diag.clinicalAssessment ? `Attending Physician Assessment: "${diag.clinicalAssessment}". ` : ''}`;
+    if (diag) {
+      if (diag.identifiedDisease && diag.identifiedDisease.trim()) {
+        qa.push({
+          question: 'அடையாளம் காணப்பட்ட நோய் (Identified Disease):',
+          answer: diag.identifiedDisease.trim()
+        });
+      }
+      if (diag.provisionalDiagnosis && diag.provisionalDiagnosis.trim()) {
+        qa.push({
+          question: 'தற்காலிக நோய் நிர்ணயம் (Provisional Diagnosis):',
+          answer: diag.provisionalDiagnosis.trim()
+        });
+      }
+      if (diag.finalDiagnosis && diag.finalDiagnosis.trim()) {
+        qa.push({
+          question: 'இறுதி நோய் நிர்ணயம் (Final Diagnosis):',
+          answer: diag.finalDiagnosis.trim()
+        });
+      }
+      if (diag.currentClinicalCondition && diag.currentClinicalCondition.trim()) {
+        qa.push({
+          question: 'தற்போதைய உடல் நிலை (Current Clinical Condition):',
+          answer: diag.currentClinicalCondition.trim()
+        });
+      }
+      if (diag.clinicalAssessment && diag.clinicalAssessment.trim()) {
+        qa.push({
+          question: 'மருத்துவரின் விரிவான மதிப்பீடு (Physician Clinical Assessment):',
+          answer: diag.clinicalAssessment.trim()
+        });
+      }
     }
 
     const plan = clinicalRecord?.treatmentPlan;
     if (plan) {
-      if (plan.todayTreatment) {
-        text += `TREATMENT PROTOCOL: ${plan.todayTreatment}. `;
+      if (plan.todayTreatment && plan.todayTreatment.trim()) {
+        qa.push({
+          question: 'சிகிச்சை நெறிமுறை (Treatment Protocol & Orders):',
+          answer: plan.todayTreatment.trim()
+        });
       }
-      const activeMeds = (plan.medicines || []).filter(m => m.name.trim());
+      const activeMeds = (plan.medicines || []).filter(m => m.name && m.name.trim());
       if (activeMeds.length > 0) {
-        const medListStr = activeMeds.map(m => `${m.name} (${m.dose || ''} ${m.route} ${m.frequency})`).join(', ');
-        text += `Prescribed Medications: ${medListStr}. `;
+        qa.push({
+          question: 'பரிந்துரைக்கப்பட்ட மருந்துகள் (Prescribed Medications):',
+          answer: activeMeds.map(m => `${m.name.trim()} (${m.dose || ''} ${m.route || ''} ${m.frequency || ''})`.trim()).join(', ')
+        });
       }
-      if (plan.doctorInstructions) {
-        text += `Physician Instructions: "${plan.doctorInstructions}". `;
+      if (plan.doctorInstructions && plan.doctorInstructions.trim()) {
+        qa.push({
+          question: 'மருத்துவர் வழிகாட்டுதல் (Doctor Instructions):',
+          answer: plan.doctorInstructions.trim()
+        });
       }
     }
 
     const days = clinicalRecord?.days || [];
-    if (days.length > 0) {
-      text += `INPATIENT TREATMENT COURSE & SHIFT MONITORING (${days.length} Days of Hospitalization): `;
-      const shiftNotes = [];
-      days.forEach((d) => {
-        const m = d.shifts?.morning;
-        const a = d.shifts?.afternoon;
-        const n = d.shifts?.night;
-        const dayPieces = [];
+    days.forEach((d) => {
+      ['morning', 'afternoon', 'night'].forEach((shiftKey) => {
+        const shift = d.shifts?.[shiftKey];
+        if (!shift) return;
+        const shiftLabel = shiftKey === 'morning' ? 'Morning Shift (காலை)' : shiftKey === 'afternoon' ? 'Afternoon Shift (மதியம்)' : 'Night Shift (இரவு)';
+        const parts = [];
+        if (shift.bloodPressure && shift.bloodPressure.trim()) parts.push(`BP: ${shift.bloodPressure.trim()}`);
+        if (shift.pulseRate && shift.pulseRate.trim()) parts.push(`Pulse: ${shift.pulseRate.trim()}`);
+        if (shift.temperature && shift.temperature.trim()) parts.push(`Temp: ${shift.temperature.trim()}`);
+        if (shift.patientCondition && shift.patientCondition.trim()) parts.push(`Condition: ${shift.patientCondition.trim()}`);
+        if (shift.medicineGiven && shift.medicineGiven.trim()) parts.push(`Medicine Given: ${shift.medicineGiven.trim()}`);
+        if (shift.injectionGiven && shift.injectionGiven.trim()) parts.push(`Injection Given: ${shift.injectionGiven.trim()}`);
+        if (shift.bloodTestCollected) {
+          const tests = (shift.selectedBloodTests && shift.selectedBloodTests.length > 0)
+            ? shift.selectedBloodTests.join(', ')
+            : 'Collected';
+          parts.push(`Blood Tests: ${tests}${shift.otherBloodTest ? ` (${shift.otherBloodTest.trim()})` : ''}`);
+        }
+        if (shift.doctorInstruction && shift.doctorInstruction.trim()) parts.push(`Instruction / Notes: ${shift.doctorInstruction.trim()}`);
 
-        const formatShiftDetail = (shift, label) => {
-          if (!shift) return null;
-          if (shift.medicineGiven || shift.injectionGiven || shift.doctorInstruction || shift.bloodPressure || shift.bloodTestCollected) {
-            let testInfo = '';
-            if (shift.bloodTestCollected) {
-              const tests = (shift.selectedBloodTests && shift.selectedBloodTests.length > 0)
-                ? shift.selectedBloodTests.join(', ')
-                : 'Blood Samples Collected';
-              testInfo = `; Tests: ${tests}${shift.otherBloodTest ? ` (${shift.otherBloodTest})` : ''}`;
-            }
-            return `${label}: [Vitals BP: ${shift.bloodPressure || 'Recorded'}, Pulse: ${shift.pulseRate || 'Recorded'}, Condition: ${shift.patientCondition || 'Stable'}; Meds: ${shift.medicineGiven || 'Administered'}; Inj: ${shift.injectionGiven || 'Nil'}${testInfo}; Notes: ${shift.doctorInstruction || 'Under observation'}]`;
-          }
-          return null;
-        };
-
-        const mText = formatShiftDetail(m, 'Morning');
-        if (mText) dayPieces.push(mText);
-
-        const aText = formatShiftDetail(a, 'Afternoon');
-        if (aText) dayPieces.push(aText);
-
-        const nText = formatShiftDetail(n, 'Night');
-        if (nText) dayPieces.push(nText);
-
-        if (dayPieces.length > 0) {
-          shiftNotes.push(`Day ${d.day} (${d.date}): ${dayPieces.join(' | ')}`);
+        if (parts.length > 0) {
+          qa.push({
+            question: `நாள் ${d.day} (${d.date}) - ${shiftLabel}:`,
+            answer: parts.join(' | ')
+          });
         }
       });
+    });
 
-      if (shiftNotes.length > 0) {
-        text += shiftNotes.join('; ') + '. ';
-      } else {
-        text += `Patient received continuous tripartite shift monitoring (Morning, Afternoon, Night) with supportive inpatient nursing care throughout the admission stay. `;
+    const invs = clinicalRecord?.investigations || [];
+    invs.forEach((inv, idx) => {
+      if (inv.testName || inv.result || inv.interpretation || inv.actionTaken) {
+        const parts = [];
+        if (inv.indication && inv.indication.trim()) parts.push(`Indication: ${inv.indication.trim()}`);
+        if (inv.result && inv.result.trim()) parts.push(`Result: ${inv.result.trim()}`);
+        if (inv.interpretation && inv.interpretation.trim()) parts.push(`Interpretation: ${inv.interpretation.trim()}`);
+        if (inv.actionTaken && inv.actionTaken.trim()) parts.push(`Action Taken: ${inv.actionTaken.trim()}`);
+        qa.push({
+          question: `ஆய்வகப் பரிசோதனை ${idx + 1} (${inv.type || 'Investigation'} - ${inv.testName || 'Test'}, Date: ${inv.date || '-'}):`,
+          answer: parts.length > 0 ? parts.join(' | ') : 'Recorded'
+        });
+      }
+    });
+
+    const dis = clinicalRecord?.discharge?.dischargeDate ? clinicalRecord.discharge : dischargeData;
+    if (dis && (dis.dischargeDate || dis.dischargeType)) {
+      if (dis.dischargeDate) {
+        qa.push({
+          question: 'வெளியேற்ற தேதி & நேரம் (Discharge Date & Time):',
+          answer: `${formatDateDDMMYYYY(dis.dischargeDate)}${dis.dischargeTime ? ` at ${formatTime12(dis.dischargeTime)}` : ''}`
+        });
+      }
+      if (dis.dischargeType && dis.dischargeType.trim()) {
+        qa.push({
+          question: 'வெளியேற்ற வகை (Discharge Disposition Type):',
+          answer: dis.dischargeType.trim()
+        });
+      }
+      if (dis.conditionAtDischarge && dis.conditionAtDischarge.trim()) {
+        qa.push({
+          question: 'வெளியேற்றத்தின் போது நிலை (Condition at Discharge):',
+          answer: dis.conditionAtDischarge.trim()
+        });
+      }
+      if (dis.dischargeAdvice && dis.dischargeAdvice.trim()) {
+        qa.push({
+          question: 'வெளியேற்ற அறிவுரைகள் (Discharge Advice & Take-Home Medications):',
+          answer: dis.dischargeAdvice.trim()
+        });
+      }
+      if (dis.summary && dis.summary.trim()) {
+        qa.push({
+          question: 'மருத்துவர் வெளியேற்ற குறிப்புகள் (Physician Discharge Remarks & Summary):',
+          answer: dis.summary.trim()
+        });
       }
     }
 
-    const invs = clinicalRecord?.investigations || [];
-    if (invs.length > 0) {
-      text += `DIAGNOSTIC INVESTIGATIONS & FINDINGS: `;
-      const invStrs = invs.map(inv => {
-        let piece = `${inv.type} (${inv.testName || 'Test'}, Date: ${inv.date})`;
-        if (inv.result) piece += ` - Result: ${inv.result}`;
-        if (inv.interpretation) piece += ` (Interpretation: ${inv.interpretation})`;
-        if (inv.actionTaken) piece += ` [Action: ${inv.actionTaken}]`;
-        return piece;
-      });
-      text += invStrs.join('; ') + '. ';
+    return qa;
+  };
+
+  // Synthesize Q&A Narrative for clipboard copy without auto-filled filler
+  const getNarrativeSummary = () => {
+    const list = getStructuredQAList();
+    if (list.length === 0) {
+      return 'இன்னும் விவரங்கள் பதிவு செய்யப்படவில்லை. (No typed clinical observations recorded yet).';
     }
-
-    const dis = clinicalRecord?.discharge?.dischargeDate ? clinicalRecord.discharge : dischargeData;
-    if (dis && dis.dischargeDate) {
-      const disDate = formatDateDDMMYYYY(dis.dischargeDate);
-      const disTime = dis.dischargeTime ? formatTime12(dis.dischargeTime) : '';
-      const disType = dis.dischargeType || 'Normal Discharge';
-      const disWard = dis.dischargeWard || ward;
-      const disNo = dis.dischargeNumber ? ` under Discharge Registry No. ${dis.dischargeNumber}` : '';
-      const disCond = dis.conditionAtDischarge ? ` Clinical Condition at Discharge: ${dis.conditionAtDischarge}.` : '';
-      const disSummary = dis.summary ? ` Physician Discharge Summary / Remarks: "${dis.summary}".` : '';
-      const disAdvice = dis.dischargeAdvice ? ` Discharge Advice & Take-Home Medications: "${dis.dischargeAdvice}".` : '';
-
-      text += `DISCHARGE & CLINICAL DISPOSITION: Following ${days.length} days of inpatient clinical care and clinical stabilization, the patient was formally discharged from ${disWard} on ${disDate}${disTime ? ` at ${disTime}` : ''}${disNo} with discharge disposition documented as "${disType}".${disCond}${disSummary}${disAdvice} Comprehensive discharge advice was imparted regarding take-home medication compliance, rest, hydration, nutrition, wound care, and immediate red-flag signs requiring hospital re-admission.`;
-    } else {
-      text += `CURRENT IN-PATIENT STATUS: As of the present evaluation, the patient continues under active inpatient medical care and surveillance in ${ward}. Tri-shift clinical monitoring, medication administration, and vital parameter evaluations remain ongoing under attending hospital staff.`;
-    }
-
-    return text;
+    return list.map((item, idx) => `${idx + 1}. ${item.question}\n   ${item.answer}`).join('\n\n');
   };
 
   // Copy narrative to clipboard
@@ -580,7 +612,7 @@ export default function PatientSummaryDashboard() {
     window.print();
   };
 
-  // Download High-Quality Comprehensive PDF Report
+  // Download High-Quality Comprehensive PDF Report (No black block, summary at end, Q&A format)
   const handleDownloadPdf = () => {
     if (!patientData) return;
 
@@ -588,73 +620,53 @@ export default function PatientSummaryDashboard() {
       const doc = new jsPDF('p', 'mm', 'a4');
       const pageWidth = doc.internal.pageSize.getWidth();
 
-      // Top Header Banner
-      doc.setFillColor(15, 23, 42); // slate-900
-      doc.rect(0, 0, pageWidth, 28, 'F');
+      // Top Header Banner - Clean Hospital Letterhead (NO Black Block)
+      doc.setFillColor(240, 249, 255); // Light sky-50 (#f0f9ff)
+      doc.roundedRect(10, 8, pageWidth - 20, 26, 2, 2, 'F');
+      doc.setDrawColor(2, 132, 199);
+      doc.setLineWidth(0.6);
+      doc.roundedRect(10, 8, pageWidth - 20, 26, 2, 2, 'S');
 
-      doc.setTextColor(255, 255, 255);
+      doc.setTextColor(3, 105, 161); // Medical Navy Blue (#0369a1)
       doc.setFont('helvetica', 'bold');
-      doc.setFontSize(14);
-      doc.text('GOVERNMENT HOSPITAL, VIRUDHACHALAM', pageWidth / 2, 11, { align: 'center' });
+      doc.setFontSize(13.5);
+      doc.text('GOVERNMENT HOSPITAL, VIRUDHACHALAM', pageWidth / 2, 15, { align: 'center' });
 
       doc.setFont('helvetica', 'normal');
-      doc.setFontSize(8.5);
-      doc.setTextColor(186, 230, 253);
-      doc.text('DEPARTMENT OF HEALTH & FAMILY WELFARE • GOVERNMENT OF TAMIL NADU', pageWidth / 2, 17, { align: 'center' });
+      doc.setFontSize(8);
+      doc.setTextColor(71, 85, 105);
+      doc.text('DEPARTMENT OF HEALTH & FAMILY WELFARE • GOVERNMENT OF TAMIL NADU', pageWidth / 2, 21, { align: 'center' });
 
       doc.setFont('helvetica', 'bold');
-      doc.setFontSize(10);
-      doc.setTextColor(255, 255, 255);
-      doc.text('COMPREHENSIVE PATIENT CLINICAL & DAILY TREATMENT SUMMARY', pageWidth / 2, 23, { align: 'center' });
+      doc.setFontSize(9.5);
+      doc.setTextColor(15, 23, 42);
+      doc.text('COMPREHENSIVE PATIENT CLINICAL & INPATIENT MEDICAL REPORT', pageWidth / 2, 27, { align: 'center' });
 
       const isDischarged = !!(dischargeData && dischargeData.dischargeDate);
       const statusText = isDischarged ? 'DISCHARGED' : 'ACTIVE IN-PATIENT';
       
-      let currentY = 36;
+      let currentY = 40;
       doc.setTextColor(30, 41, 59);
-      doc.setFontSize(11);
+      doc.setFontSize(10.5);
       doc.setFont('helvetica', 'bold');
       doc.text(`Patient IP No: ${patientData.patientId || 'N/A'}`, 14, currentY);
       
       doc.setFontSize(10);
-      doc.setTextColor(isDischarged ? 16 : 37, isDischarged ? 185 : 99, isDischarged ? 129 : 235);
+      doc.setTextColor(isDischarged ? 16 : 2, isDischarged ? 185 : 132, isDischarged ? 129 : 199);
       doc.text(`Status: ${statusText}`, pageWidth - 14, currentY, { align: 'right' });
 
-      currentY += 6;
+      currentY += 5;
       doc.setDrawColor(203, 213, 225);
       doc.setLineWidth(0.5);
       doc.line(14, currentY, pageWidth - 14, currentY);
 
-      // Section 1: Narrative Summary (Paragraph Style)
-      currentY += 7;
+      // Section 1: Patient & Clinical Diagnosis Particulars (STRUCTURED FIRST)
+      currentY += 6;
       doc.setTextColor(2, 132, 199);
-      doc.setFontSize(11);
+      doc.setFontSize(10.5);
       doc.setFont('helvetica', 'bold');
-      doc.text('1. COMPLETE CLINICAL NARRATIVE SUMMARY REPORT', 14, currentY);
-
-      currentY += 5;
-      const narrativeText = getNarrativeSummary();
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(9);
-      doc.setTextColor(30, 41, 59);
-      
-      const splitNarrative = doc.splitTextToSize(narrativeText, pageWidth - 28);
-      const narrativeHeight = splitNarrative.length * 4.6 + 6;
-      
-      doc.setFillColor(248, 250, 252);
-      doc.roundedRect(14, currentY, pageWidth - 28, narrativeHeight, 2, 2, 'F');
-      doc.setDrawColor(186, 230, 253);
-      doc.roundedRect(14, currentY, pageWidth - 28, narrativeHeight, 2, 2, 'S');
-
-      doc.text(splitNarrative, 17, currentY + 5);
-      currentY += narrativeHeight + 8;
-
-      // Section 2: Structured Details Table
-      doc.setTextColor(2, 132, 199);
-      doc.setFontSize(11);
-      doc.setFont('helvetica', 'bold');
-      doc.text('2. PATIENT & CLINICAL DIAGNOSIS PARTICULARS', 14, currentY);
-      currentY += 4;
+      doc.text('1. PATIENT & CLINICAL DIAGNOSIS PARTICULARS', 14, currentY);
+      currentY += 3;
 
       const diag = clinicalRecord?.diagnosis || {};
       const tableRows = [
@@ -675,48 +687,21 @@ export default function PatientSummaryDashboard() {
         columnStyles: { 0: { fontStyle: 'bold', width: 38 }, 1: { width: 55 }, 2: { fontStyle: 'bold', width: 42 }, 3: { width: 55 } }
       });
 
-      let nextY = doc.lastAutoTable.finalY + 8;
+      let nextY = doc.lastAutoTable.finalY + 7;
 
-      const invs = clinicalRecord?.investigations || [];
-      if (invs.length > 0) {
-        if (nextY > 230) {
-          doc.addPage();
-          nextY = 20;
-        }
-
-        doc.setTextColor(2, 132, 199);
-        doc.setFontSize(11);
-        doc.setFont('helvetica', 'bold');
-        doc.text('3. LABORATORY & DIAGNOSTIC INVESTIGATIONS', 14, nextY);
-        nextY += 4;
-
-        const invRows = invs.map(i => [i.date, i.type, i.testName, i.indication || '-', i.result || '-', i.interpretation || '-', i.actionTaken || '-']);
-
-        autoTable(doc, {
-          startY: nextY,
-          head: [['Date', 'Type', 'Test Name', 'Indication', 'Result / Findings', 'Interpretation', 'Action Taken']],
-          body: invRows,
-          theme: 'grid',
-          styles: { fontSize: 7.5, cellPadding: 2 },
-          headStyles: { fillColor: [15, 23, 42], textColor: [255, 255, 255], fontStyle: 'bold' }
-        });
-
-        nextY = doc.lastAutoTable.finalY + 8;
-      }
-
-      // Section 4: Discharge & Clinical Disposition Particulars
+      // Section 2: Discharge & Clinical Disposition Particulars (STRUCTURED SECOND)
       const dis = clinicalRecord?.discharge?.dischargeDate ? clinicalRecord.discharge : dischargeData;
       if (dis && (dis.dischargeDate || dis.dischargeType)) {
-        if (nextY > 215) {
+        if (nextY > 220) {
           doc.addPage();
           nextY = 20;
         }
 
         doc.setTextColor(2, 132, 199);
-        doc.setFontSize(11);
+        doc.setFontSize(10.5);
         doc.setFont('helvetica', 'bold');
-        doc.text('4. DISCHARGE & CLINICAL DISPOSITION PARTICULARS', 14, nextY);
-        nextY += 4;
+        doc.text('2. DISCHARGE & CLINICAL DISPOSITION PARTICULARS', 14, nextY);
+        nextY += 3;
 
         const disRows = [
           ['Discharge Date', formatDateDDMMYYYY(dis.dischargeDate) || 'Pending / In-Patient', 'Discharge Time', formatTime12(dis.dischargeTime) || '-'],
@@ -735,9 +720,87 @@ export default function PatientSummaryDashboard() {
           columnStyles: { 0: { fontStyle: 'bold', width: 38 }, 1: { width: 55 }, 2: { fontStyle: 'bold', width: 42 }, 3: { width: 55 } }
         });
 
-        nextY = doc.lastAutoTable.finalY + 8;
+        nextY = doc.lastAutoTable.finalY + 7;
       }
 
+      // Section 3: Diagnostic Investigations (STRUCTURED THIRD)
+      const invs = clinicalRecord?.investigations || [];
+      if (invs.length > 0) {
+        if (nextY > 220) {
+          doc.addPage();
+          nextY = 20;
+        }
+
+        doc.setTextColor(2, 132, 199);
+        doc.setFontSize(10.5);
+        doc.setFont('helvetica', 'bold');
+        doc.text('3. LABORATORY & DIAGNOSTIC INVESTIGATIONS', 14, nextY);
+        nextY += 3;
+
+        const invRows = invs.map(i => [i.date, i.type, i.testName, i.indication || '-', i.result || '-', i.interpretation || '-', i.actionTaken || '-']);
+
+        autoTable(doc, {
+          startY: nextY,
+          head: [['Date', 'Type', 'Test Name', 'Indication', 'Result / Findings', 'Interpretation', 'Action Taken']],
+          body: invRows,
+          theme: 'grid',
+          styles: { fontSize: 7.5, cellPadding: 2 },
+          headStyles: { fillColor: [14, 116, 144], textColor: [255, 255, 255], fontStyle: 'bold' }
+        });
+
+        nextY = doc.lastAutoTable.finalY + 7;
+      }
+
+      // Section 4: Clinical Summary Report (AT THE END / LAST PAGE)
+      // Only include questions where answers were actually typed (No auto-fill filler)
+      const qaList = getStructuredQAList();
+      
+      // If remaining height is tight or multiple QA items exist, advance to final page
+      if (nextY > 160 || qaList.length > 2) {
+        doc.addPage();
+        nextY = 20;
+      }
+
+      doc.setTextColor(2, 132, 199);
+      doc.setFontSize(10.5);
+      doc.setFont('helvetica', 'bold');
+      doc.text('4. COMPLETE CLINICAL SUMMARY REPORT (TYPED OBSERVATIONS & NOTES)', 14, nextY);
+      nextY += 6;
+
+      if (qaList.length === 0) {
+        doc.setFont('helvetica', 'italic');
+        doc.setFontSize(9);
+        doc.setTextColor(100, 116, 139);
+        doc.text('No typed clinical observations recorded yet. Enter details via Patient Summary Entry.', 14, nextY);
+        nextY += 12;
+      } else {
+        qaList.forEach((item, index) => {
+          const splitQuestion = doc.splitTextToSize(`${index + 1}. ${item.question}`, pageWidth - 28);
+          const splitAnswer = doc.splitTextToSize(item.answer, pageWidth - 32);
+          const totalHeight = (splitQuestion.length * 4.5) + (splitAnswer.length * 4.5) + 8;
+
+          if (nextY + totalHeight > 265) {
+            doc.addPage();
+            nextY = 20;
+          }
+
+          // Question line
+          doc.setFont('helvetica', 'bold');
+          doc.setFontSize(9.5);
+          doc.setTextColor(3, 105, 161);
+          doc.text(splitQuestion, 14, nextY);
+          nextY += (splitQuestion.length * 4.5) + 2.5;
+
+          // Answer with generous vertical spacing
+          doc.setFont('helvetica', 'normal');
+          doc.setFontSize(9);
+          doc.setTextColor(30, 41, 59);
+          doc.text(splitAnswer, 18, nextY);
+          nextY += (splitAnswer.length * 4.5) + 6.5; // Generous vertical gap before next question
+        });
+      }
+
+      // Official Signatures
       if (nextY > 240) {
         doc.addPage();
         nextY = 30;
@@ -769,6 +832,7 @@ export default function PatientSummaryDashboard() {
   const isDischarged = !!(dischargeData && dischargeData.dischargeDate);
   const currentDaysList = clinicalRecord?.days || [];
   const currentDayData = currentDaysList.find(d => d.day === selectedDayIndex) || currentDaysList[0] || null;
+  const qaList = getStructuredQAList();
 
   return (
     <div className="summary-portal-wrapper">
@@ -1085,19 +1149,6 @@ export default function PatientSummaryDashboard() {
 
             {/* Report Body */}
             <div className="summary-report-body">
-              {/* Highlight Box: Narrative Summary in Paragraph Style */}
-              <div className="summary-narrative-box">
-                <div className="summary-narrative-header">
-                  <h3>
-                    <FileText size={20} />
-                    Clinical Narrative Patient Summary (Continuous Paragraph Report)
-                  </h3>
-                </div>
-                <p className="summary-narrative-text">
-                  {getNarrativeSummary()}
-                </p>
-              </div>
-
               {/* Quick Metrics Bar */}
               <div className="summary-metrics-grid">
                 <div className="summary-metric-card">
@@ -1141,11 +1192,11 @@ export default function PatientSummaryDashboard() {
                 </div>
               </div>
 
-              {/* Structured Patient Demographics */}
+              {/* Section 1: Structured Patient Demographics & Clinical Diagnosis Particulars */}
               <div className="summary-breakdown-section">
                 <div className="summary-section-heading">
                   <User size={18} color="#0284c7" />
-                  Patient Demographics & Admission Record
+                  1. Patient Demographics & Clinical Diagnosis Record (நோயாளி & நோய் விவரங்கள்)
                 </div>
                 <div className="summary-details-grid">
                   <div className="summary-detail-item">
@@ -1176,14 +1227,35 @@ export default function PatientSummaryDashboard() {
                     <span className="summary-detail-label">Full Address</span>
                     <span className="summary-detail-value">{(patientData.address || 'Virudhachalam, Cuddalore, Tamil Nadu').replace(/[?]/g, '')}</span>
                   </div>
+                  {/* Diagnosis Details */}
+                  {clinicalRecord?.diagnosis && (
+                    <>
+                      <div className="summary-detail-item">
+                        <span className="summary-detail-label">Identified Disease</span>
+                        <span className="summary-detail-value" style={{ color: '#0284c7', fontWeight: 600 }}>{clinicalRecord.diagnosis.identifiedDisease || 'N/A'}</span>
+                      </div>
+                      <div className="summary-detail-item">
+                        <span className="summary-detail-label">Provisional Diagnosis</span>
+                        <span className="summary-detail-value">{clinicalRecord.diagnosis.provisionalDiagnosis || 'N/A'}</span>
+                      </div>
+                      <div className="summary-detail-item">
+                        <span className="summary-detail-label">Final Diagnosis</span>
+                        <span className="summary-detail-value" style={{ fontWeight: 600 }}>{clinicalRecord.diagnosis.finalDiagnosis || 'N/A'}</span>
+                      </div>
+                      <div className="summary-detail-item">
+                        <span className="summary-detail-label">Condition at Evaluation</span>
+                        <span className="summary-detail-value">{clinicalRecord.diagnosis.currentClinicalCondition || 'Stable'}</span>
+                      </div>
+                    </>
+                  )}
                 </div>
               </div>
 
-              {/* New Box: Discharge & Clinical Disposition Details */}
+              {/* Section 2: Discharge & Clinical Disposition Details */}
               <div className="summary-breakdown-section" style={{ marginTop: '1.25rem' }}>
                 <div className="summary-section-heading">
                   <LogOut size={18} color="#059669" />
-                  Discharge & Clinical Disposition Details (வெளியேற்ற விவரங்கள்)
+                  2. Discharge & Clinical Disposition Details (வெளியேற்ற விவரங்கள்)
                 </div>
                 <div className="summary-details-grid">
                   <div className="summary-detail-item">
@@ -1235,6 +1307,71 @@ export default function PatientSummaryDashboard() {
                     </span>
                   </div>
                 </div>
+              </div>
+
+              {/* Section 3: Diagnostic Investigations (If Any) */}
+              {clinicalRecord?.investigations && clinicalRecord.investigations.length > 0 && (
+                <div className="summary-breakdown-section" style={{ marginTop: '1.25rem' }}>
+                  <div className="summary-section-heading">
+                    <Activity size={18} color="#0891b2" />
+                    3. Laboratory & Diagnostic Investigations (ஆய்வகப் பரிசோதனைகள்)
+                  </div>
+                  <div style={{ overflowX: 'auto', marginTop: '0.75rem' }}>
+                    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.85rem' }}>
+                      <thead>
+                        <tr style={{ backgroundColor: '#f0fdfa', borderBottom: '2px solid #0891b2', textAlign: 'left' }}>
+                          <th style={{ padding: '0.6rem 0.75rem' }}>Date</th>
+                          <th style={{ padding: '0.6rem 0.75rem' }}>Type</th>
+                          <th style={{ padding: '0.6rem 0.75rem' }}>Test Name</th>
+                          <th style={{ padding: '0.6rem 0.75rem' }}>Result / Findings</th>
+                          <th style={{ padding: '0.6rem 0.75rem' }}>Interpretation</th>
+                          <th style={{ padding: '0.6rem 0.75rem' }}>Action Taken</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {clinicalRecord.investigations.map((inv, idx) => (
+                          <tr key={idx} style={{ borderBottom: '1px solid #e2e8f0', backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
+                            <td style={{ padding: '0.55rem 0.75rem', fontWeight: 600 }}>{inv.date}</td>
+                            <td style={{ padding: '0.55rem 0.75rem' }}>{inv.type}</td>
+                            <td style={{ padding: '0.55rem 0.75rem', fontWeight: 600, color: '#0369a1' }}>{inv.testName}</td>
+                            <td style={{ padding: '0.55rem 0.75rem' }}>{inv.result || '-'}</td>
+                            <td style={{ padding: '0.55rem 0.75rem' }}>{inv.interpretation || '-'}</td>
+                            <td style={{ padding: '0.55rem 0.75rem' }}>{inv.actionTaken || '-'}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+
+              {/* Section 4: Clinical Summary Report (AT THE END - Question & Answer Format with Generous Spacing) */}
+              <div className="summary-narrative-box" style={{ marginTop: '1.5rem', marginBottom: '2rem' }}>
+                <div className="summary-narrative-header">
+                  <h3>
+                    <FileText size={20} />
+                    4. Clinical Summary & Recorded Observations (மருத்துவச் சுருக்கம் & பதிவுகள்)
+                  </h3>
+                </div>
+                {qaList.length > 0 ? (
+                  <div className="summary-qa-container">
+                    {qaList.map((item, idx) => (
+                      <div key={idx} className="summary-qa-item">
+                        <div className="summary-qa-question">
+                          <span className="summary-qa-number">{idx + 1}.</span>
+                          <span>{item.question}</span>
+                        </div>
+                        <div className="summary-qa-answer">
+                          {item.answer}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="summary-narrative-empty">
+                    இன்னும் குறிப்புகள் / பதில்கள் எதுவும் பதிவு செய்யப்படவில்லை. ("Patient summary entry" பக்கத்தில் சென்று விவரங்களை பதிவு செய்யவும்).
+                  </p>
+                )}
               </div>
 
               {/* Official Signature Lines for Print & Official Record */}

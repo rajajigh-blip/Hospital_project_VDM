@@ -760,15 +760,15 @@
 }
 
 .summary-report-header {
-  background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
-  color: #ffffff;
-  padding: 1.75rem 2rem;
+  background: linear-gradient(135deg, #f0f9ff 0%, #e0f2fe 100%);
+  color: #0f172a;
+  padding: 1.5rem 2rem;
   display: flex;
   justify-content: space-between;
   align-items: center;
   flex-wrap: wrap;
   gap: 1.25rem;
-  border-bottom: 4px solid #0284c7;
+  border-bottom: 3px solid #0284c7;
 }
 
 .summary-report-branding {
@@ -783,6 +783,7 @@
   border-radius: 50%;
   background: #ffffff;
   padding: 2px;
+  border: 1px solid #bae6fd;
 }
 
 .summary-report-title h2 {
@@ -790,13 +791,13 @@
   font-weight: 800;
   margin: 0;
   letter-spacing: -0.01em;
-  color: #ffffff;
+  color: #0369a1;
 }
 
 .summary-report-title p {
   font-size: 0.85rem;
   margin: 0.2rem 0 0 0;
-  color: #94a3b8;
+  color: #475569;
 }
 
 .summary-status-badge {
@@ -916,11 +917,59 @@
 }
 
 .summary-narrative-text {
-  font-size: 1.05rem;
+  font-size: 1rem;
   line-height: 1.75;
   color: #1e293b;
   margin: 0;
-  text-align: justify;
+}
+
+.summary-qa-container {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem; /* Generous vertical spacing between questions and answers */
+  margin-top: 1rem;
+}
+
+.summary-qa-item {
+  background: #ffffff;
+  border: 1px solid #bae6fd;
+  border-left: 4px solid #0284c7;
+  border-radius: 8px;
+  padding: 1.15rem 1.35rem;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.03);
+}
+
+.summary-qa-question {
+  font-size: 0.98rem;
+  font-weight: 700;
+  color: #0369a1;
+  margin-bottom: 0.65rem; /* Generous gap between question and answer */
+  display: flex;
+  align-items: baseline;
+  gap: 0.45rem;
+}
+
+.summary-qa-number {
+  font-weight: 800;
+  color: #0284c7;
+}
+
+.summary-qa-answer {
+  font-size: 0.95rem;
+  color: #1e293b;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  background: #f8fafc;
+  border-left: 3px solid #38bdf8;
+  padding: 0.65rem 0.85rem;
+  border-radius: 4px;
+}
+
+.summary-narrative-empty {
+  font-size: 0.92rem;
+  color: #64748b;
+  font-style: italic;
+  margin: 0.75rem 0 0 0;
 }
 
 .summary-metrics-grid {
@@ -1116,10 +1165,19 @@
   }
 
   .summary-report-header {
-    background: #0f172a !important;
-    color: #ffffff !important;
+    background: #f0f9ff !important;
+    color: #0f172a !important;
+    border-bottom: 2px solid #0284c7 !important;
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
+  }
+
+  .summary-report-title h2 {
+    color: #0369a1 !important;
+  }
+
+  .summary-report-title p {
+    color: #475569 !important;
   }
 
   .summary-narrative-box {
