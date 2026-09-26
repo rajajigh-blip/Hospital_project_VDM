@@ -77,7 +77,7 @@ const dischargeResponsiveStyle = `
 
 let globalServerTimeOffsetMs = 0;
 
-const DischargePage = () => {
+const DischargePage = ({ embedded = false, initialIp = '', onBack = null }) => {
   const navigate = useNavigate();
   const location = useLocation();
   const [patientNumber, setPatientNumber] = useState('');
@@ -525,7 +525,7 @@ const DischargePage = () => {
 
   React.useEffect(() => {
     const searchParams = new URLSearchParams(location.search);
-    const ipParam = searchParams.get('ip') || location.state?.ip;
+    const ipParam = initialIp || searchParams.get('ip') || location.state?.ip;
     if (ipParam && ipParam.trim()) {
       const cleanIp = ipParam.trim();
       const numOnly = cleanIp.includes('-') ? cleanIp.split('-')[1] : cleanIp;
@@ -539,17 +539,19 @@ const DischargePage = () => {
         ipInput.select();
       }
     }
-  }, [location.search]);
+  }, [location.search, initialIp]);
 
   return (
-    <div className="dashboard-wrapper">
+    <div className={embedded ? "discharge-embedded-wrapper" : "dashboard-wrapper"}>
       <style>{dischargeResponsiveStyle}</style>
-      <main className="main-content" style={{ marginLeft: 0, padding: '2rem', maxWidth: '800px', margin: '0 auto' }}>
+      <main className="main-content" style={embedded ? { marginLeft: 0, padding: '1rem 0', maxWidth: '850px', margin: '0 auto', width: '100%' } : { marginLeft: 0, padding: '2rem', maxWidth: '800px', margin: '0 auto' }}>
         <header className="content-header no-print" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '1rem', marginBottom: '2rem' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
             <button 
               onClick={() => {
-                if (location.state?.from) {
+                if (onBack) {
+                  onBack();
+                } else if (location.state?.from) {
                   navigate(location.state.from);
                 } else {
                   navigate('/admin');

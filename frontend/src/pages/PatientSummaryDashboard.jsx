@@ -40,6 +40,7 @@ import {
   formatDateStr,
   createDefaultShiftsForDay
 } from '../utils/patientClinicalStorage';
+import DischargePage from './DischargePage';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
 
@@ -1230,8 +1231,8 @@ export default function PatientSummaryDashboard() {
               <button 
                 type="button" 
                 className={`summary-tab-btn ${entryTab === 'DISCHARGE' ? 'active' : ''}`}
-                onClick={handleOpenDischargeRecords}
-                title="Click to immediately open Discharge Records Module"
+                onClick={() => setEntryTab('DISCHARGE')}
+                title="Click to open Discharge Records"
               >
                 <LogOut size={17} /> 6. Discharge
               </button>
@@ -2242,268 +2243,14 @@ export default function PatientSummaryDashboard() {
               </div>
             )}
 
-            {/* ENTRY TAB 6: DISCHARGE */}
+            {/* ENTRY TAB 6: DISCHARGE (EMBEDDED OFFICIAL DISCHARGE RECORDS MODULE) */}
             {entryTab === 'DISCHARGE' && (
-              <div className="summary-panel-card">
-                <div className="summary-section-heading">
-                  <LogOut size={20} color="#2563eb" />
-                  6. Discharge Records Module (வெளியேற்றப் பதிவு)
-                </div>
-
-                <div style={{
-                  background: 'linear-gradient(135deg, #1e3a8a 0%, #2563eb 100%)',
-                  padding: '1.25rem 1.5rem',
-                  borderRadius: '10px',
-                  color: '#ffffff',
-                  marginBottom: '1.5rem',
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  flexWrap: 'wrap',
-                  gap: '1rem',
-                  boxShadow: '0 4px 14px rgba(37, 99, 235, 0.25)'
-                }}>
-                  <div>
-                    <h3 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 700, color: '#ffffff' }}>
-                      🚀 Official Discharge Records Module
-                    </h3>
-                    <p style={{ margin: '0.35rem 0 0 0', fontSize: '0.88rem', opacity: 0.95 }}>
-                      Process formal patient discharge, assign official Discharge Number (e.g. GEN-7599), view move audit logs, or revert discharge.
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={handleOpenDischargeRecords}
-                    style={{
-                      backgroundColor: '#ffffff',
-                      color: '#1e3a8a',
-                      fontWeight: 800,
-                      padding: '0.7rem 1.4rem',
-                      borderRadius: '8px',
-                      border: 'none',
-                      cursor: 'pointer',
-                      fontSize: '0.95rem',
-                      boxShadow: '0 2px 8px rgba(0,0,0,0.15)',
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '0.5rem',
-                      transition: 'all 0.15s ease'
-                    }}
-                  >
-                    <LogOut size={18} /> Open Discharge Records
-                  </button>
-                </div>
-
-                <div className="summary-form-row">
-                  <div className="summary-form-group">
-                    <label className="summary-form-label">
-                      Discharge Date (dd/mm/yyyy)
-                    </label>
-                    <input 
-                      type="date"
-                      className="summary-form-input"
-                      value={clinicalRecord.discharge?.dischargeDate || ''}
-                      onChange={(e) => {
-                        const newDate = e.target.value;
-                        const updatedDischarge = {
-                          ...(clinicalRecord.discharge || {}),
-                          dischargeDate: newDate,
-                          isDischarged: !!newDate
-                        };
-                        setClinicalRecord({
-                          ...clinicalRecord,
-                          discharge: updatedDischarge
-                        });
-                      }}
-                    />
-                    {clinicalRecord.discharge?.dischargeDate && (
-                      <small style={{ color: '#0284c7', fontWeight: '600', marginTop: '0.35rem', display: 'block' }}>
-                        Selected Date: {formatDateDDMMYYYY(clinicalRecord.discharge.dischargeDate)} (DD/MM/YYYY)
-                      </small>
-                    )}
-                  </div>
-
-                  <div className="summary-form-group">
-                    <label className="summary-form-label">
-                      Discharge Type
-                    </label>
-                    <select
-                      className="summary-form-select"
-                      value={clinicalRecord.discharge?.dischargeType || 'Normal Discharge'}
-                      onChange={(e) => {
-                        const updatedDischarge = {
-                          ...(clinicalRecord.discharge || {}),
-                          dischargeType: e.target.value
-                        };
-                        setClinicalRecord({
-                          ...clinicalRecord,
-                          discharge: updatedDischarge
-                        });
-                      }}
-                    >
-                      <option value="Normal Discharge">Normal Discharge</option>
-                      <option value="Abscond">Abscond</option>
-                      <option value="LAMA (Left Against Medical Advice)">LAMA (Left Against Medical Advice)</option>
-                      <option value="Referred to Higher Centre">Referred to Higher Centre</option>
-                      <option value="Death">Death</option>
-                      <option value="Discharged on Request">Discharged on Request</option>
-                      <option value="Transferred to Other Hospital">Transferred to Other Hospital</option>
-                    </select>
-                  </div>
-                </div>
-
-                <div className="summary-form-row">
-                  <div className="summary-form-group">
-                    <label className="summary-form-label">Discharge Time</label>
-                    <input 
-                      type="time"
-                      className="summary-form-input"
-                      value={clinicalRecord.discharge?.dischargeTime || ''}
-                      onChange={(e) => {
-                        const updatedDischarge = {
-                          ...(clinicalRecord.discharge || {}),
-                          dischargeTime: e.target.value
-                        };
-                        setClinicalRecord({
-                          ...clinicalRecord,
-                          discharge: updatedDischarge
-                        });
-                      }}
-                    />
-                  </div>
-
-                  <div className="summary-form-group">
-                    <label className="summary-form-label">Discharge Ward</label>
-                    <input 
-                      type="text"
-                      className="summary-form-input"
-                      placeholder="e.g. Male Ward-1, Children Ward"
-                      value={clinicalRecord.discharge?.dischargeWard || patientData?.wardName || ''}
-                      onChange={(e) => {
-                        const updatedDischarge = {
-                          ...(clinicalRecord.discharge || {}),
-                          dischargeWard: e.target.value
-                        };
-                        setClinicalRecord({
-                          ...clinicalRecord,
-                          discharge: updatedDischarge
-                        });
-                      }}
-                    />
-                  </div>
-
-                  <div className="summary-form-group">
-                    <label className="summary-form-label">Discharge Registry Number</label>
-                    <input 
-                      type="text"
-                      className="summary-form-input"
-                      placeholder="e.g. GEN-7643, MAT-3743"
-                      value={clinicalRecord.discharge?.dischargeNumber || ''}
-                      onChange={(e) => {
-                        const updatedDischarge = {
-                          ...(clinicalRecord.discharge || {}),
-                          dischargeNumber: e.target.value
-                        };
-                        setClinicalRecord({
-                          ...clinicalRecord,
-                          discharge: updatedDischarge
-                        });
-                      }}
-                    />
-                  </div>
-                </div>
-
-                <div className="summary-form-row">
-                  <div className="summary-form-group">
-                    <label className="summary-form-label">Condition at Discharge</label>
-                    <select
-                      className="summary-form-select"
-                      value={clinicalRecord.discharge?.conditionAtDischarge || 'Stable / Improved'}
-                      onChange={(e) => {
-                        const updatedDischarge = {
-                          ...(clinicalRecord.discharge || {}),
-                          conditionAtDischarge: e.target.value
-                        };
-                        setClinicalRecord({
-                          ...clinicalRecord,
-                          discharge: updatedDischarge
-                        });
-                      }}
-                    >
-                      <option value="Cured / Recovered">Cured / Recovered</option>
-                      <option value="Relieved / Improved">Relieved / Improved</option>
-                      <option value="Stable / Improved">Stable / Improved</option>
-                      <option value="Unchanged">Unchanged</option>
-                      <option value="Guarded">Guarded</option>
-                      <option value="Expired">Expired</option>
-                    </select>
-                  </div>
-                </div>
-
-                <div className="summary-form-group">
-                  <label className="summary-form-label">Discharge Advice & Take-Home Medications</label>
-                  <textarea 
-                    rows={3}
-                    className="summary-form-textarea"
-                    placeholder="Enter prescribed take-home medications, diet instructions, wound dressing, follow-up date, and warning signs..."
-                    value={clinicalRecord.discharge?.dischargeAdvice || ''}
-                    onChange={(e) => {
-                      const updatedDischarge = {
-                        ...(clinicalRecord.discharge || {}),
-                        dischargeAdvice: e.target.value
-                      };
-                      setClinicalRecord({
-                        ...clinicalRecord,
-                        discharge: updatedDischarge
-                      });
-                    }}
-                  />
-                </div>
-
-                <div className="summary-form-group">
-                  <label className="summary-form-label">Physician Discharge Notes / Clinical Remarks</label>
-                  <textarea 
-                    rows={3}
-                    className="summary-form-textarea"
-                    placeholder="Physician's discharge evaluation remarks and final clinical summary..."
-                    value={clinicalRecord.discharge?.summary || ''}
-                    onChange={(e) => {
-                      const updatedDischarge = {
-                        ...(clinicalRecord.discharge || {}),
-                        summary: e.target.value
-                      };
-                      setClinicalRecord({
-                        ...clinicalRecord,
-                        discharge: updatedDischarge
-                      });
-                    }}
-                  />
-                </div>
-
-                <div className="summary-panel-footer">
-                  <button 
-                    type="button" 
-                    className="summary-save-btn"
-                    onClick={() => {
-                      const disDate = clinicalRecord.discharge?.dischargeDate;
-                      const disType = clinicalRecord.discharge?.dischargeType || 'Normal Discharge';
-                      if (disDate) {
-                        setDischargeData({
-                          ...(dischargeData || {}),
-                          dischargeDate: disDate,
-                          dischargeType: disType,
-                          dischargeTime: clinicalRecord.discharge?.dischargeTime || '',
-                          dischargeWard: clinicalRecord.discharge?.dischargeWard || patientData?.wardName || '',
-                          dischargeNumber: clinicalRecord.discharge?.dischargeNumber || '',
-                          summary: clinicalRecord.discharge?.summary || clinicalRecord.discharge?.dischargeAdvice || ''
-                        });
-                      }
-                      handleSaveClinicalRecord(`Discharge updated: Date ${formatDateDDMMYYYY(disDate)}, Type: ${disType}`);
-                    }}
-                  >
-                    <Save size={18} /> Save Discharge Details
-                  </button>
-                </div>
+              <div className="summary-discharge-embedded-card">
+                <DischargePage 
+                  embedded={true} 
+                  initialIp={patientData?.patientId || searchIp || ''} 
+                  onBack={() => setEntryTab('SHIFTS')}
+                />
               </div>
             )}
           </div>
