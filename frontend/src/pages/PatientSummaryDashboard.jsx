@@ -852,7 +852,11 @@ export default function PatientSummaryDashboard() {
           <button 
             type="button" 
             className="summary-exit-btn" 
-            onClick={() => navigate('/departments')}
+            onClick={() => {
+              localStorage.removeItem('patientSummaryToken');
+              localStorage.removeItem('patientSummaryUser');
+              navigate('/departments');
+            }}
           >
             <LogOut size={18} /> Exit Portal
           </button>

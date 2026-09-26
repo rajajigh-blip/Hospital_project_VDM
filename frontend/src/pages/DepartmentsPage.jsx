@@ -356,7 +356,13 @@ const DepartmentsPage = () => {
 
             {/* NEW PATIENT SUMMARY BUTTON */}
             <button 
-              onClick={() => navigate('/patient-summary-dashboard')} 
+              onClick={() => {
+                if (localStorage.getItem('patientSummaryToken')) {
+                  navigate('/patient-summary-dashboard');
+                } else {
+                  navigate('/patient-summary-login');
+                }
+              }} 
               style={{
                 backgroundColor: '#0284c7',
                 color: '#ffffff',

@@ -34,7 +34,11 @@ const AssistantWorkspace = ({ username, role, letters, fetchLetters }) => {
   const [isAiLoading, setIsAiLoading] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const pendingLetters = letters.filter(l => l.status === 'PROCESSING' && l.assignedAssistant === role);
+  const pendingLetters = letters.filter(l => {
+    if (l.status !== 'PROCESSING') return false;
+    if (!role || role === 'ALL') return true;
+    return l.assignedAssistant === role;
+  });
 
   const handleSuggestSubject = async () => {
     setIsAiLoading(true);

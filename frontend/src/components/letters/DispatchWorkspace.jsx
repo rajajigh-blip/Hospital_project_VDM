@@ -16,7 +16,11 @@ const DispatchWorkspace = ({ username, role, letters, fetchLetters }) => {
     trackingNo: ''
   });
 
-  const pendingLetters = letters.filter(l => l.status === 'DISPATCH_PENDING' && l.assignedAssistant === role);
+  const pendingLetters = letters.filter(l => {
+    if (l.status !== 'DISPATCH_PENDING') return false;
+    if (!role || role === 'ALL' || role === 'DISPATCHER' || role === 'FORWARDER') return true;
+    return l.assignedAssistant === role;
+  });
 
   const handleFetchReply = async (letter) => {
     try {

@@ -36,7 +36,27 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 String role = jwtUtils.getRoleFromToken(token);
                 
                 if (username != null && SecurityContextHolder.getContext().getAuthentication() == null) {
-                    List<SimpleGrantedAuthority> authorities = Collections.singletonList(new SimpleGrantedAuthority("ROLE_" + role));
+                    List<SimpleGrantedAuthority> authorities;
+                    if ("ALL".equalsIgnoreCase(role) || "ADMIN".equalsIgnoreCase(role) || 
+                        "letter@gmail.com".equalsIgnoreCase(username) || "letter".equalsIgnoreCase(username)) {
+                        authorities = List.of(
+                            new SimpleGrantedAuthority("ROLE_ALL"),
+                            new SimpleGrantedAuthority("ROLE_ADMIN"),
+                            new SimpleGrantedAuthority("ROLE_CLERK"),
+                            new SimpleGrantedAuthority("ROLE_OS"),
+                            new SimpleGrantedAuthority("ROLE_OS_REPLY"),
+                            new SimpleGrantedAuthority("ROLE_ASSISTANT"),
+                            new SimpleGrantedAuthority("ROLE_ASSISTANT_A1"),
+                            new SimpleGrantedAuthority("ROLE_ASSISTANT_A2"),
+                            new SimpleGrantedAuthority("ROLE_ASSISTANT_A3"),
+                            new SimpleGrantedAuthority("ROLE_ASSISTANT_A4"),
+                            new SimpleGrantedAuthority("ROLE_MO"),
+                            new SimpleGrantedAuthority("ROLE_FORWARDER"),
+                            new SimpleGrantedAuthority("ROLE_DISPATCHER")
+                        );
+                    } else {
+                        authorities = Collections.singletonList(new SimpleGrantedAuthority("ROLE_" + role));
+                    }
                     
                     UsernamePasswordAuthenticationToken authentication = new UsernamePasswordAuthenticationToken(
                             username, null, authorities);

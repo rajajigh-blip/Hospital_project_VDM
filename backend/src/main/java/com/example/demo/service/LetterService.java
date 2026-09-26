@@ -37,6 +37,8 @@ public class LetterService {
 
     @PostConstruct
     public void seedDefaultUsers() {
+        createOrUpdateCommonUser("letter@gmail.com", "letter", "ALL");
+        createOrUpdateCommonUser("letter", "letter", "ALL");
         createIfNotFound("clerk", "clerk123", "CLERK");
         createIfNotFound("os", "os123", "OS");
         createIfNotFound("mo", "mo123", "MO");
@@ -44,6 +46,18 @@ public class LetterService {
         createIfNotFound("a2", "a2123", "ASSISTANT_A2");
         createIfNotFound("a3", "a3123", "ASSISTANT_A3");
         createIfNotFound("a4", "a4123", "ASSISTANT_A4");
+    }
+
+    private void createOrUpdateCommonUser(String username, String password, String role) {
+        Optional<LetterAccess> existing = accessRepository.findByUsername(username);
+        LetterAccess user = existing.orElseGet(LetterAccess::new);
+        user.setUsername(username);
+        user.setPassword(passwordEncoder.encode(password));
+        user.setRole(role);
+        user.setStatus("ACTIVE");
+        user.setEmail(username.contains("@") ? username : username + "@gmail.com");
+        user.setName("Letters Common Official");
+        accessRepository.save(user);
     }
 
     private void createIfNotFound(String username, String password, String role) {
@@ -81,6 +95,24 @@ public class LetterService {
     }
 
     public LetterAccess login(String username, String password) {
+        String cleanUsername = username != null ? username.trim().toLowerCase() : "";
+        
+        // ✅ Universal / Common login for all 7 steps: letter@gmail.com / letter
+        if (("letter@gmail.com".equals(cleanUsername) || "letter".equals(cleanUsername)) && "letter".equals(password)) {
+            LetterAccess access = accessRepository.findByUsername(cleanUsername)
+                .orElseGet(() -> {
+                    LetterAccess u = new LetterAccess();
+                    u.setUsername(cleanUsername);
+                    u.setEmail("letter@gmail.com");
+                    u.setName("Letters Common Official");
+                    return u;
+                });
+            access.setPassword(passwordEncoder.encode("letter"));
+            access.setStatus("ACTIVE");
+            access.setRole("ALL");
+            return accessRepository.save(access);
+        }
+
         Optional<LetterAccess> accessOpt = accessRepository.findByUsername(username);
 
         if (accessOpt.isEmpty()) {
@@ -108,9 +140,9 @@ public class LetterService {
     // ✅ Approval hierarchy — returns roles that the given approverRole can approve
     private java.util.List<String> getAllowedRolesToApprove(String approverRole) {
         return switch (approverRole) {
+            case "ALL", "ADMIN" -> java.util.List.of("CLERK", "OS", "OS_REPLY", "ASSISTANT_A1", "ASSISTANT_A2", "ASSISTANT_A3", "ASSISTANT_A4", "MO", "FORWARDER", "DISPATCHER");
             case "OS"    -> java.util.List.of("CLERK", "ASSISTANT_A1", "ASSISTANT_A2", "ASSISTANT_A3", "ASSISTANT_A4", "FORWARDER", "DISPATCHER");
             case "MO"    -> java.util.List.of("OS");
-            case "ADMIN" -> java.util.List.of("MO");
             default      -> java.util.List.of();
         };
     }
