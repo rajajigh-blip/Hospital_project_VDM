@@ -1134,3 +1134,118 @@
     margin-top: 4rem !important;
   }
 }
+
+/* Expandable Blood Tests Selection Box */
+.summary-blood-tests-box {
+  background: #fff1f2;
+  border: 1.5px solid #fecdd3;
+  border-radius: 8px;
+  padding: 0.85rem;
+  margin-top: 0.4rem;
+  margin-bottom: 0.5rem;
+  animation: fadeIn 0.2s ease-in-out;
+}
+
+.summary-blood-tests-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 0.65rem;
+  padding-bottom: 0.45rem;
+  border-bottom: 1px solid #fecdd3;
+}
+
+.summary-blood-tests-title {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: #9f1239;
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.summary-blood-tests-actions {
+  display: flex;
+  gap: 0.4rem;
+}
+
+.summary-btn-select-all,
+.summary-btn-clear-all {
+  font-size: 0.72rem;
+  font-weight: 600;
+  padding: 0.2rem 0.55rem;
+  border-radius: 4px;
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition: all 0.15s ease;
+}
+
+.summary-btn-select-all {
+  background-color: #be123c;
+  color: #ffffff;
+  border-color: #9f1239;
+}
+
+.summary-btn-select-all:hover {
+  background-color: #9f1239;
+}
+
+.summary-btn-clear-all {
+  background-color: #ffffff;
+  color: #64748b;
+  border-color: #cbd5e1;
+}
+
+.summary-btn-clear-all:hover {
+  background-color: #f1f5f9;
+  color: #0f172a;
+}
+
+.summary-blood-tests-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 0.45rem;
+  max-height: 260px;
+  overflow-y: auto;
+  padding: 0.25rem 0.1rem;
+}
+
+.summary-blood-test-chip {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  padding: 0.35rem 0.55rem;
+  font-size: 0.76rem;
+  color: #334155;
+  cursor: pointer;
+  user-select: none;
+  transition: all 0.15s ease;
+}
+
+.summary-blood-test-chip:hover {
+  background: #fdf2f8;
+  border-color: #f43f5e;
+}
+
+.summary-blood-test-chip.selected {
+  background: #ffe4e6;
+  border-color: #e11d48;
+  color: #9f1239;
+  font-weight: 600;
+}
+
+.summary-blood-test-chip input[type="checkbox"] {
+  accent-color: #e11d48;
+  cursor: pointer;
+}
+
+.summary-blood-tests-other {
+  margin-top: 0.65rem;
+  padding-top: 0.45rem;
+  border-top: 1px dashed #fecdd3;
+}

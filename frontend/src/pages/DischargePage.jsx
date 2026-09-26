@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { 
   ArrowLeft, CheckCircle2, Activity, Search, 
   RotateCcw, FileText, User, UserCheck, Smile, Users, Folder, 
@@ -79,6 +79,7 @@ let globalServerTimeOffsetMs = 0;
 
 const DischargePage = () => {
   const navigate = useNavigate();
+  const location = useLocation();
   const [patientNumber, setPatientNumber] = useState('');
   const patientId = `${new Date().getFullYear()}-${patientNumber}`;
   const [patientData, setPatientData] = useState(null);
@@ -234,9 +235,10 @@ const DischargePage = () => {
     }
   }, [dischargeType, caseType, dischargeWard, patientData]);
 
-  const handleSearch = async (e) => {
-    if (e) e.preventDefault();
-    if (!patientId.trim()) return;
+  const handleSearch = async (e, customId = null) => {
+    if (e && e.preventDefault) e.preventDefault();
+    const idToSearch = customId || patientId;
+    if (!idToSearch || !idToSearch.trim()) return;
 
     setIsSearching(true);
     setError('');
@@ -250,7 +252,7 @@ const DischargePage = () => {
 
     try {
       // 1. Search Active Patients first
-      const activeRes = await fetch(`${API_BASE_URL}/api/patients/id/${patientId}`);
+      const activeRes = await fetch(`${API_BASE_URL}/api/patients/id/${idToSearch}`);
       
       const savedPromoted = localStorage.getItem('gh_promoted_active_ids');
       const promotedSet = new Set(savedPromoted ? JSON.parse(savedPromoted) : []);
@@ -261,7 +263,7 @@ const DischargePage = () => {
         // Check if patient is marked discharged or already in discharge entries
         const isDischarged = !isPatientActive(data);
         if (isDischarged) {
-          const dischRes = await fetch(`${API_BASE_URL}/api/patients/discharge-entry/${patientId}`);
+          const dischRes = await fetch(`${API_BASE_URL}/api/patients/discharge-entry/${idToSearch}`);
           const dischData = dischRes.ok ? await dischRes.json() : data;
           setDischargedPatientData(dischData);
           setSearchStatus('PREVIOUSLY_DISCHARGED');
@@ -303,7 +305,7 @@ const DischargePage = () => {
 
       // If activeRes was 404, search other records:
       // 2. Search Discharge Records
-      const dischRes = await fetch(`${API_BASE_URL}/api/patients/discharge-entry/${patientId}`);
+      const dischRes = await fetch(`${API_BASE_URL}/api/patients/discharge-entry/${idToSearch}`);
       if (dischRes.ok) {
         const dischData = await dischRes.json();
         setDischargedPatientData(dischData);
@@ -312,7 +314,7 @@ const DischargePage = () => {
       }
 
       // 3. Search Master Admissions (Patient Records)
-      const masterRes = await fetch(`${API_BASE_URL}/api/patients/master-admissions/by-patient-id/${patientId}`);
+      const masterRes = await fetch(`${API_BASE_URL}/api/patients/master-admissions/by-patient-id/${idToSearch}`);
       if (masterRes.ok) {
         const masterData = await masterRes.json();
         setMasterPatientData(masterData);
@@ -322,7 +324,7 @@ const DischargePage = () => {
 
       // 4. Not found in any records
       setSearchStatus('NOT_FOUND');
-      setError(`No patient found with ID "${patientId}" in Active Patients, Temporary Active Patients, Discharge Records, or Patient Records.`);
+      setError(`No patient found with ID "${idToSearch}" in Active Patients, Temporary Active Patients, Discharge Records, or Patient Records.`);
     } catch (err) {
       setError('Could not connect to the server: ' + err.message);
       setSearchStatus('IDLE');
@@ -522,12 +524,22 @@ const DischargePage = () => {
   };
 
   React.useEffect(() => {
-    const ipInput = document.getElementById('ipNumberInput');
-    if (ipInput) {
-      ipInput.focus();
-      ipInput.select();
+    const searchParams = new URLSearchParams(location.search);
+    const ipParam = searchParams.get('ip') || location.state?.ip;
+    if (ipParam && ipParam.trim()) {
+      const cleanIp = ipParam.trim();
+      const numOnly = cleanIp.includes('-') ? cleanIp.split('-')[1] : cleanIp;
+      setPatientNumber(numOnly);
+      const fullId = cleanIp.includes('-') ? cleanIp : `${new Date().getFullYear()}-${cleanIp}`;
+      handleSearch(null, fullId);
+    } else {
+      const ipInput = document.getElementById('ipNumberInput');
+      if (ipInput) {
+        ipInput.focus();
+        ipInput.select();
+      }
     }
-  }, []);
+  }, [location.search]);
 
   return (
     <div className="dashboard-wrapper">
@@ -535,7 +547,18 @@ const DischargePage = () => {
       <main className="main-content" style={{ marginLeft: 0, padding: '2rem', maxWidth: '800px', margin: '0 auto' }}>
         <header className="content-header no-print" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '1rem', marginBottom: '2rem' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
-            <button onClick={() => navigate('/admin')} className="btn btn-outline" style={{ padding: '0.5rem' }}>
+            <button 
+              onClick={() => {
+                if (location.state?.from) {
+                  navigate(location.state.from);
+                } else {
+                  navigate('/admin');
+                }
+              }} 
+              className="btn btn-outline" 
+              style={{ padding: '0.5rem' }}
+              title="Go Back"
+            >
               <ArrowLeft size={20} />
             </button>
             <div>

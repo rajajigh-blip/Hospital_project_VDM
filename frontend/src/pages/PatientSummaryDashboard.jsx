@@ -68,6 +68,108 @@ const formatDateDDMMYYYY = (isoDateStr) => {
   return isoDateStr;
 };
 
+// Common Blood Tests in Hospital Inpatient Care
+export const COMMON_BLOOD_TESTS = [
+  'CBC / Complete Hemogram',
+  'RBS / Random Blood Sugar',
+  'FBS / PPBS (Fasting / Postprandial)',
+  'RFT / Renal Function (Urea, Creatinine)',
+  'LFT / Liver Function (Bilirubin, Enzymes)',
+  'Serum Electrolytes (Na+, K+, Cl-)',
+  'Blood Grouping & Rh Typing',
+  'Widal Test (Typhoid)',
+  'Dengue Serology (NS1 / IgM / IgG)',
+  'Malaria Smear / Card Test (MP)',
+  'Lipid Profile',
+  'Thyroid Profile (T3, T4, TSH)',
+  'Viral Serology (HIV / HBsAg / HCV / VDRL)',
+  'HbA1c (Glycated Hemoglobin)',
+  'Serum Amylase & Lipase',
+  'Blood Culture & Sensitivity',
+  'Coagulation Profile (PT / INR / APTT)',
+  'Cardiac Enzymes (Troponin-I / CPK-MB)',
+  'Urine Routine & Microscopy',
+  'Serum Calcium & Phosphorus'
+];
+
+// Expandable Blood Test Selector Component
+function BloodTestSelector({ shiftData, onUpdate }) {
+  if (!shiftData.bloodTestCollected) return null;
+  const selected = shiftData.selectedBloodTests || [];
+
+  const toggleTest = (testName) => {
+    let updated;
+    if (selected.includes(testName)) {
+      updated = selected.filter((t) => t !== testName);
+    } else {
+      updated = [...selected, testName];
+    }
+    shiftData.selectedBloodTests = updated;
+    onUpdate();
+  };
+
+  const selectAll = () => {
+    shiftData.selectedBloodTests = [...COMMON_BLOOD_TESTS];
+    onUpdate();
+  };
+
+  const clearAll = () => {
+    shiftData.selectedBloodTests = [];
+    onUpdate();
+  };
+
+  return (
+    <div className="summary-blood-tests-box">
+      <div className="summary-blood-tests-header">
+        <span className="summary-blood-tests-title">
+          🩸 Select Blood Tests (அனைத்து இரத்தப் பரிசோதனை தலைப்புகள்)
+        </span>
+        <div className="summary-blood-tests-actions">
+          <button type="button" className="summary-btn-select-all" onClick={selectAll}>
+            Select All
+          </button>
+          <button type="button" className="summary-btn-clear-all" onClick={clearAll}>
+            Clear
+          </button>
+        </div>
+      </div>
+      <div className="summary-blood-tests-grid">
+        {COMMON_BLOOD_TESTS.map((testName) => {
+          const isChecked = selected.includes(testName);
+          return (
+            <label
+              key={testName}
+              className={`summary-blood-test-chip ${isChecked ? 'selected' : ''}`}
+            >
+              <input
+                type="checkbox"
+                checked={isChecked}
+                onChange={() => toggleTest(testName)}
+              />
+              <span>{testName}</span>
+            </label>
+          );
+        })}
+      </div>
+      <div className="summary-blood-tests-other">
+        <label className="summary-form-label" style={{ fontSize: '0.74rem', color: '#be123c', fontWeight: 600, marginBottom: '0.25rem' }}>
+          Other Blood Test / குறிப்பு (Specify if any other test):
+        </label>
+        <input
+          type="text"
+          className="summary-form-input"
+          placeholder="e.g. Serum Ferritin, D-Dimer, Arterial Blood Gas (ABG)..."
+          value={shiftData.otherBloodTest || ''}
+          onChange={(e) => {
+            shiftData.otherBloodTest = e.target.value;
+            onUpdate();
+          }}
+        />
+      </div>
+    </div>
+  );
+}
+
 export default function PatientSummaryDashboard() {
   const navigate = useNavigate();
   const location = useLocation();
@@ -385,15 +487,29 @@ export default function PatientSummaryDashboard() {
         const n = d.shifts?.night;
         const dayPieces = [];
 
-        if (m && (m.medicineGiven || m.injectionGiven || m.doctorInstruction || m.bloodPressure)) {
-          dayPieces.push(`Morning: [Vitals BP: ${m.bloodPressure || 'Recorded'}, Pulse: ${m.pulseRate || 'Recorded'}, Condition: ${m.patientCondition}; Meds: ${m.medicineGiven || 'Administered'}; Inj: ${m.injectionGiven || 'Nil'}; Notes: ${m.doctorInstruction || 'Under observation'}]`);
-        }
-        if (a && (a.medicineGiven || a.injectionGiven || a.doctorInstruction || a.bloodPressure)) {
-          dayPieces.push(`Afternoon: [Vitals BP: ${a.bloodPressure || 'Recorded'}, Condition: ${a.patientCondition}; Meds: ${a.medicineGiven || 'Administered'}; Inj: ${a.injectionGiven || 'Nil'}; Notes: ${a.doctorInstruction || 'Stable'}]`);
-        }
-        if (n && (n.medicineGiven || n.injectionGiven || n.doctorInstruction || n.bloodPressure)) {
-          dayPieces.push(`Night: [Vitals BP: ${n.bloodPressure || 'Recorded'}, Condition: ${n.patientCondition}; Meds: ${n.medicineGiven || 'Administered'}; Inj: ${n.injectionGiven || 'Nil'}; Notes: ${n.doctorInstruction || 'Resting comfortably'}]`);
-        }
+        const formatShiftDetail = (shift, label) => {
+          if (!shift) return null;
+          if (shift.medicineGiven || shift.injectionGiven || shift.doctorInstruction || shift.bloodPressure || shift.bloodTestCollected) {
+            let testInfo = '';
+            if (shift.bloodTestCollected) {
+              const tests = (shift.selectedBloodTests && shift.selectedBloodTests.length > 0)
+                ? shift.selectedBloodTests.join(', ')
+                : 'Blood Samples Collected';
+              testInfo = `; Tests: ${tests}${shift.otherBloodTest ? ` (${shift.otherBloodTest})` : ''}`;
+            }
+            return `${label}: [Vitals BP: ${shift.bloodPressure || 'Recorded'}, Pulse: ${shift.pulseRate || 'Recorded'}, Condition: ${shift.patientCondition || 'Stable'}; Meds: ${shift.medicineGiven || 'Administered'}; Inj: ${shift.injectionGiven || 'Nil'}${testInfo}; Notes: ${shift.doctorInstruction || 'Under observation'}]`;
+          }
+          return null;
+        };
+
+        const mText = formatShiftDetail(m, 'Morning');
+        if (mText) dayPieces.push(mText);
+
+        const aText = formatShiftDetail(a, 'Afternoon');
+        if (aText) dayPieces.push(aText);
+
+        const nText = formatShiftDetail(n, 'Night');
+        if (nText) dayPieces.push(nText);
 
         if (dayPieces.length > 0) {
           shiftNotes.push(`Day ${d.day} (${d.date}): ${dayPieces.join(' | ')}`);
@@ -462,6 +578,23 @@ export default function PatientSummaryDashboard() {
   // Clean Print
   const handlePrint = () => {
     window.print();
+  };
+
+  // Open Discharge Records Module immediately ("this tuch sudden open the first pitcher same proceed")
+  const handleOpenDischargeRecords = () => {
+    const targetIp = patientData?.patientId || searchIp || '';
+    if (targetIp) {
+      navigate(`/discharge?ip=${encodeURIComponent(targetIp)}`, {
+        state: { 
+          from: `/patient-summary-dashboard?ip=${encodeURIComponent(targetIp)}`, 
+          ip: targetIp 
+        }
+      });
+    } else {
+      navigate('/discharge', {
+        state: { from: '/patient-summary-dashboard' }
+      });
+    }
   };
 
   // Download High-Quality Comprehensive PDF Report
@@ -1097,7 +1230,8 @@ export default function PatientSummaryDashboard() {
               <button 
                 type="button" 
                 className={`summary-tab-btn ${entryTab === 'DISCHARGE' ? 'active' : ''}`}
-                onClick={() => setEntryTab('DISCHARGE')}
+                onClick={handleOpenDischargeRecords}
+                title="Click to immediately open Discharge Records Module"
               >
                 <LogOut size={17} /> 6. Discharge
               </button>
@@ -1199,6 +1333,9 @@ export default function PatientSummaryDashboard() {
                               checked={currentDayData.shifts.morning.bloodTestCollected}
                               onChange={(e) => {
                                 currentDayData.shifts.morning.bloodTestCollected = e.target.checked;
+                                if (!currentDayData.shifts.morning.selectedBloodTests) {
+                                  currentDayData.shifts.morning.selectedBloodTests = [];
+                                }
                                 setClinicalRecord({ ...clinicalRecord });
                               }}
                             />
@@ -1227,6 +1364,14 @@ export default function PatientSummaryDashboard() {
                             ECG Done
                           </label>
                         </div>
+
+                        {/* Blood Test Titles Panel */}
+                        {currentDayData.shifts.morning.bloodTestCollected && (
+                          <BloodTestSelector
+                            shiftData={currentDayData.shifts.morning}
+                            onUpdate={() => setClinicalRecord({ ...clinicalRecord })}
+                          />
+                        )}
 
                         <div>
                           <label className="summary-form-label" style={{ fontSize: '0.75rem' }}>Medicine Given</label>
@@ -1347,10 +1492,13 @@ export default function PatientSummaryDashboard() {
                               checked={currentDayData.shifts.afternoon.bloodTestCollected}
                               onChange={(e) => {
                                 currentDayData.shifts.afternoon.bloodTestCollected = e.target.checked;
+                                if (!currentDayData.shifts.afternoon.selectedBloodTests) {
+                                  currentDayData.shifts.afternoon.selectedBloodTests = [];
+                                }
                                 setClinicalRecord({ ...clinicalRecord });
                               }}
                             />
-                            Lab Tests Sent
+                            Blood Test Collected
                           </label>
                           <label className="summary-checkbox-label">
                             <input 
@@ -1363,7 +1511,26 @@ export default function PatientSummaryDashboard() {
                             />
                             Scans / X-Ray Done
                           </label>
+                          <label className="summary-checkbox-label">
+                            <input 
+                              type="checkbox" 
+                              checked={currentDayData.shifts.afternoon.ecgCompleted}
+                              onChange={(e) => {
+                                currentDayData.shifts.afternoon.ecgCompleted = e.target.checked;
+                                setClinicalRecord({ ...clinicalRecord });
+                              }}
+                            />
+                            ECG Done
+                          </label>
                         </div>
+
+                        {/* Blood Test Titles Panel */}
+                        {currentDayData.shifts.afternoon.bloodTestCollected && (
+                          <BloodTestSelector
+                            shiftData={currentDayData.shifts.afternoon}
+                            onUpdate={() => setClinicalRecord({ ...clinicalRecord })}
+                          />
+                        )}
 
                         <div>
                           <label className="summary-form-label" style={{ fontSize: '0.75rem' }}>Medicine Given</label>
@@ -1476,6 +1643,53 @@ export default function PatientSummaryDashboard() {
                             />
                           </div>
                         </div>
+
+                        <div className="summary-checkbox-group">
+                          <label className="summary-checkbox-label">
+                            <input 
+                              type="checkbox" 
+                              checked={currentDayData.shifts.night.bloodTestCollected}
+                              onChange={(e) => {
+                                currentDayData.shifts.night.bloodTestCollected = e.target.checked;
+                                if (!currentDayData.shifts.night.selectedBloodTests) {
+                                  currentDayData.shifts.night.selectedBloodTests = [];
+                                }
+                                setClinicalRecord({ ...clinicalRecord });
+                              }}
+                            />
+                            Blood Test Collected
+                          </label>
+                          <label className="summary-checkbox-label">
+                            <input 
+                              type="checkbox" 
+                              checked={currentDayData.shifts.night.xrayAdvised}
+                              onChange={(e) => {
+                                currentDayData.shifts.night.xrayAdvised = e.target.checked;
+                                setClinicalRecord({ ...clinicalRecord });
+                              }}
+                            />
+                            X-Ray Advised
+                          </label>
+                          <label className="summary-checkbox-label">
+                            <input 
+                              type="checkbox" 
+                              checked={currentDayData.shifts.night.ecgCompleted}
+                              onChange={(e) => {
+                                currentDayData.shifts.night.ecgCompleted = e.target.checked;
+                                setClinicalRecord({ ...clinicalRecord });
+                              }}
+                            />
+                            ECG Done
+                          </label>
+                        </div>
+
+                        {/* Blood Test Titles Panel */}
+                        {currentDayData.shifts.night.bloodTestCollected && (
+                          <BloodTestSelector
+                            shiftData={currentDayData.shifts.night}
+                            onUpdate={() => setClinicalRecord({ ...clinicalRecord })}
+                          />
+                        )}
 
                         <div>
                           <label className="summary-form-label" style={{ fontSize: '0.75rem' }}>Medicine Given</label>
@@ -2032,8 +2246,52 @@ export default function PatientSummaryDashboard() {
             {entryTab === 'DISCHARGE' && (
               <div className="summary-panel-card">
                 <div className="summary-section-heading">
-                  <LogOut size={20} color="#059669" />
-                  6. Discharge Details & Disposition
+                  <LogOut size={20} color="#2563eb" />
+                  6. Discharge Records Module (வெளியேற்றப் பதிவு)
+                </div>
+
+                <div style={{
+                  background: 'linear-gradient(135deg, #1e3a8a 0%, #2563eb 100%)',
+                  padding: '1.25rem 1.5rem',
+                  borderRadius: '10px',
+                  color: '#ffffff',
+                  marginBottom: '1.5rem',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  flexWrap: 'wrap',
+                  gap: '1rem',
+                  boxShadow: '0 4px 14px rgba(37, 99, 235, 0.25)'
+                }}>
+                  <div>
+                    <h3 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 700, color: '#ffffff' }}>
+                      🚀 Official Discharge Records Module
+                    </h3>
+                    <p style={{ margin: '0.35rem 0 0 0', fontSize: '0.88rem', opacity: 0.95 }}>
+                      Process formal patient discharge, assign official Discharge Number (e.g. GEN-7599), view move audit logs, or revert discharge.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleOpenDischargeRecords}
+                    style={{
+                      backgroundColor: '#ffffff',
+                      color: '#1e3a8a',
+                      fontWeight: 800,
+                      padding: '0.7rem 1.4rem',
+                      borderRadius: '8px',
+                      border: 'none',
+                      cursor: 'pointer',
+                      fontSize: '0.95rem',
+                      boxShadow: '0 2px 8px rgba(0,0,0,0.15)',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '0.5rem',
+                      transition: 'all 0.15s ease'
+                    }}
+                  >
+                    <LogOut size={18} /> Open Discharge Records
+                  </button>
                 </div>
 
                 <div className="summary-form-row">
