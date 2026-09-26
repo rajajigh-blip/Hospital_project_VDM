@@ -32,6 +32,7 @@ import {
 } from 'lucide-react';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
+import { NOTO_SANS_TAMIL_BASE64 } from '../utils/tamilFontBase64';
 import './PatientSummaryDashboard.css';
 import {
   loadPatientClinicalRecord,
@@ -501,7 +502,7 @@ export default function PatientSummaryDashboard() {
       ['morning', 'afternoon', 'night'].forEach((shiftKey) => {
         const shift = d.shifts?.[shiftKey];
         if (!shift) return;
-        const shiftLabel = shiftKey === 'morning' ? 'Morning Shift (காலை)' : shiftKey === 'afternoon' ? 'Afternoon Shift (மதியம்)' : 'Night Shift (இரவு)';
+        const shiftLabel = shiftKey === 'morning' ? 'காலை பணி / Morning Shift' : shiftKey === 'afternoon' ? 'மதியம் பணி / Afternoon Shift' : 'இரவு பணி / Night Shift';
         const parts = [];
         if (shift.bloodPressure && shift.bloodPressure.trim()) parts.push(`BP: ${shift.bloodPressure.trim()}`);
         if (shift.pulseRate && shift.pulseRate.trim()) parts.push(`Pulse: ${shift.pulseRate.trim()}`);
@@ -620,6 +621,16 @@ export default function PatientSummaryDashboard() {
       const doc = new jsPDF('p', 'mm', 'a4');
       const pageWidth = doc.internal.pageSize.getWidth();
 
+      // Register Noto Sans Tamil Unicode Font for clear, uncorrupted Tamil & English
+      if (NOTO_SANS_TAMIL_BASE64) {
+        doc.addFileToVFS('NotoSansTamil.ttf', NOTO_SANS_TAMIL_BASE64);
+        doc.addFont('NotoSansTamil.ttf', 'NotoSansTamil', 'normal');
+        doc.addFont('NotoSansTamil.ttf', 'NotoSansTamil', 'bold');
+        doc.setFont('NotoSansTamil');
+      }
+
+      const activeFont = NOTO_SANS_TAMIL_BASE64 ? 'NotoSansTamil' : 'helvetica';
+
       // Top Header Banner - Clean Hospital Letterhead (NO Black Block)
       doc.setFillColor(240, 249, 255); // Light sky-50 (#f0f9ff)
       doc.roundedRect(10, 8, pageWidth - 20, 26, 2, 2, 'F');
@@ -628,30 +639,31 @@ export default function PatientSummaryDashboard() {
       doc.roundedRect(10, 8, pageWidth - 20, 26, 2, 2, 'S');
 
       doc.setTextColor(3, 105, 161); // Medical Navy Blue (#0369a1)
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(13.5);
+      doc.setFont(activeFont, 'bold');
+      doc.setFontSize(13);
       doc.text('GOVERNMENT HOSPITAL, VIRUDHACHALAM', pageWidth / 2, 15, { align: 'center' });
 
-      doc.setFont('helvetica', 'normal');
+      doc.setFont(activeFont, 'normal');
       doc.setFontSize(8);
       doc.setTextColor(71, 85, 105);
       doc.text('DEPARTMENT OF HEALTH & FAMILY WELFARE • GOVERNMENT OF TAMIL NADU', pageWidth / 2, 21, { align: 'center' });
 
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(9.5);
+      doc.setFont(activeFont, 'bold');
+      doc.setFontSize(9);
       doc.setTextColor(15, 23, 42);
-      doc.text('COMPREHENSIVE PATIENT CLINICAL & INPATIENT MEDICAL REPORT', pageWidth / 2, 27, { align: 'center' });
+      // Header subtitle with requested "- Discharge summary"
+      doc.text('COMPREHENSIVE PATIENT CLINICAL & INPATIENT MEDICAL REPORT - Discharge summary', pageWidth / 2, 27, { align: 'center' });
 
       const isDischarged = !!(dischargeData && dischargeData.dischargeDate);
       const statusText = isDischarged ? 'DISCHARGED' : 'ACTIVE IN-PATIENT';
       
       let currentY = 40;
       doc.setTextColor(30, 41, 59);
-      doc.setFontSize(10.5);
-      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(10);
+      doc.setFont(activeFont, 'bold');
       doc.text(`Patient IP No: ${patientData.patientId || 'N/A'}`, 14, currentY);
       
-      doc.setFontSize(10);
+      doc.setFontSize(9.5);
       doc.setTextColor(isDischarged ? 16 : 2, isDischarged ? 185 : 132, isDischarged ? 129 : 199);
       doc.text(`Status: ${statusText}`, pageWidth - 14, currentY, { align: 'right' });
 
@@ -663,8 +675,8 @@ export default function PatientSummaryDashboard() {
       // Section 1: Patient & Clinical Diagnosis Particulars (STRUCTURED FIRST)
       currentY += 6;
       doc.setTextColor(2, 132, 199);
-      doc.setFontSize(10.5);
-      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(10);
+      doc.setFont(activeFont, 'bold');
       doc.text('1. PATIENT & CLINICAL DIAGNOSIS PARTICULARS', 14, currentY);
       currentY += 3;
 
@@ -682,24 +694,24 @@ export default function PatientSummaryDashboard() {
         head: [['Field', 'Details', 'Field', 'Details']],
         body: tableRows,
         theme: 'grid',
-        styles: { fontSize: 8, cellPadding: 2, textColor: [30, 41, 59] },
-        headStyles: { fillColor: [2, 132, 199], textColor: [255, 255, 255], fontStyle: 'bold' },
+        styles: { font: activeFont, fontSize: 8, cellPadding: 2, textColor: [30, 41, 59] },
+        headStyles: { font: activeFont, fillColor: [2, 132, 199], textColor: [255, 255, 255], fontStyle: 'bold' },
         columnStyles: { 0: { fontStyle: 'bold', width: 38 }, 1: { width: 55 }, 2: { fontStyle: 'bold', width: 42 }, 3: { width: 55 } }
       });
 
-      let nextY = doc.lastAutoTable.finalY + 7;
+      let nextY = doc.lastAutoTable.finalY + 6;
 
       // Section 2: Discharge & Clinical Disposition Particulars (STRUCTURED SECOND)
       const dis = clinicalRecord?.discharge?.dischargeDate ? clinicalRecord.discharge : dischargeData;
       if (dis && (dis.dischargeDate || dis.dischargeType)) {
-        if (nextY > 220) {
+        if (nextY > 230) {
           doc.addPage();
           nextY = 20;
         }
 
         doc.setTextColor(2, 132, 199);
-        doc.setFontSize(10.5);
-        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(10);
+        doc.setFont(activeFont, 'bold');
         doc.text('2. DISCHARGE & CLINICAL DISPOSITION PARTICULARS', 14, nextY);
         nextY += 3;
 
@@ -715,25 +727,25 @@ export default function PatientSummaryDashboard() {
           head: [['Field', 'Details', 'Field', 'Details']],
           body: disRows,
           theme: 'grid',
-          styles: { fontSize: 8, cellPadding: 2, textColor: [30, 41, 59] },
-          headStyles: { fillColor: [5, 150, 105], textColor: [255, 255, 255], fontStyle: 'bold' },
+          styles: { font: activeFont, fontSize: 8, cellPadding: 2, textColor: [30, 41, 59] },
+          headStyles: { font: activeFont, fillColor: [5, 150, 105], textColor: [255, 255, 255], fontStyle: 'bold' },
           columnStyles: { 0: { fontStyle: 'bold', width: 38 }, 1: { width: 55 }, 2: { fontStyle: 'bold', width: 42 }, 3: { width: 55 } }
         });
 
-        nextY = doc.lastAutoTable.finalY + 7;
+        nextY = doc.lastAutoTable.finalY + 6;
       }
 
       // Section 3: Diagnostic Investigations (STRUCTURED THIRD)
       const invs = clinicalRecord?.investigations || [];
       if (invs.length > 0) {
-        if (nextY > 220) {
+        if (nextY > 230) {
           doc.addPage();
           nextY = 20;
         }
 
         doc.setTextColor(2, 132, 199);
-        doc.setFontSize(10.5);
-        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(10);
+        doc.setFont(activeFont, 'bold');
         doc.text('3. LABORATORY & DIAGNOSTIC INVESTIGATIONS', 14, nextY);
         nextY += 3;
 
@@ -744,83 +756,84 @@ export default function PatientSummaryDashboard() {
           head: [['Date', 'Type', 'Test Name', 'Indication', 'Result / Findings', 'Interpretation', 'Action Taken']],
           body: invRows,
           theme: 'grid',
-          styles: { fontSize: 7.5, cellPadding: 2 },
-          headStyles: { fillColor: [14, 116, 144], textColor: [255, 255, 255], fontStyle: 'bold' }
+          styles: { font: activeFont, fontSize: 7.5, cellPadding: 2 },
+          headStyles: { font: activeFont, fillColor: [14, 116, 144], textColor: [255, 255, 255], fontStyle: 'bold' }
         });
 
-        nextY = doc.lastAutoTable.finalY + 7;
+        nextY = doc.lastAutoTable.finalY + 6;
       }
 
-      // Section 4: Clinical Summary Report (AT THE END / LAST PAGE)
+      // Section 4: Clinical Summary Report (Flows naturally on Page 1 without empty gap)
       // Only include questions where answers were actually typed (No auto-fill filler)
       const qaList = getStructuredQAList();
       
-      // If remaining height is tight or multiple QA items exist, advance to final page
-      if (nextY > 160 || qaList.length > 2) {
+      // Only advance to Page 2 if remaining space on Page 1 is truly too small
+      if (nextY > 235) {
         doc.addPage();
         nextY = 20;
       }
 
       doc.setTextColor(2, 132, 199);
-      doc.setFontSize(10.5);
-      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(10);
+      doc.setFont(activeFont, 'bold');
       doc.text('4. COMPLETE CLINICAL SUMMARY REPORT (TYPED OBSERVATIONS & NOTES)', 14, nextY);
-      nextY += 6;
+      nextY += 5.5;
 
       if (qaList.length === 0) {
-        doc.setFont('helvetica', 'italic');
-        doc.setFontSize(9);
+        doc.setFont(activeFont, 'normal');
+        doc.setFontSize(8.5);
         doc.setTextColor(100, 116, 139);
-        doc.text('No typed clinical observations recorded yet. Enter details via Patient Summary Entry.', 14, nextY);
+        doc.text('இன்னும் விவரங்கள் பதிவு செய்யப்படவில்லை. / No typed clinical observations recorded yet.', 14, nextY);
         nextY += 12;
       } else {
         qaList.forEach((item, index) => {
           const splitQuestion = doc.splitTextToSize(`${index + 1}. ${item.question}`, pageWidth - 28);
           const splitAnswer = doc.splitTextToSize(item.answer, pageWidth - 32);
-          const totalHeight = (splitQuestion.length * 4.5) + (splitAnswer.length * 4.5) + 8;
+          const totalHeight = (splitQuestion.length * 4.2) + (splitAnswer.length * 4.2) + 6.5;
 
-          if (nextY + totalHeight > 265) {
+          // Seamless page break only when needed
+          if (nextY + totalHeight > 268) {
             doc.addPage();
             nextY = 20;
           }
 
-          // Question line
-          doc.setFont('helvetica', 'bold');
-          doc.setFontSize(9.5);
+          // Question line (Clear Tamil & English)
+          doc.setFont(activeFont, 'bold');
+          doc.setFontSize(9);
           doc.setTextColor(3, 105, 161);
           doc.text(splitQuestion, 14, nextY);
-          nextY += (splitQuestion.length * 4.5) + 2.5;
+          nextY += (splitQuestion.length * 4.2) + 2;
 
-          // Answer with generous vertical spacing
-          doc.setFont('helvetica', 'normal');
-          doc.setFontSize(9);
+          // Answer line with generous vertical spacing before next question
+          doc.setFont(activeFont, 'normal');
+          doc.setFontSize(8.5);
           doc.setTextColor(30, 41, 59);
           doc.text(splitAnswer, 18, nextY);
-          nextY += (splitAnswer.length * 4.5) + 6.5; // Generous vertical gap before next question
+          nextY += (splitAnswer.length * 4.2) + 5.5; // Generous vertical gap before next question
         });
       }
 
       // Official Signatures
-      if (nextY > 240) {
+      if (nextY > 245) {
         doc.addPage();
-        nextY = 30;
+        nextY = 25;
       }
 
       doc.setDrawColor(203, 213, 225);
-      doc.line(14, nextY + 15, 65, nextY + 15);
-      doc.line(pageWidth - 70, nextY + 15, pageWidth - 14, nextY + 15);
+      doc.line(14, nextY + 14, 65, nextY + 14);
+      doc.line(pageWidth - 70, nextY + 14, pageWidth - 14, nextY + 14);
 
-      doc.setFontSize(8.5);
-      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(8);
+      doc.setFont(activeFont, 'bold');
       doc.setTextColor(30, 41, 59);
-      doc.text('Prepared By / Staff Nurse', 14, nextY + 19);
-      doc.text('Medical Officer / Duty Doctor', pageWidth - 14, nextY + 19, { align: 'right' });
+      doc.text('Prepared By / Staff Nurse', 14, nextY + 18);
+      doc.text('Medical Officer / Duty Doctor', pageWidth - 14, nextY + 18, { align: 'right' });
 
-      doc.setFont('helvetica', 'normal');
+      doc.setFont(activeFont, 'normal');
       doc.setFontSize(7.5);
       doc.setTextColor(100, 116, 139);
-      doc.text('Medical Records Section, GH Virudhachalam', 14, nextY + 23);
-      doc.text(`Generated on: ${new Date().toLocaleDateString()} ${new Date().toLocaleTimeString()}`, pageWidth - 14, nextY + 23, { align: 'right' });
+      doc.text('Medical Records Section, GH Virudhachalam', 14, nextY + 22);
+      doc.text(`Generated on: ${new Date().toLocaleDateString()} ${new Date().toLocaleTimeString()}`, pageWidth - 14, nextY + 22, { align: 'right' });
 
       doc.save(`Patient_Summary_${patientData.patientId || 'Report'}.pdf`);
     } catch (e) {
@@ -1083,7 +1096,7 @@ export default function PatientSummaryDashboard() {
                 <img src="/new_logo.jpg" alt="GH Virudhachalam Logo" />
                 <div className="summary-report-title">
                   <h2>GOVERNMENT HOSPITAL, VIRUDHACHALAM</h2>
-                  <p>Department of Health & Family Welfare • Clinical Inpatient Summary Report</p>
+                  <p>Department of Health & Family Welfare • Clinical Inpatient Medical Report - Discharge summary</p>
                 </div>
               </div>
 
