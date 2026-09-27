@@ -14,12 +14,22 @@ public class DatabaseConfig {
     @Bean(name = "dataSource")
     @Primary
     public DataSource dataSource() {
+        String defaultRenderUrl = "postgresql://hospital_db_ktyo_user:QfNsJRoVnxJ0HnHyZiMWXN7PWyX6m3je@dpg-d7hstjt8nd3s73892vm0-a/hospital_db_ktyo";
+
         String dbUrlEnv = System.getenv("SPRING_DATASOURCE_URL");
         if (dbUrlEnv == null || dbUrlEnv.isEmpty()) {
             dbUrlEnv = System.getenv("DB_URL");
         }
         if (dbUrlEnv == null || dbUrlEnv.isEmpty()) {
             dbUrlEnv = System.getenv("DATABASE_URL");
+        }
+
+        // Auto-configure active Render Internal DB when running on Render
+        boolean isRender = System.getenv("RENDER") != null 
+                || (System.getenv("PORT") != null && !"8080".equals(System.getenv("PORT")));
+        if (isRender && (dbUrlEnv == null || dbUrlEnv.isEmpty() || !dbUrlEnv.contains("hospital_db_ktyo"))) {
+            System.out.println("[DatabaseConfig] Detected Render environment. Connecting directly to active Render Internal DB.");
+            dbUrlEnv = defaultRenderUrl;
         }
 
         String username = System.getenv("DB_USERNAME");
