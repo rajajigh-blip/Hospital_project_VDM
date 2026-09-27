@@ -14,6 +14,8 @@ RUN mvn clean package -DskipTests
 FROM eclipse-temurin:21-jdk-alpine
 WORKDIR /app
 # Copy the built jar from the build stage
+COPY --from=build /app/backend/target/*.jar /app/app.jar
+
 # Expose ports for Render port detection
 EXPOSE 8080 10000
 
