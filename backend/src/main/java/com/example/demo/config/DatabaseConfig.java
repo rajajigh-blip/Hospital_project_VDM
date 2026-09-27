@@ -78,11 +78,21 @@ public class DatabaseConfig {
         hikariConfig.setJdbcUrl(jdbcUrl);
         hikariConfig.setUsername(username);
         hikariConfig.setPassword(password);
-        hikariConfig.setDriverClassName("org.postgresql.Driver");
-        hikariConfig.setMaximumPoolSize(10);
-        hikariConfig.setMinimumIdle(2);
+        int maxPoolSize = 30;
+        String envMaxPool = System.getenv("DB_MAX_POOL_SIZE");
+        if (envMaxPool == null || envMaxPool.isEmpty()) {
+            envMaxPool = System.getenv("HIKARI_MAX_POOL_SIZE");
+        }
+        if (envMaxPool != null && !envMaxPool.trim().isEmpty()) {
+            try {
+                maxPoolSize = Integer.parseInt(envMaxPool.trim());
+            } catch (Exception ignored) {}
+        }
+
+        hikariConfig.setMaximumPoolSize(maxPoolSize);
+        hikariConfig.setMinimumIdle(Math.max(5, maxPoolSize / 3));
         hikariConfig.setIdleTimeout(30000);
-        hikariConfig.setConnectionTimeout(20000);
+        hikariConfig.setConnectionTimeout(30000);
         hikariConfig.setMaxLifetime(1800000);
         hikariConfig.setLeakDetectionThreshold(5000);
 
