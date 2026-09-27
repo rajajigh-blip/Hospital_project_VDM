@@ -723,14 +723,7 @@ public class PatientService {
     }
 
     public java.util.List<Patient> getAllPatients() {
-        purgeDischargedFromActivePatients();
-        org.springframework.data.domain.Page<Patient> pageRes = patientRepository.findActivePatientsPaginatedAll(org.springframework.data.domain.Pageable.unpaged());
-        if (pageRes.isEmpty()) {
-            syncActivePatientsFromMaster();
-            purgeDischargedFromActivePatients();
-            pageRes = patientRepository.findActivePatientsPaginatedAll(org.springframework.data.domain.Pageable.unpaged());
-        }
-        return pageRes.getContent();
+        return patientRepository.findActivePatientsPaginatedAll(org.springframework.data.domain.Pageable.unpaged()).getContent();
     }
 
     public java.util.List<DischargeEntry> getAllDischargeEntries() {
@@ -989,22 +982,11 @@ public class PatientService {
     }
 
     public org.springframework.data.domain.Page<Patient> getActivePatientsPaginated(String query, int page, int size) {
-        // Enforce Strict Business Rule: Discharged patients must NEVER appear in active patients list
-        purgeDischargedFromActivePatients();
-
         org.springframework.data.domain.Pageable pageable = org.springframework.data.domain.PageRequest.of(page, size, org.springframework.data.domain.Sort.by(org.springframework.data.domain.Sort.Direction.DESC, "id"));
-        org.springframework.data.domain.Page<Patient> result;
         if (query != null && !query.trim().isEmpty()) {
-            result = patientRepository.findActivePatientsPaginated(query, pageable);
-        } else {
-            result = patientRepository.findActivePatientsPaginatedAll(pageable);
+            return patientRepository.findActivePatientsPaginated(query, pageable);
         }
-        if (result.isEmpty() && (query == null || query.trim().isEmpty())) {
-            syncActivePatientsFromMaster();
-            purgeDischargedFromActivePatients();
-            result = patientRepository.findActivePatientsPaginatedAll(pageable);
-        }
-        return result;
+        return patientRepository.findActivePatientsPaginatedAll(pageable);
     }
 
     public org.springframework.data.domain.Page<com.example.demo.entity.RecordMovement> getRecordMovementsPaginated(String recordType, String query, int page, int size) {
