@@ -84,33 +84,24 @@ public class AccountService {
         try {
             AccountLedger dueLedger = accountLedgerRepository.findByLedgerName("Due Sheet").orElse(null);
             if (dueLedger != null) {
-                List<AccountTransaction> txs = transactionRepository.findAll();
-                for (AccountTransaction tx : txs) {
-                    if (isDueSheetTx(tx)) {
-                        tx.setLedger(dueLedger);
-                        tx.setDetails("Due Sheet Expense (General Account)");
-                        transactionRepository.save(tx);
-                    }
-                }
+                jdbcTemplate.update("UPDATE account_transaction SET ledger_id = ?, details = 'Due Sheet Expense (General Account)' " +
+                        "WHERE (UPPER(voucher_no) LIKE 'DS-%' OR LOWER(details) LIKE '%due sheet%') AND (ledger_id IS NULL OR ledger_id != ?)", 
+                        dueLedger.getId(), dueLedger.getId());
             }
         } catch (Exception e) {
-            System.err.println("Error re-assigning Due Sheet transactions: " + e.getMessage());
+            System.err.println("Notice updating Due Sheet transactions: " + e.getMessage());
         }
 
         // Re-assign any Cash Deposit transactions pointing to other ledgers (e.g. Due Sheet or Blood Bank) to Cash Deposit (To Bank) ledger
         try {
             AccountLedger depositLedger = accountLedgerRepository.findByLedgerName("Cash Deposit (To Bank)").orElse(null);
             if (depositLedger != null) {
-                List<AccountTransaction> txs = transactionRepository.findAll();
-                for (AccountTransaction tx : txs) {
-                    if (isCashDepositTx(tx)) {
-                        tx.setLedger(depositLedger);
-                        transactionRepository.save(tx);
-                    }
-                }
+                jdbcTemplate.update("UPDATE account_transaction SET ledger_id = ? " +
+                        "WHERE (UPPER(voucher_no) LIKE 'DEP-%' OR UPPER(details) LIKE '%CASH DEPOSIT%' OR UPPER(details) LIKE '%CASH DEPOSITED%' OR UPPER(details) LIKE '%CONTRA%') AND (ledger_id IS NULL OR ledger_id != ?)",
+                        depositLedger.getId(), depositLedger.getId());
             }
         } catch (Exception e) {
-            System.err.println("Error re-assigning Cash Deposit transactions: " + e.getMessage());
+            System.err.println("Notice updating Cash Deposit transactions: " + e.getMessage());
         }
     }
 

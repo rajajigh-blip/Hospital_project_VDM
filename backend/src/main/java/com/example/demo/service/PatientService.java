@@ -1528,46 +1528,48 @@ public class PatientService {
 
     @jakarta.annotation.PostConstruct
     public void cleanupDuplicateDischargeEntries() {
-        try {
-            // Retain ONLY the latest recorded discharge entry per custom_patient_id
-            jdbcTemplate.execute(
-                "DELETE FROM discharge_entry WHERE id NOT IN (" +
-                "    SELECT MAX(id) FROM discharge_entry WHERE custom_patient_id IS NOT NULL AND custom_patient_id != '' GROUP BY custom_patient_id" +
-                ") AND custom_patient_id IS NOT NULL AND custom_patient_id != ''"
-            );
+        java.util.concurrent.CompletableFuture.runAsync(() -> {
+            try {
+                // Retain ONLY the latest recorded discharge entry per custom_patient_id
+                jdbcTemplate.execute(
+                    "DELETE FROM discharge_entry WHERE id NOT IN (" +
+                    "    SELECT MAX(id) FROM discharge_entry WHERE custom_patient_id IS NOT NULL AND custom_patient_id != '' GROUP BY custom_patient_id" +
+                    ") AND custom_patient_id IS NOT NULL AND custom_patient_id != ''"
+                );
 
-            String[] destinationTables = {
-                "general_side_discharge", "mlc_discharge", "death_discharge",
-                "maternity_block_discharge", "insurance_block_discharge", "x6", "x7"
-            };
-            for (String tbl : destinationTables) {
+                String[] destinationTables = {
+                    "general_side_discharge", "mlc_discharge", "death_discharge",
+                    "maternity_block_discharge", "insurance_block_discharge", "x6", "x7"
+                };
+                for (String tbl : destinationTables) {
+                    try {
+                        jdbcTemplate.execute(
+                            "DELETE FROM " + tbl + " WHERE id NOT IN (" +
+                            "    SELECT MAX(id) FROM " + tbl + " WHERE custom_patient_id IS NOT NULL AND custom_patient_id != '' GROUP BY custom_patient_id" +
+                            ") AND custom_patient_id IS NOT NULL AND custom_patient_id != ''"
+                        );
+                    } catch (Exception ignored) {}
+                }
+                System.out.println("Discharge duplicate cleanup completed successfully. Only latest records retained.");
+                
+                // Auto-fix requested IP numbers and fast-sync active patients
                 try {
-                    jdbcTemplate.execute(
-                        "DELETE FROM " + tbl + " WHERE id NOT IN (" +
-                        "    SELECT MAX(id) FROM " + tbl + " WHERE custom_patient_id IS NOT NULL AND custom_patient_id != '' GROUP BY custom_patient_id" +
-                        ") AND custom_patient_id IS NOT NULL AND custom_patient_id != ''"
-                    );
-                } catch (Exception ignored) {}
-            }
-            System.out.println("Discharge duplicate cleanup completed successfully. Only latest records retained.");
-            
-            // Auto-fix requested IP numbers and fast-sync active patients
-            try {
-                fixSpecificIpAndSync();
-                System.out.println("Auto-executed fixSpecificIpAndSync on startup.");
-            } catch (Exception syncEx) {
-                System.err.println("Notice: Startup sync: " + syncEx.getMessage());
-            }
+                    fixSpecificIpAndSync();
+                    System.out.println("Auto-executed fixSpecificIpAndSync on startup.");
+                } catch (Exception syncEx) {
+                    System.err.println("Notice: Startup sync: " + syncEx.getMessage());
+                }
 
-            // Strictly enforce Business Rule: purge any discharged patients from active_patients
-            try {
-                purgeDischargedFromActivePatients();
-            } catch (Exception purgeEx) {
-                System.err.println("Notice: Startup purge: " + purgeEx.getMessage());
+                // Strictly enforce Business Rule: purge any discharged patients from active_patients
+                try {
+                    purgeDischargedFromActivePatients();
+                } catch (Exception purgeEx) {
+                    System.err.println("Notice: Startup purge: " + purgeEx.getMessage());
+                }
+            } catch (Exception e) {
+                System.err.println("Notice: Duplicate discharge cleanup: " + e.getMessage());
             }
-        } catch (Exception e) {
-            System.err.println("Notice: Duplicate discharge cleanup: " + e.getMessage());
-        }
+        });
     }
 
     @Transactional
