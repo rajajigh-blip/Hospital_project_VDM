@@ -7,18 +7,18 @@ COPY backend/pom.xml ./
 COPY backend/src ./src
 
 # Build the jar in one fast parallel pass, skipping all test compilation
-RUN mvn package -DskipTests -Dmaven.test.skip=true -T 1C
+RUN mvn clean package -DskipTests -Dmaven.test.skip=true -T 1C
 
 # Run stage (Lightweight JRE Alpine image: ~80MB instead of 350MB)
 FROM eclipse-temurin:21-jre-alpine
 WORKDIR /app
 
 # Copy the built jar
-COPY --from=build /app/target/*.jar /app/app.jar
+COPY --from=build /app/target/app.jar /app/app.jar
 
-# Expose ports: 10000 (Render default) and 8080
+# Render dynamic port binding: single EXPOSE port
+ENV PORT=10000
 EXPOSE 10000
-EXPOSE 8080
 
-# Run the Spring Boot application (reads PORT=8080 and server.address=0.0.0.0 from application.properties)
-ENTRYPOINT ["java", "-Xmx384m", "-jar", "/app/app.jar"]
+# Explicitly pass PORT and 0.0.0.0 via shell execution so JVM binds to Render's port immediately
+ENTRYPOINT ["sh", "-c", "java -Dserver.port=${PORT:-10000} -Dserver.address=0.0.0.0 -Xmx384m -jar /app/app.jar"]

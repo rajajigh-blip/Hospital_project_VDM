@@ -41,6 +41,8 @@ public class SecurityConfig {
                 .requestMatchers("/api/bills/clear-all", "/api/bills/clear-all/**").hasRole("SUPER_ADMIN")
                 .requestMatchers("/api/accounts/admin/purge-all-transactions").hasRole("SUPER_ADMIN")
                 .requestMatchers(
+                    "/",
+                    "/health",
                     "/api/auth/**",
                     "/api/*/login",
                     "/api/*/*/login",

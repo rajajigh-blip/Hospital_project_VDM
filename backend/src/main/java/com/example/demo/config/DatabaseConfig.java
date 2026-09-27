@@ -24,11 +24,8 @@ public class DatabaseConfig {
             dbUrlEnv = System.getenv("DATABASE_URL");
         }
 
-        // Auto-configure active Render DB when running on Render
-        boolean isRender = System.getenv("RENDER") != null 
-                || (System.getenv("PORT") != null && !"8080".equals(System.getenv("PORT")));
-        if (isRender && (dbUrlEnv == null || dbUrlEnv.isEmpty() || !dbUrlEnv.contains("hospital_db_ktyo"))) {
-            System.out.println("[DatabaseConfig] Detected Render environment. Connecting directly to active Render DB.");
+        if (dbUrlEnv == null || dbUrlEnv.trim().isEmpty()) {
+            System.out.println("[DatabaseConfig] No DB URL provided. Using default Render DB URL.");
             dbUrlEnv = defaultRenderUrl;
         }
 
@@ -95,7 +92,7 @@ public class DatabaseConfig {
         hikariConfig.setJdbcUrl(jdbcUrl);
         hikariConfig.setUsername(username);
         hikariConfig.setPassword(password);
-        int maxPoolSize = 30;
+        int maxPoolSize = 10;
         String envMaxPool = System.getenv("DB_MAX_POOL_SIZE");
         if (envMaxPool == null || envMaxPool.isEmpty()) {
             envMaxPool = System.getenv("HIKARI_MAX_POOL_SIZE");
@@ -107,9 +104,10 @@ public class DatabaseConfig {
         }
 
         hikariConfig.setMaximumPoolSize(maxPoolSize);
-        hikariConfig.setMinimumIdle(Math.max(5, maxPoolSize / 3));
+        hikariConfig.setMinimumIdle(Math.max(2, maxPoolSize / 5));
         hikariConfig.setIdleTimeout(30000);
-        hikariConfig.setConnectionTimeout(30000);
+        hikariConfig.setConnectionTimeout(20000);
+        hikariConfig.setInitializationFailTimeout(0);
         hikariConfig.setMaxLifetime(1800000);
         hikariConfig.setLeakDetectionThreshold(5000);
 
