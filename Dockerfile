@@ -16,8 +16,8 @@ WORKDIR /app
 # Copy the built jar
 COPY --from=build /app/target/*.jar /app/app.jar
 
-# Expose Render's default port 10000 and standard 8080
-EXPOSE 10000 8080
+# Expose port 8080
+EXPOSE 8080
 
-# Run the Spring Boot application (reads PORT=10000 and server.address=0.0.0.0 from application.properties)
+# Run the Spring Boot application (reads PORT=8080 and server.address=0.0.0.0 from application.properties)
 ENTRYPOINT ["java", "-Xmx384m", "-jar", "/app/app.jar"]
