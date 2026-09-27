@@ -67,7 +67,7 @@ public class PaidBill {
     private String proceedingFileType;
 
     @Lob
-    @Column(name = "proceeding_data", columnDefinition = "LONGBLOB")
+    @Column(name = "proceeding_data")
     private byte[] proceedingData;
 
     // Bank account / NEFT Details Document (PDF) or Text
@@ -81,7 +81,7 @@ public class PaidBill {
     private String bankNeftFileType;
 
     @Lob
-    @Column(name = "bank_neft_data", columnDefinition = "LONGBLOB")
+    @Column(name = "bank_neft_data")
     private byte[] bankNeftData;
 
     @Column(name = "created_at")

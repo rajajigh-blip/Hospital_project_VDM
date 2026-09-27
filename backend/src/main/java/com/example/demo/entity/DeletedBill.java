@@ -38,7 +38,7 @@ public class DeletedBill {
     private String attachedInvoiceType;
 
     @Lob
-    @Column(name = "attached_invoice_data", columnDefinition = "LONGBLOB")
+    @Column(name = "attached_invoice_data")
     private byte[] attachedInvoiceData;
 
     @Column(name = "attached_supply_order_name")
@@ -48,7 +48,7 @@ public class DeletedBill {
     private String attachedSupplyOrderType;
 
     @Lob
-    @Column(name = "attached_supply_order_data", columnDefinition = "LONGBLOB")
+    @Column(name = "attached_supply_order_data")
     private byte[] attachedSupplyOrderData;
 
     @Column(name = "supply_order_no")

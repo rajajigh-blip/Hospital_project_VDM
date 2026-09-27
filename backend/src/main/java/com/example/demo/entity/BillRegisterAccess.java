@@ -4,7 +4,7 @@ import jakarta.persistence.*;
 import java.time.LocalDateTime;
 
 @Entity
-@Table(name = "billRegister_access")
+@Table(name = "bill_register_access")
 public class BillRegisterAccess {
 
     @Id
