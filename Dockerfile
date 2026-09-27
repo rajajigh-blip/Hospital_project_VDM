@@ -15,7 +15,5 @@ FROM eclipse-temurin:21-jdk-alpine
 WORKDIR /app
 # Copy the built jar from the build stage
 COPY --from=build /app/backend/target/*.jar app.jar
-# Expose the standard Spring Boot port
-EXPOSE 8080
-# Run the jar file
-ENTRYPOINT ["java","-jar","/app/app.jar"]
+# Run the jar file binding to Render's PORT and 0.0.0.0
+ENTRYPOINT ["sh", "-c", "java -Dserver.port=${PORT:-8080} -Dserver.address=0.0.0.0 -jar /app/app.jar"]
