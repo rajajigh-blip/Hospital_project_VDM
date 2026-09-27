@@ -1,10 +1,13 @@
 # Build stage
 FROM maven:3.9.6-eclipse-temurin-21 AS build
-WORKDIR /app
-COPY backend/pom.xml ./backend/
-COPY backend/src ./backend/src/
-# Build the application
 WORKDIR /app/backend
+
+# Pre-fetch dependencies to leverage Docker layer caching
+COPY backend/pom.xml .
+RUN mvn dependency:resolve -B
+
+# Copy source code and build application
+COPY backend/src ./src
 RUN mvn clean package -DskipTests
 
 # Run stage
