@@ -19,5 +19,5 @@ COPY --from=build /app/backend/target/*.jar /app/app.jar
 # Expose ports for Render port detection
 EXPOSE 8080 10000
 
-# Run the jar file binding to Render's default port 10000 (or $PORT if set) and 0.0.0.0
-ENTRYPOINT ["sh", "-c", "java -Dserver.port=${PORT:-10000} -Dserver.address=0.0.0.0 -jar /app/app.jar"]
+# Run the Spring Boot application (Spring Boot natively reads PORT and server.address from application.properties)
+ENTRYPOINT ["java", "-Xmx384m", "-jar", "/app/app.jar"]
