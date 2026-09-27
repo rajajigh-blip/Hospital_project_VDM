@@ -19,5 +19,5 @@ COPY --from=build /app/backend/target/*.jar /app/app.jar
 # Expose ports for Render port detection
 EXPOSE 8080 10000
 
-# Run the jar file binding to Render's PORT and 0.0.0.0
-ENTRYPOINT ["sh", "-c", "java -Dserver.port=${PORT:-8080} -Dserver.address=0.0.0.0 -jar /app/app.jar"]
+# Run the jar file binding to Render's default port 10000 (or $PORT if set) and 0.0.0.0
+ENTRYPOINT ["sh", "-c", "java -Dserver.port=${PORT:-10000} -Dserver.address=0.0.0.0 -jar /app/app.jar"]
