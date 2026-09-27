@@ -1,23 +1,23 @@
-# Build stage
-FROM maven:3.9.6-eclipse-temurin-21 AS build
-WORKDIR /app/backend
-
-# Pre-fetch dependencies to leverage Docker layer caching
-COPY backend/pom.xml .
-RUN mvn dependency:resolve -B
-
-# Copy source code and build application
-COPY backend/src ./src
-RUN mvn clean package -DskipTests
-
-# Run stage
-FROM eclipse-temurin:21-jdk-alpine
+# Build stage (Lightweight Alpine image: ~150MB instead of 600MB)
+FROM maven:3.9.6-eclipse-temurin-21-alpine AS build
 WORKDIR /app
-# Copy the built jar from the build stage
-COPY --from=build /app/backend/target/*.jar /app/app.jar
 
-# Expose ports for Render port detection
-EXPOSE 8080 10000
+# Copy pom.xml and source code
+COPY backend/pom.xml ./
+COPY backend/src ./src
 
-# Run the Spring Boot application (Spring Boot natively reads PORT and server.address from application.properties)
+# Build the jar in one fast parallel pass, skipping all test compilation
+RUN mvn package -DskipTests -Dmaven.test.skip=true -T 1C
+
+# Run stage (Lightweight JRE Alpine image: ~80MB instead of 350MB)
+FROM eclipse-temurin:21-jre-alpine
+WORKDIR /app
+
+# Copy the built jar
+COPY --from=build /app/target/*.jar /app/app.jar
+
+# Expose Render's default port 10000 and standard 8080
+EXPOSE 10000 8080
+
+# Run the Spring Boot application (reads PORT=10000 and server.address=0.0.0.0 from application.properties)
 ENTRYPOINT ["java", "-Xmx384m", "-jar", "/app/app.jar"]
