@@ -14,7 +14,7 @@ public class DatabaseConfig {
     @Bean(name = "dataSource")
     @Primary
     public DataSource dataSource() {
-        String defaultRenderUrl = "postgresql://hospital_db_ktyo_user:QfNsJRoVnxJ0HnHyZiMWXN7PWyX6m3je@dpg-d7hstjt8nd3s73892vm0-a/hospital_db_ktyo";
+        String defaultRenderUrl = "postgresql://hospital_db_ktyo_user:QfNsJRoVnxJ0HnHyZiMWXN7PWyX6m3je@dpg-d7hstjt8nd3s73892vm0-a.oregon-postgres.render.com/hospital_db_ktyo?sslmode=require";
 
         String dbUrlEnv = System.getenv("SPRING_DATASOURCE_URL");
         if (dbUrlEnv == null || dbUrlEnv.isEmpty()) {
@@ -24,11 +24,11 @@ public class DatabaseConfig {
             dbUrlEnv = System.getenv("DATABASE_URL");
         }
 
-        // Auto-configure active Render Internal DB when running on Render
+        // Auto-configure active Render DB when running on Render
         boolean isRender = System.getenv("RENDER") != null 
                 || (System.getenv("PORT") != null && !"8080".equals(System.getenv("PORT")));
         if (isRender && (dbUrlEnv == null || dbUrlEnv.isEmpty() || !dbUrlEnv.contains("hospital_db_ktyo"))) {
-            System.out.println("[DatabaseConfig] Detected Render environment. Connecting directly to active Render Internal DB.");
+            System.out.println("[DatabaseConfig] Detected Render environment. Connecting directly to active Render DB.");
             dbUrlEnv = defaultRenderUrl;
         }
 
@@ -60,9 +60,16 @@ public class DatabaseConfig {
                     }
                     int port = uri.getPort() > 0 ? uri.getPort() : 5432;
                     String host = uri.getHost();
+                    if (host != null && host.startsWith("dpg-") && !host.contains(".")) {
+                        host = host + ".oregon-postgres.render.com";
+                    }
                     String path = uri.getPath();
-                    String query = uri.getQuery() != null ? "?" + uri.getQuery() : "";
-                    jdbcUrl = "jdbc:postgresql://" + host + ":" + port + path + query;
+                    String query = uri.getQuery() != null ? uri.getQuery() : "";
+                    if (host != null && host.contains("render.com") && !query.contains("sslmode")) {
+                        query = query.isEmpty() ? "sslmode=require" : query + "&sslmode=require";
+                    }
+                    String queryParam = query.isEmpty() ? "" : "?" + query;
+                    jdbcUrl = "jdbc:postgresql://" + host + ":" + port + path + queryParam;
                 } catch (Exception e) {
                     System.err.println("Error parsing database URI: " + e.getMessage());
                     jdbcUrl = rawUrl.replace("postgres://", "jdbc:postgresql://")

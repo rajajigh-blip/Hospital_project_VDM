@@ -16,7 +16,8 @@ WORKDIR /app
 # Copy the built jar
 COPY --from=build /app/target/*.jar /app/app.jar
 
-# Expose port 8080
+# Expose ports: 10000 (Render default) and 8080
+EXPOSE 10000
 EXPOSE 8080
 
 # Run the Spring Boot application (reads PORT=8080 and server.address=0.0.0.0 from application.properties)
