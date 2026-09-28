@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useDialog } from '../../components/DialogContext';
-import { Loader2, Zap, ArrowLeft, Plus, FileText, Sparkles, RotateCcw, Settings, Check } from 'lucide-react';
+import { Loader2, Zap, ArrowLeft, Plus, FileText, Sparkles, RotateCcw, Settings, Check, Printer, Download } from 'lucide-react';
+import { parseOfficialLetterIntent, generatePrintableLetterHtml } from '../../utils/letterAiGenerator';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
 
@@ -159,14 +160,12 @@ const AssistantWorkspace = ({ username, role, letters, fetchLetters, prepareNewL
     const rawNotes = (reply.bodyContent || '').trim();
     const rawSubject = (reply.subject || '').trim();
 
-    if (!rawRegarding && !rawNotes && !rawSubject) {
+    const combinedInput = [rawRegarding, rawSubject, rawNotes].filter(Boolean).join(' ');
+
+    if (!combinedInput.trim()) {
       showToast('Regarding (பொருள் / தொடர்பாக) அல்லது Body Content உள்ளிடவும் (Please enter Regarding or rough notes first)', 'warning');
       return;
     }
-
-    const curDate = new Date().toLocaleDateString('en-GB').replace(/\//g, '-');
-    const curYear = new Date().getFullYear();
-    const topic = rawRegarding || rawSubject || rawNotes.split('\n')[0].slice(0, 80);
 
     setIsAiLoading(true);
 
@@ -175,18 +174,22 @@ const AssistantWorkspace = ({ username, role, letters, fetchLetters, prepareNewL
       if (aiProvider === 'GEMINI' && geminiApiKey) {
         try {
           const prompt = `You are an expert Government Hospital Administrative Officer and Tamil Nadu Government Official Letter Drafter.
-Draft a complete, formal, highly professional government hospital letter in ${lang === 'TA' ? 'Tamil (அரசு நிருவாகத் தமிழ்)' : 'English'}.
-Topic / Regarding: "${topic}"
-User Notes / Points: "${rawNotes}"
-Letter Model: ${reply.templateModel}
-Hospital: Government Hospital, Virudhachalam.
-Assistant Role: ${role || 'Assistant'}
-Return ONLY a valid JSON object with keys:
-"subject": "formal subject line starting with பொருள்: or Sub:",
-"reference": "formal reference line starting with பார்வை: or Ref:",
-"bodyContent": "complete 3-4 paragraph formal government letter body with proper formal salutation, background, context, urgent justification, and polite formal call to action",
-"receiverAddress": "suggested formal recipient authority address",
-"copyToAddress": "suggested formal copy recipients"
+Draft an authentic, highly formal, official government hospital letter in ${lang === 'TA' ? 'pure Tamil (அரசு நிருவாகத் தமிழ்)' : 'formal official English'}.
+Topic / Regarding: "${rawRegarding || rawSubject || combinedInput.slice(0, 80)}"
+User Input / Context / Details: "${combinedInput}"
+Hospital: Government Hospital, Virudhachalam - 606 001.
+
+IMPORTANT INSTRUCTIONS:
+1. If the user mentions quotation, purchase, or buying equipment (e.g. ECG machine, CT scan) and lists vendor agencies/addresses:
+   - Extract the 1st vendor into "receiverAddress".
+   - Extract remaining vendors into "copyToAddress" as a clean numbered list including hospital notice board.
+   - Set "subject" to formal Quotation Calling Subject.
+   - Set "reference" to hospital technical note & government procurement guidelines.
+   - In "bodyContent", write an official Sealed Quotations Invitation letter with technical specifications, warranty (2-3 years), free installation, sealed envelope terms, and submission deadline (10 days from today).
+2. If the user mentions machine breakdown or repair:
+   - Format as an urgent breakdown and service requisition letter to the vendor/engineer.
+3. Keep the language 100% consistent (${lang === 'TA' ? 'Pure Tamil only' : 'Pure English only'}). Do not mix languages or regurgitate broken user sentences.
+Return ONLY a valid JSON object with keys: "subject", "regarding", "reference", "bodyContent", "receiverAddress", "copyToAddress".
 Do NOT wrap the json in markdown backticks.`;
 
           const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${geminiApiKey.trim()}`, {
@@ -203,12 +206,12 @@ Do NOT wrap the json in markdown backticks.`;
           if (parsed.bodyContent) {
             setReply(prev => ({
               ...prev,
-              subject: parsed.subject || prev.subject || (lang === 'TA' ? `பொருள்: மருத்துவம் - ${topic} - தொடர்பாக.` : `Sub: Medical - ${topic} - Regarding.`),
-              regarding: rawRegarding || topic,
+              subject: parsed.subject || prev.subject,
+              regarding: parsed.regarding || rawRegarding || combinedInput.slice(0, 80),
               reference: parsed.reference || prev.reference,
               bodyContent: parsed.bodyContent,
-              receiverAddress: prev.receiverAddress && prev.receiverAddress.trim() !== '' ? prev.receiverAddress : (parsed.receiverAddress || ''),
-              copyToAddress: prev.copyToAddress && prev.copyToAddress.trim() !== '' ? prev.copyToAddress : (parsed.copyToAddress || '')
+              receiverAddress: parsed.receiverAddress || prev.receiverAddress,
+              copyToAddress: parsed.copyToAddress || prev.copyToAddress
             }));
             showToast('Gemini AI மூலம் முழுமையான கடிதம் உருவாக்கப்பட்டது!', 'success');
             setIsAiLoading(false);
@@ -223,18 +226,22 @@ Do NOT wrap the json in markdown backticks.`;
       if (aiProvider === 'CHATGPT' && openAiApiKey) {
         try {
           const prompt = `You are an expert Government Hospital Administrative Officer and Tamil Nadu Government Official Letter Drafter.
-Draft a complete, formal, highly professional government hospital letter in ${lang === 'TA' ? 'Tamil (அரசு நிருவாகத் தமிழ்)' : 'English'}.
-Topic / Regarding: "${topic}"
-User Notes / Points: "${rawNotes}"
-Letter Model: ${reply.templateModel}
-Hospital: Government Hospital, Virudhachalam.
-Assistant Role: ${role || 'Assistant'}
-Return ONLY a valid JSON object with keys:
-"subject": "formal subject line starting with பொருள்: or Sub:",
-"reference": "formal reference line starting with பார்வை: or Ref:",
-"bodyContent": "complete 3-4 paragraph formal government letter body with proper formal salutation, background, context, urgent justification, and polite formal call to action",
-"receiverAddress": "suggested formal recipient authority address",
-"copyToAddress": "suggested formal copy recipients"
+Draft an authentic, highly formal, official government hospital letter in ${lang === 'TA' ? 'pure Tamil (அரசு நிருவாகத் தமிழ்)' : 'formal official English'}.
+Topic / Regarding: "${rawRegarding || rawSubject || combinedInput.slice(0, 80)}"
+User Input / Context / Details: "${combinedInput}"
+Hospital: Government Hospital, Virudhachalam - 606 001.
+
+IMPORTANT INSTRUCTIONS:
+1. If the user mentions quotation, purchase, or buying equipment (e.g. ECG machine, CT scan) and lists vendor agencies/addresses:
+   - Extract the 1st vendor into "receiverAddress".
+   - Extract remaining vendors into "copyToAddress" as a clean numbered list including hospital notice board.
+   - Set "subject" to formal Quotation Calling Subject.
+   - Set "reference" to hospital technical note & government procurement guidelines.
+   - In "bodyContent", write an official Sealed Quotations Invitation letter with technical specifications, warranty (2-3 years), free installation, sealed envelope terms, and submission deadline (10 days from today).
+2. If the user mentions machine breakdown or repair:
+   - Format as an urgent breakdown and service requisition letter to the vendor/engineer.
+3. Keep the language 100% consistent (${lang === 'TA' ? 'Pure Tamil only' : 'Pure English only'}). Do not mix languages or regurgitate broken user sentences.
+Return ONLY a valid JSON object with keys: "subject", "regarding", "reference", "bodyContent", "receiverAddress", "copyToAddress".
 Do NOT wrap the json in markdown backticks.`;
 
           const res = await fetch(`https://api.openai.com/v1/chat/completions`, {
@@ -256,12 +263,12 @@ Do NOT wrap the json in markdown backticks.`;
           if (parsed.bodyContent) {
             setReply(prev => ({
               ...prev,
-              subject: parsed.subject || prev.subject || (lang === 'TA' ? `பொருள்: மருத்துவம் - ${topic} - தொடர்பாக.` : `Sub: Medical - ${topic} - Regarding.`),
-              regarding: rawRegarding || topic,
+              subject: parsed.subject || prev.subject,
+              regarding: parsed.regarding || rawRegarding || combinedInput.slice(0, 80),
               reference: parsed.reference || prev.reference,
               bodyContent: parsed.bodyContent,
-              receiverAddress: prev.receiverAddress && prev.receiverAddress.trim() !== '' ? prev.receiverAddress : (parsed.receiverAddress || ''),
-              copyToAddress: prev.copyToAddress && prev.copyToAddress.trim() !== '' ? prev.copyToAddress : (parsed.copyToAddress || '')
+              receiverAddress: parsed.receiverAddress || prev.receiverAddress,
+              copyToAddress: parsed.copyToAddress || prev.copyToAddress
             }));
             showToast('ChatGPT மூலம் முழுமையான கடிதம் உருவாக்கப்பட்டது!', 'success');
             setIsAiLoading(false);
@@ -282,7 +289,7 @@ Do NOT wrap the json in markdown backticks.`;
             ...(token ? { 'Authorization': `Bearer ${token}` } : {})
           },
           body: JSON.stringify({
-            regarding: topic,
+            regarding: rawRegarding,
             bodyContent: rawNotes,
             subject: rawSubject,
             language: lang,
@@ -296,11 +303,11 @@ Do NOT wrap the json in markdown backticks.`;
             setReply(prev => ({
               ...prev,
               subject: d.subject || prev.subject,
-              regarding: d.regarding || prev.regarding || topic,
+              regarding: d.regarding || prev.regarding || combinedInput.slice(0, 80),
               reference: d.reference || prev.reference,
               bodyContent: d.bodyContent || prev.bodyContent,
-              receiverAddress: prev.receiverAddress && prev.receiverAddress.trim() !== '' ? prev.receiverAddress : (d.receiverAddress || ''),
-              copyToAddress: prev.copyToAddress && prev.copyToAddress.trim() !== '' ? prev.copyToAddress : (d.copyToAddress || '')
+              receiverAddress: d.receiverAddress || prev.receiverAddress,
+              copyToAddress: d.copyToAddress || prev.copyToAddress
             }));
             showToast('முழுமையான அரசு கடிதம் AI மூலம் வெற்றிகரமாக உருவாக்கப்பட்டது!', 'success');
             setIsAiLoading(false);
@@ -311,44 +318,25 @@ Do NOT wrap the json in markdown backticks.`;
         console.warn('Backend full letter call failed, generating locally:', e);
       }
 
-      // 4. Built-in High Quality Smart Government Drafter (Guaranteed 100% Reliable Offline/Online)
-      let generatedSubject = '';
-      let generatedRef = '';
-      let generatedBody = '';
-      let generatedTo = '';
-      let generatedCopy = '';
-
-      if (lang === 'TA') {
-        generatedSubject = `பொருள்: மருத்துவம் - அரசு தலைமை மருத்துவமனை - ${topic} - அனுமதி மற்றும் உரிய நடவடிக்கை மேற்கொள்ளுதல் - தொடர்பாக.`;
-        generatedRef = `பார்வை: 1. இவ்வலுவலக கோப்பு ந.க.எண் / ${curYear}, நாள்: ${curDate}.\n2. தமிழ்நாடு அரசு மருத்துவ மற்றும் ஊரக நலப்பணிகள் இயக்கக வழிகாட்டு நெறிமுறைகள்.`;
-        
-        let extraNotes = rawNotes && rawNotes.trim() !== '' && rawNotes.trim() !== topic ? `\n\nகூடுதல் குறிப்பு மற்றும் விவரங்கள்:\n${rawNotes.trim()}\n` : '';
-        generatedBody = `வணக்கம்,\n\nபார்வை (1) மற்றும் (2)-ல் குறிப்பிட்டுள்ளவாறு, மேற்காணும் பொருள் தொடர்பாக பணிவுடன் தெரிவித்துக் கொள்வது யாதெனில்:\n\nஇவ்வலுவலக அரசு தலைமை மருத்துவமனையில் நாள்தோறும் நூற்றுக்கணக்கான புறநோயாளிகள் மற்றும் உள்நோயாளிகள் தங்கி சிகிச்சை பெற்று வருகின்றனர். பொது மக்களுக்கு தரமான மற்றும் தடையற்ற அவசர மருத்துவ சேவைகளை வழங்குவதற்கு ${topic} தொடர்பான கோரிக்கை மற்றும் அவசர நடவடிக்கைகள் மிக இன்றியமையாத தேவையாக உள்ளது.${extraNotes}\n\nஇவ்விஷயத்தில் துரிதமாக நடவடிக்கை மேற்கொள்ளாவிடில், மருத்துவமனை அன்றாட சிகிச்சை பணிகளுக்கும், அவசர சிகிச்சை பிரிவின் தொடர் செயல்பாடுகளுக்கும் பாதிப்பு ஏற்பட வாய்ப்புள்ளது.\n\nஎனவே, பொது மக்கள் மற்றும் நோயாளிகளின் நலனைக் கருத்தில் கொண்டு, மேற்கண்ட பொருள் மீது உடனடி கவனம் செலுத்தி, தகுந்த அனுமதி / நிதி ஒதுக்கீடு / உரிய துறைசார் நடவடிக்கைகளை விரைந்து மேற்கொண்டு, அதன் விவரத்தை இவ்வலுவலகத்திற்கு அனுப்பி வைக்குமாறு கனிவுடன் கேட்டுக்கொள்ளப்படுகிறது.\n\nநன்றி,\n\nதங்களின் உண்மையுள்ள,\nமருத்துவ கண்காணிப்பாளர் / நிலைய மருத்துவ அலுவலர்,\nஅரசு தலைமை மருத்துவமனை.`;
-        
-        generatedTo = `பெறுநர்:\nமருத்துவ மற்றும் ஊரக நலப்பணிகள் இயக்குநர் அவர்கள்,\nடி.எம்.எஸ் வளாகம், தேனாம்பேட்டை,\nசென்னை - 600 006.`;
-        generatedCopy = `நகல்:\n1. மருத்துவப் பணிகள் இணை இயக்குநர் அலுவலகம்.\n2. மாவட்ட ஆட்சித்தலைவர் அவர்களின் நேர்முக உதவியாளர் (பொது).\n3. அலுவலகக் கோப்பு / தகவல் பலகை.`;
-      } else {
-        generatedSubject = `Sub: Medical Administration – Government Hospital – ${topic} – Necessary Action & Sanction Requested – Regarding.`;
-        generatedRef = `Ref: 1. This Office Letter R.Dis.No / ${curYear}, dated: ${curDate}.\n2. Directorate of Medical and Rural Health Services Standing Guidelines.`;
-        
-        let extraNotes = rawNotes && rawNotes.trim() !== '' && rawNotes.trim() !== topic ? `\n\nKey Context & Details:\n${rawNotes.trim()}\n` : '';
-        generatedBody = `Sir / Madam,\n\nWith reference to the subject and references cited above, I have the honour to submit the following for your kind consideration and urgent official action:\n\nAt our Government Hospital, a substantial number of outpatients and inpatients receive critical medical and emergency care on a daily basis. In order to ensure seamless, high-quality healthcare delivery and patient safety, ${topic} is urgently required.${extraNotes}\n\nAny delay in attending to this requirement will adversely impact the routine clinical operations and emergency medical preparedness of the hospital.\n\nHence, in the best interest of patient welfare and public healthcare administration, it is earnestly requested that necessary administrative sanction, technical support, or funds may kindly be accorded at the earliest, and the action taken report communicated to this office.\n\nThanking you,\n\nYours faithfully,\nMedical Superintendent / Resident Medical Officer,\nGovernment Hospital.`;
-        
-        generatedTo = `To:\nThe Director of Medical and Rural Health Services,\nDMS Complex, Teynampet,\nChennai - 600 006.`;
-        generatedCopy = `Copy to:\n1. The Joint Director of Health Services.\n2. The Personal Assistant to the District Collector.\n3. Office Copy / Master File.`;
-      }
+      // 4. Built-in High Precision Smart Government Drafter (Guaranteed 100% Reliable Offline/Online)
+      const smartResult = parseOfficialLetterIntent(combinedInput, lang);
 
       setReply(prev => ({
         ...prev,
-        subject: prev.subject && prev.subject.trim() !== '' ? prev.subject : generatedSubject,
-        regarding: rawRegarding || topic,
-        reference: prev.reference && prev.reference.trim() !== '' ? prev.reference : generatedRef,
-        bodyContent: generatedBody,
-        receiverAddress: prev.receiverAddress && prev.receiverAddress.trim() !== '' ? prev.receiverAddress : generatedTo,
-        copyToAddress: prev.copyToAddress && prev.copyToAddress.trim() !== '' ? prev.copyToAddress : generatedCopy
+        subject: smartResult.subject,
+        regarding: rawRegarding || smartResult.regarding,
+        reference: smartResult.reference,
+        bodyContent: smartResult.bodyContent,
+        receiverAddress: smartResult.receiverAddress || prev.receiverAddress,
+        copyToAddress: smartResult.copyToAddress || prev.copyToAddress
       }));
 
-      showToast('முழுமையான அரசு கடிதம் AI மூலம் வெற்றிகரமாக உருவாக்கப்பட்டது!', 'success');
+      showToast(
+        lang === 'TA'
+          ? 'முழுமையான அரசு கடிதம் AI மூலம் வெற்றிகரமாக உருவாக்கப்பட்டது!'
+          : 'Complete official letter generated successfully via AI!',
+        'success'
+      );
     } catch (err) {
       console.error('Error generating letter:', err);
       showToast('AI கடிதம் தயாரிப்பில் பிழை ஏற்பட்டது', 'error');
@@ -357,128 +345,81 @@ Do NOT wrap the json in markdown backticks.`;
     }
   };
 
-  const getWordHtml = () => {
-    const dateStr = new Date().toLocaleDateString();
-    let content = '';
+  const handlePrint = () => {
+    const html = generatePrintableLetterHtml({
+      selectedLetter,
+      reply,
+      role: role || 'Medical Superintendent',
+      lang,
+      letterNo: selectedLetter?.letterNo || ''
+    });
 
-    if (reply.templateModel === 'MODEL_1') {
-      content = `
-        <div style="text-align: center; font-size: 18pt;"><b>Government Hospital</b></div><br/>
-        <table width="100%"><tr>
-          <td width="50%" valign="top"><b>Sender:</b><br/>${selectedLetter?.receivedFromAddress || 'Government Hospital'}</td>
-          <td width="50%" valign="top"><b>Receiver:</b><br/>${reply.receiverAddress.replace(/\n/g, '<br/>')}</td>
-        </tr></table><br/>
-        <div style="text-align: center;"><b>R.No:</b> Auto-Gen &nbsp;&nbsp;&nbsp;&nbsp; <b>Date:</b> ${dateStr}</div><br/>
-        <div><b>Subject:</b> ${reply.subject}</div>
-        <div><b>Reference:</b> ${reply.reference || '-'}</div><br/>
-        <div>${reply.bodyContent.replace(/\n/g, '<br/>')}</div><br/><br/><br/>
-        <table width="100%"><tr>
-          <td width="50%"></td>
-          <td width="50%" align="right"><b>Signature</b><br/>${role}</td>
-        </tr></table>
-      `;
-    } else if (reply.templateModel === 'MODEL_2') {
-      content = `
-        <table width="100%"><tr>
-          <td width="50%" valign="top"><b>R.No:</b> Auto-Gen</td>
-          <td width="50%" align="right" valign="top"><b>Date:</b> ${dateStr}</td>
-        </tr></table><br/>
-        <div><b>Subject:</b> ${reply.subject}</div>
-        <div><b>Reference:</b> ${reply.reference || '-'}</div><br/>
-        <div>${reply.bodyContent.replace(/\n/g, '<br/>')}</div><br/><br/>
-        <table width="100%"><tr>
-          <td width="50%" valign="top"><b>Receiver:</b><br/>${reply.receiverAddress.replace(/\n/g, '<br/>')}</td>
-          <td width="50%" align="right" valign="bottom"><b>Signature</b><br/>${role}</td>
-        </tr></table>
-      `;
-    } else {
-      content = `
-        <div><b>Sender:</b><br/>${selectedLetter?.receivedFromAddress || 'Government Hospital'}</div><br/>
-        <div><b>Receiver:</b><br/>${reply.receiverAddress.replace(/\n/g, '<br/>')}</div><br/>
-        <div style="text-align: right;"><b>R.No:</b> Auto-Gen <br/> <b>Date:</b> ${dateStr}</div><br/>
-        <div><b>Subject:</b> ${reply.subject}</div>
-        <div><b>Reference:</b> ${reply.reference || '-'}</div><br/>
-        <div>${reply.bodyContent.replace(/\n/g, '<br/>')}</div><br/><br/><br/>
-        <div style="text-align: right;"><b>Signature</b><br/>${role}</div>
-      `;
+    const printWindow = window.open('', '_blank');
+    if (!printWindow) {
+      showToast('Please allow popups to print letter', 'warning');
+      return;
     }
 
-    return `
-      <html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'>
-      <head><meta charset='utf-8'><title>Draft Letter</title></head>
-      <body>${content}</body>
-      </html>
-    `;
-  };
-
-  const handlePrint = () => {
-    const printWindow = window.open('', '_blank');
-    printWindow.document.write(getWordHtml());
+    printWindow.document.open();
+    printWindow.document.write(html);
     printWindow.document.close();
-    printWindow.print();
+    printWindow.focus();
+    setTimeout(() => {
+      printWindow.print();
+    }, 400);
   };
 
   const handlePdfDownload = () => {
-    import('jspdf').then(({ jsPDF }) => {
-      const doc = new jsPDF();
-      doc.setFontSize(12);
-      const dateStr = new Date().toLocaleDateString();
-
-      if (reply.templateModel === 'MODEL_1') {
-        doc.setFontSize(18);
-        doc.text("Government Hospital", 105, 20, null, null, "center");
-        doc.setFontSize(12);
-        doc.text(`Sender: ${selectedLetter?.receivedFromAddress || 'Government Hospital'}`, 20, 40);
-        doc.text(`Receiver: ${reply.receiverAddress}`, 120, 40);
-        doc.text(`R.No: Auto-Gen     Date: ${dateStr}`, 105, 60, null, null, "center");
-        doc.setFont(undefined, 'bold');
-        doc.text(`Subject: ${reply.subject}`, 20, 80);
-        doc.setFont(undefined, 'normal');
-        doc.text(`Reference: ${reply.reference || '-'}`, 20, 90);
-        doc.text(reply.bodyContent, 20, 110, { maxWidth: 170 });
-        doc.text("Signature", 150, 200);
-        doc.text(role, 150, 210);
-      } else if (reply.templateModel === 'MODEL_2') {
-        doc.text(`R.No: Auto-Gen`, 20, 30);
-        doc.text(`Date: ${dateStr}`, 150, 30);
-        doc.setFont(undefined, 'bold');
-        doc.text(`Subject: ${reply.subject}`, 20, 50);
-        doc.setFont(undefined, 'normal');
-        doc.text(`Reference: ${reply.reference || '-'}`, 20, 60);
-        doc.text(reply.bodyContent, 20, 80, { maxWidth: 170 });
-        doc.text(`Receiver:\n${reply.receiverAddress}`, 20, 180);
-        doc.text("Signature", 150, 200);
-        doc.text(role, 150, 210);
-      } else {
-        doc.text(`Sender:\n${selectedLetter?.receivedFromAddress || 'Government Hospital'}`, 20, 30);
-        doc.text(`Receiver:\n${reply.receiverAddress}`, 20, 60);
-        doc.text(`R.No: Auto-Gen\nDate: ${dateStr}`, 150, 40);
-        doc.setFont(undefined, 'bold');
-        doc.text(`Subject: ${reply.subject}`, 20, 90);
-        doc.setFont(undefined, 'normal');
-        doc.text(`Reference: ${reply.reference || '-'}`, 20, 100);
-        doc.text(reply.bodyContent, 20, 120, { maxWidth: 170 });
-        doc.text("Signature", 150, 200);
-        doc.text(role, 150, 210);
-      }
-
-      const letterName = (selectedLetter?.letterNo || 'DIRECT-NEW').replace(/\//g, '-');
-      doc.save(`Draft_${letterName}.pdf`);
-      showToast('Draft PDF Downloaded!', 'success');
+    const letterName = (selectedLetter?.letterNo || 'DIRECT-NEW').replace(/[\/\\]/g, '-');
+    const html = generatePrintableLetterHtml({
+      selectedLetter,
+      reply,
+      role: role || 'Medical Superintendent',
+      lang,
+      letterNo: selectedLetter?.letterNo || ''
     });
+
+    const printWindow = window.open('', '_blank');
+    if (!printWindow) {
+      showToast('Popup blocked. Please allow popups to save as PDF.', 'warning');
+      return;
+    }
+
+    printWindow.document.open();
+    printWindow.document.write(html);
+    printWindow.document.close();
+    printWindow.focus();
+
+    showToast(
+      lang === 'TA'
+        ? 'PDF-ஆக சேமிக்க: தோன்றும் பிரிண்ட் விண்டோவில் "Save as PDF" என்பதைத் தேர்ந்தெடுக்கவும்'
+        : 'To save as PDF: Select "Save as PDF" in the print destination dropdown',
+      'info'
+    );
+
+    setTimeout(() => {
+      printWindow.print();
+    }, 450);
   };
 
   const handleWordDownload = () => {
-    const content = getWordHtml();
-    const blob = new Blob(['\ufeff', content], { type: 'application/msword' });
+    const htmlContent = generatePrintableLetterHtml({
+      selectedLetter,
+      reply,
+      role: role || 'Medical Superintendent',
+      lang,
+      letterNo: selectedLetter?.letterNo || ''
+    });
+    const blob = new Blob(['\ufeff', htmlContent], { type: 'application/msword;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    const letterName = (selectedLetter?.letterNo || 'DIRECT-NEW').replace(/\//g, '-');
+    const letterName = (selectedLetter?.letterNo || 'DIRECT-NEW').replace(/[\/\\]/g, '-');
     link.download = `Draft_${letterName}.doc`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    URL.revokeObjectURL(url);
     showToast('Word Document Downloaded!', 'success');
   };
 
@@ -971,57 +912,110 @@ Do NOT wrap the json in markdown backticks.`;
 
       {showPreview && (
         <div className="modal-overlay">
-          <div className="modal-content" style={{maxWidth: '800px', width: '90%'}}>
-            <div style={{display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem'}}>
-              <h3>Letter Preview</h3>
+          <div className="modal-content" style={{maxWidth: '850px', width: '92%', maxHeight: '90vh', overflowY: 'auto'}}>
+            <div style={{display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', borderBottom: '1px solid #e2e8f0', paddingBottom: '0.5rem'}}>
+              <h3 style={{ margin: 0, color: '#1e3a8a' }}>👁️ Official Letter Preview (அரசு கடித முன்னோட்டம்)</h3>
               <button className="btn-close" onClick={() => setShowPreview(false)}>×</button>
             </div>
-            <div style={{background: 'white', padding: '2rem', border: '1px solid #e2e8f0', minHeight: '400px', color: 'black'}}>
-              {reply.templateModel === 'MODEL_1' && (
-                <>
-                  <h2 style={{textAlign: 'center', marginBottom: '2rem'}}>Government Hospital</h2>
-                  <div style={{display: 'flex', justifyContent: 'space-between', marginBottom: '1rem'}}>
-                    <div style={{flex: 1}}><strong>Sender:</strong><br/><span style={{whiteSpace: 'pre-wrap'}}>{selectedLetter.receivedFromAddress || 'Government Hospital'}</span></div>
-                    <div style={{flex: 1}}><strong>Receiver:</strong><br/><span style={{whiteSpace: 'pre-wrap'}}>{reply.receiverAddress}</span></div>
-                  </div>
-                  <div style={{textAlign: 'center', marginBottom: '2rem'}}><strong>R.No:</strong> Auto-Gen &nbsp;&nbsp;&nbsp;&nbsp; <strong>Date:</strong> {new Date().toLocaleDateString()}</div>
-                  <div style={{marginBottom: '1rem'}}><strong>Subject:</strong> {reply.subject}</div>
-                  <div style={{marginBottom: '2rem'}}><strong>Reference:</strong> {reply.reference || '-'}</div>
-                  <div style={{marginBottom: '3rem', whiteSpace: 'pre-wrap'}}>{reply.bodyContent}</div>
-                  <div style={{textAlign: 'right'}}><strong>Signature</strong><br/><br/>{role}</div>
-                </>
+            
+            <div style={{
+              background: '#ffffff',
+              padding: '2.5rem',
+              border: '1.5px solid #cbd5e1',
+              borderRadius: '6px',
+              color: '#0f172a',
+              fontFamily: "'Nirmala UI', 'Noto Sans Tamil', 'Latha', 'Segoe UI', Arial, sans-serif",
+              lineHeight: '1.6',
+              boxShadow: '0 4px 6px -1px rgba(0,0,0,0.05)'
+            }}>
+              {/* Header Letterhead */}
+              <div style={{ textAlign: 'center', borderBottom: '2px solid #0f172a', paddingBottom: '12px', marginBottom: '20px' }}>
+                <div style={{ fontSize: '13pt', fontWeight: '800', textTransform: 'uppercase', color: '#0f172a' }}>
+                  {lang === 'TA' ? 'தமிழ்நாடு அரசு' : 'GOVERNMENT OF TAMIL NADU'}
+                </div>
+                <div style={{ fontSize: '11pt', fontWeight: '700', color: '#334155' }}>
+                  {lang === 'TA' ? 'மக்கள் நல்வாழ்வு மற்றும் குடும்ப நலத்துறை' : 'HEALTH AND FAMILY WELFARE DEPARTMENT'}
+                </div>
+                <div style={{ fontSize: '12pt', fontWeight: '800', color: '#1e3a8a' }}>
+                  {lang === 'TA' ? 'அரசு தலைமை மருத்துவமனை, விருத்தாசலம் - 606 001' : 'GOVERNMENT HOSPITAL, VIRUDHACHALAM - 606 001'}
+                </div>
+              </div>
+
+              {/* R.Dis No & Date */}
+              <table style={{ width: '100%', borderCollapse: 'collapse', marginBottom: '16px', fontSize: '10.5pt' }}>
+                <tbody>
+                  <tr>
+                    <td style={{ width: '60%' }}>
+                      <strong>{lang === 'TA' ? 'ந.க. எண்:' : 'R.Dis. No:'}</strong> {selectedLetter?.letterNo || `Auto-Gen / ${new Date().getFullYear()}`}
+                    </td>
+                    <td style={{ width: '40%', textAlign: 'right' }}>
+                      <strong>{lang === 'TA' ? 'நாள்:' : 'Date:'}</strong> {new Date().toLocaleDateString('en-GB').replace(/\//g, '-')}
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+
+              {/* Sender & Receiver */}
+              <table style={{ width: '100%', borderCollapse: 'collapse', marginBottom: '16px', fontSize: '10.5pt' }}>
+                <tbody>
+                  <tr>
+                    <td style={{ width: '50%', verticalAlign: 'top', paddingRight: '15px' }}>
+                      <strong>{lang === 'TA' ? 'அனுப்புநர் (From):' : 'From:'}</strong><br/>
+                      {lang === 'TA' ? 'மருத்துவ கண்காணிப்பாளர் / நிலைய மருத்துவ அலுவலர்,\nஅரசு தலைமை மருத்துவமனை, விருத்தாசலம் - 606 001.' : 'The Medical Superintendent / Resident Medical Officer,\nGovernment Hospital, Virudhachalam - 606 001.'}
+                    </td>
+                    <td style={{ width: '50%', verticalAlign: 'top', paddingLeft: '15px' }}>
+                      <strong>{lang === 'TA' ? 'பெறுநர் (To):' : 'To:'}</strong><br/>
+                      <span style={{ whiteSpace: 'pre-wrap' }}>{reply.receiverAddress || '-'}</span>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+
+              {/* Subject */}
+              <div style={{ margin: '16px 0 12px 0', fontWeight: '700', fontSize: '11pt' }}>
+                {reply.subject || (lang === 'TA' ? 'பொருள்: மருத்துவ சேவை - தொடர்பாக.' : 'Sub: Medical Services – Regarding.')}
+              </div>
+
+              {/* Reference */}
+              {reply.reference && (
+                <div style={{ margin: '0 0 18px 0', fontSize: '10.5pt' }}>
+                  <strong>{lang === 'TA' ? 'பார்வை:' : 'Ref:'}</strong><br/>
+                  <span style={{ whiteSpace: 'pre-wrap' }}>{reply.reference}</span>
+                </div>
               )}
-              {reply.templateModel === 'MODEL_2' && (
-                <>
-                  <div style={{display: 'flex', justifyContent: 'space-between', marginBottom: '2rem'}}>
-                    <div><strong>R.No:</strong> Auto-Gen</div>
-                    <div><strong>Date:</strong> {new Date().toLocaleDateString()}</div>
-                  </div>
-                  <div style={{marginBottom: '1rem'}}><strong>Subject:</strong> {reply.subject}</div>
-                  <div style={{marginBottom: '2rem'}}><strong>Reference:</strong> {reply.reference || '-'}</div>
-                  <div style={{marginBottom: '3rem', whiteSpace: 'pre-wrap'}}>{reply.bodyContent}</div>
-                  <div style={{display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end'}}>
-                    <div><strong>Receiver:</strong><br/><span style={{whiteSpace: 'pre-wrap'}}>{reply.receiverAddress}</span></div>
-                    <div style={{textAlign: 'right'}}><strong>Signature</strong><br/><br/>{role}</div>
-                  </div>
-                </>
-              )}
-              {reply.templateModel === 'MODEL_3' && (
-                <>
-                  <div style={{marginBottom: '1rem'}}><strong>Sender:</strong><br/><span style={{whiteSpace: 'pre-wrap'}}>{selectedLetter.receivedFromAddress || 'Government Hospital'}</span></div>
-                  <div style={{marginBottom: '1rem'}}><strong>Receiver:</strong><br/><span style={{whiteSpace: 'pre-wrap'}}>{reply.receiverAddress}</span></div>
-                  <div style={{textAlign: 'right', marginBottom: '2rem'}}><strong>R.No:</strong> Auto-Gen<br/><strong>Date:</strong> {new Date().toLocaleDateString()}</div>
-                  <div style={{marginBottom: '1rem'}}><strong>Subject:</strong> {reply.subject}</div>
-                  <div style={{marginBottom: '2rem'}}><strong>Reference:</strong> {reply.reference || '-'}</div>
-                  <div style={{marginBottom: '3rem', whiteSpace: 'pre-wrap'}}>{reply.bodyContent}</div>
-                  <div style={{textAlign: 'right'}}><strong>Signature</strong><br/><br/>{role}</div>
-                </>
+
+              {/* Body Paragraphs */}
+              <div style={{ margin: '18px 0 35px 0', whiteSpace: 'pre-wrap', textAlign: 'justify', fontSize: '11pt', lineHeight: '1.65' }}>
+                {reply.bodyContent}
+              </div>
+
+              {/* Signature Block */}
+              <div style={{ marginTop: '35px', marginBottom: '20px', textAlign: 'right' }}>
+                <div style={{ display: 'inline-block', minWidth: '220px', textAlign: 'right', fontWeight: '700', lineHeight: '1.5' }}>
+                  <div>{lang === 'TA' ? 'மருத்துவ கண்காணிப்பாளர் / நிலைய மருத்துவ அலுவலர்,' : 'Medical Superintendent / RMO,'}</div>
+                  <div>{lang === 'TA' ? 'அரசு தலைமை மருத்துவமனை, விருத்தாசலம்.' : 'Government Hospital, Virudhachalam.'}</div>
+                </div>
+              </div>
+
+              {/* Copy To Block */}
+              {reply.copyToAddress && (
+                <div style={{ marginTop: '25px', borderTop: '1px dashed #cbd5e1', paddingTop: '12px', fontSize: '10pt', color: '#334155' }}>
+                  <strong>{lang === 'TA' ? 'நகல் (Copy to):' : 'Copy to:'}</strong><br/>
+                  <span style={{ whiteSpace: 'pre-wrap' }}>{reply.copyToAddress}</span>
+                </div>
               )}
             </div>
-            <div style={{display: 'flex', gap: '1rem', marginTop: '1rem', justifyContent: 'flex-end'}}>
-              <button className="btn btn-secondary" onClick={handlePdfDownload}>Download PDF</button>
-              <button className="btn btn-secondary" onClick={handleWordDownload}>Download Word</button>
-              <button className="btn btn-primary" onClick={() => setShowPreview(false)}>Close Preview</button>
+
+            <div style={{display: 'flex', gap: '1rem', marginTop: '1.25rem', justifyContent: 'flex-end', flexWrap: 'wrap'}}>
+              <button className="btn btn-primary" onClick={handlePdfDownload} style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <Printer size={16} /> 🖨️ Print / Save as PDF
+              </button>
+              <button className="btn btn-secondary" onClick={handleWordDownload} style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <Download size={16} /> 📝 Download Word
+              </button>
+              <button className="btn btn-secondary" onClick={() => setShowPreview(false)}>
+                Close Preview
+              </button>
             </div>
           </div>
         </div>
