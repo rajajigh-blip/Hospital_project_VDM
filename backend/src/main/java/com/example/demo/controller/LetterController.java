@@ -384,18 +384,91 @@ public class LetterController {
 
     @PostMapping("/ai-suggest-body")
     public ResponseEntity<?> suggestBody(@RequestBody Map<String, String> payload) {
-        String keywords = payload.get("keywords");
-        String lang = payload.get("language");
-        String suggested = "";
+        String keywords = payload.getOrDefault("keywords", "");
+        String regarding = payload.getOrDefault("regarding", keywords);
+        String lang = payload.getOrDefault("language", "TA");
+        String curDate = java.time.LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern("dd-MM-yyyy"));
         
-        if (keywords == null) keywords = "";
-        
+        StringBuilder sb = new StringBuilder();
         if ("TA".equalsIgnoreCase(lang)) {
-            suggested = "பார்வைக்குரிய கடிதத்தின்படி, தகுந்த நடவடிக்கைகள் எடுக்கப்பட்டுள்ளன என்பதை தெரிவித்துக் கொள்கிறோம். மேற்கொண்டு விவரங்களுக்கு எங்களை தொடர்பு கொள்ளவும்.";
+            String topic = !regarding.isEmpty() ? regarding : (!keywords.isEmpty() ? keywords : "மருத்துவமனை நிர்வாக பணி");
+            sb.append("வணக்கம்,\n\n");
+            sb.append("பார்வை மற்றும் பொருள் தொடர்பாக பணிவுடன் தெரிவித்துக் கொள்வது யாதெனில்:\n\n");
+            sb.append("இவ்வலுவலக அரசு தலைமை மருத்துவமனையில் பொது மக்கள் மற்றும் உள்/வெளி நோயாளிகளுக்கு தினசரி தடையற்ற சிகிச்சை வழங்கும் பொருட்டு, ");
+            sb.append(topic).append(" தொடர்பான கோரிக்கை மற்றும் அவசர நடவடிக்கைகள் மிக இன்றியமையாத தேவையாக உள்ளது.\n\n");
+            sb.append("இவ்விஷயத்தில் துரிதமாக நடவடிக்கை மேற்கொள்ளாவிடில், மருத்துவமனை அன்றாட சிகிச்சை பணிகளுக்கும், அவசர சிகிச்சை பிரிவின் தொடர் செயல்பாடுகளுக்கும் பாதிப்பு ஏற்பட வாய்ப்புள்ளது.\n\n");
+            sb.append("எனவே, பொது மக்கள் மற்றும் நோயாளிகளின் நலனைக் கருத்தில் கொண்டு, மேற்கண்ட பொருள் மீது உடனடி கவனம் செலுத்தி, தகுந்த அனுமதி / நிதி ஒதுக்கீடு / உரிய துறைசார் நடவடிக்கைகளை விரைந்து மேற்கொண்டு, அதன் விவரத்தை இவ்வலுவலகத்திற்கு அனுப்பி வைக்குமாறு கனிவுடன் கேட்டுக்கொள்ளப்படுகிறது.\n\n");
+            sb.append("நன்றி,\n\nதங்களின் உண்மையுள்ள,\nமருத்துவ கண்காணிப்பாளர் / நிலைய மருத்துவ அலுவலர்,\nஅரசு தலைமை மருத்துவமனை.");
         } else {
-            suggested = "With reference to the subject cited above, we would like to inform you that necessary actions have been initiated regarding " + keywords + ".\n\nPlease find the enclosed documents for your reference.\n\nThank you.";
+            String topic = !regarding.isEmpty() ? regarding : (!keywords.isEmpty() ? keywords : "Hospital Administrative Service");
+            sb.append("Sir / Madam,\n\n");
+            sb.append("With reference to the subject and references cited above, I have the honour to submit the following for your kind consideration and urgent official action:\n\n");
+            sb.append("At our Government Hospital, a substantial number of outpatients and inpatients receive critical medical and emergency care on a daily basis. In order to ensure seamless, high-quality healthcare delivery and patient safety, ");
+            sb.append(topic).append(" is urgently required.\n\n");
+            sb.append("Any delay in attending to this requirement will adversely impact the routine clinical operations and emergency medical preparedness of the hospital.\n\n");
+            sb.append("Hence, in the best interest of patient welfare and public healthcare administration, it is earnestly requested that necessary administrative sanction, technical support, or funds may kindly be accorded at the earliest, and the action taken report communicated to this office.\n\n");
+            sb.append("Thanking you,\n\nYours faithfully,\nMedical Superintendent / Resident Medical Officer,\nGovernment Hospital.");
         }
-        return ResponseEntity.ok(Map.of("success", true, "suggestion", suggested));
+        return ResponseEntity.ok(Map.of("success", true, "suggestion", sb.toString()));
+    }
+
+    @PostMapping("/ai-generate-full-letter")
+    public ResponseEntity<?> generateFullLetter(@RequestBody Map<String, String> payload) {
+        String regarding = payload.getOrDefault("regarding", "");
+        String bodyNotes = payload.getOrDefault("bodyContent", "");
+        String subject = payload.getOrDefault("subject", "");
+        String lang = payload.getOrDefault("language", "TA");
+        String role = payload.getOrDefault("role", "Assistant");
+        String curDate = java.time.LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern("dd-MM-yyyy"));
+        String curYear = String.valueOf(java.time.LocalDate.now().getYear());
+
+        String topic = !regarding.trim().isEmpty() ? regarding.trim() : (!subject.trim().isEmpty() ? subject.trim() : (!bodyNotes.trim().isEmpty() ? bodyNotes.trim() : "மருத்துவ சேவை மேம்பாடு"));
+
+        Map<String, String> result = new java.util.HashMap<>();
+
+        if ("TA".equalsIgnoreCase(lang)) {
+            // Tamil format
+            result.put("subject", "பொருள்: மருத்துவம் - அரசு தலைமை மருத்துவமனை - " + topic + " - அனுமதி மற்றும் உரிய நடவடிக்கை கோருதல் - தொடர்பாக.");
+            result.put("regarding", topic);
+            result.put("reference", "பார்வை: 1. இவ்வலுவலக கோப்பு ந.க.எண் / " + curYear + ", நாள்: " + curDate + ".\n2. தமிழ்நாடு அரசு மருத்துவ மற்றும் ஊரக நலப்பணிகள் இயக்கக வழிகாட்டு நெறிமுறைகள்.");
+            
+            StringBuilder body = new StringBuilder();
+            body.append("வணக்கம்,\n\n");
+            body.append("பார்வை (1) மற்றும் (2)-ல் குறிப்பிட்டுள்ளவாறு, மேற்காணும் பொருள் தொடர்பாக பணிவுடன் தெரிவித்துக் கொள்வது யாதெனில்:\n\n");
+            body.append("இவ்வலுவலக அரசு தலைமை மருத்துவமனையில் நாள்தோறும் நூற்றுக்கணக்கான புறநோயாளிகள் மற்றும் உள்நோயாளிகள் தங்கி சிகிச்சை பெற்று வருகின்றனர். பொது மக்களுக்கு தரமான மற்றும் தடையற்ற அவசர மருத்துவ சேவைகளை வழங்குவதற்கு ").append(topic).append(" மிகவும் இன்றியமையாத தேவையாக உள்ளது.\n\n");
+            if (!bodyNotes.trim().isEmpty() && !bodyNotes.trim().equalsIgnoreCase(topic)) {
+                body.append("கூடுதல் விவரங்கள்: ").append(bodyNotes.trim()).append("\n\n");
+            }
+            body.append("இவ்விஷயத்தில் துரிதமாக நடவடிக்கை மேற்கொள்ளாவிடில், மருத்துவமனை அன்றாட சிகிச்சை பணிகளுக்கும், அவசர சிகிச்சை பிரிவின் தொடர் செயல்பாடுகளுக்கும் பாதிப்பு ஏற்பட வாய்ப்புள்ளது.\n\n");
+            body.append("எனவே, பொது மக்கள் மற்றும் நோயாளிகளின் நலனைக் கருத்தில் கொண்டு, மேற்கண்ட பொருள் மீது உடனடி கவனம் செலுத்தி, தகுந்த அனுமதி / நிதி ஒதுக்கீடு / உரிய துறைசார் நடவடிக்கைகளை விரைந்து மேற்கொண்டு, அதன் விவரத்தை இவ்வலுவலகத்திற்கு அனுப்பி வைக்குமாறு கனிவுடன் கேட்டுக்கொள்ளப்படுகிறது.\n\n");
+            body.append("நன்றி,\n\nதங்களின் உண்மையுள்ள,\nமருத்துவ கண்காணிப்பாளர் / நிலைய மருத்துவ அலுவலர்,\nஅரசு தலைமை மருத்துவமனை.");
+            result.put("bodyContent", body.toString());
+
+            result.put("receiverAddress", "பெறுநர்:\nமருத்துவ மற்றும் ஊரக நலப்பணிகள் இயக்குநர் அவர்கள்,\nடி.எம்.எஸ் வளாகம், தேனாம்பேட்டை,\nசென்னை - 600 006.");
+            result.put("copyToAddress", "நகல்:\n1. மருத்துவப் பணிகள் இணை இயக்குநர் அலுவலகம்.\n2. மாவட்ட ஆட்சித்தலைவர் அவர்களின் நேர்முக உதவியாளர் (பொது).\n3. அலுவலகக் கோப்பு / தகவல் பலகை.");
+        } else {
+            // English format
+            result.put("subject", "Sub: Medical Administration – Government Hospital – " + topic + " – Sanction & Necessary Action Requested – Regarding.");
+            result.put("regarding", topic);
+            result.put("reference", "Ref: 1. This Office Letter R.Dis.No / " + curYear + ", dated: " + curDate + ".\n2. Directorate of Medical and Rural Health Services Standing Guidelines.");
+            
+            StringBuilder body = new StringBuilder();
+            body.append("Sir / Madam,\n\n");
+            body.append("With reference to the subject and references cited above, I have the honour to submit the following for your kind consideration and urgent official action:\n\n");
+            body.append("At our Government Hospital, a substantial number of outpatients and inpatients receive critical medical and emergency care on a daily basis. In order to ensure seamless, high-quality healthcare delivery and patient safety, ").append(topic).append(" is urgently required.\n\n");
+            if (!bodyNotes.trim().isEmpty() && !bodyNotes.trim().equalsIgnoreCase(topic)) {
+                body.append("Key Context & Notes: ").append(bodyNotes.trim()).append("\n\n");
+            }
+            body.append("Any delay in attending to this requirement will adversely impact the routine clinical operations and emergency medical preparedness of the hospital.\n\n");
+            body.append("Hence, in the best interest of patient welfare and public healthcare administration, it is earnestly requested that necessary administrative sanction, technical support, or funds may kindly be accorded at the earliest, and the action taken report communicated to this office.\n\n");
+            body.append("Thanking you,\n\nYours faithfully,\nMedical Superintendent / Resident Medical Officer,\nGovernment Hospital.");
+            result.put("bodyContent", body.toString());
+
+            result.put("receiverAddress", "To:\nThe Director of Medical and Rural Health Services,\nDMS Complex, Teynampet,\nChennai - 600 006.");
+            result.put("copyToAddress", "Copy to:\n1. The Joint Director of Health Services.\n2. The Personal Assistant to the District Collector.\n3. Office Copy / Master File.");
+        }
+
+        return ResponseEntity.ok(Map.of("success", true, "data", result));
     }
 
     @PostMapping(value = "/ai-ocr-read", consumes = {"multipart/form-data"})

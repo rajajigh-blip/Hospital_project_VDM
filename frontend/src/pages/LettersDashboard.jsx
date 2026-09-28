@@ -209,7 +209,7 @@ const LettersDashboard = () => {
                 onMouseEnter={(e) => e.currentTarget.style.backgroundColor = '#1e40af'}
                 onMouseLeave={(e) => e.currentTarget.style.backgroundColor = '#1d4ed8'}
               >
-                <span>New letter prepar</span>
+                <span>+ New Letter Preparation (புதிய கடிதம்)</span>
               </button>
             </div>
             <AssistantWorkspace 
