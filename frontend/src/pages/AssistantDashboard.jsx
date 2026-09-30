@@ -16,6 +16,19 @@ import './StockDashboard.css';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
 
+const fetchWithTimeout = async (url, options = {}, timeoutMs = 4500) => {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, { ...options, signal: controller.signal });
+    clearTimeout(timer);
+    return res.ok ? await res.json() : null;
+  } catch (err) {
+    clearTimeout(timer);
+    return null;
+  }
+};
+
 const formatCurrency = (amt) => {
   return '₹' + Math.round(Number(amt) || 0).toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 0 });
 };
@@ -1704,44 +1717,55 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
   });
   const [deletedBillsCount, setDeletedBillsCount] = useState(0);
 
-  const [jaoDetailedStats, setJaoDetailedStats] = useState({
-    billingEntry: { count: 0, amount: 0 },
-    so1: { count: 0, amount: 0 },
-    so2: { count: 0, amount: 0 },
-    so3: { count: 0, amount: 0 },
-    so4: { count: 0, amount: 0 },
-    so5: { count: 0, amount: 0 },
-    rc: { count: 0, amount: 0 },
-    b1: { count: 0, amount: 0 },
-    b2: { count: 0, amount: 0 },
-    b3: { count: 0, amount: 0 },
-    cmchis: { count: 0, amount: 0 },
-    os: { count: 0, amount: 0 },
-    jao: { count: 0, amount: 0 },
-    totalPendingCount: 0,
-    totalPendingAmount: 0,
-    totalWithoutJAOCount: 0,
-    totalWithoutJAOAmount: 0,
-    paidBillsCount: 0,
-    paidBillsAmount: 0
+  const [jaoDetailedStats, setJaoDetailedStats] = useState(() => {
+    try {
+      const cached = localStorage.getItem('ghvdm_jao_detailed_stats');
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        if (parsed && (parsed.totalPendingCount > 0 || parsed.totalPendingAmount > 0)) {
+          return parsed;
+        }
+      }
+    } catch (e) {}
+    return {
+      billingEntry: { count: 0, amount: 0 },
+      so1: { count: 0, amount: 0 },
+      so2: { count: 0, amount: 0 },
+      so3: { count: 0, amount: 0 },
+      so4: { count: 0, amount: 0 },
+      so5: { count: 0, amount: 0 },
+      rc: { count: 0, amount: 0 },
+      b1: { count: 0, amount: 0 },
+      b2: { count: 0, amount: 0 },
+      b3: { count: 0, amount: 0 },
+      cmchis: { count: 0, amount: 0 },
+      os: { count: 0, amount: 0 },
+      jao: { count: 0, amount: 0 },
+      totalPendingCount: 0,
+      totalPendingAmount: 0,
+      totalWithoutJAOCount: 0,
+      totalWithoutJAOAmount: 0,
+      paidBillsCount: 0,
+      paidBillsAmount: 0
+    };
   });
 
   const fetchJaoDetailedPipelineStats = async () => {
     try {
       const [rA1, rA2, rA3, rA4, rRC, rOS, rJAO, rMaster, rSO1, rSO2, rSO3, rSO4, rSO5] = await Promise.allSettled([
-        fetch(`${API_BASE_URL}/api/assistant-tables/A1`).then(r => r.ok ? r.json() : []),
-        fetch(`${API_BASE_URL}/api/assistant-tables/A2`).then(r => r.ok ? r.json() : []),
-        fetch(`${API_BASE_URL}/api/assistant-tables/A3`).then(r => r.ok ? r.json() : []),
-        fetch(`${API_BASE_URL}/api/assistant-tables/A4`).then(r => r.ok ? r.json() : []),
-        fetch(`${API_BASE_URL}/api/assistant-tables/RC`).then(r => r.ok ? r.json() : []),
-        fetch(`${API_BASE_URL}/api/assistant-tables/OS`).then(r => r.ok ? r.json() : []),
-        fetch(`${API_BASE_URL}/api/assistant-tables/JAO`).then(r => r.ok ? r.json() : []),
-        fetch(`${API_BASE_URL}/api/bills/master?size=10000`).then(r => r.ok ? r.json() : []),
-        fetch(`${API_BASE_URL}/api/stock-officer-bills/officer/SO-1`).then(r => r.ok ? r.json() : []),
-        fetch(`${API_BASE_URL}/api/stock-officer-bills/officer/SO-2`).then(r => r.ok ? r.json() : []),
-        fetch(`${API_BASE_URL}/api/stock-officer-bills/officer/SO-3`).then(r => r.ok ? r.json() : []),
-        fetch(`${API_BASE_URL}/api/stock-officer-bills/officer/SO-4`).then(r => r.ok ? r.json() : []),
-        fetch(`${API_BASE_URL}/api/stock-officer-bills/officer/SO-5`).then(r => r.ok ? r.json() : [])
+        fetchWithTimeout(`${API_BASE_URL}/api/assistant-tables/A1`),
+        fetchWithTimeout(`${API_BASE_URL}/api/assistant-tables/A2`),
+        fetchWithTimeout(`${API_BASE_URL}/api/assistant-tables/A3`),
+        fetchWithTimeout(`${API_BASE_URL}/api/assistant-tables/A4`),
+        fetchWithTimeout(`${API_BASE_URL}/api/assistant-tables/RC`),
+        fetchWithTimeout(`${API_BASE_URL}/api/assistant-tables/OS`),
+        fetchWithTimeout(`${API_BASE_URL}/api/assistant-tables/JAO`),
+        fetchWithTimeout(`${API_BASE_URL}/api/bills/master?size=10000`),
+        fetchWithTimeout(`${API_BASE_URL}/api/stock-officer-bills/officer/SO-1`),
+        fetchWithTimeout(`${API_BASE_URL}/api/stock-officer-bills/officer/SO-2`),
+        fetchWithTimeout(`${API_BASE_URL}/api/stock-officer-bills/officer/SO-3`),
+        fetchWithTimeout(`${API_BASE_URL}/api/stock-officer-bills/officer/SO-4`),
+        fetchWithTimeout(`${API_BASE_URL}/api/stock-officer-bills/officer/SO-5`)
       ]);
 
       const getList = (resObj) => {
@@ -1880,51 +1904,80 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
       const totalWithoutJAOCount = billingEntryPending.length + so1Bills.length + so2Bills.length + so3Bills.length + so4Bills.length + so5Bills.length + rcPendingBills.length + a1PendingBills.length + a2PendingBills.length + a3PendingBills.length + cmchisPendingBills.length + osPendingBills.length;
       const totalWithoutJAOAmount = getSum(billingEntryPending) + getSum(so1Bills) + getSum(so2Bills) + getSum(so3Bills) + getSum(so4Bills) + getSum(so5Bills) + getSum(rcPendingBills) + getSum(a1PendingBills) + getSum(a2PendingBills) + getSum(a3PendingBills) + getSum(cmchisPendingBills) + getSum(osPendingBills);
 
-      setJaoDetailedStats({
-        billingEntry: { count: billingEntryPending.length, amount: getSum(billingEntryPending) },
-        so1: { count: so1Bills.length, amount: getSum(so1Bills) },
-        so2: { count: so2Bills.length, amount: getSum(so2Bills) },
-        so3: { count: so3Bills.length, amount: getSum(so3Bills) },
-        so4: { count: so4Bills.length, amount: getSum(so4Bills) },
-        so5: { count: so5Bills.length, amount: getSum(so5Bills) },
-        rc: { count: rcPendingBills.length, amount: getSum(rcPendingBills) },
-        b1: { count: a1PendingBills.length, amount: getSum(a1PendingBills) },
-        b2: { count: a2PendingBills.length, amount: getSum(a2PendingBills) },
-        b3: { count: a3PendingBills.length, amount: getSum(a3PendingBills) },
-        cmchis: { count: cmchisPendingBills.length, amount: getSum(cmchisPendingBills) },
-        os: { count: osPendingBills.length, amount: getSum(osPendingBills) },
-        jao: { count: jaoPendingBills.length, amount: getSum(jaoPendingBills) },
-        totalPendingCount,
-        totalPendingAmount,
-        totalWithoutJAOCount,
-        totalWithoutJAOAmount,
-        paidBillsCount,
-        paidBillsAmount
-      });
+      if (totalPendingCount > 0 || totalPendingAmount > 0 || paidBillsCount > 0) {
+        const calculatedStats = {
+          billingEntry: { count: billingEntryPending.length, amount: getSum(billingEntryPending) },
+          so1: { count: so1Bills.length, amount: getSum(so1Bills) },
+          so2: { count: so2Bills.length, amount: getSum(so2Bills) },
+          so3: { count: so3Bills.length, amount: getSum(so3Bills) },
+          so4: { count: so4Bills.length, amount: getSum(so4Bills) },
+          so5: { count: so5Bills.length, amount: getSum(so5Bills) },
+          rc: { count: rcPendingBills.length, amount: getSum(rcPendingBills) },
+          b1: { count: a1PendingBills.length, amount: getSum(a1PendingBills) },
+          b2: { count: a2PendingBills.length, amount: getSum(a2PendingBills) },
+          b3: { count: a3PendingBills.length, amount: getSum(a3PendingBills) },
+          cmchis: { count: cmchisPendingBills.length, amount: getSum(cmchisPendingBills) },
+          os: { count: osPendingBills.length, amount: getSum(osPendingBills) },
+          jao: { count: jaoPendingBills.length, amount: getSum(jaoPendingBills) },
+          totalPendingCount,
+          totalPendingAmount,
+          totalWithoutJAOCount,
+          totalWithoutJAOAmount,
+          paidBillsCount,
+          paidBillsAmount
+        };
+        setJaoDetailedStats(calculatedStats);
+        try {
+          localStorage.setItem('ghvdm_jao_detailed_stats', JSON.stringify(calculatedStats));
+        } catch (e) {}
+      }
     } catch (e) {
       console.error("Failed to fetch detailed pipeline stats for JAO", e);
     }
   };
 
   const sectionMetrics = useMemo(() => {
-    const getStats = (asstKeys) => {
-      const keys = Array.isArray(asstKeys) ? asstKeys : [asstKeys];
-      const list = (allBills || []).filter(b => 
-        keys.includes(b.assistantTypeSource) || 
-        keys.includes(b.sourceAssistant) || 
-        keys.includes(b.currentStage) ||
-        keys.includes(b.assignedAssistant)
-      );
+    const getStats = (filterFn) => {
+      const list = (allBills || []).filter(filterFn);
       const count = list.length;
       const amount = list.reduce((sum, b) => sum + (parseFloat(b.paidInvoiceAmount || b.amount) || 0), 0);
       return { count, amount };
     };
 
     return {
-      b1: getStats(['A1', 'B1', 'BILL_SECTION_1', 'ASSISTANT_1']),
-      b2: getStats(['A2', 'B2', 'BILL_SECTION_2', 'ASSISTANT_2']),
-      cmchis: getStats(['CMCHIS', 'A3', 'A4', 'ASSISTANT_3', 'ASSISTANT_4']),
-      os: getStats(['OS', 'OS_VERIFIER', 'SD', 'DO'])
+      billingEntry: getStats(b => {
+        const st = String(b.currentStage || b.status || b.billStatus || '').toUpperCase();
+        return st === 'REGISTERING' || st === 'BILLING_ENTRY' || !st;
+      }),
+      so1: getStats(b => String(b.targetStockOfficer || b.billForwardTo || '').toUpperCase().includes('SO-1')),
+      so2: getStats(b => String(b.targetStockOfficer || b.billForwardTo || '').toUpperCase().includes('SO-2')),
+      so3: getStats(b => String(b.targetStockOfficer || b.billForwardTo || '').toUpperCase().includes('SO-3')),
+      so4: getStats(b => String(b.targetStockOfficer || b.billForwardTo || '').toUpperCase().includes('SO-4')),
+      so5: getStats(b => String(b.targetStockOfficer || b.billForwardTo || '').toUpperCase().includes('SO-5')),
+      rc: getStats(b => {
+        const st = String(b.currentStage || b.status || '').toUpperCase();
+        return st.includes('RC') || st.includes('RECORD_CLERK');
+      }),
+      b1: getStats(b => {
+        const st = String(b.currentStage || b.assistantTypeSource || b.sourceAssistant || '').toUpperCase();
+        return st === 'A1' || st === 'B1' || st.includes('ASSISTANT_1');
+      }),
+      b2: getStats(b => {
+        const st = String(b.currentStage || b.assistantTypeSource || b.sourceAssistant || '').toUpperCase();
+        return st === 'A2' || st === 'B2' || st.includes('ASSISTANT_2');
+      }),
+      b3: getStats(b => {
+        const st = String(b.currentStage || b.assistantTypeSource || b.sourceAssistant || '').toUpperCase();
+        return st === 'A3' || st === 'B3' || st.includes('ASSISTANT_3');
+      }),
+      cmchis: getStats(b => {
+        const st = String(b.currentStage || b.assistantTypeSource || b.sourceAssistant || '').toUpperCase();
+        return st.includes('CMCHIS') || st === 'A4' || st.includes('ASSISTANT_4');
+      }),
+      os: getStats(b => {
+        const st = String(b.currentStage || b.status || '').toUpperCase();
+        return st.includes('OS') || st.includes('SUPERINTENDENT');
+      })
     };
   }, [allBills]);
 
@@ -4785,14 +4838,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                   <span>DATABASE BACKUP (db_backup)</span>
                 </button>
 
-                <button 
-                  className={`stock-nav-item ${activeTab === 'workflow_history' ? 'active' : ''}`}
-                  onClick={() => setShowLiveReportModal(true)}
-                  style={{ color: activeTab === 'workflow_history' ? '#be185d' : '#831843', fontWeight: '600' }}
-                >
-                  <Clock size={18} />
-                  <span>WORKFLOW HISTORY / AUDIT TRAIL</span>
-                </button>
+
               </>
             ) : (
               <>
@@ -4955,30 +5001,6 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                 <Download size={16} /> Export Excel
               </button>
             )}
-            {/* Live Pipeline Report Button — hidden via jao-dashboard-hide */}
-            <div className="jao-dashboard-hide" style={{ display: 'none' }}>
-            <button
-              onClick={() => setShowLiveReportModal(true)}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '0.45rem',
-                padding: '0.5rem 1rem',
-                borderRadius: '0.4rem',
-                border: '1.5px solid #0f172a',
-                backgroundColor: '#0f172a',
-                color: '#ffffff',
-                fontWeight: '800',
-                cursor: 'pointer',
-                fontSize: '0.88rem',
-                boxShadow: '0 2px 5px rgba(0,0,0,0.2)'
-              }}
-              title="Open Hospital Live Pipeline Report"
-            >
-              <span style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: '#22c55e', display: 'inline-block', boxShadow: '0 0 6px #22c55e' }}></span>
-              LIVE REPORT
-            </button>
-            </div>
 
             <button
               onClick={handleLogout}
@@ -5007,7 +5029,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '0.85rem' }}>
                 {/* 1. Total Pending (Bills & Amount Combined in ONE Box) */}
                 <div 
-                  onClick={() => { setLiveReportInitialStage('totalAvailable'); setShowLiveReportModal(true); }}
+                  onClick={() => { setActiveTab('tasks'); setAppliedGrossSectionFilter('ALL'); setSelectedGrossSectionFilter('ALL'); }}
                   style={{
                     backgroundColor: '#faf5ff',
                     border: '1.5px solid #d8b4fe',
@@ -5165,7 +5187,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: '0.75rem' }}>
                 {/* Billing Entry */}
                 <div 
-                  onClick={() => { setLiveReportInitialStage('billingEntry'); setShowLiveReportModal(true); }}
+                  onClick={() => { setActiveTab('tasks'); setAppliedGrossSectionFilter('NBE'); setSelectedGrossSectionFilter('NBE'); }}
                   style={{ backgroundColor: '#eff6ff', border: '1.5px solid #bfdbfe', borderRadius: '12px', padding: '0.75rem', textAlign: 'center', cursor: 'pointer', transition: 'all 0.2s', display: 'flex', flexDirection: 'column', alignItems: 'center' }}
                   title="Click to view Billing Entry bills"
                 >
@@ -5175,13 +5197,13 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                   </div>
                   <div style={{ fontSize: '0.65rem', fontWeight: '700', color: '#64748b', letterSpacing: '0.5px' }}>AVAILABLE BILLS</div>
                   <div style={{ fontSize: '1.75rem', fontWeight: '900', color: '#2563eb', lineHeight: 1.1, margin: '0.2rem 0' }}>
-                    {jaoDetailedStats.billingEntry.count}
+                    {jaoDetailedStats.billingEntry?.count || sectionMetrics.billingEntry?.count || 0}
                   </div>
                 </div>
 
                 {/* SO-1 */}
                 <div 
-                  onClick={() => { setLiveReportInitialStage('so1'); setShowLiveReportModal(true); }}
+                  onClick={() => { setActiveTab('tasks'); setAppliedGrossSectionFilter('SO-1'); setSelectedGrossSectionFilter('SO-1'); }}
                   style={{ backgroundColor: '#f0fdf4', border: '1.5px solid #bbf7d0', borderRadius: '12px', padding: '0.75rem', textAlign: 'center', cursor: 'pointer', transition: 'all 0.2s', display: 'flex', flexDirection: 'column', alignItems: 'center' }}
                   title="Click to view SO-1 bills"
                 >
@@ -5191,13 +5213,13 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                   </div>
                   <div style={{ fontSize: '0.65rem', fontWeight: '700', color: '#64748b', letterSpacing: '0.5px' }}>AVAILABLE BILLS</div>
                   <div style={{ fontSize: '1.75rem', fontWeight: '900', color: '#16a34a', lineHeight: 1.1, margin: '0.2rem 0' }}>
-                    {jaoDetailedStats.so1.count}
+                    {jaoDetailedStats.so1?.count || sectionMetrics.so1?.count || 0}
                   </div>
                 </div>
 
                 {/* SO-2 */}
                 <div 
-                  onClick={() => { setLiveReportInitialStage('so2'); setShowLiveReportModal(true); }}
+                  onClick={() => { setActiveTab('tasks'); setAppliedGrossSectionFilter('SO-2'); setSelectedGrossSectionFilter('SO-2'); }}
                   style={{ backgroundColor: '#faf5ff', border: '1.5px solid #e9d5ff', borderRadius: '12px', padding: '0.75rem', textAlign: 'center', cursor: 'pointer', transition: 'all 0.2s', display: 'flex', flexDirection: 'column', alignItems: 'center' }}
                   title="Click to view SO-2 bills"
                 >
@@ -5207,13 +5229,13 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                   </div>
                   <div style={{ fontSize: '0.65rem', fontWeight: '700', color: '#64748b', letterSpacing: '0.5px' }}>AVAILABLE BILLS</div>
                   <div style={{ fontSize: '1.75rem', fontWeight: '900', color: '#7c3aed', lineHeight: 1.1, margin: '0.2rem 0' }}>
-                    {jaoDetailedStats.so2.count}
+                    {jaoDetailedStats.so2?.count || sectionMetrics.so2?.count || 0}
                   </div>
                 </div>
 
                 {/* SO-3 */}
                 <div 
-                  onClick={() => { setLiveReportInitialStage('so3'); setShowLiveReportModal(true); }}
+                  onClick={() => { setActiveTab('tasks'); setAppliedGrossSectionFilter('SO-3'); setSelectedGrossSectionFilter('SO-3'); }}
                   style={{ backgroundColor: '#fff7ed', border: '1.5px solid #fed7aa', borderRadius: '12px', padding: '0.75rem', textAlign: 'center', cursor: 'pointer', transition: 'all 0.2s', display: 'flex', flexDirection: 'column', alignItems: 'center' }}
                   title="Click to view SO-3 bills"
                 >
@@ -5223,13 +5245,13 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                   </div>
                   <div style={{ fontSize: '0.65rem', fontWeight: '700', color: '#64748b', letterSpacing: '0.5px' }}>AVAILABLE BILLS</div>
                   <div style={{ fontSize: '1.75rem', fontWeight: '900', color: '#ea580c', lineHeight: 1.1, margin: '0.2rem 0' }}>
-                    {jaoDetailedStats.so3.count}
+                    {jaoDetailedStats.so3?.count || sectionMetrics.so3?.count || 0}
                   </div>
                 </div>
 
                 {/* SO-4 */}
                 <div 
-                  onClick={() => { setLiveReportInitialStage('so4'); setShowLiveReportModal(true); }}
+                  onClick={() => { setActiveTab('tasks'); setAppliedGrossSectionFilter('SO-4'); setSelectedGrossSectionFilter('SO-4'); }}
                   style={{ backgroundColor: '#f0fdfa', border: '1.5px solid #ccfbf1', borderRadius: '12px', padding: '0.75rem', textAlign: 'center', cursor: 'pointer', transition: 'all 0.2s', display: 'flex', flexDirection: 'column', alignItems: 'center' }}
                   title="Click to view SO-4 bills"
                 >
@@ -5239,13 +5261,13 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                   </div>
                   <div style={{ fontSize: '0.65rem', fontWeight: '700', color: '#64748b', letterSpacing: '0.5px' }}>AVAILABLE BILLS</div>
                   <div style={{ fontSize: '1.75rem', fontWeight: '900', color: '#0d9488', lineHeight: 1.1, margin: '0.2rem 0' }}>
-                    {jaoDetailedStats.so4.count}
+                    {jaoDetailedStats.so4?.count || sectionMetrics.so4?.count || 0}
                   </div>
                 </div>
 
                 {/* SO-5 */}
                 <div 
-                  onClick={() => { setLiveReportInitialStage('so5'); setShowLiveReportModal(true); }}
+                  onClick={() => { setActiveTab('tasks'); setAppliedGrossSectionFilter('SO-5'); setSelectedGrossSectionFilter('SO-5'); }}
                   style={{ backgroundColor: '#fdf2f8', border: '1.5px solid #fce7f3', borderRadius: '12px', padding: '0.75rem', textAlign: 'center', cursor: 'pointer', transition: 'all 0.2s', display: 'flex', flexDirection: 'column', alignItems: 'center' }}
                   title="Click to view SO-5 bills"
                 >
@@ -5255,13 +5277,13 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                   </div>
                   <div style={{ fontSize: '0.65rem', fontWeight: '700', color: '#64748b', letterSpacing: '0.5px' }}>AVAILABLE BILLS</div>
                   <div style={{ fontSize: '1.75rem', fontWeight: '900', color: '#db2777', lineHeight: 1.1, margin: '0.2rem 0' }}>
-                    {jaoDetailedStats.so5.count}
+                    {jaoDetailedStats.so5?.count || sectionMetrics.so5?.count || 0}
                   </div>
                 </div>
 
                 {/* RC */}
                 <div 
-                  onClick={() => { setLiveReportInitialStage('rc'); setShowLiveReportModal(true); }}
+                  onClick={() => { setActiveTab('tasks'); setAppliedGrossSectionFilter('RC'); setSelectedGrossSectionFilter('RC'); }}
                   style={{ backgroundColor: '#eff6ff', border: '1.5px solid #bfdbfe', borderRadius: '12px', padding: '0.75rem', textAlign: 'center', cursor: 'pointer', transition: 'all 0.2s', display: 'flex', flexDirection: 'column', alignItems: 'center' }}
                   title="Click to view Record Clerk (RC) bills"
                 >
@@ -5271,7 +5293,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                   </div>
                   <div style={{ fontSize: '0.65rem', fontWeight: '700', color: '#64748b', letterSpacing: '0.5px' }}>AVAILABLE BILLS</div>
                   <div style={{ fontSize: '1.75rem', fontWeight: '900', color: '#2563eb', lineHeight: 1.1, margin: '0.2rem 0' }}>
-                    {jaoDetailedStats.rc.count}
+                    {jaoDetailedStats.rc?.count || sectionMetrics.rc?.count || 0}
                   </div>
                 </div>
               </div>
@@ -5280,7 +5302,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: '0.75rem' }}>
                 {/* B1 */}
                 <div 
-                  onClick={() => { setLiveReportInitialStage('b1'); setShowLiveReportModal(true); }}
+                  onClick={() => { setActiveTab('tasks'); setAppliedGrossSectionFilter('B1'); setSelectedGrossSectionFilter('B1'); }}
                   style={{ backgroundColor: '#f0fdf4', border: '1.5px solid #bbf7d0', borderRadius: '12px', padding: '0.85rem 1rem', cursor: 'pointer', transition: 'all 0.2s', display: 'flex', flexDirection: 'column' }}
                   title="Click to view B1 (Assistant-1) bills"
                 >
@@ -5293,20 +5315,20 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                       </div>
                     </div>
                     <div style={{ fontSize: '1.85rem', fontWeight: '900', color: '#16a34a', lineHeight: 1 }}>
-                      {jaoDetailedStats.b1.count}
+                      {jaoDetailedStats.b1?.count || sectionMetrics.b1?.count || 0}
                     </div>
                   </div>
                   <div style={{ marginTop: '0.6rem', paddingTop: '0.45rem', borderTop: '1px dashed #bbf7d0', textAlign: 'center' }}>
                     <div style={{ fontSize: '0.65rem', fontWeight: '700', color: '#64748b', letterSpacing: '0.5px' }}>AMOUNT</div>
                     <div style={{ fontSize: '1.1rem', fontWeight: '900', color: '#16a34a' }}>
-                      {formatCurrency(jaoDetailedStats.b1.amount)}
+                      {formatCurrency(jaoDetailedStats.b1?.amount || sectionMetrics.b1?.amount || 0)}
                     </div>
                   </div>
                 </div>
 
                 {/* B2 */}
                 <div 
-                  onClick={() => { setLiveReportInitialStage('b2'); setShowLiveReportModal(true); }}
+                  onClick={() => { setActiveTab('tasks'); setAppliedGrossSectionFilter('B2'); setSelectedGrossSectionFilter('B2'); }}
                   style={{ backgroundColor: '#eff6ff', border: '1.5px solid #bfdbfe', borderRadius: '12px', padding: '0.85rem 1rem', cursor: 'pointer', transition: 'all 0.2s', display: 'flex', flexDirection: 'column' }}
                   title="Click to view B2 (Assistant-2) bills"
                 >
@@ -5319,20 +5341,20 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                       </div>
                     </div>
                     <div style={{ fontSize: '1.85rem', fontWeight: '900', color: '#2563eb', lineHeight: 1 }}>
-                      {jaoDetailedStats.b2.count}
+                      {jaoDetailedStats.b2?.count || sectionMetrics.b2?.count || 0}
                     </div>
                   </div>
                   <div style={{ marginTop: '0.6rem', paddingTop: '0.45rem', borderTop: '1px dashed #bfdbfe', textAlign: 'center' }}>
                     <div style={{ fontSize: '0.65rem', fontWeight: '700', color: '#64748b', letterSpacing: '0.5px' }}>AMOUNT</div>
                     <div style={{ fontSize: '1.1rem', fontWeight: '900', color: '#2563eb' }}>
-                      {formatCurrency(jaoDetailedStats.b2.amount)}
+                      {formatCurrency(jaoDetailedStats.b2?.amount || sectionMetrics.b2?.amount || 0)}
                     </div>
                   </div>
                 </div>
 
                 {/* B3 (Assistant-3) */}
                 <div 
-                  onClick={() => { setLiveReportInitialStage('b3'); setShowLiveReportModal(true); }}
+                  onClick={() => { setActiveTab('tasks'); setAppliedGrossSectionFilter('B3'); setSelectedGrossSectionFilter('B3'); }}
                   style={{ backgroundColor: '#ecfeff', border: '1.5px solid #a5f3fc', borderRadius: '12px', padding: '0.85rem 1rem', cursor: 'pointer', transition: 'all 0.2s', display: 'flex', flexDirection: 'column' }}
                   title="Click to view B3 (Assistant-3) bills"
                 >
@@ -5345,20 +5367,20 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                       </div>
                     </div>
                     <div style={{ fontSize: '1.85rem', fontWeight: '900', color: '#0891b2', lineHeight: 1 }}>
-                      {jaoDetailedStats.b3?.count || 0}
+                      {jaoDetailedStats.b3?.count || sectionMetrics.b3?.count || 0}
                     </div>
                   </div>
                   <div style={{ marginTop: '0.6rem', paddingTop: '0.45rem', borderTop: '1px dashed #a5f3fc', textAlign: 'center' }}>
                     <div style={{ fontSize: '0.65rem', fontWeight: '700', color: '#64748b', letterSpacing: '0.5px' }}>AMOUNT</div>
                     <div style={{ fontSize: '1.1rem', fontWeight: '900', color: '#0891b2' }}>
-                      {formatCurrency(jaoDetailedStats.b3?.amount || 0)}
+                      {formatCurrency(jaoDetailedStats.b3?.amount || sectionMetrics.b3?.amount || 0)}
                     </div>
                   </div>
                 </div>
 
                 {/* CMCHIS */}
                 <div 
-                  onClick={() => { setLiveReportInitialStage('cmchis'); setShowLiveReportModal(true); }}
+                  onClick={() => { setActiveTab('tasks'); setAppliedGrossSectionFilter('CMCHIS'); setSelectedGrossSectionFilter('CMCHIS'); }}
                   style={{ backgroundColor: '#faf5ff', border: '1.5px solid #e9d5ff', borderRadius: '12px', padding: '0.85rem 1rem', cursor: 'pointer', transition: 'all 0.2s', display: 'flex', flexDirection: 'column' }}
                   title="Click to view CMCHIS bills"
                 >
@@ -5371,20 +5393,20 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                       </div>
                     </div>
                     <div style={{ fontSize: '1.85rem', fontWeight: '900', color: '#7c3aed', lineHeight: 1 }}>
-                      {jaoDetailedStats.cmchis.count}
+                      {jaoDetailedStats.cmchis?.count || sectionMetrics.cmchis?.count || 0}
                     </div>
                   </div>
                   <div style={{ marginTop: '0.6rem', paddingTop: '0.45rem', borderTop: '1px dashed #e9d5ff', textAlign: 'center' }}>
                     <div style={{ fontSize: '0.65rem', fontWeight: '700', color: '#64748b', letterSpacing: '0.5px' }}>AMOUNT</div>
                     <div style={{ fontSize: '1.1rem', fontWeight: '900', color: '#7c3aed' }}>
-                      {formatCurrency(jaoDetailedStats.cmchis.amount)}
+                      {formatCurrency(jaoDetailedStats.cmchis?.amount || sectionMetrics.cmchis?.amount || 0)}
                     </div>
                   </div>
                 </div>
 
                 {/* OS / Superintendent */}
                 <div 
-                  onClick={() => { setLiveReportInitialStage('os'); setShowLiveReportModal(true); }}
+                  onClick={() => { setActiveTab('tasks'); setAppliedGrossSectionFilter('OS'); setSelectedGrossSectionFilter('OS'); }}
                   style={{ backgroundColor: '#fff7ed', border: '1.5px solid #fed7aa', borderRadius: '12px', padding: '0.85rem 1rem', cursor: 'pointer', transition: 'all 0.2s', display: 'flex', flexDirection: 'column' }}
                   title="Click to view OS / Superintendent bills"
                 >
@@ -5397,13 +5419,13 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                       </div>
                     </div>
                     <div style={{ fontSize: '1.85rem', fontWeight: '900', color: '#ea580c', lineHeight: 1 }}>
-                      {jaoDetailedStats.os.count}
+                      {jaoDetailedStats.os?.count || sectionMetrics.os?.count || 0}
                     </div>
                   </div>
                   <div style={{ marginTop: '0.6rem', paddingTop: '0.45rem', borderTop: '1px dashed #fed7aa', textAlign: 'center' }}>
                     <div style={{ fontSize: '0.65rem', fontWeight: '700', color: '#64748b', letterSpacing: '0.5px' }}>AMOUNT</div>
                     <div style={{ fontSize: '1.1rem', fontWeight: '900', color: '#ea580c' }}>
-                      {formatCurrency(jaoDetailedStats.os.amount)}
+                      {formatCurrency(jaoDetailedStats.os?.amount || sectionMetrics.os?.amount || 0)}
                     </div>
                   </div>
                 </div>
@@ -5644,27 +5666,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                 )}
               </button>
 
-              {/* 5. WORKFLOW HISTORY / AUDIT TRAIL */}
-              <button
-                onClick={() => setShowLiveReportModal(true)}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '0.5rem',
-                  padding: '0.6rem 1.15rem',
-                  borderRadius: '0.5rem',
-                  border: '1.5px solid #d8b4fe',
-                  backgroundColor: '#faf5ff',
-                  color: '#6b21a8',
-                  fontWeight: '800',
-                  cursor: 'pointer',
-                  boxShadow: '0 2px 4px rgba(0,0,0,0.04)',
-                  fontSize: '0.88rem'
-                }}
-              >
-                <Clock size={16} color="#7c3aed" />
-                WORKFLOW HISTORY / AUDIT TRAIL
-              </button>
+
 
               {/* 6. PENDING / APPROVED COMPANIES */}
               <button
@@ -5804,31 +5806,6 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                   </button>
                 </>
               )}
-
-              {/* Live Report Button for RC / Assistants — hidden via jao-dashboard-hide */}
-              <div className="jao-dashboard-hide" style={{ display: 'none' }}>
-              <button
-                onClick={() => setShowLiveReportModal(true)}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '0.6rem',
-                  padding: '0.6rem 1.25rem',
-                  borderRadius: '0.5rem',
-                  border: '1.5px solid #d8b4fe',
-                  backgroundColor: '#faf5ff',
-                  color: '#6b21a8',
-                  fontWeight: '700',
-                  cursor: 'pointer',
-                  boxShadow: '0 2px 4px rgba(0,0,0,0.04)',
-                  fontSize: '0.9rem'
-                }}
-                title="View All Buttons Live Pipeline Report"
-              >
-                <Clock size={16} color="#7c3aed" />
-                LIVE REPORT (நேரலை அறிக்கை)
-              </button>
-              </div>
             </div>
           )}
 
@@ -8478,7 +8455,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
       />
 
       {/* Hospital Live Pipeline Report Modal */}
-      <LiveReportModal
+      {!isJao && <LiveReportModal
         isOpen={showLiveReportModal}
         onClose={() => { setShowLiveReportModal(false); setLiveReportInitialStage(null); }}
         roleTitle={dashInfo.dashboardTitle || "JAO LEVEL"}
