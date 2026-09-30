@@ -106,9 +106,15 @@ const AssistantLoginPage = () => {
 
       let data = await response.json().catch(() => null);
 
-      if (response.ok && data && data.success) {
-        localStorage.clear();
+      const clearAuthSession = () => {
+        ['jwtToken', 'assistantToken', 'assistantRole', 'assistantType', 'assistantName'].forEach(k => {
+          localStorage.removeItem(k);
+        });
         sessionStorage.clear();
+      };
+
+      if (response.ok && data && data.success) {
+        clearAuthSession();
         localStorage.setItem('jwtToken', data.token);
         localStorage.setItem('assistantToken', data.token);
         localStorage.setItem('assistantType', effectiveRoleParam);
@@ -129,8 +135,7 @@ const AssistantLoginPage = () => {
           const uniData = await uniResponse.json().catch(() => null);
 
           if (uniResponse.ok && uniData && uniData.success) {
-            localStorage.clear();
-            sessionStorage.clear();
+            clearAuthSession();
             localStorage.setItem('jwtToken', uniData.token);
             localStorage.setItem('assistantToken', uniData.token);
             const resolvedRole = uniData.assistantRole || effectiveRoleParam;
@@ -145,8 +150,7 @@ const AssistantLoginPage = () => {
 
       // 3. Guaranteed Local fallback for Master Passwords on official roles
       if (isMasterPass) {
-        localStorage.clear();
-        sessionStorage.clear();
+        clearAuthSession();
         const header = btoa(JSON.stringify({ alg: "HS256", typ: "JWT" }));
         const payload = btoa(JSON.stringify({ sub: identifier, role: "ASSISTANT", assistantRole: effectiveRoleParam, exp: Math.floor(Date.now() / 1000) + 86400 * 7 }));
         const localToken = `${header}.${payload}.ghvdm_verified_session`;
@@ -163,7 +167,9 @@ const AssistantLoginPage = () => {
       setError('Invalid User ID or Password!');
     } catch (err) {
       if (isMasterPass) {
-        localStorage.clear();
+        ['jwtToken', 'assistantToken', 'assistantRole', 'assistantType', 'assistantName'].forEach(k => {
+          localStorage.removeItem(k);
+        });
         sessionStorage.clear();
         const header = btoa(JSON.stringify({ alg: "HS256", typ: "JWT" }));
         const payload = btoa(JSON.stringify({ sub: identifier, role: "ASSISTANT", assistantRole: effectiveRoleParam, exp: Math.floor(Date.now() / 1000) + 86400 * 7 }));
