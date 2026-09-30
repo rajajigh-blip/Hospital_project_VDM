@@ -43,8 +43,8 @@ const escapeSql = (val) => {
   return `'${str}'`;
 };
 
-// Safe fetch with 3.5s timeout so button loading state never hangs
-const fetchWithTimeout = async (url, options = {}, timeoutMs = 3500) => {
+// Safe fetch with 12s timeout so requests don't abort prematurely on network delay
+const fetchWithTimeout = async (url, options = {}, timeoutMs = 12000) => {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -174,6 +174,16 @@ export default function BillingDbBackupView({
       const mergedBills = Array.from(billsMap.values());
       if (mergedBills.length > 0) {
         setNewBills(mergedBills);
+      } else if (Array.isArray(jaoBills) && jaoBills.length > 0) {
+        setNewBills(jaoBills);
+      } else {
+        try {
+          const cached = localStorage.getItem('ghvdm_cached_all_bills');
+          if (cached) {
+            const arr = JSON.parse(cached);
+            if (Array.isArray(arr) && arr.length > 0) setNewBills(arr);
+          }
+        } catch (e) {}
       }
 
       // Paid bills

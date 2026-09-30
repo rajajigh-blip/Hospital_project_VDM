@@ -8797,12 +8797,14 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
       />
 
       {/* Hospital Live Pipeline Report Modal */}
-      {!isJao && <LiveReportModal
-        isOpen={showLiveReportModal}
-        onClose={() => { setShowLiveReportModal(false); setLiveReportInitialStage(null); }}
-        roleTitle={dashInfo.dashboardTitle || "JAO LEVEL"}
-        initialStageKey={liveReportInitialStage}
-      />
+      {!isJao && (
+        <LiveReportModal
+          isOpen={showLiveReportModal}
+          onClose={() => { setShowLiveReportModal(false); setLiveReportInitialStage(null); }}
+          roleTitle={dashInfo.dashboardTitle || "JAO LEVEL"}
+          initialStageKey={liveReportInitialStage}
+        />
+      )}
 
       {/* Clear All Step-by-Step Confirmation Flow Modal */}
       <ClearAllStepModal
