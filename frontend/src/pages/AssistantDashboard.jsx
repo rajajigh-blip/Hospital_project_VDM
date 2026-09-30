@@ -13,6 +13,7 @@ import { downloadSqlBackup, downloadJsonBackup, downloadExcelBackup } from '../u
 import { RobotoRegular } from '../assets/Roboto-Regular';
 import ReceivedBillsSection, { getDashboardReceivedDate, formatDateDisplay } from '../components/dashboard/ReceivedBillsSection';
 import { exportStandardBillsToExcel, exportStandardBillsToPDF, formatCompanyName, calculateNoOfDays } from '../utils/billExportUtils';
+import JaoSectionDashboard from '../components/dashboard/JaoSectionDashboard';
 import './StockDashboard.css';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
@@ -4853,6 +4854,42 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
       setLoading(false);
     }
   };
+
+  if (isJao) {
+    return (
+      <div style={{ backgroundColor: '#f8fafc', minHeight: '100vh', width: '100%' }}>
+        <JaoSectionDashboard 
+          allBills={allBills}
+          bills={bills}
+          paidBills={paidBills}
+          deletedBills={deletedBills}
+          companyApprovals={companyApprovals}
+          jaoDetailedStats={jaoDetailedStats}
+          formatCurrency={formatCurrency}
+          formatBillRegisterNo={formatBillRegisterNo}
+          formatStatusRdDate={formatStatusRdDate}
+          formatBatchNumber={formatBatchNumber}
+          handleExportExcel={handleExportExcel}
+          handleLogout={handleLogout}
+          fetchBills={fetchBills}
+          fetchCompanyApprovals={fetchCompanyApprovals}
+          handlePermanentDeleteDeletedBill={handlePermanentDeleteDeletedBill}
+          handleRestoreDeletedBill={handleRestoreDeletedBill}
+          handlePushBackDeletedBill={handlePushBackDeletedBill}
+          handleApproveCompany={handleApproveCompany}
+          handleRejectCompany={handleRejectCompany}
+          API_BASE_URL={API_BASE_URL}
+        />
+        {successModal.isOpen && (
+          <SuccessModal 
+            isOpen={successModal.isOpen} 
+            message={successModal.message} 
+            onClose={() => setSuccessModal({ isOpen: false, message: '' })} 
+          />
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className={isUnifiedView ? "unified-view-container" : "stock-dashboard-wrapper"}>
