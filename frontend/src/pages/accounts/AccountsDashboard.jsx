@@ -19,7 +19,8 @@ import {
   CornerDownRight,
   CircleDot,
   LayoutDashboard,
-  Layers
+  Layers,
+  Database
 } from 'lucide-react';
 import LedgerView from './LedgerView';
 import AbstractView from './AbstractView';
@@ -32,6 +33,7 @@ import CashBalanceTallyDashboard from './CashBalanceTallyDashboard';
 import BankStatementLetterView from './BankStatementLetterView';
 import MonthlyAbstractDailyView from './MonthlyAbstractDailyView';
 import ListBoxReportView from './ListBoxReportView';
+import DbBackupView from './DbBackupView';
 import './AccountsDashboard.css';
 
 const ACCOUNTS_MANAGEMENT_TABS = [
@@ -124,6 +126,9 @@ const AccountsDashboard = ({ initialTab = 'Cash Book' }) => {
         return <BankStatementLetterView />;
       case 'List Box Report':
         return <ListBoxReportView />;
+      case 'Database Backup':
+      case 'DB Backup':
+        return <DbBackupView />;
       default:
         if (ACCOUNTS_MANAGEMENT_TABS.includes(activeTab)) {
           return <CashBookMasterFilter initialLedger={activeTab} key={activeTab} />;
@@ -210,7 +215,7 @@ const AccountsDashboard = ({ initialTab = 'Cash Book' }) => {
           <div className="nav-item-group" style={{ marginTop: '0.5rem' }}>
             <a 
               href="#" 
-              className={`nav-item ${['Day Closing', 'Month Closing', 'Year Closing', 'Bank Statement Letter', 'List Box Report'].includes(activeTab) ? 'active' : ''}`} 
+              className={`nav-item ${['Day Closing', 'Month Closing', 'Year Closing', 'Bank Statement Letter', 'List Box Report', 'Database Backup'].includes(activeTab) ? 'active' : ''}`} 
               onClick={(e) => { e.preventDefault(); setIsReportsOpen(!isReportsOpen); }}
               style={{ justifyContent: 'space-between' }}
             >
@@ -267,6 +272,21 @@ const AccountsDashboard = ({ initialTab = 'Cash Book' }) => {
                   onClick={(e) => { e.preventDefault(); setActiveTab('List Box Report'); }}
                 >
                   <ClipboardList size={16} /> List Box Report
+                </a>
+                <a 
+                  href="#" 
+                  className={`nav-item ${activeTab === 'Database Backup' ? 'active' : ''}`} 
+                  style={{ 
+                    padding: '0.55rem 0.75rem', 
+                    fontSize: '0.85rem',
+                    fontWeight: activeTab === 'Database Backup' ? '800' : '600',
+                    backgroundColor: activeTab === 'Database Backup' ? '#0284c7' : 'transparent',
+                    color: activeTab === 'Database Backup' ? '#ffffff' : 'inherit',
+                    borderRadius: '6px'
+                  }} 
+                  onClick={(e) => { e.preventDefault(); setActiveTab('Database Backup'); }}
+                >
+                  <Database size={16} /> Database Backup (db_backup)
                 </a>
               </div>
             )}
