@@ -196,21 +196,6 @@ const AssistantLoginPage = () => {
             </div>
             <h2>{roleData.title}</h2>
             <p>{roleData.subtitle}</p>
-            {roleParam === 'JAO' && (
-              <div style={{ 
-                marginTop: '12px', 
-                padding: '8px 14px', 
-                background: '#f0fdf4', 
-                border: '1px solid #86efac', 
-                borderRadius: '8px', 
-                fontSize: '0.82rem', 
-                color: '#166534',
-                lineHeight: 1.4
-              }}>
-                🔑 <strong>Default Login:</strong> <code>jao123@gmail.com</code><br/>
-                🔒 <strong>Password:</strong> <code>123456</code> or <code>jao123</code>
-              </div>
-            )}
           </div>
 
           {error && (
