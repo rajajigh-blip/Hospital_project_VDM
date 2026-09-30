@@ -31,6 +31,7 @@ import DayClosingView from './DayClosingView';
 import CashBalanceTallyDashboard from './CashBalanceTallyDashboard';
 import BankStatementLetterView from './BankStatementLetterView';
 import MonthlyAbstractDailyView from './MonthlyAbstractDailyView';
+import ListBoxReportView from './ListBoxReportView';
 import './AccountsDashboard.css';
 
 const ACCOUNTS_MANAGEMENT_TABS = [
@@ -121,6 +122,8 @@ const AccountsDashboard = ({ initialTab = 'Cash Book' }) => {
         return <DayClosingView />;
       case 'Bank Statement Letter':
         return <BankStatementLetterView />;
+      case 'List Box Report':
+        return <ListBoxReportView />;
       default:
         if (ACCOUNTS_MANAGEMENT_TABS.includes(activeTab)) {
           return <CashBookMasterFilter initialLedger={activeTab} key={activeTab} />;
@@ -207,7 +210,7 @@ const AccountsDashboard = ({ initialTab = 'Cash Book' }) => {
           <div className="nav-item-group" style={{ marginTop: '0.5rem' }}>
             <a 
               href="#" 
-              className={`nav-item ${['Day Closing', 'Month Closing', 'Year Closing', 'Bank Statement Letter'].includes(activeTab) ? 'active' : ''}`} 
+              className={`nav-item ${['Day Closing', 'Month Closing', 'Year Closing', 'Bank Statement Letter', 'List Box Report'].includes(activeTab) ? 'active' : ''}`} 
               onClick={(e) => { e.preventDefault(); setIsReportsOpen(!isReportsOpen); }}
               style={{ justifyContent: 'space-between' }}
             >
@@ -249,6 +252,21 @@ const AccountsDashboard = ({ initialTab = 'Cash Book' }) => {
                   onClick={(e) => { e.preventDefault(); setActiveTab('Bank Statement Letter'); }}
                 >
                   <FileText size={16} /> Bank Statement Letter
+                </a>
+                <a 
+                  href="#" 
+                  className={`nav-item ${activeTab === 'List Box Report' ? 'active' : ''}`} 
+                  style={{ 
+                    padding: '0.55rem 0.75rem', 
+                    fontSize: '0.85rem',
+                    fontWeight: activeTab === 'List Box Report' ? '800' : '600',
+                    backgroundColor: activeTab === 'List Box Report' ? '#10b981' : 'transparent',
+                    color: activeTab === 'List Box Report' ? '#ffffff' : 'inherit',
+                    borderRadius: '6px'
+                  }} 
+                  onClick={(e) => { e.preventDefault(); setActiveTab('List Box Report'); }}
+                >
+                  <ClipboardList size={16} /> List Box Report
                 </a>
               </div>
             )}
