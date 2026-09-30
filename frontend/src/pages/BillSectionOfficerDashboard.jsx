@@ -4,7 +4,6 @@ import jsPDF from 'jspdf';
 import 'jspdf-autotable';
 import { LiveReportModal } from '../components/LiveReportModal';
 import ReceivedBillsSection, { formatDateDisplay } from '../components/dashboard/ReceivedBillsSection';
-import BillingDbBackupView from '../components/BillingDbBackupView';
 import { exportStandardBillsToExcel, exportStandardBillsToPDF, formatCompanyName, calculateNoOfDays } from '../utils/billExportUtils';
 import './BillSectionOfficerDashboard.css';
 
@@ -1156,12 +1155,6 @@ const BillSectionOfficerDashboard = () => {
             >
               🗑️ Deleted Bills ({deletedBills.length})
             </button>
-            <button 
-              onClick={() => { setActiveTab('db-backup'); setSelectedBills(new Set()); }}
-              style={{ padding: '0.75rem 1.5rem', backgroundColor: activeTab === 'db-backup' ? 'white' : 'transparent', color: activeTab === 'db-backup' ? '#3730a3' : 'white', border: activeTab === 'db-backup' ? 'none' : '1px solid rgba(255,255,255,0.4)', borderRadius: '0.5rem', fontWeight: '700', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.5rem' }}
-            >
-              💾 Database Backup (db_backup)
-            </button>
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
@@ -2149,12 +2142,6 @@ const BillSectionOfficerDashboard = () => {
               </div>
             </div>
 
-          </div>
-        )}
-
-        {activeTab === 'db-backup' && (
-          <div style={{ backgroundColor: 'white', borderRadius: '1rem', boxShadow: '0 4px 6px -1px rgba(0,0,0,0.1)', overflow: 'hidden', padding: '1rem' }}>
-            <BillingDbBackupView onBack={() => setActiveTab('final-bill-list')} />
           </div>
         )}
       </main>

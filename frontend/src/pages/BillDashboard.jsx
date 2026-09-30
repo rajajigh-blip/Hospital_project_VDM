@@ -1,9 +1,8 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Receipt, FileText, LogOut, UploadCloud, CheckCircle2, Package, ArrowLeft, BookOpen, X, Building2, Search, RefreshCw, ChevronLeft, ChevronRight, Clock, Download, Lock, ShieldCheck, Mail, FileSpreadsheet, Trash2, AlertCircle, AlertTriangle, CheckCircle, Info, Check, Edit2, Pencil, Database } from 'lucide-react';
+import { Receipt, FileText, LogOut, UploadCloud, CheckCircle2, Package, ArrowLeft, BookOpen, X, Building2, Search, RefreshCw, ChevronLeft, ChevronRight, Clock, Download, Lock, ShieldCheck, Mail, FileSpreadsheet, Trash2, AlertCircle, AlertTriangle, CheckCircle, Info, Check, Edit2, Pencil } from 'lucide-react';
 import MasterBillsView from './MasterBillsView';
 import CompanyMasterView from './CompanyMasterView';
-import BillingDbBackupView from '../components/BillingDbBackupView';
 import ErrorBoundary from '../components/ErrorBoundary';
 import { LiveReportModal } from '../components/LiveReportModal';
 import './BillDashboard.css';
@@ -2405,14 +2404,6 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
               <Building2 size={20} style={{ flexShrink: 0 }} />
               <span>Company Details</span>
             </button>
-            <button 
-              className={`bill-nav-item ${activeTab === 'DB_BACKUP' ? 'active' : ''}`}
-              onClick={() => setActiveTab('DB_BACKUP')}
-              title={isSidebarCollapsed ? "Database Backup" : ""}
-            >
-              <Database size={20} style={{ flexShrink: 0 }} />
-              <span>Database Backup</span>
-            </button>
           </div>
           <div className="bill-sidebar-footer">
             <button 
@@ -2437,26 +2428,6 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
             </button>
           )}
           <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-            <button
-              onClick={() => setActiveTab('DB_BACKUP')}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '0.4rem',
-                padding: '0.45rem 0.9rem',
-                borderRadius: '0.375rem',
-                border: '1.5px solid #4f46e5',
-                backgroundColor: activeTab === 'DB_BACKUP' ? '#4f46e5' : '#eef2ff',
-                color: activeTab === 'DB_BACKUP' ? '#ffffff' : '#4f46e5',
-                fontWeight: '700',
-                fontSize: '0.82rem',
-                cursor: 'pointer',
-                transition: 'all 0.2s'
-              }}
-              title="Database Backup & Archival (SQL, JSON, Excel)"
-            >
-              <Database size={15} /> DB Backup
-            </button>
             <span style={{ fontWeight: '500', color: 'var(--text-light)' }}>Logged in as Billing Staff</span>
           </div>
         </header>
@@ -2475,12 +2446,6 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                 style={{ background: 'none', border: 'none', borderBottom: activeTab === 'COMPANY_MASTER' ? '3px solid #4f46e5' : '3px solid transparent', padding: '0.5rem 0', cursor: 'pointer', fontWeight: '600', color: activeTab === 'COMPANY_MASTER' ? '#4f46e5' : '#64748b', fontSize: '1.05rem', transition: 'all 0.2s' }}
               >
                 Company Details
-              </button>
-              <button 
-                onClick={() => setActiveTab('DB_BACKUP')}
-                style={{ background: 'none', border: 'none', borderBottom: activeTab === 'DB_BACKUP' ? '3px solid #4f46e5' : '3px solid transparent', padding: '0.5rem 0', cursor: 'pointer', fontWeight: '600', color: activeTab === 'DB_BACKUP' ? '#4f46e5' : '#64748b', fontSize: '1.05rem', transition: 'all 0.2s' }}
-              >
-                Database Backup
               </button>
             </div>
           )}
@@ -3579,14 +3544,6 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                     setActiveTab('NEW_BILL');
                   }}
                 />
-              </ErrorBoundary>
-            </div>
-          )}
-
-          {activeTab === 'DB_BACKUP' && (
-            <div style={{ flexGrow: 1, overflowY: 'auto' }}>
-              <ErrorBoundary>
-                <BillingDbBackupView onBack={() => setActiveTab('NEW_BILL')} />
               </ErrorBoundary>
             </div>
           )}

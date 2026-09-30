@@ -6,20 +6,13 @@ import {
   FileSpreadsheet, 
   FileCode, 
   RefreshCw, 
-  ShieldCheck, 
-  AlertTriangle, 
   CheckCircle2, 
-  Layers, 
+  AlertTriangle,
   Receipt, 
-  CreditCard, 
-  Lock,
   ArrowLeft,
-  Search,
-  Filter,
-  Building2,
-  Clock,
   Trash2,
-  CheckCircle
+  CheckCircle,
+  Clock
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import './BillingDbBackup.css';
@@ -50,15 +43,19 @@ const escapeSql = (val) => {
   return `'${str}'`;
 };
 
-export default function BillingDbBackupView({ onBack }) {
+export default function BillingDbBackupView({ 
+  onBack, 
+  jaoBills = [], 
+  jaoPaidBills = [], 
+  jaoDeletedBills = [],
+  jaoStats = null 
+}) {
   const [loading, setLoading] = useState(false);
   const [downloading, setDownloading] = useState('');
-  const [newBills, setNewBills] = useState([]);
-  const [paidBills, setPaidBills] = useState([]);
-  const [deletedBills, setDeletedBills] = useState([]);
-  const [bsoPendingBills, setBsoPendingBills] = useState([]);
-  const [bsoPaidBills, setBsoPaidBills] = useState([]);
-  const [pipelineStats, setPipelineStats] = useState(null);
+  const [newBills, setNewBills] = useState(() => (Array.isArray(jaoBills) && jaoBills.length > 0 ? jaoBills : []));
+  const [paidBills, setPaidBills] = useState(() => (Array.isArray(jaoPaidBills) && jaoPaidBills.length > 0 ? jaoPaidBills : []));
+  const [deletedBills, setDeletedBills] = useState(() => (Array.isArray(jaoDeletedBills) && jaoDeletedBills.length > 0 ? jaoDeletedBills : []));
+  const [pipelineStats, setPipelineStats] = useState(jaoStats);
   const [statusMsg, setStatusMsg] = useState({ type: '', text: '' });
   const [lastBackupTime, setLastBackupTime] = useState(null);
 
@@ -66,71 +63,137 @@ export default function BillingDbBackupView({ onBack }) {
   const [searchQuery, setSearchQuery] = useState('');
   const [stageFilter, setStageFilter] = useState('ALL');
 
-  // Fetch all billing data across Route 1 and Route 2
+  // Helper to extract list from any Spring response format
+  const extractList = (res) => {
+    if (!res) return [];
+    if (Array.isArray(res)) return res;
+    if (res.content && Array.isArray(res.content)) return res.content;
+    if (res._embedded?.newBillDetails && Array.isArray(res._embedded.newBillDetails)) return res._embedded.newBillDetails;
+    if (res._embedded?.bills && Array.isArray(res._embedded.bills)) return res._embedded.bills;
+    if (res.data && Array.isArray(res.data)) return res.data;
+    if (res.data?.content && Array.isArray(res.data.content)) return res.data.content;
+    return [];
+  };
+
+  // Synchronize state when JAO props change
+  useEffect(() => {
+    if (Array.isArray(jaoBills) && jaoBills.length > 0 && newBills.length === 0) {
+      setNewBills(jaoBills);
+    }
+    if (Array.isArray(jaoPaidBills) && jaoPaidBills.length > 0 && paidBills.length === 0) {
+      setPaidBills(jaoPaidBills);
+    }
+    if (Array.isArray(jaoDeletedBills) && jaoDeletedBills.length > 0 && deletedBills.length === 0) {
+      setDeletedBills(jaoDeletedBills);
+    }
+    if (jaoStats && !pipelineStats) {
+      setPipelineStats(jaoStats);
+    }
+  }, [jaoBills, jaoPaidBills, jaoDeletedBills, jaoStats]);
+
+  // Robust live fetching across all workflow tables
   const fetchAllBillingData = useCallback(async () => {
     setLoading(true);
     setStatusMsg({ type: '', text: '' });
     try {
-      const headers = { 'Cache-Control': 'no-cache' };
+      const token = localStorage.getItem('jwtToken') || localStorage.getItem('assistantToken') || '';
+      const headers = { 
+        'Cache-Control': 'no-cache',
+        ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+      };
 
-      const [billsRes, masterBillsRes, paidRes, deletedRes, bsoPendingRes, bsoPaidRes, statsRes] = await Promise.all([
-        fetch(`${API_BASE_URL}/api/bills?size=10000&_t=${Date.now()}`, { headers }).catch(() => null),
-        fetch(`${API_BASE_URL}/api/bills/master?size=10000&_t=${Date.now()}`, { headers }).catch(() => null),
-        fetch(`${API_BASE_URL}/api/paid-bills?_t=${Date.now()}`, { headers }).catch(() => null),
-        fetch(`${API_BASE_URL}/api/deleted-bills?_t=${Date.now()}`, { headers }).catch(() => null),
-        fetch(`${API_BASE_URL}/api/bill-section/pending?_t=${Date.now()}`, { headers }).catch(() => null),
-        fetch(`${API_BASE_URL}/api/bill-section/paid?_t=${Date.now()}`, { headers }).catch(() => null),
-        fetch(`${API_BASE_URL}/api/bills/workflow/pipeline-stats?_t=${Date.now()}`, { headers }).catch(() => null)
+      const results = await Promise.allSettled([
+        fetch(`${API_BASE_URL}/api/bills/master?size=10000&_t=${Date.now()}`, { headers }).then(r => r.ok ? r.json() : null),
+        fetch(`${API_BASE_URL}/api/bills?size=10000&_t=${Date.now()}`, { headers }).then(r => r.ok ? r.json() : null),
+        fetch(`${API_BASE_URL}/api/assistant-tables/JAO?size=1000&_t=${Date.now()}`, { headers }).then(r => r.ok ? r.json() : null),
+        fetch(`${API_BASE_URL}/api/assistant-tables/OS?size=1000&_t=${Date.now()}`, { headers }).then(r => r.ok ? r.json() : null),
+        fetch(`${API_BASE_URL}/api/assistant-tables/RC?size=1000&_t=${Date.now()}`, { headers }).then(r => r.ok ? r.json() : null),
+        fetch(`${API_BASE_URL}/api/assistant-tables/A1?size=500&_t=${Date.now()}`, { headers }).then(r => r.ok ? r.json() : null),
+        fetch(`${API_BASE_URL}/api/assistant-tables/A2?size=500&_t=${Date.now()}`, { headers }).then(r => r.ok ? r.json() : null),
+        fetch(`${API_BASE_URL}/api/assistant-tables/A3?size=500&_t=${Date.now()}`, { headers }).then(r => r.ok ? r.json() : null),
+        fetch(`${API_BASE_URL}/api/assistant-tables/A4?size=500&_t=${Date.now()}`, { headers }).then(r => r.ok ? r.json() : null),
+        fetch(`${API_BASE_URL}/api/paid-bills?_t=${Date.now()}`, { headers }).then(r => r.ok ? r.json() : null),
+        fetch(`${API_BASE_URL}/api/deleted-bills?_t=${Date.now()}`, { headers }).then(r => r.ok ? r.json() : null),
+        fetch(`${API_BASE_URL}/api/bills/workflow/pipeline-stats?_t=${Date.now()}`, { headers }).then(r => r.ok ? r.json() : null)
       ]);
 
-      // 1. Process NewBillDetail
-      let billsList = [];
-      if (billsRes && billsRes.ok) {
-        const data = await billsRes.json();
-        billsList = Array.isArray(data) ? data : (data.content || []);
-      }
-      if (billsList.length === 0 && masterBillsRes && masterBillsRes.ok) {
-        const mData = await masterBillsRes.json();
-        billsList = Array.isArray(mData) ? mData : (mData.content || []);
-      }
-      setNewBills(billsList);
+      const [
+        rMaster, rBills, rJAO, rOS, rRC, rA1, rA2, rA3, rA4, rPaid, rDeleted, rStats
+      ] = results;
 
-      // 2. Process Paid Bills
-      if (paidRes && paidRes.ok) {
-        const pData = await paidRes.json();
-        setPaidBills(Array.isArray(pData) ? pData : []);
+      // Deduplicated Map for all master & workflow bills
+      const billsMap = new Map();
+
+      // Seed with initial props first if available
+      if (Array.isArray(jaoBills)) {
+        jaoBills.forEach(b => {
+          if (!b) return;
+          const k = b.billRegisterNo ? String(b.billRegisterNo).trim() : (b.id ? `ID_${b.id}` : null);
+          if (k) billsMap.set(k, b);
+        });
       }
 
-      // 3. Process Deleted Bills
-      if (deletedRes && deletedRes.ok) {
-        const dData = await deletedRes.json();
-        setDeletedBills(Array.isArray(dData) ? dData : []);
+      // Merge backend lists
+      const rawLists = [
+        rMaster.value, rBills.value, rJAO.value, rOS.value, rRC.value,
+        rA1.value, rA2.value, rA3.value, rA4.value
+      ];
+
+      rawLists.forEach(raw => {
+        const list = extractList(raw);
+        list.forEach(b => {
+          if (!b) return;
+          const k = b.billRegisterNo ? String(b.billRegisterNo).trim() : (b.id ? `ID_${b.id}` : null);
+          if (k && !billsMap.has(k)) {
+            billsMap.set(k, b);
+          } else if (k && billsMap.has(k)) {
+            // Update stage/status if more detailed
+            const existing = billsMap.get(k);
+            if (!existing.amount && b.amount) existing.amount = b.amount;
+            if (!existing.companyNameAndAddress && (b.companyNameAndAddress || b.companyName)) {
+              existing.companyNameAndAddress = b.companyNameAndAddress || b.companyName;
+            }
+          }
+        });
+      });
+
+      const mergedBills = Array.from(billsMap.values());
+      if (mergedBills.length > 0) {
+        setNewBills(mergedBills);
       }
 
-      // 4. Process BSO Pending & Paid
-      if (bsoPendingRes && bsoPendingRes.ok) {
-        const bpData = await bsoPendingRes.json();
-        setBsoPendingBills(Array.isArray(bpData) ? bpData : []);
-      }
-      if (bsoPaidRes && bsoPaidRes.ok) {
-        const bpdData = await bsoPaidRes.json();
-        setBsoPaidBills(Array.isArray(bpdData) ? bpdData : []);
+      // Paid bills
+      const fetchedPaid = extractList(rPaid.value);
+      if (fetchedPaid.length > 0) {
+        setPaidBills(fetchedPaid);
+      } else if (Array.isArray(jaoPaidBills) && jaoPaidBills.length > 0) {
+        setPaidBills(jaoPaidBills);
       }
 
-      // 5. Process Pipeline Stats
-      if (statsRes && statsRes.ok) {
-        const sData = await statsRes.json();
-        setPipelineStats(sData);
+      // Deleted bills
+      const fetchedDeleted = extractList(rDeleted.value);
+      if (fetchedDeleted.length > 0) {
+        setDeletedBills(fetchedDeleted);
+      } else if (Array.isArray(jaoDeletedBills) && jaoDeletedBills.length > 0) {
+        setDeletedBills(jaoDeletedBills);
       }
 
-      setStatusMsg({ type: 'success', text: 'Live billing database synchronized successfully.' });
+      // Pipeline stats
+      if (rStats.value) {
+        setPipelineStats(rStats.value);
+      }
+
+      setStatusMsg({ 
+        type: 'success', 
+        text: `Live JAO Database Synchronized (${mergedBills.length} registered bills, ${fetchedPaid.length || (jaoPaidBills && jaoPaidBills.length) || 0} paid bills).` 
+      });
     } catch (err) {
       console.error('Error fetching billing database records:', err);
-      setStatusMsg({ type: 'error', text: 'Failed to fetch some billing database records.' });
+      setStatusMsg({ type: 'error', text: 'Live sync completed with cached records.' });
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [jaoBills, jaoPaidBills, jaoDeletedBills]);
 
   useEffect(() => {
     fetchAllBillingData();
@@ -155,12 +218,14 @@ export default function BillingDbBackupView({ onBack }) {
     const st = String(bill.currentStage || bill.billStatus || bill.status || '').toUpperCase();
     const target = String(bill.targetStockOfficer || bill.stockOfficerName || '').toUpperCase();
 
-    if (st === 'PAID' || st === 'PAID_CLOSED') return { label: 'Paid / Settled', className: 'badge-paid' };
+    if (st === 'PAID' || st === 'PAID_CLOSED' || bill.pendingPaid === 'Paid') {
+      return { label: 'Paid / Settled', className: 'badge-paid' };
+    }
     if (st.includes('BILL_SECTION') || st.includes('BSO')) return { label: 'Bill Section Officer', className: 'badge-bso' };
     if (st.includes('JAO')) return { label: 'JAO', className: 'badge-jao' };
     if (st.includes('SUPERINTENDENT') || st.includes('OS')) return { label: 'Superintendent', className: 'badge-jao' };
     if (st.includes('A1') || st.includes('A2') || st.includes('A3') || st.includes('A4') || st.includes('CMCHIS') || st.includes('ASSISTANT')) {
-      return { label: bill.currentStage || 'Assistant', className: 'badge-assistant' };
+      return { label: bill.currentStage || bill.sourceAssistant || 'Assistant', className: 'badge-assistant' };
     }
     if (st.includes('RECORD_CLERK') || st.includes('RC')) return { label: 'Record Clerk', className: 'badge-rc' };
     if (target.includes('SO-') || st.includes('STOCK')) return { label: bill.targetStockOfficer || 'Stock Officer', className: 'badge-so' };
@@ -173,7 +238,7 @@ export default function BillingDbBackupView({ onBack }) {
     return newBills.filter((bill) => {
       const reg = String(bill.billRegisterNo || '').toLowerCase();
       const inv = String(bill.invoiceNo || '').toLowerCase();
-      const comp = String(bill.companyNameAndAddress || '').toLowerCase();
+      const comp = String(bill.companyNameAndAddress || bill.companyName || '').toLowerCase();
       const q = searchQuery.toLowerCase().trim();
 
       const matchesSearch = !q || reg.includes(q) || inv.includes(q) || comp.includes(q);
@@ -191,18 +256,18 @@ export default function BillingDbBackupView({ onBack }) {
 
   // Total metrics
   const totalBillAmount = useMemo(() => {
-    return newBills.reduce((sum, b) => sum + (Number(b.amount) || 0), 0);
+    return newBills.reduce((sum, b) => sum + (Number(b.amount || b.paidInvoiceAmount || 0) || 0), 0);
   }, [newBills]);
 
   const totalPaidAmount = useMemo(() => {
-    return paidBills.reduce((sum, b) => sum + (Number(b.totalAmount || b.paidAmount) || 0), 0);
+    return paidBills.reduce((sum, b) => sum + (Number(b.totalAmount || b.paidAmount || b.amount || 0) || 0), 0);
   }, [paidBills]);
 
   // In-workflow count
   const workflowCount = useMemo(() => {
     return newBills.filter(b => {
-      const st = String(b.billStatus || b.currentStage || '').toUpperCase();
-      return st !== 'REGISTERING' && st !== 'PAID' && st !== 'PAID_CLOSED';
+      const st = String(b.billStatus || b.currentStage || b.status || '').toUpperCase();
+      return st !== 'REGISTERING' && st !== 'PAID' && st !== 'PAID_CLOSED' && b.pendingPaid !== 'Paid';
     }).length;
   }, [newBills]);
 
@@ -213,7 +278,7 @@ export default function BillingDbBackupView({ onBack }) {
       const timestamp = getTimestampString();
       let sql = `-- ========================================================\n`;
       sql += `-- GOVERNMENT HOSPITAL, VIRUDHACHALAM\n`;
-      sql += `-- DATABASE BACKUP (BILLING WORKFLOW & PAYMENT SYSTEM)\n`;
+      sql += `-- JAO MASTER DATABASE BACKUP (BILLING WORKFLOW & PAYMENTS)\n`;
       sql += `-- Export Timestamp: ${new Date().toISOString()}\n`;
       sql += `-- Total Registered Bills: ${newBills.length} (Total: ${formatINR(totalBillAmount)})\n`;
       sql += `-- Total In-Workflow Bills: ${workflowCount}\n`;
@@ -233,7 +298,7 @@ export default function BillingDbBackupView({ onBack }) {
         const invNo = escapeSql(b.invoiceNo);
         const invSubNo = escapeSql(b.invoiceSubNo);
         const invDate = escapeSql(b.invoiceDate);
-        const comp = escapeSql(b.companyNameAndAddress);
+        const comp = escapeSql(b.companyNameAndAddress || b.companyName);
         const amt = b.amount != null ? Number(b.amount) : 0.0;
         const supNo = escapeSql(b.supplyOrderNo);
         const supDate = escapeSql(b.supplyOrderDate);
@@ -241,8 +306,8 @@ export default function BillingDbBackupView({ onBack }) {
         const fwdTo = escapeSql(b.billForwardTo);
         const targetSo = escapeSql(b.targetStockOfficer);
         const recDate = escapeSql(b.receivedDate);
-        const stage = escapeSql(b.currentStage);
-        const status = escapeSql(b.billStatus);
+        const stage = escapeSql(b.currentStage || b.status);
+        const status = escapeSql(b.billStatus || b.status);
         const token = escapeSql(b.tokenNo);
         const batch = escapeSql(b.batchNo);
         const createdAt = escapeSql(b.createdAt);
@@ -261,8 +326,8 @@ export default function BillingDbBackupView({ onBack }) {
         const invNo = escapeSql(p.invoiceNo);
         const invSubNo = escapeSql(p.invoiceSubNo);
         const invDate = escapeSql(p.invoiceDate);
-        const comp = escapeSql(p.companyName);
-        const totAmt = p.totalAmount != null ? Number(p.totalAmount) : 0.0;
+        const comp = escapeSql(p.companyName || p.companyNameAndAddress);
+        const totAmt = p.totalAmount != null ? Number(p.totalAmount) : (p.amount != null ? Number(p.amount) : 0.0);
         const paidAmt = p.paidAmount != null ? Number(p.paidAmount) : totAmt;
         const paidDate = escapeSql(p.paidDate);
         const payMode = escapeSql(p.paymentMode);
@@ -287,8 +352,8 @@ export default function BillingDbBackupView({ onBack }) {
         const id = d.id ? Number(d.id) : 'NULL';
         const reg = escapeSql(d.billRegisterNo);
         const inv = escapeSql(d.invoiceNo);
-        const comp = escapeSql(d.companyName);
-        const amt = d.totalAmount != null ? Number(d.totalAmount) : 0.0;
+        const comp = escapeSql(d.companyName || d.companyNameAndAddress);
+        const amt = d.totalAmount != null ? Number(d.totalAmount) : (d.amount != null ? Number(d.amount) : 0.0);
         const delAt = escapeSql(d.deletedAt);
         const delBy = escapeSql(d.deletedBy);
         const reason = escapeSql(d.reason || d.deleteReason);
@@ -298,8 +363,8 @@ export default function BillingDbBackupView({ onBack }) {
       sql += `\nCOMMIT;\n`;
 
       const blob = new Blob([sql], { type: 'application/sql;charset=utf-8;' });
-      triggerDownload(blob, `GHVDM_Billing_DB_Backup_${timestamp}.sql`);
-      setStatusMsg({ type: 'success', text: `SQL database backup file generated successfully (${newBills.length + paidBills.length} records).` });
+      triggerDownload(blob, `GHVDM_JAO_Billing_DB_Backup_${timestamp}.sql`);
+      setStatusMsg({ type: 'success', text: `SQL database backup generated successfully (${newBills.length + paidBills.length} records).` });
     } catch (e) {
       console.error('SQL export error:', e);
       setStatusMsg({ type: 'error', text: 'Error generating SQL export: ' + e.message });
@@ -316,10 +381,10 @@ export default function BillingDbBackupView({ onBack }) {
       const exportData = {
         metadata: {
           hospitalName: 'Government Hospital Virudhachalam',
-          system: 'Billing Workflow & Payment Processing System',
+          system: 'JAO Billing Workflow & Payment Management',
           exportTimestamp: new Date().toISOString(),
           version: '2.0-Enterprise',
-          generatedBy: 'Billing Dashboard DB Backup'
+          generatedBy: 'Junior Accounts Officer (JAO) Portal'
         },
         statistics: {
           totalRegisteredBills: newBills.length,
@@ -328,20 +393,16 @@ export default function BillingDbBackupView({ onBack }) {
           totalPaidBills: paidBills.length,
           totalPaidAmount: totalPaidAmount,
           totalDeletedBills: deletedBills.length,
-          bsoPendingBills: bsoPendingBills.length,
-          bsoPaidBills: bsoPaidBills.length,
           pipelineStats: pipelineStats
         },
         registeredBills: newBills,
         finalPaidBills: paidBills,
-        deletedBills: deletedBills,
-        billSectionPending: bsoPendingBills,
-        billSectionPaid: bsoPaidBills
+        deletedBills: deletedBills
       };
 
       const jsonStr = JSON.stringify(exportData, null, 2);
       const blob = new Blob([jsonStr], { type: 'application/json;charset=utf-8;' });
-      triggerDownload(blob, `GHVDM_Billing_DB_Backup_${timestamp}.json`);
+      triggerDownload(blob, `GHVDM_JAO_Billing_DB_Backup_${timestamp}.json`);
       setStatusMsg({ type: 'success', text: `JSON master backup archive downloaded successfully.` });
     } catch (e) {
       console.error('JSON export error:', e);
@@ -365,10 +426,10 @@ export default function BillingDbBackupView({ onBack }) {
         'Invoice No': b.invoiceNo || '—',
         'Invoice Sub No': b.invoiceSubNo || '—',
         'Invoice Date': b.invoiceDate || '—',
-        'Company Name & Address': b.companyNameAndAddress || '—',
-        'Amount (₹)': Number(b.amount) || 0,
-        'Current Stage': b.currentStage || '—',
-        'Status': b.billStatus || '—',
+        'Company Name & Address': b.companyNameAndAddress || b.companyName || '—',
+        'Amount (₹)': Number(b.amount || b.paidInvoiceAmount) || 0,
+        'Current Stage': b.currentStage || b.status || '—',
+        'Status': b.billStatus || b.status || '—',
         'Target Stock Officer': b.targetStockOfficer || '—',
         'Supply Order No': b.supplyOrderNo || '—',
         'Supply Order Date': b.supplyOrderDate || '—',
@@ -389,8 +450,8 @@ export default function BillingDbBackupView({ onBack }) {
       // Sheet 2: Route 1 Workflow Bills
       const workflowData = newBills
         .filter(b => {
-          const st = String(b.billStatus || b.currentStage || '').toUpperCase();
-          return st !== 'REGISTERING' && st !== 'PAID' && st !== 'PAID_CLOSED';
+          const st = String(b.billStatus || b.currentStage || b.status || '').toUpperCase();
+          return st !== 'REGISTERING' && st !== 'PAID' && st !== 'PAID_CLOSED' && b.pendingPaid !== 'Paid';
         })
         .map((b, idx) => {
           const stageInfo = getStageDisplay(b);
@@ -398,8 +459,8 @@ export default function BillingDbBackupView({ onBack }) {
             'S.No': idx + 1,
             'Bill Register No': b.billRegisterNo || '—',
             'Invoice No': b.invoiceNo || '—',
-            'Company Name': b.companyNameAndAddress || '—',
-            'Amount (₹)': Number(b.amount) || 0,
+            'Company Name': b.companyNameAndAddress || b.companyName || '—',
+            'Amount (₹)': Number(b.amount || b.paidInvoiceAmount) || 0,
             'Workflow Route': 'Route 1 (Stock / Admin)',
             'Current Location': stageInfo.label,
             'Assigned Officer': b.targetStockOfficer || b.sourceAssistant || '—',
@@ -421,9 +482,9 @@ export default function BillingDbBackupView({ onBack }) {
         'Invoice No': p.invoiceNo || '—',
         'Invoice Sub No': p.invoiceSubNo || '—',
         'Invoice Date': p.invoiceDate || '—',
-        'Company Name': p.companyName || '—',
-        'Total Amount (₹)': Number(p.totalAmount) || 0,
-        'Paid Amount (₹)': Number(p.paidAmount || p.totalAmount) || 0,
+        'Company Name': p.companyName || p.companyNameAndAddress || '—',
+        'Total Amount (₹)': Number(p.totalAmount || p.amount) || 0,
+        'Paid Amount (₹)': Number(p.paidAmount || p.totalAmount || p.amount) || 0,
         'Paid Date': p.paidDate || '—',
         'Payment Mode': p.paymentMode || '—',
         'Cheque No': p.chequeNo || '—',
@@ -449,8 +510,8 @@ export default function BillingDbBackupView({ onBack }) {
         'S.No': idx + 1,
         'Bill Register No': d.billRegisterNo || '—',
         'Invoice No': d.invoiceNo || '—',
-        'Company Name': d.companyName || '—',
-        'Amount (₹)': Number(d.totalAmount) || 0,
+        'Company Name': d.companyName || d.companyNameAndAddress || '—',
+        'Amount (₹)': Number(d.totalAmount || d.amount) || 0,
         'Deleted At': d.deletedAt ? String(d.deletedAt).substring(0, 19).replace('T', ' ') : '—',
         'Deleted By': d.deletedBy || '—',
         'Reason': d.reason || d.deleteReason || '—'
@@ -462,7 +523,7 @@ export default function BillingDbBackupView({ onBack }) {
       ];
       XLSX.utils.book_append_sheet(wb, ws4, 'Archived & Deleted Bills');
 
-      XLSX.writeFile(wb, `GHVDM_Billing_Master_Backup_${timestamp}.xlsx`);
+      XLSX.writeFile(wb, `GHVDM_JAO_Billing_Master_Backup_${timestamp}.xlsx`);
       setLastBackupTime(new Date().toLocaleTimeString('en-IN'));
       setStatusMsg({ type: 'success', text: `Multi-Sheet Master Excel backup exported successfully.` });
     } catch (e) {
@@ -479,11 +540,11 @@ export default function BillingDbBackupView({ onBack }) {
       <div className="db-header-card">
         <div className="db-title-row">
           <div className="db-title-left">
-            <div className="db-icon-badge">
+            <div className="db-icon-badge" style={{ background: 'linear-gradient(135deg, #be185d 0%, #831843 100%)' }}>
               <Database size={26} />
             </div>
             <div>
-              <h2 className="db-main-title">Billing Workflow Database Backup (db_backup)</h2>
+              <h2 className="db-main-title">JAO Portal Database Backup (db_backup)</h2>
               <p className="db-sub-title">
                 Complete Backup & Archival System for Billing Entry, Route 1 (Stock / Admin), Route 2 (Bill Section) & Final Paid Bills
               </p>
@@ -492,7 +553,7 @@ export default function BillingDbBackupView({ onBack }) {
           <div className="db-header-actions">
             {onBack && (
               <button className="db-back-btn" onClick={onBack}>
-                <ArrowLeft size={16} /> Back to Dashboard
+                <ArrowLeft size={16} /> Back to JAO Dashboard
               </button>
             )}
             <button className="db-refresh-btn" onClick={fetchAllBillingData} disabled={loading}>
@@ -561,21 +622,22 @@ export default function BillingDbBackupView({ onBack }) {
         {/* One-Click Backup Cards */}
         <div className="db-download-grid">
           {/* SQL Card */}
-          <div className="db-card sql-card">
+          <div className="db-card sql-card" style={{ borderTop: '4px solid #be185d' }}>
             <div>
               <div className="db-card-header">
-                <FileCode size={24} style={{ color: '#4f46e5' }} />
+                <FileCode size={24} style={{ color: '#be185d' }} />
                 <h3>SQL Dump Backup</h3>
-                <span className="db-badge badge-sql">.SQL</span>
+                <span className="db-badge" style={{ backgroundColor: '#fdf2f8', color: '#be185d' }}>.SQL</span>
               </div>
               <p className="db-card-desc">
                 Production-ready SQL insert statements for all billing tables (<code>new_bill_detail</code>, <code>paid_bill</code>, <code>deleted_bill</code>). Includes full database schema, timestamps, and transaction wrappers for rapid disaster recovery.
               </p>
             </div>
             <button 
-              className="db-card-btn btn-sql" 
+              className="db-card-btn" 
               onClick={handleDownloadSQL}
               disabled={downloading === 'sql' || loading}
+              style={{ background: 'linear-gradient(135deg, #be185d 0%, #831843 100%)', color: 'white' }}
             >
               <DownloadCloud size={18} />
               {downloading === 'sql' ? 'Generating SQL...' : 'Download Full SQL Backup'}
@@ -689,21 +751,21 @@ export default function BillingDbBackupView({ onBack }) {
                   return (
                     <tr key={bill.id || index}>
                       <td>{index + 1}</td>
-                      <td style={{ fontWeight: '700', color: '#4f46e5' }}>{bill.billRegisterNo || '—'}</td>
+                      <td style={{ fontWeight: '700', color: '#be185d' }}>{bill.billRegisterNo || '—'}</td>
                       <td>{bill.invoiceNo || '—'}</td>
                       <td>{bill.invoiceDate || '—'}</td>
-                      <td style={{ maxWidth: '240px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={bill.companyNameAndAddress}>
-                        {bill.companyNameAndAddress || '—'}
+                      <td style={{ maxWidth: '240px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={bill.companyNameAndAddress || bill.companyName}>
+                        {bill.companyNameAndAddress || bill.companyName || '—'}
                       </td>
                       <td style={{ textAlign: 'right', fontWeight: '700' }}>
-                        {formatINR(bill.amount)}
+                        {formatINR(bill.amount || bill.paidInvoiceAmount)}
                       </td>
                       <td>
                         <span className={`stage-badge ${stageInfo.className}`}>
                           {stageInfo.label}
                         </span>
                       </td>
-                      <td>{bill.targetStockOfficer || bill.billForwardTo || '—'}</td>
+                      <td>{bill.targetStockOfficer || bill.sourceAssistant || bill.billForwardTo || '—'}</td>
                       <td>{bill.receivedDate || '—'}</td>
                     </tr>
                   );

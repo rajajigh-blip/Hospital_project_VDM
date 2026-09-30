@@ -3,11 +3,12 @@ import { useNavigate } from 'react-router-dom';
 import * as XLSX from 'xlsx';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
-import { Filter, Users, ArrowRight, ArrowLeft, Trash2, Check, Download, AlertCircle, RefreshCw, RotateCcw, X, Eye, FileText, CheckCircle2, CheckCircle, ChevronRight, Search, FileDown, Plus, CreditCard, Sparkles, CheckSquare, List, Building, Building2, ShieldAlert, ShieldCheck, ClipboardList, ClipboardCheck, Clipboard, UserCheck, LogOut, Clock, IndianRupee, Layers, FilePlus, User, Upload, FileUp, BookOpen, Edit2, Edit } from 'lucide-react';
+import { Filter, Users, ArrowRight, ArrowLeft, Trash2, Check, Download, AlertCircle, RefreshCw, RotateCcw, X, Eye, FileText, CheckCircle2, CheckCircle, ChevronRight, Search, FileDown, Plus, CreditCard, Sparkles, CheckSquare, List, Building, Building2, ShieldAlert, ShieldCheck, ClipboardList, ClipboardCheck, Clipboard, UserCheck, LogOut, Clock, IndianRupee, Layers, FilePlus, User, Upload, FileUp, BookOpen, Edit2, Edit, Database } from 'lucide-react';
 import { SuccessModal, ConfirmModal } from '../components/UIComponents';
 import { LiveReportModal } from '../components/LiveReportModal';
 import { ClearAllStepModal } from '../components/ClearAllStepModal';
 import MasterBillsView from './MasterBillsView';
+import BillingDbBackupView from '../components/BillingDbBackupView';
 import { RobotoRegular } from '../assets/Roboto-Regular';
 import ReceivedBillsSection, { getDashboardReceivedDate, formatDateDisplay } from '../components/dashboard/ReceivedBillsSection';
 import { exportStandardBillsToExcel, exportStandardBillsToPDF, formatCompanyName, calculateNoOfDays } from '../utils/billExportUtils';
@@ -4768,6 +4769,23 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                 </button>
 
                 <button 
+                  className={`stock-nav-item ${activeTab === 'db_backup' ? 'active' : ''}`}
+                  onClick={() => { setActiveTab('db_backup'); setSelectedBills(new Set()); }}
+                  style={{ 
+                    color: activeTab === 'db_backup' ? '#be185d' : '#831843', 
+                    fontWeight: activeTab === 'db_backup' ? '700' : '600',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.5rem',
+                    backgroundColor: activeTab === 'db_backup' ? '#fdf2f8' : 'transparent',
+                    borderLeft: activeTab === 'db_backup' ? '4px solid #be185d' : '4px solid transparent'
+                  }}
+                >
+                  <Database size={18} />
+                  <span>DATABASE BACKUP (db_backup)</span>
+                </button>
+
+                <button 
                   className={`stock-nav-item ${activeTab === 'workflow_history' ? 'active' : ''}`}
                   onClick={() => setShowLiveReportModal(true)}
                   style={{ color: activeTab === 'workflow_history' ? '#be185d' : '#831843', fontWeight: '600' }}
@@ -5673,6 +5691,28 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                     {companyApprovals.filter(r => r.status === 'PENDING').length}
                   </span>
                 )}
+              </button>
+
+              {/* 7. DATABASE BACKUP (db_backup) */}
+              <button
+                onClick={() => { setActiveTab('db_backup'); setSelectedBills(new Set()); }}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.5rem',
+                  padding: '0.6rem 1.15rem',
+                  borderRadius: '0.5rem',
+                  border: activeTab === 'db_backup' ? '2.5px solid #be185d' : '1.5px solid #fbcfe8',
+                  backgroundColor: activeTab === 'db_backup' ? '#fdf2f8' : '#ffffff',
+                  color: '#831843',
+                  fontWeight: '800',
+                  cursor: 'pointer',
+                  boxShadow: activeTab === 'db_backup' ? '0 3px 6px rgba(190, 24, 93, 0.2)' : '0 2px 4px rgba(0,0,0,0.04)',
+                  fontSize: '0.88rem'
+                }}
+              >
+                <Database size={16} color="#be185d" />
+                DATABASE BACKUP (db_backup)
               </button>
             </div>
           ) : (
@@ -6864,6 +6904,16 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                   </table>
                 </div>
               </div>
+            </div>
+          ) : activeTab === 'db_backup' ? (
+            <div style={{ backgroundColor: 'white', borderRadius: '1rem', boxShadow: '0 4px 6px -1px rgba(0,0,0,0.1)', overflow: 'hidden', padding: '1rem', marginBottom: '2rem' }}>
+              <BillingDbBackupView 
+                onBack={() => setActiveTab('pending')}
+                jaoBills={allBills && allBills.length > 0 ? allBills : bills}
+                jaoPaidBills={paidBills}
+                jaoDeletedBills={deletedBills}
+                jaoStats={jaoDetailedStats}
+              />
             </div>
           ) : (
             <>
