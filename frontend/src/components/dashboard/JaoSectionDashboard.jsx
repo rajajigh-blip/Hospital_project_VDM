@@ -31,7 +31,7 @@ import {
 } from 'lucide-react';
 import BillingDbBackupView from '../BillingDbBackupView';
 import MasterBillsView from '../../pages/MasterBillsView';
-import { exportStandardBillsToExcel, exportStandardBillsToPDF, formatCompanyName, prepareStandardBillRows, getBillSection } from '../../utils/billExportUtils';
+import { exportStandardBillsToExcel, exportStandardBillsToPDF, formatCompanyName, prepareStandardBillRows, getBillSection, prepareCompanyAbstract } from '../../utils/billExportUtils';
 
 const RecycleBinSvg = ({ size = 28, color = '#7c3aed' }) => (
   <svg width={size} height={size} viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -462,6 +462,14 @@ export default function JaoSectionDashboard({
       r.batchNo.toLowerCase().includes(q)
     );
   }, [reportBillsWithRunningTotal, reportSearch]);
+
+  // Company-wise abstract list with totals and running total
+  const companyAbstractList = useMemo(() => {
+    const list = reportSection !== 'ALL'
+      ? masterBillsPool.filter(b => getBillSection(b) === reportSection)
+      : masterBillsPool;
+    return prepareCompanyAbstract(list);
+  }, [masterBillsPool, reportSection]);
 
   // 12 Navigation Cards definitions matching user screenshot media_1790804931543.png
   const menuButtons = [
@@ -2174,6 +2182,70 @@ export default function JaoSectionDashboard({
                   style={{ border: 'none', outline: 'none', fontSize: '0.8rem', width: '150px' }}
                 />
               </div>
+            </div>
+          </div>
+
+          {/* Company-Wise Summary Abstract Table */}
+          <div style={{ backgroundColor: '#ffffff', border: '1.5px solid #e0e7ff', borderRadius: '12px', padding: '1rem', marginBottom: '1.5rem', boxShadow: '0 2px 6px rgba(0,0,0,0.03)' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.75rem', flexWrap: 'wrap', gap: '0.5rem' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <span style={{ fontSize: '1rem', fontWeight: '900', color: '#3730a3' }}>
+                  📊 COMPANY WISE ABSTRACT SUMMARY (நிறுவன சுருக்க அறிக்கை)
+                </span>
+                <span style={{ backgroundColor: '#e0e7ff', color: '#3730a3', padding: '0.15rem 0.55rem', borderRadius: '9999px', fontSize: '0.75rem', fontWeight: '800' }}>
+                  {companyAbstractList.length} Companies
+                </span>
+              </div>
+              <div style={{ fontSize: '0.82rem', color: '#6366f1', fontWeight: '700' }}>
+                Section: {reportSection} • Total Bills: {filteredReportRows.length}
+              </div>
+            </div>
+
+            <div style={{ overflowX: 'auto', border: '1px solid #e2e8f0', borderRadius: '8px' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.85rem', textAlign: 'left' }}>
+                <thead style={{ backgroundColor: '#eef2ff', borderBottom: '2px solid #c7d2fe', color: '#312e81' }}>
+                  <tr>
+                    <th style={{ padding: '0.55rem 0.75rem', width: '60px' }}>Sl.No</th>
+                    <th style={{ padding: '0.55rem 0.75rem' }}>Company Name (நிறுவனம்)</th>
+                    <th style={{ padding: '0.55rem 0.75rem', textAlign: 'center', width: '120px' }}>Total Bills</th>
+                    <th style={{ padding: '0.55rem 0.75rem', textAlign: 'right', width: '160px' }}>Total Amount (₹)</th>
+                    <th style={{ padding: '0.55rem 0.75rem', textAlign: 'right', width: '180px', backgroundColor: '#e0e7ff', color: '#312e81', fontWeight: '900' }}>Running Total (₹)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {companyAbstractList.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} style={{ padding: '1.5rem', textAlign: 'center', color: '#64748b' }}>
+                        No companies found for the selected section.
+                      </td>
+                    </tr>
+                  ) : (
+                    companyAbstractList.map((c, idx) => (
+                      <tr key={idx} style={{ borderBottom: '1px solid #f1f5f9', backgroundColor: idx % 2 === 0 ? '#ffffff' : '#faf5ff' }}>
+                        <td style={{ padding: '0.5rem 0.75rem', color: '#64748b' }}>{c.slNo}</td>
+                        <td style={{ padding: '0.5rem 0.75rem', fontWeight: '700', color: '#1e293b' }}>{c.companyName}</td>
+                        <td style={{ padding: '0.5rem 0.75rem', textAlign: 'center', fontWeight: '800', color: '#4338ca' }}>{c.totalBills}</td>
+                        <td style={{ padding: '0.5rem 0.75rem', textAlign: 'right', fontWeight: '800', color: '#0f172a' }}>{formatCurrency(c.totalAmount)}</td>
+                        <td style={{ padding: '0.5rem 0.75rem', textAlign: 'right', fontWeight: '900', color: '#3730a3', backgroundColor: '#f5f3ff' }}>{formatCurrency(c.runningTotal)}</td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+                {companyAbstractList.length > 0 && (
+                  <tfoot style={{ backgroundColor: '#1e1b4b', color: '#ffffff', fontWeight: '900' }}>
+                    <tr>
+                      <td colSpan={2} style={{ padding: '0.65rem 0.75rem' }}>TOTAL COMPANIES: {companyAbstractList.length}</td>
+                      <td style={{ padding: '0.65rem 0.75rem', textAlign: 'center', color: '#a5b4fc' }}>{filteredReportRows.length} Bills</td>
+                      <td style={{ padding: '0.65rem 0.75rem', textAlign: 'right', color: '#4ade80' }}>
+                        {formatCurrency(companyAbstractList[companyAbstractList.length - 1].runningTotal)}
+                      </td>
+                      <td style={{ padding: '0.65rem 0.75rem', textAlign: 'right', color: '#ffffff', backgroundColor: '#312e81' }}>
+                        {formatCurrency(companyAbstractList[companyAbstractList.length - 1].runningTotal)}
+                      </td>
+                    </tr>
+                  </tfoot>
+                )}
+              </table>
             </div>
           </div>
 

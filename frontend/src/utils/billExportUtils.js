@@ -50,13 +50,14 @@ export const getBillSection = (b) => {
   if (!b) return 'A1';
   const s = String(b.status || '').toUpperCase();
   const asst = String(b.assistantTypeSource || b.sourceAssistant || b.targetAssistant || b.currentStageTable || '').toUpperCase();
+  const tbl = String(b.currentStageTable || '').toUpperCase();
   const sub = String(b.subHead || '').toUpperCase();
 
-  if (asst === 'A1' || asst === 'B1' || s.includes('A1') || s.includes('B1')) return 'A1';
-  if (asst === 'A2' || asst === 'B2' || s.includes('A2') || s.includes('B2')) return 'A2';
-  if (asst === 'A3' || asst === 'B3' || s.includes('A3') || s.includes('B3')) return 'A3';
-  if (asst === 'A4' || asst === 'CMCHIS' || s.includes('CMCHIS') || s.includes('A4') || sub.includes('CMCHIS')) return 'CMCHIS';
-  if (asst === 'RC' || s.includes('RC') || s.includes('RECORD_CLERK')) return 'RC';
+  if (tbl === 'A1' || asst === 'A1' || asst === 'B1' || s.includes('A1') || s.includes('B1')) return 'A1';
+  if (tbl === 'A2' || asst === 'A2' || asst === 'B2' || s.includes('A2') || s.includes('B2')) return 'A2';
+  if (tbl === 'A3' || asst === 'A3' || asst === 'B3' || s.includes('A3') || s.includes('B3')) return 'A3';
+  if (tbl === 'A4' || asst === 'A4' || asst === 'CMCHIS' || s.includes('CMCHIS') || s.includes('A4') || sub.includes('CMCHIS')) return 'CMCHIS';
+  if (tbl === 'RC' || asst === 'RC' || s.includes('RECORD_CLERK') || s.includes('RC')) return 'RC';
   return 'A1';
 };
 
@@ -177,10 +178,71 @@ export const prepareStandardBillRows = (billsList, options = {}) => {
 };
 
 /**
- * Exports to Excel (.xlsx) with Unicode, Company, Batch, Date, and Running Total
+ * Prepares Company Abstract (Summary by Company with Bill counts and Cumulative Running Total)
  */
-export const exportStandardBillsToExcel = (billsList, filename = 'Bills_Report.xlsx', sheetName = 'Bills', options = {}) => {
+export const prepareCompanyAbstract = (billsList) => {
+  const map = new Map();
+  billsList.forEach(b => {
+    const rawName = String(b.companyNameAndAddress || b.companyName || '—').trim();
+    const name = formatCompanyName(rawName);
+    const amt = parseFloat(b.amount || b.invoiceAmount || b.billNetAmount || 0) || 0;
+
+    if (!map.has(name)) {
+      map.set(name, {
+        companyName: name,
+        fullCompanyName: rawName,
+        totalBills: 0,
+        totalAmount: 0,
+        bills: []
+      });
+    }
+
+    const c = map.get(name);
+    c.totalBills += 1;
+    c.totalAmount += amt;
+    c.bills.push(b);
+  });
+
+  const list = Array.from(map.values()).sort((a, b) => b.totalAmount - a.totalAmount);
+  let cumTotal = 0;
+  return list.map((c, idx) => {
+    cumTotal += c.totalAmount;
+    return {
+      slNo: idx + 1,
+      companyName: c.companyName,
+      fullCompanyName: c.fullCompanyName,
+      totalBills: c.totalBills,
+      totalAmount: c.totalAmount,
+      runningTotal: cumTotal,
+      bills: c.bills
+    };
+  });
+};
+
+/**
+ * Exports to Excel (.xlsx) with Company Abstract Sheet and Detailed Bills with Running Total
+ */
+export const exportStandardBillsToExcel = (billsList, filename = 'Bills_Report.xlsx', sheetName = 'Detailed_Bills', options = {}) => {
   const rows = prepareStandardBillRows(billsList, options);
+  const filteredForAbstract = options.section && options.section !== 'ALL' 
+    ? billsList.filter(b => getBillSection(b) === options.section)
+    : billsList;
+  const compAbstract = prepareCompanyAbstract(filteredForAbstract);
+
+  const wb = XLSX.utils.book_new();
+
+  // Sheet 1: Company Abstract
+  const abstractData = compAbstract.map(c => ({
+    'Sl.No': c.slNo,
+    'Company Name': c.companyName,
+    'Total Bills': c.totalBills,
+    'Total Amount (₹)': c.totalAmount,
+    'Running Total (₹)': c.runningTotal
+  }));
+  const ws1 = XLSX.utils.json_to_sheet(abstractData);
+  XLSX.utils.book_append_sheet(wb, ws1, 'Company_Abstract');
+
+  // Sheet 2: Detailed Bills with Running Total
   const excelData = rows.map(r => ({
     'Sl.No': r.slNo,
     'Bill Register No': r.billRegisterNo,
@@ -194,20 +256,24 @@ export const exportStandardBillsToExcel = (billsList, filename = 'Bills_Report.x
     'Section': r.section,
     'No. of Days': r.noOfDays
   }));
+  const ws2 = XLSX.utils.json_to_sheet(excelData);
+  XLSX.utils.book_append_sheet(wb, ws2, sheetName || 'Detailed_Bills');
 
-  const wb = XLSX.utils.book_new();
-  const ws = XLSX.utils.json_to_sheet(excelData);
-  XLSX.utils.book_append_sheet(wb, ws, sheetName);
   const outName = filename.endsWith('.xlsx') ? filename : filename + '.xlsx';
   XLSX.writeFile(wb, outName);
 };
 
 /**
- * Exports to PDF (.pdf) with Unicode Roboto font, Company, Batch, Date, and Running Total
+ * Exports to PDF (.pdf) with Unicode Roboto font, Company Abstract, and Detailed Bills with Running Total
  */
 export const exportStandardBillsToPDF = (billsList, title = 'Bills Report', filename = 'Bills_Report.pdf', options = {}) => {
   const rows = prepareStandardBillRows(billsList, options);
-  const doc = new jsPDF('l', 'mm', 'a4'); // Landscape A4 for 10 columns
+  const filteredForAbstract = options.section && options.section !== 'ALL' 
+    ? billsList.filter(b => getBillSection(b) === options.section)
+    : billsList;
+  const compAbstract = prepareCompanyAbstract(filteredForAbstract);
+
+  const doc = new jsPDF('l', 'mm', 'a4'); // Landscape A4
 
   // Register Unicode Roboto font
   if (RobotoRegular) {
@@ -224,6 +290,53 @@ export const exportStandardBillsToPDF = (billsList, title = 'Bills Report', file
   doc.setFontSize(10);
   doc.setTextColor(71, 85, 105);
   doc.text(title + ` — Total Bills: ${rows.length}`, 148, 18, { align: 'center' });
+
+  // 1. COMPANY WISE SUMMARY ABSTRACT TABLE
+  const abstractHeaders = [['Sl.No', 'Company Name', 'Total Bills', 'Total Amount (₹)', 'Running Total (₹)']];
+  const abstractTableData = compAbstract.map(c => [
+    c.slNo,
+    c.companyName,
+    c.totalBills,
+    c.totalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+    c.runningTotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  ]);
+  const abstractTotal = compAbstract.length > 0 ? compAbstract[compAbstract.length - 1].runningTotal : 0;
+  abstractTableData.push([
+    '',
+    'TOTAL COMPANIES: ' + compAbstract.length,
+    rows.length,
+    abstractTotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+    abstractTotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  ]);
+
+  autoTable(doc, {
+    startY: 23,
+    head: abstractHeaders,
+    body: abstractTableData,
+    theme: 'grid',
+    headStyles: { fillColor: [55, 48, 163], textColor: 255, fontStyle: 'bold', fontSize: 8 },
+    styles: { fontSize: 7.5, cellPadding: 2, font: 'Roboto' },
+    columnStyles: {
+      0: { cellWidth: 14, halign: 'center' },
+      1: { cellWidth: 90, halign: 'left' },
+      2: { cellWidth: 26, halign: 'center' },
+      3: { cellWidth: 45, halign: 'right' },
+      4: { cellWidth: 45, halign: 'right' }
+    },
+    didParseCell: function(data) {
+      if (data.row.index === abstractTableData.length - 1) {
+        data.cell.styles.fontStyle = 'bold';
+        data.cell.styles.fillColor = [238, 242, 255];
+        data.cell.styles.textColor = [55, 48, 163];
+      }
+    }
+  });
+
+  // 2. DETAILED BILLS TABLE (Starts on page 2)
+  doc.addPage();
+  doc.setFontSize(12);
+  doc.setTextColor(30, 58, 138);
+  doc.text('DETAILED BILLS WITH RUNNING TOTAL — ' + title, 148, 12, { align: 'center' });
 
   const headers = [['Sl.No', 'Bill Reg No', 'Received Date', 'Company Name', 'Batch No', 'Invoice No', 'Invoice Date', 'Amount (₹)', 'Running Total (₹)', 'Section']];
   const tableData = rows.map(r => [
@@ -254,7 +367,7 @@ export const exportStandardBillsToPDF = (billsList, title = 'Bills Report', file
   ]);
 
   autoTable(doc, {
-    startY: 22,
+    startY: 18,
     head: headers,
     body: tableData,
     theme: 'grid',
