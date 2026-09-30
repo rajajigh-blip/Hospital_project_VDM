@@ -1,0 +1,944 @@
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
+import { 
+  Layers, 
+  LogOut, 
+  ArrowLeft, 
+  ChevronRight, 
+  Search, 
+  Eye, 
+  Download, 
+  RotateCcw, 
+  CheckCircle2, 
+  ArrowRight,
+  X,
+  AlertTriangle,
+  FileText
+} from 'lucide-react';
+import { exportStandardBillsToExcel, formatCompanyName } from '../../utils/billExportUtils';
+
+export default function SuperintendentSectionDashboard({
+  allBills: initialAllBills = [],
+  bills: initialBills = [],
+  formatCurrency = (v) => '₹' + Number(v || 0).toLocaleString('en-IN'),
+  formatBillRegisterNo = (reg, rd, invD, id) => reg || `B-${id}`,
+  formatStatusRdDate = () => '-',
+  formatBatchNumber = (b) => b || '',
+  handleLogout,
+  fetchBills: parentFetchBills,
+  API_BASE_URL = 'https://api.ghvdm.org'
+}) {
+  // Current view: 'menu' | 'batches'
+  const [currentView, setCurrentView] = useState('menu');
+
+  // Internal live state across hospital tables
+  const [liveBills, setLiveBills] = useState([]);
+  const [isLoadingLive, setIsLoadingLive] = useState(false);
+
+  // Batches filter & Selection
+  const [selectedBatchSection, setSelectedBatchSection] = useState('ALL'); // 'ALL' | 'A1' | 'A2' | 'A3' | 'CMCHIS' (NO RC!)
+  const [selectedBatch, setSelectedBatch] = useState(null);
+  const [batchSearch, setBatchSearch] = useState('');
+  const [batchActionMsg, setBatchActionMsg] = useState('');
+  const [isProcessingAction, setIsProcessingAction] = useState(false);
+
+  // Helper to extract numeric amount
+  const getAmt = (b) => {
+    if (!b) return 0;
+    const v = b.amount !== undefined ? b.amount : (b.billNetAmount !== undefined ? b.billNetAmount : 0);
+    const n = parseFloat(v);
+    return isNaN(n) ? 0 : n;
+  };
+
+  // Helper to check if a bill is paid
+  const isBillPaid = (b) => {
+    if (!b) return false;
+    const s = String(b.status || '').toUpperCase();
+    const p = String(b.pendingPaid || '').toUpperCase();
+    return p === 'PAID' || s === 'PAID_CLOSED' || s === 'PAID' || s === 'APPROVED';
+  };
+
+  // Load all assistant tables concurrently to ensure live state
+  const fetchAllHospitalTables = useCallback(async () => {
+    setIsLoadingLive(true);
+    try {
+      const endpoints = ['A1', 'A2', 'A3', 'A4', 'RC', 'OS', 'JAO'];
+      const responses = await Promise.allSettled(
+        endpoints.map(ep => fetch(`${API_BASE_URL}/api/assistant-tables/${ep}`).then(r => r.json()))
+      );
+
+      const combined = [];
+      responses.forEach((res, i) => {
+        if (res.status === 'fulfilled' && res.value) {
+          const val = res.value;
+          const list = Array.isArray(val) ? val : (val.content || []);
+          const sec = endpoints[i];
+          list.forEach(item => {
+            combined.push({
+              ...item,
+              assistantTypeSource: item.assistantTypeSource || sec,
+              sourceAssistant: item.sourceAssistant || sec
+            });
+          });
+        }
+      });
+
+      // Deduplicate by id and billRegisterNo
+      const dedupMap = new Map();
+      combined.forEach(b => {
+        if (!b) return;
+        const key = b.id != null ? String(b.id) : (b.billRegisterNo ? String(b.billRegisterNo).trim() : '');
+        if (!key) return;
+        if (!dedupMap.has(key)) {
+          dedupMap.set(key, b);
+        } else {
+          const prev = dedupMap.get(key);
+          dedupMap.set(key, { ...prev, ...b });
+        }
+      });
+
+      const uniqueList = Array.from(dedupMap.values());
+      if (uniqueList.length > 0) {
+        setLiveBills(uniqueList);
+      }
+    } catch (e) {
+      console.warn('Error fetching hospital tables in Superintendent dashboard:', e);
+    } finally {
+      setIsLoadingLive(false);
+    }
+  }, [API_BASE_URL]);
+
+  useEffect(() => {
+    fetchAllHospitalTables();
+    const timer = setInterval(fetchAllHospitalTables, 15000);
+    return () => clearInterval(timer);
+  }, [fetchAllHospitalTables]);
+
+  // Master Bills pool
+  const masterBillsPool = useMemo(() => {
+    const list = liveBills.length > 0 ? liveBills : ((initialAllBills && initialAllBills.length > 0) ? initialAllBills : initialBills);
+    const dedup = new Map();
+    list.forEach(b => {
+      if (!b) return;
+      const k = b.id != null ? String(b.id) : (b.billRegisterNo ? String(b.billRegisterNo).trim() : '');
+      if (k && !dedup.has(k)) dedup.set(k, b);
+    });
+    return Array.from(dedup.values());
+  }, [liveBills, initialAllBills, initialBills]);
+
+  // ==========================================
+  // BATCHES GROUPING & SECTION LOGIC (NO RC!)
+  // ==========================================
+  // A batch belongs strictly to: A1, A2, A3, CMCHIS
+  const getBatchSection = (batchNoStr, bill) => {
+    const bStr = String(batchNoStr || '').toUpperCase();
+    const asst = String(bill?.assistantTypeSource || bill?.sourceAssistant || '').toUpperCase();
+    if (bStr.includes('-B1') || bStr.includes('-A1') || asst === 'A1') return 'A1';
+    if (bStr.includes('-B2') || bStr.includes('-A2') || asst === 'A2') return 'A2';
+    if (bStr.includes('-B3') || bStr.includes('-A3') || asst === 'A3') return 'A3';
+    if (bStr.includes('-CMCHIS') || bStr.includes('-A4') || bStr.includes('-B4') || asst === 'CMCHIS' || asst === 'A4') return 'CMCHIS';
+    return 'A1';
+  };
+
+  const allHospitalBatches = useMemo(() => {
+    const map = new Map();
+    masterBillsPool.forEach(b => {
+      if (!b.batchNo) return;
+      let rawBNo = String(b.batchNo).trim();
+      if (!rawBNo || rawBNo === '-' || rawBNo === '—' || rawBNo === 'null' || rawBNo === 'NIL') return;
+      // Strictly ignore fake batches or RC batches
+      const upper = rawBNo.toUpperCase();
+      if (upper.includes('MASTER') || upper.includes('RC') || upper.includes('RECORD') || upper.includes('SO')) return;
+
+      const formatted = formatBatchNumber(rawBNo) || rawBNo;
+      if (!formatted) return;
+
+      if (!map.has(formatted)) {
+        const secCode = getBatchSection(formatted, b);
+        const secLabel = secCode === 'A1' ? 'A1 (Assistant-1)' : (secCode === 'A2' ? 'A2 (Assistant-2)' : (secCode === 'A3' ? 'A3 (Assistant-3)' : 'CMCHIS (Assistant-4)'));
+        map.set(formatted, {
+          batchNo: formatted,
+          sectionCode: secCode,
+          sectionLabel: secLabel,
+          subHead: b.subHead || 'General',
+          operatingDate: b.operatingDate || b.receivedDate || '—',
+          bills: [],
+          totalAmount: 0
+        });
+      }
+
+      const grp = map.get(formatted);
+      grp.bills.push(b);
+      grp.totalAmount += getAmt(b);
+    });
+
+    return Array.from(map.values());
+  }, [masterBillsPool, formatBatchNumber]);
+
+  // Filtered Batches by Section (A1, A2, A3, CMCHIS) - strictly NO RC!
+  const filteredBatches = useMemo(() => {
+    return allHospitalBatches.filter(grp => {
+      if (selectedBatchSection !== 'ALL') {
+        if (selectedBatchSection === 'A1' && grp.sectionCode !== 'A1') return false;
+        if (selectedBatchSection === 'A2' && grp.sectionCode !== 'A2') return false;
+        if (selectedBatchSection === 'A3' && grp.sectionCode !== 'A3') return false;
+        if (selectedBatchSection === 'CMCHIS' && grp.sectionCode !== 'CMCHIS') return false;
+      }
+      if (batchSearch.trim()) {
+        const q = batchSearch.trim().toLowerCase();
+        return grp.batchNo.toLowerCase().includes(q) || grp.sectionLabel.toLowerCase().includes(q);
+      }
+      return true;
+    });
+  }, [allHospitalBatches, selectedBatchSection, batchSearch]);
+
+  // Section-wise Batch Stats
+  const batchSectionCounts = useMemo(() => {
+    const stats = { A1: 0, A2: 0, A3: 0, CMCHIS: 0 };
+    allHospitalBatches.forEach(b => {
+      if (b.sectionCode === 'A1') stats.A1 += 1;
+      else if (b.sectionCode === 'A2') stats.A2 += 1;
+      else if (b.sectionCode === 'A3') stats.A3 += 1;
+      else if (b.sectionCode === 'CMCHIS') stats.CMCHIS += 1;
+    });
+    return stats;
+  }, [allHospitalBatches]);
+
+  // Forward Batch to JAO
+  const handleForwardBatchToJao = async (batch) => {
+    if (!batch || !batch.bills || batch.bills.length === 0) return;
+    const formattedAmt = formatCurrency(batch.totalAmount);
+    const confirmMsg = `Forward Batch "${batch.batchNo}" (${batch.bills.length} bills, Total Amount: ${formattedAmt}) to JAO / Approval?`;
+    if (!window.confirm(confirmMsg)) return;
+
+    setIsProcessingAction(true);
+    try {
+      const targetBills = batch.bills;
+      const targetIds = new Set(targetBills.map(b => b.id != null ? String(b.id) : null).filter(Boolean));
+      const targetRegNos = new Set(targetBills.map(b => b.billRegisterNo ? String(b.billRegisterNo).trim() : null).filter(Boolean));
+
+      // Persist in localStorage
+      const forwardedKey = 'hospital_forwarded_bills_map';
+      const existingMap = JSON.parse(localStorage.getItem(forwardedKey) || '{}');
+      targetBills.forEach(b => {
+        if (b) {
+          const updated = {
+            ...b,
+            status: 'FORWARDED_TO_JAO',
+            forwardedToJaoAt: new Date().toISOString()
+          };
+          if (b.id != null) existingMap[String(b.id)] = updated;
+          if (b.billRegisterNo) existingMap[String(b.billRegisterNo).trim()] = updated;
+        }
+      });
+      localStorage.setItem(forwardedKey, JSON.stringify(existingMap));
+
+      let jaoForwardedIds = JSON.parse(localStorage.getItem('hospital_jao_forwarded_ids') || '[]');
+      targetBills.forEach(b => {
+        if (b.id != null && !jaoForwardedIds.includes(String(b.id))) jaoForwardedIds.push(String(b.id));
+        if (b.billRegisterNo && !jaoForwardedIds.includes(String(b.billRegisterNo).trim())) jaoForwardedIds.push(String(b.billRegisterNo).trim());
+      });
+      localStorage.setItem('hospital_jao_forwarded_ids', JSON.stringify(jaoForwardedIds));
+
+      // Broadcast update across tabs
+      try {
+        const bc = new BroadcastChannel('hospital_sync_channel');
+        bc.postMessage({ type: 'BATCH_FORWARDED_TO_JAO', batchNo: batch.batchNo, ids: Array.from(targetIds) });
+      } catch (e) {}
+
+      // Call backend workflow forward
+      await Promise.all(
+        targetBills.map(b => 
+          fetch(`${API_BASE_URL}/api/bills/workflow/forward`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id: b.id, targetStage: 'JAO_APPROVER' })
+          }).catch(() => {})
+        )
+      );
+
+      await Promise.all(
+        targetBills.map(b => 
+          fetch(`${API_BASE_URL}/api/assistant-tables/OS/${b.id}/forward-to-distribute`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' }
+          }).catch(() => {})
+        )
+      );
+
+      setBatchActionMsg(`Batch "${batch.batchNo}" (${batch.bills.length} bills, ${formattedAmt}) successfully forwarded to JAO / Approval!`);
+      setSelectedBatch(null);
+      await fetchAllHospitalTables();
+      if (parentFetchBills) parentFetchBills();
+    } catch (err) {
+      console.error(err);
+      alert('Error forwarding batch to JAO.');
+    } finally {
+      setIsProcessingAction(false);
+    }
+  };
+
+  // Return Batch to Assistant
+  const handleReturnBatchToAssistant = async (batch) => {
+    if (!batch || !batch.bills || batch.bills.length === 0) return;
+    const reason = window.prompt(`Reason for returning Batch "${batch.batchNo}" to ${batch.sectionLabel}:`, 'Returned for verification / correction');
+    if (reason === null) return;
+
+    setIsProcessingAction(true);
+    try {
+      const targetBills = batch.bills;
+      const targetIds = new Set(targetBills.map(b => b.id != null ? String(b.id) : null).filter(Boolean));
+
+      // Call backend workflow return
+      await Promise.all(
+        targetBills.map(b =>
+          fetch(`${API_BASE_URL}/api/bills/workflow/return`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id: b.id, previousStage: batch.sectionCode, returnReason: reason })
+          }).catch(() => {})
+        )
+      );
+
+      // Clean local storage if it was forwarded
+      try {
+        const forwardedKey = 'hospital_forwarded_bills_map';
+        const existingMap = JSON.parse(localStorage.getItem(forwardedKey) || '{}');
+        targetBills.forEach(b => {
+          if (b.id != null) delete existingMap[String(b.id)];
+          if (b.billRegisterNo) delete existingMap[String(b.billRegisterNo).trim()];
+        });
+        localStorage.setItem(forwardedKey, JSON.stringify(existingMap));
+      } catch (e) {}
+
+      // Broadcast return event
+      try {
+        const bc = new BroadcastChannel('hospital_sync_channel');
+        bc.postMessage({ type: 'BATCH_RETURNED', batchNo: batch.batchNo, targetAssistant: batch.sectionCode, ids: Array.from(targetIds) });
+      } catch (e) {}
+
+      setBatchActionMsg(`Batch "${batch.batchNo}" successfully returned to ${batch.sectionLabel}.`);
+      setSelectedBatch(null);
+      await fetchAllHospitalTables();
+      if (parentFetchBills) parentFetchBills();
+    } catch (err) {
+      console.error(err);
+      alert('Error returning batch to Assistant.');
+    } finally {
+      setIsProcessingAction(false);
+    }
+  };
+
+  // Back button component
+  const BackButton = ({ label = '◀️ Back to Main Menu' }) => (
+    <button
+      onClick={() => {
+        setCurrentView('menu');
+        setSelectedBatch(null);
+        setBatchActionMsg('');
+      }}
+      style={{
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: '0.4rem',
+        padding: '0.45rem 0.9rem',
+        backgroundColor: '#ffffff',
+        border: '1.5px solid #cbd5e1',
+        borderRadius: '8px',
+        color: '#1e293b',
+        fontWeight: '700',
+        fontSize: '0.85rem',
+        cursor: 'pointer',
+        boxShadow: '0 1px 3px rgba(0,0,0,0.05)',
+        transition: 'all 0.15s ease'
+      }}
+      onMouseEnter={(e) => {
+        e.currentTarget.style.backgroundColor = '#f1f5f9';
+        e.currentTarget.style.borderColor = '#94a3b8';
+      }}
+      onMouseLeave={(e) => {
+        e.currentTarget.style.backgroundColor = '#ffffff';
+        e.currentTarget.style.borderColor = '#cbd5e1';
+      }}
+    >
+      <ArrowLeft size={16} />
+      <span>{label}</span>
+    </button>
+  );
+
+  return (
+    <div style={{ minHeight: '100vh', backgroundColor: '#f8fafc', padding: '1.25rem' }}>
+      
+      {/* ─────────────────────────────────────────────────────────────
+          SUPERINTENDENT DASHBOARD HEADER
+      ───────────────────────────────────────────────────────────────── */}
+      <div style={{
+        backgroundColor: '#ffffff',
+        borderRadius: '16px',
+        padding: '1.25rem 1.75rem',
+        marginBottom: '1.5rem',
+        boxShadow: '0 4px 12px rgba(0,0,0,0.05)',
+        border: '1.5px solid #e2e8f0',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        flexWrap: 'wrap',
+        gap: '1rem'
+      }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '1.25rem' }}>
+          <img 
+            src="/tn_logo.png" 
+            alt="Tamil Nadu Logo" 
+            style={{ width: '56px', height: '56px', objectFit: 'contain' }}
+            onError={(e) => { e.currentTarget.style.display = 'none'; }}
+          />
+          <div>
+            <h1 style={{
+              margin: 0,
+              fontSize: '1.45rem',
+              fontWeight: '900',
+              color: '#0f172a',
+              letterSpacing: '0.5px',
+              textTransform: 'uppercase'
+            }}>
+              GOVERNMENT HOSPITAL VIRUDHACHALAM
+            </h1>
+            <div style={{
+              display: 'inline-block',
+              marginTop: '0.2rem',
+              fontSize: '0.95rem',
+              fontWeight: '800',
+              color: '#581c87',
+              backgroundColor: '#faf5ff',
+              padding: '0.15rem 0.75rem',
+              borderRadius: '6px',
+              border: '1px solid #e9d5ff',
+              letterSpacing: '0.5px'
+            }}>
+              SUPERINTENDENT DASHBOARD
+            </div>
+          </div>
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+          <div style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '0.5rem',
+            backgroundColor: '#f0fdf4',
+            border: '1px solid #bbf7d0',
+            borderRadius: '9999px',
+            padding: '0.4rem 1rem',
+            fontSize: '0.85rem',
+            fontWeight: '700',
+            color: '#166534'
+          }}>
+            <span style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: '#22c55e', display: 'inline-block' }}></span>
+            <span>Superintendent Verifier Portal</span>
+          </div>
+        </div>
+      </div>
+
+      {/* ─────────────────────────────────────────────────────────────
+          MAIN MENU: EXACTLY 2 BUTTONS (BATCHES & LOGOUT)
+      ───────────────────────────────────────────────────────────────── */}
+      {currentView === 'menu' && (
+        <div style={{ maxWidth: '800px', margin: '2rem auto 0 auto' }}>
+          <div style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))',
+            gap: '1.5rem'
+          }}>
+            {/* 1. BATCHES BUTTON */}
+            <div
+              onClick={() => setCurrentView('batches')}
+              style={{
+                backgroundColor: '#faf5ff',
+                border: '2px solid #e9d5ff',
+                borderRadius: '16px',
+                padding: '1.75rem 1.5rem',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                cursor: 'pointer',
+                boxShadow: '0 4px 10px rgba(124, 58, 237, 0.08)',
+                transition: 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
+                userSelect: 'none'
+              }}
+              onMouseEnter={(e) => {
+                e.currentTarget.style.transform = 'translateY(-4px)';
+                e.currentTarget.style.boxShadow = '0 10px 22px rgba(124, 58, 237, 0.18)';
+                e.currentTarget.style.borderColor = '#c084fc';
+              }}
+              onMouseLeave={(e) => {
+                e.currentTarget.style.transform = 'translateY(0)';
+                e.currentTarget.style.boxShadow = '0 4px 10px rgba(124, 58, 237, 0.08)';
+                e.currentTarget.style.borderColor = '#e9d5ff';
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '1.25rem' }}>
+                <div style={{
+                  color: '#9333ea',
+                  backgroundColor: '#ffffff',
+                  padding: '0.85rem',
+                  borderRadius: '12px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  boxShadow: '0 2px 6px rgba(0,0,0,0.06)'
+                }}>
+                  <Layers size={32} />
+                </div>
+                <div>
+                  <div style={{
+                    fontSize: '1.15rem',
+                    fontWeight: '900',
+                    color: '#581c87',
+                    letterSpacing: '0.5px'
+                  }}>
+                    BATCHES
+                  </div>
+                  <div style={{
+                    fontSize: '0.88rem',
+                    fontWeight: '700',
+                    color: '#7e22ce',
+                    marginTop: '0.2rem'
+                  }}>
+                    {allHospitalBatches.length} Batches (A1-A4)
+                  </div>
+                </div>
+              </div>
+              <ChevronRight size={26} color="#9333ea" />
+            </div>
+
+            {/* 2. LOGOUT BUTTON */}
+            <div
+              onClick={() => {
+                if (window.confirm('Are you sure you want to logout from Superintendent Portal?')) {
+                  if (handleLogout) handleLogout();
+                }
+              }}
+              style={{
+                backgroundColor: '#fef2f2',
+                border: '2px solid #fecaca',
+                borderRadius: '16px',
+                padding: '1.75rem 1.5rem',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                cursor: 'pointer',
+                boxShadow: '0 4px 10px rgba(220, 38, 38, 0.08)',
+                transition: 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
+                userSelect: 'none'
+              }}
+              onMouseEnter={(e) => {
+                e.currentTarget.style.transform = 'translateY(-4px)';
+                e.currentTarget.style.boxShadow = '0 10px 22px rgba(220, 38, 38, 0.18)';
+                e.currentTarget.style.borderColor = '#f87171';
+              }}
+              onMouseLeave={(e) => {
+                e.currentTarget.style.transform = 'translateY(0)';
+                e.currentTarget.style.boxShadow = '0 4px 10px rgba(220, 38, 38, 0.08)';
+                e.currentTarget.style.borderColor = '#fecaca';
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '1.25rem' }}>
+                <div style={{
+                  color: '#dc2626',
+                  backgroundColor: '#ffffff',
+                  padding: '0.85rem',
+                  borderRadius: '12px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  boxShadow: '0 2px 6px rgba(0,0,0,0.06)'
+                }}>
+                  <LogOut size={32} />
+                </div>
+                <div>
+                  <div style={{
+                    fontSize: '1.15rem',
+                    fontWeight: '900',
+                    color: '#991b1b',
+                    letterSpacing: '0.5px'
+                  }}>
+                    LOGOUT
+                  </div>
+                  <div style={{
+                    fontSize: '0.88rem',
+                    fontWeight: '700',
+                    color: '#b91c1c',
+                    marginTop: '0.2rem'
+                  }}>
+                    Sign Out
+                  </div>
+                </div>
+              </div>
+              <ChevronRight size={26} color="#dc2626" />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ─────────────────────────────────────────────────────────────
+          BATCHES VIEW (A1, A2, A3, CMCHIS ONLY - STRICTLY NO RC!)
+      ───────────────────────────────────────────────────────────────── */}
+      {currentView === 'batches' && (
+        <div style={{ backgroundColor: '#ffffff', borderRadius: '16px', padding: '1.5rem', boxShadow: '0 4px 12px rgba(0,0,0,0.05)', border: '1.5px solid #e2e8f0' }}>
+          
+          {/* Top Bar */}
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1.25rem', flexWrap: 'wrap', gap: '1rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
+              <BackButton />
+              <div>
+                <h3 style={{ margin: 0, fontSize: '1.3rem', fontWeight: '900', color: '#581c87' }}>
+                  BATCHES MANAGEMENT – Superintendent Verification
+                </h3>
+                <div style={{ fontSize: '0.85rem', color: '#64748b', fontWeight: '600' }}>
+                  Official batches submitted by Assistants (A1, A2, A3, CMCHIS) for verification & forwarding to JAO
+                </div>
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+              <div style={{ backgroundColor: '#faf5ff', border: '1px solid #e9d5ff', borderRadius: '8px', padding: '0.4rem 0.85rem', fontSize: '0.9rem', fontWeight: '800', color: '#581c87' }}>
+                Total Batches: {allHospitalBatches.length}
+              </div>
+            </div>
+          </div>
+
+          {/* Section Filter Buttons: A1, A2, A3, CMCHIS (STRICTLY NO RC!) */}
+          <div style={{
+            backgroundColor: '#f8fafc',
+            borderRadius: '12px',
+            padding: '0.75rem',
+            marginBottom: '1.25rem',
+            border: '1.5px solid #e2e8f0',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: '0.75rem'
+          }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+              {[
+                { id: 'ALL', label: 'All Batches', count: allHospitalBatches.length },
+                { id: 'A1', label: '🔵 A1 (B1) BATCH', count: batchSectionCounts.A1 },
+                { id: 'A2', label: '🟢 A2 (B2) BATCH', count: batchSectionCounts.A2 },
+                { id: 'A3', label: '🟣 A3 (B3) BATCH', count: batchSectionCounts.A3 },
+                { id: 'CMCHIS', label: '🟠 CMCHIS (A4) BATCH', count: batchSectionCounts.CMCHIS }
+              ].map(sec => {
+                const active = selectedBatchSection === sec.id;
+                return (
+                  <button
+                    key={sec.id}
+                    onClick={() => {
+                      setSelectedBatchSection(sec.id);
+                      setSelectedBatch(null);
+                    }}
+                    style={{
+                      padding: '0.5rem 0.95rem',
+                      borderRadius: '8px',
+                      border: active ? '2px solid #7c3aed' : '1px solid #cbd5e1',
+                      backgroundColor: active ? '#7c3aed' : '#ffffff',
+                      color: active ? '#ffffff' : '#334155',
+                      fontWeight: active ? '800' : '600',
+                      fontSize: '0.85rem',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '0.4rem',
+                      boxShadow: active ? '0 2px 6px rgba(124, 58, 237, 0.25)' : 'none',
+                      transition: 'all 0.15s'
+                    }}
+                  >
+                    <span>{sec.label}</span>
+                    <span style={{
+                      backgroundColor: active ? 'rgba(255,255,255,0.25)' : '#f1f5f9',
+                      color: active ? '#ffffff' : '#475569',
+                      borderRadius: '9999px',
+                      padding: '0.1rem 0.5rem',
+                      fontSize: '0.75rem',
+                      fontWeight: '800'
+                    }}>
+                      {sec.count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', backgroundColor: '#ffffff', border: '1px solid #cbd5e1', borderRadius: '8px', padding: '0.35rem 0.75rem' }}>
+              <Search size={15} color="#64748b" />
+              <input
+                type="text"
+                value={batchSearch}
+                onChange={(e) => setBatchSearch(e.target.value)}
+                placeholder="Search Batch No..."
+                style={{ border: 'none', outline: 'none', fontSize: '0.82rem', width: '160px' }}
+              />
+            </div>
+          </div>
+
+          {/* Action notification message */}
+          {batchActionMsg && (
+            <div style={{ backgroundColor: '#f0fdf4', border: '1.5px solid #86efac', borderRadius: '8px', padding: '0.75rem 1rem', marginBottom: '1rem', color: '#166534', fontWeight: '700', fontSize: '0.9rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span>{batchActionMsg}</span>
+              <X size={16} style={{ cursor: 'pointer' }} onClick={() => setBatchActionMsg('')} />
+            </div>
+          )}
+
+          {/* ========================================================
+              DRILLDOWN: SELECTED BATCH VIEW WITH BILLS & ACTIONS
+          ============================================================ */}
+          {selectedBatch ? (
+            <div style={{ backgroundColor: '#fdf4ff', border: '2px solid #d8b4fe', borderRadius: '12px', padding: '1.25rem', marginBottom: '1.5rem' }}>
+              {/* Batch Banner */}
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1rem', flexWrap: 'wrap', gap: '0.75rem' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+                  <button
+                    onClick={() => setSelectedBatch(null)}
+                    style={{
+                      padding: '0.35rem 0.75rem',
+                      backgroundColor: '#ffffff',
+                      color: '#581c87',
+                      border: '1.5px solid #d8b4fe',
+                      borderRadius: '6px',
+                      fontWeight: '700',
+                      fontSize: '0.82rem',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '0.35rem'
+                    }}
+                  >
+                    <ArrowLeft size={14} /> Back to Batches List
+                  </button>
+                  <span style={{ backgroundColor: '#581c87', color: '#ffffff', padding: '0.3rem 0.8rem', borderRadius: '6px', fontWeight: '900', fontSize: '1rem', letterSpacing: '0.5px' }}>
+                    🏷️ {selectedBatch.batchNo}
+                  </span>
+                  <span style={{ backgroundColor: '#ffffff', color: '#7c3aed', padding: '0.3rem 0.75rem', borderRadius: '6px', fontWeight: '800', border: '1px solid #d8b4fe', fontSize: '0.85rem' }}>
+                    Section: {selectedBatch.sectionLabel}
+                  </span>
+                  <span style={{ backgroundColor: '#dbeafe', color: '#1e40af', padding: '0.3rem 0.75rem', borderRadius: '6px', fontWeight: '800', fontSize: '0.85rem' }}>
+                    📋 {selectedBatch.bills.length} Bills
+                  </span>
+                  <span style={{ backgroundColor: '#f0fdf4', color: '#166534', padding: '0.3rem 0.75rem', borderRadius: '6px', fontWeight: '900', border: '1px solid #bbf7d0', fontSize: '0.9rem' }}>
+                    💰 Total: {formatCurrency(selectedBatch.totalAmount)}
+                  </span>
+                </div>
+
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                  {/* Download Batch Excel */}
+                  <button
+                    onClick={() => {
+                      exportStandardBillsToExcel(selectedBatch.bills, `${selectedBatch.batchNo.replace(/[/:]/g, '_')}_Bills.xlsx`, 'Batch_Bills');
+                    }}
+                    style={{
+                      padding: '0.45rem 0.85rem',
+                      backgroundColor: '#ffffff',
+                      color: '#059669',
+                      border: '1.5px solid #10b981',
+                      borderRadius: '6px',
+                      fontWeight: '700',
+                      fontSize: '0.82rem',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '0.35rem'
+                    }}
+                  >
+                    <Download size={14} /> Download Excel
+                  </button>
+
+                  {/* Return / Push Back to Assistant */}
+                  <button
+                    disabled={isProcessingAction}
+                    onClick={() => handleReturnBatchToAssistant(selectedBatch)}
+                    style={{
+                      padding: '0.45rem 0.85rem',
+                      backgroundColor: '#fef2f2',
+                      color: '#dc2626',
+                      border: '1.5px solid #fca5a5',
+                      borderRadius: '6px',
+                      fontWeight: '700',
+                      fontSize: '0.82rem',
+                      cursor: isProcessingAction ? 'not-allowed' : 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '0.35rem',
+                      opacity: isProcessingAction ? 0.6 : 1
+                    }}
+                  >
+                    <RotateCcw size={14} /> Return to Assistant
+                  </button>
+
+                  {/* Forward Batch to JAO */}
+                  <button
+                    disabled={isProcessingAction}
+                    onClick={() => handleForwardBatchToJao(selectedBatch)}
+                    style={{
+                      padding: '0.45rem 1rem',
+                      backgroundColor: '#16a34a',
+                      color: '#ffffff',
+                      border: 'none',
+                      borderRadius: '6px',
+                      fontWeight: '800',
+                      fontSize: '0.85rem',
+                      cursor: isProcessingAction ? 'not-allowed' : 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '0.4rem',
+                      boxShadow: '0 2px 4px rgba(22, 163, 74, 0.25)',
+                      opacity: isProcessingAction ? 0.6 : 1
+                    }}
+                  >
+                    <ArrowRight size={16} /> Forward Batch to JAO
+                  </button>
+                </div>
+              </div>
+
+              {/* Bills Inside Selected Batch Table */}
+              <div style={{ overflowX: 'auto', backgroundColor: '#ffffff', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
+                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.85rem', textAlign: 'left' }}>
+                  <thead style={{ backgroundColor: '#f8fafc', borderBottom: '2px solid #e2e8f0', color: '#1e293b' }}>
+                    <tr>
+                      <th style={{ padding: '0.65rem 0.75rem' }}>Sl.No</th>
+                      <th style={{ padding: '0.65rem 0.75rem' }}>Bill Register No</th>
+                      <th style={{ padding: '0.65rem 0.75rem' }}>Company Name</th>
+                      <th style={{ padding: '0.65rem 0.75rem' }}>Invoice No & Date</th>
+                      <th style={{ padding: '0.65rem 0.75rem', textAlign: 'right' }}>Amount (₹)</th>
+                      <th style={{ padding: '0.65rem 0.75rem' }}>Sub Head</th>
+                      <th style={{ padding: '0.65rem 0.75rem' }}>Stock Book Details</th>
+                      <th style={{ padding: '0.65rem 0.75rem' }}>Status</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {selectedBatch.bills.map((b, idx) => (
+                      <tr key={b.id || idx} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                        <td style={{ padding: '0.65rem 0.75rem', color: '#64748b' }}>{idx + 1}</td>
+                        <td style={{ padding: '0.65rem 0.75rem', fontWeight: '800', color: '#1e3a8a' }}>
+                          {formatBillRegisterNo(b.billRegisterNo, b.receivedDate, b.invoiceDate, b.id)}
+                        </td>
+                        <td style={{ padding: '0.65rem 0.75rem', fontWeight: '600' }}>
+                          {formatCompanyName(b.companyNameAndAddress || b.companyName)}
+                        </td>
+                        <td style={{ padding: '0.65rem 0.75rem' }}>
+                          {b.invoiceNo || '—'} {b.invoiceDate ? `(${b.invoiceDate})` : ''}
+                        </td>
+                        <td style={{ padding: '0.65rem 0.75rem', textAlign: 'right', fontWeight: '900', color: '#15803d' }}>
+                          {formatCurrency(getAmt(b))}
+                        </td>
+                        <td style={{ padding: '0.65rem 0.75rem' }}>{b.subHead || 'General'}</td>
+                        <td style={{ padding: '0.65rem 0.75rem', color: '#64748b' }}>
+                          {b.stockBookName || b.stockRegisterName || 'POL'} - Pg.{b.stockBookPageNo || b.pageNo || '—'}
+                        </td>
+                        <td style={{ padding: '0.65rem 0.75rem' }}>
+                          <span style={{ backgroundColor: '#eff6ff', color: '#1e40af', padding: '0.15rem 0.5rem', borderRadius: '4px', fontSize: '0.72rem', fontWeight: '800' }}>
+                            {b.status || 'BATCH_PENDING'}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          ) : null}
+
+          {/* ========================================================
+              BATCH CARDS GRID (SELECTABLE)
+          ============================================================ */}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: '1.25rem' }}>
+            {filteredBatches.length === 0 ? (
+              <div style={{ gridColumn: '1 / -1', padding: '3rem', textAlign: 'center', color: '#64748b', backgroundColor: '#faf5ff', borderRadius: '12px', border: '1.5px dashed #d8b4fe' }}>
+                <Layers size={36} color="#9333ea" style={{ marginBottom: '0.75rem', opacity: 0.7 }} />
+                <h4 style={{ margin: '0 0 0.5rem 0', color: '#581c87', fontWeight: '800' }}>
+                  {selectedBatchSection !== 'ALL' 
+                    ? `No active batches found in ${selectedBatchSection} section` 
+                    : 'No pending batches available for verification'}
+                </h4>
+                <p style={{ margin: 0, fontSize: '0.85rem', color: '#6b21a8' }}>
+                  {selectedBatchSection === 'A1' && 'Assistant-1 (A1 / B1) batches will appear here once submitted.'}
+                  {selectedBatchSection === 'A2' && 'Assistant-2 (A2 / B2) batches will appear here once submitted.'}
+                  {selectedBatchSection === 'A3' && 'Assistant-3 (A3 / B3) batches will appear here once submitted.'}
+                  {selectedBatchSection === 'CMCHIS' && 'CMCHIS (A4) batches will appear here once submitted.'}
+                </p>
+              </div>
+            ) : (
+              filteredBatches.map(grp => (
+                <div
+                  key={grp.batchNo}
+                  onClick={() => setSelectedBatch(grp)}
+                  style={{
+                    backgroundColor: '#faf5ff',
+                    border: '2px solid #d8b4fe',
+                    borderRadius: '12px',
+                    padding: '1.25rem',
+                    boxShadow: '0 2px 6px rgba(124, 58, 237, 0.08)',
+                    cursor: 'pointer',
+                    transition: 'all 0.18s ease',
+                    position: 'relative'
+                  }}
+                  onMouseEnter={(e) => {
+                    e.currentTarget.style.transform = 'translateY(-3px)';
+                    e.currentTarget.style.boxShadow = '0 6px 14px rgba(124, 58, 237, 0.15)';
+                    e.currentTarget.style.borderColor = '#9333ea';
+                  }}
+                  onMouseLeave={(e) => {
+                    e.currentTarget.style.transform = 'translateY(0)';
+                    e.currentTarget.style.boxShadow = '0 2px 6px rgba(124, 58, 237, 0.08)';
+                    e.currentTarget.style.borderColor = '#d8b4fe';
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.75rem' }}>
+                    <span style={{ backgroundColor: '#581c87', color: '#ffffff', padding: '0.25rem 0.75rem', borderRadius: '6px', fontWeight: '900', fontSize: '0.9rem', letterSpacing: '0.4px' }}>
+                      🏷️ {grp.batchNo}
+                    </span>
+                    <span style={{ fontSize: '0.8rem', fontWeight: '800', color: '#7c3aed', backgroundColor: '#ffffff', padding: '0.2rem 0.55rem', borderRadius: '4px', border: '1px solid #e9d5ff' }}>
+                      {grp.sectionLabel}
+                    </span>
+                  </div>
+
+                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.45rem', fontSize: '0.88rem' }}>
+                    <span style={{ color: '#64748b', fontWeight: '600' }}>Bills Count:</span>
+                    <span style={{ fontWeight: '800', color: '#0f172a' }}>{grp.bills.length} Bills</span>
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '1rem', fontSize: '0.88rem' }}>
+                    <span style={{ color: '#64748b', fontWeight: '600' }}>Total Batch Amount:</span>
+                    <span style={{ fontWeight: '900', color: '#15803d', fontSize: '1rem' }}>{formatCurrency(grp.totalAmount)}</span>
+                  </div>
+
+                  {/* Explicit Select & View Button */}
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setSelectedBatch(grp);
+                    }}
+                    style={{
+                      width: '100%',
+                      padding: '0.55rem',
+                      backgroundColor: '#7c3aed',
+                      color: '#ffffff',
+                      border: 'none',
+                      borderRadius: '8px',
+                      fontWeight: '800',
+                      fontSize: '0.85rem',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '0.4rem',
+                      boxShadow: '0 2px 4px rgba(124, 58, 237, 0.25)'
+                    }}
+                  >
+                    <Eye size={15} /> 👉 Select & View Bills
+                  </button>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

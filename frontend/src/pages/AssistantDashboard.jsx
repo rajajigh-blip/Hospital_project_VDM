@@ -14,6 +14,7 @@ import { RobotoRegular } from '../assets/Roboto-Regular';
 import ReceivedBillsSection, { getDashboardReceivedDate, formatDateDisplay } from '../components/dashboard/ReceivedBillsSection';
 import { exportStandardBillsToExcel, exportStandardBillsToPDF, formatCompanyName, calculateNoOfDays } from '../utils/billExportUtils';
 import JaoSectionDashboard from '../components/dashboard/JaoSectionDashboard';
+import SuperintendentSectionDashboard from '../components/dashboard/SuperintendentSectionDashboard';
 import './StockDashboard.css';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
@@ -4878,6 +4879,31 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
           handlePushBackDeletedBill={handlePushBackDeletedBill}
           handleApproveCompany={handleApproveCompany}
           handleRejectCompany={handleRejectCompany}
+          API_BASE_URL={API_BASE_URL}
+        />
+        {successModal.isOpen && (
+          <SuccessModal 
+            isOpen={successModal.isOpen} 
+            message={successModal.message} 
+            onClose={() => setSuccessModal({ isOpen: false, message: '' })} 
+          />
+        )}
+      </div>
+    );
+  }
+
+  if (isSuperintendent) {
+    return (
+      <div style={{ backgroundColor: '#f8fafc', minHeight: '100vh', width: '100%' }}>
+        <SuperintendentSectionDashboard 
+          allBills={allBills}
+          bills={bills}
+          formatCurrency={formatCurrency}
+          formatBillRegisterNo={formatBillRegisterNo}
+          formatStatusRdDate={formatStatusRdDate}
+          formatBatchNumber={formatBatchNumber}
+          handleLogout={handleLogout}
+          fetchBills={fetchBills}
           API_BASE_URL={API_BASE_URL}
         />
         {successModal.isOpen && (
