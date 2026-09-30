@@ -271,13 +271,25 @@
   align-items: center;
   justify-content: center;
   gap: 8px;
-  cursor: pointer;
+  cursor: pointer !important;
+  position: relative;
+  z-index: 5;
+  user-select: none;
   transition: all 0.15s ease;
+}
+
+.db-card-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+  filter: brightness(1.06);
+}
+
+.db-card-btn:active:not(:disabled) {
+  transform: translateY(0);
 }
 
 .db-card-btn:disabled {
   opacity: 0.6;
-  cursor: not-allowed;
+  cursor: not-allowed !important;
 }
 
 .btn-sql {

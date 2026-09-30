@@ -43,6 +43,20 @@ const escapeSql = (val) => {
   return `'${str}'`;
 };
 
+// Safe fetch with 3.5s timeout so button loading state never hangs
+const fetchWithTimeout = async (url, options = {}, timeoutMs = 3500) => {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, { ...options, signal: controller.signal });
+    clearTimeout(timer);
+    return res.ok ? await res.json() : null;
+  } catch (err) {
+    clearTimeout(timer);
+    return null;
+  }
+};
+
 export default function BillingDbBackupView({ 
   onBack, 
   jaoBills = [], 
@@ -103,18 +117,18 @@ export default function BillingDbBackupView({
       };
 
       const results = await Promise.allSettled([
-        fetch(`${API_BASE_URL}/api/bills/master?size=10000&_t=${Date.now()}`, { headers }).then(r => r.ok ? r.json() : null),
-        fetch(`${API_BASE_URL}/api/bills?size=10000&_t=${Date.now()}`, { headers }).then(r => r.ok ? r.json() : null),
-        fetch(`${API_BASE_URL}/api/assistant-tables/JAO?size=1000&_t=${Date.now()}`, { headers }).then(r => r.ok ? r.json() : null),
-        fetch(`${API_BASE_URL}/api/assistant-tables/OS?size=1000&_t=${Date.now()}`, { headers }).then(r => r.ok ? r.json() : null),
-        fetch(`${API_BASE_URL}/api/assistant-tables/RC?size=1000&_t=${Date.now()}`, { headers }).then(r => r.ok ? r.json() : null),
-        fetch(`${API_BASE_URL}/api/assistant-tables/A1?size=500&_t=${Date.now()}`, { headers }).then(r => r.ok ? r.json() : null),
-        fetch(`${API_BASE_URL}/api/assistant-tables/A2?size=500&_t=${Date.now()}`, { headers }).then(r => r.ok ? r.json() : null),
-        fetch(`${API_BASE_URL}/api/assistant-tables/A3?size=500&_t=${Date.now()}`, { headers }).then(r => r.ok ? r.json() : null),
-        fetch(`${API_BASE_URL}/api/assistant-tables/A4?size=500&_t=${Date.now()}`, { headers }).then(r => r.ok ? r.json() : null),
-        fetch(`${API_BASE_URL}/api/paid-bills?_t=${Date.now()}`, { headers }).then(r => r.ok ? r.json() : null),
-        fetch(`${API_BASE_URL}/api/deleted-bills?_t=${Date.now()}`, { headers }).then(r => r.ok ? r.json() : null),
-        fetch(`${API_BASE_URL}/api/bills/workflow/pipeline-stats?_t=${Date.now()}`, { headers }).then(r => r.ok ? r.json() : null)
+        fetchWithTimeout(`${API_BASE_URL}/api/bills/master?size=10000&_t=${Date.now()}`, { headers }),
+        fetchWithTimeout(`${API_BASE_URL}/api/bills?size=10000&_t=${Date.now()}`, { headers }),
+        fetchWithTimeout(`${API_BASE_URL}/api/assistant-tables/JAO?size=1000&_t=${Date.now()}`, { headers }),
+        fetchWithTimeout(`${API_BASE_URL}/api/assistant-tables/OS?size=1000&_t=${Date.now()}`, { headers }),
+        fetchWithTimeout(`${API_BASE_URL}/api/assistant-tables/RC?size=1000&_t=${Date.now()}`, { headers }),
+        fetchWithTimeout(`${API_BASE_URL}/api/assistant-tables/A1?size=500&_t=${Date.now()}`, { headers }),
+        fetchWithTimeout(`${API_BASE_URL}/api/assistant-tables/A2?size=500&_t=${Date.now()}`, { headers }),
+        fetchWithTimeout(`${API_BASE_URL}/api/assistant-tables/A3?size=500&_t=${Date.now()}`, { headers }),
+        fetchWithTimeout(`${API_BASE_URL}/api/assistant-tables/A4?size=500&_t=${Date.now()}`, { headers }),
+        fetchWithTimeout(`${API_BASE_URL}/api/paid-bills?_t=${Date.now()}`, { headers }),
+        fetchWithTimeout(`${API_BASE_URL}/api/deleted-bills?_t=${Date.now()}`, { headers }),
+        fetchWithTimeout(`${API_BASE_URL}/api/bills/workflow/pipeline-stats?_t=${Date.now()}`, { headers })
       ]);
 
       const [
@@ -276,23 +290,34 @@ export default function BillingDbBackupView({
     setDownloading('sql');
     try {
       const timestamp = getTimestampString();
+      const billsToExport = newBills.length > 0 ? newBills : (Array.isArray(jaoBills) && jaoBills.length > 0 ? jaoBills : []);
+      const paidToExport = paidBills.length > 0 ? paidBills : (Array.isArray(jaoPaidBills) && jaoPaidBills.length > 0 ? jaoPaidBills : []);
+      const deletedToExport = deletedBills.length > 0 ? deletedBills : (Array.isArray(jaoDeletedBills) && jaoDeletedBills.length > 0 ? jaoDeletedBills : []);
+
+      const exportBillAmount = billsToExport.reduce((sum, b) => sum + (Number(b.amount || b.paidInvoiceAmount || 0) || 0), 0);
+      const exportPaidAmount = paidToExport.reduce((sum, b) => sum + (Number(b.totalAmount || b.paidAmount || b.amount || 0) || 0), 0);
+      const exportWorkflowCount = billsToExport.filter(b => {
+        const st = String(b.billStatus || b.currentStage || b.status || '').toUpperCase();
+        return st !== 'REGISTERING' && st !== 'PAID' && st !== 'PAID_CLOSED' && b.pendingPaid !== 'Paid';
+      }).length;
+
       let sql = `-- ========================================================\n`;
       sql += `-- GOVERNMENT HOSPITAL, VIRUDHACHALAM\n`;
       sql += `-- JAO MASTER DATABASE BACKUP (BILLING WORKFLOW & PAYMENTS)\n`;
       sql += `-- Export Timestamp: ${new Date().toISOString()}\n`;
-      sql += `-- Total Registered Bills: ${newBills.length} (Total: ${formatINR(totalBillAmount)})\n`;
-      sql += `-- Total In-Workflow Bills: ${workflowCount}\n`;
-      sql += `-- Total Final Paid Bills: ${paidBills.length} (Total: ${formatINR(totalPaidAmount)})\n`;
-      sql += `-- Total Deleted / Archived Bills: ${deletedBills.length}\n`;
+      sql += `-- Total Registered Bills: ${billsToExport.length} (Total: ${formatINR(exportBillAmount)})\n`;
+      sql += `-- Total In-Workflow Bills: ${exportWorkflowCount}\n`;
+      sql += `-- Total Final Paid Bills: ${paidToExport.length} (Total: ${formatINR(exportPaidAmount)})\n`;
+      sql += `-- Total Deleted / Archived Bills: ${deletedToExport.length}\n`;
       sql += `-- ========================================================\n\n`;
 
       sql += `START TRANSACTION;\n\n`;
 
       // 1. Table new_bill_detail
       sql += `-- --------------------------------------------------------\n`;
-      sql += `-- Table: new_bill_detail (${newBills.length} records)\n`;
+      sql += `-- Table: new_bill_detail (${billsToExport.length} records)\n`;
       sql += `-- --------------------------------------------------------\n`;
-      newBills.forEach((b) => {
+      billsToExport.forEach((b) => {
         const id = b.id ? Number(b.id) : 'NULL';
         const billReg = escapeSql(b.billRegisterNo);
         const invNo = escapeSql(b.invoiceNo);
@@ -318,9 +343,9 @@ export default function BillingDbBackupView({
 
       // 2. Table paid_bill
       sql += `-- --------------------------------------------------------\n`;
-      sql += `-- Table: paid_bill (${paidBills.length} records)\n`;
+      sql += `-- Table: paid_bill (${paidToExport.length} records)\n`;
       sql += `-- --------------------------------------------------------\n`;
-      paidBills.forEach((p) => {
+      paidToExport.forEach((p) => {
         const id = p.id ? Number(p.id) : 'NULL';
         const reg = escapeSql(p.billRegisterNo);
         const invNo = escapeSql(p.invoiceNo);
@@ -346,9 +371,9 @@ export default function BillingDbBackupView({
 
       // 3. Table deleted_bill
       sql += `-- --------------------------------------------------------\n`;
-      sql += `-- Table: deleted_bill (${deletedBills.length} records)\n`;
+      sql += `-- Table: deleted_bill (${deletedToExport.length} records)\n`;
       sql += `-- --------------------------------------------------------\n`;
-      deletedBills.forEach((d) => {
+      deletedToExport.forEach((d) => {
         const id = d.id ? Number(d.id) : 'NULL';
         const reg = escapeSql(d.billRegisterNo);
         const inv = escapeSql(d.invoiceNo);
@@ -378,6 +403,17 @@ export default function BillingDbBackupView({
     setDownloading('json');
     try {
       const timestamp = getTimestampString();
+      const billsToExport = newBills.length > 0 ? newBills : (Array.isArray(jaoBills) && jaoBills.length > 0 ? jaoBills : []);
+      const paidToExport = paidBills.length > 0 ? paidBills : (Array.isArray(jaoPaidBills) && jaoPaidBills.length > 0 ? jaoPaidBills : []);
+      const deletedToExport = deletedBills.length > 0 ? deletedBills : (Array.isArray(jaoDeletedBills) && jaoDeletedBills.length > 0 ? jaoDeletedBills : []);
+
+      const exportBillAmount = billsToExport.reduce((sum, b) => sum + (Number(b.amount || b.paidInvoiceAmount || 0) || 0), 0);
+      const exportPaidAmount = paidToExport.reduce((sum, b) => sum + (Number(b.totalAmount || b.paidAmount || b.amount || 0) || 0), 0);
+      const exportWorkflowCount = billsToExport.filter(b => {
+        const st = String(b.billStatus || b.currentStage || b.status || '').toUpperCase();
+        return st !== 'REGISTERING' && st !== 'PAID' && st !== 'PAID_CLOSED' && b.pendingPaid !== 'Paid';
+      }).length;
+
       const exportData = {
         metadata: {
           hospitalName: 'Government Hospital Virudhachalam',
@@ -387,17 +423,17 @@ export default function BillingDbBackupView({
           generatedBy: 'Junior Accounts Officer (JAO) Portal'
         },
         statistics: {
-          totalRegisteredBills: newBills.length,
-          totalRegisteredAmount: totalBillAmount,
-          inWorkflowBillsCount: workflowCount,
-          totalPaidBills: paidBills.length,
-          totalPaidAmount: totalPaidAmount,
-          totalDeletedBills: deletedBills.length,
+          totalRegisteredBills: billsToExport.length,
+          totalRegisteredAmount: exportBillAmount,
+          inWorkflowBillsCount: exportWorkflowCount,
+          totalPaidBills: paidToExport.length,
+          totalPaidAmount: exportPaidAmount,
+          totalDeletedBills: deletedToExport.length,
           pipelineStats: pipelineStats
         },
-        registeredBills: newBills,
-        finalPaidBills: paidBills,
-        deletedBills: deletedBills
+        registeredBills: billsToExport,
+        finalPaidBills: paidToExport,
+        deletedBills: deletedToExport
       };
 
       const jsonStr = JSON.stringify(exportData, null, 2);
@@ -417,10 +453,14 @@ export default function BillingDbBackupView({
     setDownloading('excel');
     try {
       const timestamp = getTimestampString();
+      const billsToExport = newBills.length > 0 ? newBills : (Array.isArray(jaoBills) && jaoBills.length > 0 ? jaoBills : []);
+      const paidToExport = paidBills.length > 0 ? paidBills : (Array.isArray(jaoPaidBills) && jaoPaidBills.length > 0 ? jaoPaidBills : []);
+      const deletedToExport = deletedBills.length > 0 ? deletedBills : (Array.isArray(jaoDeletedBills) && jaoDeletedBills.length > 0 ? jaoDeletedBills : []);
+
       const wb = XLSX.utils.book_new();
 
       // Sheet 1: All Registered Bills
-      const registeredData = newBills.map((b, idx) => ({
+      const registeredData = billsToExport.map((b, idx) => ({
         'S.No': idx + 1,
         'Bill Register No': b.billRegisterNo || '—',
         'Invoice No': b.invoiceNo || '—',
@@ -448,7 +488,7 @@ export default function BillingDbBackupView({
       XLSX.utils.book_append_sheet(wb, ws1, 'All Registered Bills');
 
       // Sheet 2: Route 1 Workflow Bills
-      const workflowData = newBills
+      const workflowData = billsToExport
         .filter(b => {
           const st = String(b.billStatus || b.currentStage || b.status || '').toUpperCase();
           return st !== 'REGISTERING' && st !== 'PAID' && st !== 'PAID_CLOSED' && b.pendingPaid !== 'Paid';
@@ -476,7 +516,7 @@ export default function BillingDbBackupView({
       XLSX.utils.book_append_sheet(wb, ws2, 'Route 1 - In Workflow');
 
       // Sheet 3: Final Paid Bills
-      const paidData = paidBills.map((p, idx) => ({
+      const paidData = paidToExport.map((p, idx) => ({
         'S.No': idx + 1,
         'Bill Register No': p.billRegisterNo || '—',
         'Invoice No': p.invoiceNo || '—',
@@ -506,7 +546,7 @@ export default function BillingDbBackupView({
       XLSX.utils.book_append_sheet(wb, ws3, 'Route 2 - Final Paid Bills');
 
       // Sheet 4: Deleted Bills
-      const deletedData = deletedBills.map((d, idx) => ({
+      const deletedData = deletedToExport.map((d, idx) => ({
         'S.No': idx + 1,
         'Bill Register No': d.billRegisterNo || '—',
         'Invoice No': d.invoiceNo || '—',
@@ -636,7 +676,7 @@ export default function BillingDbBackupView({
             <button 
               className="db-card-btn" 
               onClick={handleDownloadSQL}
-              disabled={downloading === 'sql' || loading}
+              disabled={downloading === 'sql'}
               style={{ background: 'linear-gradient(135deg, #be185d 0%, #831843 100%)', color: 'white' }}
             >
               <DownloadCloud size={18} />
@@ -659,7 +699,7 @@ export default function BillingDbBackupView({
             <button 
               className="db-card-btn btn-json" 
               onClick={handleDownloadJSON}
-              disabled={downloading === 'json' || loading}
+              disabled={downloading === 'json'}
             >
               <DownloadCloud size={18} />
               {downloading === 'json' ? 'Generating JSON...' : 'Download JSON Master Archive'}
@@ -681,7 +721,7 @@ export default function BillingDbBackupView({
             <button 
               className="db-card-btn btn-excel" 
               onClick={handleDownloadExcel}
-              disabled={downloading === 'excel' || loading}
+              disabled={downloading === 'excel'}
             >
               <DownloadCloud size={18} />
               {downloading === 'excel' ? 'Exporting Excel...' : 'Download Master Excel Sheet'}
