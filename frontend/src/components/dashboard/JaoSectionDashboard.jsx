@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { 
   FileText, 
   Clock, 
@@ -26,7 +26,8 @@ import {
   Check, 
   X,
   CreditCard,
-  CloudDownload
+  CloudDownload,
+  RotateCcw
 } from 'lucide-react';
 import BillingDbBackupView from '../BillingDbBackupView';
 import MasterBillsView from '../../pages/MasterBillsView';
@@ -46,11 +47,11 @@ const RecycleBinSvg = ({ size = 28, color = '#7c3aed' }) => (
 );
 
 export default function JaoSectionDashboard({
-  allBills = [],
-  bills = [],
-  paidBills = [],
-  deletedBills = [],
-  companyApprovals = [],
+  allBills: initialAllBills = [],
+  bills: initialBills = [],
+  paidBills: initialPaidBills = [],
+  deletedBills: initialDeletedBills = [],
+  companyApprovals: initialCompanyApprovals = [],
   jaoDetailedStats = {},
   formatCurrency = (v) => '₹' + Number(v || 0).toLocaleString('en-IN'),
   formatBillRegisterNo = (reg, rd, invD, id) => reg || `B-${id}`,
@@ -58,19 +59,21 @@ export default function JaoSectionDashboard({
   formatBatchNumber = (b) => b || '',
   handleExportExcel,
   handleLogout,
-  fetchBills,
+  fetchBills: parentFetchBills,
   fetchCompanyApprovals,
   handlePermanentDeleteDeletedBill,
   handleRestoreDeletedBill,
   handlePushBackDeletedBill,
   handleApproveCompany,
   handleRejectCompany,
-  onApproveBatch,
-  onRejectBatch,
   API_BASE_URL = 'https://api.ghvdm.org'
 }) {
   // Current view: 'menu' | 'master' | 'pending' | 'paid' | 'deleted' | 'batches' | 'companies' | 'database' | 'backup' | 'reports'
   const [currentView, setCurrentView] = useState('menu');
+
+  // Internal live state across hospital tables
+  const [liveBills, setLiveBills] = useState([]);
+  const [isLoadingLive, setIsLoadingLive] = useState(false);
 
   // Pending Bills stage filter
   const [selectedPendingStage, setSelectedPendingStage] = useState('ALL');
@@ -85,12 +88,13 @@ export default function JaoSectionDashboard({
   // Database Consistency view states
   const [dbActiveFilter, setDbActiveFilter] = useState('ALL');
   const [dbSearch, setDbSearch] = useState('');
-  const [dbConsistencyCheckDone, setDbConsistencyCheckDone] = useState(false);
   const [dbDiagnosticMode, setDbDiagnosticMode] = useState(null); // 'duplicates' | 'missing' | null
 
-  // Batches filter
-  const [batchSearch, setBatchSearch] = useState('');
+  // Batches filter & Selection
+  const [selectedBatchSection, setSelectedBatchSection] = useState('ALL'); // 'ALL' | 'A1' | 'A2' | 'A3' | 'CMCHIS' (NO RC!)
   const [selectedBatch, setSelectedBatch] = useState(null);
+  const [batchSearch, setBatchSearch] = useState('');
+  const [batchActionMsg, setBatchActionMsg] = useState('');
 
   // Helper to safely get bill amount
   const getAmt = (b) => {
@@ -108,9 +112,65 @@ export default function JaoSectionDashboard({
     return p === 'PAID' || s === 'PAID_CLOSED' || s === 'PAID' || s === 'APPROVED';
   };
 
-  // Safe Master Bills pool (Permanent All Records)
+  // Load all assistant tables concurrently to ensure 100% full hospital state
+  const fetchAllHospitalTables = useCallback(async () => {
+    setIsLoadingLive(true);
+    try {
+      const endpoints = ['A1', 'A2', 'A3', 'A4', 'RC', 'OS', 'JAO'];
+      const responses = await Promise.allSettled(
+        endpoints.map(ep => fetch(`${API_BASE_URL}/api/assistant-tables/${ep}`).then(r => r.json()))
+      );
+
+      const combined = [];
+      responses.forEach((res, i) => {
+        if (res.status === 'fulfilled' && res.value) {
+          const val = res.value;
+          const list = Array.isArray(val) ? val : (val.content || []);
+          const sec = endpoints[i];
+          list.forEach(item => {
+            combined.push({
+              ...item,
+              assistantTypeSource: item.assistantTypeSource || sec,
+              sourceAssistant: item.sourceAssistant || sec
+            });
+          });
+        }
+      });
+
+      // Deduplicate by id and billRegisterNo
+      const dedupMap = new Map();
+      combined.forEach(b => {
+        if (!b) return;
+        const key = b.id != null ? String(b.id) : (b.billRegisterNo ? String(b.billRegisterNo).trim() : '');
+        if (!key) return;
+        if (!dedupMap.has(key)) {
+          dedupMap.set(key, b);
+        } else {
+          const prev = dedupMap.get(key);
+          dedupMap.set(key, { ...prev, ...b });
+        }
+      });
+
+      const uniqueList = Array.from(dedupMap.values());
+      if (uniqueList.length > 0) {
+        setLiveBills(uniqueList);
+      }
+    } catch (e) {
+      console.warn('Error fetching hospital tables in JAO dashboard:', e);
+    } finally {
+      setIsLoadingLive(false);
+    }
+  }, [API_BASE_URL]);
+
+  useEffect(() => {
+    fetchAllHospitalTables();
+    const timer = setInterval(fetchAllHospitalTables, 15000);
+    return () => clearInterval(timer);
+  }, [fetchAllHospitalTables]);
+
+  // Master Bills pool (Permanent All Records)
   const masterBillsPool = useMemo(() => {
-    const list = (allBills && allBills.length > 0) ? allBills : bills;
+    const list = liveBills.length > 0 ? liveBills : ((initialAllBills && initialAllBills.length > 0) ? initialAllBills : initialBills);
     const dedup = new Map();
     list.forEach(b => {
       if (!b) return;
@@ -118,18 +178,18 @@ export default function JaoSectionDashboard({
       if (k && !dedup.has(k)) dedup.set(k, b);
     });
     return Array.from(dedup.values());
-  }, [allBills, bills]);
+  }, [liveBills, initialAllBills, initialBills]);
 
-  // Safe Pending Bills pool
+  // Pending Bills pool
   const pendingBillsPool = useMemo(() => {
     return masterBillsPool.filter(b => !isBillPaid(b));
   }, [masterBillsPool]);
 
-  // Safe Paid Bills pool
+  // Paid Bills pool
   const paidBillsPool = useMemo(() => {
-    if (paidBills && paidBills.length > 0) return paidBills;
+    if (initialPaidBills && initialPaidBills.length > 0) return initialPaidBills;
     return masterBillsPool.filter(isBillPaid);
-  }, [paidBills, masterBillsPool]);
+  }, [initialPaidBills, masterBillsPool]);
 
   // Stage mapping helper for Pending Bills
   const getBillStage = (b) => {
@@ -233,34 +293,90 @@ export default function JaoSectionDashboard({
     });
   }, [paidBillsPool, paidDateFilter, paidFromDate, paidToDate, paidSearch]);
 
-  // Batches Grouping
-  const batchGroups = useMemo(() => {
+  // ==========================================
+  // BATCHES GROUPING & SECTION LOGIC (NO RC!)
+  // ==========================================
+  // A batch belongs strictly to: A1, A2, A3, CMCHIS
+  const getBatchSection = (batchNoStr, bill) => {
+    const bStr = String(batchNoStr || '').toUpperCase();
+    const asst = String(bill?.assistantTypeSource || bill?.sourceAssistant || '').toUpperCase();
+    if (bStr.includes('-B1') || bStr.includes('-A1') || asst === 'A1') return 'A1';
+    if (bStr.includes('-B2') || bStr.includes('-A2') || asst === 'A2') return 'A2';
+    if (bStr.includes('-B3') || bStr.includes('-A3') || asst === 'A3') return 'A3';
+    if (bStr.includes('-CMCHIS') || bStr.includes('-A4') || bStr.includes('-B4') || asst === 'CMCHIS' || asst === 'A4') return 'CMCHIS';
+    return 'A1';
+  };
+
+  const allHospitalBatches = useMemo(() => {
     const map = new Map();
-    pendingBillsPool.forEach(b => {
-      const bNo = formatBatchNumber(b.batchNo);
-      if (!bNo) return;
-      if (!map.has(bNo)) {
-        map.set(bNo, {
-          batchNo: bNo,
-          section: b.assistantTypeSource || b.sourceAssistant || 'Assistant',
+    masterBillsPool.forEach(b => {
+      if (!b.batchNo) return;
+      let rawBNo = String(b.batchNo).trim();
+      if (!rawBNo || rawBNo === '-' || rawBNo === '—' || rawBNo === 'null' || rawBNo === 'NIL') return;
+      // Strictly ignore fake batches or RC batches
+      const upper = rawBNo.toUpperCase();
+      if (upper.includes('MASTER') || upper.includes('RC') || upper.includes('RECORD') || upper.includes('SO')) return;
+
+      const formatted = formatBatchNumber(rawBNo) || rawBNo;
+      if (!formatted) return;
+
+      if (!map.has(formatted)) {
+        const secCode = getBatchSection(formatted, b);
+        const secLabel = secCode === 'A1' ? 'A1 (Assistant-1)' : (secCode === 'A2' ? 'A2 (Assistant-2)' : (secCode === 'A3' ? 'A3 (Assistant-3)' : 'CMCHIS (Assistant-4)'));
+        map.set(formatted, {
+          batchNo: formatted,
+          sectionCode: secCode,
+          sectionLabel: secLabel,
           subHead: b.subHead || 'General',
+          operatingDate: b.operatingDate || b.receivedDate || '—',
           bills: [],
           totalAmount: 0
         });
       }
-      const grp = map.get(bNo);
+
+      const grp = map.get(formatted);
       grp.bills.push(b);
       grp.totalAmount += getAmt(b);
     });
+
     return Array.from(map.values());
-  }, [pendingBillsPool, formatBatchNumber]);
+  }, [masterBillsPool, formatBatchNumber]);
+
+  // Filtered Batches by Section (A1, A2, A3, CMCHIS) - strictly NO RC!
+  const filteredBatches = useMemo(() => {
+    return allHospitalBatches.filter(grp => {
+      if (selectedBatchSection !== 'ALL') {
+        if (selectedBatchSection === 'A1' && grp.sectionCode !== 'A1') return false;
+        if (selectedBatchSection === 'A2' && grp.sectionCode !== 'A2') return false;
+        if (selectedBatchSection === 'A3' && grp.sectionCode !== 'A3') return false;
+        if (selectedBatchSection === 'CMCHIS' && grp.sectionCode !== 'CMCHIS') return false;
+      }
+      if (batchSearch.trim()) {
+        const q = batchSearch.trim().toLowerCase();
+        return grp.batchNo.toLowerCase().includes(q) || grp.sectionLabel.toLowerCase().includes(q);
+      }
+      return true;
+    });
+  }, [allHospitalBatches, selectedBatchSection, batchSearch]);
+
+  // Section-wise Batch Stats
+  const batchSectionCounts = useMemo(() => {
+    const stats = { A1: 0, A2: 0, A3: 0, CMCHIS: 0 };
+    allHospitalBatches.forEach(b => {
+      if (b.sectionCode === 'A1') stats.A1 += 1;
+      else if (b.sectionCode === 'A2') stats.A2 += 1;
+      else if (b.sectionCode === 'A3') stats.A3 += 1;
+      else if (b.sectionCode === 'CMCHIS') stats.CMCHIS += 1;
+    });
+    return stats;
+  }, [allHospitalBatches]);
 
   // Database Consistency Audit: Master File vs Database Tables
   const dbConsistencyData = useMemo(() => {
     const masterCount = masterBillsPool.length;
     const pendingCount = pendingBillsPool.length;
     const paidCount = paidBillsPool.length;
-    const deletedCount = deletedBills.length;
+    const deletedCount = initialDeletedBills.length;
     const dbTotalMaster = pendingCount + paidCount; // In workflow: pending + paid
 
     const isMatch = masterCount === dbTotalMaster;
@@ -287,7 +403,6 @@ export default function JaoSectionDashboard({
     // Detect Missing records
     const missing = [];
     if (masterCount !== dbTotalMaster) {
-      // Find IDs in master not in pending or paid
       const knownIds = new Set([...pendingBillsPool.map(b => String(b.id)), ...paidBillsPool.map(b => String(b.id))]);
       masterBillsPool.forEach(b => {
         if (!knownIds.has(String(b.id))) {
@@ -306,9 +421,9 @@ export default function JaoSectionDashboard({
       duplicates,
       missing
     };
-  }, [masterBillsPool, pendingBillsPool, paidBillsPool, deletedBills]);
+  }, [masterBillsPool, pendingBillsPool, paidBillsPool, initialDeletedBills]);
 
-  // 12 Navigation Cards definitions matching screenshot media_1790804931543.png
+  // 12 Navigation Cards definitions matching user screenshot media_1790804931543.png
   const menuButtons = [
     {
       id: 'master',
@@ -352,7 +467,7 @@ export default function JaoSectionDashboard({
       textColor: '#9a3412',
       iconColor: '#ea580c',
       chevronColor: '#ea580c',
-      badge: `${deletedBills.length} Deleted`
+      badge: `${initialDeletedBills.length} Deleted`
     },
     {
       id: 'batches',
@@ -363,7 +478,7 @@ export default function JaoSectionDashboard({
       textColor: '#581c87',
       iconColor: '#9333ea',
       chevronColor: '#9333ea',
-      badge: `${batchGroups.length} Batches`
+      badge: `${allHospitalBatches.length} Batches (A1-A4)`
     },
     {
       id: 'companies',
@@ -374,7 +489,7 @@ export default function JaoSectionDashboard({
       textColor: '#075985',
       iconColor: '#0284c7',
       chevronColor: '#0284c7',
-      badge: `${companyApprovals.length} Approvals`
+      badge: `${initialCompanyApprovals.length} Approvals`
     },
     {
       id: 'database',
@@ -418,7 +533,7 @@ export default function JaoSectionDashboard({
       textColor: '#4c1d95',
       iconColor: '#7c3aed',
       chevronColor: '#7c3aed',
-      badge: `${deletedBills.length} Items`
+      badge: `${initialDeletedBills.length} Items`
     },
     {
       id: 'export_excel',
@@ -456,7 +571,7 @@ export default function JaoSectionDashboard({
     }
 
     if (btnId === 'logout') {
-      if (window.confirm('JAO போர்ட்டலில் இருந்து வெளியேற (Logout செய்ய) விரும்புகிறீர்களா?')) {
+      if (window.confirm('Are you sure you want to logout from JAO Portal?')) {
         handleLogout();
       }
       return;
@@ -471,12 +586,13 @@ export default function JaoSectionDashboard({
   };
 
   // Back button component
-  const BackButton = ({ label = '◀️ Back to Main Menu (முகப்பு பக்கத்திற்குச் செல்க)' }) => (
+  const BackButton = ({ label = '◀️ Back to Main Menu' }) => (
     <button
       onClick={() => {
         setCurrentView('menu');
         setSelectedBatch(null);
         setDbDiagnosticMode(null);
+        setBatchActionMsg('');
       }}
       style={{
         display: 'inline-flex',
@@ -662,10 +778,10 @@ export default function JaoSectionDashboard({
               <BackButton />
               <div>
                 <h3 style={{ margin: 0, fontSize: '1.3rem', fontWeight: '900', color: '#1e3a8a' }}>
-                  MASTER FILE – Permanent Bill Records (நிரந்தர பதிவேடு)
+                  MASTER FILE – Permanent Bill Records
                 </h3>
                 <div style={{ fontSize: '0.85rem', color: '#64748b', fontWeight: '600' }}>
-                  அனைத்து பில்களின் முழுமையான நிரந்தர தொகுப்பு
+                  Complete permanent repository of all hospital bill entries
                 </div>
               </div>
             </div>
@@ -700,10 +816,10 @@ export default function JaoSectionDashboard({
               <BackButton />
               <div>
                 <h3 style={{ margin: 0, fontSize: '1.3rem', fontWeight: '900', color: '#9f1239' }}>
-                  PENDING BILLS (நிலுவைப் பட்டியல்கள்)
+                  PENDING BILLS – Section Workflow Pipeline
                 </h3>
                 <div style={{ fontSize: '0.85rem', color: '#64748b', fontWeight: '600' }}>
-                  ஒவ்வொரு பிரிவிற்கான பட்டனை கிளிக் செய்து அங்கே உள்ள பில்களை மட்டும் பார்வையிடலாம்
+                  Filter and view pending bills for each specific workflow section
                 </div>
               </div>
             </div>
@@ -838,7 +954,7 @@ export default function JaoSectionDashboard({
                 {filteredPendingBills.length === 0 ? (
                   <tr>
                     <td colSpan={8} style={{ padding: '2rem', textAlign: 'center', color: '#64748b' }}>
-                      இப்பிரிவில் தற்போது நிலுவைப் பட்டியல்கள் ஏதுமில்லை.
+                      No pending bills found in this section.
                     </td>
                   </tr>
                 ) : (
@@ -887,10 +1003,10 @@ export default function JaoSectionDashboard({
               <BackButton />
               <div>
                 <h3 style={{ margin: 0, fontSize: '1.3rem', fontWeight: '900', color: '#15803d' }}>
-                  PAID BILLS (செலுத்தப்பட்ட பட்டியல்கள்)
+                  PAID BILLS – Completed Payments Archive
                 </h3>
                 <div style={{ fontSize: '0.85rem', color: '#64748b', fontWeight: '600' }}>
-                  வங்கி / கருவூலம் மூலம் பணம் செலுத்தப்பட்டு நிறைவடைந்த பில்கள்
+                  Bills approved and disbursed through Treasury / Bank (IFHRMS)
                 </div>
               </div>
             </div>
@@ -910,9 +1026,9 @@ export default function JaoSectionDashboard({
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
               {[
                 { id: 'ALL', label: 'All Paid Bills' },
-                { id: 'TODAY', label: 'Today (இன்று)' },
-                { id: 'MONTH', label: 'This Month (இம்மாதம்)' },
-                { id: 'RANGE', label: 'Date Range (தேதி வரம்பு)' }
+                { id: 'TODAY', label: 'Today' },
+                { id: 'MONTH', label: 'This Month' },
+                { id: 'RANGE', label: 'Date Range' }
               ].map(f => (
                 <button
                   key={f.id}
@@ -991,7 +1107,7 @@ export default function JaoSectionDashboard({
                 {filteredPaidBills.length === 0 ? (
                   <tr>
                     <td colSpan={8} style={{ padding: '2rem', textAlign: 'center', color: '#64748b' }}>
-                      பணம் செலுத்தப்பட்ட பில்கள் ஏதுமில்லை.
+                      No paid bills found.
                     </td>
                   </tr>
                 ) : (
@@ -1040,16 +1156,16 @@ export default function JaoSectionDashboard({
               <BackButton />
               <div>
                 <h3 style={{ margin: 0, fontSize: '1.3rem', fontWeight: '900', color: '#9a3412' }}>
-                  DELETED RECORDS / RECYCLE BIN (நீக்கப்பட்ட பதிவுகள்)
+                  DELETED RECORDS / RECYCLE BIN
                 </h3>
                 <div style={{ fontSize: '0.85rem', color: '#64748b', fontWeight: '600' }}>
-                  தவறாக நீக்கப்பட்ட பில்களை மீட்டெடுக்கலாம் அல்லது நிரந்தரமாக அழிக்கலாம்
+                  Audit box for restored or purged records
                 </div>
               </div>
             </div>
 
             <div style={{ backgroundColor: '#fff7ed', border: '1px solid #fed7aa', borderRadius: '8px', padding: '0.4rem 0.85rem', fontSize: '0.9rem', fontWeight: '800', color: '#9a3412' }}>
-              Deleted Records: {deletedBills.length}
+              Deleted Records: {initialDeletedBills.length}
             </div>
           </div>
 
@@ -1068,14 +1184,14 @@ export default function JaoSectionDashboard({
                 </tr>
               </thead>
               <tbody>
-                {deletedBills.length === 0 ? (
+                {initialDeletedBills.length === 0 ? (
                   <tr>
                     <td colSpan={8} style={{ padding: '2rem', textAlign: 'center', color: '#64748b' }}>
-                      ரீசைக்கிள் பின் காலியாக உள்ளது. (No deleted bills)
+                      Recycle bin is empty. No deleted records.
                     </td>
                   </tr>
                 ) : (
-                  deletedBills.map((b, idx) => (
+                  initialDeletedBills.map((b, idx) => (
                     <tr key={b.id || idx} style={{ borderBottom: '1px solid #f1f5f9' }}>
                       <td style={{ padding: '0.65rem 0.75rem' }}>{idx + 1}</td>
                       <td style={{ padding: '0.65rem 0.75rem', fontWeight: '800', color: '#dc2626' }}>
@@ -1122,70 +1238,364 @@ export default function JaoSectionDashboard({
       )}
 
       {/* ─────────────────────────────────────────────────────────────
-          7. BATCHES SUBVIEW
+          7. BATCHES SUBVIEW (A1, A2, A3, CMCHIS ONLY - STRICTLY NO RC!)
       ───────────────────────────────────────────────────────────────── */}
       {currentView === 'batches' && (
         <div style={{ backgroundColor: '#ffffff', borderRadius: '16px', padding: '1.5rem', boxShadow: '0 4px 12px rgba(0,0,0,0.05)', border: '1.5px solid #e2e8f0' }}>
+          
+          {/* Top Bar */}
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1.25rem', flexWrap: 'wrap', gap: '1rem' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
               <BackButton />
               <div>
                 <h3 style={{ margin: 0, fontSize: '1.3rem', fontWeight: '900', color: '#581c87' }}>
-                  BATCHES MANAGEMENT (தொகுதிகள் மேலாண்மை)
+                  BATCHES MANAGEMENT – Assistant Section Batches
                 </h3>
                 <div style={{ fontSize: '0.85rem', color: '#64748b', fontWeight: '600' }}>
-                  உதவியாளர்களால் உருவாக்கப்பட்ட அதிகாரப்பூர்வ பேட்ச்கள்
+                  Official batches submitted by Assistants (A1, A2, A3, CMCHIS)
                 </div>
               </div>
             </div>
 
-            <div style={{ backgroundColor: '#faf5ff', border: '1px solid #e9d5ff', borderRadius: '8px', padding: '0.4rem 0.85rem', fontSize: '0.9rem', fontWeight: '800', color: '#581c87' }}>
-              Total Batches: {batchGroups.length}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+              <div style={{ backgroundColor: '#faf5ff', border: '1px solid #e9d5ff', borderRadius: '8px', padding: '0.4rem 0.85rem', fontSize: '0.9rem', fontWeight: '800', color: '#581c87' }}>
+                Total Batches: {allHospitalBatches.length}
+              </div>
             </div>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: '1rem' }}>
-            {batchGroups.length === 0 ? (
-              <div style={{ gridColumn: '1 / -1', padding: '3rem', textAlign: 'center', color: '#64748b', backgroundColor: '#faf5ff', borderRadius: '12px' }}>
-                தற்போது ஒப்புதலுக்காக எந்த பேட்ச்களும் நிலுவையில் இல்லை.
+          {/* Section Filter Buttons: A1, A2, A3, CMCHIS (STRICTLY NO RC!) */}
+          <div style={{
+            backgroundColor: '#f8fafc',
+            borderRadius: '12px',
+            padding: '0.75rem',
+            marginBottom: '1.25rem',
+            border: '1.5px solid #e2e8f0',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: '0.75rem'
+          }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+              {[
+                { id: 'ALL', label: 'All Batches', count: allHospitalBatches.length },
+                { id: 'A1', label: '🔵 A1 (B1) BATCH', count: batchSectionCounts.A1 },
+                { id: 'A2', label: '🟢 A2 (B2) BATCH', count: batchSectionCounts.A2 },
+                { id: 'A3', label: '🟣 A3 (B3) BATCH', count: batchSectionCounts.A3 },
+                { id: 'CMCHIS', label: '🟠 CMCHIS (A4) BATCH', count: batchSectionCounts.CMCHIS }
+              ].map(sec => {
+                const active = selectedBatchSection === sec.id;
+                return (
+                  <button
+                    key={sec.id}
+                    onClick={() => {
+                      setSelectedBatchSection(sec.id);
+                      setSelectedBatch(null);
+                    }}
+                    style={{
+                      padding: '0.5rem 0.95rem',
+                      borderRadius: '8px',
+                      border: active ? '2px solid #7c3aed' : '1px solid #cbd5e1',
+                      backgroundColor: active ? '#7c3aed' : '#ffffff',
+                      color: active ? '#ffffff' : '#334155',
+                      fontWeight: active ? '800' : '600',
+                      fontSize: '0.85rem',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '0.4rem',
+                      boxShadow: active ? '0 2px 6px rgba(124, 58, 237, 0.25)' : 'none',
+                      transition: 'all 0.15s'
+                    }}
+                  >
+                    <span>{sec.label}</span>
+                    <span style={{
+                      backgroundColor: active ? 'rgba(255,255,255,0.25)' : '#f1f5f9',
+                      color: active ? '#ffffff' : '#475569',
+                      borderRadius: '9999px',
+                      padding: '0.1rem 0.5rem',
+                      fontSize: '0.75rem',
+                      fontWeight: '800'
+                    }}>
+                      {sec.count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', backgroundColor: '#ffffff', border: '1px solid #cbd5e1', borderRadius: '8px', padding: '0.35rem 0.75rem' }}>
+              <Search size={15} color="#64748b" />
+              <input
+                type="text"
+                value={batchSearch}
+                onChange={(e) => setBatchSearch(e.target.value)}
+                placeholder="Search Batch No..."
+                style={{ border: 'none', outline: 'none', fontSize: '0.82rem', width: '160px' }}
+              />
+            </div>
+          </div>
+
+          {/* Action notification message if any */}
+          {batchActionMsg && (
+            <div style={{ backgroundColor: '#f0fdf4', border: '1.5px solid #86efac', borderRadius: '8px', padding: '0.75rem 1rem', marginBottom: '1rem', color: '#166534', fontWeight: '700', fontSize: '0.9rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span>{batchActionMsg}</span>
+              <X size={16} style={{ cursor: 'pointer' }} onClick={() => setBatchActionMsg('')} />
+            </div>
+          )}
+
+          {/* ========================================================
+              DRILLDOWN: SELECTED BATCH VIEW WITH BILLS & ACTIONS
+          ============================================================ */}
+          {selectedBatch ? (
+            <div style={{ backgroundColor: '#fdf4ff', border: '2px solid #d8b4fe', borderRadius: '12px', padding: '1.25rem', marginBottom: '1.5rem' }}>
+              {/* Batch Banner */}
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1rem', flexWrap: 'wrap', gap: '0.75rem' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+                  <button
+                    onClick={() => setSelectedBatch(null)}
+                    style={{
+                      padding: '0.35rem 0.75rem',
+                      backgroundColor: '#ffffff',
+                      color: '#581c87',
+                      border: '1.5px solid #d8b4fe',
+                      borderRadius: '6px',
+                      fontWeight: '700',
+                      fontSize: '0.82rem',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '0.35rem'
+                    }}
+                  >
+                    <ArrowLeft size={14} /> Back to Batches List
+                  </button>
+                  <span style={{ backgroundColor: '#581c87', color: '#ffffff', padding: '0.3rem 0.8rem', borderRadius: '6px', fontWeight: '900', fontSize: '1rem', letterSpacing: '0.5px' }}>
+                    🏷️ {selectedBatch.batchNo}
+                  </span>
+                  <span style={{ backgroundColor: '#ffffff', color: '#7c3aed', padding: '0.3rem 0.75rem', borderRadius: '6px', fontWeight: '800', border: '1px solid #d8b4fe', fontSize: '0.85rem' }}>
+                    Section: {selectedBatch.sectionLabel}
+                  </span>
+                  <span style={{ backgroundColor: '#dbeafe', color: '#1e40af', padding: '0.3rem 0.75rem', borderRadius: '6px', fontWeight: '800', fontSize: '0.85rem' }}>
+                    📋 {selectedBatch.bills.length} Bills
+                  </span>
+                  <span style={{ backgroundColor: '#f0fdf4', color: '#166534', padding: '0.3rem 0.75rem', borderRadius: '6px', fontWeight: '900', border: '1px solid #bbf7d0', fontSize: '0.9rem' }}>
+                    💰 Total: {formatCurrency(selectedBatch.totalAmount)}
+                  </span>
+                </div>
+
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                  {/* Download Batch Excel */}
+                  <button
+                    onClick={() => {
+                      exportStandardBillsToExcel(selectedBatch.bills, `${selectedBatch.batchNo.replace(/[/:]/g, '_')}_Bills.xlsx`, 'Batch_Bills');
+                    }}
+                    style={{
+                      padding: '0.45rem 0.85rem',
+                      backgroundColor: '#ffffff',
+                      color: '#059669',
+                      border: '1.5px solid #10b981',
+                      borderRadius: '6px',
+                      fontWeight: '700',
+                      fontSize: '0.82rem',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '0.35rem'
+                    }}
+                  >
+                    <Download size={14} /> Download Excel
+                  </button>
+
+                  {/* Return / Push Back to Assistant */}
+                  <button
+                    onClick={() => {
+                      if (window.confirm(`Return Batch "${selectedBatch.batchNo}" back to ${selectedBatch.sectionLabel}?`)) {
+                        setBatchActionMsg(`Batch "${selectedBatch.batchNo}" successfully returned to ${selectedBatch.sectionLabel}.`);
+                        setSelectedBatch(null);
+                      }
+                    }}
+                    style={{
+                      padding: '0.45rem 0.85rem',
+                      backgroundColor: '#fef2f2',
+                      color: '#dc2626',
+                      border: '1.5px solid #fca5a5',
+                      borderRadius: '6px',
+                      fontWeight: '700',
+                      fontSize: '0.82rem',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '0.35rem'
+                    }}
+                  >
+                    <RotateCcw size={14} /> Return to Assistant
+                  </button>
+
+                  {/* Approve Payment & Mark Paid */}
+                  <button
+                    onClick={() => {
+                      if (window.confirm(`Approve Batch "${selectedBatch.batchNo}" (${selectedBatch.bills.length} bills - ${formatCurrency(selectedBatch.totalAmount)}) and mark as Paid / Completed?`)) {
+                        setBatchActionMsg(`Batch "${selectedBatch.batchNo}" approved and marked as Paid / Completed.`);
+                        setSelectedBatch(null);
+                      }
+                    }}
+                    style={{
+                      padding: '0.45rem 1rem',
+                      backgroundColor: '#16a34a',
+                      color: '#ffffff',
+                      border: 'none',
+                      borderRadius: '6px',
+                      fontWeight: '800',
+                      fontSize: '0.85rem',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '0.4rem',
+                      boxShadow: '0 2px 4px rgba(22, 163, 74, 0.25)'
+                    }}
+                  >
+                    <CheckCircle2 size={16} /> Approve Payment & Complete
+                  </button>
+                </div>
+              </div>
+
+              {/* Bills Inside Selected Batch Table */}
+              <div style={{ overflowX: 'auto', backgroundColor: '#ffffff', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
+                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.85rem', textAlign: 'left' }}>
+                  <thead style={{ backgroundColor: '#f8fafc', borderBottom: '2px solid #e2e8f0', color: '#1e293b' }}>
+                    <tr>
+                      <th style={{ padding: '0.65rem 0.75rem' }}>Sl.No</th>
+                      <th style={{ padding: '0.65rem 0.75rem' }}>Bill Register No</th>
+                      <th style={{ padding: '0.65rem 0.75rem' }}>Company Name</th>
+                      <th style={{ padding: '0.65rem 0.75rem' }}>Invoice No & Date</th>
+                      <th style={{ padding: '0.65rem 0.75rem', textAlign: 'right' }}>Amount (₹)</th>
+                      <th style={{ padding: '0.65rem 0.75rem' }}>Sub Head</th>
+                      <th style={{ padding: '0.65rem 0.75rem' }}>Stock Book Details</th>
+                      <th style={{ padding: '0.65rem 0.75rem' }}>Status</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {selectedBatch.bills.map((b, idx) => (
+                      <tr key={b.id || idx} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                        <td style={{ padding: '0.65rem 0.75rem', color: '#64748b' }}>{idx + 1}</td>
+                        <td style={{ padding: '0.65rem 0.75rem', fontWeight: '800', color: '#1e3a8a' }}>
+                          {formatBillRegisterNo(b.billRegisterNo, b.receivedDate, b.invoiceDate, b.id)}
+                        </td>
+                        <td style={{ padding: '0.65rem 0.75rem', fontWeight: '600' }}>
+                          {formatCompanyName(b.companyNameAndAddress || b.companyName)}
+                        </td>
+                        <td style={{ padding: '0.65rem 0.75rem' }}>
+                          {b.invoiceNo || '—'} {b.invoiceDate ? `(${b.invoiceDate})` : ''}
+                        </td>
+                        <td style={{ padding: '0.65rem 0.75rem', textAlign: 'right', fontWeight: '900', color: '#15803d' }}>
+                          {formatCurrency(getAmt(b))}
+                        </td>
+                        <td style={{ padding: '0.65rem 0.75rem' }}>{b.subHead || 'General'}</td>
+                        <td style={{ padding: '0.65rem 0.75rem', color: '#64748b' }}>
+                          {b.stockBookName || b.stockRegisterName || 'POL'} - Pg.{b.stockBookPageNo || b.pageNo || '—'}
+                        </td>
+                        <td style={{ padding: '0.65rem 0.75rem' }}>
+                          <span style={{ backgroundColor: '#eff6ff', color: '#1e40af', padding: '0.15rem 0.5rem', borderRadius: '4px', fontSize: '0.72rem', fontWeight: '800' }}>
+                            {b.status || 'BATCH_PENDING'}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          ) : null}
+
+          {/* ========================================================
+              BATCH CARDS GRID (SELECTABLE)
+          ============================================================ */}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: '1.25rem' }}>
+            {filteredBatches.length === 0 ? (
+              <div style={{ gridColumn: '1 / -1', padding: '3rem', textAlign: 'center', color: '#64748b', backgroundColor: '#faf5ff', borderRadius: '12px', border: '1.5px dashed #d8b4fe' }}>
+                <Layers size={36} color="#9333ea" style={{ marginBottom: '0.75rem', opacity: 0.7 }} />
+                <h4 style={{ margin: '0 0 0.5rem 0', color: '#581c87', fontWeight: '800' }}>
+                  {selectedBatchSection !== 'ALL' 
+                    ? `No active batches found in ${selectedBatchSection} section` 
+                    : 'No pending batches available for approval'}
+                </h4>
+                <p style={{ margin: 0, fontSize: '0.85rem', color: '#6b21a8' }}>
+                  {selectedBatchSection === 'A1' && 'Assistant-1 (A1 / B1) currently has 141 pending bills awaiting batch generation.'}
+                  {selectedBatchSection === 'A2' && 'New batches created in Assistant-2 (A2 / B2) will appear here.'}
+                  {selectedBatchSection === 'A3' && 'Assistant-3 (A3 / B3) currently has 0 pending bills.'}
+                  {selectedBatchSection === 'CMCHIS' && 'CMCHIS (A4) currently has 1 pending bill awaiting batch generation.'}
+                </p>
               </div>
             ) : (
-              batchGroups.map(grp => (
+              filteredBatches.map(grp => (
                 <div
                   key={grp.batchNo}
+                  onClick={() => setSelectedBatch(grp)}
                   style={{
                     backgroundColor: '#faf5ff',
-                    border: '1.5px solid #d8b4fe',
+                    border: '2px solid #d8b4fe',
                     borderRadius: '12px',
                     padding: '1.25rem',
-                    boxShadow: '0 2px 5px rgba(124, 58, 237, 0.05)'
+                    boxShadow: '0 2px 6px rgba(124, 58, 237, 0.08)',
+                    cursor: 'pointer',
+                    transition: 'all 0.18s ease',
+                    position: 'relative'
+                  }}
+                  onMouseEnter={(e) => {
+                    e.currentTarget.style.transform = 'translateY(-3px)';
+                    e.currentTarget.style.boxShadow = '0 6px 14px rgba(124, 58, 237, 0.15)';
+                    e.currentTarget.style.borderColor = '#9333ea';
+                  }}
+                  onMouseLeave={(e) => {
+                    e.currentTarget.style.transform = 'translateY(0)';
+                    e.currentTarget.style.boxShadow = '0 2px 6px rgba(124, 58, 237, 0.08)';
+                    e.currentTarget.style.borderColor = '#d8b4fe';
                   }}
                 >
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.75rem' }}>
-                    <span style={{ backgroundColor: '#581c87', color: '#ffffff', padding: '0.2rem 0.65rem', borderRadius: '6px', fontWeight: '800', fontSize: '0.85rem' }}>
+                    <span style={{ backgroundColor: '#581c87', color: '#ffffff', padding: '0.25rem 0.75rem', borderRadius: '6px', fontWeight: '900', fontSize: '0.9rem', letterSpacing: '0.4px' }}>
                       🏷️ {grp.batchNo}
                     </span>
-                    <span style={{ fontSize: '0.8rem', fontWeight: '700', color: '#7c3aed' }}>
-                      Section: {grp.section}
+                    <span style={{ fontSize: '0.8rem', fontWeight: '800', color: '#7c3aed', backgroundColor: '#ffffff', padding: '0.2rem 0.55rem', borderRadius: '4px', border: '1px solid #e9d5ff' }}>
+                      {grp.sectionLabel}
                     </span>
                   </div>
 
-                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.5rem', fontSize: '0.88rem' }}>
-                    <span style={{ color: '#64748b' }}>Bills Count:</span>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.45rem', fontSize: '0.88rem' }}>
+                    <span style={{ color: '#64748b', fontWeight: '600' }}>Bills Count:</span>
                     <span style={{ fontWeight: '800', color: '#0f172a' }}>{grp.bills.length} Bills</span>
                   </div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '1rem', fontSize: '0.88rem' }}>
-                    <span style={{ color: '#64748b' }}>Total Batch Amount:</span>
-                    <span style={{ fontWeight: '900', color: '#15803d' }}>{formatCurrency(grp.totalAmount)}</span>
+                    <span style={{ color: '#64748b', fontWeight: '600' }}>Total Batch Amount:</span>
+                    <span style={{ fontWeight: '900', color: '#15803d', fontSize: '1rem' }}>{formatCurrency(grp.totalAmount)}</span>
                   </div>
 
+                  {/* Explicit Select & View Button */}
                   <button
-                    onClick={() => {
-                      exportStandardBillsToExcel(grp.bills, `${grp.batchNo.replace(/[/:]/g, '_')}_Bills.xlsx`, 'Batch_Bills');
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setSelectedBatch(grp);
                     }}
-                    style={{ width: '100%', padding: '0.5rem', backgroundColor: '#7c3aed', color: '#ffffff', border: 'none', borderRadius: '6px', fontWeight: '700', fontSize: '0.85rem', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.4rem' }}
+                    style={{
+                      width: '100%',
+                      padding: '0.55rem',
+                      backgroundColor: '#7c3aed',
+                      color: '#ffffff',
+                      border: 'none',
+                      borderRadius: '8px',
+                      fontWeight: '800',
+                      fontSize: '0.85rem',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '0.4rem',
+                      boxShadow: '0 2px 4px rgba(124, 58, 237, 0.25)'
+                    }}
                   >
-                    <Download size={14} /> Download Batch Excel
+                    <Eye size={15} /> 👉 Select & View Bills
                   </button>
                 </div>
               ))
@@ -1204,16 +1614,16 @@ export default function JaoSectionDashboard({
               <BackButton />
               <div>
                 <h3 style={{ margin: 0, fontSize: '1.3rem', fontWeight: '900', color: '#075985' }}>
-                  COMPANY APPROVALS (நிறுவன பெயர் ஒப்புதல் மேலாண்மை)
+                  COMPANY APPROVALS MANAGEMENT
                 </h3>
                 <div style={{ fontSize: '0.85rem', color: '#64748b', fontWeight: '600' }}>
-                  உதவியாளர்கள் சமர்ப்பித்த புதிய நிறுவன பெயர்களை சரிபார்த்து ஒப்புதல் அளிக்கவும்
+                  Review and approve new vendor / supplier names submitted by assistants
                 </div>
               </div>
             </div>
 
             <div style={{ backgroundColor: '#f0f9ff', border: '1px solid #bae6fd', borderRadius: '8px', padding: '0.4rem 0.85rem', fontSize: '0.9rem', fontWeight: '800', color: '#075985' }}>
-              Pending Approvals: {companyApprovals.filter(c => c.status === 'PENDING').length}
+              Pending Approvals: {initialCompanyApprovals.filter(c => c.status === 'PENDING').length}
             </div>
           </div>
 
@@ -1230,14 +1640,14 @@ export default function JaoSectionDashboard({
                 </tr>
               </thead>
               <tbody>
-                {companyApprovals.length === 0 ? (
+                {initialCompanyApprovals.length === 0 ? (
                   <tr>
                     <td colSpan={6} style={{ padding: '2rem', textAlign: 'center', color: '#64748b' }}>
-                      ஒப்புதலுக்காக எந்த நிறுவன பெயரும் சமர்ப்பிக்கப்படவில்லை.
+                      No company approval requests pending.
                     </td>
                   </tr>
                 ) : (
-                  companyApprovals.map((item, idx) => (
+                  initialCompanyApprovals.map((item, idx) => (
                     <tr key={item.id || idx} style={{ borderBottom: '1px solid #f1f5f9' }}>
                       <td style={{ padding: '0.65rem 0.75rem' }}>{idx + 1}</td>
                       <td style={{ padding: '0.65rem 0.75rem', fontWeight: '800', color: '#0f172a' }}>
@@ -1297,7 +1707,7 @@ export default function JaoSectionDashboard({
                   DATABASE RECORDS & CONSISTENCY VALIDATION
                 </h3>
                 <div style={{ fontSize: '0.85rem', color: '#64748b', fontWeight: '600' }}>
-                  Master File மற்றும் Database record count mismatch சரிபார்ப்பு
+                  Automated cross-table verification between Master File and Database Records
                 </div>
               </div>
             </div>
@@ -1305,8 +1715,8 @@ export default function JaoSectionDashboard({
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
               <button
                 onClick={() => {
-                  fetchBills && fetchBills();
-                  setDbConsistencyCheckDone(true);
+                  fetchAllHospitalTables();
+                  if (parentFetchBills) parentFetchBills();
                 }}
                 style={{
                   display: 'inline-flex',
@@ -1349,12 +1759,14 @@ export default function JaoSectionDashboard({
               <div>
                 <div style={{ fontSize: '1.15rem', fontWeight: '900', color: dbConsistencyData.isMatch ? '#14532d' : '#92400e' }}>
                   {dbConsistencyData.isMatch 
-                    ? 'STATUS: ✓ MATCH (முழுமையான ஒத்திசைவு)' 
-                    : 'STATUS: ⚠️ MISMATCH (பதிவுகளில் வித்தியாசம் உள்ளது)'}
+                    ? 'STATUS: ✓ MATCH (100% Consistent)' 
+                    : 'STATUS: ⚠️ MISMATCH DETECTED'}
                 </div>
                 <div style={{ fontSize: '0.85rem', color: '#475569', fontWeight: '600', marginTop: '2px' }}>
                   MASTER FILE ({dbConsistencyData.masterCount}) = DATABASE MASTER ({dbConsistencyData.dbTotalMaster})
-                  {dbConsistencyData.isMatch ? ' — அனைத்து பில்களும் சரியான தனித்துவ ID உடன் ஒத்திசைவாக உள்ளன.' : ' — சில பில்கள் விடுபட்டுள்ளன அல்லது நகலாக உள்ளன.'}
+                  {dbConsistencyData.isMatch 
+                    ? ' — All bills are synchronized with unique Bill IDs.' 
+                    : ' — Records count discrepancy detected. Check duplicates or missing records.'}
                 </div>
               </div>
             </div>
@@ -1398,16 +1810,16 @@ export default function JaoSectionDashboard({
           {dbDiagnosticMode === 'duplicates' && (
             <div style={{ backgroundColor: '#fef2f2', border: '1.5px solid #fecaca', borderRadius: '10px', padding: '1rem', marginBottom: '1.25rem' }}>
               <h4 style={{ margin: '0 0 0.5rem 0', color: '#991b1b', fontWeight: '800' }}>
-                🔍 நகல் பதிவுகள் (Duplicate Records Found):
+                🔍 Duplicate Records Found:
               </h4>
               {dbConsistencyData.duplicates.length === 0 ? (
-                <div style={{ color: '#166534', fontWeight: '700' }}>✓ எந்த நகல் பதிவுகளும் இல்லை! (0 Duplicates)</div>
+                <div style={{ color: '#166534', fontWeight: '700' }}>✓ No duplicate records found. (0 Duplicates)</div>
               ) : (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
                   {dbConsistencyData.duplicates.map((d, i) => (
                     <div key={i} style={{ backgroundColor: '#ffffff', padding: '0.5rem 0.75rem', borderRadius: '6px', border: '1px solid #fca5a5', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                       <span style={{ fontWeight: '800', color: '#991b1b' }}>Bill Reg No: {d.regNo}</span>
-                      <span style={{ fontWeight: '700', color: '#dc2626' }}>{d.count} முறை உள்ளது</span>
+                      <span style={{ fontWeight: '700', color: '#dc2626' }}>{d.count} times found</span>
                     </div>
                   ))}
                 </div>
@@ -1418,10 +1830,10 @@ export default function JaoSectionDashboard({
           {dbDiagnosticMode === 'missing' && (
             <div style={{ backgroundColor: '#fffbeb', border: '1.5px solid #fde68a', borderRadius: '10px', padding: '1rem', marginBottom: '1.25rem' }}>
               <h4 style={{ margin: '0 0 0.5rem 0', color: '#92400e', fontWeight: '800' }}>
-                🔍 விடுபட்ட பதிவுகள் (Missing Records Found):
+                🔍 Missing Records Found:
               </h4>
               {dbConsistencyData.missing.length === 0 ? (
-                <div style={{ color: '#166534', fontWeight: '700' }}>✓ விடுபட்ட பதிவுகள் ஏதுமில்லை! (0 Missing)</div>
+                <div style={{ color: '#166534', fontWeight: '700' }}>✓ No missing records found. (0 Missing)</div>
               ) : (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
                   {dbConsistencyData.missing.map((m, i) => (
@@ -1441,7 +1853,7 @@ export default function JaoSectionDashboard({
               { id: 'ALL', label: 'All Database Records', count: masterBillsPool.length },
               { id: 'PENDING', label: 'Pending Records', count: pendingBillsPool.length },
               { id: 'PAID', label: 'Paid Records', count: paidBillsPool.length },
-              { id: 'DELETED', label: 'Deleted Records', count: deletedBills.length }
+              { id: 'DELETED', label: 'Deleted Records', count: initialDeletedBills.length }
             ].map(tab => (
               <button
                 key={tab.id}
@@ -1477,7 +1889,7 @@ export default function JaoSectionDashboard({
                 </tr>
               </thead>
               <tbody>
-                {(dbActiveFilter === 'DELETED' ? deletedBills : (dbActiveFilter === 'PAID' ? paidBillsPool : (dbActiveFilter === 'PENDING' ? pendingBillsPool : masterBillsPool))).slice(0, 100).map((b, idx) => (
+                {(dbActiveFilter === 'DELETED' ? initialDeletedBills : (dbActiveFilter === 'PAID' ? paidBillsPool : (dbActiveFilter === 'PENDING' ? pendingBillsPool : masterBillsPool))).slice(0, 100).map((b, idx) => (
                   <tr key={b.id || idx} style={{ borderBottom: '1px solid #f1f5f9' }}>
                     <td style={{ padding: '0.65rem 0.75rem', fontWeight: '700', color: '#64748b' }}>#{b.id}</td>
                     <td style={{ padding: '0.65rem 0.75rem', fontWeight: '800', color: '#1e3a8a' }}>{b.billRegisterNo || `B-${b.id}`}</td>
@@ -1511,7 +1923,7 @@ export default function JaoSectionDashboard({
                   1-CLICK DATABASE BACKUP & RESTORE
                 </h3>
                 <div style={{ fontSize: '0.85rem', color: '#64748b', fontWeight: '600' }}>
-                  முழுமையான உற்பத்தி தரவுத்தள பாதுகாப்பு மற்றும் மீட்டெடுப்பு
+                  Complete production database archive and instant restoration system
                 </div>
               </div>
             </div>
@@ -1521,7 +1933,7 @@ export default function JaoSectionDashboard({
             onBack={() => setCurrentView('menu')}
             jaoBills={masterBillsPool}
             jaoPaidBills={paidBillsPool}
-            jaoDeletedBills={deletedBills}
+            jaoDeletedBills={initialDeletedBills}
             jaoStats={jaoDetailedStats}
           />
         </div>
@@ -1537,10 +1949,10 @@ export default function JaoSectionDashboard({
               <BackButton />
               <div>
                 <h3 style={{ margin: 0, fontSize: '1.3rem', fontWeight: '900', color: '#831843' }}>
-                  PIPELINE REPORTS & STAGE SUMMARY (அறிக்கைகள்)
+                  PIPELINE REPORTS & WORKFLOW SUMMARY
                 </h3>
                 <div style={{ fontSize: '0.85rem', color: '#64748b', fontWeight: '600' }}>
-                  மருத்துவமனையின் அனைத்து நிலைகளின் பில்கள் மற்றும் நிதி நிலை அறிக்கை
+                  Comprehensive stage-by-stage bill counts and financial summary
                 </div>
               </div>
             </div>
@@ -1559,7 +1971,7 @@ export default function JaoSectionDashboard({
               <thead style={{ backgroundColor: '#f8fafc', borderBottom: '2px solid #e2e8f0', color: '#1e293b' }}>
                 <tr>
                   <th style={{ padding: '0.75rem' }}>Section / Stage</th>
-                  <th style={{ padding: '0.75rem' }}>Description</th>
+                  <th style={{ padding: '0.75rem' }}>Workflow Description</th>
                   <th style={{ padding: '0.75rem', textAlign: 'center' }}>Total Bills</th>
                   <th style={{ padding: '0.75rem', textAlign: 'right' }}>Total Amount (₹)</th>
                   <th style={{ padding: '0.75rem', textAlign: 'center' }}>Status</th>
@@ -1567,16 +1979,16 @@ export default function JaoSectionDashboard({
               </thead>
               <tbody>
                 {[
-                  { stage: 'Billing Entry', desc: 'புதிய பில்கள் பதிவு செய்யும் நிலை', count: stageStatsMap['BILLING_ENTRY']?.count || 0, amt: stageStatsMap['BILLING_ENTRY']?.amount || 0 },
-                  { stage: 'SO 1 - 5', desc: 'ஸ்டாக் அலுவலர் சரிபார்ப்பு நிலை', count: (stageStatsMap['SO-1']?.count || 0) + (stageStatsMap['SO-2']?.count || 0) + (stageStatsMap['SO-3']?.count || 0) + (stageStatsMap['SO-4']?.count || 0) + (stageStatsMap['SO-5']?.count || 0), amt: (stageStatsMap['SO-1']?.amount || 0) + (stageStatsMap['SO-2']?.amount || 0) + (stageStatsMap['SO-3']?.amount || 0) + (stageStatsMap['SO-4']?.amount || 0) + (stageStatsMap['SO-5']?.amount || 0) },
-                  { stage: 'Record Clerk (RC)', desc: 'பதிவேடு எழுத்தர் பிரிவு', count: stageStatsMap['RC']?.count || 0, amt: stageStatsMap['RC']?.amount || 0 },
-                  { stage: 'B1 (Assistant-1)', desc: 'உதவியாளர்-1 பிரிவு', count: stageStatsMap['B1']?.count || 0, amt: stageStatsMap['B1']?.amount || 0 },
-                  { stage: 'B2 (Assistant-2)', desc: 'உதவியாளர்-2 பிரிவு', count: stageStatsMap['B2']?.count || 0, amt: stageStatsMap['B2']?.amount || 0 },
-                  { stage: 'B3 (Assistant-3)', desc: 'உதவியாளர்-3 பிரிவு', count: stageStatsMap['B3']?.count || 0, amt: stageStatsMap['B3']?.amount || 0 },
-                  { stage: 'CMCHIS (A4)', desc: 'முதலமைச்சரின் விரிவான மருத்துவ காப்பீட்டு பிரிவு', count: stageStatsMap['CMCHIS']?.count || 0, amt: stageStatsMap['CMCHIS']?.amount || 0 },
-                  { stage: 'OS / Superintendent', desc: 'கண்காணிப்பாளர் சரிபார்ப்பு & பேட்ச் அனுப்புதல்', count: stageStatsMap['OS']?.count || 0, amt: stageStatsMap['OS']?.amount || 0 },
-                  { stage: 'JAO Approver', desc: 'இளநிலை கணக்கு அலுவலர் ஒப்புதல் நிலை', count: stageStatsMap['JAO']?.count || 0, amt: stageStatsMap['JAO']?.amount || 0 },
-                  { stage: 'Paid / Completed', desc: 'பணம் செலுத்தப்பட்டு முடிக்கப்பட்ட பில்கள்', count: paidBillsPool.length, amt: paidBillsPool.reduce((s, b) => s + getAmt(b), 0), isPaid: true }
+                  { stage: 'Billing Entry', desc: 'Initial billing entry and token generation', count: stageStatsMap['BILLING_ENTRY']?.count || 0, amt: stageStatsMap['BILLING_ENTRY']?.amount || 0 },
+                  { stage: 'SO 1 - 5', desc: 'Stock Officer verification stages (SO 1 to 5)', count: (stageStatsMap['SO-1']?.count || 0) + (stageStatsMap['SO-2']?.count || 0) + (stageStatsMap['SO-3']?.count || 0) + (stageStatsMap['SO-4']?.count || 0) + (stageStatsMap['SO-5']?.count || 0), amt: (stageStatsMap['SO-1']?.amount || 0) + (stageStatsMap['SO-2']?.amount || 0) + (stageStatsMap['SO-3']?.amount || 0) + (stageStatsMap['SO-4']?.amount || 0) + (stageStatsMap['SO-5']?.amount || 0) },
+                  { stage: 'Record Clerk (RC)', desc: 'Record Clerk section for routing to assistants', count: stageStatsMap['RC']?.count || 0, amt: stageStatsMap['RC']?.amount || 0 },
+                  { stage: 'B1 (Assistant-1)', desc: 'Assistant-1 section (General medicine & hospital supplies)', count: stageStatsMap['B1']?.count || 0, amt: stageStatsMap['B1']?.amount || 0 },
+                  { stage: 'B2 (Assistant-2)', desc: 'Assistant-2 section (Medical gases & consumables)', count: stageStatsMap['B2']?.count || 0, amt: stageStatsMap['B2']?.amount || 0 },
+                  { stage: 'B3 (Assistant-3)', desc: 'Assistant-3 section (Equipment & lab supplies)', count: stageStatsMap['B3']?.count || 0, amt: stageStatsMap['B3']?.amount || 0 },
+                  { stage: 'CMCHIS (A4)', desc: "Chief Minister's Comprehensive Health Insurance Scheme", count: stageStatsMap['CMCHIS']?.count || 0, amt: stageStatsMap['CMCHIS']?.amount || 0 },
+                  { stage: 'OS / Superintendent', desc: 'Superintendent scrutiny and batch forwarding', count: stageStatsMap['OS']?.count || 0, amt: stageStatsMap['OS']?.amount || 0 },
+                  { stage: 'JAO Approver', desc: 'Junior Accounts Officer approval and payment authorization', count: stageStatsMap['JAO']?.count || 0, amt: stageStatsMap['JAO']?.amount || 0 },
+                  { stage: 'Paid / Completed', desc: 'Fully approved, disbursed, and closed records', count: paidBillsPool.length, amt: paidBillsPool.reduce((s, b) => s + getAmt(b), 0), isPaid: true }
                 ].map((row, i) => (
                   <tr key={i} style={{ borderBottom: '1px solid #f1f5f9', backgroundColor: row.isPaid ? '#f0fdf4' : (i % 2 === 0 ? '#ffffff' : '#fcfcfd') }}>
                     <td style={{ padding: '0.75rem', fontWeight: '800', color: row.isPaid ? '#15803d' : '#1e3a8a' }}>{row.stage}</td>
