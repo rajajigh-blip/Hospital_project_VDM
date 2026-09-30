@@ -82,17 +82,28 @@ export default function SuperintendentSectionDashboard({
         }
       });
 
-      // Deduplicate by id and billRegisterNo
+      // Deduplicate by billRegisterNo (or sec_id if no billRegisterNo)
       const dedupMap = new Map();
       combined.forEach(b => {
         if (!b) return;
-        const key = b.id != null ? String(b.id) : (b.billRegisterNo ? String(b.billRegisterNo).trim() : '');
+        const key = b.billRegisterNo && String(b.billRegisterNo).trim() !== ''
+          ? String(b.billRegisterNo).trim()
+          : (b.id != null ? `${b.currentStageTable || 'TBL'}_${b.id}` : `${b.currentStageTable || 'TBL'}_${Math.random()}`);
         if (!key) return;
         if (!dedupMap.has(key)) {
           dedupMap.set(key, b);
         } else {
           const prev = dedupMap.get(key);
-          dedupMap.set(key, { ...prev, ...b });
+          const isPaid = (b.pendingPaid === 'Paid' || b.status === 'PAID_CLOSED' || b.status === 'APPROVED') ||
+                         (prev.pendingPaid === 'Paid' || prev.status === 'PAID_CLOSED' || prev.status === 'APPROVED');
+          dedupMap.set(key, {
+            ...prev,
+            ...b,
+            pendingPaid: isPaid ? 'Paid' : (b.pendingPaid || prev.pendingPaid),
+            status: isPaid ? 'PAID_CLOSED' : (b.status || prev.status),
+            assistantTypeSource: prev.assistantTypeSource || b.assistantTypeSource,
+            sourceAssistant: prev.sourceAssistant || b.sourceAssistant
+          });
         }
       });
 
@@ -119,7 +130,9 @@ export default function SuperintendentSectionDashboard({
     const dedup = new Map();
     list.forEach(b => {
       if (!b) return;
-      const k = b.id != null ? String(b.id) : (b.billRegisterNo ? String(b.billRegisterNo).trim() : '');
+      const k = b.billRegisterNo && String(b.billRegisterNo).trim() !== ''
+        ? String(b.billRegisterNo).trim()
+        : (b.id != null ? `ID_${b.id}` : '');
       if (k && !dedup.has(k)) dedup.set(k, b);
     });
     return Array.from(dedup.values());

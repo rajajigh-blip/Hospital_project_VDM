@@ -31,7 +31,7 @@ import {
 } from 'lucide-react';
 import BillingDbBackupView from '../BillingDbBackupView';
 import MasterBillsView from '../../pages/MasterBillsView';
-import { exportStandardBillsToExcel, exportStandardBillsToPDF, formatCompanyName } from '../../utils/billExportUtils';
+import { exportStandardBillsToExcel, exportStandardBillsToPDF, formatCompanyName, prepareStandardBillRows, getBillSection } from '../../utils/billExportUtils';
 
 const RecycleBinSvg = ({ size = 28, color = '#7c3aed' }) => (
   <svg width={size} height={size} viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -96,6 +96,11 @@ export default function JaoSectionDashboard({
   const [batchSearch, setBatchSearch] = useState('');
   const [batchActionMsg, setBatchActionMsg] = useState('');
 
+  // Reports subview state
+  const [reportSection, setReportSection] = useState('ALL'); // 'ALL' | 'A1' | 'A2' | 'A3' | 'CMCHIS' | 'RC'
+  const [reportSortBy, setReportSortBy] = useState('date'); // 'company' | 'batch' | 'date' | 'amount'
+  const [reportSearch, setReportSearch] = useState('');
+
   // Helper to safely get bill amount
   const getAmt = (b) => {
     if (!b) return 0;
@@ -130,6 +135,7 @@ export default function JaoSectionDashboard({
           list.forEach(item => {
             combined.push({
               ...item,
+              currentStageTable: sec,
               assistantTypeSource: item.assistantTypeSource || sec,
               sourceAssistant: item.sourceAssistant || sec
             });
@@ -137,17 +143,29 @@ export default function JaoSectionDashboard({
         }
       });
 
-      // Deduplicate by id and billRegisterNo
+      // Deduplicate by billRegisterNo (or sec_id if no billRegisterNo)
       const dedupMap = new Map();
       combined.forEach(b => {
         if (!b) return;
-        const key = b.id != null ? String(b.id) : (b.billRegisterNo ? String(b.billRegisterNo).trim() : '');
+        const key = b.billRegisterNo && String(b.billRegisterNo).trim() !== ''
+          ? String(b.billRegisterNo).trim()
+          : (b.id != null ? `${b.currentStageTable || 'TBL'}_${b.id}` : `${b.currentStageTable || 'TBL'}_${Math.random()}`);
         if (!key) return;
         if (!dedupMap.has(key)) {
           dedupMap.set(key, b);
         } else {
           const prev = dedupMap.get(key);
-          dedupMap.set(key, { ...prev, ...b });
+          const isPaid = (b.pendingPaid === 'Paid' || b.status === 'PAID_CLOSED' || b.status === 'APPROVED') ||
+                         (prev.pendingPaid === 'Paid' || prev.status === 'PAID_CLOSED' || prev.status === 'APPROVED');
+          dedupMap.set(key, {
+            ...prev,
+            ...b,
+            pendingPaid: isPaid ? 'Paid' : (b.pendingPaid || prev.pendingPaid),
+            status: isPaid ? 'PAID_CLOSED' : (b.status || prev.status),
+            currentStageTable: b.currentStageTable || prev.currentStageTable,
+            assistantTypeSource: prev.assistantTypeSource || b.assistantTypeSource,
+            sourceAssistant: prev.sourceAssistant || b.sourceAssistant
+          });
         }
       });
 
@@ -174,7 +192,9 @@ export default function JaoSectionDashboard({
     const dedup = new Map();
     list.forEach(b => {
       if (!b) return;
-      const k = b.id != null ? String(b.id) : (b.billRegisterNo ? String(b.billRegisterNo).trim() : '');
+      const k = b.billRegisterNo && String(b.billRegisterNo).trim() !== ''
+        ? String(b.billRegisterNo).trim()
+        : (b.id != null ? `ID_${b.id}` : '');
       if (k && !dedup.has(k)) dedup.set(k, b);
     });
     return Array.from(dedup.values());
@@ -195,20 +215,21 @@ export default function JaoSectionDashboard({
   const getBillStage = (b) => {
     if (!b) return 'OTHER';
     const s = String(b.status || '').toUpperCase();
-    const asst = String(b.assistantTypeSource || b.sourceAssistant || b.targetAssistant || '').toUpperCase();
+    const asst = String(b.assistantTypeSource || b.sourceAssistant || b.targetAssistant || b.currentStageTable || '').toUpperCase();
+    const tbl = String(b.currentStageTable || '').toUpperCase();
     const sub = String(b.subHead || '').toUpperCase();
 
-    if (s.includes('SO-1') || s.includes('SO_1') || asst.includes('SO-1')) return 'SO-1';
-    if (s.includes('SO-2') || s.includes('SO_2') || asst.includes('SO-2')) return 'SO-2';
-    if (s.includes('SO-3') || s.includes('SO_3') || asst.includes('SO-3')) return 'SO-3';
-    if (s.includes('SO-4') || s.includes('SO_4') || asst.includes('SO-4')) return 'SO-4';
-    if (s.includes('SO-5') || s.includes('SO_5') || asst.includes('SO-5')) return 'SO-5';
-    if (s === 'REGISTERING' || s === 'BILLING_ENTRY' || asst === 'NBE' || asst === 'BILLING_ENTRY') return 'BILLING_ENTRY';
-    if (asst === 'RC' || s.includes('RECORD_CLERK') || s.includes('RC')) return 'RC';
-    if (asst === 'A1' || asst === 'B1' || s.includes('A1') || s.includes('B1')) return 'B1';
-    if (asst === 'A2' || asst === 'B2' || s.includes('A2') || s.includes('B2')) return 'B2';
-    if (asst === 'A3' || asst === 'B3' || s.includes('A3') || s.includes('B3')) return 'B3';
-    if (asst === 'A4' || asst === 'CMCHIS' || s.includes('CMCHIS') || s.includes('A4') || sub.includes('CMCHIS')) return 'CMCHIS';
+    if (s.includes('SO-1') || s.includes('SO_1')) return 'SO-1';
+    if (s.includes('SO-2') || s.includes('SO_2')) return 'SO-2';
+    if (s.includes('SO-3') || s.includes('SO_3')) return 'SO-3';
+    if (s.includes('SO-4') || s.includes('SO_4')) return 'SO-4';
+    if (s.includes('SO-5') || s.includes('SO_5')) return 'SO-5';
+    if (s === 'REGISTERING' || s === 'BILLING_ENTRY') return 'BILLING_ENTRY';
+    if (tbl === 'A1' || asst === 'A1' || asst === 'B1' || s.includes('A1') || s.includes('B1')) return 'B1';
+    if (tbl === 'A2' || asst === 'A2' || asst === 'B2' || s.includes('A2') || s.includes('B2')) return 'B2';
+    if (tbl === 'A3' || asst === 'A3' || asst === 'B3' || s.includes('A3') || s.includes('B3')) return 'B3';
+    if (tbl === 'A4' || asst === 'A4' || asst === 'CMCHIS' || s.includes('CMCHIS') || s.includes('A4') || sub.includes('CMCHIS')) return 'CMCHIS';
+    if (tbl === 'RC' || asst === 'RC' || s.includes('RECORD_CLERK') || s.includes('RC')) return 'RC';
     if (s.includes('OS') || s.includes('SUPERINTENDENT') || asst === 'OS') return 'OS';
     if (s.includes('JAO') || asst === 'JAO') return 'JAO';
 
@@ -422,6 +443,25 @@ export default function JaoSectionDashboard({
       missing
     };
   }, [masterBillsPool, pendingBillsPool, paidBillsPool, initialDeletedBills]);
+
+  // Report Bills prepared with Running Total & Sorting
+  const reportBillsWithRunningTotal = useMemo(() => {
+    return prepareStandardBillRows(masterBillsPool, {
+      sortBy: reportSortBy,
+      section: reportSection
+    });
+  }, [masterBillsPool, reportSortBy, reportSection]);
+
+  const filteredReportRows = useMemo(() => {
+    if (!reportSearch.trim()) return reportBillsWithRunningTotal;
+    const q = reportSearch.trim().toLowerCase();
+    return reportBillsWithRunningTotal.filter(r => 
+      r.billRegisterNo.toLowerCase().includes(q) ||
+      r.companyName.toLowerCase().includes(q) ||
+      r.invoiceNo.toLowerCase().includes(q) ||
+      r.batchNo.toLowerCase().includes(q)
+    );
+  }, [reportBillsWithRunningTotal, reportSearch]);
 
   // 12 Navigation Cards definitions matching user screenshot media_1790804931543.png
   const menuButtons = [
@@ -1966,7 +2006,7 @@ export default function JaoSectionDashboard({
           </div>
 
           {/* Stage-wise Report Table */}
-          <div style={{ overflowX: 'auto', border: '1px solid #e2e8f0', borderRadius: '10px' }}>
+          <div style={{ overflowX: 'auto', border: '1px solid #e2e8f0', borderRadius: '10px', marginBottom: '2rem' }}>
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.9rem', textAlign: 'left' }}>
               <thead style={{ backgroundColor: '#f8fafc', borderBottom: '2px solid #e2e8f0', color: '#1e293b' }}>
                 <tr>
@@ -2003,6 +2043,211 @@ export default function JaoSectionDashboard({
                   </tr>
                 ))}
               </tbody>
+            </table>
+          </div>
+
+          {/* Section-Wise Detailed Reports & Exports with Running Total */}
+          <div style={{ backgroundColor: '#fdf2f8', border: '1.5px solid #fbcfe8', borderRadius: '12px', padding: '1.25rem', marginBottom: '1.5rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1rem', flexWrap: 'wrap', gap: '1rem' }}>
+              <div>
+                <h4 style={{ margin: 0, fontSize: '1.1rem', fontWeight: '900', color: '#831843' }}>
+                  SECTION DETAILED REPORTS & RUNNING TOTAL (A1, A2, A3, CMCHIS)
+                </h4>
+                <div style={{ fontSize: '0.82rem', color: '#9d174d', fontWeight: '600', marginTop: '2px' }}>
+                  Sort by Company (நிறுவனம்), Batch (தொகுப்பு), or Date (தேதி) with live row-by-row Running Total
+                </div>
+              </div>
+
+              {/* Action Export Buttons */}
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                <button
+                  onClick={() => exportStandardBillsToExcel(masterBillsPool, `GHVDM_Report_${reportSection}_SortedBy_${reportSortBy}.xlsx`, 'Bills_Report', { sortBy: reportSortBy, section: reportSection })}
+                  style={{
+                    padding: '0.45rem 0.85rem',
+                    backgroundColor: '#059669',
+                    color: '#ffffff',
+                    border: 'none',
+                    borderRadius: '8px',
+                    fontWeight: '700',
+                    fontSize: '0.84rem',
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.35rem',
+                    boxShadow: '0 2px 4px rgba(5, 150, 105, 0.2)'
+                  }}
+                >
+                  <Download size={14} /> Export Excel (.xlsx)
+                </button>
+
+                <button
+                  onClick={() => exportStandardBillsToPDF(masterBillsPool, `Hospital Report — Section: ${reportSection} (Sorted by ${reportSortBy.toUpperCase()})`, `GHVDM_Report_${reportSection}.pdf`, { sortBy: reportSortBy, section: reportSection })}
+                  style={{
+                    padding: '0.45rem 0.85rem',
+                    backgroundColor: '#db2777',
+                    color: '#ffffff',
+                    border: 'none',
+                    borderRadius: '8px',
+                    fontWeight: '700',
+                    fontSize: '0.84rem',
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.35rem',
+                    boxShadow: '0 2px 4px rgba(219, 39, 119, 0.2)'
+                  }}
+                >
+                  <FileText size={14} /> Export PDF (.pdf)
+                </button>
+              </div>
+            </div>
+
+            {/* Filter & Sort Controls Bar */}
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.75rem', backgroundColor: '#ffffff', padding: '0.75rem', borderRadius: '10px', border: '1px solid #fce7f3' }}>
+              
+              {/* Section Filter Pills */}
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
+                <span style={{ fontSize: '0.8rem', fontWeight: '800', color: '#831843', marginRight: '0.2rem' }}>Section:</span>
+                {[
+                  { id: 'ALL', label: 'All Bills' },
+                  { id: 'A1', label: '🔵 A1 (B1)' },
+                  { id: 'A2', label: '🟢 A2 (B2)' },
+                  { id: 'A3', label: '🟣 A3 (B3)' },
+                  { id: 'CMCHIS', label: '🟠 CMCHIS (A4)' },
+                  { id: 'RC', label: '📋 RC' }
+                ].map(sec => (
+                  <button
+                    key={sec.id}
+                    onClick={() => setReportSection(sec.id)}
+                    style={{
+                      padding: '0.35rem 0.65rem',
+                      borderRadius: '6px',
+                      border: reportSection === sec.id ? '2px solid #db2777' : '1px solid #cbd5e1',
+                      backgroundColor: reportSection === sec.id ? '#db2777' : '#ffffff',
+                      color: reportSection === sec.id ? '#ffffff' : '#334155',
+                      fontWeight: reportSection === sec.id ? '800' : '600',
+                      fontSize: '0.8rem',
+                      cursor: 'pointer'
+                    }}
+                  >
+                    {sec.label}
+                  </button>
+                ))}
+              </div>
+
+              {/* Sort By Pills */}
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
+                <span style={{ fontSize: '0.8rem', fontWeight: '800', color: '#831843', marginRight: '0.2rem' }}>Sort By:</span>
+                {[
+                  { id: 'company', label: '🏢 Company (நிறுவனம்)' },
+                  { id: 'batch', label: '🏷️ Batch (தொகுப்பு)' },
+                  { id: 'date', label: '📅 Date (தேதி)' },
+                  { id: 'amount', label: '💰 Amount' }
+                ].map(s => (
+                  <button
+                    key={s.id}
+                    onClick={() => setReportSortBy(s.id)}
+                    style={{
+                      padding: '0.35rem 0.65rem',
+                      borderRadius: '6px',
+                      border: reportSortBy === s.id ? '2px solid #7c3aed' : '1px solid #cbd5e1',
+                      backgroundColor: reportSortBy === s.id ? '#7c3aed' : '#ffffff',
+                      color: reportSortBy === s.id ? '#ffffff' : '#334155',
+                      fontWeight: reportSortBy === s.id ? '800' : '600',
+                      fontSize: '0.8rem',
+                      cursor: 'pointer'
+                    }}
+                  >
+                    {s.label}
+                  </button>
+                ))}
+              </div>
+
+              {/* Search Bar */}
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', border: '1px solid #cbd5e1', borderRadius: '6px', padding: '0.3rem 0.6rem', backgroundColor: '#ffffff' }}>
+                <Search size={14} color="#64748b" />
+                <input
+                  type="text"
+                  value={reportSearch}
+                  onChange={(e) => setReportSearch(e.target.value)}
+                  placeholder="Search in Report..."
+                  style={{ border: 'none', outline: 'none', fontSize: '0.8rem', width: '150px' }}
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Detailed Bills Table with Live Running Total */}
+          <div style={{ overflowX: 'auto', border: '1px solid #e2e8f0', borderRadius: '10px' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.85rem', textAlign: 'left' }}>
+              <thead style={{ backgroundColor: '#f8fafc', borderBottom: '2px solid #e2e8f0', color: '#1e293b' }}>
+                <tr>
+                  <th style={{ padding: '0.65rem 0.75rem' }}>Sl.No</th>
+                  <th style={{ padding: '0.65rem 0.75rem' }}>Bill Reg No</th>
+                  <th style={{ padding: '0.65rem 0.75rem' }}>Received Date</th>
+                  <th style={{ padding: '0.65rem 0.75rem' }}>Company Name (நிறுவனம்)</th>
+                  <th style={{ padding: '0.65rem 0.75rem' }}>Batch No (தொகுதி எண்)</th>
+                  <th style={{ padding: '0.65rem 0.75rem' }}>Invoice No & Date</th>
+                  <th style={{ padding: '0.65rem 0.75rem', textAlign: 'right' }}>Amount (₹)</th>
+                  <th style={{ padding: '0.65rem 0.75rem', textAlign: 'right', backgroundColor: '#fdf2f8', color: '#9d174d', fontWeight: '900' }}>Running Total (₹)</th>
+                  <th style={{ padding: '0.65rem 0.75rem', textAlign: 'center' }}>Section</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filteredReportRows.length === 0 ? (
+                  <tr>
+                    <td colSpan={9} style={{ padding: '2rem', textAlign: 'center', color: '#64748b' }}>
+                      No bills match the selected report filter.
+                    </td>
+                  </tr>
+                ) : (
+                  filteredReportRows.map((r, idx) => (
+                    <tr key={idx} style={{ borderBottom: '1px solid #f1f5f9', backgroundColor: idx % 2 === 0 ? '#ffffff' : '#fcfcfd' }}>
+                      <td style={{ padding: '0.55rem 0.75rem', color: '#64748b' }}>{r.slNo}</td>
+                      <td style={{ padding: '0.55rem 0.75rem', fontWeight: '800', color: '#1e3a8a' }}>{r.billRegisterNo}</td>
+                      <td style={{ padding: '0.55rem 0.75rem', color: '#334155' }}>{r.receivedDate}</td>
+                      <td style={{ padding: '0.55rem 0.75rem', fontWeight: '600', color: '#0f172a' }}>{formatCompanyName(r.companyName)}</td>
+                      <td style={{ padding: '0.55rem 0.75rem' }}>
+                        {r.batchNo && r.batchNo !== '—' ? (
+                          <span style={{ backgroundColor: '#faf5ff', color: '#6b21a8', border: '1px solid #e9d5ff', padding: '0.15rem 0.5rem', borderRadius: '4px', fontSize: '0.75rem', fontWeight: '800' }}>
+                            🏷️ {r.batchNo}
+                          </span>
+                        ) : '—'}
+                      </td>
+                      <td style={{ padding: '0.55rem 0.75rem', color: '#475569' }}>
+                        {r.invoiceNo} {r.invoiceDate ? `(${r.invoiceDate})` : ''}
+                      </td>
+                      <td style={{ padding: '0.55rem 0.75rem', textAlign: 'right', fontWeight: '800', color: '#0f172a' }}>
+                        {formatCurrency(r.amount)}
+                      </td>
+                      <td style={{ padding: '0.55rem 0.75rem', textAlign: 'right', fontWeight: '900', color: '#9d174d', backgroundColor: '#fdf2f8' }}>
+                        {formatCurrency(r.runningTotal)}
+                      </td>
+                      <td style={{ padding: '0.55rem 0.75rem', textAlign: 'center' }}>
+                        <span style={{ backgroundColor: '#eff6ff', color: '#1e40af', padding: '0.15rem 0.5rem', borderRadius: '4px', fontSize: '0.75rem', fontWeight: '800' }}>
+                          {r.section}
+                        </span>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+              {filteredReportRows.length > 0 && (
+                <tfoot style={{ backgroundColor: '#0f172a', color: '#ffffff', fontWeight: '900' }}>
+                  <tr>
+                    <td colSpan={6} style={{ padding: '0.75rem', textAlign: 'right', fontSize: '0.9rem' }}>
+                      TOTAL BILLS: {filteredReportRows.length} | FINAL RUNNING TOTAL:
+                    </td>
+                    <td style={{ padding: '0.75rem', textAlign: 'right', color: '#4ade80', fontSize: '1rem' }}>
+                      {formatCurrency(filteredReportRows[filteredReportRows.length - 1].runningTotal)}
+                    </td>
+                    <td style={{ padding: '0.75rem', textAlign: 'right', color: '#fbcfe8', fontSize: '1rem', backgroundColor: '#831843' }}>
+                      {formatCurrency(filteredReportRows[filteredReportRows.length - 1].runningTotal)}
+                    </td>
+                    <td></td>
+                  </tr>
+                </tfoot>
+              )}
             </table>
           </div>
         </div>

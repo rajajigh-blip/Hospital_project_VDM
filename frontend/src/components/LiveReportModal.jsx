@@ -28,28 +28,28 @@ const formatHumanStatus = (status, pendingPaid) => {
     return '↩ Pushed Back / Correction (திருத்தத்திற்கு அனுப்பப்பட்டது)';
   }
   if (s === 'FORWARDED_TO_JAO' || s.includes('JAO')) {
-    return '✓ Forwarded to JAO (JAO-விற்கு அனுப்பவும்)';
+    return '✓ Forwarded to JAO (JAO-விற்கு அனுப்பப்பட்டது)';
   }
   if (s === 'FORWARDED_TO_OS_VERIFIER' || s === 'FORWARDED_TO_OS' || s === 'FORWARDED_TO_SUPERINTENDENT' || s.includes('SUPERINTENDENT')) {
-    return '✓ Forwarded to Superintendent (கண்காணிப்பாளருக்கு அனுப்பவும்)';
+    return '✓ Forwarded to Superintendent (கண்காணிப்பாளருக்கு அனுப்பப்பட்டது)';
   }
   if (s === 'FORWARDED_TO_CMCHIS' || s === 'FORWARDED_TO_A4') {
-    return '✓ Forwarded to CMCHIS (A4 - உதவியாளருக்கு அனுப்பவும்)';
+    return '✓ Forwarded to CMCHIS (A4 - உதவியாளருக்கு அனுப்பப்பட்டது)';
   }
   if (s === 'FORWARDED_TO_A1') {
-    return '✓ Forwarded to Assistant-1 (உதவியாளர்-1க்கு அனுப்பவும்)';
+    return '✓ Forwarded to Assistant-1 (உதவியாளர்-1க்கு அனுப்பப்பட்டது)';
   }
   if (s === 'FORWARDED_TO_A2') {
-    return '✓ Forwarded to Assistant-2 (உதவியாளர்-2க்கு அனுப்பவும்)';
+    return '✓ Forwarded to Assistant-2 (உதவியாளர்-2க்கு அனுப்பப்பட்டது)';
   }
   if (s === 'FORWARDED_TO_A3') {
-    return '✓ Forwarded to Assistant-3 (உதவியாளர்-3க்கு அனுப்பவும்)';
+    return '✓ Forwarded to Assistant-3 (உதவியாளர்-3க்கு அனுப்பப்பட்டது)';
   }
   if (s === 'FORWARDED_TO_RECORD_CLERK' || s === 'FORWARDED_TO_RC' || s === 'FORWARDED_TO_DISTRIBUTE' || s.includes('DISTRIBUTE') || s.includes('RECORD_CLERK')) {
-    return '✓ Forwarded to Record Clerk (Assistant-க்கு அனுப்பவும்)';
+    return '✓ Forwarded to Record Clerk (Record Clerk-க்கு அனுப்பப்பட்டது)';
   }
   if (s.startsWith('FORWARDED_TO_SO') || s.includes('STOCK')) {
-    return '✓ Forwarded to Stock Officer (ஸ்டாக் அலுவலருக்கு அனுப்பவும்)';
+    return '✓ Forwarded to Stock Officer (ஸ்டாக் அலுவலருக்கு அனுப்பப்பட்டது)';
   }
   if (s === 'ACTIVE' || s === 'PENDING') {
     return '⏳ Pending (நிலுவையில் உள்ளது)';

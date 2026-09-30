@@ -7582,35 +7582,35 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                             </span>
                           ) : (bill.status === 'FORWARDED_TO_DISTRIBUTE' || bill.status === 'FORWARDED_TO_RC' || bill.status === 'FORWARDED_TO_RECORD_CLERK' || assistantType === 'RC') ? (
                             <span style={{ backgroundColor: '#f0fdf4', color: '#166534', border: '1px solid #bbf7d0', padding: '0.25rem 0.6rem', borderRadius: '9999px', fontSize: '0.75rem', fontWeight: '700', whiteSpace: 'nowrap', display: 'inline-block', width: 'fit-content' }}>
-                              ✓ Forwarded to Record Clerk (Assistant-க்கு அனுப்பவும்)
+                              ✓ Forwarded to Record Clerk (Record Clerk-க்கு அனுப்பப்பட்டது)
                             </span>
                           ) : (bill.status === 'FORWARDED_TO_A1') ? (
                             <span style={{ backgroundColor: '#eff6ff', color: '#1e40af', border: '1px solid #bfdbfe', padding: '0.25rem 0.6rem', borderRadius: '9999px', fontSize: '0.75rem', fontWeight: '700', whiteSpace: 'nowrap', display: 'inline-block', width: 'fit-content' }}>
-                              ✓ Forwarded to Assistant-1 (உதவியாளர்-1க்கு அனுப்பவும்)
+                              ✓ Forwarded to Assistant-1 (உதவியாளர்-1க்கு அனுப்பப்பட்டது)
                             </span>
                           ) : (bill.status === 'FORWARDED_TO_A2') ? (
                             <span style={{ backgroundColor: '#eff6ff', color: '#1e40af', border: '1px solid #bfdbfe', padding: '0.25rem 0.6rem', borderRadius: '9999px', fontSize: '0.75rem', fontWeight: '700', whiteSpace: 'nowrap', display: 'inline-block', width: 'fit-content' }}>
-                              ✓ Forwarded to Assistant-2 (உதவியாளர்-2க்கு அனுப்பவும்)
+                              ✓ Forwarded to Assistant-2 (உதவியாளர்-2க்கு அனுப்பப்பட்டது)
                             </span>
                           ) : (bill.status === 'FORWARDED_TO_A3') ? (
                             <span style={{ backgroundColor: '#eff6ff', color: '#1e40af', border: '1px solid #bfdbfe', padding: '0.25rem 0.6rem', borderRadius: '9999px', fontSize: '0.75rem', fontWeight: '700', whiteSpace: 'nowrap', display: 'inline-block', width: 'fit-content' }}>
-                              ✓ Forwarded to Assistant-3 (உதவியாளர்-3க்கு அனுப்பவும்)
+                              ✓ Forwarded to Assistant-3 (உதவியாளர்-3க்கு அனுப்பப்பட்டது)
                             </span>
                           ) : (bill.status === 'FORWARDED_TO_CMCHIS' || bill.status === 'FORWARDED_TO_A4') ? (
                             <span style={{ backgroundColor: '#eff6ff', color: '#1e40af', border: '1px solid #bfdbfe', padding: '0.25rem 0.6rem', borderRadius: '9999px', fontSize: '0.75rem', fontWeight: '700', whiteSpace: 'nowrap', display: 'inline-block', width: 'fit-content' }}>
-                              ✓ Forwarded to CMCHIS (A4 - உதவியாளருக்கு அனுப்பவும்)
+                              ✓ Forwarded to CMCHIS (A4 - உதவியாளருக்கு அனுப்பப்பட்டது)
                             </span>
                           ) : (bill.status === 'FORWARDED_TO_OS' || bill.status === 'FORWARDED_TO_OS_VERIFIER' || bill.status === 'FORWARDED_TO_SUPERINTENDENT') ? (
                             <span style={{ backgroundColor: '#f5f3ff', color: '#6b21a8', border: '1px solid #d8b4fe', padding: '0.25rem 0.6rem', borderRadius: '9999px', fontSize: '0.75rem', fontWeight: '700', whiteSpace: 'nowrap', display: 'inline-block', width: 'fit-content' }}>
-                              ✓ Forwarded to Superintendent (கண்காணிப்பாளருக்கு அனுப்பவும்)
+                              ✓ Forwarded to Superintendent (கண்காணிப்பாளருக்கு அனுப்பப்பட்டது)
                             </span>
                           ) : (bill.status === 'FORWARDED_TO_JAO') ? (
                             <span style={{ backgroundColor: '#e0e7ff', color: '#3730a3', border: '1px solid #bfdbfe', padding: '0.25rem 0.6rem', borderRadius: '9999px', fontSize: '0.75rem', fontWeight: '700', whiteSpace: 'nowrap', display: 'inline-block', width: 'fit-content' }}>
-                              ✓ Forwarded to JAO (JAO-விற்கு அனுப்பவும்)
+                              ✓ Forwarded to JAO (JAO-விற்கு அனுப்பப்பட்டது)
                             </span>
                           ) : (bill.status?.startsWith('FORWARDED_TO_SO') || bill.status?.includes('STOCK')) ? (
                             <span style={{ backgroundColor: '#fef3c7', color: '#92400e', border: '1px solid #fde68a', padding: '0.25rem 0.6rem', borderRadius: '9999px', fontSize: '0.75rem', fontWeight: '700', whiteSpace: 'nowrap', display: 'inline-block', width: 'fit-content' }}>
-                              ✓ Forwarded to Stock Officer (ஸ்டாக் அலுவலருக்கு அனுப்பவும்)
+                              ✓ Forwarded to Stock Officer (ஸ்டாக் அலுவலருக்கு அனுப்பப்பட்டது)
                             </span>
                           ) : null}
 
