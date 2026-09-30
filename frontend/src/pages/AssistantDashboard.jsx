@@ -9,6 +9,7 @@ import { LiveReportModal } from '../components/LiveReportModal';
 import { ClearAllStepModal } from '../components/ClearAllStepModal';
 import MasterBillsView from './MasterBillsView';
 import BillingDbBackupView from '../components/BillingDbBackupView';
+import { downloadSqlBackup, downloadJsonBackup, downloadExcelBackup } from '../utils/billingBackupExport';
 import { RobotoRegular } from '../assets/Roboto-Regular';
 import ReceivedBillsSection, { getDashboardReceivedDate, formatDateDisplay } from '../components/dashboard/ReceivedBillsSection';
 import { exportStandardBillsToExcel, exportStandardBillsToPDF, formatCompanyName, calculateNoOfDays } from '../utils/billExportUtils';
@@ -1716,6 +1717,44 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     jao: { pending: 0, completed: 0 }
   });
   const [deletedBillsCount, setDeletedBillsCount] = useState(0);
+
+    const [jaoQuickDownloading, setJaoQuickDownloading] = useState('');
+
+  const handleJaoQuickSql = () => {
+    setJaoQuickDownloading('sql');
+    try {
+      const billsToUse = allBills && allBills.length > 0 ? allBills : bills;
+      downloadSqlBackup({ bills: billsToUse, paidBills, deletedBills });
+    } catch (e) {
+      console.error(e);
+    } finally {
+      setJaoQuickDownloading('');
+    }
+  };
+
+  const handleJaoQuickJson = () => {
+    setJaoQuickDownloading('json');
+    try {
+      const billsToUse = allBills && allBills.length > 0 ? allBills : bills;
+      downloadJsonBackup({ bills: billsToUse, paidBills, deletedBills, pipelineStats: jaoDetailedStats });
+    } catch (e) {
+      console.error(e);
+    } finally {
+      setJaoQuickDownloading('');
+    }
+  };
+
+  const handleJaoQuickExcel = () => {
+    setJaoQuickDownloading('excel');
+    try {
+      const billsToUse = allBills && allBills.length > 0 ? allBills : bills;
+      downloadExcelBackup({ bills: billsToUse, paidBills, deletedBills });
+    } catch (e) {
+      console.error(e);
+    } finally {
+      setJaoQuickDownloading('');
+    }
+  };
 
   const [jaoDetailedStats, setJaoDetailedStats] = useState(() => {
     try {
@@ -4993,6 +5032,30 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
             >
               <FileText size={16} /> Pending REPORT
             </button>
+            {isJao && (
+              <button
+                onClick={() => setActiveTab('db_backup')}
+                style={{ 
+                  display: 'flex', 
+                  alignItems: 'center', 
+                  gap: '0.45rem', 
+                  padding: '0.5rem 1.15rem', 
+                  borderRadius: '0.4rem', 
+                  border: activeTab === 'db_backup' ? '2px solid #be185d' : '1.5px solid #f472b6', 
+                  backgroundColor: activeTab === 'db_backup' ? '#be185d' : '#fdf2f8', 
+                  color: activeTab === 'db_backup' ? '#ffffff' : '#be185d', 
+                  cursor: 'pointer', 
+                  fontWeight: '800', 
+                  fontSize: '0.9rem',
+                  boxShadow: '0 2px 5px rgba(190, 24, 93, 0.15)',
+                  transition: 'all 0.15s ease'
+                }}
+                title="1-Click Database Backup (SQL, JSON, Excel)"
+              >
+                <Database size={16} /> 1-Click Database Backup
+              </button>
+            )}
+
             {assistantType !== 'RC' && (
               <button
                 onClick={handleExportExcel}
@@ -5567,6 +5630,161 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                   </div>
                 </div>
               )}
+            </div>
+          )}
+
+          {/* JAO 1-Click Database Backup Quick Download Panel */}
+          {isJao && activeTab !== 'db_backup' && (
+            <div className="jao-quick-backup-panel" style={{ backgroundColor: '#ffffff', borderRadius: '12px', border: '1.5px solid #fbcfe8', padding: '16px 20px', marginBottom: '1.25rem', boxShadow: '0 2px 6px rgba(190, 24, 93, 0.06)' }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px', flexWrap: 'wrap', gap: '10px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                  <div style={{ width: '36px', height: '36px', borderRadius: '8px', backgroundColor: '#fdf2f8', border: '1px solid #fbcfe8', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#be185d' }}>
+                    <Database size={20} />
+                  </div>
+                  <div>
+                    <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: '800', color: '#831843' }}>
+                      1-Click Database Backup பதிவிறக்க வசதிகள்
+                    </h3>
+                    <p style={{ margin: '2px 0 0 0', fontSize: '0.78rem', color: '#64748b' }}>
+                      முழு டேட்டாபேஸ் உடனடி பேக்கப்: SQL Dump, JSON Cloud Archive & Multi-Sheet Excel
+                    </p>
+                  </div>
+                </div>
+
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                  {/* SQL Button */}
+                  <button
+                    onClick={handleJaoQuickSql}
+                    disabled={jaoQuickDownloading === 'sql'}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      padding: '7px 14px',
+                      borderRadius: '6px',
+                      border: 'none',
+                      background: 'linear-gradient(135deg, #be185d 0%, #831843 100%)',
+                      color: '#ffffff',
+                      fontWeight: '700',
+                      fontSize: '0.85rem',
+                      cursor: 'pointer',
+                      boxShadow: '0 2px 4px rgba(190, 24, 93, 0.25)',
+                      transition: 'all 0.15s'
+                    }}
+                    title="Download Production SQL Insert Dump"
+                  >
+                    <Download size={15} />
+                    {jaoQuickDownloading === 'sql' ? 'Generating...' : 'SQL Dump (.sql)'}
+                  </button>
+
+                  {/* JSON Button */}
+                  <button
+                    onClick={handleJaoQuickJson}
+                    disabled={jaoQuickDownloading === 'json'}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      padding: '7px 14px',
+                      borderRadius: '6px',
+                      border: 'none',
+                      background: 'linear-gradient(135deg, #0284c7 0%, #0369a1 100%)',
+                      color: '#ffffff',
+                      fontWeight: '700',
+                      fontSize: '0.85rem',
+                      cursor: 'pointer',
+                      boxShadow: '0 2px 4px rgba(2, 132, 199, 0.25)',
+                      transition: 'all 0.15s'
+                    }}
+                    title="Download Complete JSON Master Archive"
+                  >
+                    <Download size={15} />
+                    {jaoQuickDownloading === 'json' ? 'Generating...' : 'JSON Archive (.json)'}
+                  </button>
+
+                  {/* Excel Button */}
+                  <button
+                    onClick={handleJaoQuickExcel}
+                    disabled={jaoQuickDownloading === 'excel'}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      padding: '7px 14px',
+                      borderRadius: '6px',
+                      border: 'none',
+                      background: 'linear-gradient(135deg, #059669 0%, #047857 100%)',
+                      color: '#ffffff',
+                      fontWeight: '700',
+                      fontSize: '0.85rem',
+                      cursor: 'pointer',
+                      boxShadow: '0 2px 4px rgba(5, 150, 105, 0.25)',
+                      transition: 'all 0.15s'
+                    }}
+                    title="Download 4-Sheet Master Excel Workbook"
+                  >
+                    <Download size={15} />
+                    {jaoQuickDownloading === 'excel' ? 'Exporting...' : 'Master Excel (.xlsx)'}
+                  </button>
+
+                  {/* Open Full Portal */}
+                  <button
+                    onClick={() => setActiveTab('db_backup')}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '5px',
+                      padding: '7px 12px',
+                      borderRadius: '6px',
+                      border: '1.5px solid #cbd5e1',
+                      backgroundColor: '#f8fafc',
+                      color: '#334155',
+                      fontWeight: '700',
+                      fontSize: '0.82rem',
+                      cursor: 'pointer'
+                    }}
+                    title="Open Complete Database Backup Portal"
+                  >
+                    <span>முழு பேக்கப் மேலாளர் ➔</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Collapsible/Summary table */}
+              <div style={{ overflowX: 'auto', borderTop: '1px dashed #fbcfe8', paddingTop: '10px' }}>
+                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem' }}>
+                  <thead>
+                    <tr style={{ color: '#64748b', textAlign: 'left' }}>
+                      <th style={{ padding: '6px 10px', width: '20%' }}>வடிவம்</th>
+                      <th style={{ padding: '6px 10px', width: '12%' }}>கோப்பு வகை</th>
+                      <th style={{ padding: '6px 10px' }}>பயன்</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr style={{ borderBottom: '1px solid #f8fafc' }}>
+                      <td style={{ padding: '6px 10px', fontWeight: '700', color: '#be185d' }}>SQL Dump</td>
+                      <td style={{ padding: '6px 10px' }}><code style={{ color: '#be185d' }}>.sql</code></td>
+                      <td style={{ padding: '6px 10px', color: '#475569' }}>
+                        <code>new_bill_detail</code>, <code>paid_bill</code>, <code>deleted_bill</code> அட்டவணைகளுக்கான நேரடி INSERT INTO வினவல்கள். கணினி பழுதானாலோ சர்வர் மாறினாலோ 1 நிமிடத்தில் முழு டேட்டாபேஸையும் மீட்டெடுக்கலாம்.
+                      </td>
+                    </tr>
+                    <tr style={{ borderBottom: '1px solid #f8fafc' }}>
+                      <td style={{ padding: '6px 10px', fontWeight: '700', color: '#0284c7' }}>JSON Master Archive</td>
+                      <td style={{ padding: '6px 10px' }}><code style={{ color: '#0284c7' }}>.json</code></td>
+                      <td style={{ padding: '6px 10px', color: '#475569' }}>
+                        அனைத்து பில்கள், அவற்றின் தற்போதைய Workflow நிலை (SO 1-5, RC, A1-A4, OS, JAO, BSO), தொகைகள் மற்றும் நேர முத்திரைகள் கொண்ட முழுமையான கிளவுட் பேக்கப்.
+                      </td>
+                    </tr>
+                    <tr>
+                      <td style={{ padding: '6px 10px', fontWeight: '700', color: '#059669' }}>Master Excel Sheet</td>
+                      <td style={{ padding: '6px 10px' }}><code style={{ color: '#059669' }}>.xlsx</code></td>
+                      <td style={{ padding: '6px 10px', color: '#475569' }}>
+                        4 தனித்தனி Sheets கொண்ட முழுமையான தணிக்கை அறிக்கை: Sheet 1 (All Registered Bills), Sheet 2 (Route 1 Workflow Bills), Sheet 3 (Route 2 Paid Bills), Sheet 4 (Archived & Deleted Bills).
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
             </div>
           )}
 

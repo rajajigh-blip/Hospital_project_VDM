@@ -659,7 +659,107 @@ export default function BillingDbBackupView({
           </div>
         )}
 
-        {/* One-Click Backup Cards */}
+                {/* Tamil Specification Table Requested by User */}
+        <div style={{ backgroundColor: '#ffffff', borderRadius: '12px', border: '1.5px solid #cbd5e1', padding: '18px 22px', marginBottom: '22px', boxShadow: '0 2px 5px rgba(0,0,0,0.04)' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '14px', flexWrap: 'wrap', gap: '10px' }}>
+            <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: '800', color: '#0f172a', display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <Database size={20} color="#be185d" />
+              1-Click Database Backup பதிவிறக்க வசதிகள்
+            </h3>
+            <span style={{ fontSize: '0.82rem', color: '#64748b', fontWeight: '600' }}>
+              உடனடி பேக்கப் & மீட்டெடுப்பு விவரக்குறிப்பு (Disaster Recovery Spec)
+            </span>
+          </div>
+
+          <div style={{ overflowX: 'auto' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.88rem' }}>
+              <thead>
+                <tr style={{ backgroundColor: '#f8fafc', borderBottom: '2px solid #e2e8f0', textAlign: 'left' }}>
+                  <th style={{ padding: '12px 14px', fontWeight: '800', color: '#1e293b', width: '22%' }}>வடிவம்</th>
+                  <th style={{ padding: '12px 14px', fontWeight: '800', color: '#1e293b', width: '15%' }}>கோப்பு வகை</th>
+                  <th style={{ padding: '12px 14px', fontWeight: '800', color: '#1e293b' }}>பயன்</th>
+                  <th style={{ padding: '12px 14px', fontWeight: '800', color: '#1e293b', textAlign: 'center', width: '18%' }}>1-Click பதிவிறக்கம்</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr style={{ borderBottom: '1px solid #f1f5f9' }}>
+                  <td style={{ padding: '14px', fontWeight: '700', color: '#be185d' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <FileCode size={20} /> SQL Dump
+                    </div>
+                  </td>
+                  <td style={{ padding: '14px' }}>
+                    <span style={{ backgroundColor: '#fdf2f8', color: '#be185d', fontWeight: '800', padding: '4px 10px', borderRadius: '6px', fontSize: '0.82rem' }}>.sql</span>
+                  </td>
+                  <td style={{ padding: '14px', color: '#334155', lineHeight: 1.55 }}>
+                    <code>new_bill_detail</code>, <code>paid_bill</code>, <code>deleted_bill</code> போன்ற அட்டவணைகளுக்கான நேரடி INSERT INTO வினவல்கள். கணினி பழுதானாலோ சர்வர் மாறினாலோ 1 நிமிடத்தில் முழு டேட்டாபேஸையும் மீட்டெடுக்கலாம்.
+                  </td>
+                  <td style={{ padding: '14px', textAlign: 'center' }}>
+                    <button 
+                      onClick={handleDownloadSQL}
+                      disabled={downloading === 'sql'}
+                      style={{ padding: '8px 14px', background: 'linear-gradient(135deg, #be185d 0%, #831843 100%)', color: 'white', border: 'none', borderRadius: '6px', fontWeight: '700', cursor: 'pointer', fontSize: '0.84rem', display: 'inline-flex', alignItems: 'center', gap: '6px', boxShadow: '0 2px 4px rgba(190, 24, 93, 0.25)' }}
+                    >
+                      <DownloadCloud size={15} /> {downloading === 'sql' ? 'Generating...' : 'Download .SQL'}
+                    </button>
+                  </td>
+                </tr>
+
+                <tr style={{ borderBottom: '1px solid #f1f5f9' }}>
+                  <td style={{ padding: '14px', fontWeight: '700', color: '#0284c7' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <FileText size={20} /> JSON Master Archive
+                    </div>
+                  </td>
+                  <td style={{ padding: '14px' }}>
+                    <span style={{ backgroundColor: '#e0f2fe', color: '#0284c7', fontWeight: '800', padding: '4px 10px', borderRadius: '6px', fontSize: '0.82rem' }}>.json</span>
+                  </td>
+                  <td style={{ padding: '14px', color: '#334155', lineHeight: 1.55 }}>
+                    அனைத்து பில்கள், அவற்றின் தற்போதைய Workflow நிலை (SO 1-5, Record Clerk, Assistants A1-A4, Superintendent, JAO, BSO), தொகைகள் மற்றும் நேர முத்திரைகள் (Timestamps) கொண்ட முழுமையான கிளவுட் பேக்கப்.
+                  </td>
+                  <td style={{ padding: '14px', textAlign: 'center' }}>
+                    <button 
+                      onClick={handleDownloadJSON}
+                      disabled={downloading === 'json'}
+                      style={{ padding: '8px 14px', background: 'linear-gradient(135deg, #0284c7 0%, #0369a1 100%)', color: 'white', border: 'none', borderRadius: '6px', fontWeight: '700', cursor: 'pointer', fontSize: '0.84rem', display: 'inline-flex', alignItems: 'center', gap: '6px', boxShadow: '0 2px 4px rgba(2, 132, 199, 0.25)' }}
+                    >
+                      <DownloadCloud size={15} /> {downloading === 'json' ? 'Generating...' : 'Download .JSON'}
+                    </button>
+                  </td>
+                </tr>
+
+                <tr>
+                  <td style={{ padding: '14px', fontWeight: '700', color: '#059669' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <FileSpreadsheet size={20} /> Master Excel Sheet
+                    </div>
+                  </td>
+                  <td style={{ padding: '14px' }}>
+                    <span style={{ backgroundColor: '#ecfdf5', color: '#059669', fontWeight: '800', padding: '4px 10px', borderRadius: '6px', fontSize: '0.82rem' }}>.xlsx</span>
+                  </td>
+                  <td style={{ padding: '14px', color: '#334155', lineHeight: 1.55 }}>
+                    4 தனித்தனி Sheets கொண்ட முழுமையான தணிக்கை (Audit) அறிக்கை:<br/>
+                    • <strong>Sheet 1:</strong> All Registered Bills (அனைத்து பில்கள் விவரம்)<br/>
+                    • <strong>Sheet 2:</strong> Route 1 - Workflow Bills (SO, RC, Assistants, JAO பரிசீலனை பில்கள்)<br/>
+                    • <strong>Sheet 3:</strong> Route 2 - Final Paid Bills (BSO & Paid பில்கள்)<br/>
+                    • <strong>Sheet 4:</strong> Archived & Deleted Bills (நீக்கப்பட்ட பில்கள் தணிக்கை விவரம்)
+                  </td>
+                  <td style={{ padding: '14px', textAlign: 'center' }}>
+                    <button 
+                      onClick={handleDownloadExcel}
+                      disabled={downloading === 'excel'}
+                      style={{ padding: '8px 14px', background: 'linear-gradient(135deg, #059669 0%, #047857 100%)', color: 'white', border: 'none', borderRadius: '6px', fontWeight: '700', cursor: 'pointer', fontSize: '0.84rem', display: 'inline-flex', alignItems: 'center', gap: '6px', boxShadow: '0 2px 4px rgba(5, 150, 105, 0.25)' }}
+                    >
+                      <DownloadCloud size={15} /> {downloading === 'excel' ? 'Exporting...' : 'Download .XLSX'}
+                    </button>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+{/* One-Click Backup Cards */}
         <div className="db-download-grid">
           {/* SQL Card */}
           <div className="db-card sql-card" style={{ borderTop: '4px solid #be185d' }}>
