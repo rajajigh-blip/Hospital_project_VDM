@@ -6,6 +6,7 @@ import autoTable from 'jspdf-autotable';
 import { useTranslation } from 'react-i18next';
 import './LedgerView.css'; 
 import CashBookEntryForm from './CashBookEntryForm';
+import StrictDateInput from './StrictDateInput';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
 
@@ -198,13 +199,23 @@ const CashBookRegister = () => {
         </div>
           <div className="ledger-header-metrics">
             <div className="metric" style={{ display: 'flex', alignItems: 'center', gap: '15px' }}>
-              <div style={{ display: 'flex', alignItems: 'center' }}>
-                <strong style={{ fontSize: '1.5rem' }}>{t('from', 'From')}:</strong> 
-                <input type="date" value={startDate} onChange={e => setStartDate(e.target.value)} style={{border: '1px solid #ccc', borderRadius: '4px', padding: '8px 12px', marginLeft: '10px', fontSize: '1.5rem'}} />
+              <div style={{ display: 'flex', alignItems: 'center', width: '260px' }}>
+                <strong style={{ fontSize: '1.2rem', marginRight: '8px' }}>{t('from', 'From')}:</strong> 
+                <StrictDateInput 
+                  name="startDate" 
+                  value={startDate} 
+                  onChange={e => setStartDate(e.target.value)} 
+                  style={{ border: '1px solid #ccc', borderRadius: '4px', padding: '6px 12px', fontSize: '1.1rem' }} 
+                />
               </div>
-              <div style={{ display: 'flex', alignItems: 'center' }}>
-                <strong style={{ fontSize: '1.5rem' }}>{t('to', 'To')}:</strong> 
-                <input type="date" value={endDate} onChange={e => setEndDate(e.target.value)} style={{border: '1px solid #ccc', borderRadius: '4px', padding: '8px 12px', marginLeft: '10px', fontSize: '1.5rem'}} />
+              <div style={{ display: 'flex', alignItems: 'center', width: '260px' }}>
+                <strong style={{ fontSize: '1.2rem', marginRight: '8px' }}>{t('to', 'To')}:</strong> 
+                <StrictDateInput 
+                  name="endDate" 
+                  value={endDate} 
+                  onChange={e => setEndDate(e.target.value)} 
+                  style={{ border: '1px solid #ccc', borderRadius: '4px', padding: '6px 12px', fontSize: '1.1rem' }} 
+                />
               </div>
               <button 
                 onClick={() => fetchMasterData()} 

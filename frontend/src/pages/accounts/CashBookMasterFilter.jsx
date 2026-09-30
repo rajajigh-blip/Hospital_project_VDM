@@ -7,6 +7,7 @@ import * as XLSX from 'xlsx';
 import jsPDF from 'jspdf';
 import 'jspdf-autotable';
 import CashBookEntryForm from './CashBookEntryForm';
+import StrictDateInput from './StrictDateInput';
 import './AccountsDashboard.css';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
@@ -20,17 +21,21 @@ const formatDateDMY = (dateVal) => {
   if (!dateVal) return '-';
   const str = String(dateVal).trim();
   if (!str || str === '-') return '-';
-  if (/^\d{2}-\d{2}-\d{4}$/.test(str)) return str;
+  if (/^\d{2}\/\d{2}\/\d{4}$/.test(str)) return str;
+  if (/^\d{2}-\d{2}-\d{4}$/.test(str)) {
+    const [d, m, y] = str.split('-');
+    return `${d}/${m}/${y}`;
+  }
   if (/^\d{4}-\d{2}-\d{2}/.test(str)) {
     const [y, m, d] = str.slice(0, 10).split('-');
-    return `${d}-${m}-${y}`;
+    return `${d}/${m}/${y}`;
   }
   const d = new Date(str);
   if (isNaN(d.getTime())) return str;
   const day = String(d.getDate()).padStart(2, '0');
   const month = String(d.getMonth() + 1).padStart(2, '0');
   const year = d.getFullYear();
-  return `${day}-${month}-${year}`;
+  return `${day}/${month}/${year}`;
 };
 
 export const getCleanParticulars = (tx, activeLedgerName) => {
@@ -1504,11 +1509,11 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
             <label style={{ fontSize: '0.95rem', fontWeight: '700', color: '#0f172a', marginBottom: '6px', display: 'flex', alignItems: 'center', gap: '6px' }}>
               <Calendar size={15} color="#2563eb" /> From Date
             </label>
-            <input 
-              type="date" 
-              className="form-control" 
+            <StrictDateInput 
+              name="startDate"
               value={startDate} 
               onChange={e => setStartDate(e.target.value)}
+              className="form-control" 
               style={{ 
                 height: '44px', 
                 borderRadius: '8px', 
@@ -1517,7 +1522,7 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
                 fontWeight: '600', 
                 color: '#0f172a',
                 backgroundColor: '#ffffff',
-                padding: '0 12px',
+                padding: '0 36px 0 12px',
                 width: '100%'
               }}
             />
@@ -1528,11 +1533,11 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
             <label style={{ fontSize: '0.95rem', fontWeight: '700', color: '#0f172a', marginBottom: '6px', display: 'flex', alignItems: 'center', gap: '6px' }}>
               <Calendar size={15} color="#2563eb" /> To Date
             </label>
-            <input 
-              type="date" 
-              className="form-control" 
+            <StrictDateInput 
+              name="endDate"
               value={endDate} 
               onChange={e => setEndDate(e.target.value)}
+              className="form-control" 
               style={{ 
                 height: '44px', 
                 borderRadius: '8px', 
@@ -1541,7 +1546,7 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
                 fontWeight: '600', 
                 color: '#0f172a',
                 backgroundColor: '#ffffff',
-                padding: '0 12px',
+                padding: '0 36px 0 12px',
                 width: '100%'
               }}
             />

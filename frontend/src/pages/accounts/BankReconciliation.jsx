@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Calculator, CheckCircle, XCircle, AlertTriangle } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import './LedgerView.css';
+import StrictDateInput from './StrictDateInput';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
 
@@ -97,8 +98,8 @@ const BankReconciliation = () => {
         <div style={{ display: 'flex', gap: '20px', alignItems: 'flex-end', marginBottom: '40px' }}>
           <div style={{ flex: 1 }}>
             <label style={{ display: 'block', fontWeight: 'bold', marginBottom: '8px', color: '#334155' }}>As On Date</label>
-            <input 
-              type="date" 
+            <StrictDateInput 
+              name="targetDate" 
               value={targetDate} 
               onChange={(e) => setTargetDate(e.target.value)} 
               style={{ width: '100%', padding: '12px', borderRadius: '4px', border: '1px solid #cbd5e1', fontSize: '1.1rem' }}

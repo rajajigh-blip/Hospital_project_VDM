@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Save, PlusCircle, CheckCircle, AlertCircle } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import './LedgerView.css';
+import StrictDateInput from './StrictDateInput';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
 
@@ -178,8 +179,7 @@ const LedgerEntry = () => {
             {/* Date */}
             <div style={{ flex: 1 }}>
               <label style={{ display: 'block', fontWeight: 'bold', marginBottom: '8px', color: '#334155' }}>Date <span style={{color: 'red'}}>*</span></label>
-              <input 
-                type="date" 
+              <StrictDateInput 
                 name="transactionDate" 
                 value={formData.transactionDate} 
                 onChange={handleInputChange} 

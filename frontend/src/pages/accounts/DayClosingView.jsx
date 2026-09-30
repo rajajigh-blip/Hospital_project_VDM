@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Lock, CheckCircle2, AlertCircle, RefreshCw, History } from 'lucide-react';
 import './LedgerView.css';
+import StrictDateInput from './StrictDateInput';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
 
@@ -102,10 +103,10 @@ const DayClosingView = () => {
         
         {/* Date Selector */}
         <div style={{ display: 'flex', gap: '20px', alignItems: 'center', marginBottom: '25px', backgroundColor: '#f8fafc', padding: '15px', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
-          <div>
+          <div style={{ width: '220px' }}>
             <label style={{ display: 'block', fontWeight: 'bold', marginBottom: '5px', color: '#334155' }}>Select Settlement Date:</label>
-            <input 
-              type="date"
+            <StrictDateInput 
+              name="closingDate"
               value={closingDate}
               onChange={(e) => setClosingDate(e.target.value)}
               style={{ padding: '8px 12px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '1rem' }}

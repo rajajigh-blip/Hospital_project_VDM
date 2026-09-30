@@ -1,139 +1,315 @@
-import React, { useRef } from 'react';
+import React, { useState, useEffect, useRef, useImperativeHandle, forwardRef } from 'react';
 import { Calendar } from 'lucide-react';
 
 /**
- * StrictDateInput Component
- * Strictly enforces DD-MM-YYYY format only.
- * Allows direct typing (auto-formatting DD-MM-YYYY) and calendar picker sync.
+ * Converts various date formats (YYYY-MM-DD, DD-MM-YYYY, DD/MM/YYYY)
+ * to strictly display DD/MM/YYYY.
  */
-const StrictDateInput = ({ 
+export const toDisplayDDMMYYYY = (val) => {
+  if (!val) return '';
+  const s = String(val).trim();
+  if (/^\d{2}\/\d{2}\/\d{4}$/.test(s)) return s;
+  if (/^\d{2}-\d{2}-\d{4}$/.test(s)) {
+    const [d, m, y] = s.split('-');
+    return `${d}/${m}/${y}`;
+  }
+  if (/^\d{4}-\d{2}-\d{2}/.test(s)) {
+    const [y, m, d] = s.slice(0, 10).split('-');
+    return `${d}/${m}/${y}`;
+  }
+  return s;
+};
+
+/**
+ * Converts DD/MM/YYYY or DD-MM-YYYY to standard ISO YYYY-MM-DD.
+ */
+export const toISODate = (val) => {
+  if (!val) return '';
+  const s = String(val).trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  if (/^\d{2}\/\d{2}\/\d{4}$/.test(s)) {
+    const [d, m, y] = s.split('/');
+    return `${y}-${m}-${d}`;
+  }
+  if (/^\d{2}-\d{2}-\d{4}$/.test(s)) {
+    const [d, m, y] = s.split('-');
+    return `${y}-${m}-${d}`;
+  }
+  return '';
+};
+
+/**
+ * Validates whether a DD/MM/YYYY string represents a real calendar date.
+ */
+export const isValidDDMMYYYY = (str) => {
+  if (!/^\d{2}\/\d{2}\/\d{4}$/.test(str)) return false;
+  const [dStr, mStr, yStr] = str.split('/');
+  const day = parseInt(dStr, 10);
+  const month = parseInt(mStr, 10);
+  const year = parseInt(yStr, 10);
+  if (month < 1 || month > 12) return false;
+  if (year < 1900 || year > 2100) return false;
+  const maxDays = new Date(year, month, 0).getDate();
+  return day >= 1 && day <= maxDays;
+};
+
+/**
+ * StrictDateInput Component
+ * 
+ * Solves the browser locale issue where <input type="date"> renders as MM/DD/YYYY
+ * on computers with US Windows/browser settings.
+ * 
+ * Features:
+ * 1. Displays strictly in DD/MM/YYYY format across all computers, OSes, and browsers.
+ * 2. Background placeholder is strictly 'dd/mm/yyyy'.
+ * 3. Enforces DD/MM/YYYY typing method with auto-slashing mask.
+ * 4. Interactive calendar picker button with popup sync.
+ * 5. Passes standard ISO (YYYY-MM-DD) to onChange for backend SQL compatibility.
+ */
+const StrictDateInput = forwardRef(({ 
   value = '', 
   onChange, 
   onKeyDown,
-  name, 
+  onBlur,
+  name = 'date', 
   id, 
-  placeholder = 'dd-mm-yyyy', 
+  placeholder = 'dd/mm/yyyy', 
   required = false, 
+  disabled = false,
   className = '',
+  style = {},
+  containerStyle = {},
   tabIndex
-}) => {
-  const hiddenNativeDateRef = useRef(null);
+}, ref) => {
+  const textInputRef = useRef(null);
+  const nativePickerRef = useRef(null);
 
-  // Convert standard YYYY-MM-DD or DD-MM-YYYY to display DD-MM-YYYY
-  const toDisplayFormat = (val) => {
-    if (!val) return '';
-    // If val is YYYY-MM-DD
-    if (/^\d{4}-\d{2}-\d{2}$/.test(val)) {
-      const [y, m, d] = val.split('-');
-      return `${d}-${m}-${y}`;
-    }
-    return val;
-  };
+  // Expose focus/select/DOM node to parent ref
+  useImperativeHandle(ref, () => textInputRef.current);
 
-  // Convert DD-MM-YYYY to YYYY-MM-DD for native input
-  const toNativeFormat = (val) => {
-    if (!val) return '';
-    if (/^\d{2}-\d{2}-\d{4}$/.test(val)) {
-      const [d, m, y] = val.split('-');
-      return `${y}-${m}-${d}`;
-    }
-    if (/^\d{4}-\d{2}-\d{2}$/.test(val)) {
-      return val;
-    }
-    return '';
-  };
+  // Local state for the displayed text (always DD/MM/YYYY)
+  const [displayValue, setDisplayValue] = useState(() => toDisplayDDMMYYYY(value));
 
-  const displayVal = toDisplayFormat(value);
+  // Keep display synchronized when parent changes value externally
+  useEffect(() => {
+    setDisplayValue(toDisplayDDMMYYYY(value));
+  }, [value]);
 
-  // Auto-mask typing to enforce DD-MM-YYYY
+  // Compute ISO string for the hidden native date picker
+  const currentIso = toISODate(value) || toISODate(displayValue) || '';
+
+  // Direct typing with auto-masking
   const handleTextChange = (e) => {
-    let raw = e.target.value.replace(/[^\d-]/g, '');
-    // If typing digits without hyphens
-    const digits = raw.replace(/\D/g, '');
-    let formatted = digits;
-    if (digits.length > 2 && digits.length <= 4) {
-      formatted = `${digits.slice(0, 2)}-${digits.slice(2)}`;
-    } else if (digits.length > 4) {
-      formatted = `${digits.slice(0, 2)}-${digits.slice(2, 4)}-${digits.slice(4, 8)}`;
-    }
+    const rawInput = e.target.value;
     
-    if (onChange) {
-      // Send formatted DD-MM-YYYY
-      onChange({
-        target: {
-          name: name,
-          value: formatted
-        }
-      });
+    // Allow digits and slashes/hyphens only
+    const cleanChars = rawInput.replace(/[^\d/-]/g, '').replace(/-/g, '/');
+    const digitsOnly = cleanChars.replace(/\D/g, '').slice(0, 8);
+    
+    let formatted = '';
+    if (digitsOnly.length === 0) {
+      formatted = '';
+    } else if (digitsOnly.length <= 2) {
+      formatted = digitsOnly;
+      if (digitsOnly.length === 2 && (cleanChars.endsWith('/') || rawInput.length === 3)) {
+        formatted += '/';
+      }
+    } else if (digitsOnly.length <= 4) {
+      formatted = `${digitsOnly.slice(0, 2)}/${digitsOnly.slice(2)}`;
+      if (digitsOnly.length === 4 && (cleanChars.endsWith('/') || rawInput.length === 6)) {
+        formatted += '/';
+      }
+    } else {
+      formatted = `${digitsOnly.slice(0, 2)}/${digitsOnly.slice(2, 4)}/${digitsOnly.slice(4, 8)}`;
     }
-  };
 
-  // Native date picker selection
-  const handleNativeDateChange = (e) => {
-    const rawNative = e.target.value; // YYYY-MM-DD
-    if (rawNative) {
-      const [y, m, d] = rawNative.split('-');
-      const ddmmyyyy = `${d}-${m}-${y}`;
+    setDisplayValue(formatted);
+
+    // If empty, notify parent of clear
+    if (formatted === '') {
       if (onChange) {
         onChange({
           target: {
             name: name,
-            value: ddmmyyyy
+            value: '',
+            displayValue: ''
+          }
+        });
+      }
+      return;
+    }
+
+    // If complete date (10 chars e.g. 30/09/2026) and valid, notify parent with ISO
+    if (formatted.length === 10 && isValidDDMMYYYY(formatted)) {
+      const iso = toISODate(formatted);
+      if (onChange) {
+        onChange({
+          target: {
+            name: name,
+            value: iso,
+            displayValue: formatted
           }
         });
       }
     }
   };
 
-  const openPicker = () => {
-    if (hiddenNativeDateRef.current) {
-      if (typeof hiddenNativeDateRef.current.showPicker === 'function') {
-        hiddenNativeDateRef.current.showPicker();
-      } else {
-        hiddenNativeDateRef.current.focus();
-        hiddenNativeDateRef.current.click();
+  // On blur, pad single-digit entries (e.g. 1/7/2026 -> 01/07/2026) or revert invalid
+  const handleInputBlur = (e) => {
+    let cur = displayValue.trim();
+    if (cur) {
+      // Check if user entered something like 1/7/2026 or 1-7-2026
+      const parts = cur.split(/[/ -]/).filter(Boolean);
+      if (parts.length === 3) {
+        const d = parts[0].padStart(2, '0');
+        const m = parts[1].padStart(2, '0');
+        let y = parts[2];
+        if (y.length === 2) y = `20${y}`;
+        const candidate = `${d}/${m}/${y}`;
+        if (isValidDDMMYYYY(candidate)) {
+          setDisplayValue(candidate);
+          const iso = toISODate(candidate);
+          if (onChange) {
+            onChange({
+              target: {
+                name: name,
+                value: iso,
+                displayValue: candidate
+              }
+            });
+          }
+          if (onBlur) onBlur(e);
+          return;
+        }
+      }
+
+      // If invalid and not a complete date, reset to last valid prop value
+      if (!isValidDDMMYYYY(cur)) {
+        setDisplayValue(toDisplayDDMMYYYY(value));
+      }
+    }
+
+    if (onBlur) onBlur(e);
+  };
+
+  // Calendar picker selection handler
+  const handleNativeDateChange = (e) => {
+    const iso = e.target.value; // YYYY-MM-DD
+    if (iso) {
+      const dmy = toDisplayDDMMYYYY(iso);
+      setDisplayValue(dmy);
+      if (onChange) {
+        onChange({
+          target: {
+            name: name,
+            value: iso,
+            displayValue: dmy
+          }
+        });
       }
     }
   };
 
+  const openCalendarPicker = () => {
+    if (nativePickerRef.current) {
+      if (typeof nativePickerRef.current.showPicker === 'function') {
+        try {
+          nativePickerRef.current.showPicker();
+          return;
+        } catch (_) {}
+      }
+      nativePickerRef.current.focus();
+      nativePickerRef.current.click();
+    }
+  };
+
   return (
-    <div className={`strict-date-input-wrap ${className}`}>
+    <div 
+      className="strict-date-container" 
+      style={{
+        position: 'relative',
+        display: 'flex',
+        alignItems: 'center',
+        width: '100%',
+        boxSizing: 'border-box',
+        ...containerStyle
+      }}
+    >
       <input
+        ref={textInputRef}
         type="text"
         id={id}
         name={name}
-        value={displayVal}
+        value={displayValue}
         placeholder={placeholder}
         required={required}
+        disabled={disabled}
         maxLength={10}
         onChange={handleTextChange}
         onKeyDown={onKeyDown}
+        onBlur={handleInputBlur}
         tabIndex={tabIndex}
-        className="strict-date-input"
         autoComplete="off"
+        className={className}
+        style={{
+          width: '100%',
+          paddingRight: '36px',
+          boxSizing: 'border-box',
+          ...style
+        }}
       />
-      <button 
-        type="button" 
-        className="strict-date-calendar-btn"
-        onClick={openPicker}
+
+      {/* Visual Calendar Icon */}
+      <button
+        type="button"
         tabIndex={-1}
-        title="Open calendar (DD-MM-YYYY)"
+        onClick={openCalendarPicker}
+        title="Open Calendar (dd/mm/yyyy)"
+        style={{
+          position: 'absolute',
+          right: '8px',
+          top: '50%',
+          transform: 'translateY(-50%)',
+          background: 'none',
+          border: 'none',
+          padding: '2px',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          cursor: disabled ? 'not-allowed' : 'pointer',
+          color: '#64748b',
+          zIndex: 2
+        }}
       >
-        <Calendar size={16} />
+        <Calendar size={18} />
       </button>
 
-      {/* Invisible HTML5 date picker for easy calendar popup */}
+      {/* Invisible HTML5 date picker positioned over button for native click popup */}
       <input
         type="date"
-        ref={hiddenNativeDateRef}
-        value={toNativeFormat(displayVal)}
+        ref={nativePickerRef}
+        value={currentIso}
         onChange={handleNativeDateChange}
         tabIndex={-1}
         aria-hidden="true"
-        className="strict-date-native-hidden"
+        disabled={disabled}
+        style={{
+          position: 'absolute',
+          right: '4px',
+          top: '0',
+          width: '32px',
+          height: '100%',
+          opacity: 0,
+          cursor: disabled ? 'not-allowed' : 'pointer',
+          zIndex: 3,
+          border: 'none',
+          background: 'transparent'
+        }}
       />
     </div>
   );
-};
+});
+
+StrictDateInput.displayName = 'StrictDateInput';
 
 export default StrictDateInput;

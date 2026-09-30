@@ -6,6 +6,7 @@ import autoTable from 'jspdf-autotable';
 import { useTranslation } from 'react-i18next';
 import './LedgerView.css';
 import './DailyAbstractReport.css';
+import StrictDateInput from './StrictDateInput';
 
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org').trim().replace(/[\r\n]/g, '');
 
@@ -24,17 +25,21 @@ const formatDateDMY = (dateVal) => {
   if (!dateVal) return '-';
   const str = String(dateVal).trim();
   if (!str || str === '-') return '-';
-  if (/^\d{2}-\d{2}-\d{4}$/.test(str)) return str;
+  if (/^\d{2}\/\d{2}\/\d{4}$/.test(str)) return str;
+  if (/^\d{2}-\d{2}-\d{4}$/.test(str)) {
+    const [d, m, y] = str.split('-');
+    return `${d}/${m}/${y}`;
+  }
   if (/^\d{4}-\d{2}-\d{2}/.test(str)) {
     const [y, m, d] = str.slice(0, 10).split('-');
-    return `${d}-${m}-${y}`;
+    return `${d}/${m}/${y}`;
   }
   const d = new Date(str);
   if (isNaN(d.getTime())) return str;
   const day = String(d.getDate()).padStart(2, '0');
   const month = String(d.getMonth() + 1).padStart(2, '0');
   const year = d.getFullYear();
-  return `${day}-${month}-${year}`;
+  return `${day}/${month}/${year}`;
 };
 
 const normalizeDate = (dateVal) => {
@@ -974,14 +979,13 @@ const AbstractView = ({ reportType = 'Daily Abstract' }) => {
       <div className="daily-abstract-topbar">
         <div className="daily-abstract-controls">
           <strong>{t('as_on_date', 'As on Date')}:</strong>
-          <input 
-            type="date" 
-            value={normalizeDate(asOnDate) || asOnDate} 
-            onChange={e => setAsOnDate(e.target.value)} 
-          />
-          <span style={{ fontWeight: '700', color: '#0e4b8a', fontSize: '13px' }}>
-            ({formatDateDMY(asOnDate)})
-          </span>
+          <div style={{ width: '180px' }}>
+            <StrictDateInput 
+              name="asOnDate"
+              value={normalizeDate(asOnDate) || asOnDate} 
+              onChange={e => setAsOnDate(e.target.value)} 
+            />
+          </div>
           <button 
             className="daily-abstract-btn-run"
             onClick={fetchAbstract} 

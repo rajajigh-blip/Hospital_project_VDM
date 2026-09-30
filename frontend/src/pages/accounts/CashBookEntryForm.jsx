@@ -27,6 +27,7 @@ import {
 } from 'lucide-react';
 import './CashBookEntryModal.css';
 import LiveLedgerReport from './LiveLedgerReport';
+import StrictDateInput from './StrictDateInput';
 import { GHVDM_CASH_FLOW_STORAGE_KEY, DUE_SHEET_STORAGE_KEY } from './accountsConstants';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
@@ -2078,8 +2079,7 @@ export default function CashBookEntryForm({
                 <div style={{ fontSize: '0.74rem', color: '#64748b' }}>Select once per session</div>
               </div>
               <div className="cb-control-wrap">
-                <input 
-                  type="date" 
+                <StrictDateInput 
                   ref={dateInputRef}
                   name="date"
                   value={formData.date} 
@@ -2253,8 +2253,7 @@ export default function CashBookEntryForm({
                 <div style={{ fontSize: '0.74rem', color: '#64748b' }}>Select once per session (Preserved on save)</div>
               </div>
               <div className="cb-control-wrap">
-                <input 
-                  type="date" 
+                <StrictDateInput 
                   ref={chequeDateInputRef}
                   name="date"
                   value={formData.date} 
@@ -2329,8 +2328,7 @@ export default function CashBookEntryForm({
                 <div style={{ fontSize: '0.74rem', color: '#64748b' }}>Bank / Cheque issue date</div>
               </div>
               <div className="cb-control-wrap">
-                <input 
-                  type="date" 
+                <StrictDateInput 
                   ref={chequeBankDateInputRef}
                   name="chequeDate"
                   value={formData.chequeDate || ''} 
@@ -2488,8 +2486,7 @@ export default function CashBookEntryForm({
                 <div className="cb-field-label">Date <span className="cb-req-star">*</span></div>
               </div>
               <div className="cb-control-wrap">
-                <input 
-                  type="date" 
+                <StrictDateInput 
                   ref={firstInputRef}
                   name="date"
                   value={formData.date} 
@@ -2625,8 +2622,7 @@ export default function CashBookEntryForm({
                 <div className="cb-field-label">Bank Date <span className="cb-req-star">*</span></div>
               </div>
               <div className="cb-control-wrap">
-                <input 
-                  type="date" 
+                <StrictDateInput 
                   name="onlineBankDate"
                   value={formData.onlineBankDate} 
                   onChange={handleChange} 
@@ -2705,8 +2701,7 @@ export default function CashBookEntryForm({
                 <div className="cb-field-label">Deposit Date <span className="cb-req-star">*</span></div>
               </div>
               <div className="cb-control-wrap">
-                <input 
-                  type="date" 
+                <StrictDateInput 
                   ref={firstInputRef}
                   name="depositDate"
                   value={formData.depositDate} 
@@ -2930,8 +2925,7 @@ export default function CashBookEntryForm({
                 <div className="cb-field-label">Date <span className="cb-req-star">*</span></div>
               </div>
               <div className="cb-control-wrap">
-                <input 
-                  type="date" 
+                <StrictDateInput 
                   ref={firstInputRef}
                   name="dueSheetEntryDate"
                   value={formData.dueSheetEntryDate} 
