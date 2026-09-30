@@ -325,40 +325,51 @@ export const normalizeSectionTag = (sec) => {
 };
 
 export const formatBatchNumber = (batchNo) => {
-  if (!batchNo || typeof batchNo !== 'string') return batchNo || '';
+  if (!batchNo || typeof batchNo !== 'string') return '';
   let trimmed = batchNo.trim();
-  if (!trimmed || trimmed === '-' || trimmed === '—' || trimmed === 'null') return '';
+  if (!trimmed || trimmed === '-' || trimmed === '—' || trimmed === 'null' || trimmed === 'NIL' || trimmed === 'undefined') return '';
 
-  // 1. Exact user format: "Batch No:1/2026-B1" or "Batch No: 1/2026-B1"
-  const exactMatch = trimmed.match(/^Batch No:\s*(\d+)\/(\d{4})-([A-Za-z0-9_]+)/i);
-  if (exactMatch) {
-    return `Batch No:${exactMatch[1]}/${exactMatch[2]}-${normalizeSectionTag(exactMatch[3])}`;
+  // Clean out repeated "Batch No:" or "Batch No." prefixes
+  while (/^Batch\s*No:?\s*/i.test(trimmed) || /^Batch\s*No\.?\s*/i.test(trimmed)) {
+    trimmed = trimmed.replace(/^Batch\s*No:?\s*/i, '').replace(/^Batch\s*No\.?\s*/i, '').trim();
+  }
+  if (!trimmed || trimmed === '-' || trimmed === '—' || trimmed === 'null' || trimmed === 'NIL') return '';
+
+  const upper = trimmed.toUpperCase();
+  // Batch numbers can ONLY be created by B1, B2, B3, CMCHIS.
+  // Strictly reject fake batches: MASTER, RC, RECORD, SO, OS, JAO, and auto-generated 1/2026-A1 / 1/2026-B1
+  if (
+    upper.includes('MASTER') ||
+    upper.includes('RC') ||
+    upper.includes('RECORD') ||
+    upper.includes('SO') ||
+    upper.includes('OS') ||
+    upper.includes('JAO') ||
+    upper === '1/2026-A1' ||
+    upper === '1/2026-B1'
+  ) {
+    return '';
   }
 
-  // 2. Format without "Batch No:" like "1/2026-B1"
+  // 1. Exact format: "1/2026-B1" or "2/2026-B2" or "3/2026-CMCHIS"
   const slashMatch = trimmed.match(/^(\d+)\/(\d{4})-([A-Za-z0-9_]+)/i);
   if (slashMatch) {
-    return `Batch No:${slashMatch[1]}/${slashMatch[2]}-${normalizeSectionTag(slashMatch[3])}`;
+    const sec = normalizeSectionTag(slashMatch[3]);
+    if (!['B1', 'B2', 'B3', 'CMCHIS'].includes(sec)) return '';
+    return `Batch No:${slashMatch[1]}/${slashMatch[2]}-${sec}`;
   }
 
-  // 3. Legacy format: "A1-Batch No.1-₹..." or "A1-1-..." or "A1-Batch No.1" or "B1-Batch No.1"
+  // 2. Legacy format: "B1-Batch No.1-..." or "B2-2-..."
   const legacyMatch = trimmed.match(/^([A-Za-z0-9_]+)(?:-Batch No\.|\/|-)(\d+)(?:\/(\d{4}))?(?:-₹?.*)?$/i);
   if (legacyMatch) {
     const [, rawPrefix, seq, yr] = legacyMatch;
+    const sec = normalizeSectionTag(rawPrefix);
+    if (!['B1', 'B2', 'B3', 'CMCHIS'].includes(sec)) return '';
     const currentYear = yr || new Date().getFullYear();
-    const prefix = normalizeSectionTag(rawPrefix);
-    return `Batch No:${seq}/${currentYear}-${prefix}`;
+    return `Batch No:${seq}/${currentYear}-${sec}`;
   }
 
-  // 4. Fallback for "Batch No: 1" or "Batch No.1"
-  const simpleMatch = trimmed.match(/Batch(?:[ _]No\.?|[ _-]No:?|[ -])\s*(\d+)/i);
-  if (simpleMatch) {
-    const seq = simpleMatch[1];
-    const currentYear = new Date().getFullYear();
-    return `Batch No:${seq}/${currentYear}-B1`;
-  }
-
-  return trimmed;
+  return '';
 };
 
 // Global continuous Batch Sequence fetcher across the entire hospital
@@ -386,6 +397,8 @@ export const fetchGlobalBatchSequence = async (asstPrefix, localBills = []) => {
   const parseBatchString = (bNo) => {
     if (!bNo || typeof bNo !== 'string') return;
     const str = bNo.trim();
+    const upper = str.toUpperCase();
+    if (upper.includes('MASTER') || upper.includes('RC') || upper.includes('RECORD') || upper.includes('SO') || upper.includes('OS') || upper.includes('JAO')) return;
     const m1 = str.match(/Batch\s*No:?\s*(\d+)\/\d{4}/i) || str.match(/^(\d+)\/\d{4}/i);
     if (m1) {
       const num = parseInt(m1[1], 10);
@@ -2254,15 +2267,9 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         // Retrieve jaoForwarded IDs from storage
         let jaoForwardedStorage = new Set();
         try {
-          let rawJaoList = JSON.parse(localStorage.getItem('hospital_jao_forwarded_ids') || '[]');
-          let filteredJaoList = rawJaoList.filter(id => !purgedLegacyRegs.has(String(id).trim()) && !purgedLegacyIds.has(String(id).trim()) && !purgedLegacyIds.has(Number(id)));
-          if (filteredJaoList.length !== rawJaoList.length) {
-            localStorage.setItem('hospital_jao_forwarded_ids', JSON.stringify(filteredJaoList));
-          }
-          jaoForwardedStorage = new Set(filteredJaoList);
-        } catch (e) {
-          jaoForwardedStorage = new Set();
-        }
+          // Purge phantom / auto-generated JAO forwarded IDs
+          localStorage.removeItem('hospital_jao_forwarded_ids');
+        } catch (e) {}
 
         // Cleanup local storage deleted IDs if they contain small table-local IDs
         try {
@@ -2280,7 +2287,20 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
           let modified = false;
           Object.keys(forwardedMap).forEach(k => {
             const val = forwardedMap[k];
+            const bNo = val?.batchNo ? String(val.batchNo).toUpperCase() : '';
+            const isFake = bNo.includes('MASTER') || 
+                           bNo.includes('RC') || 
+                           bNo.includes('RECORD') || 
+                           bNo.includes('SO') || 
+                           bNo.includes('OS') || 
+                           bNo.includes('JAO') || 
+                           bNo === 'BATCH NO:1/2026-A1' || 
+                           bNo === 'BATCH NO:1/2026-B1' ||
+                           bNo === '1/2026-A1' || 
+                           bNo === '1/2026-B1' ||
+                           val?.status === 'FORWARDED_TO_JAO';
             if (
+              isFake ||
               purgedLegacyRegs.has(k) ||
               purgedLegacyIds.has(k) ||
               k.includes('CMCHIS-25-10') ||
@@ -2314,9 +2334,45 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
               if (saved.targetAssistant) merged.targetAssistant = saved.targetAssistant;
             }
           }
-          if ((bIdStr && jaoForwardedStorage.has(bIdStr)) || (bRegStr && jaoForwardedStorage.has(bRegStr))) {
-            merged.status = 'FORWARDED_TO_JAO';
+
+          // Format & validate batch number
+          const validBatch = formatBatchNumber(merged.batchNo);
+          if (!validBatch) {
+            merged.batchNo = null;
+          } else {
+            merged.batchNo = validBatch;
           }
+
+          // If no valid batch, it CANNOT be at JAO or Superintendent stage
+          if (!merged.batchNo) {
+            if (merged.status === 'FORWARDED_TO_JAO' || merged.status === 'FORWARDED_TO_OS' || merged.status === 'FORWARDED_TO_SUPERINTENDENT') {
+              if (merged.assistantTypeSource === 'RC' || merged.sourceAssistant === 'RC') {
+                merged.status = 'FORWARDED_TO_RECORD_CLERK';
+                merged.targetAssistant = 'RC';
+              } else if (merged.assistantTypeSource === 'A1' || merged.sourceAssistant === 'A1') {
+                merged.status = 'ACTIVE';
+                merged.targetAssistant = 'A1';
+              } else if (merged.assistantTypeSource === 'A2' || merged.sourceAssistant === 'A2') {
+                merged.status = 'ACTIVE';
+                merged.targetAssistant = 'A2';
+              } else if (merged.assistantTypeSource === 'A3' || merged.sourceAssistant === 'A3') {
+                merged.status = 'ACTIVE';
+                merged.targetAssistant = 'A3';
+              } else if (merged.assistantTypeSource === 'CMCHIS' || merged.assistantTypeSource === 'A4' || merged.sourceAssistant === 'CMCHIS') {
+                merged.status = 'ACTIVE';
+                merged.targetAssistant = 'CMCHIS';
+              } else {
+                merged.status = 'ACTIVE';
+              }
+            }
+          }
+
+          // RC bills always belong in RC unless legitimately forwarded to an assistant
+          if (merged.assistantTypeSource === 'RC' && (!merged.status || merged.status === 'ACTIVE' || merged.status === 'PENDING')) {
+            merged.status = 'FORWARDED_TO_RECORD_CLERK';
+            merged.targetAssistant = 'RC';
+          }
+
           return merged;
         });
 
@@ -2396,10 +2452,10 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
           } else if (['OS', 'OS_VERIFIER', 'SD', 'DO', 'SUPERINTENDENT'].includes(typeToFetch)) {
             const st = String(b.status || '').toUpperCase();
             if (st.includes('RETURNED') || st.includes('PUSHED_BACK') || st.includes('PUSHBACK')) return false;
-            const hasValidBatch = b.batchNo && String(b.batchNo).trim() !== '' && String(b.batchNo).trim() !== 'null' && String(b.batchNo).trim() !== '—' && String(b.batchNo).trim() !== '-';
+            const validBatch = formatBatchNumber(b.batchNo);
             
-            // STRICT RULE: Superintendent Dashboard ONLY displays bills that have an assigned Batch entry
-            if (!hasValidBatch) {
+            // STRICT RULE: Superintendent Dashboard ONLY displays bills that have an assigned VALID Batch entry
+            if (!validBatch) {
               return false;
             }
             // Once forwarded to JAO or paid, MUST NOT appear in Superintendent pending tasks
@@ -3511,8 +3567,8 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
 
     if (isSuperintendent) {
       source = source.filter(b => {
-        const hasValidBatch = b.batchNo && String(b.batchNo).trim() !== '' && String(b.batchNo).trim() !== 'null' && String(b.batchNo).trim() !== '—' && String(b.batchNo).trim() !== '-';
-        return !!hasValidBatch;
+        const validBatch = formatBatchNumber(b.batchNo);
+        return !!validBatch;
       });
     }
 
@@ -7222,7 +7278,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                       <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
                         <span style={{ fontSize: '0.85rem', color: '#475569', fontWeight: '700' }}>Batch No (தொகுதி எண்):</span>
                         <span style={{ backgroundColor: '#1e3a8a', color: '#ffffff', padding: '0.2rem 0.65rem', borderRadius: '0.35rem', fontWeight: '900', fontSize: '0.88rem', letterSpacing: '0.3px' }}>
-                          🏷️ Batch No: {currentBatchLabel}
+                          🏷️ {currentBatchLabel?.startsWith('Batch No:') ? currentBatchLabel : `Batch No: ${currentBatchLabel}`}
                         </span>
                         <span style={{ backgroundColor: '#dbeafe', color: '#1e40af', padding: '0.2rem 0.6rem', borderRadius: '0.35rem', fontWeight: '800', fontSize: '0.85rem' }}>
                           📋 {filteredBills.length} Bills
@@ -7509,7 +7565,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                               width: 'fit-content',
                               boxShadow: '0 1px 2px rgba(30, 64, 175, 0.05)'
                             }}>
-                              🏷️ Batch No: {bBatchNo}
+                              🏷️ {bBatchNo.startsWith('Batch No:') ? bBatchNo : `Batch No: ${bBatchNo}`}
                             </span>
                           )}
                           <span style={{ 
