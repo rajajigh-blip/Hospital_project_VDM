@@ -161,6 +161,43 @@ const formatStatusRdDate = (bill) => {
   return `NIL-${shortName}`;
 };
 
+export const getBillRdBadgeDate = (bill) => {
+  if (!bill) return 'Rd (dd/mm/yyyy)';
+  const candidates = [
+    bill.receivedDate,
+    bill.recordClerkRdDate,
+    bill.stockOfficerRdDate,
+    bill.assistantRdDate,
+    bill.superintendentRdDate,
+    bill.jaoRdDate,
+    bill.rdDate,
+    bill.lastReceivedDate,
+    bill.invoiceDate,
+    bill.createdAt
+  ];
+
+  for (const val of candidates) {
+    if (val && typeof val === 'string' && val.trim() !== '' && val.trim().toUpperCase() !== 'NIL' && val.trim().toUpperCase() !== 'NULL') {
+      const s = val.trim();
+      if (/^\d{4}-\d{1,2}-\d{1,2}/.test(s)) {
+        const parts = s.substring(0, 10).split('-');
+        const day = parts[2].padStart(2, '0');
+        const month = parts[1].padStart(2, '0');
+        const year = parts[0];
+        return `Rd (${day}/${month}/${year})`;
+      }
+      const m = s.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})/);
+      if (m) {
+        const day = m[1].padStart(2, '0');
+        const month = m[2].padStart(2, '0');
+        const year = m[3];
+        return `Rd (${day}/${month}/${year})`;
+      }
+    }
+  }
+  return 'Rd (dd/mm/yyyy)';
+};
+
 const PUSHBACK_DASHBOARD_OPTIONS = [
   { id: 'A1', label: 'Assistant-1 (A1)', stage: 'ASSISTANT_1' },
   { id: 'A2', label: 'Assistant-2 (A2)', stage: 'ASSISTANT_2' },
@@ -7578,39 +7615,39 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
                           {bill.status === 'REJECTED' ? (
                             <span style={{ backgroundColor: '#fee2e2', color: '#991b1b', padding: '0.25rem 0.6rem', borderRadius: '9999px', fontSize: '0.75rem', fontWeight: '700', whiteSpace: 'nowrap', display: 'inline-block', width: 'fit-content' }}>
-                              ❌ Rejected (நிராகரிக்கப்பட்டது)
+                              ❌ Rejected
                             </span>
                           ) : (bill.status === 'FORWARDED_TO_DISTRIBUTE' || bill.status === 'FORWARDED_TO_RC' || bill.status === 'FORWARDED_TO_RECORD_CLERK' || assistantType === 'RC') ? (
                             <span style={{ backgroundColor: '#f0fdf4', color: '#166534', border: '1px solid #bbf7d0', padding: '0.25rem 0.6rem', borderRadius: '9999px', fontSize: '0.75rem', fontWeight: '700', whiteSpace: 'nowrap', display: 'inline-block', width: 'fit-content' }}>
-                              ✓ Forwarded to Record Clerk
+                              ✓ Received from Record Clerk {getBillRdBadgeDate(bill)}
                             </span>
                           ) : (bill.status === 'FORWARDED_TO_A1') ? (
                             <span style={{ backgroundColor: '#eff6ff', color: '#1e40af', border: '1px solid #bfdbfe', padding: '0.25rem 0.6rem', borderRadius: '9999px', fontSize: '0.75rem', fontWeight: '700', whiteSpace: 'nowrap', display: 'inline-block', width: 'fit-content' }}>
-                              ✓ Forwarded to Assistant-1
+                              ✓ Received from Assistant-1 {getBillRdBadgeDate(bill)}
                             </span>
                           ) : (bill.status === 'FORWARDED_TO_A2') ? (
                             <span style={{ backgroundColor: '#eff6ff', color: '#1e40af', border: '1px solid #bfdbfe', padding: '0.25rem 0.6rem', borderRadius: '9999px', fontSize: '0.75rem', fontWeight: '700', whiteSpace: 'nowrap', display: 'inline-block', width: 'fit-content' }}>
-                              ✓ Forwarded to Assistant-2
+                              ✓ Received from Assistant-2 {getBillRdBadgeDate(bill)}
                             </span>
                           ) : (bill.status === 'FORWARDED_TO_A3') ? (
                             <span style={{ backgroundColor: '#eff6ff', color: '#1e40af', border: '1px solid #bfdbfe', padding: '0.25rem 0.6rem', borderRadius: '9999px', fontSize: '0.75rem', fontWeight: '700', whiteSpace: 'nowrap', display: 'inline-block', width: 'fit-content' }}>
-                              ✓ Forwarded to Assistant-3
+                              ✓ Received from Assistant-3 {getBillRdBadgeDate(bill)}
                             </span>
                           ) : (bill.status === 'FORWARDED_TO_CMCHIS' || bill.status === 'FORWARDED_TO_A4') ? (
                             <span style={{ backgroundColor: '#eff6ff', color: '#1e40af', border: '1px solid #bfdbfe', padding: '0.25rem 0.6rem', borderRadius: '9999px', fontSize: '0.75rem', fontWeight: '700', whiteSpace: 'nowrap', display: 'inline-block', width: 'fit-content' }}>
-                              ✓ Forwarded to CMCHIS
+                              ✓ Received from CMCHIS {getBillRdBadgeDate(bill)}
                             </span>
                           ) : (bill.status === 'FORWARDED_TO_OS' || bill.status === 'FORWARDED_TO_OS_VERIFIER' || bill.status === 'FORWARDED_TO_SUPERINTENDENT') ? (
                             <span style={{ backgroundColor: '#f5f3ff', color: '#6b21a8', border: '1px solid #d8b4fe', padding: '0.25rem 0.6rem', borderRadius: '9999px', fontSize: '0.75rem', fontWeight: '700', whiteSpace: 'nowrap', display: 'inline-block', width: 'fit-content' }}>
-                              ✓ Forwarded to Superintendent
+                              ✓ Received from Superintendent {getBillRdBadgeDate(bill)}
                             </span>
                           ) : (bill.status === 'FORWARDED_TO_JAO') ? (
                             <span style={{ backgroundColor: '#e0e7ff', color: '#3730a3', border: '1px solid #bfdbfe', padding: '0.25rem 0.6rem', borderRadius: '9999px', fontSize: '0.75rem', fontWeight: '700', whiteSpace: 'nowrap', display: 'inline-block', width: 'fit-content' }}>
-                              ✓ Forwarded to JAO
+                              ✓ Received from JAO {getBillRdBadgeDate(bill)}
                             </span>
                           ) : (bill.status?.startsWith('FORWARDED_TO_SO') || bill.status?.includes('STOCK')) ? (
                             <span style={{ backgroundColor: '#fef3c7', color: '#92400e', border: '1px solid #fde68a', padding: '0.25rem 0.6rem', borderRadius: '9999px', fontSize: '0.75rem', fontWeight: '700', whiteSpace: 'nowrap', display: 'inline-block', width: 'fit-content' }}>
-                              ✓ Forwarded to Stock Officer
+                              ✓ Received from Stock Officer {getBillRdBadgeDate(bill)}
                             </span>
                           ) : null}
 

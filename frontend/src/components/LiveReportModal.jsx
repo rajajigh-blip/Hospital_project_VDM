@@ -13,46 +13,86 @@ const formatCurrency = (amt) => {
   return '₹' + Math.round(Number(amt) || 0).toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 0 });
 };
 
-const formatHumanStatus = (status, pendingPaid) => {
-  if (!status && !pendingPaid) return '⏳ Pending (நிலுவையில் உள்ளது)';
+export const getBillRdBadgeDate = (bill) => {
+  if (!bill) return 'Rd (dd/mm/yyyy)';
+  const candidates = [
+    bill.receivedDate,
+    bill.recordClerkRdDate,
+    bill.stockOfficerRdDate,
+    bill.assistantRdDate,
+    bill.superintendentRdDate,
+    bill.jaoRdDate,
+    bill.rdDate,
+    bill.lastReceivedDate,
+    bill.invoiceDate,
+    bill.createdAt
+  ];
+
+  for (const val of candidates) {
+    if (val && typeof val === 'string' && val.trim() !== '' && val.trim().toUpperCase() !== 'NIL' && val.trim().toUpperCase() !== 'NULL') {
+      const s = val.trim();
+      if (/^\d{4}-\d{1,2}-\d{1,2}/.test(s)) {
+        const parts = s.substring(0, 10).split('-');
+        const day = parts[2].padStart(2, '0');
+        const month = parts[1].padStart(2, '0');
+        const year = parts[0];
+        return `Rd (${day}/${month}/${year})`;
+      }
+      const m = s.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})/);
+      if (m) {
+        const day = m[1].padStart(2, '0');
+        const month = m[2].padStart(2, '0');
+        const year = m[3];
+        return `Rd (${day}/${month}/${year})`;
+      }
+    }
+  }
+  return 'Rd (dd/mm/yyyy)';
+};
+
+const formatHumanStatus = (status, pendingPaid, bill = null) => {
+  if (!status && !pendingPaid) return '⏳ Pending';
   const s = String(status || '').toUpperCase().trim();
   const p = String(pendingPaid || '').toUpperCase().trim();
 
   if (p === 'PAID' || s === 'PAID_CLOSED' || s === 'PAID' || s === 'APPROVED') {
-    return '✓ Paid / Completed (தொகை செலுத்தப்பட்டது)';
+    return '✓ Paid / Completed';
   }
   if (s === 'REJECTED' || s.startsWith('REJECTED_')) {
-    return '❌ Rejected (நிராகரிக்கப்பட்டது)';
+    return '❌ Rejected';
   }
   if (s.includes('RETURNED') || s.includes('PUSHED_BACK') || s.includes('PUSHBACK')) {
-    return '↩ Pushed Back / Correction (திருத்தத்திற்கு அனுப்பப்பட்டது)';
+    return '↩ Pushed Back / Correction';
   }
+
+  const rdDateStr = getBillRdBadgeDate(bill);
+
   if (s === 'FORWARDED_TO_JAO' || s.includes('JAO')) {
-    return '✓ Forwarded to JAO';
+    return `✓ Received from JAO ${rdDateStr}`;
   }
   if (s === 'FORWARDED_TO_OS_VERIFIER' || s === 'FORWARDED_TO_OS' || s === 'FORWARDED_TO_SUPERINTENDENT' || s.includes('SUPERINTENDENT')) {
-    return '✓ Forwarded to Superintendent';
+    return `✓ Received from Superintendent ${rdDateStr}`;
   }
   if (s === 'FORWARDED_TO_CMCHIS' || s === 'FORWARDED_TO_A4') {
-    return '✓ Forwarded to CMCHIS';
+    return `✓ Received from CMCHIS ${rdDateStr}`;
   }
   if (s === 'FORWARDED_TO_A1') {
-    return '✓ Forwarded to Assistant-1';
+    return `✓ Received from Assistant-1 ${rdDateStr}`;
   }
   if (s === 'FORWARDED_TO_A2') {
-    return '✓ Forwarded to Assistant-2';
+    return `✓ Received from Assistant-2 ${rdDateStr}`;
   }
   if (s === 'FORWARDED_TO_A3') {
-    return '✓ Forwarded to Assistant-3';
+    return `✓ Received from Assistant-3 ${rdDateStr}`;
   }
   if (s === 'FORWARDED_TO_RECORD_CLERK' || s === 'FORWARDED_TO_RC' || s === 'FORWARDED_TO_DISTRIBUTE' || s.includes('DISTRIBUTE') || s.includes('RECORD_CLERK')) {
-    return '✓ Forwarded to Record Clerk';
+    return `✓ Received from Record Clerk ${rdDateStr}`;
   }
   if (s.startsWith('FORWARDED_TO_SO') || s.includes('STOCK')) {
-    return '✓ Forwarded to Stock Officer';
+    return `✓ Received from Stock Officer ${rdDateStr}`;
   }
   if (s === 'ACTIVE' || s === 'PENDING') {
-    return '⏳ Pending (நிலுவையில் உள்ளது)';
+    return '⏳ Pending';
   }
   return status;
 };
@@ -670,7 +710,7 @@ export const LiveReportModal = ({ isOpen, onClose, roleTitle = 'JAO / SUPERINTEN
                             </td>
                             <td style={{ textAlign: 'center' }}>
                               <span className="stage-status-pill" style={{ backgroundColor: selectedStage.bg, color: selectedStage.color, border: `1.5px solid ${selectedStage.border}`, padding: '0.3rem 0.75rem', fontSize: '0.78rem', fontWeight: '800', borderRadius: '9999px' }}>
-                                {formatHumanStatus(bill.status, bill.pendingPaid)}
+                                {formatHumanStatus(bill.status, bill.pendingPaid, bill)}
                               </span>
                             </td>
                             <td style={{ textAlign: 'center' }}>
