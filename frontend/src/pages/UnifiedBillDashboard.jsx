@@ -10,13 +10,15 @@ import {
   Home,
   BookOpen,
   ChevronDown, 
-  ChevronRight 
+  ChevronRight,
+  Database 
 } from 'lucide-react';
 import BillDashboard from './BillDashboard';
 import StockOfficerDashboard from './StockOfficerDashboard';
 import AssistantDashboard from './AssistantDashboard';
 import MasterBillsView from './MasterBillsView';
 import InlineSectionLogin from './InlineSectionLogin';
+import BillingDbBackupView from '../components/BillingDbBackupView';
 import './UnifiedDashboard.css';
 
 const UnifiedBillDashboard = () => {
@@ -97,6 +99,8 @@ const UnifiedBillDashboard = () => {
       case 'cmchis':
       case 'a4':
         return requireAuth('cmchis', 'assistant', 'CMCHIS', AssistantDashboard);
+      case 'db-backup':
+        return <BillingDbBackupView onBack={() => setActiveView('overview')} />;
       default:
         return <div />;
     }
@@ -225,6 +229,15 @@ const UnifiedBillDashboard = () => {
               </div>
             )}
           </div>
+
+          {/* Database Backup */}
+          <button 
+            className={`unified-nav-item ${activeView === 'db-backup' ? 'active' : ''}`}
+            onClick={() => setActiveView('db-backup')}
+          >
+            <Database size={20} />
+            <span>Database Backup</span>
+          </button>
 
         </div>
         

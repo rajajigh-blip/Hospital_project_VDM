@@ -40,12 +40,14 @@ import {
   Play,
   PlayCircle,
   FilePlus,
-  FileUp
+  FileUp,
+  Database
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { extractTextFromPdf, extractTextFromImage, parseProceedingText } from '../utils/proceedingOcrParser';
+import BillingDbBackupView from '../components/BillingDbBackupView';
 import './PaidBillDashboard.css';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
@@ -1610,6 +1612,14 @@ const PaidBillDashboard = () => {
             <Building2 size={18} />
             <span>Company Details</span>
           </button>
+
+          <button
+            className={`pbd-nav-item ${activeTab === 'db-backup' ? 'active' : ''}`}
+            onClick={() => handleTabClick('db-backup')}
+          >
+            <Database size={18} />
+            <span>Database Backup</span>
+          </button>
         </nav>
 
         <div className="pbd-sidebar-footer">
@@ -2942,6 +2952,12 @@ const PaidBillDashboard = () => {
                   );
                 })}
               </div>
+            </div>
+          )}
+
+          {activeTab === 'db-backup' && (
+            <div style={{ padding: '0.5rem' }}>
+              <BillingDbBackupView onBack={() => handleTabClick('entry')} />
             </div>
           )}
         </div>
