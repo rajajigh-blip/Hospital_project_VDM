@@ -101,6 +101,7 @@ export default function FoodItemSupplierModal({
       localStorage.removeItem('gh_diet_contractors_master');
       localStorage.removeItem('gh_diet_food_items_master');
       localStorage.removeItem('gh_diet_items_version');
+      localStorage.removeItem('gh_diet_contractors_version');
       const defC = DEFAULT_CONTRACTORS;
       const defI = DIET_ITEM_MASTER;
       setContractors(defC);
@@ -812,13 +813,10 @@ export default function FoodItemSupplierModal({
                       <th style={{ padding: '0.75rem 0.75rem', border: '1px solid #0b2d6b', width: '110px', textAlign: 'center' }}>
                         Contractor Code
                       </th>
-                      <th style={{ padding: '0.75rem 0.75rem', border: '1px solid #0b2d6b', textAlign: 'left', minWidth: '280px' }}>
+                      <th style={{ padding: '0.75rem 0.75rem', border: '1px solid #0b2d6b', textAlign: 'left', minWidth: '320px' }}>
                         Contractor Name / Supplier Name (Typing)
                       </th>
-                      <th style={{ padding: '0.75rem 0.75rem', border: '1px solid #0b2d6b', textAlign: 'left', minWidth: '200px' }}>
-                        Category / Supply Items (Typing)
-                      </th>
-                      <th style={{ padding: '0.75rem 0.75rem', border: '1px solid #0b2d6b', textAlign: 'center', width: '120px' }}>
+                      <th style={{ padding: '0.75rem 0.75rem', border: '1px solid #0b2d6b', textAlign: 'center', width: '130px' }}>
                         Assigned Items
                       </th>
                       <th style={{ padding: '0.75rem 0.75rem', border: '1px solid #0b2d6b', textAlign: 'center', width: '140px' }}>
@@ -868,14 +866,14 @@ export default function FoodItemSupplierModal({
                           {/* 1=Typing, 2=Typing, 3=Typing, 4=Typing, 5=Typing */}
                           <td style={{ padding: '0.75rem', border: '1px solid #e2e8f0' }}>
                             <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                              <span style={{ fontWeight: 700, color: '#64748b', fontSize: '0.85rem', whiteSpace: 'nowrap' }}>
+                              <span style={{ fontWeight: 700, color: '#64748b', fontSize: '0.9rem', whiteSpace: 'nowrap' }}>
                                 {c.code} =
                               </span>
                               <input
                                 type="text"
                                 value={c.name || ''}
                                 onChange={(e) => handleContractorChange(c.code, 'name', e.target.value)}
-                                placeholder={`Type Contractor ${c.code} Name (e.g. SRI RAJAYAN AGENCY)`}
+                                placeholder={`ஒப்பந்ததாரர் பெயர் உள்ளிடவும் / Type Contractor ${c.code} Name...`}
                                 style={{
                                   width: '100%',
                                   padding: '0.55rem 0.75rem',
@@ -887,24 +885,6 @@ export default function FoodItemSupplierModal({
                                 }}
                               />
                             </div>
-                          </td>
-
-                          {/* Category / Description Typing */}
-                          <td style={{ padding: '0.75rem', border: '1px solid #e2e8f0' }}>
-                            <input
-                              type="text"
-                              value={c.category || ''}
-                              onChange={(e) => handleContractorChange(c.code, 'category', e.target.value)}
-                              placeholder="e.g. Egg, Fruits, Spices / Vegetables"
-                              style={{
-                                width: '100%',
-                                padding: '0.45rem 0.6rem',
-                                borderRadius: '6px',
-                                border: '1px solid #cbd5e1',
-                                fontSize: '0.85rem',
-                                color: '#334155'
-                              }}
-                            />
                           </td>
 
                           {/* Assigned Items Count */}

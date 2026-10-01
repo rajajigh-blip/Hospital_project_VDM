@@ -109,7 +109,7 @@ export const DIET_ITEM_MASTER = [
     itemId: 1,
     serialNo: 1,
     contractorId: 3,
-    contractorName: 'Contractor 3 (மளிகை & எண்ணெய்)',
+    contractorName: '',
     itemName: 'மஞ்சள்',
     itemNameEn: 'Turmeric',
     perPersonQty: 0.001,
@@ -122,7 +122,7 @@ export const DIET_ITEM_MASTER = [
     itemId: 2,
     serialNo: 2,
     contractorId: 3,
-    contractorName: 'Contractor 3 (மளிகை & எண்ணெய்)',
+    contractorName: '',
     itemName: 'துவரம் பருப்பு',
     itemNameEn: 'Toor Dal',
     perPersonQty: 0.050,
@@ -135,7 +135,7 @@ export const DIET_ITEM_MASTER = [
     itemId: 3,
     serialNo: 3,
     contractorId: 3,
-    contractorName: 'Contractor 3 (மளிகை & எண்ணெய்)',
+    contractorName: '',
     itemName: 'மிளகு',
     itemNameEn: 'Black Pepper',
     perPersonQty: 0.001,
@@ -148,7 +148,7 @@ export const DIET_ITEM_MASTER = [
     itemId: 4,
     serialNo: 4,
     contractorId: 3,
-    contractorName: 'Contractor 3 (மளிகை & எண்ணெய்)',
+    contractorName: '',
     itemName: 'சீரகம்',
     itemNameEn: 'Cumin Seeds',
     perPersonQty: 0.001,
@@ -161,7 +161,7 @@ export const DIET_ITEM_MASTER = [
     itemId: 5,
     serialNo: 5,
     contractorId: 3,
-    contractorName: 'Contractor 3 (மளிகை & எண்ணெய்)',
+    contractorName: '',
     itemName: 'காய்ந்த மிளகாய்',
     itemNameEn: 'Dry Red Chilli',
     perPersonQty: 0.001,
@@ -174,7 +174,7 @@ export const DIET_ITEM_MASTER = [
     itemId: 6,
     serialNo: 6,
     contractorId: 3,
-    contractorName: 'Contractor 3 (மளிகை & எண்ணெய்)',
+    contractorName: '',
     itemName: 'கடுகு',
     itemNameEn: 'Mustard Seeds',
     perPersonQty: 0.001,
@@ -187,7 +187,7 @@ export const DIET_ITEM_MASTER = [
     itemId: 7,
     serialNo: 7,
     contractorId: 3,
-    contractorName: 'Contractor 3 (மளிகை & எண்ணெய்)',
+    contractorName: '',
     itemName: 'புளி – விதை நீக்கியது',
     itemNameEn: 'Tamarind (Seedless)',
     perPersonQty: 0.015,
@@ -200,7 +200,7 @@ export const DIET_ITEM_MASTER = [
     itemId: 8,
     serialNo: 8,
     contractorId: 3,
-    contractorName: 'Contractor 3 (மளிகை & எண்ணெய்)',
+    contractorName: '',
     itemName: 'வெந்தயம்',
     itemNameEn: 'Fenugreek Seeds',
     perPersonQty: 0.001,
@@ -213,7 +213,7 @@ export const DIET_ITEM_MASTER = [
     itemId: 9,
     serialNo: 9,
     contractorId: 3,
-    contractorName: 'Contractor 3 (மளிகை & எண்ணெய்)',
+    contractorName: '',
     itemName: 'கடலை எண்ணெய்',
     itemNameEn: 'Groundnut Oil',
     perPersonQty: 0.020,
@@ -226,7 +226,7 @@ export const DIET_ITEM_MASTER = [
     itemId: 10,
     serialNo: 10,
     contractorId: 3,
-    contractorName: 'Contractor 3 (மளிகை & எண்ணெய்)',
+    contractorName: '',
     itemName: 'கொத்தமல்லி விதை',
     itemNameEn: 'Coriander Seeds',
     perPersonQty: 0.002,
@@ -239,7 +239,7 @@ export const DIET_ITEM_MASTER = [
     itemId: 11,
     serialNo: 11,
     contractorId: 3,
-    contractorName: 'Contractor 3 (மளிகை & எண்ணெய்)',
+    contractorName: '',
     itemName: 'ரவை',
     itemNameEn: 'Rava / Semolina',
     perPersonQty: 0.075,
@@ -252,7 +252,7 @@ export const DIET_ITEM_MASTER = [
     itemId: 12,
     serialNo: 12,
     contractorId: 3,
-    contractorName: 'Contractor 3 (மளிகை & எண்ணெய்)',
+    contractorName: '',
     itemName: 'உப்பு',
     itemNameEn: 'Salt',
     perPersonQty: 0.007,
@@ -265,7 +265,7 @@ export const DIET_ITEM_MASTER = [
     itemId: 13,
     serialNo: 13,
     contractorId: 3,
-    contractorName: 'Contractor 3 (மளிகை & எண்ணெய்)',
+    contractorName: '',
     itemName: 'கருப்பு உளுத்தம் பருப்பு',
     itemNameEn: 'Black Urad Dal',
     perPersonQty: 0.030,
@@ -278,7 +278,7 @@ export const DIET_ITEM_MASTER = [
     itemId: 14,
     serialNo: 14,
     contractorId: 3,
-    contractorName: 'Contractor 3 (மளிகை & எண்ணெய்)',
+    contractorName: '',
     itemName: 'கருப்பு கொண்டைக்கடலை',
     itemNameEn: 'Black Chickpeas (Kala Chana)',
     perPersonQty: 0.030,
@@ -291,7 +291,7 @@ export const DIET_ITEM_MASTER = [
     itemId: 15,
     serialNo: 15,
     contractorId: 3,
-    contractorName: 'Contractor 3 (மளிகை & எண்ணெய்)',
+    contractorName: '',
     itemName: 'கோதுமை உப்புமா ரவை',
     itemNameEn: 'Wheat Upma Rava',
     perPersonQty: 0.075,
@@ -304,7 +304,7 @@ export const DIET_ITEM_MASTER = [
     itemId: 16,
     serialNo: 1,
     contractorId: 2,
-    contractorName: 'Contractor 2 (காய்கறிகள் & கீரை)',
+    contractorName: '',
     itemName: 'கீரை – அரைக்கீரை மட்டும்',
     itemNameEn: 'Greens (Araikeerai only)',
     perPersonQty: 0.100,
@@ -317,7 +317,7 @@ export const DIET_ITEM_MASTER = [
     itemId: 17,
     serialNo: 2,
     contractorId: 2,
-    contractorName: 'Contractor 2 (காய்கறிகள் & கீரை)',
+    contractorName: '',
     itemName: 'வெங்காயம்  பெல்லாரி',
     itemNameEn: 'Bellary Onion',
     perPersonQty: 0.050,
@@ -330,7 +330,7 @@ export const DIET_ITEM_MASTER = [
     itemId: 18,
     serialNo: 3,
     contractorId: 2,
-    contractorName: 'Contractor 2 (காய்கறிகள் & கீரை)',
+    contractorName: '',
     itemName: 'கருவேப்பிலை',
     itemNameEn: 'Curry Leaves',
     perPersonQty: 0.001,
@@ -343,7 +343,7 @@ export const DIET_ITEM_MASTER = [
     itemId: 19,
     serialNo: 4,
     contractorId: 2,
-    contractorName: 'Contractor 2 (காய்கறிகள் & கீரை)',
+    contractorName: '',
     itemName: 'கொத்தமல்லித்தழை',
     itemNameEn: 'Coriander Leaves',
     perPersonQty: 0.001,
@@ -356,7 +356,7 @@ export const DIET_ITEM_MASTER = [
     itemId: 20,
     serialNo: 5,
     contractorId: 2,
-    contractorName: 'Contractor 2 (காய்கறிகள் & கீரை)',
+    contractorName: '',
     itemName: 'உருளைக்கிழங்கு',
     itemNameEn: 'Potato',
     perPersonQty: 0.050,
@@ -369,7 +369,7 @@ export const DIET_ITEM_MASTER = [
     itemId: 21,
     serialNo: 6,
     contractorId: 2,
-    contractorName: 'Contractor 2 (காய்கறிகள் & கீரை)',
+    contractorName: '',
     itemName: 'தக்காளி',
     itemNameEn: 'Tomato',
     perPersonQty: 0.050,
@@ -382,7 +382,7 @@ export const DIET_ITEM_MASTER = [
     itemId: 22,
     serialNo: 7,
     contractorId: 2,
-    contractorName: 'Contractor 2 (காய்கறிகள் & கீரை)',
+    contractorName: '',
     itemName: 'பீன்ஸ்',
     itemNameEn: 'Beans',
     perPersonQty: 0.025,
@@ -395,7 +395,7 @@ export const DIET_ITEM_MASTER = [
     itemId: 23,
     serialNo: 8,
     contractorId: 2,
-    contractorName: 'Contractor 2 (காய்கறிகள் & கீரை)',
+    contractorName: '',
     itemName: 'கேரட்',
     itemNameEn: 'Carrot',
     perPersonQty: 0.025,
@@ -408,7 +408,7 @@ export const DIET_ITEM_MASTER = [
     itemId: 24,
     serialNo: 9,
     contractorId: 2,
-    contractorName: 'Contractor 2 (காய்கறிகள் & கீரை)',
+    contractorName: '',
     itemName: 'சின்ன வெங்காயம்',
     itemNameEn: 'Small Onion (Shallots)',
     perPersonQty: 0.020,
@@ -421,7 +421,7 @@ export const DIET_ITEM_MASTER = [
     itemId: 25,
     serialNo: 10,
     contractorId: 2,
-    contractorName: 'Contractor 2 (காய்கறிகள் & கீரை)',
+    contractorName: '',
     itemName: 'கொத்தவரங்காய்',
     itemNameEn: 'Cluster Beans',
     perPersonQty: 0.050,
@@ -434,7 +434,7 @@ export const DIET_ITEM_MASTER = [
     itemId: 26,
     serialNo: 11,
     contractorId: 2,
-    contractorName: 'Contractor 2 (காய்கறிகள் & கீரை)',
+    contractorName: '',
     itemName: 'அவரைக்காய்',
     itemNameEn: 'Broad Beans',
     perPersonQty: 0.050,
@@ -447,7 +447,7 @@ export const DIET_ITEM_MASTER = [
     itemId: 27,
     serialNo: 12,
     contractorId: 2,
-    contractorName: 'Contractor 2 (காய்கறிகள் & கீரை)',
+    contractorName: '',
     itemName: 'சௌசௌ',
     itemNameEn: 'Chow Chow',
     perPersonQty: 0.050,
@@ -460,7 +460,7 @@ export const DIET_ITEM_MASTER = [
     itemId: 28,
     serialNo: 13,
     contractorId: 2,
-    contractorName: 'Contractor 2 (காய்கறிகள் & கீரை)',
+    contractorName: '',
     itemName: 'பீட்ரூட்',
     itemNameEn: 'Beetroot',
     perPersonQty: 0.025,
@@ -473,7 +473,7 @@ export const DIET_ITEM_MASTER = [
     itemId: 29,
     serialNo: 14,
     contractorId: 2,
-    contractorName: 'Contractor 2 (காய்கறிகள் & கீரை)',
+    contractorName: '',
     itemName: 'முள்ளங்கி',
     itemNameEn: 'Radish',
     perPersonQty: 0.050,
@@ -486,7 +486,7 @@ export const DIET_ITEM_MASTER = [
     itemId: 30,
     serialNo: 15,
     contractorId: 2,
-    contractorName: 'Contractor 2 (காய்கறிகள் & கீரை)',
+    contractorName: '',
     itemName: 'முருங்கைக்காய்',
     itemNameEn: 'Drumstick',
     perPersonQty: 0.050,
@@ -499,7 +499,7 @@ export const DIET_ITEM_MASTER = [
     itemId: 31,
     serialNo: 16,
     contractorId: 2,
-    contractorName: 'Contractor 2 (காய்கறிகள் & கீரை)',
+    contractorName: '',
     itemName: 'வெண்டைக்காய்',
     itemNameEn: 'Ladies Finger',
     perPersonQty: 0.050,
@@ -512,7 +512,7 @@ export const DIET_ITEM_MASTER = [
     itemId: 32,
     serialNo: 17,
     contractorId: 2,
-    contractorName: 'Contractor 2 (காய்கறிகள் & கீரை)',
+    contractorName: '',
     itemName: 'கத்திரிக்காய்',
     itemNameEn: 'Brinjal',
     perPersonQty: 0.050,
@@ -525,7 +525,7 @@ export const DIET_ITEM_MASTER = [
     itemId: 33,
     serialNo: 18,
     contractorId: 2,
-    contractorName: 'Contractor 2 (காய்கறிகள் & கீரை)',
+    contractorName: '',
     itemName: 'புடலங்காய்',
     itemNameEn: 'Snake Gourd',
     perPersonQty: 0.050,
@@ -538,7 +538,7 @@ export const DIET_ITEM_MASTER = [
     itemId: 34,
     serialNo: 1,
     contractorId: 1,
-    contractorName: 'Contractor 1 (முட்டை, மசாலா & பழங்கள்)',
+    contractorName: '',
     itemName: 'வாழைப்பழம் – பூவன்',
     itemNameEn: 'Banana (Poovan)',
     perPersonQty: 1,
@@ -551,7 +551,7 @@ export const DIET_ITEM_MASTER = [
     itemId: 35,
     serialNo: 2,
     contractorId: 1,
-    contractorName: 'Contractor 1 (முட்டை, மசாலா & பழங்கள்)',
+    contractorName: '',
     itemName: 'முட்டை',
     itemNameEn: 'Egg',
     perPersonQty: 1,
@@ -562,31 +562,40 @@ export const DIET_ITEM_MASTER = [
 ];
 
 export const DEFAULT_CONTRACTORS = [
-  { code: 1, name: 'Contractor 1 (முட்டை, மசாலா & பழங்கள்)', shortName: 'Contractor 1', category: 'முட்டை, பழங்கள் & மசாலா' },
-  { code: 2, name: 'Contractor 2 (காய்கறிகள் & கீரை)', shortName: 'Contractor 2', category: 'காய்கறிகள் & கீரை' },
-  { code: 3, name: 'Contractor 3 (மளிகை & எண்ணெய்)', shortName: 'Contractor 3', category: 'மளிகை & எண்ணெய்' },
-  { code: 4, name: 'Contractor 4', shortName: 'Contractor 4', category: 'கூடுதல் சப்ளையர்' },
-  { code: 5, name: 'Contractor 5', shortName: 'Contractor 5', category: 'சிறப்பு சப்ளையர்' }
+  { code: 1, name: '', shortName: 'Contractor 1', category: '' },
+  { code: 2, name: '', shortName: 'Contractor 2', category: '' },
+  { code: 3, name: '', shortName: 'Contractor 3', category: '' },
+  { code: 4, name: '', shortName: 'Contractor 4', category: '' },
+  { code: 5, name: '', shortName: 'Contractor 5', category: '' }
 ];
 
-export const DIET_ITEMS_VERSION = 'v3_35_items';
+export const CONTRACTORS_VERSION = 'v2_cleared_names';
+export const DIET_ITEMS_VERSION = 'v4_35_items_cleared_cnames';
 
 export const getStoredContractors = () => {
   try {
+    const version = localStorage.getItem('gh_diet_contractors_version');
     const raw = localStorage.getItem('gh_diet_contractors_master');
-    if (raw) {
+    if (raw && version === CONTRACTORS_VERSION) {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed) && parsed.length > 0) return parsed;
     }
   } catch (e) {
     console.error('Failed to parse gh_diet_contractors_master', e);
   }
+
+  // Clear and initialize with empty names
+  try {
+    localStorage.setItem('gh_diet_contractors_master', JSON.stringify(DEFAULT_CONTRACTORS));
+    localStorage.setItem('gh_diet_contractors_version', CONTRACTORS_VERSION);
+  } catch (e) {}
   return DEFAULT_CONTRACTORS;
 };
 
 export const saveStoredContractors = (contractors) => {
   try {
     localStorage.setItem('gh_diet_contractors_master', JSON.stringify(contractors));
+    localStorage.setItem('gh_diet_contractors_version', CONTRACTORS_VERSION);
   } catch (e) {
     console.error('Failed to save gh_diet_contractors_master', e);
   }
@@ -651,4 +660,5 @@ export const calculateDietSupplies = (totalDietCount, totalEggCount, customItems
     };
   });
 };
+
 
