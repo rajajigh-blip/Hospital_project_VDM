@@ -1,9 +1,13 @@
 package com.example.demo.controller;
 
 import com.example.demo.entity.DietConfigRecord;
+import com.example.demo.entity.DietItemAssignment;
 import com.example.demo.entity.ManualDietRecord;
 import com.example.demo.repository.DietConfigRecordRepository;
+import com.example.demo.repository.DietItemAssignmentRepository;
 import com.example.demo.repository.ManualDietRecordRepository;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -23,6 +27,12 @@ public class ManualDietController {
 
     @Autowired
     private DietConfigRecordRepository dietConfigRepository;
+
+    @Autowired
+    private DietItemAssignmentRepository dietItemAssignmentRepository;
+
+    @Autowired(required = false)
+    private ObjectMapper objectMapper;
 
     // Default contractors with Code 1 = Srinivasan B, Code 2 = Jamunali JM
     private static final String DEFAULT_CONTRACTORS_JSON = "[" +
@@ -109,9 +119,87 @@ public class ManualDietController {
             rec.setConfigValue(itemsJson);
             rec.setUpdatedAt(LocalDateTime.now());
             dietConfigRepository.save(rec);
+
+            // Also persist individual rows into dedicated relational SQL table: diet_item_supplier_assignments
+            try {
+                if (objectMapper == null) objectMapper = new ObjectMapper();
+                List<Map<String, Object>> itemList = objectMapper.readValue(itemsJson, new TypeReference<List<Map<String, Object>>>() {});
+                if (itemList != null) {
+                    for (Map<String, Object> map : itemList) {
+                        Integer itemId = map.get("itemId") != null ? Integer.valueOf(map.get("itemId").toString()) : null;
+                        if (itemId != null) {
+                            String itemName = (String) map.get("itemName");
+                            String itemNameEn = (String) map.get("itemNameEn");
+                            Integer contractorId = map.get("contractorId") != null ? Integer.valueOf(map.get("contractorId").toString()) : 1;
+                            String contractorName = (String) map.get("contractorName");
+                            String perPersonQty = map.get("perPersonQty") != null ? map.get("perPersonQty").toString() : "0.050";
+                            String unit = map.get("unit") != null ? map.get("unit").toString() : "Kg";
+                            Double wastageRate = map.get("wastageRate") != null ? Double.valueOf(map.get("wastageRate").toString()) : 0.0;
+                            Boolean isEgg = map.get("isEgg") != null && Boolean.parseBoolean(map.get("isEgg").toString());
+                            Boolean isCustom = map.get("isCustom") != null && Boolean.parseBoolean(map.get("isCustom").toString());
+                            Boolean isLocked = map.get("isLocked") != null && Boolean.parseBoolean(map.get("isLocked").toString());
+
+                            DietItemAssignment itemEntity = new DietItemAssignment(
+                                itemId, itemName, itemNameEn, contractorId, contractorName,
+                                perPersonQty, unit, wastageRate, isEgg, isCustom, isLocked
+                            );
+                            dietItemAssignmentRepository.save(itemEntity);
+                        }
+                    }
+                }
+            } catch (Exception e) {
+                System.err.println("Error saving relational diet items to SQL table: " + e.getMessage());
+            }
         }
 
-        return ResponseEntity.ok(Map.of("success", true, "message", "Diet configuration saved to database successfully"));
+        return ResponseEntity.ok(Map.of("success", true, "message", "Diet configuration saved to SQL database table successfully"));
+    }
+
+    // --- SQL TABLE EXPORT ENDPOINT ---
+
+    @GetMapping("/assignments/sql")
+    public ResponseEntity<String> getAssignmentsSqlDump() {
+        List<DietItemAssignment> list = dietItemAssignmentRepository.findAllByOrderByItemIdAsc();
+        StringBuilder sql = new StringBuilder();
+        sql.append("-- =================================================================\n");
+        sql.append("-- SQL TABLE: diet_item_supplier_assignments\n");
+        sql.append("-- Government Hospital, Virudhachalam\n");
+        sql.append("-- Generated: ").append(LocalDateTime.now()).append("\n");
+        sql.append("-- =================================================================\n\n");
+        sql.append("CREATE TABLE IF NOT EXISTS diet_item_supplier_assignments (\n");
+        sql.append("    item_id INT PRIMARY KEY,\n");
+        sql.append("    item_name VARCHAR(150),\n");
+        sql.append("    item_name_en VARCHAR(150),\n");
+        sql.append("    contractor_id INT,\n");
+        sql.append("    contractor_name VARCHAR(150),\n");
+        sql.append("    per_person_qty VARCHAR(50),\n");
+        sql.append("    unit VARCHAR(20),\n");
+        sql.append("    wastage_rate DOUBLE PRECISION,\n");
+        sql.append("    is_egg BOOLEAN DEFAULT FALSE,\n");
+        sql.append("    is_custom BOOLEAN DEFAULT FALSE,\n");
+        sql.append("    is_locked BOOLEAN DEFAULT FALSE,\n");
+        sql.append("    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP\n");
+        sql.append(");\n\n");
+        for (DietItemAssignment i : list) {
+            sql.append(String.format(
+                "INSERT INTO diet_item_supplier_assignments (item_id, item_name, item_name_en, contractor_id, contractor_name, per_person_qty, unit, wastage_rate, is_egg, is_custom, is_locked) VALUES (%d, '%s', '%s', %d, '%s', '%s', '%s', %f, %b, %b, %b) ON CONFLICT (item_id) DO UPDATE SET contractor_id = EXCLUDED.contractor_id, contractor_name = EXCLUDED.contractor_name, per_person_qty = EXCLUDED.per_person_qty, unit = EXCLUDED.unit, wastage_rate = EXCLUDED.wastage_rate, is_locked = EXCLUDED.is_locked, updated_at = CURRENT_TIMESTAMP;\n",
+                i.getItemId(),
+                i.getItemName() != null ? i.getItemName().replace("'", "''") : "",
+                i.getItemNameEn() != null ? i.getItemNameEn().replace("'", "''") : "",
+                i.getContractorId() != null ? i.getContractorId() : 1,
+                i.getContractorName() != null ? i.getContractorName().replace("'", "''") : "",
+                i.getPerPersonQty() != null ? i.getPerPersonQty() : "0.050",
+                i.getUnit() != null ? i.getUnit() : "Kg",
+                i.getWastageRate() != null ? i.getWastageRate() : 0.0,
+                i.getIsEgg() != null ? i.getIsEgg() : false,
+                i.getIsCustom() != null ? i.getIsCustom() : false,
+                i.getIsLocked() != null ? i.getIsLocked() : false
+            ));
+        }
+        return ResponseEntity.ok()
+            .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"diet_item_supplier_assignments.sql\"")
+            .contentType(MediaType.TEXT_PLAIN)
+            .body(sql.toString());
     }
 
     // --- HOSPITAL DIET DB BACKUP ENDPOINT ---

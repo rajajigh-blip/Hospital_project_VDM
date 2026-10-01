@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { X, Plus, Trash2, RotateCcw, Check, Building2, Utensils, Printer, Save } from 'lucide-react';
+import { X, Plus, Trash2, RotateCcw, Check, Building2, Utensils, Printer, Save, Lock, Unlock } from 'lucide-react';
 import {
   DEFAULT_CONTRACTORS,
   getStoredContractors,
@@ -22,6 +22,13 @@ export default function FoodItemSupplierModal({
   const [contractors, setContractors] = useState(() => getStoredContractors());
   const [items, setItems] = useState(() => getStoredDietItems());
   const [saveSuccessMsg, setSaveSuccessMsg] = useState('');
+  const [isLocked, setIsLocked] = useState(() => {
+    try {
+      return localStorage.getItem('gh_diet_items_locked') === 'true';
+    } catch (e) {
+      return false;
+    }
+  });
   
   // State for Add Food Item modal / drawer
   const [showAddForm, setShowAddForm] = useState(false);
@@ -41,6 +48,9 @@ export default function FoodItemSupplierModal({
       setContractors(getStoredContractors());
       setItems(getStoredDietItems());
       setSaveSuccessMsg('');
+      try {
+        setIsLocked(localStorage.getItem('gh_diet_items_locked') === 'true');
+      } catch (e) {}
 
       // Also sync from backend PostgreSQL database
       fetch(`${API_BASE_URL}/api/diet/config`)
@@ -96,29 +106,110 @@ export default function FoodItemSupplierModal({
     );
   };
 
-  const handleSaveAll = async () => {
+  const handleSaveAll = async (overrideLocked) => {
+    const lockVal = typeof overrideLocked === 'boolean' ? overrideLocked : isLocked;
+    const itemsToSave = items.map(it => ({ ...it, isLocked: lockVal }));
     saveStoredContractors(contractors);
-    saveStoredDietItems(items);
+    saveStoredDietItems(itemsToSave);
     if (onAssignmentsUpdated) {
-      onAssignmentsUpdated(items, contractors);
+      onAssignmentsUpdated(itemsToSave, contractors);
     }
 
-    // Persist to backend database PostgreSQL
+    // Persist directly to backend PostgreSQL database table diet_item_supplier_assignments
     try {
       await fetch(`${API_BASE_URL}/api/diet/config`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           contractors: JSON.stringify(contractors),
-          items: JSON.stringify(items)
+          items: JSON.stringify(itemsToSave)
         })
       });
     } catch (err) {
       console.error('Failed to sync diet config to backend DB', err);
     }
 
-    setSaveSuccessMsg('அனைத்து மாற்றங்களும் வெற்றிகரமாக சேமிக்கப்பட்டன! (Saved to DB & LocalStorage!)');
+    setSaveSuccessMsg('அனைத்து உணவுப் பொருட்களும் SQL டேபிளில் (diet_item_supplier_assignments) வெற்றிகரமாக சேமிக்கப்பட்டன! (Saved to SQL Database Table!)');
     setTimeout(() => setSaveSuccessMsg(''), 3500);
+  };
+
+  const handleToggleLock = async () => {
+    if (!isLocked) {
+      setIsLocked(true);
+      try {
+        localStorage.setItem('gh_diet_items_locked', 'true');
+      } catch (e) {}
+      await handleSaveAll(true);
+      setSaveSuccessMsg('🔒 தரவுகள் SQL டேபிளில் சேமிக்கப்பட்டு வெற்றிகரமாகப் பூட்டப்பட்டன! (Saved to SQL Table & Locked!)');
+      setTimeout(() => setSaveSuccessMsg(''), 4000);
+    } else {
+      setIsLocked(false);
+      try {
+        localStorage.setItem('gh_diet_items_locked', 'false');
+      } catch (e) {}
+      await handleSaveAll(false);
+      setSaveSuccessMsg('🔓 மாற்றங்கள் செய்ய அன்லாக் செய்யப்பட்டது! (Unlocked for editing)');
+      setTimeout(() => setSaveSuccessMsg(''), 3000);
+    }
+  };
+
+  const handleDownloadSqlTable = async () => {
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/diet/assignments/sql`);
+      if (res.ok) {
+        const text = await res.text();
+        const blob = new Blob([text], { type: 'text/plain' });
+        const url = window.URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        const nowStr = new Date().toISOString().replace(/[-:T.]/g, '').slice(0, 14);
+        a.download = `diet_item_supplier_assignments_${nowStr}.sql`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        window.URL.revokeObjectURL(url);
+        return;
+      }
+    } catch (e) {
+      console.error('Error fetching backend SQL table dump', e);
+    }
+
+    // Client-side SQL generation fallback
+    let sql = `-- =================================================================\n`;
+    sql += `-- SQL TABLE: diet_item_supplier_assignments\n`;
+    sql += `-- Government Hospital, Virudhachalam\n`;
+    sql += `-- Generated: ${new Date().toISOString()}\n`;
+    sql += `-- =================================================================\n\n`;
+    sql += `CREATE TABLE IF NOT EXISTS diet_item_supplier_assignments (\n`;
+    sql += `    item_id INT PRIMARY KEY,\n`;
+    sql += `    item_name VARCHAR(150),\n`;
+    sql += `    item_name_en VARCHAR(150),\n`;
+    sql += `    contractor_id INT,\n`;
+    sql += `    contractor_name VARCHAR(150),\n`;
+    sql += `    per_person_qty VARCHAR(50),\n`;
+    sql += `    unit VARCHAR(20),\n`;
+    sql += `    wastage_rate DOUBLE PRECISION,\n`;
+    sql += `    is_egg BOOLEAN DEFAULT FALSE,\n`;
+    sql += `    is_custom BOOLEAN DEFAULT FALSE,\n`;
+    sql += `    is_locked BOOLEAN DEFAULT FALSE,\n`;
+    sql += `    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP\n`;
+    sql += `);\n\n`;
+
+    items.forEach(it => {
+      const c = contractors.find(con => con.code === it.contractorId);
+      const cName = c ? c.name : (it.contractorName || `Contractor ${it.contractorId}`);
+      sql += `INSERT INTO diet_item_supplier_assignments (item_id, item_name, item_name_en, contractor_id, contractor_name, per_person_qty, unit, wastage_rate, is_egg, is_custom, is_locked) VALUES (${it.itemId}, '${(it.itemName || '').replace(/'/g, "''")}', '${(it.itemNameEn || '').replace(/'/g, "''")}', ${it.contractorId || 1}, '${(cName || '').replace(/'/g, "''")}', '${it.perPersonQty || '0.050'}', '${it.unit || 'Kg'}', ${it.wastageRate || 0.0}, ${!!it.isEgg}, ${!!it.isCustom}, ${!!isLocked}) ON CONFLICT (item_id) DO UPDATE SET contractor_id = EXCLUDED.contractor_id, contractor_name = EXCLUDED.contractor_name, per_person_qty = EXCLUDED.per_person_qty, unit = EXCLUDED.unit, wastage_rate = EXCLUDED.wastage_rate, is_locked = EXCLUDED.is_locked, updated_at = CURRENT_TIMESTAMP;\n`;
+    });
+
+    const blob = new Blob([sql], { type: 'text/plain' });
+    const url = window.URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `diet_item_supplier_assignments_${new Date().toISOString().slice(0, 10)}.sql`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.URL.revokeObjectURL(url);
   };
 
   const handleDownloadDbBackup = async () => {
@@ -415,6 +506,44 @@ export default function FoodItemSupplierModal({
           {/* ===================== TAB 1: FOOD ITEM SUPPLIER ASSIGNMENT ===================== */}
           {activeTab === 'assignment' && (
             <div>
+              {/* Locked Warning Banner */}
+              {isLocked && (
+                <div
+                  style={{
+                    backgroundColor: '#f0f9ff',
+                    border: '1.5px solid #0284c7',
+                    borderRadius: '8px',
+                    padding: '0.65rem 1rem',
+                    marginBottom: '1rem',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '0.75rem',
+                    boxShadow: '0 2px 4px rgba(2, 132, 199, 0.1)'
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', color: '#0369a1', fontSize: '0.9rem', fontWeight: 600 }}>
+                    <Lock size={18} color="#0284c7" />
+                    <span>
+                      உணவுப் பொருட்கள் மற்றும் சப்ளையர் ஒதுக்கீடுகள் <strong>பூட்டப்பட்டுள்ளன (LOCKED)</strong>. மாற்றங்கள் செய்ய கீழே உள்ள நீல நிற <strong>"Unlock"</strong> பட்டனை அழுத்தவும்.
+                    </span>
+                  </div>
+                  <span
+                    style={{
+                      backgroundColor: '#0284c7',
+                      color: '#ffffff',
+                      padding: '0.25rem 0.65rem',
+                      borderRadius: '5px',
+                      fontSize: '0.75rem',
+                      fontWeight: 800,
+                      letterSpacing: '0.5px'
+                    }}
+                  >
+                    SQL LOCKED
+                  </span>
+                </div>
+              )}
+
               {/* Actions & Description Bar */}
               <div
                 style={{
@@ -442,28 +571,31 @@ export default function FoodItemSupplierModal({
                 <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
                   <button
                     type="button"
+                    disabled={isLocked}
                     onClick={() => setShowAddForm(true)}
                     style={{
                       display: 'inline-flex',
                       alignItems: 'center',
                       gap: '0.4rem',
-                      backgroundColor: '#16a34a',
+                      backgroundColor: isLocked ? '#94a3b8' : '#16a34a',
                       color: 'white',
                       border: 'none',
                       padding: '0.5rem 1rem',
                       borderRadius: '6px',
                       fontWeight: 700,
                       fontSize: '0.9rem',
-                      cursor: 'pointer',
-                      boxShadow: '0 2px 4px rgba(22, 163, 74, 0.2)'
+                      cursor: isLocked ? 'not-allowed' : 'pointer',
+                      opacity: isLocked ? 0.6 : 1,
+                      boxShadow: isLocked ? 'none' : '0 2px 4px rgba(22, 163, 74, 0.2)'
                     }}
+                    title={isLocked ? "Unlock to add new food items" : "Add Food Item Supplier"}
                   >
                     <Plus size={16} /> + Add Food Item Supplier
                   </button>
 
                   <button
                     type="button"
-                    onClick={handleSaveAll}
+                    onClick={() => handleSaveAll()}
                     style={{
                       display: 'inline-flex',
                       alignItems: 'center',
@@ -484,21 +616,23 @@ export default function FoodItemSupplierModal({
 
                   <button
                     type="button"
+                    disabled={isLocked}
                     onClick={handleResetToDefaults}
                     style={{
                       display: 'inline-flex',
                       alignItems: 'center',
                       gap: '0.4rem',
                       backgroundColor: '#ffffff',
-                      color: '#475569',
+                      color: isLocked ? '#94a3b8' : '#475569',
                       border: '1px solid #cbd5e1',
                       padding: '0.5rem 0.85rem',
                       borderRadius: '6px',
                       fontWeight: 600,
                       fontSize: '0.85rem',
-                      cursor: 'pointer'
+                      cursor: isLocked ? 'not-allowed' : 'pointer',
+                      opacity: isLocked ? 0.6 : 1
                     }}
-                    title="Reset to factory defaults"
+                    title={isLocked ? "Unlock to reset" : "Reset to factory defaults"}
                   >
                     <RotateCcw size={15} /> Reset
                   </button>
@@ -506,7 +640,7 @@ export default function FoodItemSupplierModal({
               </div>
 
               {/* Inline Add Food Item Supplier Form */}
-              {showAddForm && (
+              {showAddForm && !isLocked && (
                 <form
                   onSubmit={handleAddNewItem}
                   style={{
@@ -552,7 +686,7 @@ export default function FoodItemSupplierModal({
                       </label>
                       <input
                         type="text"
-                        value={newItem.newItemEn}
+                        value={newItem.itemNameEn}
                         onChange={(e) => setNewItem({ ...newItem, itemNameEn: e.target.value })}
                         placeholder="e.g.: Green Gram / Moong Dal"
                         style={{ width: '100%', padding: '0.45rem 0.6rem', borderRadius: '5px', border: '1px solid #cbd5e1', fontSize: '0.9rem' }}
@@ -713,6 +847,7 @@ export default function FoodItemSupplierModal({
                           {/* Food Supplier Dropdown Contractor Code, 1, 2, 3, 4, 5 */}
                           <td style={{ padding: '0.6rem 0.75rem', border: '1px solid #e2e8f0' }}>
                             <select
+                              disabled={isLocked}
                               value={item.contractorId || 1}
                               onChange={(e) => handleItemContractorChange(item.itemId, e.target.value)}
                               style={{
@@ -720,11 +855,12 @@ export default function FoodItemSupplierModal({
                                 padding: '0.45rem 0.65rem',
                                 borderRadius: '6px',
                                 border: isContractor4or5 ? '2px solid #8b5cf6' : '1.5px solid #3b82f6',
-                                backgroundColor: '#ffffff',
+                                backgroundColor: isLocked ? '#f1f5f9' : '#ffffff',
                                 fontSize: '0.9rem',
                                 fontWeight: 700,
-                                color: '#1e293b',
-                                cursor: 'pointer'
+                                color: isLocked ? '#64748b' : '#1e293b',
+                                cursor: isLocked ? 'not-allowed' : 'pointer',
+                                opacity: isLocked ? 0.85 : 1
                               }}
                             >
                               {contractors.map(c => (
@@ -744,6 +880,7 @@ export default function FoodItemSupplierModal({
                               <input
                                 type="number"
                                 step="0.001"
+                                disabled={isLocked}
                                 value={item.perPersonQty}
                                 onChange={(e) => handleQtyChange(item.itemId, e.target.value)}
                                 style={{
@@ -753,7 +890,10 @@ export default function FoodItemSupplierModal({
                                   border: '1px solid #cbd5e1',
                                   textAlign: 'center',
                                   fontWeight: 600,
-                                  fontSize: '0.85rem'
+                                  fontSize: '0.85rem',
+                                  backgroundColor: isLocked ? '#f1f5f9' : '#ffffff',
+                                  color: isLocked ? '#64748b' : '#0f172a',
+                                  cursor: isLocked ? 'not-allowed' : 'auto'
                                 }}
                               />
                               <span style={{ fontSize: '0.8rem', color: '#475569', fontWeight: 600 }}>
@@ -765,6 +905,7 @@ export default function FoodItemSupplierModal({
                           {/* Wastage */}
                           <td style={{ padding: '0.5rem 0.5rem', textAlign: 'center', border: '1px solid #e2e8f0' }}>
                             <select
+                              disabled={isLocked}
                               value={item.wastageRate || 0}
                               onChange={(e) => handleWastageChange(item.itemId, e.target.value)}
                               style={{
@@ -773,9 +914,9 @@ export default function FoodItemSupplierModal({
                                 border: '1px solid #cbd5e1',
                                 fontSize: '0.8rem',
                                 fontWeight: 700,
-                                backgroundColor: item.wastageRate > 0 ? '#fff7ed' : '#ffffff',
-                                color: item.wastageRate > 0 ? '#9a3412' : '#475569',
-                                cursor: 'pointer'
+                                backgroundColor: isLocked ? '#f1f5f9' : (item.wastageRate > 0 ? '#fff7ed' : '#ffffff'),
+                                color: isLocked ? '#64748b' : (item.wastageRate > 0 ? '#9a3412' : '#475569'),
+                                cursor: isLocked ? 'not-allowed' : 'pointer'
                               }}
                             >
                               <option value={0}>— (Nil)</option>
@@ -790,22 +931,24 @@ export default function FoodItemSupplierModal({
                           <td style={{ padding: '0.5rem 0.5rem', textAlign: 'center', border: '1px solid #e2e8f0' }}>
                             <button
                               type="button"
+                              disabled={isLocked}
                               onClick={() => handleDeleteItem(item.itemId)}
                               style={{
-                                backgroundColor: '#fee2e2',
-                                color: '#dc2626',
-                                border: '1px solid #fca5a5',
+                                backgroundColor: isLocked ? '#f1f5f9' : '#fee2e2',
+                                color: isLocked ? '#94a3b8' : '#dc2626',
+                                border: isLocked ? '1px solid #e2e8f0' : '1px solid #fca5a5',
                                 padding: '0.3rem 0.55rem',
                                 borderRadius: '5px',
-                                cursor: 'pointer',
+                                cursor: isLocked ? 'not-allowed' : 'pointer',
                                 display: 'inline-flex',
                                 alignItems: 'center',
                                 gap: '0.2rem',
                                 fontSize: '0.8rem',
                                 fontWeight: 600,
+                                opacity: isLocked ? 0.6 : 1,
                                 transition: 'all 0.15s ease'
                               }}
-                              title={`"${item.itemName}" பொருளை நீக்கு`}
+                              title={isLocked ? "Unlock to delete" : `"${item.itemName}" பொருளை நீக்கு`}
                             >
                               <Trash2 size={13} /> Delete
                             </button>
@@ -822,6 +965,44 @@ export default function FoodItemSupplierModal({
           {/* ===================== TAB 2: CONTRACTOR CODE TABLE (1 to 5 Typing) ===================== */}
           {activeTab === 'contractors' && (
             <div>
+              {/* Locked Warning Banner */}
+              {isLocked && (
+                <div
+                  style={{
+                    backgroundColor: '#f0f9ff',
+                    border: '1.5px solid #0284c7',
+                    borderRadius: '8px',
+                    padding: '0.65rem 1rem',
+                    marginBottom: '1rem',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '0.75rem',
+                    boxShadow: '0 2px 4px rgba(2, 132, 199, 0.1)'
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', color: '#0369a1', fontSize: '0.9rem', fontWeight: 600 }}>
+                    <Lock size={18} color="#0284c7" />
+                    <span>
+                      ஒப்பந்ததாரர் குறியீடுகள் <strong>பூட்டப்பட்டுள்ளன (LOCKED)</strong>. பெயர்களை மாற்ற கீழே உள்ள நீல நிற <strong>"Unlock"</strong> பட்டனை அழுத்தவும்.
+                    </span>
+                  </div>
+                  <span
+                    style={{
+                      backgroundColor: '#0284c7',
+                      color: '#ffffff',
+                      padding: '0.25rem 0.65rem',
+                      borderRadius: '5px',
+                      fontSize: '0.75rem',
+                      fontWeight: 800,
+                      letterSpacing: '0.5px'
+                    }}
+                  >
+                    SQL LOCKED
+                  </span>
+                </div>
+              )}
+
               {/* Header Info */}
               <div
                 style={{
@@ -849,20 +1030,22 @@ export default function FoodItemSupplierModal({
                 <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
                   <button
                     type="button"
-                    onClick={handleSaveAll}
+                    disabled={isLocked}
+                    onClick={() => handleSaveAll()}
                     style={{
                       display: 'inline-flex',
                       alignItems: 'center',
                       gap: '0.4rem',
-                      backgroundColor: '#2563eb',
+                      backgroundColor: isLocked ? '#94a3b8' : '#2563eb',
                       color: 'white',
                       border: 'none',
                       padding: '0.5rem 1.1rem',
                       borderRadius: '6px',
                       fontWeight: 700,
                       fontSize: '0.9rem',
-                      cursor: 'pointer',
-                      boxShadow: '0 2px 4px rgba(37, 99, 235, 0.2)'
+                      cursor: isLocked ? 'not-allowed' : 'pointer',
+                      opacity: isLocked ? 0.6 : 1,
+                      boxShadow: isLocked ? 'none' : '0 2px 4px rgba(37, 99, 235, 0.2)'
                     }}
                   >
                     <Save size={16} /> 💾 Save Contractor Codes
@@ -892,19 +1075,21 @@ export default function FoodItemSupplierModal({
 
                   <button
                     type="button"
+                    disabled={isLocked}
                     onClick={handleResetToDefaults}
                     style={{
                       display: 'inline-flex',
                       alignItems: 'center',
                       gap: '0.4rem',
                       backgroundColor: '#ffffff',
-                      color: '#475569',
+                      color: isLocked ? '#94a3b8' : '#475569',
                       border: '1px solid #cbd5e1',
                       padding: '0.5rem 0.85rem',
                       borderRadius: '6px',
                       fontWeight: 600,
                       fontSize: '0.85rem',
-                      cursor: 'pointer'
+                      cursor: isLocked ? 'not-allowed' : 'pointer',
+                      opacity: isLocked ? 0.6 : 1
                     }}
                   >
                     <RotateCcw size={15} /> Reset
@@ -978,6 +1163,7 @@ export default function FoodItemSupplierModal({
                               </span>
                               <input
                                 type="text"
+                                disabled={isLocked}
                                 value={c.name || ''}
                                 onChange={(e) => handleContractorChange(c.code, 'name', e.target.value)}
                                 placeholder={`ஒப்பந்ததாரர் பெயர் உள்ளிடவும் / Type Contractor ${c.code} Name...`}
@@ -988,7 +1174,9 @@ export default function FoodItemSupplierModal({
                                   border: '1.5px solid #94a3b8',
                                   fontSize: '0.95rem',
                                   fontWeight: 600,
-                                  color: '#0f172a'
+                                  color: isLocked ? '#64748b' : '#0f172a',
+                                  backgroundColor: isLocked ? '#f1f5f9' : '#ffffff',
+                                  cursor: isLocked ? 'not-allowed' : 'auto'
                                 }}
                               />
                             </div>
@@ -1083,16 +1271,42 @@ export default function FoodItemSupplierModal({
             borderTop: '1px solid #e2e8f0',
             display: 'flex',
             justifyContent: 'space-between',
-            alignItems: 'center'
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: '0.75rem'
           }}
         >
           <div style={{ fontSize: '0.85rem', color: '#64748b' }}>
-            Govt Hospital Virudhachalam • Diet Management System
+            Govt Hospital Virudhachalam • Diet Management System (Table: <code>diet_item_supplier_assignments</code>)
           </div>
-          <div style={{ display: 'flex', gap: '0.5rem' }}>
+          <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+            {/* Download direct SQL Table dump (.sql) */}
             <button
               type="button"
-              onClick={handleSaveAll}
+              onClick={handleDownloadSqlTable}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.35rem',
+                backgroundColor: '#ffffff',
+                color: '#0f172a',
+                border: '1.5px solid #cbd5e1',
+                padding: '0.5rem 0.9rem',
+                borderRadius: '6px',
+                fontWeight: 700,
+                fontSize: '0.85rem',
+                cursor: 'pointer',
+                boxShadow: '0 1px 2px rgba(0,0,0,0.05)'
+              }}
+              title="Download direct SQL Table file (.sql) for PostgreSQL"
+            >
+              📄 SQL Table (.sql)
+            </button>
+
+            {/* Save All Button */}
+            <button
+              type="button"
+              onClick={() => handleSaveAll()}
               style={{
                 display: 'inline-flex',
                 alignItems: 'center',
@@ -1104,11 +1318,38 @@ export default function FoodItemSupplierModal({
                 borderRadius: '6px',
                 fontWeight: 700,
                 fontSize: '0.9rem',
-                cursor: 'pointer'
+                cursor: 'pointer',
+                boxShadow: '0 2px 4px rgba(37, 99, 235, 0.25)'
               }}
             >
               <Save size={16} /> Save All
             </button>
+
+            {/* Cyan Lock Button matching user screenshot */}
+            <button
+              type="button"
+              onClick={handleToggleLock}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.45rem',
+                backgroundColor: isLocked ? '#0284c7' : '#00a2ed',
+                color: '#ffffff',
+                border: 'none',
+                padding: '0.5rem 1.4rem',
+                borderRadius: '6px',
+                fontWeight: 800,
+                fontSize: '0.95rem',
+                cursor: 'pointer',
+                boxShadow: '0 3px 8px rgba(0, 162, 237, 0.45)',
+                transition: 'all 0.15s ease'
+              }}
+              title={isLocked ? 'Click to Unlock and edit items' : 'Click to Lock items and prevent accidental changes'}
+            >
+              {isLocked ? <Unlock size={17} /> : <Lock size={17} />}
+              <span>{isLocked ? 'Unlock' : 'Lock'}</span>
+            </button>
+
             <button
               type="button"
               onClick={onClose}
