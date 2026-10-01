@@ -1,0 +1,974 @@
+import React, { useState, useEffect } from 'react';
+import jsPDF from 'jspdf';
+import autoTable from 'jspdf-autotable';
+import { calculateDietSupplies, getStoredContractors, getStoredDietItems } from '../../utils/activePatientsHelper';
+import MonthlyDietSheetModal from './MonthlyDietSheetModal';
+import FoodItemSupplierModal from './FoodItemSupplierModal';
+
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
+
+export const DEFAULT_MANUAL_DIET_ROWS = [
+  { id: '1', wardName: 'Male Ward - 1', dietCount: 120, selfFoodCount: 10, eggCount: 0, remarks: '' },
+  { id: '2', wardName: 'Male Ward - 2', dietCount: 95, selfFoodCount: 12, eggCount: 0, remarks: '' },
+  { id: '3', wardName: 'Female Ward - 1', dietCount: 110, selfFoodCount: 15, eggCount: 0, remarks: '' },
+  { id: '4', wardName: 'Female Ward - 2', dietCount: 100, selfFoodCount: 20, eggCount: 0, remarks: '' },
+  { id: '5', wardName: 'Labour Ward', dietCount: 80, selfFoodCount: 5, eggCount: 80, remarks: '' },
+  { id: '6', wardName: 'PS Ward', dietCount: 40, selfFoodCount: 5, eggCount: 40, remarks: '' },
+  { id: '7', wardName: 'Children Ward', dietCount: 75, selfFoodCount: 10, eggCount: 75, remarks: '' },
+  { id: '8', wardName: 'Eye Ward', dietCount: 30, selfFoodCount: 5, eggCount: 0, remarks: '' },
+  { id: '9', wardName: 'CMCHIS Ward - Male', dietCount: 60, selfFoodCount: 8, eggCount: 0, remarks: '' },
+  { id: '10', wardName: 'CMCHIS Ward - Female', dietCount: 55, selfFoodCount: 7, eggCount: 0, remarks: '' },
+  { id: '11', wardName: 'AE Ward', dietCount: 35, selfFoodCount: 5, eggCount: 0, remarks: '' },
+  { id: '12', wardName: 'HD Unit (Male / Female)', dietCount: 0, selfFoodCount: 0, eggCount: 0, remarks: 'No food / No egg' },
+];
+
+export const WARD_OPTIONS = [
+  'Male Ward - 1',
+  'Male Ward - 2',
+  'Female Ward - 1',
+  'Female Ward - 2',
+  'Labour Ward',
+  'PS Ward',
+  'Children Ward',
+  'Eye Ward',
+  'CMCHIS Ward - Male',
+  'CMCHIS Ward - Female',
+  'AE Ward',
+  'HD Unit (Male / Female)',
+  'Maternity Ward',
+  'SNCU',
+  'Dialysis Ward',
+  'Other / Unassigned'
+];
+
+const getStoredManualDiet = (dateStr) => {
+  try {
+    const raw = localStorage.getItem(`gh_manual_diet_${dateStr}`);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+    }
+  } catch (e) {
+    console.error('Error reading manual diet from localStorage', e);
+  }
+  return null;
+};
+
+const saveStoredManualDiet = (dateStr, rows) => {
+  try {
+    localStorage.setItem(`gh_manual_diet_${dateStr}`, JSON.stringify(rows));
+  } catch (e) {
+    console.error('Error saving manual diet to localStorage', e);
+  }
+};
+
+const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePatient }) => {
+  const [selectedDate, setSelectedDate] = useState(() => {
+    const today = new Date();
+    const yyyy = today.getFullYear();
+    const mm = String(today.getMonth() + 1).padStart(2, '0');
+    const dd = String(today.getDate()).padStart(2, '0');
+    return `${yyyy}-${mm}-${dd}`;
+  });
+
+  const [manualRows, setManualRows] = useState(() => {
+    const todayStr = new Date().toISOString().split('T')[0];
+    const stored = getStoredManualDiet(todayStr);
+    return stored || JSON.parse(JSON.stringify(DEFAULT_MANUAL_DIET_ROWS));
+  });
+
+  const [isLoading, setIsLoading] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const [saveSuccessMsg, setSaveSuccessMsg] = useState('');
+  const [activeContractorModal, setActiveContractorModal] = useState(null); // null, 1, 2, 3, 4, 5, 'ALL'
+  const [showMonthlySheetModal, setShowMonthlySheetModal] = useState(false);
+  const [showSupplierModal, setShowSupplierModal] = useState(false);
+  const [supplierModalTab, setSupplierModalTab] = useState('assignment'); // 'assignment' | 'contractors'
+  const [contractorsList, setContractorsList] = useState(() => getStoredContractors());
+  const [dietItemsList, setDietItemsList] = useState(() => getStoredDietItems());
+
+  // Date-wise loading from LocalStorage and Backend Database
+  useEffect(() => {
+    let isMounted = true;
+    const loadDateData = async () => {
+      setIsLoading(true);
+      // 1. Instant check from localStorage
+      const localData = getStoredManualDiet(selectedDate);
+      if (localData && isMounted) {
+        setManualRows(localData);
+      }
+
+      // 2. Fetch from backend API
+      try {
+        const res = await fetch(`${API_BASE_URL}/api/diet/manual?date=${selectedDate}`);
+        if (res.ok) {
+          const data = await res.json();
+          if (data && data.dataJson && isMounted) {
+            try {
+              const parsedBackend = JSON.parse(data.dataJson);
+              if (Array.isArray(parsedBackend) && parsedBackend.length > 0) {
+                setManualRows(parsedBackend);
+                saveStoredManualDiet(selectedDate, parsedBackend);
+              }
+            } catch (err) {
+              console.error('Failed to parse backend dataJson', err);
+            }
+          } else if (!localData && isMounted) {
+            setManualRows(JSON.parse(JSON.stringify(DEFAULT_MANUAL_DIET_ROWS)));
+          }
+        } else if (!localData && isMounted) {
+          setManualRows(JSON.parse(JSON.stringify(DEFAULT_MANUAL_DIET_ROWS)));
+        }
+      } catch (e) {
+        console.error('Error fetching manual diet from backend', e);
+        if (!localData && isMounted) {
+          setManualRows(JSON.parse(JSON.stringify(DEFAULT_MANUAL_DIET_ROWS)));
+        }
+      } finally {
+        if (isMounted) setIsLoading(false);
+      }
+    };
+
+    loadDateData();
+    return () => { isMounted = false; };
+  }, [selectedDate]);
+
+  // Live dynamic totals calculation
+  const manualTotalDiet = manualRows.reduce((sum, r) => sum + (parseInt(r.dietCount, 10) || 0), 0);
+  const manualTotalSelfFood = manualRows.reduce((sum, r) => sum + (parseInt(r.selfFoodCount, 10) || 0), 0);
+  const manualTotalEgg = manualRows.reduce((sum, r) => sum + (parseInt(r.eggCount, 10) || 0), 0);
+
+  // Directly feed manual totals into food supply calculations
+  const totalDietPatientsCount = manualTotalDiet;
+  const totalEggPatientsCount = manualTotalEgg;
+
+  const calculatedItems = calculateDietSupplies(totalDietPatientsCount, totalEggPatientsCount, dietItemsList);
+
+  const handleCellChange = (index, field, value) => {
+    setManualRows(prev => {
+      const updated = [...prev];
+      updated[index] = {
+        ...updated[index],
+        [field]: (field === 'dietCount' || field === 'selfFoodCount' || field === 'eggCount')
+          ? (value === '' ? '' : Math.max(0, parseInt(value, 10) || 0))
+          : value
+      };
+      saveStoredManualDiet(selectedDate, updated);
+      return updated;
+    });
+  };
+
+  const handleAddRow = () => {
+    const newId = Date.now().toString();
+    const newRow = { id: newId, wardName: 'Male Ward - 1', dietCount: 0, selfFoodCount: 0, eggCount: 0, remarks: '' };
+    setManualRows(prev => {
+      const updated = [...prev, newRow];
+      saveStoredManualDiet(selectedDate, updated);
+      return updated;
+    });
+  };
+
+  const handleDeleteRow = (index) => {
+    if (manualRows.length <= 1) {
+      alert('At least one ward entry is required.');
+      return;
+    }
+    setManualRows(prev => {
+      const updated = prev.filter((_, idx) => idx !== index);
+      saveStoredManualDiet(selectedDate, updated);
+      return updated;
+    });
+  };
+
+  const handleResetDefault = () => {
+    if (window.confirm('Reset ward list and counts to standard default template?')) {
+      const defaults = JSON.parse(JSON.stringify(DEFAULT_MANUAL_DIET_ROWS));
+      setManualRows(defaults);
+      saveStoredManualDiet(selectedDate, defaults);
+    }
+  };
+
+  const handleSaveAndGenerateManualDiet = async () => {
+    setIsSaving(true);
+    setSaveSuccessMsg('');
+    try {
+      // 1. Save to local storage
+      saveStoredManualDiet(selectedDate, manualRows);
+
+      // 2. Save to backend database
+      const payload = {
+        date: selectedDate,
+        dataJson: JSON.stringify(manualRows),
+        totalDiet: manualTotalDiet,
+        totalSelfFood: manualTotalSelfFood,
+        totalEgg: manualTotalEgg
+      };
+
+      const res = await fetch(`${API_BASE_URL}/api/diet/manual`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+
+      if (!res.ok) {
+        console.warn('Backend save returned status:', res.status);
+      }
+
+      setSaveSuccessMsg(`✅ Manual Diet saved successfully for ${formattedSelectedDate}! Total Diet: ${manualTotalDiet} | Total Egg: ${manualTotalEgg}`);
+      setTimeout(() => setSaveSuccessMsg(''), 6000);
+    } catch (err) {
+      console.error('Error saving manual diet', err);
+      setSaveSuccessMsg(`Saved locally! (Backend sync error: ${err.message})`);
+      setTimeout(() => setSaveSuccessMsg(''), 6000);
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handlePrint = () => {
+    window.print();
+  };
+
+  const handleDownloadDietPdf = () => {
+    try {
+      const doc = new jsPDF({
+        orientation: 'portrait',
+        unit: 'mm',
+        format: 'a4'
+      });
+
+      const formattedDate = selectedDate.split('-').reverse().join('-');
+
+      // 1. Hospital Header Banner
+      doc.setFillColor(15, 59, 140); // #0f3b8c
+      doc.rect(10, 10, 190, 22, 'F');
+
+      // Title
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(14);
+      doc.setTextColor(255, 255, 255);
+      doc.text('GOVERNMENT HOSPITAL, VIRUDHACHALAM', 105, 17, { align: 'center' });
+
+      // Subtitle
+      doc.setFontSize(8.5);
+      doc.text(`WARD WISE DIET DETAILS (MANUAL ENTRY)    |    Date: ${formattedDate} (As of 2:00 PM)`, 105, 23, { align: 'center' });
+
+      // Top Summary Bar
+      doc.setFillColor(10, 42, 102); // #0a2a66
+      doc.rect(10, 26, 190, 7.5, 'F');
+      doc.setFontSize(9.5);
+      doc.text(`TOTAL DIET: ${manualTotalDiet}        |        TOTAL SELF FOOD: ${manualTotalSelfFood}        |        TOTAL EGGS: ${manualTotalEgg}`, 105, 31, { align: 'center' });
+
+      // 2. Ward Table Headers
+      const tableHeaders = [['Sl.No', 'Ward Name', 'Diet Count', 'Self Food', 'Egg Required', 'Remarks']];
+      
+      const tableBody = manualRows.map((r, idx) => [
+        idx + 1,
+        r.wardName || `Ward ${idx + 1}`,
+        r.dietCount ?? 0,
+        r.selfFoodCount ?? 0,
+        r.eggCount ?? 0,
+        r.remarks || ''
+      ]);
+
+      // Total Row
+      tableBody.push([
+        'Total',
+        '',
+        manualTotalDiet,
+        manualTotalSelfFood,
+        manualTotalEgg,
+        ''
+      ]);
+
+      const callAutoTable = (options) => {
+        if (typeof autoTable === 'function') {
+          autoTable(doc, options);
+        } else if (typeof doc.autoTable === 'function') {
+          doc.autoTable(options);
+        }
+      };
+
+      callAutoTable({
+        startY: 37,
+        margin: { left: 10, right: 10 },
+        head: tableHeaders,
+        body: tableBody,
+        theme: 'grid',
+        headStyles: {
+          fillColor: [241, 245, 249],
+          textColor: [15, 59, 140],
+          fontStyle: 'bold',
+          fontSize: 9,
+          halign: 'center',
+          lineColor: [203, 213, 225],
+          lineWidth: 0.2
+        },
+        styles: {
+          fontSize: 8.5,
+          cellPadding: 2.2,
+          lineColor: [203, 213, 225],
+          lineWidth: 0.2,
+          valign: 'middle'
+        },
+        columnStyles: {
+          0: { cellWidth: 14, halign: 'center' },
+          1: { cellWidth: 55, halign: 'left' },
+          2: { cellWidth: 26, halign: 'center', fontStyle: 'bold' },
+          3: { cellWidth: 26, halign: 'center' },
+          4: { cellWidth: 26, halign: 'center' },
+          5: { cellWidth: 43, halign: 'left' }
+        },
+        didParseCell: function(data) {
+          if (data.row.index === tableBody.length - 1) {
+            data.cell.styles.fontStyle = 'bold';
+            data.cell.styles.fillColor = [238, 242, 255];
+            data.cell.styles.textColor = [15, 59, 140];
+          }
+        }
+      });
+
+      // 3. Official 4-Signature Block as requested
+      let sigY = (doc.lastAutoTable ? doc.lastAutoTable.finalY : 230) + 16;
+      if (sigY > 265) {
+        doc.addPage();
+        sigY = 35;
+      }
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(8.5);
+      doc.setTextColor(0, 0, 0);
+
+      const sigWidth = 40;
+      const leftMargin = 12;
+      
+      doc.line(leftMargin, sigY, leftMargin + sigWidth, sigY);
+      doc.text('Prepared By', leftMargin + sigWidth / 2, sigY + 5, { align: 'center' });
+
+      doc.line(leftMargin + 48, sigY, leftMargin + 48 + sigWidth, sigY);
+      doc.text('Checked By', leftMargin + 48 + sigWidth / 2, sigY + 5, { align: 'center' });
+
+      doc.line(leftMargin + 96, sigY, leftMargin + 96 + sigWidth, sigY);
+      doc.text('Hospital Seal', leftMargin + 96 + sigWidth / 2, sigY + 5, { align: 'center' });
+
+      doc.line(leftMargin + 144, sigY, leftMargin + 144 + sigWidth, sigY);
+      doc.text('Diet In-Charge / NS', leftMargin + 144 + sigWidth / 2, sigY + 5, { align: 'center' });
+
+      doc.save(`Hospital-Ward-Diet-${formattedDate}.pdf`);
+    } catch (err) {
+      alert('Error generating PDF: ' + err.message);
+    }
+  };
+
+  const handlePrintContractor = (contractorId) => {
+    setActiveContractorModal(contractorId);
+  };
+
+  const executePrintContractorSheet = () => {
+    window.print();
+  };
+
+  const formattedSelectedDate = selectedDate.split('-').reverse().join('-');
+
+  return (
+    <div style={{ padding: '1rem', backgroundColor: '#f8fafc', borderRadius: '12px', border: '1px solid #e2e8f0', width: '100%', boxSizing: 'border-box' }} className="diet-list-section">
+      
+      {/* Top 3 Option Cards */}
+      <div className="no-print" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '1rem', marginBottom: '1.25rem' }}>
+        
+        {/* Card 1: Select Date */}
+        <div style={{ backgroundColor: '#ffffff', borderRadius: '10px', padding: '1rem', border: '1px solid #cbd5e1', boxShadow: '0 2px 4px rgba(0,0,0,0.04)', display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+          <div style={{ fontSize: '0.85rem', fontWeight: 700, color: '#475569' }}>📅 SELECT DATE</div>
+          <input 
+            type="date" 
+            value={selectedDate} 
+            onChange={(e) => setSelectedDate(e.target.value)} 
+            style={{ padding: '0.5rem 0.75rem', borderRadius: '6px', border: '1.5px solid #94a3b8', fontSize: '1rem', fontWeight: 'bold', color: '#1e293b', outline: 'none', backgroundColor: '#f8fafc' }}
+          />
+        </div>
+
+        {/* Card 2: Automatic Diet (Disabled) */}
+        <div style={{ backgroundColor: '#f1f5f9', borderRadius: '10px', padding: '1rem', border: '1.5px dashed #cbd5e1', opacity: 0.7, cursor: 'not-allowed', display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+            <input type="radio" checked={false} disabled readOnly style={{ cursor: 'not-allowed' }} />
+            <span style={{ fontWeight: 'bold', fontSize: '1rem', color: '#64748b' }}>Automatic Diet 🚫</span>
+          </div>
+          <div style={{ fontSize: '0.8rem', color: '#94a3b8', lineHeight: 1.3 }}>
+            (Disabled - Patient wise automatic calculation not available)
+          </div>
+        </div>
+
+        {/* Card 3: Manual Diet (Active) */}
+        <div style={{ backgroundColor: '#ffffff', borderRadius: '10px', padding: '1rem', border: '2px solid #2563eb', boxShadow: '0 2px 8px rgba(37,99,235,0.15)', display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+            <input type="radio" checked={true} readOnly style={{ cursor: 'pointer', accentColor: '#2563eb' }} />
+            <span style={{ fontWeight: 'bold', fontSize: '1.05rem', color: '#1d4ed8' }}>Manual Diet</span>
+            <span style={{ backgroundColor: '#dbeafe', color: '#1e40af', fontSize: '0.75rem', fontWeight: 'bold', padding: '0.15rem 0.5rem', borderRadius: '12px' }}>ACTIVE</span>
+          </div>
+          <div style={{ fontSize: '0.8rem', color: '#475569', lineHeight: 1.3 }}>
+            (Ward-wise manual count entry & calculation)
+          </div>
+        </div>
+
+      </div>
+
+      {/* Action Bar & Badges */}
+      <div className="no-print" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem', flexWrap: 'wrap', gap: '1rem', backgroundColor: '#ffffff', padding: '0.85rem 1.25rem', borderRadius: '10px', border: '1px solid #e2e8f0', boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}>
+        
+        {/* Dynamic Count Badges */}
+        <div style={{ display: 'flex', gap: '0.6rem', alignItems: 'center', flexWrap: 'wrap' }}>
+          <span style={{ backgroundColor: '#eff6ff', color: '#1e40af', border: '1.5px solid #bfdbfe', padding: '0.4rem 0.85rem', borderRadius: '8px', fontSize: '0.95rem', fontWeight: 700 }}>
+            Total Diet: <strong>{manualTotalDiet}</strong>
+          </span>
+          <span style={{ backgroundColor: '#fef3c7', color: '#92400e', border: '1.5px solid #fde68a', padding: '0.4rem 0.85rem', borderRadius: '8px', fontSize: '0.95rem', fontWeight: 700 }}>
+            Egg Count: <strong>{manualTotalEgg}</strong>
+          </span>
+          <span style={{ backgroundColor: '#f1f5f9', color: '#475569', border: '1.5px solid #cbd5e1', padding: '0.4rem 0.85rem', borderRadius: '8px', fontSize: '0.95rem', fontWeight: 700 }}>
+            Self Food: <strong>{manualTotalSelfFood}</strong>
+          </span>
+
+          {/* Quick Modals Buttons */}
+          <button
+            type="button"
+            onClick={() => setShowMonthlySheetModal(true)}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '0.45rem',
+              backgroundColor: '#ffffff',
+              color: '#dc2626',
+              border: '2px solid #dc2626',
+              borderRadius: '7px',
+              padding: '0.4rem 0.9rem',
+              fontWeight: '800',
+              fontSize: '0.9rem',
+              cursor: 'pointer',
+              boxShadow: '0 2px 4px rgba(220, 38, 38, 0.1)',
+              transition: 'all 0.2s ease'
+            }}
+            title="Open Monthly Diet Sheet (மாதாந்திர உணவு விவரத் தாள்)"
+          >
+            📅 Monthly Sheet
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setSupplierModalTab('assignment');
+              setShowSupplierModal(true);
+            }}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '0.45rem',
+              backgroundColor: '#ffffff',
+              color: '#dc2626',
+              border: '2px solid #dc2626',
+              borderRadius: '7px',
+              padding: '0.4rem 0.9rem',
+              fontWeight: '800',
+              fontSize: '0.9rem',
+              cursor: 'pointer',
+              boxShadow: '0 2px 4px rgba(220, 38, 38, 0.1)',
+              transition: 'all 0.2s ease'
+            }}
+            title="Food Item–Supplier Assignment (உணவுப் பொருள் – சப்ளையர் ஒதுக்கீடு)"
+          >
+            🍲 Food Items supplier
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setSupplierModalTab('contractors');
+              setShowSupplierModal(true);
+            }}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '0.45rem',
+              backgroundColor: '#ffffff',
+              color: '#dc2626',
+              border: '2px solid #dc2626',
+              borderRadius: '7px',
+              padding: '0.4rem 0.9rem',
+              fontWeight: '800',
+              fontSize: '0.9rem',
+              cursor: 'pointer',
+              boxShadow: '0 2px 4px rgba(220, 38, 38, 0.1)',
+              transition: 'all 0.2s ease'
+            }}
+            title="Contractor code Table"
+          >
+            🏷️ Contractor code
+          </button>
+        </div>
+
+        {/* Primary Action Buttons */}
+        <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap' }}>
+          <button 
+            onClick={handleSaveAndGenerateManualDiet}
+            disabled={isSaving}
+            className="btn btn-primary"
+            style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.55rem 1.15rem', backgroundColor: '#2563eb', color: 'white', borderRadius: '7px', border: 'none', cursor: isSaving ? 'wait' : 'pointer', fontWeight: 700, fontSize: '0.95rem', boxShadow: '0 2px 4px rgba(37,99,235,0.2)' }}
+            title="Save manual entries and generate diet calculation"
+          >
+            {isSaving ? '⏳ Saving...' : '✔ Generate Manual Diet'}
+          </button>
+
+          <button 
+            onClick={handleDownloadDietPdf}
+            className="btn btn-primary"
+            style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.55rem 1.15rem', backgroundColor: '#059669', color: 'white', borderRadius: '7px', border: 'none', cursor: 'pointer', fontWeight: 700, fontSize: '0.95rem', boxShadow: '0 2px 4px rgba(5,150,105,0.2)' }}
+            title="Download Ward-wise Diet Report PDF"
+          >
+            📥 Download PDF Report
+          </button>
+
+          <button 
+            onClick={handlePrint}
+            className="btn btn-secondary"
+            style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.55rem 1.15rem', backgroundColor: '#334155', color: 'white', borderRadius: '7px', border: 'none', cursor: 'pointer', fontWeight: 700, fontSize: '0.95rem' }}
+            title="Print Ward Wise Diet Sheet"
+          >
+            🖨️ Print Patient List
+          </button>
+        </div>
+
+      </div>
+
+      {/* Success Notification Banner */}
+      {saveSuccessMsg && (
+        <div style={{ backgroundColor: '#dcfce7', color: '#166534', border: '1.5px solid #86efac', padding: '0.75rem 1rem', borderRadius: '8px', marginBottom: '1rem', fontWeight: 600, fontSize: '0.95rem' }}>
+          {saveSuccessMsg}
+        </div>
+      )}
+
+      {/* Dynamic Contractor A4 Print Buttons (Contractor 1 to 5 + All) */}
+      <div className="no-print" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.75rem', marginBottom: '1.5rem', padding: '0.75rem', backgroundColor: '#ffffff', borderRadius: '8px', border: '1px solid #e2e8f0', boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}>
+        {contractorsList.map((c) => {
+          const btnColors = [
+            '#3b82f6', // Code 1
+            '#0284c7', // Code 2
+            '#6366f1', // Code 3
+            '#7c3aed', // Code 4
+            '#c026d3'  // Code 5
+          ];
+          const color = btnColors[(c.code - 1) % btnColors.length] || '#3b82f6';
+          const assignedCount = calculatedItems.filter(item => item.contractorId === c.code).length;
+          const displayLabel = c.name ? (c.name.length > 20 ? `${c.name.slice(0, 18)}...` : c.name) : `Contractor ${c.code}`;
+
+          return (
+            <button
+              key={c.code}
+              onClick={() => handlePrintContractor(c.code)}
+              style={{
+                padding: '0.65rem 0.85rem',
+                backgroundColor: color,
+                color: 'white',
+                border: 'none',
+                borderRadius: '6px',
+                fontWeight: 'bold',
+                fontSize: '0.9rem',
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '0.4rem',
+                transition: 'all 0.2s ease',
+                boxShadow: '0 1px 3px rgba(0,0,0,0.1)'
+              }}
+              title={`Print Contractor ${c.code} (${c.name || ''}) – ${assignedCount} assigned items`}
+            >
+              📄 Contractor {c.code} – A4 ({assignedCount})
+            </button>
+          );
+        })}
+        <button
+          onClick={() => handlePrintContractor('ALL')}
+          style={{ padding: '0.65rem 1rem', backgroundColor: '#0f172a', color: 'white', border: 'none', borderRadius: '6px', fontWeight: 'bold', fontSize: '0.95rem', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', transition: 'all 0.2s ease' }}
+          title="Print All Items Combined Daily Diet Requirement"
+        >
+          📑 All Contractors – A4
+        </button>
+      </div>
+
+      {isLoading ? (
+        <div style={{ textAlign: 'center', padding: '3rem', fontSize: '1.2rem', color: '#64748b' }}>Loading diet data...</div>
+      ) : (
+        <div className="printable-diet-area">
+          <div style={{ backgroundColor: '#0f3b8c', color: 'white', padding: '1.25rem', borderRadius: '8px 8px 0 0', textAlign: 'center', border: '1.5px solid #0f3b8c' }}>
+            <h2 style={{ color: '#ffffff', fontSize: '1.5rem', margin: '0 0 0.4rem 0', fontWeight: 'bold', letterSpacing: '0.5px' }}>
+              GOVERNMENT HOSPITAL, VIRUDHACHALAM
+            </h2>
+            <div style={{ color: '#e0e7ff', fontSize: '1.1rem', fontWeight: '600', marginBottom: '0.5rem' }}>
+              WARD WISE DIET DETAILS (MANUAL ENTRY)
+            </div>
+            <div style={{ color: '#ffffff', display: 'flex', justifyContent: 'center', gap: '2rem', fontSize: '0.95rem', fontWeight: '500', opacity: 0.95, flexWrap: 'wrap' }}>
+              <span>Date: <strong>{formattedSelectedDate}</strong> (As of 2:00 PM)</span>
+              <span>Hospital: Government Hospital, Virudhachalam</span>
+            </div>
+            {/* Top Summary Banner */}
+            <div style={{ marginTop: '0.75rem', padding: '0.5rem', backgroundColor: '#0a2a66', borderRadius: '6px', fontWeight: 'bold', fontSize: '1.05rem', letterSpacing: '0.5px', color: '#ffffff', display: 'flex', justifyContent: 'space-around', flexWrap: 'wrap', gap: '0.5rem' }}>
+              <span>TOTAL DIET: {manualTotalDiet}</span>
+              <span>TOTAL SELF FOOD: {manualTotalSelfFood}</span>
+              <span>TOTAL EGGS: {manualTotalEgg}</span>
+            </div>
+          </div>
+
+          <div style={{ overflowX: 'auto', border: '1.5px solid #0f3b8c', borderTop: 'none', backgroundColor: 'white' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.95rem' }}>
+              <thead>
+                <tr style={{ backgroundColor: '#f1f5f9', borderBottom: '2px solid #0f3b8c' }}>
+                  <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem 0.5rem', textAlign: 'center', color: '#0f3b8c', fontWeight: 'bold', width: '60px' }}>Sl.No</th>
+                  <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'left', color: '#0f3b8c', fontWeight: 'bold', minWidth: '220px' }}>Ward Name</th>
+                  <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'center', color: '#0f3b8c', fontWeight: 'bold', width: '130px' }}>Diet Count</th>
+                  <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'center', color: '#0f3b8c', fontWeight: 'bold', width: '130px' }}>Self Food Count</th>
+                  <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'center', color: '#0f3b8c', fontWeight: 'bold', width: '140px' }}>Egg Required Count</th>
+                  <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'left', color: '#0f3b8c', fontWeight: 'bold' }}>Remarks</th>
+                  <th className="no-print" style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'center', color: '#0f3b8c', fontWeight: 'bold', width: '80px' }}>Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {manualRows.map((row, idx) => (
+                  <tr key={row.id || idx} style={{ borderBottom: '1px solid #cbd5e1', backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
+                    <td style={{ border: '1px solid #cbd5e1', padding: '0.6rem 0.5rem', textAlign: 'center', fontWeight: 'bold', color: '#334155' }}>
+                      {idx + 1}
+                    </td>
+                    <td style={{ border: '1px solid #cbd5e1', padding: '0.5rem 0.75rem' }}>
+                      <select
+                        value={row.wardName}
+                        onChange={(e) => handleCellChange(idx, 'wardName', e.target.value)}
+                        style={{ width: '100%', padding: '0.45rem 0.5rem', borderRadius: '4px', border: '1px solid #cbd5e1', fontWeight: 600, fontSize: '0.92rem', color: '#1e293b', backgroundColor: '#ffffff' }}
+                      >
+                        {WARD_OPTIONS.map((w) => (
+                          <option key={w} value={w}>{w}</option>
+                        ))}
+                        {!WARD_OPTIONS.includes(row.wardName) && (
+                          <option value={row.wardName}>{row.wardName}</option>
+                        )}
+                      </select>
+                    </td>
+                    <td style={{ border: '1px solid #cbd5e1', padding: '0.5rem' }}>
+                      <input
+                        type="number"
+                        min="0"
+                        value={row.dietCount === '' ? '' : row.dietCount}
+                        onChange={(e) => handleCellChange(idx, 'dietCount', e.target.value)}
+                        style={{ width: '100%', padding: '0.45rem', borderRadius: '4px', border: '1.5px solid #94a3b8', textAlign: 'center', fontWeight: 700, fontSize: '1rem', color: '#1e40af', backgroundColor: '#eff6ff' }}
+                      />
+                    </td>
+                    <td style={{ border: '1px solid #cbd5e1', padding: '0.5rem' }}>
+                      <input
+                        type="number"
+                        min="0"
+                        value={row.selfFoodCount === '' ? '' : row.selfFoodCount}
+                        onChange={(e) => handleCellChange(idx, 'selfFoodCount', e.target.value)}
+                        style={{ width: '100%', padding: '0.45rem', borderRadius: '4px', border: '1.5px solid #94a3b8', textAlign: 'center', fontWeight: 600, fontSize: '1rem', color: '#475569', backgroundColor: '#ffffff' }}
+                      />
+                    </td>
+                    <td style={{ border: '1px solid #cbd5e1', padding: '0.5rem' }}>
+                      <input
+                        type="number"
+                        min="0"
+                        value={row.eggCount === '' ? '' : row.eggCount}
+                        onChange={(e) => handleCellChange(idx, 'eggCount', e.target.value)}
+                        style={{ width: '100%', padding: '0.45rem', borderRadius: '4px', border: '1.5px solid #94a3b8', textAlign: 'center', fontWeight: 700, fontSize: '1rem', color: '#b45309', backgroundColor: '#fffbeb' }}
+                      />
+                    </td>
+                    <td style={{ border: '1px solid #cbd5e1', padding: '0.5rem' }}>
+                      <input
+                        type="text"
+                        value={row.remarks || ''}
+                        onChange={(e) => handleCellChange(idx, 'remarks', e.target.value)}
+                        placeholder="Remarks / குறிப்புகள்..."
+                        style={{ width: '100%', padding: '0.45rem', borderRadius: '4px', border: '1px solid #cbd5e1', fontSize: '0.9rem', color: '#334155' }}
+                      />
+                    </td>
+                    <td className="no-print" style={{ border: '1px solid #cbd5e1', padding: '0.5rem', textAlign: 'center' }}>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteRow(idx)}
+                        style={{ background: 'transparent', border: 'none', cursor: 'pointer', fontSize: '1.1rem', color: '#ef4444', padding: '4px' }}
+                        title="Delete Ward Row"
+                      >
+                        🗑️
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot>
+                <tr style={{ backgroundColor: '#eff6ff', fontWeight: 'bold', borderTop: '2.5px solid #0f3b8c', fontSize: '1.05rem' }}>
+                  <td colSpan="2" style={{ border: '1px solid #cbd5e1', padding: '0.85rem 1rem', textAlign: 'right', color: '#0f3b8c' }}>
+                    TOTAL:
+                  </td>
+                  <td style={{ border: '1px solid #cbd5e1', padding: '0.85rem', textAlign: 'center', color: '#1d4ed8', fontSize: '1.15rem' }}>
+                    {manualTotalDiet}
+                  </td>
+                  <td style={{ border: '1px solid #cbd5e1', padding: '0.85rem', textAlign: 'center', color: '#475569', fontSize: '1.15rem' }}>
+                    {manualTotalSelfFood}
+                  </td>
+                  <td style={{ border: '1px solid #cbd5e1', padding: '0.85rem', textAlign: 'center', color: '#b45309', fontSize: '1.15rem' }}>
+                    {manualTotalEgg}
+                  </td>
+                  <td style={{ border: '1px solid #cbd5e1', padding: '0.85rem', color: '#64748b', fontSize: '0.85rem' }}>
+                    (Live dynamic total)
+                  </td>
+                  <td className="no-print" style={{ border: '1px solid #cbd5e1' }}></td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+
+          {/* Add Row & Reset Buttons (hidden on print) */}
+          <div className="no-print" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0.85rem 1rem', backgroundColor: '#f8fafc', border: '1.5px solid #0f3b8c', borderTop: 'none', borderRadius: '0 0 8px 8px', flexWrap: 'wrap', gap: '0.5rem' }}>
+            <button
+              type="button"
+              onClick={handleAddRow}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', backgroundColor: '#2563eb', color: '#ffffff', border: 'none', borderRadius: '6px', padding: '0.5rem 1rem', fontWeight: 600, fontSize: '0.9rem', cursor: 'pointer', boxShadow: '0 1px 3px rgba(37,99,235,0.2)' }}
+            >
+              ➕ Add Ward Row
+            </button>
+            <div style={{ display: 'flex', gap: '0.5rem' }}>
+              <button
+                type="button"
+                onClick={handleResetDefault}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', backgroundColor: '#ffffff', color: '#64748b', border: '1px solid #cbd5e1', borderRadius: '6px', padding: '0.5rem 0.85rem', fontWeight: 600, fontSize: '0.85rem', cursor: 'pointer' }}
+                title="Reset wards back to standard 12 wards"
+              >
+                ↺ Reset Standard 12 Wards
+              </button>
+            </div>
+          </div>
+
+          {/* Official 4-Signature Block */}
+          <div style={{ marginTop: '3.5rem', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', fontSize: '0.95rem', fontWeight: 'bold', color: '#0f172a', padding: '0 1.5rem', pageBreakInside: 'avoid' }}>
+            <div style={{ textAlign: 'center', width: '22%' }}>
+              <div style={{ borderBottom: '1.5px dotted #000', marginBottom: '0.5rem', height: '32px' }}></div>
+              <span>Prepared By</span>
+            </div>
+            <div style={{ textAlign: 'center', width: '22%' }}>
+              <div style={{ borderBottom: '1.5px dotted #000', marginBottom: '0.5rem', height: '32px' }}></div>
+              <span>Checked By</span>
+            </div>
+            <div style={{ textAlign: 'center', width: '22%' }}>
+              <div style={{ borderBottom: '1.5px dotted #000', marginBottom: '0.5rem', height: '32px' }}></div>
+              <span>Hospital Seal</span>
+            </div>
+            <div style={{ textAlign: 'center', width: '24%' }}>
+              <div style={{ borderBottom: '1.5px dotted #000', marginBottom: '0.5rem', height: '32px' }}></div>
+              <span>Diet In-Charge / NS</span>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Contractor A4 Print Modal */}
+      {activeContractorModal && (() => {
+        const currentContractorObj = contractorsList.find(c => c.code === activeContractorModal);
+        const contractorTitle = activeContractorModal === 'ALL'
+          ? 'All Contractors Combined – A4 Daily Diet Requirement'
+          : `${currentContractorObj?.name ? currentContractorObj.name : `Contractor ${activeContractorModal}`} – A4 Diet Requirement Sheet`;
+        const contractorNoDisplay = activeContractorModal === 'ALL'
+          ? 'All Contractors'
+          : `${activeContractorModal} (${currentContractorObj?.name || `Contractor ${activeContractorModal}`})`;
+
+        return (
+          <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 9999, padding: '1rem' }}>
+            <div style={{ backgroundColor: '#ffffff', borderRadius: '12px', maxWidth: '950px', width: '100%', maxHeight: '92vh', display: 'flex', flexDirection: 'column', boxShadow: '0 25px 50px -12px rgba(0,0,0,0.25)' }}>
+              
+              {/* Modal Header */}
+              <div className="no-print" style={{ padding: '1rem 1.5rem', borderBottom: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', backgroundColor: '#f8fafc', borderRadius: '12px 12px 0 0' }}>
+                <div>
+                  <h3 style={{ margin: 0, fontSize: '1.2rem', color: '#0f172a', fontWeight: 'bold' }}>
+                    {contractorTitle}
+                  </h3>
+                  <span style={{ fontSize: '0.85rem', color: '#64748b' }}>
+                    Date: {formattedSelectedDate} | Total Diet: {totalDietPatientsCount} | Egg Count: {totalEggPatientsCount}
+                  </span>
+                </div>
+                <div style={{ display: 'flex', gap: '0.75rem' }}>
+                  <button 
+                    onClick={executePrintContractorSheet}
+                    className="btn btn-primary"
+                    style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', backgroundColor: '#2563eb', padding: '0.5rem 1.25rem', fontWeight: 'bold', fontSize: '0.95rem' }}
+                  >
+                    🖨️ Print A4 Sheet
+                  </button>
+                  <button 
+                    onClick={() => setActiveContractorModal(null)}
+                    className="btn btn-outline"
+                    style={{ padding: '0.5rem 1rem', fontWeight: 600 }}
+                  >
+                    ✕ Close
+                  </button>
+                </div>
+              </div>
+
+              {/* Printable A4 Sheet Area */}
+              <div className="printable-contractor-sheet" style={{ padding: '2rem 2.5rem', overflowY: 'auto', flexGrow: 1, backgroundColor: '#ffffff' }}>
+                <div style={{ textAlign: 'center', marginBottom: '1.5rem', borderBottom: '2px solid #0f172a', paddingBottom: '1rem' }}>
+                  <h2 style={{ margin: '0 0 0.25rem 0', fontSize: '1.4rem', fontWeight: '800', letterSpacing: '0.5px', color: '#0f172a' }}>
+                    GOVERNMENT HOSPITAL, VIRUDHACHALAM
+                  </h2>
+                  <h4 style={{ margin: '0 0 0.5rem 0', fontSize: '1.05rem', fontWeight: '600', color: '#334155' }}>
+                    CUDDALORE DISTRICT
+                  </h4>
+                  <h3 style={{ margin: '0.5rem 0 0.25rem 0', fontSize: '1.2rem', fontWeight: '700', textDecoration: 'underline', color: '#1e3a8a' }}>
+                    DAILY DIET REQUIREMENT
+                  </h3>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '1rem', fontSize: '1rem', fontWeight: '600', color: '#1e293b', flexWrap: 'wrap', gap: '0.5rem' }}>
+                    <span>Date: <strong>{formattedSelectedDate}</strong></span>
+                    <span>Total Diet Patients: <strong>{totalDietPatientsCount}</strong></span>
+                    <span>Total Egg Count: <strong>{totalEggPatientsCount}</strong></span>
+                    <span>Contractor No.: <strong>{contractorNoDisplay}</strong></span>
+                  </div>
+                </div>
+
+                {/* Items Table with Exact Wastage Calculation */}
+                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.95rem', marginBottom: '2.5rem' }}>
+                  <thead>
+                    <tr style={{ backgroundColor: '#f1f5f9', borderBottom: '2px solid #0f172a' }}>
+                      <th style={{ border: '1px solid #64748b', padding: '0.6rem 0.5rem', textAlign: 'center', width: '50px' }}>Sl.No</th>
+                      <th style={{ border: '1px solid #64748b', padding: '0.6rem 0.75rem', textAlign: 'left' }}>உணவுப்பொருள் (Food Item)</th>
+                      <th style={{ border: '1px solid #64748b', padding: '0.6rem 0.75rem', textAlign: 'center' }}>ஒருவருக்கான அளவு (Per Person)</th>
+                      <th style={{ border: '1px solid #64748b', padding: '0.6rem 0.75rem', textAlign: 'center' }}>Diet Count</th>
+                      <th style={{ border: '1px solid #64748b', padding: '0.6rem 0.75rem', textAlign: 'right' }}>தேவையான அளவு (Required)</th>
+                      <th style={{ border: '1px solid #64748b', padding: '0.6rem 0.75rem', textAlign: 'center' }}>கழிவு (Wastage)</th>
+                      <th style={{ border: '1px solid #64748b', padding: '0.6rem 0.75rem', textAlign: 'right', fontWeight: 'bold' }}>வழங்க வேண்டிய அளவு (To be Supplied)</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {calculatedItems
+                      .filter(item => activeContractorModal === 'ALL' ? true : item.contractorId === activeContractorModal)
+                      .map((row, idx) => (
+                        <tr key={row.itemId || idx} style={{ borderBottom: '1px solid #94a3b8' }}>
+                          <td style={{ border: '1px solid #94a3b8', padding: '0.55rem 0.5rem', textAlign: 'center', fontWeight: '500' }}>{idx + 1}</td>
+                          <td style={{ border: '1px solid #94a3b8', padding: '0.55rem 0.75rem', fontWeight: '600' }}>
+                            {row.itemName} <span style={{ fontSize: '0.85rem', color: '#475569', fontWeight: 'normal' }}>({row.itemNameEn})</span>
+                          </td>
+                          <td style={{ border: '1px solid #94a3b8', padding: '0.55rem 0.75rem', textAlign: 'center' }}>
+                            {(row.unit === 'Nos' || row.unit === 'No') ? `${row.perPersonQty} No` : `${row.perPersonQty} ${row.unit}`}
+                          </td>
+                          <td style={{ border: '1px solid #94a3b8', padding: '0.55rem 0.75rem', textAlign: 'center', fontWeight: '600' }}>
+                            {row.count}
+                          </td>
+                          <td style={{ border: '1px solid #94a3b8', padding: '0.55rem 0.75rem', textAlign: 'right', fontWeight: '500' }}>
+                            {row.requiredFormatted} {row.unit}
+                          </td>
+                          <td style={{ border: '1px solid #94a3b8', padding: '0.55rem 0.75rem', textAlign: 'center', color: row.wastageFraction !== '—' ? '#b45309' : '#64748b', fontWeight: row.wastageFraction !== '—' ? 'bold' : 'normal' }}>
+                            {row.wastageFraction !== '—' ? `${row.wastageFraction} (${row.wastageFormatted} ${row.unit})` : '—'}
+                          </td>
+                          <td style={{ border: '1px solid #94a3b8', padding: '0.55rem 0.75rem', textAlign: 'right', fontWeight: 'bold', fontSize: '1rem', color: '#0f172a', backgroundColor: '#fafafa' }}>
+                            {row.supplyFormatted} {row.unit}
+                          </td>
+                        </tr>
+                      ))}
+                  </tbody>
+                </table>
+
+                {/* Official 4-Signature Block as Specified */}
+                <div style={{ marginTop: '4rem', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', fontSize: '0.95rem', fontWeight: 'bold', color: '#0f172a', pageBreakInside: 'avoid' }}>
+                  <div style={{ textAlign: 'center', width: '22%' }}>
+                    <div style={{ borderBottom: '1.5px dotted #000', marginBottom: '0.5rem', height: '30px' }}></div>
+                    <span>Prepared By</span>
+                  </div>
+                  <div style={{ textAlign: 'center', width: '22%' }}>
+                    <div style={{ borderBottom: '1.5px dotted #000', marginBottom: '0.5rem', height: '30px' }}></div>
+                    <span>Checked By</span>
+                  </div>
+                  <div style={{ textAlign: 'center', width: '22%' }}>
+                    <div style={{ borderBottom: '1.5px dotted #000', marginBottom: '0.5rem', height: '30px' }}></div>
+                    <span>Hospital Seal</span>
+                  </div>
+                  <div style={{ textAlign: 'center', width: '25%' }}>
+                    <div style={{ borderBottom: '1.5px dotted #000', marginBottom: '0.5rem', height: '30px' }}></div>
+                    <span>{activeContractorModal === 'ALL' ? 'Contractor Signature' : `${currentContractorObj?.name || 'Contractor'} Signature`}</span>
+                  </div>
+                </div>
+              </div>
+
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* FOOD ITEM – SUPPLIER ASSIGNMENT & CONTRACTOR CODE MODAL */}
+      <FoodItemSupplierModal
+        isOpen={showSupplierModal}
+        onClose={() => setShowSupplierModal(false)}
+        initialTab={supplierModalTab}
+        onAssignmentsUpdated={(newItems, newContractors) => {
+          setDietItemsList(newItems);
+          setContractorsList(newContractors);
+        }}
+        onOpenContractorSheet={(contractorCode) => {
+          setShowSupplierModal(false);
+          setActiveContractorModal(contractorCode);
+        }}
+      />
+
+      {/* MONTHLY DIET SHEET MODAL */}
+      <MonthlyDietSheetModal
+        isOpen={showMonthlySheetModal}
+        onClose={() => setShowMonthlySheetModal(false)}
+        activePatients={activePatients}
+        currentSelectedDate={selectedDate}
+      />
+
+      {/* Scoped Print Styles */}
+      <style>{`
+        @media print {
+          body * {
+            visibility: hidden !important;
+          }
+          .printable-diet-area, 
+          .printable-diet-area *,
+          .printable-contractor-sheet, 
+          .printable-contractor-sheet * {
+            visibility: visible !important;
+          }
+          .printable-diet-area {
+            position: absolute !important;
+            left: 0 !important;
+            top: 0 !important;
+            width: 100% !important;
+            margin: 0 !important;
+            padding: 10mm !important;
+            background-color: white !important;
+            z-index: 999999 !important;
+          }
+          .printable-diet-area input,
+          .printable-diet-area select {
+            border: none !important;
+            background: transparent !important;
+            box-shadow: none !important;
+            -webkit-appearance: none !important;
+            -moz-appearance: none !important;
+            appearance: none !important;
+          }
+          .printable-contractor-sheet {
+            position: fixed !important;
+            left: 0 !important;
+            top: 0 !important;
+            width: 100% !important;
+            height: 100% !important;
+            margin: 0 !important;
+            padding: 15mm !important;
+            background-color: white !important;
+            z-index: 999999 !important;
+          }
+          .no-print {
+            display: none !important;
+          }
+          @page {
+            size: A4 portrait;
+            margin: 10mm;
+          }
+        }
+      `}</style>
+    </div>
+  );
+};
+
+export default DietListSection;
