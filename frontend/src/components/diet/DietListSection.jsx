@@ -848,27 +848,6 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
 
       const formattedDate = selectedDate.split('-').reverse().join('-');
 
-      // 1. Hospital Header Banner
-      doc.setFillColor(15, 59, 140); // #0f3b8c
-      doc.rect(10, 10, 190, 22, 'F');
-
-      // Title
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(14);
-      doc.setTextColor(255, 255, 255);
-      doc.text('GOVERNMENT HOSPITAL, VIRUDHACHALAM', 105, 17, { align: 'center' });
-
-      // Subtitle
-      doc.setFontSize(8.5);
-      doc.text(`WARD WISE DIET DETAILS (MANUAL ENTRY)    |    Date: ${formattedDate} (As of 2:00 PM)`, 105, 23, { align: 'center' });
-
-      // Top Summary Bar
-      doc.setFillColor(10, 42, 102); // #0a2a66
-      doc.rect(10, 26, 190, 7.5, 'F');
-      doc.setFontSize(9.5);
-      doc.text(`TOTAL DIET: ${manualTotalDiet}        |        TOTAL SELF FOOD: ${manualTotalSelfFood}        |        TOTAL EGGS: ${manualTotalEgg}`, 105, 31, { align: 'center' });
-
-      // 2. Ward Table Headers
       const tableHeaders = [['Sl.No', 'Ward Name', 'Diet Count', 'Self Food', 'Egg Required', 'Remarks']];
       
       const tableBody = manualRows.map((r, idx) => [
@@ -880,7 +859,6 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
         r.remarks || ''
       ]);
 
-      // Total Row
       tableBody.push([
         'Total',
         '',
@@ -898,78 +876,127 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
         }
       };
 
-      callAutoTable({
-        startY: 37,
-        margin: { left: 10, right: 10 },
-        head: tableHeaders,
-        body: tableBody,
-        theme: 'grid',
-        headStyles: {
-          fillColor: [241, 245, 249],
-          textColor: [15, 59, 140],
-          fontStyle: 'bold',
-          fontSize: 9,
-          halign: 'center',
-          lineColor: [203, 213, 225],
-          lineWidth: 0.2
-        },
-        styles: {
-          fontSize: 8.5,
-          cellPadding: 2.2,
-          lineColor: [203, 213, 225],
-          lineWidth: 0.2,
-          valign: 'middle'
-        },
-        columnStyles: {
-          0: { cellWidth: 14, halign: 'center' },
-          1: { cellWidth: 55, halign: 'left' },
-          2: { cellWidth: 26, halign: 'center', fontStyle: 'bold' },
-          3: { cellWidth: 26, halign: 'center' },
-          4: { cellWidth: 26, halign: 'center' },
-          5: { cellWidth: 43, halign: 'left' }
-        },
-        didParseCell: function(data) {
-          if (data.row.index === tableBody.length - 1) {
-            data.cell.styles.fontStyle = 'bold';
-            data.cell.styles.fillColor = [238, 242, 255];
-            data.cell.styles.textColor = [15, 59, 140];
+      const renderOneCopy = (startY) => {
+        // 1. Hospital Header Banner
+        doc.setFillColor(15, 59, 140); // #0f3b8c
+        doc.rect(8, startY, 194, 12.5, 'F');
+
+        // Title
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(11);
+        doc.setTextColor(255, 255, 255);
+        doc.text('GOVERNMENT HOSPITAL, VIRUDHACHALAM', 105, startY + 5.2, { align: 'center' });
+
+        // Subtitle
+        doc.setFontSize(7.5);
+        doc.setFont('helvetica', 'normal');
+        doc.text(`WARD WISE DIET DETAILS (MANUAL ENTRY)   |   Date: ${formattedDate} (As of 2:00 PM)`, 105, startY + 9.8, { align: 'center' });
+
+        // Top Summary Bar
+        doc.setFillColor(10, 42, 102); // #0a2a66
+        doc.rect(8, startY + 12.5, 194, 5.2, 'F');
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(8);
+        doc.setTextColor(255, 255, 255);
+        doc.text(`TOTAL DIET: ${manualTotalDiet}       |       TOTAL SELF FOOD: ${manualTotalSelfFood}       |       TOTAL EGGS: ${manualTotalEgg}`, 105, startY + 16.2, { align: 'center' });
+
+        // 2. Table
+        callAutoTable({
+          startY: startY + 18.2,
+          margin: { left: 8, right: 8 },
+          head: tableHeaders,
+          body: tableBody,
+          theme: 'grid',
+          pageBreak: 'avoid',
+          headStyles: {
+            fillColor: [241, 245, 249],
+            textColor: [15, 59, 140],
+            fontStyle: 'bold',
+            fontSize: 7.2,
+            halign: 'center',
+            lineColor: [203, 213, 225],
+            lineWidth: 0.15,
+            cellPadding: 1.0
+          },
+          styles: {
+            fontSize: 6.8,
+            cellPadding: 0.85,
+            lineColor: [203, 213, 225],
+            lineWidth: 0.15,
+            valign: 'middle'
+          },
+          columnStyles: {
+            0: { cellWidth: 12, halign: 'center' },
+            1: { cellWidth: 54, halign: 'left' },
+            2: { cellWidth: 26, halign: 'center', fontStyle: 'bold' },
+            3: { cellWidth: 26, halign: 'center' },
+            4: { cellWidth: 26, halign: 'center' },
+            5: { cellWidth: 50, halign: 'left' }
+          },
+          didParseCell: function(data) {
+            if (data.row.index === tableBody.length - 1) {
+              data.cell.styles.fontStyle = 'bold';
+              data.cell.styles.fillColor = [238, 242, 255];
+              data.cell.styles.textColor = [15, 59, 140];
+            }
           }
+        });
+
+        // 3. Official 3-Designation Signature Block in Red with Dedicated Signing Space matching Image 2
+        let sigY = (doc.lastAutoTable ? doc.lastAutoTable.finalY : startY + 80) + 8.5;
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(9);
+        doc.setTextColor(220, 38, 38); // #dc2626 RED!
+
+        const sigWidth = 38;
+        doc.setDrawColor(220, 38, 38);
+        if (typeof doc.setLineDashPattern === 'function') {
+          doc.setLineDashPattern([1.5, 1.5], 0);
         }
-      });
 
-      // 3. Official 3-Designation Signature Block in Red with Dedicated Signing Space matching Image 2
-      let sigY = (doc.lastAutoTable ? doc.lastAutoTable.finalY : 230) + 20;
-      if (sigY > 260) {
-        doc.addPage();
-        sigY = 35;
-      }
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(10.5);
-      doc.setTextColor(220, 38, 38); // #dc2626 RED!
+        // RC
+        doc.line(16, sigY, 16 + sigWidth, sigY);
+        doc.text('RC', 16 + sigWidth / 2, sigY + 4.5, { align: 'center' });
 
-      const sigWidth = 42;
-      doc.setDrawColor(220, 38, 38);
+        // OS
+        doc.line(84, sigY, 84 + sigWidth, sigY);
+        doc.text('OS', 84 + sigWidth / 2, sigY + 4.5, { align: 'center' });
+
+        // JAO (or) CMO
+        doc.line(148, sigY, 148 + sigWidth + 6, sigY);
+        doc.text('JAO   (or)   CMO', 148 + (sigWidth + 6) / 2, sigY + 4.5, { align: 'center' });
+
+        if (typeof doc.setLineDashPattern === 'function') {
+          doc.setLineDashPattern([], 0); // reset dash pattern
+        }
+      };
+
+      // TOP HALF COPY (Starts at Y = 7mm)
+      renderOneCopy(7);
+
+      // MIDDLE SEPARATION / CUTTING LINE AT Y = 148.5mm
+      doc.setDrawColor(180, 180, 180);
       if (typeof doc.setLineDashPattern === 'function') {
-        doc.setLineDashPattern([1.5, 1.5], 0);
+        doc.setLineDashPattern([2, 2], 0);
       }
-
-      // RC
-      doc.line(16, sigY, 16 + sigWidth, sigY);
-      doc.text('RC', 16 + sigWidth / 2, sigY + 6, { align: 'center' });
-
-      // OS
-      doc.line(80, sigY, 80 + sigWidth, sigY);
-      doc.text('OS', 80 + sigWidth / 2, sigY + 6, { align: 'center' });
-
-      // JAO (or) CMO
-      doc.line(144, sigY, 144 + sigWidth + 8, sigY);
-      doc.text('JAO   (or)   CMO', 144 + (sigWidth + 8) / 2, sigY + 6, { align: 'center' });
-
+      doc.line(8, 148.5, 202, 148.5);
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(6.5);
+      doc.setTextColor(140, 140, 140);
+      doc.text('- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - ✂ Cut Here ✂ - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -', 105, 147.8, { align: 'center' });
       if (typeof doc.setLineDashPattern === 'function') {
-        doc.setLineDashPattern([], 0); // reset dash pattern
+        doc.setLineDashPattern([], 0);
       }
 
-      doc.save(`Hospital-Ward-Diet-${formattedDate}.pdf`);
+      // BOTTOM HALF COPY (Starts at Y = 153mm)
+      renderOneCopy(153);
+
+      // Guarantee single A4 page
+      while (doc.internal.getNumberOfPages() > 1) {
+        doc.deletePage(doc.internal.getNumberOfPages());
+      }
+
+      doc.save(`Hospital-Ward-Diet-2in1-${formattedDate}.pdf`);
     } catch (err) {
       alert('Error generating PDF: ' + err.message);
     }
