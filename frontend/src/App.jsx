@@ -44,6 +44,9 @@ import PettyCashPasswordResetPage from './pages/accounts/PettyCashPasswordResetP
 import CashBalanceTallyDashboard from './pages/accounts/CashBalanceTallyDashboard';
 import PatientSummaryLoginPage from './pages/PatientSummaryLoginPage';
 import PatientSummaryDashboard from './pages/PatientSummaryDashboard';
+import DietLoginPage from './pages/DietLoginPage';
+import DietRegisterPage from './pages/DietRegisterPage';
+import DietDashboard from './pages/DietDashboard';
 
 
 import { useAutoLogout } from './hooks/useAutoLogout';
@@ -276,6 +279,15 @@ function PatientSummaryProtectedRoute({ children }) {
   return children;
 }
 
+// Dedicated guard for Hospital Diet Portal
+function DietProtectedRoute({ children }) {
+  const token = localStorage.getItem('dietToken') || localStorage.getItem('token') || localStorage.getItem('accountsToken');
+  if (!token) {
+    return <Navigate to="/diet-login" replace />;
+  }
+  return children;
+}
+
 // Paths where the global app header should be HIDDEN (fullscreen login/register pages)
 const HIDE_HEADER_PATHS = [
   '/', '/home',
@@ -284,6 +296,7 @@ const HIDE_HEADER_PATHS = [
   '/bill-login', '/bill-register',
   '/paid-bill-login', '/paid-bill-register', '/paid-bill-dashboard',
   '/patient-summary-login', '/patient-summary-dashboard', '/patient-summary',
+  '/diet-login', '/diet-register', '/diet', '/diet-dashboard',
   '/stock-login', '/stock-register',
   '/distribute-login', '/distribute-register',
   '/assistant-login', '/assistant-register',
@@ -515,6 +528,18 @@ function AppLayout() {
             </PatientSummaryProtectedRoute>
           } />
           <Route path="/patient-summary" element={<Navigate to="/patient-summary-dashboard" replace />} />
+
+          {/* Dedicated Hospital Diet Portal */}
+          <Route path="/diet-login" element={<DietLoginPage />} />
+          <Route path="/diet-register" element={<DietRegisterPage />} />
+          <Route path="/diet" element={
+            <DietProtectedRoute>
+              <ErrorBoundary>
+                <DietDashboard />
+              </ErrorBoundary>
+            </DietProtectedRoute>
+          } />
+          <Route path="/diet-dashboard" element={<Navigate to="/diet" replace />} />
 
         </Routes>
       </main>

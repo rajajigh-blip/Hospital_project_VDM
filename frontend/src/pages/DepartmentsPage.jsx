@@ -19,7 +19,8 @@ import {
   Stethoscope,
   Receipt,
   Bed,
-  Activity
+  Activity,
+  UtensilsCrossed
 } from 'lucide-react';
 import './DepartmentsPage.css';
 
@@ -392,6 +393,45 @@ const DepartmentsPage = () => {
               <Activity size={22} color="#ffffff" />
               <span>Patient summary</span>
               <ChevronRight size={18} color="#ffffff" />
+            </button>
+
+            {/* HOSPITAL DIET BUTTON (AS REQUESTED IN USER SCREENSHOT) */}
+            <button 
+              onClick={() => {
+                if (localStorage.getItem('dietToken')) {
+                  navigate('/diet');
+                } else {
+                  navigate('/diet-login');
+                }
+              }} 
+              style={{
+                backgroundColor: '#f3e8ff',
+                color: '#6b21a8',
+                border: '2px solid #c084fc',
+                borderRadius: '8px',
+                padding: '0.8rem 2rem',
+                fontSize: '1.05rem',
+                fontWeight: '800',
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.65rem',
+                boxShadow: '0 4px 12px rgba(192, 132, 252, 0.35)',
+                transition: 'all 0.2s ease',
+                letterSpacing: '0.04em'
+              }}
+              onMouseEnter={(e) => {
+                e.currentTarget.style.backgroundColor = '#e9d5ff';
+                e.currentTarget.style.transform = 'translateY(-2px)';
+              }}
+              onMouseLeave={(e) => {
+                e.currentTarget.style.backgroundColor = '#f3e8ff';
+                e.currentTarget.style.transform = 'none';
+              }}
+            >
+              <UtensilsCrossed size={22} color="#6b21a8" />
+              <span>Hospital Diet</span>
+              <ChevronRight size={18} color="#6b21a8" />
             </button>
           </div>
         </div>

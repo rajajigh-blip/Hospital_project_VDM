@@ -34,13 +34,7 @@ import * as XLSX from 'xlsx';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import AdmissionReport from '../components/reports/AdmissionReport';
-import DietReport from '../components/reports/DietReport';
 import DischargeReport from '../components/reports/DischargeReport';
-import { DIET_ITEM_MASTER, calculateDietSupplies, getStoredContractors, getStoredDietItems } from '../utils/activePatientsHelper';
-import MonthlyDietSheetModal from '../components/diet/MonthlyDietSheetModal';
-import FoodItemSupplierModal from '../components/diet/FoodItemSupplierModal';
-import DietListSection from '../components/diet/DietListSection';
-import HospitalDietDbBackupView from '../components/diet/HospitalDietDbBackupView';
 import AdmissionDbBackupView from '../components/admission/AdmissionDbBackupView';
 
 
@@ -5438,24 +5432,6 @@ const isPatientActive = (p) => {
             <Database size={20} /> Admission DB Backup
           </a>
 
-          {/* Section: SERVICES */}
-          <div className="sidebar-section-title">SERVICES</div>
-          <a 
-            href="#" 
-            className={`nav-item ${activeTab === 'DIET_LIST' ? 'active' : ''}`} 
-            onClick={(e) => { e.preventDefault(); setActiveTab('DIET_LIST'); setIsSidebarOpen(false); }}
-          >
-            <UtensilsCrossed size={20} /> Hospital Diet
-          </a>
-          <a 
-            href="#" 
-            className={`nav-item ${activeTab === 'DIET_DB_BACKUP' ? 'active' : ''}`} 
-            onClick={(e) => { e.preventDefault(); setActiveTab('DIET_DB_BACKUP'); setIsSidebarOpen(false); }}
-            style={{ color: '#0284c7', fontWeight: 600 }}
-          >
-            <Database size={20} /> Hospital Diet DB Backup
-          </a>
-
           {/* Section: RECORDS */}
           <div className="sidebar-section-title">RECORDS</div>
           <a 
@@ -5523,14 +5499,6 @@ const isPatientActive = (p) => {
                 </a>
                 <a 
                   href="#" 
-                  className={`nav-item ${activeTab === 'DIET_REPORT' ? 'active' : ''}`} 
-                  style={{ padding: '0.5rem', fontSize: '0.85rem' }} 
-                  onClick={(e) => { e.preventDefault(); setActiveTab('DIET_REPORT'); setIsSidebarOpen(false); }}
-                >
-                  • Diet Report
-                </a>
-                <a 
-                  href="#" 
                   className={`nav-item ${activeTab === 'DISCHARGE_REPORT' ? 'active' : ''}`} 
                   style={{ padding: '0.5rem', fontSize: '0.85rem' }} 
                   onClick={(e) => { e.preventDefault(); setActiveTab('DISCHARGE_REPORT'); setIsSidebarOpen(false); }}
@@ -5565,7 +5533,7 @@ const isPatientActive = (p) => {
 
       {/* Main Content */}
       <main className={`main-content ${isSidebarOpen ? 'sidebar-open' : ''} ${activeTab === 'ADMISSION' ? 'main-content-admission-override' : ''} ${activeTab === 'ADMISSION' && viewMode === 'FORM' ? 'admission-active' : ''}`}>
-        {activeTab !== 'ADMISSION_DB_BACKUP' && activeTab !== 'DIET_DB_BACKUP' && (
+        {activeTab !== 'ADMISSION_DB_BACKUP' && (
         <header className="content-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: (activeTab === 'ADMISSION' || activeTab === 'ACTIVE_PATIENTS') ? '0.35rem' : '2rem' }}>
           <div style={{ flexGrow: 1 }}>
             {activeTab === 'ADMISSION' ? null : activeTab === 'DASHBOARD' ? (
@@ -5603,20 +5571,10 @@ const isPatientActive = (p) => {
               <h1>Bed Occupancy</h1>
               <p className="subtitle">View current bed occupancy details.</p>
             </div>
-          ) : activeTab === 'DIET_REPORT' ? (
-            <div>
-              <h1>Diet Report</h1>
-              <p className="subtitle">View patient diet reports.</p>
-            </div>
           ) : activeTab === 'DISCHARGE_REPORT' ? (
             <div>
               <h1>Discharge Report</h1>
               <p className="subtitle">View discharge statistics and reports.</p>
-            </div>
-          ) : activeTab === 'DIET_LIST' ? (
-            <div>
-              <h1>Hospital Diet</h1>
-              <p className="subtitle">Track and manage patient diet preferences and kitchen calculations.</p>
             </div>
           ) : activeTab === 'ACTIVE_PATIENTS' ? (
             <div>
@@ -9851,24 +9809,12 @@ const isPatientActive = (p) => {
             </>
           )}
 
-          {activeTab === 'DIET_LIST' && (
-            <DietListSection activePatients={activePatients} isPatientInActiveList={isPatientInActiveList} isTrueActivePatient={isTrueActivePatient} />
-          )}
-
           {activeTab === 'ADMISSION_DB_BACKUP' && (
             <AdmissionDbBackupView onClose={() => setActiveTab('ACTIVE_PATIENTS')} />
           )}
 
-          {activeTab === 'DIET_DB_BACKUP' && (
-            <HospitalDietDbBackupView onClose={() => setActiveTab('DIET_LIST')} />
-          )}
-
           {activeTab === 'ADMISSION_REPORT' && (
             <AdmissionReport />
-          )}
-
-          {activeTab === 'DIET_REPORT' && (
-            <DietReport />
           )}
 
           {activeTab === 'DISCHARGE_REPORT' && (
