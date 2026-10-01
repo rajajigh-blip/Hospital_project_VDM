@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import * as XLSX from 'xlsx';
+import ExcelJS from 'exceljs';
 import html2canvas from 'html2canvas';
 import { calculateDietSupplies, getStoredContractors, getStoredDietItems } from '../../utils/activePatientsHelper';
 import MonthlyDietSheetModal from './MonthlyDietSheetModal';
@@ -403,11 +404,11 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
     unit: ci.unit,
     isEgg: false,
     isChilliGrinding: true,
-    requiredFormatted: ci.requiredFormatted,
-    wastageFormatted: ci.wastageFormatted,
+    requiredFormatted: ci.requiredFormatted || ci.baseTotalFormatted,
+    wastageFormatted: ci.wastageTotalVal > 0 ? ci.wastageTotalVal.toFixed(3) : (ci.wastageFormatted && parseFloat(ci.wastageFormatted) > 0 ? ci.wastageFormatted : '—'),
     supplyFormatted: ci.supplyFormatted,
-    requiredVal: ci.requiredVal,
-    wastageVal: ci.wastageVal,
+    requiredVal: ci.requiredVal || ci.baseTotalVal,
+    wastageVal: ci.wastageTotalVal || ci.wastageVal || 0,
     supplyVal: ci.supplyVal,
     requiredQty: ci.supplyFormatted,
     roundedQty: ci.supplyFormatted
@@ -1263,67 +1264,178 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
     window.print();
   };
 
-  // Export Contractor-Wise Diet Requirement to Excel (.xlsx)
-  const handleExportExcel = () => {
+  // Export Contractor-Wise Diet Requirement to Excel (.xlsx) using ExcelJS for native RED highlight of Chilli Grinding items
+  const handleExportExcel = async () => {
     try {
-      const wb = XLSX.utils.book_new();
+      const workbook = new ExcelJS.Workbook();
+      workbook.creator = 'GH Vridhachalam';
+      workbook.created = new Date();
 
-      const getContractorRows = (cCode, cName) => {
-        const items = calculatedItems
-          .filter(item => item.contractorId === cCode)
-          .sort((a, b) => {
-            const rankA = getUnitRank(a.unit);
-            const rankB = getUnitRank(b.unit);
-            if (rankA !== rankB) return rankA - rankB;
-            return (a.serialNo || a.itemId || 0) - (b.serialNo || b.itemId || 0);
-          });
+      const populateSheet = (ws, title, subtitle, infoLine, items, showContractorCol = false) => {
+        if (showContractorCol) {
+          ws.columns = [
+            { key: 'slNo', width: 9 },
+            { key: 'contractor', width: 16 },
+            { key: 'itemName', width: 38 },
+            { key: 'unit', width: 10 },
+            { key: 'reqQty', width: 14 },
+            { key: 'wastQty', width: 14 },
+            { key: 'toReqQty', width: 14 }
+          ];
+        } else {
+          ws.columns = [
+            { key: 'slNo', width: 9 },
+            { key: 'itemName', width: 38 },
+            { key: 'unit', width: 10 },
+            { key: 'reqQty', width: 14 },
+            { key: 'wastQty', width: 14 },
+            { key: 'toReqQty', width: 14 }
+          ];
+        }
 
-        const sheetData = [
-          ['அரசு மருத்துவமனை, விருத்தாசலம் (GOVERNMENT HOSPITAL, VIRUDHACHALAM)'],
-          ['கடலூர் மாவட்டம் (CUDDALORE DISTRICT)'],
-          ['CONTRACTOR-WISE DIET REQUIREMENT'],
-          [`தேதி (Date): ${formattedSelectedDate}`, `மொத்த நோயாளிகள் (Total Diet): ${totalDietPatientsCount}`, `முட்டை (Egg Count): ${totalEggPatientsCount}`, `Contractor No.: ${cCode} (${cName})`],
-          [],
-          ['Sl.No', 'பொருள் (Item Name)', 'Unit', 'Rq. Qty', 'Wast. Qty', 'To. Rq. Qty']
-        ];
+        const colCount = showContractorCol ? 7 : 6;
 
-        items.forEach((item, idx) => {
-          sheetData.push([
-            idx + 1,
-            cleanTamilName(item.itemName),
-            formatUnitDisplay(item.unit),
-            parseFloat(item.requiredFormatted || 0),
-            item.wastageFormatted && parseFloat(item.wastageFormatted) > 0 ? parseFloat(item.wastageFormatted) : '—',
-            parseFloat(item.supplyFormatted || 0)
-          ]);
+        // Title Row 1
+        const r1 = ws.addRow([title]);
+        r1.font = { bold: true, size: 12, color: { argb: 'FF0F3B8C' } };
+        ws.mergeCells(r1.number, 1, r1.number, colCount);
+        r1.getCell(1).alignment = { horizontal: 'center', vertical: 'middle' };
+
+        // Subtitle Row 2
+        const r2 = ws.addRow([subtitle]);
+        r2.font = { bold: true, size: 10, color: { argb: 'FF475569' } };
+        ws.mergeCells(r2.number, 1, r2.number, colCount);
+        r2.getCell(1).alignment = { horizontal: 'center', vertical: 'middle' };
+
+        // Info Row 3
+        const r3 = ws.addRow([infoLine]);
+        r3.font = { bold: true, size: 9, color: { argb: 'FF1E293B' } };
+        ws.mergeCells(r3.number, 1, r3.number, colCount);
+        r3.getCell(1).alignment = { horizontal: 'center', vertical: 'middle' };
+
+        // Blank Row 4
+        ws.addRow([]);
+
+        // Header Row 5
+        const headerLabels = showContractorCol
+          ? ['Sl.No', 'Contractor', 'பொருள் (Item Name)', 'Unit', 'Rq. Qty', 'Wast. Qty', 'To. Rq. Qty']
+          : ['Sl.No', 'பொருள் (Item Name)', 'Unit', 'Rq. Qty', 'Wast. Qty', 'To. Rq. Qty'];
+        const headerRow = ws.addRow(headerLabels);
+        headerRow.height = 24;
+        headerRow.eachCell((cell) => {
+          cell.font = { bold: true, color: { argb: 'FFFFFFFF' }, size: 9.5 };
+          cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0F3B8C' } };
+          cell.alignment = { horizontal: 'center', vertical: 'middle' };
+          cell.border = {
+            top: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+            left: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+            bottom: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+            right: { style: 'thin', color: { argb: 'FFCBD5E1' } }
+          };
         });
 
-        sheetData.push([]);
-        sheetData.push([`Total Items: ${items.length}`, '', '', '', 'Signatures:', 'RC               OS                JAO   (or)   CMO']);
+        // Data Rows
+        items.forEach((item, idx) => {
+          const isChilliItem = !!item.isChilliGrinding || (item.itemName && item.itemName.includes('அறவை'));
+          const slNo = idx + 1;
+          const itemName = cleanTamilName(item.itemName);
+          const unit = formatUnitDisplay(item.unit);
+          const reqVal = parseFloat(item.requiredFormatted || 0);
+          const wastVal = item.wastageFormatted && parseFloat(item.wastageFormatted) > 0 ? parseFloat(item.wastageFormatted) : '—';
+          const toReqVal = parseFloat(item.supplyFormatted || 0);
 
-        return XLSX.utils.aoa_to_sheet(sheetData);
+          const rowData = showContractorCol
+            ? [slNo, `Contractor ${item.contractorId}`, itemName, unit, reqVal, wastVal, toReqVal]
+            : [slNo, itemName, unit, reqVal, wastVal, toReqVal];
+
+          const row = ws.addRow(rowData);
+          row.height = 20;
+
+          row.eachCell((cell, colNumber) => {
+            cell.border = {
+              top: { style: 'thin', color: { argb: 'FFBAE6FD' } },
+              left: { style: 'thin', color: { argb: 'FFBAE6FD' } },
+              bottom: { style: 'thin', color: { argb: 'FFBAE6FD' } },
+              right: { style: 'thin', color: { argb: 'FFBAE6FD' } }
+            };
+
+            if (isChilliItem) {
+              // Highlight Chilli Grinding constituent items in RED color with bold text and soft light-red fill
+              cell.font = { bold: true, color: { argb: 'FFDC2626' }, size: 9.5 };
+              cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFF1F2' } };
+            } else {
+              cell.font = { color: { argb: 'FF0F172A' }, size: 9 };
+            }
+
+            // Column Alignments
+            const isSlNoCol = colNumber === 1;
+            const isItemNameCol = showContractorCol ? colNumber === 3 : colNumber === 2;
+            const isUnitCol = showContractorCol ? colNumber === 4 : colNumber === 3;
+            const isQtyCol = showContractorCol ? colNumber >= 5 : colNumber >= 4;
+
+            if (isSlNoCol || isUnitCol || (showContractorCol && colNumber === 2)) {
+              cell.alignment = { horizontal: 'center', vertical: 'middle' };
+            } else if (isItemNameCol) {
+              cell.alignment = { horizontal: 'left', vertical: 'middle' };
+            } else if (isQtyCol) {
+              cell.alignment = { horizontal: 'right', vertical: 'middle' };
+              if (typeof cell.value === 'number') {
+                cell.numFmt = '0.000';
+              }
+            }
+          });
+        });
+
+        // Signatures Row
+        ws.addRow([]);
+        const sigData = showContractorCol
+          ? [`Total Items: ${items.length}`, '', '', '', '', 'Signatures:', 'RC               OS                JAO   (or)   CMO']
+          : [`Total Items: ${items.length}`, '', '', '', 'Signatures:', 'RC               OS                JAO   (or)   CMO'];
+        const sigRow = ws.addRow(sigData);
+        sigRow.font = { bold: true, size: 9, color: { argb: 'FF1E293B' } };
       };
 
       // Contractor 1
       const c1 = contractorsList.find(c => c.code === 1) || { code: 1, name: 'Srinivasan B' };
-      const ws1 = getContractorRows(1, c1.name);
-      XLSX.utils.book_append_sheet(wb, ws1, 'Contractor 1');
+      const c1Items = calculatedItems
+        .filter(item => item.contractorId === 1)
+        .sort((a, b) => {
+          const rankA = getUnitRank(a.unit);
+          const rankB = getUnitRank(b.unit);
+          if (rankA !== rankB) return rankA - rankB;
+          return (a.serialNo || a.itemId || 0) - (b.serialNo || b.itemId || 0);
+        });
+      const ws1 = workbook.addWorksheet('Contractor 1');
+      populateSheet(
+        ws1,
+        'அரசு மருத்துவமனை, விருத்தாசலம் (GOVERNMENT HOSPITAL, VIRUDHACHALAM)',
+        'கடலூர் மாவட்டம் (CUDDALORE DISTRICT) - CONTRACTOR-WISE DIET REQUIREMENT',
+        `தேதி (Date): ${formattedSelectedDate}   |   மொத்த நோயாளிகள் (Total Diet): ${totalDietPatientsCount}   |   முட்டை (Egg Count): ${totalEggPatientsCount}   |   Contractor No.: 1 (${c1.name})`,
+        c1Items,
+        false
+      );
 
       // Contractor 2
       const c2 = contractorsList.find(c => c.code === 2) || { code: 2, name: 'Jamunali JM' };
-      const ws2 = getContractorRows(2, c2.name);
-      XLSX.utils.book_append_sheet(wb, ws2, 'Contractor 2');
+      const c2Items = calculatedItems
+        .filter(item => item.contractorId === 2)
+        .sort((a, b) => {
+          const rankA = getUnitRank(a.unit);
+          const rankB = getUnitRank(b.unit);
+          if (rankA !== rankB) return rankA - rankB;
+          return (a.serialNo || a.itemId || 0) - (b.serialNo || b.itemId || 0);
+        });
+      const ws2 = workbook.addWorksheet('Contractor 2');
+      populateSheet(
+        ws2,
+        'அரசு மருத்துவமனை, விருத்தாசலம் (GOVERNMENT HOSPITAL, VIRUDHACHALAM)',
+        'கடலூர் மாவட்டம் (CUDDALORE DISTRICT) - CONTRACTOR-WISE DIET REQUIREMENT',
+        `தேதி (Date): ${formattedSelectedDate}   |   மொத்த நோயாளிகள் (Total Diet): ${totalDietPatientsCount}   |   முட்டை (Egg Count): ${totalEggPatientsCount}   |   Contractor No.: 2 (${c2.name})`,
+        c2Items,
+        false
+      );
 
       // Combined All Items
-      const combinedData = [
-        ['அரசு மருத்துவமனை, விருத்தாசலம் (GOVERNMENT HOSPITAL, VIRUDHACHALAM)'],
-        ['கடலூர் மாவட்டம் (CUDDALORE DISTRICT)'],
-        ['CONTRACTOR-WISE DIET REQUIREMENT (ALL ITEMS)'],
-        [`Date: ${formattedSelectedDate}`, `Total Diet: ${totalDietPatientsCount}`, `Total Egg: ${totalEggPatientsCount}`],
-        [],
-        ['Sl.No', 'Contractor', 'பொருள் (Item Name)', 'Unit', 'Rq. Qty', 'Wast. Qty', 'To. Rq. Qty']
-      ];
-
       const sortedAll = [...calculatedItems].sort((a, b) => {
         if (a.contractorId !== b.contractorId) return a.contractorId - b.contractorId;
         const rankA = getUnitRank(a.unit);
@@ -1331,27 +1443,28 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
         if (rankA !== rankB) return rankA - rankB;
         return (a.serialNo || a.itemId || 0) - (b.serialNo || b.itemId || 0);
       });
+      const wsAll = workbook.addWorksheet('All Items');
+      populateSheet(
+        wsAll,
+        'அரசு மருத்துவமனை, விருத்தாசலம் (GOVERNMENT HOSPITAL, VIRUDHACHALAM)',
+        'கடலூர் மாவட்டம் (CUDDALORE DISTRICT) - CONTRACTOR-WISE DIET REQUIREMENT (ALL ITEMS)',
+        `தேதி (Date): ${formattedSelectedDate}   |   மொத்த நோயாளிகள் (Total Diet): ${totalDietPatientsCount}   |   முட்டை (Egg Count): ${totalEggPatientsCount}`,
+        sortedAll,
+        true
+      );
 
-      sortedAll.forEach((item, idx) => {
-        combinedData.push([
-          idx + 1,
-          `Contractor ${item.contractorId}`,
-          cleanTamilName(item.itemName),
-          formatUnitDisplay(item.unit),
-          parseFloat(item.requiredFormatted || 0),
-          item.wastageFormatted && parseFloat(item.wastageFormatted) > 0 ? parseFloat(item.wastageFormatted) : '—',
-          parseFloat(item.supplyFormatted || 0)
-        ]);
-      });
-
-      combinedData.push([]);
-      combinedData.push(['Total Items: ' + sortedAll.length, '', '', '', '', 'Signatures:', 'RC               OS                JAO   (or)   CMO']);
-
-      const wsAll = XLSX.utils.aoa_to_sheet(combinedData);
-      XLSX.utils.book_append_sheet(wb, wsAll, 'All Items');
-
-      XLSX.writeFile(wb, `Contractor-Wise-Diet-Requirement-${selectedDate}.xlsx`);
+      const buffer = await workbook.xlsx.writeBuffer();
+      const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `Contractor-Wise-Diet-Requirement-${selectedDate}.xlsx`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      window.URL.revokeObjectURL(url);
     } catch (err) {
+      console.error('Error exporting Excel with ExcelJS:', err);
       alert('Error exporting Excel: ' + err.message);
     }
   };
@@ -2421,6 +2534,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
 
                   const prevRow = rIdx > 0 ? rows[rIdx - 1] : null;
                   const isUnitTransition = prevRow && prevRow.unit && row.unit && getUnitRank(prevRow.unit) !== getUnitRank(row.unit);
+                  const isChilliItem = !!row.isChilliGrinding || (row.itemName && row.itemName.includes('அறவை'));
 
                   const slNo = offsetIndex + rIdx + 1;
                   const tamilName = cleanTamilName(row.itemName);
@@ -2436,25 +2550,25 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                         height: '22px',
                         borderBottom: rIdx === rows.length - 1 ? 'none' : '1px solid #bae6fd',
                         borderTop: isUnitTransition ? '2px dashed #0284c7' : undefined,
-                        backgroundColor: '#ffffff'
+                        backgroundColor: isChilliItem ? '#fff1f2' : '#ffffff'
                       }}
                     >
-                      <td style={{ borderRight: '1px solid #bae6fd', textAlign: 'center', padding: '2px', fontWeight: '500', color: '#0f172a' }}>
+                      <td style={{ borderRight: '1px solid #bae6fd', textAlign: 'center', padding: '2px', fontWeight: isChilliItem ? '800' : '500', color: isChilliItem ? '#dc2626' : '#0f172a' }}>
                         {slNo}
                       </td>
-                      <td style={{ borderRight: '1px solid #bae6fd', textAlign: 'left', padding: '2px 6px', fontWeight: '600', color: '#0f172a', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={tamilName}>
+                      <td style={{ borderRight: '1px solid #bae6fd', textAlign: 'left', padding: '2px 6px', fontWeight: isChilliItem ? '800' : '600', color: isChilliItem ? '#dc2626' : '#0f172a', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={tamilName}>
                         {tamilName}
                       </td>
-                      <td style={{ borderRight: '1px solid #bae6fd', textAlign: 'center', padding: '2px', fontWeight: '500', color: '#0f172a' }}>
+                      <td style={{ borderRight: '1px solid #bae6fd', textAlign: 'center', padding: '2px', fontWeight: isChilliItem ? '700' : '500', color: isChilliItem ? '#dc2626' : '#0f172a' }}>
                         {unitDisplay}
                       </td>
-                      <td style={{ borderRight: '1px solid #bae6fd', textAlign: 'right', padding: '2px 5px', fontWeight: '500', color: '#0f172a' }}>
+                      <td style={{ borderRight: '1px solid #bae6fd', textAlign: 'right', padding: '2px 5px', fontWeight: isChilliItem ? '700' : '500', color: isChilliItem ? '#dc2626' : '#0f172a' }}>
                         {reqQty}
                       </td>
-                      <td style={{ borderRight: '1px solid #bae6fd', textAlign: 'center', padding: '2px', color: wastQty !== '—' ? '#b45309' : '#64748b', fontWeight: wastQty !== '—' ? 'bold' : 'normal' }}>
+                      <td style={{ borderRight: '1px solid #bae6fd', textAlign: 'center', padding: '2px', color: isChilliItem ? '#dc2626' : (wastQty !== '—' ? '#b45309' : '#64748b'), fontWeight: isChilliItem || wastQty !== '—' ? '800' : 'normal' }}>
                         {wastQty}
                       </td>
-                      <td style={{ textAlign: 'right', padding: '2px 5px', fontWeight: '700', color: '#0f172a' }}>
+                      <td style={{ textAlign: 'right', padding: '2px 5px', fontWeight: '800', color: isChilliItem ? '#dc2626' : '#0f172a' }}>
                         {toReqQty}
                       </td>
                     </tr>

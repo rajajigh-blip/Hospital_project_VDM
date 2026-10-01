@@ -11,7 +11,7 @@ export const CHILLI_GRINDING_ITEMS = [
   {
     itemId: 1001,
     serialNo: 1,
-    itemName: 'காய்ந்த மிளகாய்- அறவை ஜாமான்',
+    itemName: 'மிளகாய் அறவை ஜாமான்',
     itemNameEn: 'Dry Red Chilli (Grinding)',
     baseQty: 9.000,
     wastageQty: 0.563,
@@ -24,7 +24,7 @@ export const CHILLI_GRINDING_ITEMS = [
   {
     itemId: 1002,
     serialNo: 2,
-    itemName: 'கொத்தமல்லி விதை- அறவை ஜாமான்',
+    itemName: 'கொத்தமல்லி அறவை ஜாமான்',
     itemNameEn: 'Coriander Seeds (Grinding)',
     baseQty: 8.000,
     wastageQty: 0.500,
@@ -50,7 +50,7 @@ export const CHILLI_GRINDING_ITEMS = [
   {
     itemId: 1004,
     serialNo: 4,
-    itemName: 'மிளகு- அறவை ஜாமான்',
+    itemName: 'மிளகு அறவை ஜாமான்',
     itemNameEn: 'Black Pepper (Grinding)',
     baseQty: 1.000,
     wastageQty: 0.000,
@@ -63,7 +63,7 @@ export const CHILLI_GRINDING_ITEMS = [
   {
     itemId: 1005,
     serialNo: 5,
-    itemName: 'வெந்தயம்- அறவை ஜாமான்',
+    itemName: 'வெந்தயம் அறவை ஜாமான்',
     itemNameEn: 'Fenugreek Seeds (Grinding)',
     baseQty: 0.600,
     wastageQty: 0.000,
@@ -76,7 +76,7 @@ export const CHILLI_GRINDING_ITEMS = [
   {
     itemId: 1006,
     serialNo: 6,
-    itemName: 'மஞ்சள்- அறவை ஜாமான்',
+    itemName: 'மஞ்சள் அறவை ஜாமான்',
     itemNameEn: 'Turmeric (Grinding)',
     baseQty: 1.000,
     wastageQty: 0.000,
@@ -125,6 +125,8 @@ export const calculateChilliGrindingSupplies = (setCount = 1) => {
       baseTotalFormatted: baseTotal.toFixed(3),
       wastageTotalVal: wastageTotal,
       wastageTotalFormatted: wastageTotal > 0 ? wastageTotal.toFixed(3) : '—',
+      wastageVal: wastageTotal,
+      wastageFormatted: wastageTotal > 0 ? wastageTotal.toFixed(3) : '—',
       supplyVal: supplyTotal,
       supplyFormatted: supplyTotal.toFixed(3),
       requiredVal: baseTotal,
