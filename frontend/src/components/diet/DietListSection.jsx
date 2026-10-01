@@ -4,6 +4,7 @@ import autoTable from 'jspdf-autotable';
 import { calculateDietSupplies, getStoredContractors, getStoredDietItems } from '../../utils/activePatientsHelper';
 import MonthlyDietSheetModal from './MonthlyDietSheetModal';
 import FoodItemSupplierModal from './FoodItemSupplierModal';
+import HospitalDietDbBackupView from './HospitalDietDbBackupView';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
 
@@ -84,6 +85,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
   const [showMonthlySheetModal, setShowMonthlySheetModal] = useState(false);
   const [showSupplierModal, setShowSupplierModal] = useState(false);
   const [supplierModalTab, setSupplierModalTab] = useState('assignment'); // 'assignment' | 'contractors'
+  const [showDbBackupModal, setShowDbBackupModal] = useState(false);
   const [contractorsList, setContractorsList] = useState(() => getStoredContractors());
   const [dietItemsList, setDietItemsList] = useState(() => getStoredDietItems());
 
@@ -591,7 +593,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
           {/* Dedicated Hospital Diet DB Backup Button */}
           <button
             type="button"
-            onClick={handleDownloadDbBackup}
+            onClick={() => setShowDbBackupModal(true)}
             style={{
               display: 'inline-flex',
               alignItems: 'center',
@@ -1025,6 +1027,36 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
         activePatients={activePatients}
         currentSelectedDate={selectedDate}
       />
+
+      {/* HOSPITAL DIET DATABASE BACKUP MODAL (hospitalDiet_db_backup) */}
+      {showDbBackupModal && (
+        <div className="modal-overlay no-print" style={{
+          position: 'fixed',
+          top: 0,
+          left: 0,
+          right: 0,
+          bottom: 0,
+          backgroundColor: 'rgba(15, 23, 42, 0.75)',
+          zIndex: 9999,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          padding: '1rem',
+          backdropFilter: 'blur(3px)'
+        }}>
+          <div style={{
+            width: '96%',
+            maxWidth: '1280px',
+            maxHeight: '92vh',
+            overflowY: 'auto',
+            borderRadius: '14px',
+            boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.5)',
+            border: '1px solid #334155'
+          }}>
+            <HospitalDietDbBackupView onClose={() => setShowDbBackupModal(false)} />
+          </div>
+        </div>
+      )}
 
       {/* Scoped Print Styles */}
       <style>{`

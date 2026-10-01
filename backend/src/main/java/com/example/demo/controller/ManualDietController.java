@@ -44,6 +44,14 @@ public class ManualDietController {
         return ResponseEntity.ok(Map.of("found", false));
     }
 
+    @GetMapping("/records")
+    public ResponseEntity<?> getAllManualDietRecords() {
+        List<ManualDietRecord> records = manualDietRepository.findAll();
+        records.sort((a, b) -> (b.getDietDate() != null && a.getDietDate() != null) 
+                ? b.getDietDate().compareTo(a.getDietDate()) : 0);
+        return ResponseEntity.ok(records);
+    }
+
     @PostMapping("/manual")
     public ResponseEntity<?> saveManualDiet(@RequestBody Map<String, Object> payload) {
         String date = (String) payload.get("date");

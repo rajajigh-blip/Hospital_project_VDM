@@ -27,7 +27,8 @@ import {
   ArrowRightCircle,
   Search,
   RotateCcw,
-  Clock
+  Clock,
+  Database
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import jsPDF from 'jspdf';
@@ -39,6 +40,8 @@ import { DIET_ITEM_MASTER, calculateDietSupplies, getStoredContractors, getStore
 import MonthlyDietSheetModal from '../components/diet/MonthlyDietSheetModal';
 import FoodItemSupplierModal from '../components/diet/FoodItemSupplierModal';
 import DietListSection from '../components/diet/DietListSection';
+import HospitalDietDbBackupView from '../components/diet/HospitalDietDbBackupView';
+import AdmissionDbBackupView from '../components/admission/AdmissionDbBackupView';
 
 
 const OCCUPATION_OPTIONS = {
@@ -5426,6 +5429,14 @@ const isPatientActive = (p) => {
           >
             <ClipboardCheck size={20} /> Discharge Records
           </a>
+          <a 
+            href="#" 
+            className={`nav-item ${activeTab === 'ADMISSION_DB_BACKUP' ? 'active' : ''}`} 
+            onClick={(e) => { e.preventDefault(); setActiveTab('ADMISSION_DB_BACKUP'); setIsSidebarOpen(false); }}
+            style={{ color: '#059669', fontWeight: 600 }}
+          >
+            <Database size={20} /> Admission DB Backup
+          </a>
 
           {/* Section: SERVICES */}
           <div className="sidebar-section-title">SERVICES</div>
@@ -5435,6 +5446,14 @@ const isPatientActive = (p) => {
             onClick={(e) => { e.preventDefault(); setActiveTab('DIET_LIST'); setIsSidebarOpen(false); }}
           >
             <UtensilsCrossed size={20} /> Hospital Diet
+          </a>
+          <a 
+            href="#" 
+            className={`nav-item ${activeTab === 'DIET_DB_BACKUP' ? 'active' : ''}`} 
+            onClick={(e) => { e.preventDefault(); setActiveTab('DIET_DB_BACKUP'); setIsSidebarOpen(false); }}
+            style={{ color: '#0284c7', fontWeight: 600 }}
+          >
+            <Database size={20} /> Hospital Diet DB Backup
           </a>
 
           {/* Section: RECORDS */}
@@ -5546,6 +5565,7 @@ const isPatientActive = (p) => {
 
       {/* Main Content */}
       <main className={`main-content ${isSidebarOpen ? 'sidebar-open' : ''} ${activeTab === 'ADMISSION' ? 'main-content-admission-override' : ''} ${activeTab === 'ADMISSION' && viewMode === 'FORM' ? 'admission-active' : ''}`}>
+        {activeTab !== 'ADMISSION_DB_BACKUP' && activeTab !== 'DIET_DB_BACKUP' && (
         <header className="content-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: (activeTab === 'ADMISSION' || activeTab === 'ACTIVE_PATIENTS') ? '0.35rem' : '2rem' }}>
           <div style={{ flexGrow: 1 }}>
             {activeTab === 'ADMISSION' ? null : activeTab === 'DASHBOARD' ? (
@@ -5617,6 +5637,33 @@ const isPatientActive = (p) => {
           </div>
           
           <div style={{ display: 'flex', gap: '0.75rem', marginLeft: '1rem', alignItems: 'center', flexWrap: 'wrap' }}>
+            {activeTab === 'ACTIVE_PATIENTS' && (
+              <div className="no-print" style={{ marginTop: '0.5rem' }}>
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => setActiveTab('ADMISSION_DB_BACKUP')}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '0.45rem',
+                    backgroundColor: '#059669',
+                    color: '#ffffff',
+                    border: 'none',
+                    borderRadius: '6px',
+                    padding: '0.6rem 1.1rem',
+                    fontWeight: '700',
+                    fontSize: '0.9rem',
+                    cursor: 'pointer',
+                    boxShadow: '0 2px 4px rgba(5, 150, 105, 0.25)'
+                  }}
+                  title="Open Admission Department Database Backup (Active Inpatients & Discharge Records)"
+                >
+                  <Database size={17} />
+                  <span>admission_db_backup</span>
+                </button>
+              </div>
+            )}
             {(activeTab === 'TEMPORARY_ACTIVE_PATIENTS' || activeTab === 'RECORDS' || activeTab === 'DISCHARGE_RECORDS') && (
               <div className="no-print" style={{ marginTop: '0.5rem' }}>
                 <button 
@@ -5660,6 +5707,7 @@ const isPatientActive = (p) => {
             )}
           </div>
         </header>
+        )}
         {activeTab === 'ADMISSION' && <RunningTicker />}
         {showRegisterPrintModal && (
           <div className="modal-overlay no-print" style={{ zIndex: 300, backgroundColor: 'rgba(0, 0, 0, 0.7)' }}>
@@ -9805,6 +9853,14 @@ const isPatientActive = (p) => {
 
           {activeTab === 'DIET_LIST' && (
             <DietListSection activePatients={activePatients} isPatientInActiveList={isPatientInActiveList} isTrueActivePatient={isTrueActivePatient} />
+          )}
+
+          {activeTab === 'ADMISSION_DB_BACKUP' && (
+            <AdmissionDbBackupView onClose={() => setActiveTab('ACTIVE_PATIENTS')} />
+          )}
+
+          {activeTab === 'DIET_DB_BACKUP' && (
+            <HospitalDietDbBackupView onClose={() => setActiveTab('DIET_LIST')} />
           )}
 
           {activeTab === 'ADMISSION_REPORT' && (
