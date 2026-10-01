@@ -8,6 +8,7 @@ import MonthlyDietSheetModal from './MonthlyDietSheetModal';
 import FoodItemSupplierModal from './FoodItemSupplierModal';
 import HospitalDietDbBackupView from './HospitalDietDbBackupView';
 import ItemExclusionModal from './ItemExclusionModal';
+import { Lock, Unlock, Mail, KeyRound, AlertCircle, Check, X, ShieldCheck } from 'lucide-react';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
 
@@ -87,6 +88,22 @@ const saveStoredExcludedItems = (dateStr, itemIds) => {
   }
 };
 
+const getStoredManualDietLock = (dateStr) => {
+  try {
+    return localStorage.getItem(`gh_manual_diet_locked_${dateStr}`) === 'true';
+  } catch (e) {
+    return false;
+  }
+};
+
+const saveStoredManualDietLock = (dateStr, isLocked) => {
+  try {
+    localStorage.setItem(`gh_manual_diet_locked_${dateStr}`, isLocked ? 'true' : 'false');
+  } catch (e) {
+    console.error('Error saving diet lock state to localStorage', e);
+  }
+};
+
 const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePatient }) => {
   const [selectedDate, setSelectedDate] = useState(() => {
     const today = new Date();
@@ -96,10 +113,20 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
     return `${yyyy}-${mm}-${dd}`;
   });
 
+  const [isDietLocked, setIsDietLocked] = useState(() => {
+    const today = new Date();
+    const yyyy = today.getFullYear();
+    const mm = String(today.getMonth() + 1).padStart(2, '0');
+    const dd = String(today.getDate()).padStart(2, '0');
+    return getStoredManualDietLock(`${yyyy}-${mm}-${dd}`);
+  });
+
   const [manualRows, setManualRows] = useState(() => {
     const todayStr = new Date().toISOString().split('T')[0];
     const stored = getStoredManualDiet(todayStr);
-    return stored || JSON.parse(JSON.stringify(DEFAULT_MANUAL_DIET_ROWS));
+    const locked = getStoredManualDietLock(todayStr);
+    const rows = stored || JSON.parse(JSON.stringify(DEFAULT_MANUAL_DIET_ROWS));
+    return rows.map(r => ({ ...r, isLocked: r.isLocked !== undefined ? r.isLocked : locked }));
   });
 
   const [excludedItemIds, setExcludedItemIds] = useState(() => {
@@ -110,6 +137,24 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
     return getStoredExcludedItems(`${yyyy}-${mm}-${dd}`);
   });
   const [showItemExclusionModal, setShowItemExclusionModal] = useState(false);
+
+  // OTP Modal State for rajaji.gh@gmail.com
+  const [showUnlockOtpModal, setShowUnlockOtpModal] = useState(false);
+  const [otpInput, setOtpInput] = useState('');
+  const [otpSent, setOtpSent] = useState(false);
+  const [otpSending, setOtpSending] = useState(false);
+  const [otpVerifying, setOtpVerifying] = useState(false);
+  const [otpError, setOtpError] = useState('');
+  const [otpCountdown, setOtpCountdown] = useState(0);
+
+  // Countdown timer effect
+  useEffect(() => {
+    let timer;
+    if (otpCountdown > 0) {
+      timer = setTimeout(() => setOtpCountdown(c => c - 1), 1000);
+    }
+    return () => clearTimeout(timer);
+  }, [otpCountdown]);
 
   const [isLoading, setIsLoading] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
@@ -177,9 +222,15 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
       // 1. Instant check from localStorage
       const localData = getStoredManualDiet(selectedDate);
       const localExcluded = getStoredExcludedItems(selectedDate);
+      const localLock = getStoredManualDietLock(selectedDate);
       if (isMounted) {
-        if (localData) setManualRows(localData);
+        if (localData) {
+          setManualRows(localData.map(r => ({ ...r, isLocked: localLock })));
+        } else {
+          setManualRows(JSON.parse(JSON.stringify(DEFAULT_MANUAL_DIET_ROWS)).map(r => ({ ...r, isLocked: false })));
+        }
         setExcludedItemIds(localExcluded);
+        setIsDietLocked(localLock);
       }
 
       // 2. Fetch from backend API
@@ -191,11 +242,14 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
             try {
               const parsedBackend = JSON.parse(data.dataJson);
               if (Array.isArray(parsedBackend) && parsedBackend.length > 0) {
-                setManualRows(parsedBackend);
+                setManualRows(parsedBackend.map(r => ({ ...r, isLocked: localLock })));
                 saveStoredManualDiet(selectedDate, parsedBackend);
               } else if (parsedBackend && typeof parsedBackend === 'object') {
+                const backendLock = parsedBackend.isLocked !== undefined ? !!parsedBackend.isLocked : localLock;
+                setIsDietLocked(backendLock);
+                saveStoredManualDietLock(selectedDate, backendLock);
                 if (Array.isArray(parsedBackend.rows)) {
-                  setManualRows(parsedBackend.rows);
+                  setManualRows(parsedBackend.rows.map(r => ({ ...r, isLocked: backendLock })));
                   saveStoredManualDiet(selectedDate, parsedBackend.rows);
                 }
                 if (Array.isArray(parsedBackend.excludedItemIds)) {
@@ -207,15 +261,21 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
               console.error('Failed to parse backend dataJson', err);
             }
           } else if (!localData && isMounted) {
-            setManualRows(JSON.parse(JSON.stringify(DEFAULT_MANUAL_DIET_ROWS)));
+            setManualRows(JSON.parse(JSON.stringify(DEFAULT_MANUAL_DIET_ROWS)).map(r => ({ ...r, isLocked: false })));
+            setIsDietLocked(false);
+            saveStoredManualDietLock(selectedDate, false);
           }
         } else if (!localData && isMounted) {
-          setManualRows(JSON.parse(JSON.stringify(DEFAULT_MANUAL_DIET_ROWS)));
+          setManualRows(JSON.parse(JSON.stringify(DEFAULT_MANUAL_DIET_ROWS)).map(r => ({ ...r, isLocked: false })));
+          setIsDietLocked(false);
+          saveStoredManualDietLock(selectedDate, false);
         }
       } catch (e) {
         console.error('Error fetching manual diet from backend', e);
         if (!localData && isMounted) {
-          setManualRows(JSON.parse(JSON.stringify(DEFAULT_MANUAL_DIET_ROWS)));
+          setManualRows(JSON.parse(JSON.stringify(DEFAULT_MANUAL_DIET_ROWS)).map(r => ({ ...r, isLocked: false })));
+          setIsDietLocked(false);
+          saveStoredManualDietLock(selectedDate, false);
         }
       } finally {
         if (isMounted) setIsLoading(false);
@@ -480,20 +540,142 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
     }
   };
 
+  // Row-level Save: "Save => Auto Lock"
+  const handleSaveWardRow = async (index) => {
+    const updated = [...manualRows];
+    updated[index] = { ...updated[index], isLocked: true };
+    setManualRows(updated);
+    saveStoredManualDiet(selectedDate, updated);
+
+    // Save date lock state
+    setIsDietLocked(true);
+    saveStoredManualDietLock(selectedDate, true);
+
+    try {
+      const payload = {
+        date: selectedDate,
+        dataJson: JSON.stringify({
+          rows: updated,
+          excludedItemIds: excludedItemIds,
+          isLocked: true
+        }),
+        totalDiet: manualTotalDiet,
+        totalSelfFood: manualTotalSelfFood,
+        totalEgg: manualTotalEgg
+      };
+      await fetch(`${API_BASE_URL}/api/diet/manual`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+    } catch (e) {
+      console.warn('Backend sync warning on row save', e);
+    }
+
+    setSaveSuccessMsg(`✅ Ward "${updated[index].wardName}" சேமிக்கப்பட்டு ஆட்டோ-லாக் செய்யப்பட்டது! (Saved => Auto Lock!)`);
+    setTimeout(() => setSaveSuccessMsg(''), 4000);
+  };
+
+  // Row-level Lock / Unlock toggle
+  const handleRowLockToggle = (index) => {
+    const row = manualRows[index];
+    if (row.isLocked || isDietLocked) {
+      // Row is locked -> open OTP modal
+      setOtpInput('');
+      setOtpError('');
+      setShowUnlockOtpModal(true);
+      if (!otpSent) {
+        handleRequestOtp();
+      }
+    } else {
+      // Not yet locked -> save and lock immediately
+      handleSaveWardRow(index);
+    }
+  };
+
+  // Request OTP for rajaji.gh@gmail.com
+  const handleRequestOtp = async () => {
+    setOtpSending(true);
+    setOtpError('');
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/diet/unlock-otp/request`, {
+        method: 'POST'
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setOtpSent(true);
+        setOtpCountdown(60);
+      } else {
+        setOtpError(data.message || 'Failed to send OTP to rajaji.gh@gmail.com');
+      }
+    } catch (err) {
+      setOtpError(`Network error: ${err.message || 'Failed to contact server'}`);
+    } finally {
+      setOtpSending(false);
+    }
+  };
+
+  // Verify OTP and open all locks on the page
+  const handleVerifyOtp = async (e) => {
+    if (e) e.preventDefault();
+    if (!otpInput || otpInput.trim().length === 0) {
+      setOtpError('தயவுசெய்து 6-இலக்க OTP குறியீட்டை உள்ளிடவும் (Please enter OTP)');
+      return;
+    }
+
+    setOtpVerifying(true);
+    setOtpError('');
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/diet/unlock-otp/verify`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ otp: otpInput.trim() })
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        // Unlock all rows on this date!
+        const unlocked = manualRows.map(r => ({ ...r, isLocked: false }));
+        setManualRows(unlocked);
+        setIsDietLocked(false);
+        saveStoredManualDiet(selectedDate, unlocked);
+        saveStoredManualDietLock(selectedDate, false);
+
+        setShowUnlockOtpModal(false);
+        setOtpInput('');
+        setOtpSent(false);
+
+        setSaveSuccessMsg('🔓 அனுமதி சரிபார்க்கப்பட்டது! வார்டு உணவுப் பதிவுகள் அன்லாக் செய்யப்பட்டன! (Ward records unlocked for editing!)');
+        setTimeout(() => setSaveSuccessMsg(''), 4500);
+      } else {
+        setOtpError(data.message || 'தவறான OTP! தயவுசெய்து மீண்டும் முயற்சிக்கவும் (Invalid OTP)');
+      }
+    } catch (err) {
+      setOtpError(`Network error: ${err.message || 'Verification failed'}`);
+    } finally {
+      setOtpVerifying(false);
+    }
+  };
+
   const handleSaveAndGenerateManualDiet = async () => {
     setIsSaving(true);
     setSaveSuccessMsg('');
     try {
+      const lockedRows = manualRows.map(r => ({ ...r, isLocked: true }));
+      setManualRows(lockedRows);
+      setIsDietLocked(true);
+
       // 1. Save to local storage
-      saveStoredManualDiet(selectedDate, manualRows);
+      saveStoredManualDiet(selectedDate, lockedRows);
       saveStoredExcludedItems(selectedDate, excludedItemIds);
+      saveStoredManualDietLock(selectedDate, true);
 
       // 2. Save to backend database
       const payload = {
         date: selectedDate,
         dataJson: JSON.stringify({
-          rows: manualRows,
-          excludedItemIds: excludedItemIds
+          rows: lockedRows,
+          excludedItemIds: excludedItemIds,
+          isLocked: true
         }),
         totalDiet: manualTotalDiet,
         totalSelfFood: manualTotalSelfFood,
@@ -510,7 +692,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
         console.warn('Backend save returned status:', res.status);
       }
 
-      setSaveSuccessMsg(`✅ Manual Diet saved successfully for ${formattedSelectedDate}! Total Diet: ${manualTotalDiet} | Total Egg: ${manualTotalEgg}${excludedItemIds.length > 0 ? ` | Excluded Items: ${excludedItemIds.length}` : ''}`);
+      setSaveSuccessMsg(`✅ Manual Diet saved and auto-locked for ${formattedSelectedDate}! Total Diet: ${manualTotalDiet} | Total Egg: ${manualTotalEgg}${excludedItemIds.length > 0 ? ` | Excluded Items: ${excludedItemIds.length}` : ''}`);
       setTimeout(() => setSaveSuccessMsg(''), 6000);
 
       // Automatically open the daily food item review & exclusion modal
@@ -1244,87 +1426,229 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.95rem' }}>
               <thead>
                 <tr style={{ backgroundColor: '#f1f5f9', borderBottom: '2px solid #0f3b8c' }}>
-                  <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem 0.5rem', textAlign: 'center', color: '#0f3b8c', fontWeight: 'bold', width: '60px' }}>Sl.No</th>
-                  <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'left', color: '#0f3b8c', fontWeight: 'bold', minWidth: '220px' }}>Ward Name</th>
-                  <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'center', color: '#0f3b8c', fontWeight: 'bold', width: '130px' }}>Diet Count</th>
-                  <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'center', color: '#0f3b8c', fontWeight: 'bold', width: '130px' }}>Self Food Count</th>
-                  <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'center', color: '#0f3b8c', fontWeight: 'bold', width: '140px' }}>Egg Required Count</th>
+                  <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem 0.5rem', textAlign: 'center', color: '#0f3b8c', fontWeight: 'bold', width: '50px' }}>Sl.No</th>
+                  <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'left', color: '#0f3b8c', fontWeight: 'bold', minWidth: '190px' }}>Ward Name</th>
+                  {/* Dedicated Save / Lock Column matching user Image 2 */}
+                  <th className="no-print" style={{ border: '1px solid #cbd5e1', padding: '0.75rem 0.4rem', textAlign: 'center', color: '#0f3b8c', fontWeight: 'bold', width: '165px' }}>Save / Lock</th>
+                  <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'center', color: '#0f3b8c', fontWeight: 'bold', width: '120px' }}>Diet Count</th>
+                  <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'center', color: '#0f3b8c', fontWeight: 'bold', width: '120px' }}>Self Food Count</th>
+                  <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'center', color: '#0f3b8c', fontWeight: 'bold', width: '135px' }}>Egg Required Count</th>
                   <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'left', color: '#0f3b8c', fontWeight: 'bold' }}>Remarks</th>
-                  <th className="no-print" style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'center', color: '#0f3b8c', fontWeight: 'bold', width: '80px' }}>Action</th>
+                  <th className="no-print" style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'center', color: '#0f3b8c', fontWeight: 'bold', width: '60px' }}>Action</th>
                 </tr>
               </thead>
               <tbody>
-                {manualRows.map((row, idx) => (
-                  <tr key={row.id || idx} style={{ borderBottom: '1px solid #cbd5e1', backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
-                    <td style={{ border: '1px solid #cbd5e1', padding: '0.6rem 0.5rem', textAlign: 'center', fontWeight: 'bold', color: '#334155' }}>
-                      {idx + 1}
-                    </td>
-                    <td style={{ border: '1px solid #cbd5e1', padding: '0.5rem 0.75rem' }}>
-                      <select
-                        value={row.wardName}
-                        onChange={(e) => handleCellChange(idx, 'wardName', e.target.value)}
-                        style={{ width: '100%', padding: '0.45rem 0.5rem', borderRadius: '4px', border: '1px solid #cbd5e1', fontWeight: 600, fontSize: '0.92rem', color: '#1e293b', backgroundColor: '#ffffff' }}
-                      >
-                        {WARD_OPTIONS.map((w) => (
-                          <option key={w} value={w}>{w}</option>
-                        ))}
-                        {!WARD_OPTIONS.includes(row.wardName) && (
-                          <option value={row.wardName}>{row.wardName}</option>
-                        )}
-                      </select>
-                    </td>
-                    <td style={{ border: '1px solid #cbd5e1', padding: '0.5rem' }}>
-                      <input
-                        type="number"
-                        min="0"
-                        value={row.dietCount === '' ? '' : row.dietCount}
-                        onChange={(e) => handleCellChange(idx, 'dietCount', e.target.value)}
-                        style={{ width: '100%', padding: '0.45rem', borderRadius: '4px', border: '1.5px solid #94a3b8', textAlign: 'center', fontWeight: 700, fontSize: '1rem', color: '#1e40af', backgroundColor: '#eff6ff' }}
-                      />
-                    </td>
-                    <td style={{ border: '1px solid #cbd5e1', padding: '0.5rem' }}>
-                      <input
-                        type="number"
-                        min="0"
-                        value={row.selfFoodCount === '' ? '' : row.selfFoodCount}
-                        onChange={(e) => handleCellChange(idx, 'selfFoodCount', e.target.value)}
-                        style={{ width: '100%', padding: '0.45rem', borderRadius: '4px', border: '1.5px solid #94a3b8', textAlign: 'center', fontWeight: 600, fontSize: '1rem', color: '#475569', backgroundColor: '#ffffff' }}
-                      />
-                    </td>
-                    <td style={{ border: '1px solid #cbd5e1', padding: '0.5rem' }}>
-                      <input
-                        type="number"
-                        min="0"
-                        value={row.eggCount === '' ? '' : row.eggCount}
-                        onChange={(e) => handleCellChange(idx, 'eggCount', e.target.value)}
-                        style={{ width: '100%', padding: '0.45rem', borderRadius: '4px', border: '1.5px solid #94a3b8', textAlign: 'center', fontWeight: 700, fontSize: '1rem', color: '#b45309', backgroundColor: '#fffbeb' }}
-                      />
-                    </td>
-                    <td style={{ border: '1px solid #cbd5e1', padding: '0.5rem' }}>
-                      <input
-                        type="text"
-                        value={row.remarks || ''}
-                        onChange={(e) => handleCellChange(idx, 'remarks', e.target.value)}
-                        placeholder="Remarks / குறிப்புகள்..."
-                        style={{ width: '100%', padding: '0.45rem', borderRadius: '4px', border: '1px solid #cbd5e1', fontSize: '0.9rem', color: '#334155' }}
-                      />
-                    </td>
-                    <td className="no-print" style={{ border: '1px solid #cbd5e1', padding: '0.5rem', textAlign: 'center' }}>
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteRow(idx)}
-                        style={{ background: 'transparent', border: 'none', cursor: 'pointer', fontSize: '1.1rem', color: '#ef4444', padding: '4px' }}
-                        title="Delete Ward Row"
-                      >
-                        🗑️
-                      </button>
-                    </td>
-                  </tr>
-                ))}
+                {manualRows.map((row, idx) => {
+                  const rowLocked = !!(row.isLocked || isDietLocked);
+                  return (
+                    <tr
+                      key={row.id || idx}
+                      style={{
+                        borderBottom: '1px solid #cbd5e1',
+                        backgroundColor: rowLocked ? '#f8fafc' : (idx % 2 === 0 ? '#ffffff' : '#f8fafc'),
+                        transition: 'background-color 0.15s ease'
+                      }}
+                    >
+                      <td style={{ border: '1px solid #cbd5e1', padding: '0.6rem 0.5rem', textAlign: 'center', fontWeight: 'bold', color: rowLocked ? '#64748b' : '#334155' }}>
+                        {idx + 1}
+                      </td>
+
+                      {/* Ward Name Dropdown */}
+                      <td style={{ border: '1px solid #cbd5e1', padding: '0.5rem 0.75rem' }}>
+                        <select
+                          disabled={rowLocked}
+                          value={row.wardName}
+                          onChange={(e) => handleCellChange(idx, 'wardName', e.target.value)}
+                          style={{
+                            width: '100%',
+                            padding: '0.45rem 0.5rem',
+                            borderRadius: '4px',
+                            border: '1px solid #cbd5e1',
+                            fontWeight: 600,
+                            fontSize: '0.92rem',
+                            color: rowLocked ? '#64748b' : '#1e293b',
+                            backgroundColor: rowLocked ? '#f1f5f9' : '#ffffff',
+                            cursor: rowLocked ? 'not-allowed' : 'pointer'
+                          }}
+                        >
+                          {WARD_OPTIONS.map((w) => (
+                            <option key={w} value={w}>{w}</option>
+                          ))}
+                          {!WARD_OPTIONS.includes(row.wardName) && (
+                            <option value={row.wardName}>{row.wardName}</option>
+                          )}
+                        </select>
+                      </td>
+
+                      {/* Dedicated Save / Lock Cell matching Image 2 */}
+                      <td className="no-print" style={{ border: '1px solid #cbd5e1', padding: '0.45rem', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                        <div style={{ display: 'inline-flex', gap: '0.4rem', alignItems: 'center' }}>
+                          {/* SAVE BUTTON (Red box matching Image 2) */}
+                          <button
+                            type="button"
+                            onClick={() => handleSaveWardRow(idx)}
+                            disabled={rowLocked}
+                            style={{
+                              padding: '0.35rem 0.65rem',
+                              borderRadius: '6px',
+                              border: rowLocked ? '1.5px solid #cbd5e1' : '1.5px solid #ef4444',
+                              backgroundColor: rowLocked ? '#f1f5f9' : '#ffffff',
+                              color: rowLocked ? '#94a3b8' : '#dc2626',
+                              fontWeight: 800,
+                              fontSize: '0.825rem',
+                              cursor: rowLocked ? 'not-allowed' : 'pointer',
+                              boxShadow: rowLocked ? 'none' : '0 1px 2px rgba(239,68,68,0.15)',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '0.25rem'
+                            }}
+                            title={rowLocked ? "Saved & Locked" : "Save this ward row (Save => Auto Lock)"}
+                          >
+                            💾 SAVE
+                          </button>
+
+                          {/* LOCK BUTTON (Green box matching Image 2) */}
+                          <button
+                            type="button"
+                            onClick={() => handleRowLockToggle(idx)}
+                            style={{
+                              padding: '0.35rem 0.65rem',
+                              borderRadius: '6px',
+                              border: rowLocked ? '1.5px solid #16a34a' : '1.5px solid #86efac',
+                              backgroundColor: rowLocked ? '#f0fdf4' : '#ffffff',
+                              color: rowLocked ? '#15803d' : '#16a34a',
+                              fontWeight: 800,
+                              fontSize: '0.825rem',
+                              cursor: 'pointer',
+                              boxShadow: '0 1px 2px rgba(22,163,74,0.15)',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '0.25rem'
+                            }}
+                            title={rowLocked ? "Locked! Click to Unlock with OTP" : "Click to Lock this ward row"}
+                          >
+                            {rowLocked ? '🔒 LOCK' : '🔓 LOCK'}
+                          </button>
+                        </div>
+                      </td>
+
+                      {/* Diet Count Input */}
+                      <td style={{ border: '1px solid #cbd5e1', padding: '0.5rem' }}>
+                        <input
+                          type="number"
+                          min="0"
+                          disabled={rowLocked}
+                          value={row.dietCount === '' ? '' : row.dietCount}
+                          onChange={(e) => handleCellChange(idx, 'dietCount', e.target.value)}
+                          style={{
+                            width: '100%',
+                            padding: '0.45rem',
+                            borderRadius: '4px',
+                            border: rowLocked ? '1px solid #cbd5e1' : '1.5px solid #94a3b8',
+                            textAlign: 'center',
+                            fontWeight: 700,
+                            fontSize: '1rem',
+                            color: rowLocked ? '#475569' : '#1e40af',
+                            backgroundColor: rowLocked ? '#f1f5f9' : '#eff6ff',
+                            cursor: rowLocked ? 'not-allowed' : 'text'
+                          }}
+                        />
+                      </td>
+
+                      {/* Self Food Count Input */}
+                      <td style={{ border: '1px solid #cbd5e1', padding: '0.5rem' }}>
+                        <input
+                          type="number"
+                          min="0"
+                          disabled={rowLocked}
+                          value={row.selfFoodCount === '' ? '' : row.selfFoodCount}
+                          onChange={(e) => handleCellChange(idx, 'selfFoodCount', e.target.value)}
+                          style={{
+                            width: '100%',
+                            padding: '0.45rem',
+                            borderRadius: '4px',
+                            border: rowLocked ? '1px solid #cbd5e1' : '1.5px solid #94a3b8',
+                            textAlign: 'center',
+                            fontWeight: 600,
+                            fontSize: '1rem',
+                            color: '#475569',
+                            backgroundColor: rowLocked ? '#f1f5f9' : '#ffffff',
+                            cursor: rowLocked ? 'not-allowed' : 'text'
+                          }}
+                        />
+                      </td>
+
+                      {/* Egg Required Count Input */}
+                      <td style={{ border: '1px solid #cbd5e1', padding: '0.5rem' }}>
+                        <input
+                          type="number"
+                          min="0"
+                          disabled={rowLocked}
+                          value={row.eggCount === '' ? '' : row.eggCount}
+                          onChange={(e) => handleCellChange(idx, 'eggCount', e.target.value)}
+                          style={{
+                            width: '100%',
+                            padding: '0.45rem',
+                            borderRadius: '4px',
+                            border: rowLocked ? '1px solid #cbd5e1' : '1.5px solid #94a3b8',
+                            textAlign: 'center',
+                            fontWeight: 700,
+                            fontSize: '1rem',
+                            color: rowLocked ? '#64748b' : '#b45309',
+                            backgroundColor: rowLocked ? '#f1f5f9' : '#fffbeb',
+                            cursor: rowLocked ? 'not-allowed' : 'text'
+                          }}
+                        />
+                      </td>
+
+                      {/* Remarks Input */}
+                      <td style={{ border: '1px solid #cbd5e1', padding: '0.5rem' }}>
+                        <input
+                          type="text"
+                          disabled={rowLocked}
+                          value={row.remarks || ''}
+                          onChange={(e) => handleCellChange(idx, 'remarks', e.target.value)}
+                          placeholder="Remarks / குறிப்புகள்..."
+                          style={{
+                            width: '100%',
+                            padding: '0.45rem',
+                            borderRadius: '4px',
+                            border: '1px solid #cbd5e1',
+                            fontSize: '0.9rem',
+                            color: rowLocked ? '#64748b' : '#334155',
+                            backgroundColor: rowLocked ? '#f1f5f9' : '#ffffff',
+                            cursor: rowLocked ? 'not-allowed' : 'text'
+                          }}
+                        />
+                      </td>
+
+                      {/* Delete Button */}
+                      <td className="no-print" style={{ border: '1px solid #cbd5e1', padding: '0.5rem', textAlign: 'center' }}>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteRow(idx)}
+                          disabled={rowLocked}
+                          style={{
+                            background: 'transparent',
+                            border: 'none',
+                            cursor: rowLocked ? 'not-allowed' : 'pointer',
+                            fontSize: '1.1rem',
+                            color: rowLocked ? '#cbd5e1' : '#ef4444',
+                            padding: '4px',
+                            opacity: rowLocked ? 0.4 : 1
+                          }}
+                          title={rowLocked ? "Row is locked" : "Delete Ward Row"}
+                        >
+                          🗑️
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
               <tfoot>
                 <tr style={{ backgroundColor: '#eff6ff', fontWeight: 'bold', borderTop: '2.5px solid #0f3b8c', fontSize: '1.05rem' }}>
-                  <td colSpan="2" style={{ border: '1px solid #cbd5e1', padding: '0.85rem 1rem', textAlign: 'right', color: '#0f3b8c' }}>
+                  <td colSpan="3" style={{ border: '1px solid #cbd5e1', padding: '0.85rem 1rem', textAlign: 'right', color: '#0f3b8c' }}>
                     TOTAL:
                   </td>
                   <td style={{ border: '1px solid #cbd5e1', padding: '0.85rem', textAlign: 'center', color: '#1d4ed8', fontSize: '1.15rem' }}>
@@ -1350,7 +1674,21 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
             <button
               type="button"
               onClick={handleAddRow}
-              style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', backgroundColor: '#2563eb', color: '#ffffff', border: 'none', borderRadius: '6px', padding: '0.5rem 1rem', fontWeight: 600, fontSize: '0.9rem', cursor: 'pointer', boxShadow: '0 1px 3px rgba(37,99,235,0.2)' }}
+              disabled={isDietLocked}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.4rem',
+                backgroundColor: isDietLocked ? '#94a3b8' : '#2563eb',
+                color: '#ffffff',
+                border: 'none',
+                borderRadius: '6px',
+                padding: '0.5rem 1rem',
+                fontWeight: 600,
+                fontSize: '0.9rem',
+                cursor: isDietLocked ? 'not-allowed' : 'pointer',
+                boxShadow: isDietLocked ? 'none' : '0 1px 3px rgba(37,99,235,0.2)'
+              }}
             >
               ➕ Add Ward Row
             </button>
@@ -1358,7 +1696,20 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
               <button
                 type="button"
                 onClick={handleResetDefault}
-                style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', backgroundColor: '#ffffff', color: '#64748b', border: '1px solid #cbd5e1', borderRadius: '6px', padding: '0.5rem 0.85rem', fontWeight: 600, fontSize: '0.85rem', cursor: 'pointer' }}
+                disabled={isDietLocked}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '0.4rem',
+                  backgroundColor: '#ffffff',
+                  color: isDietLocked ? '#94a3b8' : '#64748b',
+                  border: '1px solid #cbd5e1',
+                  borderRadius: '6px',
+                  padding: '0.5rem 0.85rem',
+                  fontWeight: 600,
+                  fontSize: '0.85rem',
+                  cursor: isDietLocked ? 'not-allowed' : 'pointer'
+                }}
                 title="Reset wards back to standard 12 wards"
               >
                 ↺ Reset Standard 12 Wards
@@ -1366,23 +1717,34 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
             </div>
           </div>
 
-          {/* Official 4-Signature Block */}
-          <div style={{ marginTop: '3.5rem', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', fontSize: '0.95rem', fontWeight: 'bold', color: '#0f172a', padding: '0 1.5rem', pageBreakInside: 'avoid' }}>
-            <div style={{ textAlign: 'center', width: '22%' }}>
-              <div style={{ borderBottom: '1.5px dotted #000', marginBottom: '0.5rem', height: '32px' }}></div>
-              <span>Prepared By</span>
+          {/* Official 3-Designation Signature Block in Red with Dedicated Signing Space */}
+          <div style={{ marginTop: '2.5rem', marginBottom: '1.5rem', padding: '0 1rem', pageBreakInside: 'avoid' }}>
+            {/* Dedicated blank signature space with dotted guide lines */}
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', marginBottom: '0.5rem' }}>
+              <div style={{ textAlign: 'center', width: '22%' }}>
+                <div style={{ borderBottom: '1.5px dotted #dc2626', height: '42px', marginBottom: '6px' }}></div>
+              </div>
+              <div style={{ textAlign: 'center', width: '22%' }}>
+                <div style={{ borderBottom: '1.5px dotted #dc2626', height: '42px', marginBottom: '6px' }}></div>
+              </div>
+              <div style={{ textAlign: 'center', width: '38%' }}>
+                <div style={{ borderBottom: '1.5px dotted #dc2626', height: '42px', marginBottom: '6px' }}></div>
+              </div>
             </div>
-            <div style={{ textAlign: 'center', width: '22%' }}>
-              <div style={{ borderBottom: '1.5px dotted #000', marginBottom: '0.5rem', height: '32px' }}></div>
-              <span>Checked By</span>
-            </div>
-            <div style={{ textAlign: 'center', width: '22%' }}>
-              <div style={{ borderBottom: '1.5px dotted #000', marginBottom: '0.5rem', height: '32px' }}></div>
-              <span>Hospital Seal</span>
-            </div>
-            <div style={{ textAlign: 'center', width: '24%' }}>
-              <div style={{ borderBottom: '1.5px dotted #000', marginBottom: '0.5rem', height: '32px' }}></div>
-              <span>Diet In-Charge / NS</span>
+
+            {/* Red Designation Labels matching Image 2 with wide spacing */}
+            <div style={{ 
+              display: 'flex', 
+              justifyContent: 'space-between', 
+              alignItems: 'center', 
+              color: '#dc2626', 
+              fontWeight: 800, 
+              fontSize: '1.15rem', 
+              letterSpacing: '1px' 
+            }}>
+              <div style={{ textAlign: 'center', width: '22%' }}>RC</div>
+              <div style={{ textAlign: 'center', width: '22%' }}>OS</div>
+              <div style={{ textAlign: 'center', width: '38%' }}>JAO &nbsp;&nbsp;&nbsp;&nbsp; (or) &nbsp;&nbsp;&nbsp;&nbsp; CMO</div>
             </div>
           </div>
         </div>
@@ -1876,6 +2238,255 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
         }}
         contractorsList={contractorsList}
       />
+
+      {/* OTP VERIFICATION MODAL FOR WARD MANUAL DIET UNLOCK */}
+      {showUnlockOtpModal && (
+        <div
+          className="modal-overlay no-print"
+          style={{
+            position: 'fixed',
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            backgroundColor: 'rgba(15, 23, 42, 0.75)',
+            zIndex: 99999,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '1rem',
+            backdropFilter: 'blur(4px)'
+          }}
+        >
+          <div
+            style={{
+              backgroundColor: '#ffffff',
+              borderRadius: '14px',
+              maxWidth: '460px',
+              width: '100%',
+              boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.4)',
+              overflow: 'hidden',
+              border: '1px solid #cbd5e1'
+            }}
+          >
+            {/* Header */}
+            <div
+              style={{
+                backgroundColor: '#0f3b8c',
+                color: '#ffffff',
+                padding: '1rem 1.25rem',
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center'
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+                <KeyRound size={22} color="#fbbf24" />
+                <h3 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 800 }}>
+                  பாதுகாப்பு அனுமதி சரிபார்ப்பு (OTP Verification)
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowUnlockOtpModal(false);
+                  setOtpError('');
+                }}
+                style={{
+                  background: 'none',
+                  border: 'none',
+                  color: '#ffffff',
+                  cursor: 'pointer',
+                  padding: '0.35rem',
+                  borderRadius: '6px'
+                }}
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            {/* Body */}
+            <div style={{ padding: '1.5rem' }}>
+              {/* Target Email Banner */}
+              <div
+                style={{
+                  backgroundColor: '#f8fafc',
+                  border: '1px solid #e2e8f0',
+                  borderRadius: '10px',
+                  padding: '0.85rem 1rem',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.75rem',
+                  marginBottom: '1.25rem'
+                }}
+              >
+                <Mail size={22} color="#2563eb" style={{ flexShrink: 0 }} />
+                <div>
+                  <div style={{ fontSize: '0.75rem', color: '#64748b', fontWeight: 600 }}>
+                    AUTHORIZED OFFICIAL EMAIL:
+                  </div>
+                  <div style={{ fontSize: '0.95rem', fontWeight: 800, color: '#0f172a' }}>
+                    rajaji.gh@gmail.com
+                  </div>
+                </div>
+              </div>
+
+              <div style={{ fontSize: '0.875rem', color: '#475569', lineHeight: '1.5', marginBottom: '1.25rem' }}>
+                வார்டு உணவுப் பதிவுகளை மாற்ற (Unlock செய்ய) <strong>rajaji.gh@gmail.com</strong> மின்னஞ்சலுக்கு அனுப்பப்படும் பாதுகாப்பு OTP குறியீட்டை உள்ளிட்டால், <strong>இப்பக்கத்தின் அனைத்து பூட்டுகளும் திறக்கப்படும் (All locks on this page will open)</strong>.
+              </div>
+
+              {/* Status / Error Banner */}
+              {otpError && (
+                <div
+                  style={{
+                    backgroundColor: '#fef2f2',
+                    border: '1px solid #fecaca',
+                    borderRadius: '8px',
+                    padding: '0.65rem 0.85rem',
+                    marginBottom: '1rem',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.5rem',
+                    color: '#dc2626',
+                    fontSize: '0.85rem',
+                    fontWeight: 600
+                  }}
+                >
+                  <AlertCircle size={16} />
+                  <span>{otpError}</span>
+                </div>
+              )}
+
+              {otpSent && (
+                <div
+                  style={{
+                    backgroundColor: '#ecfdf5',
+                    border: '1px solid #a7f3d0',
+                    borderRadius: '8px',
+                    padding: '0.65rem 0.85rem',
+                    marginBottom: '1.25rem',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.5rem',
+                    color: '#065f46',
+                    fontSize: '0.85rem',
+                    fontWeight: 600
+                  }}
+                >
+                  <Check size={16} color="#059669" />
+                  <span>OTP rajaji.gh@gmail.com மின்னஞ்சலுக்கு அனுப்பப்பட்டது!</span>
+                </div>
+              )}
+
+              {/* OTP Input Form */}
+              <form onSubmit={handleVerifyOtp}>
+                <div style={{ marginBottom: '1.25rem' }}>
+                  <label
+                    style={{
+                      display: 'block',
+                      fontSize: '0.825rem',
+                      fontWeight: 700,
+                      color: '#334155',
+                      marginBottom: '0.4rem'
+                    }}
+                  >
+                    Enter 6-Digit OTP Code:
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={6}
+                    autoFocus
+                    placeholder="• • • • • •"
+                    value={otpInput}
+                    onChange={(e) => setOtpInput(e.target.value.replace(/\D/g, ''))}
+                    style={{
+                      width: '100%',
+                      padding: '0.75rem',
+                      fontSize: '1.5rem',
+                      letterSpacing: '0.5rem',
+                      textAlign: 'center',
+                      fontWeight: 800,
+                      color: '#0f172a',
+                      borderRadius: '8px',
+                      border: '2px solid #3b82f6',
+                      outline: 'none',
+                      backgroundColor: '#f8fafc',
+                      boxSizing: 'border-box'
+                    }}
+                  />
+                </div>
+
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem' }}>
+                  <button
+                    type="button"
+                    onClick={handleRequestOtp}
+                    disabled={otpSending || otpCountdown > 0}
+                    style={{
+                      background: 'none',
+                      border: 'none',
+                      color: otpCountdown > 0 ? '#94a3b8' : '#2563eb',
+                      fontWeight: 700,
+                      fontSize: '0.85rem',
+                      cursor: otpCountdown > 0 ? 'not-allowed' : 'pointer',
+                      padding: 0
+                    }}
+                  >
+                    {otpSending
+                      ? 'Sending OTP...'
+                      : otpCountdown > 0
+                      ? `Resend OTP in ${otpCountdown}s`
+                      : 'Resend OTP to Email'}
+                  </button>
+                </div>
+
+                <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'flex-end' }}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowUnlockOtpModal(false);
+                      setOtpError('');
+                    }}
+                    style={{
+                      padding: '0.6rem 1rem',
+                      backgroundColor: '#f1f5f9',
+                      color: '#475569',
+                      border: '1px solid #cbd5e1',
+                      borderRadius: '7px',
+                      fontWeight: 700,
+                      fontSize: '0.88rem',
+                      cursor: 'pointer'
+                    }}
+                  >
+                    Cancel
+                  </button>
+
+                  <button
+                    type="submit"
+                    disabled={otpVerifying || !otpInput || otpInput.length < 6}
+                    style={{
+                      padding: '0.6rem 1.25rem',
+                      backgroundColor: (otpVerifying || !otpInput || otpInput.length < 6) ? '#94a3b8' : '#16a34a',
+                      color: '#ffffff',
+                      border: 'none',
+                      borderRadius: '7px',
+                      fontWeight: 700,
+                      fontSize: '0.88rem',
+                      cursor: (otpVerifying || !otpInput || otpInput.length < 6) ? 'not-allowed' : 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '0.4rem',
+                      boxShadow: '0 2px 4px rgba(22, 163, 74, 0.25)'
+                    }}
+                  >
+                    <Unlock size={16} />
+                    {otpVerifying ? 'Verifying...' : 'Verify & Unlock All'}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Scoped Print Styles */}
       <style>{`
