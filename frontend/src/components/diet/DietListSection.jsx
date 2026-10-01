@@ -13,6 +13,9 @@ import {
   calculateChilliGrindingSupplies,
   getStoredChilliGrindingSets,
   saveStoredChilliGrindingSets,
+  getStoredChilliGrindingLock,
+  saveStoredChilliGrindingLock,
+  CHILLI_SET_MASTER_ITEM,
   CHILLI_GRINDING_ITEMS,
   TOTAL_SET_WEIGHT_KG
 } from '../../utils/chilliGrindingHelper';
@@ -153,6 +156,13 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
     return getStoredChilliGrindingSets(`${yyyy}-${mm}-${dd}`);
   });
   const [showChilliBreakdownModal, setShowChilliBreakdownModal] = useState(false);
+  const [isChilliLocked, setIsChilliLocked] = useState(() => {
+    const today = new Date();
+    const yyyy = today.getFullYear();
+    const mm = String(today.getMonth() + 1).padStart(2, '0');
+    const dd = String(today.getDate()).padStart(2, '0');
+    return getStoredChilliGrindingLock(`${yyyy}-${mm}-${dd}`);
+  });
 
   // OTP Modal State for rajaji.gh@gmail.com
   const [showUnlockOtpModal, setShowUnlockOtpModal] = useState(false);
@@ -241,6 +251,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
       const localExcluded = getStoredExcludedItems(selectedDate);
       const localLock = getStoredManualDietLock(selectedDate);
       const localChilliSets = getStoredChilliGrindingSets(selectedDate);
+      const localChilliLock = getStoredChilliGrindingLock(selectedDate);
       if (isMounted) {
         if (localData) {
           setManualRows(localData.map(r => ({ ...r, isLocked: r.isLocked !== undefined ? !!r.isLocked : false })));
@@ -250,6 +261,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
         setExcludedItemIds(localExcluded);
         setIsDietLocked(localLock);
         setChilliSetCount(localChilliSets);
+        setIsChilliLocked(localChilliLock);
       }
 
       // 2. Fetch from backend API
@@ -280,6 +292,11 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                   setChilliSetCount(cCount);
                   saveStoredChilliGrindingSets(selectedDate, cCount);
                 }
+                if (parsedBackend.isChilliLocked !== undefined) {
+                  const cLock = !!parsedBackend.isChilliLocked;
+                  setIsChilliLocked(cLock);
+                  saveStoredChilliGrindingLock(selectedDate, cLock);
+                }
               }
             } catch (err) {
               console.error('Failed to parse backend dataJson', err);
@@ -289,12 +306,14 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
             setIsDietLocked(false);
             saveStoredManualDietLock(selectedDate, false);
             setChilliSetCount(localChilliSets);
+            setIsChilliLocked(localChilliLock);
           }
         } else if (!localData && isMounted) {
           setManualRows(JSON.parse(JSON.stringify(DEFAULT_MANUAL_DIET_ROWS)).map(r => ({ ...r, isLocked: false })));
           setIsDietLocked(false);
           saveStoredManualDietLock(selectedDate, false);
           setChilliSetCount(localChilliSets);
+          setIsChilliLocked(localChilliLock);
         }
       } catch (e) {
         console.error('Error fetching manual diet from backend', e);
@@ -303,6 +322,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
           setIsDietLocked(false);
           saveStoredManualDietLock(selectedDate, false);
           setChilliSetCount(localChilliSets);
+          setIsChilliLocked(localChilliLock);
         }
       } finally {
         if (isMounted) setIsLoading(false);
@@ -407,7 +427,8 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
           rows: manualRows,
           excludedItemIds: excludedItemIds,
           isLocked: isDietLocked,
-          chilliSetCount: safeCount
+          chilliSetCount: safeCount,
+          isChilliLocked: isChilliLocked
         }),
         totalDiet: manualTotalDiet,
         totalSelfFood: manualTotalSelfFood,
@@ -420,6 +441,39 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
       });
     } catch (e) {
       console.warn('Backend sync warning on chilli set update', e);
+    }
+  };
+
+  const handleSaveChilliGrinding = async (count) => {
+    const safeCount = count !== undefined ? Math.max(0, parseInt(count, 10) || 0) : chilliSetCount;
+    setChilliSetCount(safeCount);
+    setIsChilliLocked(true);
+    saveStoredChilliGrindingSets(selectedDate, safeCount);
+    saveStoredChilliGrindingLock(selectedDate, true);
+
+    try {
+      const payload = {
+        date: selectedDate,
+        dataJson: JSON.stringify({
+          rows: manualRows,
+          excludedItemIds: excludedItemIds,
+          isLocked: isDietLocked,
+          chilliSetCount: safeCount,
+          isChilliLocked: true
+        }),
+        totalDiet: manualTotalDiet,
+        totalSelfFood: manualTotalSelfFood,
+        totalEgg: manualTotalEgg
+      };
+      await fetch(`${API_BASE_URL}/api/diet/manual`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      setSaveSuccessMsg(`✅ மிளகாய் அறவை (${safeCount} Sets = ${(safeCount * TOTAL_SET_WEIGHT_KG).toFixed(3)} Kg) சேமிக்கப்பட்டு ஆட்டோ-லாக் செய்யப்பட்டது! SQL, Excel மற்றும் வழங்கள் பட்டியலில் சேர்க்கப்பட்டுவிட்டது.`);
+      setTimeout(() => setSaveSuccessMsg(''), 5000);
+    } catch (e) {
+      console.warn('Backend sync warning on chilli save', e);
     }
   };
 
@@ -491,7 +545,30 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
     sql += `    updated_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP\n`;
     sql += `);\n\n`;
 
-    dietItemsList.forEach(it => {
+    // Include Chilli Grinding master and 6 constituent items in SQL table dump
+    const combinedSqlItems = [...dietItemsList];
+    if (!combinedSqlItems.some(i => i.itemId === 999)) {
+      combinedSqlItems.push(CHILLI_SET_MASTER_ITEM);
+    }
+    CHILLI_GRINDING_ITEMS.forEach(cgi => {
+      if (!combinedSqlItems.some(i => i.itemId === cgi.itemId)) {
+        combinedSqlItems.push({
+          itemId: cgi.itemId,
+          itemName: cgi.itemName,
+          itemNameEn: cgi.itemNameEn,
+          contractorId: cgi.contractorId,
+          contractorName: cgi.contractorName,
+          perPersonQty: `${cgi.totalQtyPerSet} Kg/set`,
+          unit: cgi.unit,
+          wastageRate: cgi.wastageQty > 0 ? (cgi.wastageQty / cgi.baseQty) : 0,
+          isEgg: false,
+          isCustom: false,
+          isLocked: true
+        });
+      }
+    });
+
+    combinedSqlItems.forEach(it => {
       const c = contractorsList.find(con => con.code === it.contractorId);
       const cName = c ? c.name : (it.contractorName || `Contractor ${it.contractorId}`);
       sql += `INSERT INTO diet_item_supplier_assignments (item_id, item_name, item_name_en, contractor_id, contractor_name, per_person_qty, unit, wastage_rate, is_egg, is_custom, is_locked) VALUES (${it.itemId}, '${(it.itemName || '').replace(/'/g, "''")}', '${(it.itemNameEn || '').replace(/'/g, "''")}', ${it.contractorId || 1}, '${(cName || '').replace(/'/g, "''")}', '${it.perPersonQty || '0.050'}', '${it.unit || 'Kg'}', ${it.wastageRate || 0.0}, ${!!it.isEgg}, ${!!it.isCustom}, ${!!it.isLocked}) ON CONFLICT (item_id) DO UPDATE SET contractor_id = EXCLUDED.contractor_id, contractor_name = EXCLUDED.contractor_name, per_person_qty = EXCLUDED.per_person_qty, unit = EXCLUDED.unit, wastage_rate = EXCLUDED.wastage_rate, is_locked = EXCLUDED.is_locked, updated_at = CURRENT_TIMESTAMP;\n`;
@@ -513,8 +590,31 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
     try {
       const wb = XLSX.utils.book_new();
 
+      // Combine food items including Chilli Grinding Set
+      const combinedExcelItems = [...dietItemsList];
+      if (!combinedExcelItems.some(i => i.itemId === 999)) {
+        combinedExcelItems.push(CHILLI_SET_MASTER_ITEM);
+      }
+      CHILLI_GRINDING_ITEMS.forEach(cgi => {
+        if (!combinedExcelItems.some(i => i.itemId === cgi.itemId)) {
+          combinedExcelItems.push({
+            itemId: cgi.itemId,
+            itemName: cgi.itemName,
+            itemNameEn: cgi.itemNameEn,
+            contractorId: cgi.contractorId,
+            contractorName: cgi.contractorName,
+            perPersonQty: `${cgi.totalQtyPerSet} Kg/set`,
+            unit: cgi.unit,
+            wastageRate: cgi.wastageQty > 0 ? (cgi.wastageQty / cgi.baseQty) : 0,
+            isEgg: false,
+            isCustom: false,
+            isLocked: true
+          });
+        }
+      });
+
       // Sheet 1: diet_item_supplier_assignments
-      const itemRows = dietItemsList.map(it => {
+      const itemRows = combinedExcelItems.map(it => {
         const c = contractorsList.find(con => con.code === it.contractorId);
         const cName = c ? c.name : (it.contractorName || `Contractor ${it.contractorId}`);
         return {
@@ -539,7 +639,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
         'Contractor Name': c.name || '-',
         'Short Name': c.shortName || `Contractor ${c.code}`,
         'Category / Supplies': c.category || '-',
-        'Total Assigned Items': dietItemsList.filter(it => it.contractorId === c.code).length
+        'Total Assigned Items': combinedExcelItems.filter(it => it.contractorId === c.code).length
       }));
       const wsContractors = XLSX.utils.json_to_sheet(contractorRows);
       XLSX.utils.book_append_sheet(wb, wsContractors, 'Contractors');
@@ -571,6 +671,35 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
       }));
       const wsSupplies = XLSX.utils.json_to_sheet(supplyRows);
       XLSX.utils.book_append_sheet(wb, wsSupplies, 'Diet Supplies Calculation');
+
+      // Sheet 5: Chilli Grinding Set (Multi-Supplier Procurement)
+      const chilliSuppliesData = calculateChilliGrindingSupplies(chilliSetCount > 0 ? chilliSetCount : 1);
+      const chilliRows = [
+        {
+          'Report Title': 'மிளகாய் அறவை – செட் அடிப்படையிலான கொள்முதல் அறிக்கை',
+          'Date': selectedDate,
+          'Selected Sets': chilliSetCount,
+          'Total Weight (Kg)': (chilliSetCount * TOTAL_SET_WEIGHT_KG).toFixed(3),
+          'Contractor 1 (Srinivasan B) Kg': (chilliSetCount * 20.063).toFixed(3),
+          'Contractor 2 (Jamunali JM) Kg': (chilliSetCount * 2.000).toFixed(3),
+          'Lock Status': isChilliLocked ? 'LOCKED' : 'UNLOCKED'
+        },
+        {},
+        ...chilliSuppliesData.items.map((it, idx) => ({
+          'Sl.No': idx + 1,
+          'Item Name (Tamil)': it.itemName,
+          'English Name': it.itemNameEn,
+          'Contractor Code': it.contractorId,
+          'Contractor Name': it.contractorName,
+          'Base Qty (Kg)': it.baseQty.toFixed(3),
+          'Wastage Qty (Kg)': it.wastageQty > 0 ? it.wastageQty.toFixed(3) : '0.000',
+          '1 Set Qty (Kg)': it.totalQtyPerSet.toFixed(3),
+          [`Calculated Qty (${chilliSetCount} Sets)`]: (it.totalQtyPerSet * chilliSetCount).toFixed(3),
+          'Unit': it.unit
+        }))
+      ];
+      const wsChilli = XLSX.utils.json_to_sheet(chilliRows);
+      XLSX.utils.book_append_sheet(wb, wsChilli, 'Chilli Grinding Sets');
 
       const nowStr = new Date().toISOString().replace(/[-:T.]/g, '').slice(0, 14);
       XLSX.writeFile(wb, `hospitalDiet_database_backup_${nowStr}.xlsx`);
@@ -1603,29 +1732,83 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
             </div>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
-            <span style={{ fontSize: '0.85rem', fontWeight: 700, color: '#92400e' }}>தேவையான செட்:</span>
-            {[0, 1, 2, 3].map(cnt => (
-              <button
-                key={cnt}
-                type="button"
-                onClick={() => handleUpdateChilliSetCount(cnt)}
-                style={{
-                  padding: '0.4rem 0.85rem',
-                  borderRadius: '6px',
-                  border: chilliSetCount === cnt ? '2px solid #b45309' : '1px solid #d97706',
-                  backgroundColor: chilliSetCount === cnt ? '#b45309' : '#ffffff',
-                  color: chilliSetCount === cnt ? '#ffffff' : '#92400e',
-                  fontWeight: 800,
-                  fontSize: '0.85rem',
-                  cursor: 'pointer',
-                  boxShadow: chilliSetCount === cnt ? '0 2px 4px rgba(180, 83, 9, 0.3)' : 'none',
-                  transition: 'all 0.15s ease'
-                }}
-              >
-                {cnt === 0 ? '❌ 0 (இல்லை)' : `🌶️ ${cnt} Set${cnt > 1 ? 's' : ''} (${(cnt * TOTAL_SET_WEIGHT_KG).toFixed(3)} Kg)`}
-              </button>
-            ))}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', flexWrap: 'wrap' }}>
+            <span style={{ fontSize: '0.88rem', fontWeight: 800, color: '#92400e' }}>தேவையான செட்:</span>
+            <select
+              disabled={isChilliLocked}
+              value={chilliSetCount}
+              onChange={(e) => handleUpdateChilliSetCount(e.target.value)}
+              style={{
+                padding: '0.42rem 0.85rem',
+                borderRadius: '7px',
+                border: isChilliLocked ? '1.5px solid #cbd5e1' : '1.5px solid #d97706',
+                backgroundColor: isChilliLocked ? '#f1f5f9' : '#ffffff',
+                color: isChilliLocked ? '#64748b' : '#92400e',
+                fontWeight: 800,
+                fontSize: '0.88rem',
+                cursor: isChilliLocked ? 'not-allowed' : 'pointer',
+                outline: 'none'
+              }}
+            >
+              <option value={0}>❌ 0 Set (இல்லை - 0.000 Kg)</option>
+              <option value={1}>🌶️ 1 Set (22.063 Kg)</option>
+              <option value={2}>🌶️ 2 Sets (44.126 Kg)</option>
+              <option value={3}>🌶️ 3 Sets (66.189 Kg)</option>
+              <option value={4}>🌶️ 4 Sets (88.252 Kg)</option>
+              <option value={5}>🌶️ 5 Sets (110.315 Kg)</option>
+            </select>
+
+            {/* SAVE BUTTON */}
+            <button
+              type="button"
+              onClick={() => handleSaveChilliGrinding(chilliSetCount)}
+              style={{
+                padding: '0.42rem 0.85rem',
+                borderRadius: '6px',
+                border: '1.5px solid #16a34a',
+                backgroundColor: '#16a34a',
+                color: '#ffffff',
+                fontWeight: 800,
+                fontSize: '0.85rem',
+                cursor: 'pointer',
+                boxShadow: '0 1px 3px rgba(22,163,74,0.2)',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.3rem'
+              }}
+              title="Save and auto-lock Chilli Grinding Set into Database, SQL, Excel, and JS"
+            >
+              <Check size={14} /> SAVE
+            </button>
+
+            {/* LOCK BUTTON */}
+            <button
+              type="button"
+              onClick={() => {
+                if (isChilliLocked) {
+                  setShowChilliBreakdownModal(true);
+                } else {
+                  handleSaveChilliGrinding(chilliSetCount);
+                }
+              }}
+              style={{
+                padding: '0.42rem 0.85rem',
+                borderRadius: '6px',
+                border: isChilliLocked ? '1.5px solid #16a34a' : '1.5px solid #86efac',
+                backgroundColor: isChilliLocked ? '#f0fdf4' : '#ffffff',
+                color: isChilliLocked ? '#15803d' : '#16a34a',
+                fontWeight: 800,
+                fontSize: '0.85rem',
+                cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.3rem'
+              }}
+              title={isChilliLocked ? "Locked! Click report to unlock with OTP" : "Click to lock this setting"}
+            >
+              {isChilliLocked ? <Lock size={14} /> : <Unlock size={14} />}
+              {isChilliLocked ? 'LOCK' : 'LOCK'}
+            </button>
 
             <button
               type="button"
@@ -1634,7 +1817,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                 display: 'inline-flex',
                 alignItems: 'center',
                 gap: '0.35rem',
-                padding: '0.4rem 0.85rem',
+                padding: '0.42rem 0.85rem',
                 borderRadius: '6px',
                 border: '1.5px solid #0284c7',
                 backgroundColor: '#f0f9ff',
@@ -1644,7 +1827,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                 cursor: 'pointer',
                 transition: 'all 0.15s ease'
               }}
-              title="View full constituent multi-supplier breakdown report"
+              title="View full constituent multi-supplier breakdown report (PDF, Excel, Print)"
             >
               📦 6 மூலப்பொருட்கள் அறிக்கை
             </button>
@@ -2700,8 +2883,14 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
         isOpen={showChilliBreakdownModal}
         onClose={() => setShowChilliBreakdownModal(false)}
         selectedDate={selectedDate}
-        setCount={chilliSetCount > 0 ? chilliSetCount : 1}
+        setCount={chilliSetCount}
+        isLocked={isChilliLocked}
         onSetCountChange={(cnt) => handleUpdateChilliSetCount(cnt)}
+        onSaveAndLock={handleSaveChilliGrinding}
+        onUnlockOtpSuccess={() => {
+          setIsChilliLocked(false);
+          saveStoredChilliGrindingLock(selectedDate, false);
+        }}
       />
 
       {/* OTP VERIFICATION MODAL FOR WARD MANUAL DIET UNLOCK */}

@@ -175,3 +175,21 @@ export const saveStoredChilliGrindingSets = (dateStr, count) => {
     console.error('Failed to save chilli grinding sets', e);
   }
 };
+
+export const getStoredChilliGrindingLock = (dateStr) => {
+  if (!dateStr) return false;
+  try {
+    return localStorage.getItem(`gh_chilli_grinding_locked_${dateStr}`) === 'true';
+  } catch (e) {
+    return false;
+  }
+};
+
+export const saveStoredChilliGrindingLock = (dateStr, isLocked) => {
+  if (!dateStr) return;
+  try {
+    localStorage.setItem(`gh_chilli_grinding_locked_${dateStr}`, isLocked ? 'true' : 'false');
+  } catch (e) {
+    console.error('Failed to save chilli grinding lock', e);
+  }
+};
