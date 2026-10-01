@@ -486,13 +486,9 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
   };
 
   const handlePrintContractor = (contractorId) => {
-    if (contractorId === 'ALL' || contractorId === 'BOTH') {
-      setContractorModalTab('BOTH');
-      setActiveContractorModal('BOTH');
-    } else {
-      setContractorModalTab(String(contractorId));
-      setActiveContractorModal(contractorId);
-    }
+    // Default to BOTH contractors so both Contractor 1 and Contractor 2 are always displayed together
+    setContractorModalTab('BOTH');
+    setActiveContractorModal(contractorId || 'BOTH');
   };
 
   const executePrintContractorSheet = () => {
@@ -593,11 +589,14 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
   };
 
   // Export Contractor-Wise Diet Requirement to PDF (.pdf) using html2canvas
-  // Captures the rendered DOM with exact Tamil fonts, layout, and zero text corruption!
+  // Captures the rendered DOM with exact Tamil fonts, layout, and BOTH Contractor 1 and Contractor 2!
   const handleExportPdf = async () => {
     setIsGeneratingPdf(true);
     try {
-      const sheetElem = document.querySelector('.printable-contractor-sheet');
+      const sheetElem = document.getElementById('both-contractors-a4-sheet-export')
+        || document.getElementById('both-contractors-a4-sheet')
+        || document.querySelector('.printable-contractor-sheet');
+
       if (!sheetElem) {
         alert('Printable sheet not found');
         return;
@@ -609,7 +608,24 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
         useCORS: true,
         backgroundColor: '#ffffff',
         logging: false,
-        windowWidth: sheetElem.scrollWidth
+        height: sheetElem.scrollHeight,
+        windowHeight: sheetElem.scrollHeight,
+        onclone: (clonedDoc) => {
+          const exportDiv = clonedDoc.getElementById('both-contractors-a4-sheet-export');
+          if (exportDiv) {
+            exportDiv.style.position = 'static';
+            exportDiv.style.left = '0';
+            exportDiv.style.visibility = 'visible';
+            exportDiv.style.display = 'block';
+            exportDiv.style.width = '794px';
+          }
+          const normalDiv = clonedDoc.getElementById('both-contractors-a4-sheet') || clonedDoc.querySelector('.printable-contractor-sheet');
+          if (normalDiv) {
+            normalDiv.style.maxHeight = 'none';
+            normalDiv.style.height = 'auto';
+            normalDiv.style.overflow = 'visible';
+          }
+        }
       });
 
       const imgData = canvas.toDataURL('image/png');
@@ -622,7 +638,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
       const pdfWidth = 210;
       const pdfHeight = 297;
       const marginX = 4;
-      const marginY = 5;
+      const marginY = 4;
       const usableWidth = pdfWidth - marginX * 2;
       const usableHeight = pdfHeight - marginY * 2;
 
@@ -1169,13 +1185,13 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
         };
 
         const renderContractorSection = (cCode, customTitle = null) => {
-          const cObj = contractorsList.find(c => c.code === cCode) || {
+          const cObj = contractorsList.find(c => String(c.code) === String(cCode)) || {
             code: cCode,
-            name: cCode === 1 ? 'Srinivasan B' : (cCode === 2 ? 'Murugan A' : `Contractor ${cCode}`)
+            name: String(cCode) === '1' ? 'Srinivasan B' : (String(cCode) === '2' ? 'Murugan A' : `Contractor ${cCode}`)
           };
-          const displayName = customTitle || cObj.name || (cCode === 1 ? 'Srinivasan B' : (cCode === 2 ? 'Murugan A' : `Contractor ${cCode}`));
+          const displayName = customTitle || cObj.name || (String(cCode) === '1' ? 'Srinivasan B' : (String(cCode) === '2' ? 'Murugan A' : `Contractor ${cCode}`));
 
-          const rawItems = calculatedItems.filter(item => item.contractorId === cCode);
+          const rawItems = calculatedItems.filter(item => String(item.contractorId) === String(cCode));
           const items = [...rawItems].sort((a, b) => {
             const rankA = getUnitRank(a.unit);
             const rankB = getUnitRank(b.unit);
@@ -1425,8 +1441,30 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                 </div>
               </div>
 
+              {/* Dedicated full export container for html2canvas to capture BOTH Contractor 1 and Contractor 2 with 100% full height and signatures */}
+              <div
+                id="both-contractors-a4-sheet-export"
+                style={{
+                  position: 'absolute',
+                  left: '-99999px',
+                  top: 0,
+                  width: '794px',
+                  backgroundColor: '#ffffff',
+                  padding: '8px 12px',
+                  boxSizing: 'border-box'
+                }}
+              >
+                {renderContractorSection(1)}
+                <div style={{ display: 'flex', alignItems: 'center', margin: '4px 0', gap: '8px', color: '#0284c7' }}>
+                  <span style={{ fontSize: '0.85rem' }}>✂</span>
+                  <div style={{ flex: 1, borderBottom: '1.5px dashed #0284c7' }}></div>
+                  <span style={{ fontSize: '0.85rem' }}>✂</span>
+                </div>
+                {renderContractorSection(2)}
+              </div>
+
               {/* Printable A4 Sheet Area matching Image 2 exactly */}
-              <div className="printable-contractor-sheet" style={{ padding: '1rem 1.25rem', overflowY: 'auto', flexGrow: 1, backgroundColor: '#ffffff' }}>
+              <div id="both-contractors-a4-sheet" className="printable-contractor-sheet" style={{ padding: '0.85rem 1.25rem', overflowY: 'auto', flexGrow: 1, backgroundColor: '#ffffff' }}>
                 
                 {/* 2-in-1 View (Both Contractor 1 and Contractor 2 on single page) */}
                 {contractorModalTab === 'BOTH' && (
