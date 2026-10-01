@@ -660,17 +660,54 @@ export default function FoodItemSupplierModal({
     );
   };
 
-  // Handle Reset button click: When clicked, first ask "செய்யட்டுமா? you are sure?", then verify OTP authorization with Date, Time, and Password!
+  // Handle Reset button click: If locked, inform user: "இந்த பிரிவு லாக் செய்யப்பட்டுள்ளது இந்த லாக்கை ஓப்பன் செய்தால் மட்டுமே மாற்ற இயலும்"
   const handleInitiateReset = () => {
+    const isSectionLocked = isLocked || items.some(i => i.isLocked);
+    if (isSectionLocked) {
+      alert('இந்த பிரிவு லாக் செய்யப்பட்டுள்ளது இந்த லாக்கை ஓப்பன் செய்தால் மட்டுமே மாற்ற இயலும்');
+      setSaveSuccessMsg('🔒 இந்த பிரிவு லாக் செய்யப்பட்டுள்ளது இந்த லாக்கை ஓப்பன் செய்தால் மட்டுமே மாற்ற இயலும்');
+      setTimeout(() => setSaveSuccessMsg(''), 5000);
+      return;
+    }
+
     if (!window.confirm('செய்யட்டுமா? you are sure?')) {
       return;
     }
-    setResetOtpInput('');
-    setResetOtpError('');
-    setShowResetAuthModal(true);
-    if (!resetOtpSent) {
-      handleRequestResetOtp();
+
+    // If unlocked and confirmed, restore verified master setup
+    const verifiedContractors = VERIFIED_CONTRACTORS;
+    const verifiedItems = getVerifiedDietItems();
+
+    setContractors(verifiedContractors);
+    setItems(verifiedItems);
+    setIsLocked(true); // Auto-lock after reset!
+
+    saveStoredContractors(verifiedContractors);
+    saveStoredDietItems(verifiedItems);
+    try {
+      localStorage.setItem('gh_diet_items_locked', 'true');
+    } catch (e) {}
+
+    if (onAssignmentsUpdated) {
+      onAssignmentsUpdated(verifiedItems, verifiedContractors);
     }
+
+    // Persist to backend database
+    try {
+      fetch(`${API_BASE_URL}/api/diet/config`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contractors: JSON.stringify(verifiedContractors),
+          items: JSON.stringify(verifiedItems)
+        })
+      });
+    } catch (err) {
+      console.error('Failed to sync restored config to backend DB', err);
+    }
+
+    setSaveSuccessMsg('சேமிக்கப்பட்டது ,saved');
+    setTimeout(() => setSaveSuccessMsg(''), 4000);
   };
 
   // Request Reset OTP to rajaji.gh@gmail.com
