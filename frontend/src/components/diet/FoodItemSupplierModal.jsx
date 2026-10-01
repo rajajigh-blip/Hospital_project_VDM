@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import * as XLSX from 'xlsx';
-import { X, Plus, Trash2, RotateCcw, Check, Building2, Utensils, Printer, Save, Lock, Unlock, Mail, KeyRound, AlertCircle, RefreshCw, FileSpreadsheet, Package } from 'lucide-react';
+import { X, Plus, Trash2, RotateCcw, Check, Building2, Utensils, Printer, Save, Lock, Unlock, Mail, KeyRound, AlertCircle, RefreshCw, FileSpreadsheet, Package, Calendar, Clock, ShieldAlert, ShieldCheck } from 'lucide-react';
 import {
   DEFAULT_CONTRACTORS,
   getStoredContractors,
@@ -18,6 +18,44 @@ import ChilliGrindingBreakdownModal from './ChilliGrindingBreakdownModal';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
 
+// Official Verified Master Contractor Configuration
+export const VERIFIED_CONTRACTORS = [
+  { code: 1, name: 'Srinivasan B', shortName: 'Contractor 1', category: 'Eggs & Bananas' },
+  { code: 2, name: 'Jamunali JM', shortName: 'Contractor 2', category: 'Vegetables & Greens' },
+  { code: 3, name: 'Provisions Supplier', shortName: 'Contractor 3', category: 'Provisions & Groceries' },
+  { code: 4, name: 'Contractor 4', shortName: 'Contractor 4', category: 'Special / Unassigned' },
+  { code: 5, name: 'Contractor 5', shortName: 'Contractor 5', category: 'Special / Unassigned' }
+];
+
+// Official Verified Master Food Item Configuration with locked states & supplier assignments
+export const getVerifiedDietItems = () => {
+  const verifiedList = DIET_ITEM_MASTER.map(item => {
+    let cid = item.contractorId;
+    let cname = '';
+    if (cid === 1) cname = 'Srinivasan B';
+    else if (cid === 2) cname = 'Jamunali JM';
+    else if (cid === 3) cname = 'Provisions Supplier';
+    else cname = `Contractor ${cid}`;
+
+    return {
+      ...item,
+      contractorName: cname,
+      isLocked: true
+    };
+  });
+
+  const hasChilli = verifiedList.some(i => i.itemName === 'மிளகாய் அறவை' || i.unit === 'Set');
+  if (!hasChilli) {
+    verifiedList.push({
+      ...CHILLI_SET_MASTER_ITEM,
+      contractorId: 3,
+      contractorName: 'Provisions Supplier',
+      isLocked: true
+    });
+  }
+  return verifiedList;
+};
+
 export default function FoodItemSupplierModal({
   isOpen,
   onClose,
@@ -26,29 +64,73 @@ export default function FoodItemSupplierModal({
   onOpenContractorSheet
 }) {
   const [activeTab, setActiveTab] = useState(initialTab);
-  const [contractors, setContractors] = useState(() => getStoredContractors());
+  
+  // Contractors state with auto-heal for Srinivasan B, Jamunali JM & Provisions Supplier
+  const [contractors, setContractors] = useState(() => {
+    const stored = getStoredContractors();
+    let needsHeal = false;
+    const healed = stored.map(c => {
+      if (c.code === 1 && (!c.name || !c.name.trim() || c.name === 'Contractor 1')) {
+        needsHeal = true;
+        return { ...c, name: 'Srinivasan B', shortName: 'Contractor 1', category: 'Eggs & Bananas' };
+      }
+      if (c.code === 2 && (!c.name || !c.name.trim() || c.name === 'Contractor 2')) {
+        needsHeal = true;
+        return { ...c, name: 'Jamunali JM', shortName: 'Contractor 2', category: 'Vegetables & Greens' };
+      }
+      if (c.code === 3 && (!c.name || !c.name.trim())) {
+        needsHeal = true;
+        return { ...c, name: 'Provisions Supplier', shortName: 'Contractor 3', category: 'Provisions & Groceries' };
+      }
+      return c;
+    });
+    if (needsHeal) {
+      saveStoredContractors(healed);
+    }
+    return healed;
+  });
+
+  // Food items state with auto-heal & locked enforcement
   const [items, setItems] = useState(() => {
     const stored = getStoredDietItems();
-    const lockedFlag = localStorage.getItem('gh_diet_items_locked') === 'true';
-    const mapped = stored.map(item => ({
-      ...item,
-      isLocked: item.isLocked !== undefined ? item.isLocked : lockedFlag
-    }));
-    const hasChilli = mapped.some(i => i.itemName === 'மிளகாய் அறவை' || i.unit === 'Set');
+    let needsHeal = false;
+    const healed = stored.map(item => {
+      let cid = item.contractorId;
+      let cname = item.contractorName;
+      if (!cname || cname.trim() === '' || cname.includes('Contractor 3: Contractor 3')) {
+        needsHeal = true;
+        if (cid === 1) cname = 'Srinivasan B';
+        else if (cid === 2) cname = 'Jamunali JM';
+        else if (cid === 3) cname = 'Provisions Supplier';
+        else cname = `Contractor ${cid}`;
+      }
+      return {
+        ...item,
+        contractorName: cname,
+        isLocked: item.isLocked !== undefined ? item.isLocked : true
+      };
+    });
+
+    const hasChilli = healed.some(i => i.itemName === 'மிளகாய் அறவை' || i.unit === 'Set');
     if (!hasChilli) {
-      mapped.push({ ...CHILLI_SET_MASTER_ITEM, isLocked: lockedFlag });
+      needsHeal = true;
+      healed.push({
+        ...CHILLI_SET_MASTER_ITEM,
+        contractorId: 3,
+        contractorName: 'Provisions Supplier',
+        isLocked: true
+      });
     }
-    return mapped;
+
+    if (needsHeal) {
+      saveStoredDietItems(healed);
+    }
+    return healed;
   });
+
   const [showChilliSetBreakdown, setShowChilliSetBreakdown] = useState(false);
   const [saveSuccessMsg, setSaveSuccessMsg] = useState('');
-  const [isLocked, setIsLocked] = useState(() => {
-    try {
-      return localStorage.getItem('gh_diet_items_locked') === 'true';
-    } catch (e) {
-      return false;
-    }
-  });
+  const [isLocked, setIsLocked] = useState(true);
 
   // OTP Modal State for rajaji.gh@gmail.com
   const [showOtpModal, setShowOtpModal] = useState(false);
@@ -67,6 +149,41 @@ export default function FoodItemSupplierModal({
     }
     return () => clearTimeout(timer);
   }, [otpCountdown]);
+
+  // RESET SECURITY AUTHORIZATION STATE (Date, Password/OTP, Time)
+  const [showResetAuthModal, setShowResetAuthModal] = useState(false);
+  const [resetOtpInput, setResetOtpInput] = useState('');
+  const [resetOtpSent, setResetOtpSent] = useState(false);
+  const [resetOtpSending, setResetOtpSending] = useState(false);
+  const [resetOtpVerifying, setResetOtpVerifying] = useState(false);
+  const [resetOtpError, setResetOtpError] = useState('');
+  const [resetOtpCountdown, setResetOtpCountdown] = useState(0);
+  const [currentDateStr, setCurrentDateStr] = useState('');
+  const [currentTimeStr, setCurrentTimeStr] = useState('');
+
+  // Live ticking Date & Time for Reset Authorization modal
+  useEffect(() => {
+    const updateClock = () => {
+      const now = new Date();
+      const dStr = now.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) +
+        ` (${now.toISOString().slice(0, 10)})`;
+      const tStr = now.toLocaleTimeString('en-US', { hour12: true, hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      setCurrentDateStr(dStr);
+      setCurrentTimeStr(tStr);
+    };
+    updateClock();
+    const interval = setInterval(updateClock, 1000);
+    return () => clearInterval(interval);
+  }, []);
+
+  // Countdown for Reset OTP
+  useEffect(() => {
+    let timer;
+    if (resetOtpCountdown > 0) {
+      timer = setTimeout(() => setResetOtpCountdown(c => c - 1), 1000);
+    }
+    return () => clearTimeout(timer);
+  }, [resetOtpCountdown]);
   
   // State for Add Food Item modal / drawer
   const [showAddForm, setShowAddForm] = useState(false);
@@ -83,17 +200,64 @@ export default function FoodItemSupplierModal({
   useEffect(() => {
     if (isOpen) {
       setActiveTab(initialTab);
-      setContractors(getStoredContractors());
+
+      // Auto-heal contractors
+      const currentContractors = getStoredContractors();
+      const verifiedC = currentContractors.map(c => {
+        if (c.code === 1 && (!c.name || !c.name.trim() || c.name === 'Contractor 1')) {
+          return { ...c, name: 'Srinivasan B', shortName: 'Contractor 1', category: 'Eggs & Bananas' };
+        }
+        if (c.code === 2 && (!c.name || !c.name.trim() || c.name === 'Contractor 2')) {
+          return { ...c, name: 'Jamunali JM', shortName: 'Contractor 2', category: 'Vegetables & Greens' };
+        }
+        if (c.code === 3 && (!c.name || !c.name.trim())) {
+          return { ...c, name: 'Provisions Supplier', shortName: 'Contractor 3', category: 'Provisions & Groceries' };
+        }
+        return c;
+      });
+      setContractors(verifiedC);
+      saveStoredContractors(verifiedC);
+
+      // Auto-heal items
       const storedI = getStoredDietItems();
-      const lockedFlag = localStorage.getItem('gh_diet_items_locked') === 'true';
-      setItems(storedI.map(it => ({
-        ...it,
-        isLocked: it.isLocked !== undefined ? it.isLocked : lockedFlag
-      })));
-      setSaveSuccessMsg('');
+      const verifiedI = storedI.map(it => {
+        let cid = it.contractorId;
+        let cname = it.contractorName;
+        if (!cname || cname.trim() === '' || cname.includes('Contractor 3: Contractor 3')) {
+          if (cid === 1) cname = 'Srinivasan B';
+          else if (cid === 2) cname = 'Jamunali JM';
+          else if (cid === 3) cname = 'Provisions Supplier';
+          else cname = `Contractor ${cid}`;
+        }
+        return {
+          ...it,
+          contractorName: cname,
+          isLocked: it.isLocked !== undefined ? it.isLocked : true
+        };
+      });
+
+      const hasChilli = verifiedI.some(i => i.itemName === 'மிளகாய் அறவை' || i.unit === 'Set');
+      if (!hasChilli) {
+        verifiedI.push({
+          ...CHILLI_SET_MASTER_ITEM,
+          contractorId: 3,
+          contractorName: 'Provisions Supplier',
+          isLocked: true
+        });
+      }
+
+      setItems(verifiedI);
+      saveStoredDietItems(verifiedI);
+      setIsLocked(true);
       try {
-        setIsLocked(localStorage.getItem('gh_diet_items_locked') === 'true');
+        localStorage.setItem('gh_diet_items_locked', 'true');
       } catch (e) {}
+
+      if (onAssignmentsUpdated) {
+        onAssignmentsUpdated(verifiedI, verifiedC);
+      }
+
+      setSaveSuccessMsg('');
 
       // Also sync from backend PostgreSQL database
       fetch(`${API_BASE_URL}/api/diet/config`)
@@ -103,13 +267,14 @@ export default function FoodItemSupplierModal({
             try {
               const parsedC = typeof data.contractors === 'string' ? JSON.parse(data.contractors) : data.contractors;
               if (Array.isArray(parsedC) && parsedC.length > 0) {
-                const verifiedC = parsedC.map(c => {
-                  if (c.code === 1 && (!c.name || !c.name.trim())) return { ...c, name: 'Srinivasan B' };
-                  if (c.code === 2 && (!c.name || !c.name.trim())) return { ...c, name: 'Jamunali JM' };
+                const checkedC = parsedC.map(c => {
+                  if (c.code === 1 && (!c.name || !c.name.trim() || c.name === 'Contractor 1')) return { ...c, name: 'Srinivasan B', category: 'Eggs & Bananas' };
+                  if (c.code === 2 && (!c.name || !c.name.trim() || c.name === 'Contractor 2')) return { ...c, name: 'Jamunali JM', category: 'Vegetables & Greens' };
+                  if (c.code === 3 && (!c.name || !c.name.trim())) return { ...c, name: 'Provisions Supplier', category: 'Provisions & Groceries' };
                   return c;
                 });
-                setContractors(verifiedC);
-                saveStoredContractors(verifiedC);
+                setContractors(checkedC);
+                saveStoredContractors(checkedC);
               }
             } catch (e) {}
           }
@@ -117,12 +282,32 @@ export default function FoodItemSupplierModal({
             try {
               const parsedI = typeof data.items === 'string' ? JSON.parse(data.items) : data.items;
               if (Array.isArray(parsedI) && parsedI.length > 0) {
-                const verifiedI = parsedI.map(item => ({
-                  ...item,
-                  isLocked: item.isLocked !== undefined ? item.isLocked : (localStorage.getItem('gh_diet_items_locked') === 'true')
-                }));
-                setItems(verifiedI);
-                saveStoredDietItems(verifiedI);
+                const checkedI = parsedI.map(item => {
+                  let cid = item.contractorId;
+                  let cname = item.contractorName;
+                  if (!cname || cname.trim() === '' || cname.includes('Contractor 3: Contractor 3')) {
+                    if (cid === 1) cname = 'Srinivasan B';
+                    else if (cid === 2) cname = 'Jamunali JM';
+                    else if (cid === 3) cname = 'Provisions Supplier';
+                    else cname = `Contractor ${cid}`;
+                  }
+                  return {
+                    ...item,
+                    contractorName: cname,
+                    isLocked: item.isLocked !== undefined ? item.isLocked : true
+                  };
+                });
+                const hasCh = checkedI.some(i => i.itemName === 'மிளகாய் அறவை' || i.unit === 'Set');
+                if (!hasCh) {
+                  checkedI.push({
+                    ...CHILLI_SET_MASTER_ITEM,
+                    contractorId: 3,
+                    contractorName: 'Provisions Supplier',
+                    isLocked: true
+                  });
+                }
+                setItems(checkedI);
+                saveStoredDietItems(checkedI);
               }
             } catch (e) {}
           }
@@ -476,23 +661,109 @@ export default function FoodItemSupplierModal({
     );
   };
 
-  const handleResetToDefaults = () => {
-    if (window.confirm('அனைத்து உணவுப் பொருள் மற்றும் சப்ளையர் அமைப்புகளையும் முன்னிருப்பு 35 பொருட்கள் நிலைக்கு மாற்றவா? (Reset all food item assignments and contractor codes to default 35 items?)')) {
-      localStorage.removeItem('gh_diet_contractors_master');
-      localStorage.removeItem('gh_diet_food_items_master');
-      localStorage.removeItem('gh_diet_items_version');
-      localStorage.removeItem('gh_diet_contractors_version');
-      const defC = DEFAULT_CONTRACTORS;
-      const defI = DIET_ITEM_MASTER;
-      setContractors(defC);
-      setItems(defI);
-      saveStoredContractors(defC);
-      saveStoredDietItems(defI);
-      if (onAssignmentsUpdated) {
-        onAssignmentsUpdated(defI, defC);
+  // Handle Reset button click: When locked, strictly mandate OTP authorization with Date, Time, and Password!
+  const handleInitiateReset = () => {
+    setResetOtpInput('');
+    setResetOtpError('');
+    setShowResetAuthModal(true);
+    if (!resetOtpSent) {
+      handleRequestResetOtp();
+    }
+  };
+
+  // Request Reset OTP to rajaji.gh@gmail.com
+  const handleRequestResetOtp = async () => {
+    setResetOtpSending(true);
+    setResetOtpError('');
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/diet/unlock-otp/request`, {
+        method: 'POST'
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setResetOtpSent(true);
+        setResetOtpCountdown(60);
+      } else {
+        setResetOtpError(data.message || 'Failed to send OTP to rajaji.gh@gmail.com');
       }
-      setSaveSuccessMsg('முன்னிருப்பு 35 பொருட்கள் நிலைக்கு மாற்றப்பட்டது! (Reset to defaults!)');
-      setTimeout(() => setSaveSuccessMsg(''), 3000);
+    } catch (err) {
+      setResetOtpError(`Network error: ${err.message || 'Failed to contact server'}`);
+    } finally {
+      setResetOtpSending(false);
+    }
+  };
+
+  // Verify OTP and execute authorized factory reset
+  const handleVerifyAndExecuteReset = async (e) => {
+    if (e) e.preventDefault();
+    if (!resetOtpInput || resetOtpInput.trim().length === 0) {
+      setResetOtpError('தயவுசெய்து 6-இலக்க பாதுகாப்பு OTP-ஐ உள்ளிடவும் (Please enter 6-digit OTP code)');
+      return;
+    }
+
+    setResetOtpVerifying(true);
+    setResetOtpError('');
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/diet/unlock-otp/verify`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ otp: resetOtpInput.trim() })
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        // Authorized! Restore verified configuration: Srinivasan B (Code 1), Jamunali JM (Code 2), Provisions Supplier (Code 3)
+        const verifiedContractors = VERIFIED_CONTRACTORS;
+        const verifiedItems = getVerifiedDietItems();
+
+        setContractors(verifiedContractors);
+        setItems(verifiedItems);
+        setIsLocked(true); // Maintain auto-lock after authorized reset!
+
+        saveStoredContractors(verifiedContractors);
+        saveStoredDietItems(verifiedItems);
+        try {
+          localStorage.setItem('gh_diet_items_locked', 'true');
+          localStorage.setItem('gh_diet_last_reset_audit', JSON.stringify({
+            date: new Date().toISOString().slice(0, 10),
+            time: new Date().toLocaleTimeString(),
+            timestamp: new Date().toISOString(),
+            authorizedBy: 'rajaji.gh@gmail.com',
+            action: 'AUTHORIZED_FACTORY_RESET'
+          }));
+        } catch (e) {}
+
+        if (onAssignmentsUpdated) {
+          onAssignmentsUpdated(verifiedItems, verifiedContractors);
+        }
+
+        // Persist to backend PostgreSQL database
+        try {
+          await fetch(`${API_BASE_URL}/api/diet/config`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              contractors: JSON.stringify(verifiedContractors),
+              items: JSON.stringify(verifiedItems)
+            })
+          });
+        } catch (err) {
+          console.error('Failed to sync restored config to backend DB', err);
+        }
+
+        setShowResetAuthModal(false);
+        setResetOtpInput('');
+        setResetOtpSent(false);
+
+        const nowTime = new Date().toLocaleTimeString();
+        setSaveSuccessMsg(`🔒 அனுமதி சரிபார்க்கப்பட்டது (${nowTime})! முந்தைய நிலைக்கு வெற்றிகரமாக மீட்டமைக்கப்பட்டு ஆட்டோ-லாக் செய்யப்பட்டது! (Authorized Reset Completed & Auto-locked!)`);
+        setTimeout(() => setSaveSuccessMsg(''), 5000);
+      } else {
+        setResetOtpError(data.message || 'தவறான OTP! அனுமதி மறுக்கப்பட்டது (Invalid OTP! Authorization Denied)');
+      }
+    } catch (err) {
+      setResetOtpError(`Network error: ${err.message || 'Verification failed'}`);
+    } finally {
+      setResetOtpVerifying(false);
     }
   };
 
@@ -820,25 +1091,25 @@ export default function FoodItemSupplierModal({
 
                   <button
                     type="button"
-                    disabled={isLocked}
-                    onClick={handleResetToDefaults}
+                    onClick={handleInitiateReset}
                     style={{
                       display: 'inline-flex',
                       alignItems: 'center',
                       gap: '0.4rem',
-                      backgroundColor: '#ffffff',
-                      color: isLocked ? '#94a3b8' : '#475569',
-                      border: '1px solid #cbd5e1',
-                      padding: '0.5rem 0.85rem',
+                      backgroundColor: '#fef2f2',
+                      color: '#b91c1c',
+                      border: '1.5px solid #f87171',
+                      padding: '0.5rem 0.95rem',
                       borderRadius: '6px',
-                      fontWeight: 600,
+                      fontWeight: 700,
                       fontSize: '0.85rem',
-                      cursor: isLocked ? 'not-allowed' : 'pointer',
-                      opacity: isLocked ? 0.6 : 1
+                      cursor: 'pointer',
+                      boxShadow: '0 1px 2px rgba(239, 68, 68, 0.15)',
+                      transition: 'all 0.15s ease'
                     }}
-                    title={isLocked ? "Unlock to reset" : "Reset to factory defaults"}
+                    title="மீட்டமைக்க அனுமதி தேவை / Reset protected by rajaji.gh@gmail.com OTP (Date, Password & Time required)"
                   >
-                    <RotateCcw size={15} /> Reset
+                    <Lock size={14} color="#dc2626" /> Reset (பாதுகாப்பு லாக்)
                   </button>
                 </div>
               </div>
@@ -1412,24 +1683,25 @@ export default function FoodItemSupplierModal({
 
                   <button
                     type="button"
-                    disabled={isLocked}
-                    onClick={handleResetToDefaults}
+                    onClick={handleInitiateReset}
                     style={{
                       display: 'inline-flex',
                       alignItems: 'center',
                       gap: '0.4rem',
-                      backgroundColor: '#ffffff',
-                      color: isLocked ? '#94a3b8' : '#475569',
-                      border: '1px solid #cbd5e1',
-                      padding: '0.5rem 0.85rem',
+                      backgroundColor: '#fef2f2',
+                      color: '#b91c1c',
+                      border: '1.5px solid #f87171',
+                      padding: '0.5rem 0.95rem',
                       borderRadius: '6px',
-                      fontWeight: 600,
+                      fontWeight: 700,
                       fontSize: '0.85rem',
-                      cursor: isLocked ? 'not-allowed' : 'pointer',
-                      opacity: isLocked ? 0.6 : 1
+                      cursor: 'pointer',
+                      boxShadow: '0 1px 2px rgba(239, 68, 68, 0.15)',
+                      transition: 'all 0.15s ease'
                     }}
+                    title="மீட்டமைக்க அனுமதி தேவை / Reset protected by rajaji.gh@gmail.com OTP (Date, Password & Time required)"
                   >
-                    <RotateCcw size={15} /> Reset
+                    <Lock size={14} color="#dc2626" /> Reset (பாதுகாப்பு லாக்)
                   </button>
                 </div>
               </div>
@@ -1985,6 +2257,296 @@ export default function FoodItemSupplierModal({
                   </button>
                 </div>
               </form>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ===================== RESET SECURITY AUTHORIZATION MODAL (Date • Password/OTP • Time) ===================== */}
+      {showResetAuthModal && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            backgroundColor: 'rgba(15, 23, 42, 0.75)',
+            backdropFilter: 'blur(5px)',
+            zIndex: 999999,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '1rem'
+          }}
+        >
+          <div
+            style={{
+              backgroundColor: '#ffffff',
+              borderRadius: '16px',
+              width: '100%',
+              maxWidth: '520px',
+              overflow: 'hidden',
+              boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.35)',
+              border: '2px solid #ef4444'
+            }}
+          >
+            {/* Header */}
+            <div
+              style={{
+                backgroundColor: '#b91c1c',
+                color: '#ffffff',
+                padding: '1.25rem 1.5rem',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                borderBottom: '2px solid #991b1b'
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                <div style={{ backgroundColor: 'rgba(255,255,255,0.2)', padding: '0.5rem', borderRadius: '8px', display: 'flex' }}>
+                  <ShieldAlert size={24} color="#fbbf24" />
+                </div>
+                <div>
+                  <h3 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 800 }}>
+                    Reset Authorization Required
+                  </h3>
+                  <div style={{ fontSize: '0.8rem', color: '#fecaca', marginTop: '2px' }}>
+                    மீட்டமைப்பு பாதுகாப்பு அனுமதி – தேதி, பாஸ்வேர்டு, நேரம் சரிபார்ப்பு
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowResetAuthModal(false);
+                  setResetOtpInput('');
+                  setResetOtpError('');
+                }}
+                style={{
+                  background: 'none',
+                  border: 'none',
+                  color: '#ffffff',
+                  cursor: 'pointer',
+                  padding: '0.35rem',
+                  borderRadius: '6px'
+                }}
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            {/* Body */}
+            <div style={{ padding: '1.5rem' }}>
+              
+              {/* DATE & TIME & EMAIL INFO BOX */}
+              <div
+                style={{
+                  backgroundColor: '#fff1f2',
+                  border: '1.5px solid #fecdd3',
+                  borderRadius: '10px',
+                  padding: '1rem',
+                  marginBottom: '1.25rem'
+                }}
+              >
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem', marginBottom: '0.75rem' }}>
+                  {/* Current Date */}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', backgroundColor: '#ffffff', padding: '0.5rem 0.75rem', borderRadius: '6px', border: '1px solid #ffe4e6' }}>
+                    <Calendar size={18} color="#e11d48" />
+                    <div>
+                      <div style={{ fontSize: '0.7rem', color: '#881337', fontWeight: 700 }}>தேதி (DATE):</div>
+                      <div style={{ fontSize: '0.85rem', fontWeight: 800, color: '#0f172a' }}>{currentDateStr}</div>
+                    </div>
+                  </div>
+
+                  {/* Current Time */}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', backgroundColor: '#ffffff', padding: '0.5rem 0.75rem', borderRadius: '6px', border: '1px solid #ffe4e6' }}>
+                    <Clock size={18} color="#e11d48" />
+                    <div>
+                      <div style={{ fontSize: '0.7rem', color: '#881337', fontWeight: 700 }}>நேரம் (TIME):</div>
+                      <div style={{ fontSize: '0.85rem', fontWeight: 800, color: '#0f172a' }}>{currentTimeStr}</div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Authorized Email */}
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', backgroundColor: '#ffffff', padding: '0.5rem 0.75rem', borderRadius: '6px', border: '1px solid #ffe4e6' }}>
+                  <Mail size={18} color="#e11d48" />
+                  <div>
+                    <div style={{ fontSize: '0.7rem', color: '#881337', fontWeight: 700 }}>அங்கீகரிக்கப்பட்ட மின்னஞ்சல் (AUTHORIZED EMAIL):</div>
+                    <div style={{ fontSize: '0.9rem', fontWeight: 800, color: '#0f172a' }}>rajaji.gh@gmail.com</div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Warning Notice */}
+              <div
+                style={{
+                  fontSize: '0.85rem',
+                  color: '#475569',
+                  lineHeight: '1.5',
+                  marginBottom: '1.25rem',
+                  padding: '0.6rem 0.85rem',
+                  backgroundColor: '#f8fafc',
+                  borderRadius: '6px',
+                  borderLeft: '3px solid #b91c1c'
+                }}
+              >
+                ⚠️ <strong>பாதுகாப்பு எச்சரிக்கை:</strong> உணவுப் பொருட்கள் லாக் செய்யப்பட்டுள்ளன. அனுமதி இன்றி மாற்ற முடியாது. <strong>rajaji.gh@gmail.com</strong> மின்னஞ்சலுக்கு அனுப்பப்பட்ட 6-இலக்க பாதுகாப்பு பாஸ்வேர்டு/OTP-ஐ உள்ளிட்ட பிறகே மீட்டமைப்பு செய்யப்படும்.
+              </div>
+
+              {/* Error Banner */}
+              {resetOtpError && (
+                <div
+                  style={{
+                    backgroundColor: '#fef2f2',
+                    border: '1px solid #fecaca',
+                    borderRadius: '8px',
+                    padding: '0.65rem 0.85rem',
+                    marginBottom: '1rem',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.5rem',
+                    color: '#dc2626',
+                    fontSize: '0.85rem',
+                    fontWeight: 600
+                  }}
+                >
+                  <AlertCircle size={16} />
+                  <span>{resetOtpError}</span>
+                </div>
+              )}
+
+              {/* Sent Banner */}
+              {resetOtpSent && (
+                <div
+                  style={{
+                    backgroundColor: '#ecfdf5',
+                    border: '1px solid #a7f3d0',
+                    borderRadius: '8px',
+                    padding: '0.65rem 0.85rem',
+                    marginBottom: '1.25rem',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.5rem',
+                    color: '#065f46',
+                    fontSize: '0.85rem',
+                    fontWeight: 600
+                  }}
+                >
+                  <Check size={16} color="#059669" />
+                  <span>பாதுகாப்பு OTP குறியீடு rajaji.gh@gmail.com மின்னஞ்சலுக்கு அனுப்பப்பட்டது!</span>
+                </div>
+              )}
+
+              {/* OTP Form */}
+              <form onSubmit={handleVerifyAndExecuteReset}>
+                <div style={{ marginBottom: '1.25rem' }}>
+                  <label
+                    style={{
+                      display: 'block',
+                      fontSize: '0.825rem',
+                      fontWeight: 700,
+                      color: '#334155',
+                      marginBottom: '0.4rem'
+                    }}
+                  >
+                    Enter 6-Digit Password / OTP Code (பாஸ்வேர்டு / OTP உள்ளிடவும்):
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={6}
+                    autoFocus
+                    placeholder="• • • • • •"
+                    value={resetOtpInput}
+                    onChange={(e) => setResetOtpInput(e.target.value.replace(/\D/g, ''))}
+                    style={{
+                      width: '100%',
+                      padding: '0.75rem',
+                      fontSize: '1.5rem',
+                      letterSpacing: '0.5rem',
+                      textAlign: 'center',
+                      fontWeight: 800,
+                      color: '#0f172a',
+                      borderRadius: '8px',
+                      border: '2px solid #ef4444',
+                      outline: 'none',
+                      backgroundColor: '#fff5f5',
+                      boxSizing: 'border-box'
+                    }}
+                  />
+                </div>
+
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem' }}>
+                  <button
+                    type="button"
+                    onClick={handleRequestResetOtp}
+                    disabled={resetOtpSending || resetOtpCountdown > 0}
+                    style={{
+                      background: 'none',
+                      border: 'none',
+                      color: resetOtpCountdown > 0 ? '#94a3b8' : '#b91c1c',
+                      fontWeight: 700,
+                      fontSize: '0.85rem',
+                      cursor: resetOtpCountdown > 0 ? 'not-allowed' : 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '0.35rem',
+                      padding: 0
+                    }}
+                  >
+                    <RefreshCw size={13} className={resetOtpSending ? 'animate-spin' : ''} />
+                    {resetOtpSending ? 'Sending OTP...' : resetOtpCountdown > 0 ? `Resend OTP in ${resetOtpCountdown}s` : 'Resend OTP / மீண்டும் அனுப்பு'}
+                  </button>
+                  <span style={{ fontSize: '0.75rem', color: '#64748b' }}>Valid for 10 minutes</span>
+                </div>
+
+                {/* Modal Buttons */}
+                <div style={{ display: 'flex', gap: '0.75rem' }}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowResetAuthModal(false);
+                      setResetOtpInput('');
+                      setResetOtpError('');
+                    }}
+                    style={{
+                      flex: 1,
+                      padding: '0.75rem',
+                      backgroundColor: '#f1f5f9',
+                      border: '1px solid #cbd5e1',
+                      borderRadius: '8px',
+                      fontWeight: 700,
+                      color: '#475569',
+                      fontSize: '0.9rem',
+                      cursor: 'pointer'
+                    }}
+                  >
+                    Cancel / ரத்து
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={resetOtpVerifying || !resetOtpInput.trim()}
+                    style={{
+                      flex: 2,
+                      padding: '0.75rem',
+                      backgroundColor: resetOtpInput.trim() ? '#b91c1c' : '#94a3b8',
+                      color: '#ffffff',
+                      border: 'none',
+                      borderRadius: '8px',
+                      fontWeight: 800,
+                      fontSize: '0.95rem',
+                      cursor: resetOtpInput.trim() && !resetOtpVerifying ? 'pointer' : 'not-allowed',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '0.45rem',
+                      boxShadow: '0 4px 6px -1px rgba(185, 28, 28, 0.3)'
+                    }}
+                  >
+                    <KeyRound size={17} />
+                    {resetOtpVerifying ? 'Verifying...' : 'Verify OTP & Authorize Reset / மீட்டமைக்க'}
+                  </button>
+                </div>
+              </form>
+
             </div>
           </div>
         </div>
