@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { X, Plus, Trash2, RotateCcw, Check, Building2, Utensils, Printer, Save, Lock, Unlock } from 'lucide-react';
+import { X, Plus, Trash2, RotateCcw, Check, Building2, Utensils, Printer, Save, Lock, Unlock, Mail, KeyRound, AlertCircle, RefreshCw } from 'lucide-react';
 import {
   DEFAULT_CONTRACTORS,
   getStoredContractors,
@@ -20,7 +20,14 @@ export default function FoodItemSupplierModal({
 }) {
   const [activeTab, setActiveTab] = useState(initialTab);
   const [contractors, setContractors] = useState(() => getStoredContractors());
-  const [items, setItems] = useState(() => getStoredDietItems());
+  const [items, setItems] = useState(() => {
+    const stored = getStoredDietItems();
+    const lockedFlag = localStorage.getItem('gh_diet_items_locked') === 'true';
+    return stored.map(item => ({
+      ...item,
+      isLocked: item.isLocked !== undefined ? item.isLocked : lockedFlag
+    }));
+  });
   const [saveSuccessMsg, setSaveSuccessMsg] = useState('');
   const [isLocked, setIsLocked] = useState(() => {
     try {
@@ -29,6 +36,24 @@ export default function FoodItemSupplierModal({
       return false;
     }
   });
+
+  // OTP Modal State for rajaji.gh@gmail.com
+  const [showOtpModal, setShowOtpModal] = useState(false);
+  const [otpInput, setOtpInput] = useState('');
+  const [otpSent, setOtpSent] = useState(false);
+  const [otpSending, setOtpSending] = useState(false);
+  const [otpVerifying, setOtpVerifying] = useState(false);
+  const [otpError, setOtpError] = useState('');
+  const [otpCountdown, setOtpCountdown] = useState(0);
+
+  // Countdown timer effect
+  useEffect(() => {
+    let timer;
+    if (otpCountdown > 0) {
+      timer = setTimeout(() => setOtpCountdown(c => c - 1), 1000);
+    }
+    return () => clearTimeout(timer);
+  }, [otpCountdown]);
   
   // State for Add Food Item modal / drawer
   const [showAddForm, setShowAddForm] = useState(false);
@@ -46,7 +71,12 @@ export default function FoodItemSupplierModal({
     if (isOpen) {
       setActiveTab(initialTab);
       setContractors(getStoredContractors());
-      setItems(getStoredDietItems());
+      const storedI = getStoredDietItems();
+      const lockedFlag = localStorage.getItem('gh_diet_items_locked') === 'true';
+      setItems(storedI.map(it => ({
+        ...it,
+        isLocked: it.isLocked !== undefined ? it.isLocked : lockedFlag
+      })));
       setSaveSuccessMsg('');
       try {
         setIsLocked(localStorage.getItem('gh_diet_items_locked') === 'true');
@@ -74,8 +104,12 @@ export default function FoodItemSupplierModal({
             try {
               const parsedI = typeof data.items === 'string' ? JSON.parse(data.items) : data.items;
               if (Array.isArray(parsedI) && parsedI.length > 0) {
-                setItems(parsedI);
-                saveStoredDietItems(parsedI);
+                const verifiedI = parsedI.map(item => ({
+                  ...item,
+                  isLocked: item.isLocked !== undefined ? item.isLocked : (localStorage.getItem('gh_diet_items_locked') === 'true')
+                }));
+                setItems(verifiedI);
+                saveStoredDietItems(verifiedI);
               }
             } catch (e) {}
           }
@@ -106,9 +140,122 @@ export default function FoodItemSupplierModal({
     );
   };
 
+  // Row-level Save: "Save => Auto Lock"
+  const handleSaveItem = async (itemId) => {
+    const updatedItems = items.map(it =>
+      it.itemId === itemId ? { ...it, isLocked: true } : it
+    );
+    setItems(updatedItems);
+    saveStoredDietItems(updatedItems);
+    if (onAssignmentsUpdated) {
+      onAssignmentsUpdated(updatedItems, contractors);
+    }
+
+    // Persist directly to backend PostgreSQL database table diet_item_supplier_assignments
+    try {
+      await fetch(`${API_BASE_URL}/api/diet/config`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contractors: JSON.stringify(contractors),
+          items: JSON.stringify(updatedItems)
+        })
+      });
+    } catch (err) {
+      console.error('Failed to sync diet config to backend DB', err);
+    }
+
+    const saved = items.find(it => it.itemId === itemId);
+    setSaveSuccessMsg(`✅ "${saved?.itemName || 'பொருள்'}" சேமிக்கப்பட்டு ஆட்டோ-லாக் செய்யப்பட்டது! (Saved => Auto Lock!)`);
+    setTimeout(() => setSaveSuccessMsg(''), 3500);
+  };
+
+  // Row-level Lock / Unlock: "This lock open=> rajaji.gh@gmail.com=>OTP next open this page all lock buttan"
+  const handleRowLockClick = (item) => {
+    if (item.isLocked) {
+      setOtpInput('');
+      setOtpError('');
+      setShowOtpModal(true);
+      if (!otpSent) {
+        handleRequestOtp();
+      }
+    } else {
+      handleSaveItem(item.itemId);
+    }
+  };
+
+  // Request OTP for rajaji.gh@gmail.com
+  const handleRequestOtp = async () => {
+    setOtpSending(true);
+    setOtpError('');
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/diet/unlock-otp/request`, {
+        method: 'POST'
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setOtpSent(true);
+        setOtpCountdown(60);
+      } else {
+        setOtpError(data.message || 'Failed to send OTP to rajaji.gh@gmail.com');
+      }
+    } catch (err) {
+      setOtpError(`Network error: ${err.message || 'Failed to contact server'}`);
+    } finally {
+      setOtpSending(false);
+    }
+  };
+
+  // Verify OTP and open all locks on the page
+  const handleVerifyOtp = async (e) => {
+    if (e) e.preventDefault();
+    if (!otpInput || otpInput.trim().length === 0) {
+      setOtpError('தயவுசெய்து 6-இலக்க OTP குறியீட்டை உள்ளிடவும் (Please enter OTP)');
+      return;
+    }
+
+    setOtpVerifying(true);
+    setOtpError('');
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/diet/unlock-otp/verify`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ otp: otpInput.trim() })
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        // Unlock all items on this page ("next open this page all lock buttan")
+        const unlockedItems = items.map(it => ({ ...it, isLocked: false }));
+        setItems(unlockedItems);
+        setIsLocked(false);
+        try {
+          localStorage.setItem('gh_diet_items_locked', 'false');
+        } catch (e) {}
+        saveStoredDietItems(unlockedItems);
+        if (onAssignmentsUpdated) {
+          onAssignmentsUpdated(unlockedItems, contractors);
+        }
+
+        setShowOtpModal(false);
+        setOtpInput('');
+        setOtpSent(false);
+
+        setSaveSuccessMsg('🔓 அனுமதி சரிபார்க்கப்பட்டது! அனைத்து உணவுப் பொருட்களும் அன்லாக் செய்யப்பட்டன! (All food item locks opened successfully!)');
+        setTimeout(() => setSaveSuccessMsg(''), 4500);
+      } else {
+        setOtpError(data.message || 'தவறான OTP! தயவுசெய்து மீண்டும் முயற்சிக்கவும் (Invalid OTP)');
+      }
+    } catch (err) {
+      setOtpError(`Network error: ${err.message || 'Verification failed'}`);
+    } finally {
+      setOtpVerifying(false);
+    }
+  };
+
   const handleSaveAll = async (overrideLocked) => {
-    const lockVal = typeof overrideLocked === 'boolean' ? overrideLocked : isLocked;
+    const lockVal = typeof overrideLocked === 'boolean' ? overrideLocked : true;
     const itemsToSave = items.map(it => ({ ...it, isLocked: lockVal }));
+    setItems(itemsToSave);
     saveStoredContractors(contractors);
     saveStoredDietItems(itemsToSave);
     if (onAssignmentsUpdated) {
@@ -129,27 +276,28 @@ export default function FoodItemSupplierModal({
       console.error('Failed to sync diet config to backend DB', err);
     }
 
-    setSaveSuccessMsg('அனைத்து உணவுப் பொருட்களும் SQL டேபிளில் (diet_item_supplier_assignments) வெற்றிகரமாக சேமிக்கப்பட்டன! (Saved to SQL Database Table!)');
+    setSaveSuccessMsg('அனைத்து உணவுப் பொருட்களும் SQL டேபிளில் (diet_item_supplier_assignments) வெற்றிகரமாக சேமிக்கப்பட்டு ஆட்டோ-லாக் செய்யப்பட்டன! (Saved & Auto-locked!)');
     setTimeout(() => setSaveSuccessMsg(''), 3500);
   };
 
   const handleToggleLock = async () => {
-    if (!isLocked) {
+    if (isLocked || items.some(i => i.isLocked)) {
+      // User wants to open the lock -> Trigger OTP verification for rajaji.gh@gmail.com
+      setOtpInput('');
+      setOtpError('');
+      setShowOtpModal(true);
+      if (!otpSent) {
+        handleRequestOtp();
+      }
+    } else {
+      // Lock all items
+      await handleSaveAll(true);
       setIsLocked(true);
       try {
         localStorage.setItem('gh_diet_items_locked', 'true');
       } catch (e) {}
-      await handleSaveAll(true);
-      setSaveSuccessMsg('🔒 தரவுகள் SQL டேபிளில் சேமிக்கப்பட்டு வெற்றிகரமாகப் பூட்டப்பட்டன! (Saved to SQL Table & Locked!)');
+      setSaveSuccessMsg('🔒 அனைத்து உணவுப் பொருட்களும் பூட்டப்பட்டன! (Locked successfully!)');
       setTimeout(() => setSaveSuccessMsg(''), 4000);
-    } else {
-      setIsLocked(false);
-      try {
-        localStorage.setItem('gh_diet_items_locked', 'false');
-      } catch (e) {}
-      await handleSaveAll(false);
-      setSaveSuccessMsg('🔓 மாற்றங்கள் செய்ய அன்லாக் செய்யப்பட்டது! (Unlocked for editing)');
-      setTimeout(() => setSaveSuccessMsg(''), 3000);
     }
   };
 
@@ -803,7 +951,7 @@ export default function FoodItemSupplierModal({
                       <th style={{ padding: '0.75rem 0.75rem', border: '1px solid #0b2d6b', textAlign: 'center', width: '110px' }}>
                         Wastage
                       </th>
-                      <th style={{ padding: '0.75rem 0.75rem', border: '1px solid #0b2d6b', textAlign: 'center', width: '90px' }}>
+                      <th style={{ padding: '0.75rem 0.75rem', border: '1px solid #0b2d6b', textAlign: 'center', width: '220px', minWidth: '220px' }}>
                         Action
                       </th>
                     </tr>
@@ -812,6 +960,7 @@ export default function FoodItemSupplierModal({
                     {items.map((item, idx) => {
                       const assignedContractor = contractors.find(c => c.code === item.contractorId);
                       const isContractor4or5 = item.contractorId === 4 || item.contractorId === 5;
+                      const rowLocked = item.isLocked ?? isLocked;
 
                       return (
                         <tr
@@ -847,7 +996,7 @@ export default function FoodItemSupplierModal({
                           {/* Food Supplier Dropdown Contractor Code, 1, 2, 3, 4, 5 */}
                           <td style={{ padding: '0.6rem 0.75rem', border: '1px solid #e2e8f0' }}>
                             <select
-                              disabled={isLocked}
+                              disabled={rowLocked}
                               value={item.contractorId || 1}
                               onChange={(e) => handleItemContractorChange(item.itemId, e.target.value)}
                               style={{
@@ -855,12 +1004,12 @@ export default function FoodItemSupplierModal({
                                 padding: '0.45rem 0.65rem',
                                 borderRadius: '6px',
                                 border: isContractor4or5 ? '2px solid #8b5cf6' : '1.5px solid #3b82f6',
-                                backgroundColor: isLocked ? '#f1f5f9' : '#ffffff',
+                                backgroundColor: rowLocked ? '#f1f5f9' : '#ffffff',
                                 fontSize: '0.9rem',
                                 fontWeight: 700,
-                                color: isLocked ? '#64748b' : '#1e293b',
-                                cursor: isLocked ? 'not-allowed' : 'pointer',
-                                opacity: isLocked ? 0.85 : 1
+                                color: rowLocked ? '#64748b' : '#1e293b',
+                                cursor: rowLocked ? 'not-allowed' : 'pointer',
+                                opacity: rowLocked ? 0.85 : 1
                               }}
                             >
                               {contractors.map(c => (
@@ -880,7 +1029,7 @@ export default function FoodItemSupplierModal({
                               <input
                                 type="number"
                                 step="0.001"
-                                disabled={isLocked}
+                                disabled={rowLocked}
                                 value={item.perPersonQty}
                                 onChange={(e) => handleQtyChange(item.itemId, e.target.value)}
                                 style={{
@@ -891,9 +1040,9 @@ export default function FoodItemSupplierModal({
                                   textAlign: 'center',
                                   fontWeight: 600,
                                   fontSize: '0.85rem',
-                                  backgroundColor: isLocked ? '#f1f5f9' : '#ffffff',
-                                  color: isLocked ? '#64748b' : '#0f172a',
-                                  cursor: isLocked ? 'not-allowed' : 'auto'
+                                  backgroundColor: rowLocked ? '#f1f5f9' : '#ffffff',
+                                  color: rowLocked ? '#64748b' : '#0f172a',
+                                  cursor: rowLocked ? 'not-allowed' : 'auto'
                                 }}
                               />
                               <span style={{ fontSize: '0.8rem', color: '#475569', fontWeight: 600 }}>
@@ -905,7 +1054,7 @@ export default function FoodItemSupplierModal({
                           {/* Wastage */}
                           <td style={{ padding: '0.5rem 0.5rem', textAlign: 'center', border: '1px solid #e2e8f0' }}>
                             <select
-                              disabled={isLocked}
+                              disabled={rowLocked}
                               value={item.wastageRate || 0}
                               onChange={(e) => handleWastageChange(item.itemId, e.target.value)}
                               style={{
@@ -914,9 +1063,9 @@ export default function FoodItemSupplierModal({
                                 border: '1px solid #cbd5e1',
                                 fontSize: '0.8rem',
                                 fontWeight: 700,
-                                backgroundColor: isLocked ? '#f1f5f9' : (item.wastageRate > 0 ? '#fff7ed' : '#ffffff'),
-                                color: isLocked ? '#64748b' : (item.wastageRate > 0 ? '#9a3412' : '#475569'),
-                                cursor: isLocked ? 'not-allowed' : 'pointer'
+                                backgroundColor: rowLocked ? '#f1f5f9' : (item.wastageRate > 0 ? '#fff7ed' : '#ffffff'),
+                                color: rowLocked ? '#64748b' : (item.wastageRate > 0 ? '#9a3412' : '#475569'),
+                                cursor: rowLocked ? 'not-allowed' : 'pointer'
                               }}
                             >
                               <option value={0}>— (Nil)</option>
@@ -927,31 +1076,85 @@ export default function FoodItemSupplierModal({
                             </select>
                           </td>
 
-                          {/* Action */}
-                          <td style={{ padding: '0.5rem 0.5rem', textAlign: 'center', border: '1px solid #e2e8f0' }}>
-                            <button
-                              type="button"
-                              disabled={isLocked}
-                              onClick={() => handleDeleteItem(item.itemId)}
-                              style={{
-                                backgroundColor: isLocked ? '#f1f5f9' : '#fee2e2',
-                                color: isLocked ? '#94a3b8' : '#dc2626',
-                                border: isLocked ? '1px solid #e2e8f0' : '1px solid #fca5a5',
-                                padding: '0.3rem 0.55rem',
-                                borderRadius: '5px',
-                                cursor: isLocked ? 'not-allowed' : 'pointer',
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: '0.2rem',
-                                fontSize: '0.8rem',
-                                fontWeight: 600,
-                                opacity: isLocked ? 0.6 : 1,
-                                transition: 'all 0.15s ease'
-                              }}
-                              title={isLocked ? "Unlock to delete" : `"${item.itemName}" பொருளை நீக்கு`}
-                            >
-                              <Trash2 size={13} /> Delete
-                            </button>
+                          {/* Action Column with Save => Auto Lock, Lock => OTP, and Delete */}
+                          <td style={{ padding: '0.45rem 0.5rem', textAlign: 'center', border: '1px solid #e2e8f0', whiteSpace: 'nowrap' }}>
+                            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', justifyContent: 'center' }}>
+                              {/* 1. Red Save Button: Save => Auto Lock */}
+                              <button
+                                type="button"
+                                onClick={() => handleSaveItem(item.itemId)}
+                                disabled={rowLocked}
+                                style={{
+                                  backgroundColor: rowLocked ? '#f8fafc' : '#fff1f2',
+                                  color: rowLocked ? '#94a3b8' : '#e11d48',
+                                  border: rowLocked ? '1.5px solid #cbd5e1' : '1.5px solid #e11d48',
+                                  padding: '0.35rem 0.65rem',
+                                  borderRadius: '6px',
+                                  fontWeight: 700,
+                                  fontSize: '0.8rem',
+                                  cursor: rowLocked ? 'not-allowed' : 'pointer',
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: '0.25rem',
+                                  opacity: rowLocked ? 0.6 : 1,
+                                  boxShadow: rowLocked ? 'none' : '0 1px 2px rgba(225, 29, 72, 0.15)',
+                                  transition: 'all 0.15s ease'
+                                }}
+                                title={rowLocked ? "பொருள் பூட்டப்பட்டுள்ளது (Locked)" : "Save => Auto Lock"}
+                              >
+                                <Save size={13} /> Save
+                              </button>
+
+                              {/* 2. Green Lock Button: "This lock open=> rajaji.gh@gmail.com=>OTP next open this page all lock buttan" */}
+                              <button
+                                type="button"
+                                onClick={() => handleRowLockClick(item)}
+                                style={{
+                                  backgroundColor: rowLocked ? '#f0fdf4' : '#f8fafc',
+                                  color: rowLocked ? '#16a34a' : '#475569',
+                                  border: rowLocked ? '1.5px solid #16a34a' : '1.5px solid #94a3b8',
+                                  padding: '0.35rem 0.65rem',
+                                  borderRadius: '6px',
+                                  fontWeight: 700,
+                                  fontSize: '0.8rem',
+                                  cursor: 'pointer',
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: '0.25rem',
+                                  boxShadow: rowLocked ? '0 1px 3px rgba(22, 163, 74, 0.2)' : 'none',
+                                  transition: 'all 0.15s ease'
+                                }}
+                                title={rowLocked ? "Open Lock via rajaji.gh@gmail.com OTP" : "Click to Lock this item"}
+                              >
+                                {rowLocked ? <Lock size={13} color="#16a34a" /> : <Unlock size={13} />}
+                                <span>{rowLocked ? 'Lock' : 'Unlock'}</span>
+                              </button>
+
+                              {/* 3. Delete Button */}
+                              <button
+                                type="button"
+                                disabled={rowLocked}
+                                onClick={() => handleDeleteItem(item.itemId)}
+                                style={{
+                                  backgroundColor: rowLocked ? '#f8fafc' : '#fee2e2',
+                                  color: rowLocked ? '#cbd5e1' : '#dc2626',
+                                  border: rowLocked ? '1px solid #e2e8f0' : '1px solid #fca5a5',
+                                  padding: '0.35rem 0.55rem',
+                                  borderRadius: '6px',
+                                  cursor: rowLocked ? 'not-allowed' : 'pointer',
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: '0.2rem',
+                                  fontSize: '0.8rem',
+                                  fontWeight: 600,
+                                  opacity: rowLocked ? 0.45 : 1,
+                                  transition: 'all 0.15s ease'
+                                }}
+                                title={rowLocked ? "Unlock to delete" : `"${item.itemName}" பொருளை நீக்கு`}
+                              >
+                                <Trash2 size={13} /> Delete
+                              </button>
+                            </div>
                           </td>
                         </tr>
                       );
@@ -1370,6 +1573,266 @@ export default function FoodItemSupplierModal({
         </div>
 
       </div>
+
+      {/* ===================== OTP AUTHORIZATION MODAL FOR rajaji.gh@gmail.com ===================== */}
+      {showOtpModal && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            backgroundColor: 'rgba(15, 23, 42, 0.75)',
+            backdropFilter: 'blur(5px)',
+            zIndex: 999999,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '1rem'
+          }}
+        >
+          <div
+            style={{
+              backgroundColor: '#ffffff',
+              borderRadius: '16px',
+              width: '100%',
+              maxWidth: '480px',
+              overflow: 'hidden',
+              boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.35)',
+              border: '1.5px solid #cbd5e1'
+            }}
+          >
+            {/* Header */}
+            <div
+              style={{
+                backgroundColor: '#0f3b8c',
+                color: '#ffffff',
+                padding: '1.25rem 1.5rem',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                borderBottom: '2px solid #0b2d6b'
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                <div style={{ backgroundColor: 'rgba(255,255,255,0.15)', padding: '0.5rem', borderRadius: '8px', display: 'flex' }}>
+                  <KeyRound size={22} color="#fbbf24" />
+                </div>
+                <div>
+                  <h3 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 800 }}>
+                    Lock Authorization (OTP)
+                  </h3>
+                  <div style={{ fontSize: '0.8rem', color: '#cbd5e1', marginTop: '2px' }}>
+                    உணவுப் பொருள் பூட்டு திறக்கும் அனுமதி
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowOtpModal(false);
+                  setOtpInput('');
+                  setOtpError('');
+                }}
+                style={{
+                  background: 'none',
+                  border: 'none',
+                  color: '#ffffff',
+                  cursor: 'pointer',
+                  padding: '0.35rem',
+                  borderRadius: '6px'
+                }}
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            {/* Body */}
+            <div style={{ padding: '1.5rem' }}>
+              {/* Target Email Banner */}
+              <div
+                style={{
+                  backgroundColor: '#f8fafc',
+                  border: '1px solid #e2e8f0',
+                  borderRadius: '10px',
+                  padding: '0.85rem 1rem',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.75rem',
+                  marginBottom: '1.25rem'
+                }}
+              >
+                <Mail size={22} color="#2563eb" style={{ flexShrink: 0 }} />
+                <div>
+                  <div style={{ fontSize: '0.75rem', color: '#64748b', fontWeight: 600 }}>
+                    AUTHORIZED OFFICIAL EMAIL:
+                  </div>
+                  <div style={{ fontSize: '0.95rem', fontWeight: 800, color: '#0f172a' }}>
+                    rajaji.gh@gmail.com
+                  </div>
+                </div>
+              </div>
+
+              <div style={{ fontSize: '0.875rem', color: '#475569', lineHeight: '1.5', marginBottom: '1.25rem' }}>
+                உணவுப் பொருட்களின் அமைப்பை மாற்ற (Unlock செய்ய) <strong>rajaji.gh@gmail.com</strong> மின்னஞ்சலுக்கு அனுப்பப்படும் பாதுகாப்பு OTP குறியீட்டை உள்ளிட்டால், <strong>இப்பக்கத்தின் அனைத்து பூட்டுகளும் திறக்கப்படும் (All locks on this page will open)</strong>.
+              </div>
+
+              {/* Status / Error Banner */}
+              {otpError && (
+                <div
+                  style={{
+                    backgroundColor: '#fef2f2',
+                    border: '1px solid #fecaca',
+                    borderRadius: '8px',
+                    padding: '0.65rem 0.85rem',
+                    marginBottom: '1rem',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.5rem',
+                    color: '#dc2626',
+                    fontSize: '0.85rem',
+                    fontWeight: 600
+                  }}
+                >
+                  <AlertCircle size={16} />
+                  <span>{otpError}</span>
+                </div>
+              )}
+
+              {otpSent && (
+                <div
+                  style={{
+                    backgroundColor: '#ecfdf5',
+                    border: '1px solid #a7f3d0',
+                    borderRadius: '8px',
+                    padding: '0.65rem 0.85rem',
+                    marginBottom: '1.25rem',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.5rem',
+                    color: '#065f46',
+                    fontSize: '0.85rem',
+                    fontWeight: 600
+                  }}
+                >
+                  <Check size={16} color="#059669" />
+                  <span>OTP rajaji.gh@gmail.com மின்னஞ்சலுக்கு அனுப்பப்பட்டது!</span>
+                </div>
+              )}
+
+              {/* OTP Input Form */}
+              <form onSubmit={handleVerifyOtp}>
+                <div style={{ marginBottom: '1.25rem' }}>
+                  <label
+                    style={{
+                      display: 'block',
+                      fontSize: '0.825rem',
+                      fontWeight: 700,
+                      color: '#334155',
+                      marginBottom: '0.4rem'
+                    }}
+                  >
+                    Enter 6-Digit OTP Code:
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={6}
+                    autoFocus
+                    placeholder="• • • • • •"
+                    value={otpInput}
+                    onChange={(e) => setOtpInput(e.target.value.replace(/\D/g, ''))}
+                    style={{
+                      width: '100%',
+                      padding: '0.75rem',
+                      fontSize: '1.5rem',
+                      letterSpacing: '0.5rem',
+                      textAlign: 'center',
+                      fontWeight: 800,
+                      color: '#0f172a',
+                      borderRadius: '8px',
+                      border: '2px solid #3b82f6',
+                      outline: 'none',
+                      backgroundColor: '#f8fafc',
+                      boxSizing: 'border-box'
+                    }}
+                  />
+                </div>
+
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem' }}>
+                  <button
+                    type="button"
+                    onClick={handleRequestOtp}
+                    disabled={otpSending || otpCountdown > 0}
+                    style={{
+                      background: 'none',
+                      border: 'none',
+                      color: otpCountdown > 0 ? '#94a3b8' : '#2563eb',
+                      fontWeight: 700,
+                      fontSize: '0.85rem',
+                      cursor: otpCountdown > 0 ? 'not-allowed' : 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '0.35rem',
+                      padding: 0
+                    }}
+                  >
+                    <RefreshCw size={13} className={otpSending ? 'animate-spin' : ''} />
+                    {otpSending ? 'Sending OTP...' : otpCountdown > 0 ? `Resend OTP in ${otpCountdown}s` : 'Resend OTP / மீண்டும் அனுப்பு'}
+                  </button>
+                  <span style={{ fontSize: '0.75rem', color: '#64748b' }}>Valid for 10 minutes</span>
+                </div>
+
+                {/* Modal Buttons */}
+                <div style={{ display: 'flex', gap: '0.75rem' }}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowOtpModal(false);
+                      setOtpInput('');
+                      setOtpError('');
+                    }}
+                    style={{
+                      flex: 1,
+                      padding: '0.75rem',
+                      backgroundColor: '#f1f5f9',
+                      border: '1px solid #cbd5e1',
+                      borderRadius: '8px',
+                      fontWeight: 700,
+                      color: '#475569',
+                      fontSize: '0.9rem',
+                      cursor: 'pointer'
+                    }}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={otpVerifying || !otpInput.trim()}
+                    style={{
+                      flex: 2,
+                      padding: '0.75rem',
+                      backgroundColor: otpInput.trim() ? '#16a34a' : '#94a3b8',
+                      color: '#ffffff',
+                      border: 'none',
+                      borderRadius: '8px',
+                      fontWeight: 800,
+                      fontSize: '0.95rem',
+                      cursor: otpInput.trim() && !otpVerifying ? 'pointer' : 'not-allowed',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '0.45rem',
+                      boxShadow: '0 4px 6px -1px rgba(22, 163, 74, 0.3)'
+                    }}
+                  >
+                    <Unlock size={17} />
+                    {otpVerifying ? 'Verifying OTP...' : 'Verify & Unlock All / திறக்கவும்'}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        </div>
+      )}
+
     </div>
   );
 }

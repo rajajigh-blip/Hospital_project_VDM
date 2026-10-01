@@ -86,6 +86,7 @@ public class SecurityConfig {
                     "/api/paid-bills/**",
                     "/api/discharge/**",
                     "/api/upload/**",
+                    "/api/diet/**",
                     "/api/server-time",
                     "/error"
                 ).permitAll()

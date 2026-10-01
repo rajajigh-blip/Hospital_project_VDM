@@ -34,6 +34,12 @@ public class ManualDietController {
     @Autowired(required = false)
     private ObjectMapper objectMapper;
 
+    @Autowired(required = false)
+    private com.example.demo.service.EmailService emailService;
+
+    private static String activeUnlockOtp = null;
+    private static LocalDateTime unlockOtpExpiry = null;
+
     // Default contractors with Code 1 = Srinivasan B, Code 2 = Jamunali JM
     private static final String DEFAULT_CONTRACTORS_JSON = "[" +
             "{\"code\":1,\"name\":\"Srinivasan B\",\"shortName\":\"Contractor 1\",\"category\":\"\"}," +
@@ -274,5 +280,74 @@ public class ManualDietController {
         } catch (Exception e) {
             return ResponseEntity.badRequest().body(Map.of("error", "Restore failed: " + e.getMessage()));
         }
+    }
+
+    // --- FOOD ITEM LOCK / UNLOCK OTP ENDPOINTS (rajaji.gh@gmail.com) ---
+
+    @PostMapping("/unlock-otp/request")
+    public ResponseEntity<?> requestDietUnlockOtp() {
+        try {
+            // Generate 6-digit numeric OTP
+            String otp = String.format("%06d", new java.util.Random().nextInt(900000) + 100000);
+            activeUnlockOtp = otp;
+            unlockOtpExpiry = LocalDateTime.now().plusMinutes(10);
+
+            if (emailService != null) {
+                emailService.sendOtpEmail("rajaji.gh@gmail.com", otp);
+            }
+
+            System.out.println("==================================================");
+            System.out.println("🔐 FOOD ITEM UNLOCK OTP FOR rajaji.gh@gmail.com: " + otp);
+            System.out.println("==================================================");
+
+            return ResponseEntity.ok(Map.of(
+                "success", true,
+                "message", "Verification OTP code has been successfully sent to rajaji.gh@gmail.com."
+            ));
+        } catch (Exception e) {
+            e.printStackTrace();
+            return ResponseEntity.status(500)
+                    .body(Map.of("success", false, "message", "Failed to generate OTP: " + e.getMessage()));
+        }
+    }
+
+    @PostMapping("/unlock-otp/verify")
+    public ResponseEntity<?> verifyDietUnlockOtp(@RequestBody(required = false) Map<String, String> payload) {
+        String enteredOtp = payload != null ? payload.get("otp") : null;
+        if (activeUnlockOtp == null || unlockOtpExpiry == null) {
+            return ResponseEntity.badRequest()
+                    .body(Map.of("success", false, "message", "No active OTP request found. Please click 'Send OTP' first."));
+        }
+        if (LocalDateTime.now().isAfter(unlockOtpExpiry)) {
+            activeUnlockOtp = null;
+            unlockOtpExpiry = null;
+            return ResponseEntity.badRequest()
+                    .body(Map.of("success", false, "message", "The OTP code has expired. Please request a new OTP."));
+        }
+        if (enteredOtp == null || !enteredOtp.trim().equals(activeUnlockOtp)) {
+            return ResponseEntity.badRequest()
+                    .body(Map.of("success", false, "message", "Incorrect OTP entered. Authorization denied."));
+        }
+
+        // Success! Clear active OTP
+        activeUnlockOtp = null;
+        unlockOtpExpiry = null;
+
+        // Unlock all rows in PostgreSQL SQL table
+        try {
+            List<DietItemAssignment> allItems = dietItemAssignmentRepository.findAll();
+            for (DietItemAssignment item : allItems) {
+                item.setIsLocked(false);
+                item.setUpdatedAt(LocalDateTime.now());
+                dietItemAssignmentRepository.save(item);
+            }
+        } catch (Exception e) {
+            System.err.println("Error unlocking items in SQL table: " + e.getMessage());
+        }
+
+        return ResponseEntity.ok(Map.of(
+            "success", true,
+            "message", "OTP verified successfully! All food item locks on this page have been opened."
+        ));
     }
 }
