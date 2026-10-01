@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
+import * as XLSX from 'xlsx';
 import { calculateDietSupplies, getStoredContractors, getStoredDietItems } from '../../utils/activePatientsHelper';
 import MonthlyDietSheetModal from './MonthlyDietSheetModal';
 import FoodItemSupplierModal from './FoodItemSupplierModal';
@@ -81,7 +82,8 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
   const [isLoading, setIsLoading] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [saveSuccessMsg, setSaveSuccessMsg] = useState('');
-  const [activeContractorModal, setActiveContractorModal] = useState(null); // null, 1, 2, 3, 4, 5, 'ALL'
+  const [activeContractorModal, setActiveContractorModal] = useState(null); // null, 1, 2, 3, 4, 5, 'BOTH', 'ALL'
+  const [contractorModalTab, setContractorModalTab] = useState('BOTH'); // 'BOTH' | '1' | '2' | 'ALL'
   const [showMonthlySheetModal, setShowMonthlySheetModal] = useState(false);
   const [showSupplierModal, setShowSupplierModal] = useState(false);
   const [supplierModalTab, setSupplierModalTab] = useState('assignment'); // 'assignment' | 'contractors'
@@ -447,12 +449,241 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
     }
   };
 
+  // Unit priority rank: Kg -> Lr (Litre) -> Nos -> other
+  const getUnitRank = (unit) => {
+    const u = String(unit || '').toLowerCase().trim();
+    if (u === 'kg' || u === 'kilogram') return 1;
+    if (u === 'litre' || u === 'lr' || u === 'ltr' || u === 'l') return 2;
+    if (u === 'nos' || u === 'no' || u === 'number') return 3;
+    return 4;
+  };
+
+  // Unit display format: Kg, Lr, Nos
+  const formatUnitDisplay = (unit) => {
+    const u = String(unit || '').toLowerCase().trim();
+    if (u === 'kg' || u === 'kilogram') return 'Kg';
+    if (u === 'litre' || u === 'lr' || u === 'ltr' || u === 'l') return 'Lr';
+    if (u === 'nos' || u === 'no' || u === 'number') return 'Nos';
+    return unit || 'Kg';
+  };
+
+  // Clean Tamil name: strictly remove any English text in brackets or trailing English
+  const cleanTamilName = (name) => {
+    if (!name) return '';
+    let cleaned = name.replace(/\([a-zA-Z0-9\s,./-]+\)/g, '').trim();
+    cleaned = cleaned.replace(/[-–]\s*$/, '').trim();
+    return cleaned;
+  };
+
+  // Format quantity with 3 decimal places e.g. 0.800, 40.000, 195.000
+  const formatQty = (val) => {
+    if (val === null || val === undefined || val === '') return '0.000';
+    const num = typeof val === 'number' ? val : parseFloat(String(val).replace(/,/g, ''));
+    if (isNaN(num)) return '0.000';
+    return num.toFixed(3);
+  };
+
   const handlePrintContractor = (contractorId) => {
-    setActiveContractorModal(contractorId);
+    if (contractorId === 'ALL' || contractorId === 'BOTH') {
+      setContractorModalTab('BOTH');
+      setActiveContractorModal('BOTH');
+    } else {
+      setContractorModalTab(String(contractorId));
+      setActiveContractorModal(contractorId);
+    }
   };
 
   const executePrintContractorSheet = () => {
     window.print();
+  };
+
+  // Export Contractor-Wise Diet Requirement to Excel (.xlsx)
+  const handleExportExcel = () => {
+    try {
+      const wb = XLSX.utils.book_new();
+
+      const getContractorRows = (cCode, cName) => {
+        const items = calculatedItems
+          .filter(item => item.contractorId === cCode)
+          .sort((a, b) => {
+            const rankA = getUnitRank(a.unit);
+            const rankB = getUnitRank(b.unit);
+            if (rankA !== rankB) return rankA - rankB;
+            return (a.serialNo || a.itemId || 0) - (b.serialNo || b.itemId || 0);
+          });
+
+        const sheetData = [
+          ['அரசு மருத்துவமனை, விருத்தாசலம் (GOVERNMENT HOSPITAL, VIRUDHACHALAM)'],
+          ['கடலூர் மாவட்டம் (CUDDALORE DISTRICT)'],
+          ['CONTRACTOR-WISE DIET REQUIREMENT'],
+          [`தேதி (Date): ${formattedSelectedDate}`, `மொத்த நோயாளிகள் (Total Diet): ${totalDietPatientsCount}`, `முட்டை (Egg Count): ${totalEggPatientsCount}`, `Contractor No.: ${cCode} (${cName})`],
+          [],
+          ['Sl.No', 'பொருள் (Item Name)', 'Unit', 'Rq. Qty', 'Wast. Qty', 'To. Rq. Qty']
+        ];
+
+        items.forEach((item, idx) => {
+          sheetData.push([
+            idx + 1,
+            cleanTamilName(item.itemName),
+            formatUnitDisplay(item.unit),
+            parseFloat(item.requiredFormatted || 0),
+            item.wastageFormatted && parseFloat(item.wastageFormatted) > 0 ? parseFloat(item.wastageFormatted) : '—',
+            parseFloat(item.supplyFormatted || 0)
+          ]);
+        });
+
+        sheetData.push([]);
+        sheetData.push([`Total Items: ${items.length}`, '', '', '', 'Signatures:', 'RC   OS   JAO/CMO']);
+
+        return XLSX.utils.aoa_to_sheet(sheetData);
+      };
+
+      // Contractor 1
+      const c1 = contractorsList.find(c => c.code === 1) || { code: 1, name: 'Srinivasan B' };
+      const ws1 = getContractorRows(1, c1.name);
+      XLSX.utils.book_append_sheet(wb, ws1, 'Contractor 1');
+
+      // Contractor 2
+      const c2 = contractorsList.find(c => c.code === 2) || { code: 2, name: 'Murugan A' };
+      const ws2 = getContractorRows(2, c2.name);
+      XLSX.utils.book_append_sheet(wb, ws2, 'Contractor 2');
+
+      // Combined All Items
+      const combinedData = [
+        ['அரசு மருத்துவமனை, விருத்தாசலம் (GOVERNMENT HOSPITAL, VIRUDHACHALAM)'],
+        ['கடலூர் மாவட்டம் (CUDDALORE DISTRICT)'],
+        ['CONTRACTOR-WISE DIET REQUIREMENT (ALL ITEMS)'],
+        [`Date: ${formattedSelectedDate}`, `Total Diet: ${totalDietPatientsCount}`, `Total Egg: ${totalEggPatientsCount}`],
+        [],
+        ['Sl.No', 'Contractor', 'பொருள் (Item Name)', 'Unit', 'Rq. Qty', 'Wast. Qty', 'To. Rq. Qty']
+      ];
+
+      const sortedAll = [...calculatedItems].sort((a, b) => {
+        if (a.contractorId !== b.contractorId) return a.contractorId - b.contractorId;
+        const rankA = getUnitRank(a.unit);
+        const rankB = getUnitRank(b.unit);
+        if (rankA !== rankB) return rankA - rankB;
+        return (a.serialNo || a.itemId || 0) - (b.serialNo || b.itemId || 0);
+      });
+
+      sortedAll.forEach((item, idx) => {
+        combinedData.push([
+          idx + 1,
+          `Contractor ${item.contractorId}`,
+          cleanTamilName(item.itemName),
+          formatUnitDisplay(item.unit),
+          parseFloat(item.requiredFormatted || 0),
+          item.wastageFormatted && parseFloat(item.wastageFormatted) > 0 ? parseFloat(item.wastageFormatted) : '—',
+          parseFloat(item.supplyFormatted || 0)
+        ]);
+      });
+
+      const wsAll = XLSX.utils.aoa_to_sheet(combinedData);
+      XLSX.utils.book_append_sheet(wb, wsAll, 'All Items');
+
+      XLSX.writeFile(wb, `Contractor-Wise-Diet-Requirement-${selectedDate}.xlsx`);
+    } catch (err) {
+      alert('Error exporting Excel: ' + err.message);
+    }
+  };
+
+  // Export Contractor-Wise Diet Requirement to PDF (.pdf)
+  const handleExportPdf = () => {
+    try {
+      const doc = new jsPDF({
+        orientation: 'portrait',
+        unit: 'mm',
+        format: 'a4'
+      });
+
+      const callAutoTable = (options) => {
+        if (typeof autoTable === 'function') {
+          autoTable(doc, options);
+        } else if (typeof doc.autoTable === 'function') {
+          doc.autoTable(options);
+        }
+      };
+
+      // Header Banner
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(13);
+      doc.setTextColor(15, 59, 140);
+      doc.text('GOVERNMENT HOSPITAL, VIRUDHACHALAM', 105, 12, { align: 'center' });
+      doc.setFontSize(9.5);
+      doc.setTextColor(51, 65, 85);
+      doc.text('CUDDALORE DISTRICT', 105, 17, { align: 'center' });
+      doc.setFontSize(11);
+      doc.setTextColor(30, 64, 175);
+      doc.text('CONTRACTOR-WISE DIET REQUIREMENT', 105, 23, { align: 'center' });
+      doc.setFontSize(8.5);
+      doc.setTextColor(15, 23, 42);
+      doc.text(`Date: ${formattedSelectedDate}   |   Total Diet Patients: ${totalDietPatientsCount}   |   Egg Count: ${totalEggPatientsCount}`, 105, 28, { align: 'center' });
+
+      let currentY = 32;
+      const targetCodes = contractorModalTab === 'BOTH' ? [1, 2] : (contractorModalTab === 'ALL' ? [1, 2, 3, 4, 5] : [parseInt(contractorModalTab, 10) || 1]);
+
+      targetCodes.forEach((cCode, cIdx) => {
+        const cObj = contractorsList.find(c => c.code === cCode) || { code: cCode, name: `Contractor ${cCode}` };
+        const items = calculatedItems
+          .filter(item => item.contractorId === cCode)
+          .sort((a, b) => {
+            const rankA = getUnitRank(a.unit);
+            const rankB = getUnitRank(b.unit);
+            if (rankA !== rankB) return rankA - rankB;
+            return (a.serialNo || a.itemId || 0) - (b.serialNo || b.itemId || 0);
+          });
+
+        if (items.length === 0) return;
+
+        if (cIdx > 0) {
+          currentY = (doc.lastAutoTable ? doc.lastAutoTable.finalY : currentY) + 10;
+        }
+
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(9.5);
+        doc.setTextColor(3, 105, 161);
+        doc.text(`Contractor No.: ${cCode} (${cObj.name || `Contractor ${cCode}`})`, 14, currentY);
+
+        const head = [['Sl.No', 'Item Name', 'Unit', 'Rq. Qty', 'Wast. Qty', 'To. Rq. Qty']];
+        const body = items.map((it, idx) => [
+          idx + 1,
+          it.itemNameEn ? `${cleanTamilName(it.itemName)} (${it.itemNameEn})` : cleanTamilName(it.itemName),
+          formatUnitDisplay(it.unit),
+          formatQty(it.requiredFormatted),
+          it.wastageFormatted && parseFloat(it.wastageFormatted) > 0 ? formatQty(it.wastageFormatted) : '—',
+          formatQty(it.supplyFormatted)
+        ]);
+
+        callAutoTable({
+          startY: currentY + 2,
+          head,
+          body,
+          theme: 'grid',
+          styles: { fontSize: 7.5, cellPadding: 1.2, textColor: [15, 23, 42] },
+          headStyles: { fillColor: [224, 242, 254], textColor: [3, 105, 161], fontStyle: 'bold' },
+          columnStyles: {
+            0: { cellWidth: 12, halign: 'center' },
+            1: { cellWidth: 'auto', halign: 'left' },
+            2: { cellWidth: 16, halign: 'center' },
+            3: { cellWidth: 22, halign: 'right' },
+            4: { cellWidth: 20, halign: 'center' },
+            5: { cellWidth: 22, halign: 'right' }
+          },
+          margin: { left: 14, right: 14 }
+        });
+
+        const finalY = doc.lastAutoTable ? doc.lastAutoTable.finalY : currentY + 40;
+        doc.setFontSize(8);
+        doc.setTextColor(3, 105, 161);
+        doc.text(`Total Items : ${items.length}`, 14, finalY + 4);
+        doc.setTextColor(220, 38, 38);
+        doc.text('RC    OS    JAO / CMO', 150, finalY + 4);
+      });
+
+      doc.save(`Contractor-Wise-Diet-${selectedDate}.pdf`);
+    } catch (err) {
+      alert('Error generating PDF: ' + err.message);
+    }
   };
 
   const formattedSelectedDate = selectedDate.split('-').reverse().join('-');
@@ -655,17 +886,40 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
         </div>
       )}
 
-      {/* Dynamic Contractor A4 Print Buttons (Contractor 1 to 5 + All) */}
-      <div className="no-print" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.75rem', marginBottom: '1.5rem', padding: '0.75rem', backgroundColor: '#ffffff', borderRadius: '8px', border: '1px solid #e2e8f0', boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}>
+      {/* Dynamic Contractor A4 Print Buttons (2-in-1 Contractor Sheet, Contractor 1, Contractor 2, etc.) */}
+      <div className="no-print" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '0.75rem', marginBottom: '1.5rem', padding: '0.75rem', backgroundColor: '#ffffff', borderRadius: '8px', border: '1px solid #e2e8f0', boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}>
+        <button
+          onClick={() => handlePrintContractor('BOTH')}
+          style={{
+            padding: '0.65rem 1rem',
+            backgroundColor: '#0f3b8c',
+            color: 'white',
+            border: 'none',
+            borderRadius: '6px',
+            fontWeight: 'bold',
+            fontSize: '0.95rem',
+            cursor: 'pointer',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: '0.5rem',
+            transition: 'all 0.2s ease',
+            boxShadow: '0 2px 4px rgba(15, 59, 140, 0.2)'
+          }}
+          title="Print 2-in-1 Contractor-Wise Diet Requirement Sheet (A4 Portrait - Contractor 1 & 2 Together)"
+        >
+          📑 2-in-1 Contractor Sheet (A4)
+        </button>
+
         {contractorsList.map((c) => {
           const btnColors = [
-            '#3b82f6', // Code 1
+            '#2563eb', // Code 1
             '#0284c7', // Code 2
             '#6366f1', // Code 3
             '#7c3aed', // Code 4
             '#c026d3'  // Code 5
           ];
-          const color = btnColors[(c.code - 1) % btnColors.length] || '#3b82f6';
+          const color = btnColors[(c.code - 1) % btnColors.length] || '#2563eb';
           const assignedCount = calculatedItems.filter(item => item.contractorId === c.code).length;
           const displayLabel = c.name ? (c.name.length > 20 ? `${c.name.slice(0, 18)}...` : c.name) : `Contractor ${c.code}`;
 
@@ -695,12 +949,13 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
             </button>
           );
         })}
+
         <button
           onClick={() => handlePrintContractor('ALL')}
-          style={{ padding: '0.65rem 1rem', backgroundColor: '#0f172a', color: 'white', border: 'none', borderRadius: '6px', fontWeight: 'bold', fontSize: '0.95rem', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', transition: 'all 0.2s ease' }}
+          style={{ padding: '0.65rem 1rem', backgroundColor: '#334155', color: 'white', border: 'none', borderRadius: '6px', fontWeight: 'bold', fontSize: '0.95rem', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', transition: 'all 0.2s ease' }}
           title="Print All Items Combined Daily Diet Requirement"
         >
-          📑 All Contractors – A4
+          📑 All Items Combined
         </button>
       </div>
 
@@ -877,127 +1132,374 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
 
       {/* Contractor A4 Print Modal */}
       {activeContractorModal && (() => {
-        const currentContractorObj = contractorsList.find(c => c.code === activeContractorModal);
-        const contractorTitle = activeContractorModal === 'ALL'
-          ? 'All Contractors Combined – A4 Daily Diet Requirement'
-          : `${currentContractorObj?.name ? currentContractorObj.name : `Contractor ${activeContractorModal}`} – A4 Diet Requirement Sheet`;
-        const contractorNoDisplay = activeContractorModal === 'ALL'
-          ? 'All Contractors'
-          : `${activeContractorModal} (${currentContractorObj?.name || `Contractor ${activeContractorModal}`})`;
+        const renderContractorTableHalf = (rows, offsetIndex) => {
+          return (
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '10pt', tableLayout: 'fixed' }}>
+              <thead>
+                <tr style={{ backgroundColor: '#e0f2fe', borderBottom: '1.5px solid #0284c7', height: '22px' }}>
+                  <th style={{ borderRight: '1px solid #7dd3fc', width: '38px', textAlign: 'center', padding: '2px', fontWeight: 'bold', fontSize: '9pt', color: '#0369a1' }}>Sl.No</th>
+                  <th style={{ borderRight: '1px solid #7dd3fc', textAlign: 'left', padding: '2px 6px', fontWeight: 'bold', fontSize: '9pt', color: '#0369a1' }}>பொருள்</th>
+                  <th style={{ borderRight: '1px solid #7dd3fc', width: '38px', textAlign: 'center', padding: '2px', fontWeight: 'bold', fontSize: '9pt', color: '#0369a1' }}>Unit</th>
+                  <th style={{ borderRight: '1px solid #7dd3fc', width: '58px', textAlign: 'right', padding: '2px 4px', fontWeight: 'bold', fontSize: '9pt', color: '#0369a1' }}>Rq. Qty</th>
+                  <th style={{ borderRight: '1px solid #7dd3fc', width: '52px', textAlign: 'center', padding: '2px', fontWeight: 'bold', fontSize: '9pt', color: '#0369a1' }}>Wast. Qty</th>
+                  <th style={{ width: '58px', textAlign: 'right', padding: '2px 4px', fontWeight: 'bold', fontSize: '9pt', color: '#0369a1' }}>To. Rq. Qty</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((row, rIdx) => {
+                  if (!row) {
+                    return (
+                      <tr key={`pad-${offsetIndex}-${rIdx}`} style={{ height: '22px', borderBottom: rIdx === rows.length - 1 ? 'none' : '1px solid #e0f2fe' }}>
+                        <td style={{ borderRight: '1px solid #e0f2fe', padding: '2px', textAlign: 'center' }}>&nbsp;</td>
+                        <td style={{ borderRight: '1px solid #e0f2fe', padding: '2px 6px' }}>&nbsp;</td>
+                        <td style={{ borderRight: '1px solid #e0f2fe', padding: '2px', textAlign: 'center' }}>&nbsp;</td>
+                        <td style={{ borderRight: '1px solid #e0f2fe', padding: '2px 4px' }}>&nbsp;</td>
+                        <td style={{ borderRight: '1px solid #e0f2fe', padding: '2px', textAlign: 'center' }}>&nbsp;</td>
+                        <td style={{ padding: '2px 4px' }}>&nbsp;</td>
+                      </tr>
+                    );
+                  }
 
-        return (
-          <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 9999, padding: '1rem' }}>
-            <div style={{ backgroundColor: '#ffffff', borderRadius: '12px', maxWidth: '950px', width: '100%', maxHeight: '92vh', display: 'flex', flexDirection: 'column', boxShadow: '0 25px 50px -12px rgba(0,0,0,0.25)' }}>
-              
-              {/* Modal Header */}
-              <div className="no-print" style={{ padding: '1rem 1.5rem', borderBottom: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', backgroundColor: '#f8fafc', borderRadius: '12px 12px 0 0' }}>
-                <div>
-                  <h3 style={{ margin: 0, fontSize: '1.2rem', color: '#0f172a', fontWeight: 'bold' }}>
-                    {contractorTitle}
-                  </h3>
-                  <span style={{ fontSize: '0.85rem', color: '#64748b' }}>
-                    Date: {formattedSelectedDate} | Total Diet: {totalDietPatientsCount} | Egg Count: {totalEggPatientsCount}
+                  const prevRow = rIdx > 0 ? rows[rIdx - 1] : null;
+                  const isUnitTransition = prevRow && prevRow.unit && row.unit && getUnitRank(prevRow.unit) !== getUnitRank(row.unit);
+
+                  const slNo = offsetIndex + rIdx + 1;
+                  const tamilName = cleanTamilName(row.itemName);
+                  const unitDisplay = formatUnitDisplay(row.unit);
+                  const reqQty = formatQty(row.requiredFormatted);
+                  const wastQty = row.wastageFormatted && parseFloat(row.wastageFormatted) > 0 ? formatQty(row.wastageFormatted) : '—';
+                  const toReqQty = formatQty(row.supplyFormatted);
+
+                  return (
+                    <tr
+                      key={row.itemId || `${offsetIndex}-${rIdx}`}
+                      style={{
+                        height: '22px',
+                        borderBottom: rIdx === rows.length - 1 ? 'none' : '1px solid #bae6fd',
+                        borderTop: isUnitTransition ? '2px dashed #0284c7' : undefined,
+                        backgroundColor: '#ffffff'
+                      }}
+                    >
+                      <td style={{ borderRight: '1px solid #bae6fd', textAlign: 'center', padding: '2px', fontWeight: '500', color: '#0f172a' }}>
+                        {slNo}
+                      </td>
+                      <td style={{ borderRight: '1px solid #bae6fd', textAlign: 'left', padding: '2px 6px', fontWeight: '600', color: '#0f172a', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={tamilName}>
+                        {tamilName}
+                      </td>
+                      <td style={{ borderRight: '1px solid #bae6fd', textAlign: 'center', padding: '2px', fontWeight: '500', color: '#0f172a' }}>
+                        {unitDisplay}
+                      </td>
+                      <td style={{ borderRight: '1px solid #bae6fd', textAlign: 'right', padding: '2px 5px', fontWeight: '500', color: '#0f172a' }}>
+                        {reqQty}
+                      </td>
+                      <td style={{ borderRight: '1px solid #bae6fd', textAlign: 'center', padding: '2px', color: wastQty !== '—' ? '#b45309' : '#64748b', fontWeight: wastQty !== '—' ? 'bold' : 'normal' }}>
+                        {wastQty}
+                      </td>
+                      <td style={{ textAlign: 'right', padding: '2px 5px', fontWeight: '700', color: '#0f172a' }}>
+                        {toReqQty}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          );
+        };
+
+        const renderContractorSection = (cCode, customTitle = null) => {
+          const cObj = contractorsList.find(c => c.code === cCode) || {
+            code: cCode,
+            name: cCode === 1 ? 'Srinivasan B' : (cCode === 2 ? 'Murugan A' : `Contractor ${cCode}`)
+          };
+          const displayName = customTitle || cObj.name || (cCode === 1 ? 'Srinivasan B' : (cCode === 2 ? 'Murugan A' : `Contractor ${cCode}`));
+
+          const rawItems = calculatedItems.filter(item => item.contractorId === cCode);
+          const items = [...rawItems].sort((a, b) => {
+            const rankA = getUnitRank(a.unit);
+            const rankB = getUnitRank(b.unit);
+            if (rankA !== rankB) return rankA - rankB;
+            return (a.serialNo || a.itemId || 0) - (b.serialNo || b.itemId || 0);
+          });
+
+          const leftItems = items.slice(0, 10);
+          const rightItems = items.slice(10, 20);
+
+          const paddedLeft = [...leftItems];
+          while (paddedLeft.length < 10) paddedLeft.push(null);
+
+          const paddedRight = [...rightItems];
+          while (paddedRight.length < 10) paddedRight.push(null);
+
+          return (
+            <div key={`contractor-block-${cCode}`} style={{ marginBottom: '4px', pageBreakInside: 'avoid' }}>
+              {/* Header */}
+              <div style={{ textAlign: 'center', marginBottom: '3px' }}>
+                <div style={{ fontSize: '1.25rem', fontWeight: '800', color: '#0f3b8c', lineHeight: 1.15 }}>
+                  அரசு மருத்துவமனை, விருத்தாசலம்
+                </div>
+                <div style={{ fontSize: '0.92rem', fontWeight: '700', color: '#1e3a8a', lineHeight: 1.15 }}>
+                  கடலூர் மாவட்டம்
+                </div>
+              </div>
+
+              {/* Title & Metadata Row */}
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '3px', fontSize: '0.85rem', fontWeight: 'bold', color: '#0f172a' }}>
+                <div style={{ minWidth: '120px' }}>
+                  தேதி : <span style={{ fontWeight: '800' }}>{formattedSelectedDate}</span>
+                </div>
+                <div style={{ border: '1.5px solid #0284c7', padding: '2px 10px', borderRadius: '4px', fontWeight: '800', fontSize: '0.92rem', color: '#0369a1', letterSpacing: '0.5px', backgroundColor: '#f0f9ff' }}>
+                  CONTRACTOR-WISE DIET REQUIREMENT
+                </div>
+                <div style={{ minWidth: '260px', textAlign: 'right', fontSize: '0.82rem' }}>
+                  மொத்த உணவு உண்ணும் நோயாளிகள் : <span style={{ fontWeight: '800' }}>{totalDietPatientsCount}</span> &nbsp;&nbsp; மொத்த முட்டை எண்ணிக்கை : <span style={{ fontWeight: '800' }}>{totalEggPatientsCount}</span>
+                </div>
+              </div>
+
+              {/* Contractor Blue Bar */}
+              <div style={{ backgroundColor: '#e0f2fe', border: '1.5px solid #0284c7', borderBottom: 'none', padding: '2px 8px', fontWeight: '800', fontSize: '0.9rem', color: '#0369a1' }}>
+                Contractor No.: {cCode} ({displayName})
+              </div>
+
+              {/* 2-Column Table Container */}
+              <div style={{ display: 'flex', width: '100%', border: '1.5px solid #0284c7', boxSizing: 'border-box' }}>
+                {/* Left Column (Sl.No 1-10) */}
+                <div style={{ width: '50%', borderRight: '1.5px solid #0284c7' }}>
+                  {renderContractorTableHalf(paddedLeft, 0)}
+                </div>
+                {/* Right Column (Sl.No 11-20) */}
+                <div style={{ width: '50%' }}>
+                  {renderContractorTableHalf(paddedRight, 10)}
+                </div>
+              </div>
+
+              {/* Bottom Summary Bar with Room for Signatures */}
+              <div style={{ display: 'flex', width: '100%', border: '1.5px solid #0284c7', borderTop: 'none', boxSizing: 'border-box', height: '28px' }}>
+                <div style={{ width: '50%', borderRight: '1.5px solid #0284c7', backgroundColor: '#ffffff' }}></div>
+                <div style={{ width: '50%', display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '2px 8px', backgroundColor: '#e0f2fe' }}>
+                  <span style={{ fontWeight: '800', fontSize: '0.88rem', color: '#0369a1' }}>
+                    Total Items : {items.length}
+                  </span>
+                  <span style={{ fontWeight: '800', fontSize: '0.88rem', color: '#dc2626', letterSpacing: '2px' }}>
+                    RC &nbsp;&nbsp; OS &nbsp;&nbsp; JAO/CMO
                   </span>
                 </div>
-                <div style={{ display: 'flex', gap: '0.75rem' }}>
+              </div>
+            </div>
+          );
+        };
+
+        const c1Obj = contractorsList.find(c => c.code === 1) || { code: 1, name: 'Srinivasan B' };
+        const c2Obj = contractorsList.find(c => c.code === 2) || { code: 2, name: 'Murugan A' };
+
+        return (
+          <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 9999, padding: '0.5rem' }}>
+            <div style={{ backgroundColor: '#ffffff', borderRadius: '12px', maxWidth: '1050px', width: '100%', maxHeight: '96vh', display: 'flex', flexDirection: 'column', boxShadow: '0 25px 50px -12px rgba(0,0,0,0.25)' }}>
+              
+              {/* Modal Toolbar (No-Print) */}
+              <div className="no-print" style={{ padding: '0.85rem 1.25rem', borderBottom: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', backgroundColor: '#f8fafc', borderRadius: '12px 12px 0 0', flexWrap: 'wrap', gap: '0.75rem' }}>
+                <div>
+                  <h3 style={{ margin: 0, fontSize: '1.15rem', color: '#0f172a', fontWeight: 'bold' }}>
+                    CONTRACTOR-WISE DIET REQUIREMENT
+                  </h3>
+                  <div style={{ fontSize: '0.82rem', color: '#64748b', marginTop: '2px' }}>
+                    Date: <strong>{formattedSelectedDate}</strong> | Total Diet: <strong>{totalDietPatientsCount}</strong> | Egg Count: <strong>{totalEggPatientsCount}</strong>
+                  </div>
+                  
+                  {/* View Mode Tabs */}
+                  <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap', marginTop: '0.5rem' }}>
+                    <button
+                      onClick={() => setContractorModalTab('BOTH')}
+                      style={{
+                        padding: '0.3rem 0.75rem',
+                        borderRadius: '6px',
+                        fontSize: '0.82rem',
+                        fontWeight: 'bold',
+                        cursor: 'pointer',
+                        border: '1.5px solid #0284c7',
+                        backgroundColor: contractorModalTab === 'BOTH' ? '#0284c7' : '#ffffff',
+                        color: contractorModalTab === 'BOTH' ? '#ffffff' : '#0369a1'
+                      }}
+                    >
+                      📑 Both Contractors (1 & 2) – A4 Sheet
+                    </button>
+                    <button
+                      onClick={() => setContractorModalTab('1')}
+                      style={{
+                        padding: '0.3rem 0.75rem',
+                        borderRadius: '6px',
+                        fontSize: '0.82rem',
+                        fontWeight: 'bold',
+                        cursor: 'pointer',
+                        border: '1.5px solid #2563eb',
+                        backgroundColor: contractorModalTab === '1' ? '#2563eb' : '#ffffff',
+                        color: contractorModalTab === '1' ? '#ffffff' : '#1d4ed8'
+                      }}
+                    >
+                      📄 Contractor 1 ({c1Obj.name || 'Srinivasan B'})
+                    </button>
+                    <button
+                      onClick={() => setContractorModalTab('2')}
+                      style={{
+                        padding: '0.3rem 0.75rem',
+                        borderRadius: '6px',
+                        fontSize: '0.82rem',
+                        fontWeight: 'bold',
+                        cursor: 'pointer',
+                        border: '1.5px solid #0284c7',
+                        backgroundColor: contractorModalTab === '2' ? '#0284c7' : '#ffffff',
+                        color: contractorModalTab === '2' ? '#ffffff' : '#0369a1'
+                      }}
+                    >
+                      📄 Contractor 2 ({c2Obj.name || 'Murugan A'})
+                    </button>
+                    <button
+                      onClick={() => setContractorModalTab('ALL')}
+                      style={{
+                        padding: '0.3rem 0.75rem',
+                        borderRadius: '6px',
+                        fontSize: '0.82rem',
+                        fontWeight: 'bold',
+                        cursor: 'pointer',
+                        border: '1.5px solid #475569',
+                        backgroundColor: contractorModalTab === 'ALL' ? '#475569' : '#ffffff',
+                        color: contractorModalTab === 'ALL' ? '#ffffff' : '#334155'
+                      }}
+                    >
+                      📑 All Items
+                    </button>
+                  </div>
+                </div>
+
+                {/* Action Buttons as circled in Image 1 */}
+                <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+                  <button 
+                    onClick={handleExportPdf}
+                    style={{
+                      backgroundColor: '#ffffff',
+                      color: '#dc2626',
+                      border: '2px solid #dc2626',
+                      borderRadius: '6px',
+                      padding: '0.45rem 0.9rem',
+                      fontWeight: '800',
+                      fontSize: '0.9rem',
+                      cursor: 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '0.35rem',
+                      boxShadow: '0 1px 3px rgba(220, 38, 38, 0.15)',
+                      transition: 'all 0.2s ease'
+                    }}
+                    title="Download PDF file"
+                  >
+                    PDF
+                  </button>
+
+                  <button 
+                    onClick={handleExportExcel}
+                    style={{
+                      backgroundColor: '#ffffff',
+                      color: '#dc2626',
+                      border: '2px solid #dc2626',
+                      borderRadius: '6px',
+                      padding: '0.45rem 0.9rem',
+                      fontWeight: '800',
+                      fontSize: '0.9rem',
+                      cursor: 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '0.35rem',
+                      boxShadow: '0 1px 3px rgba(220, 38, 38, 0.15)',
+                      transition: 'all 0.2s ease'
+                    }}
+                    title="Download Excel file (.xlsx)"
+                  >
+                    EXCEL
+                  </button>
+
                   <button 
                     onClick={executePrintContractorSheet}
                     className="btn btn-primary"
-                    style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', backgroundColor: '#2563eb', padding: '0.5rem 1.25rem', fontWeight: 'bold', fontSize: '0.95rem' }}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '0.4rem',
+                      backgroundColor: '#2563eb',
+                      color: '#ffffff',
+                      border: 'none',
+                      borderRadius: '6px',
+                      padding: '0.5rem 1.15rem',
+                      fontWeight: 'bold',
+                      fontSize: '0.95rem',
+                      cursor: 'pointer',
+                      boxShadow: '0 2px 4px rgba(37, 99, 235, 0.2)'
+                    }}
+                    title="Print A4 Portrait Sheet (or Save as PDF in browser dialog)"
                   >
                     🖨️ Print A4 Sheet
                   </button>
+
                   <button 
                     onClick={() => setActiveContractorModal(null)}
                     className="btn btn-outline"
-                    style={{ padding: '0.5rem 1rem', fontWeight: 600 }}
+                    style={{ padding: '0.5rem 0.9rem', fontWeight: 600, backgroundColor: '#ffffff', border: '1.5px solid #cbd5e1', borderRadius: '6px', cursor: 'pointer' }}
                   >
                     ✕ Close
                   </button>
                 </div>
               </div>
 
-              {/* Printable A4 Sheet Area */}
-              <div className="printable-contractor-sheet" style={{ padding: '2rem 2.5rem', overflowY: 'auto', flexGrow: 1, backgroundColor: '#ffffff' }}>
-                <div style={{ textAlign: 'center', marginBottom: '1.5rem', borderBottom: '2px solid #0f172a', paddingBottom: '1rem' }}>
-                  <h2 style={{ margin: '0 0 0.25rem 0', fontSize: '1.4rem', fontWeight: '800', letterSpacing: '0.5px', color: '#0f172a' }}>
-                    GOVERNMENT HOSPITAL, VIRUDHACHALAM
-                  </h2>
-                  <h4 style={{ margin: '0 0 0.5rem 0', fontSize: '1.05rem', fontWeight: '600', color: '#334155' }}>
-                    CUDDALORE DISTRICT
-                  </h4>
-                  <h3 style={{ margin: '0.5rem 0 0.25rem 0', fontSize: '1.2rem', fontWeight: '700', textDecoration: 'underline', color: '#1e3a8a' }}>
-                    DAILY DIET REQUIREMENT
-                  </h3>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '1rem', fontSize: '1rem', fontWeight: '600', color: '#1e293b', flexWrap: 'wrap', gap: '0.5rem' }}>
-                    <span>Date: <strong>{formattedSelectedDate}</strong></span>
-                    <span>Total Diet Patients: <strong>{totalDietPatientsCount}</strong></span>
-                    <span>Total Egg Count: <strong>{totalEggPatientsCount}</strong></span>
-                    <span>Contractor No.: <strong>{contractorNoDisplay}</strong></span>
-                  </div>
-                </div>
+              {/* Printable A4 Sheet Area matching Image 2 exactly */}
+              <div className="printable-contractor-sheet" style={{ padding: '1rem 1.25rem', overflowY: 'auto', flexGrow: 1, backgroundColor: '#ffffff' }}>
+                
+                {/* 2-in-1 View (Both Contractor 1 and Contractor 2 on single page) */}
+                {contractorModalTab === 'BOTH' && (
+                  <div>
+                    {renderContractorSection(1)}
+                    
+                    {/* Dotted Cut Line Separator */}
+                    <div style={{ display: 'flex', alignItems: 'center', margin: '4px 0', gap: '8px', color: '#0284c7' }}>
+                      <span style={{ fontSize: '0.85rem' }}>✂</span>
+                      <div style={{ flex: 1, borderBottom: '1.5px dashed #0284c7' }}></div>
+                      <span style={{ fontSize: '0.85rem' }}>✂</span>
+                    </div>
 
-                {/* Items Table with Exact Wastage Calculation */}
-                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.95rem', marginBottom: '2.5rem' }}>
-                  <thead>
-                    <tr style={{ backgroundColor: '#f1f5f9', borderBottom: '2px solid #0f172a' }}>
-                      <th style={{ border: '1px solid #64748b', padding: '0.6rem 0.5rem', textAlign: 'center', width: '50px' }}>Sl.No</th>
-                      <th style={{ border: '1px solid #64748b', padding: '0.6rem 0.75rem', textAlign: 'left' }}>உணவுப்பொருள் (Food Item)</th>
-                      <th style={{ border: '1px solid #64748b', padding: '0.6rem 0.75rem', textAlign: 'center' }}>ஒருவருக்கான அளவு (Per Person)</th>
-                      <th style={{ border: '1px solid #64748b', padding: '0.6rem 0.75rem', textAlign: 'center' }}>Diet Count</th>
-                      <th style={{ border: '1px solid #64748b', padding: '0.6rem 0.75rem', textAlign: 'right' }}>தேவையான அளவு (Required)</th>
-                      <th style={{ border: '1px solid #64748b', padding: '0.6rem 0.75rem', textAlign: 'center' }}>கழிவு (Wastage)</th>
-                      <th style={{ border: '1px solid #64748b', padding: '0.6rem 0.75rem', textAlign: 'right', fontWeight: 'bold' }}>வழங்க வேண்டிய அளவு (To be Supplied)</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {calculatedItems
-                      .filter(item => activeContractorModal === 'ALL' ? true : item.contractorId === activeContractorModal)
-                      .map((row, idx) => (
-                        <tr key={row.itemId || idx} style={{ borderBottom: '1px solid #94a3b8' }}>
-                          <td style={{ border: '1px solid #94a3b8', padding: '0.55rem 0.5rem', textAlign: 'center', fontWeight: '500' }}>{idx + 1}</td>
-                          <td style={{ border: '1px solid #94a3b8', padding: '0.55rem 0.75rem', fontWeight: '600' }}>
-                            {row.itemName} <span style={{ fontSize: '0.85rem', color: '#475569', fontWeight: 'normal' }}>({row.itemNameEn})</span>
-                          </td>
-                          <td style={{ border: '1px solid #94a3b8', padding: '0.55rem 0.75rem', textAlign: 'center' }}>
-                            {(row.unit === 'Nos' || row.unit === 'No') ? `${row.perPersonQty} No` : `${row.perPersonQty} ${row.unit}`}
-                          </td>
-                          <td style={{ border: '1px solid #94a3b8', padding: '0.55rem 0.75rem', textAlign: 'center', fontWeight: '600' }}>
-                            {row.count}
-                          </td>
-                          <td style={{ border: '1px solid #94a3b8', padding: '0.55rem 0.75rem', textAlign: 'right', fontWeight: '500' }}>
-                            {row.requiredFormatted} {row.unit}
-                          </td>
-                          <td style={{ border: '1px solid #94a3b8', padding: '0.55rem 0.75rem', textAlign: 'center', color: row.wastageFraction !== '—' ? '#b45309' : '#64748b', fontWeight: row.wastageFraction !== '—' ? 'bold' : 'normal' }}>
-                            {row.wastageFraction !== '—' ? `${row.wastageFraction} (${row.wastageFormatted} ${row.unit})` : '—'}
-                          </td>
-                          <td style={{ border: '1px solid #94a3b8', padding: '0.55rem 0.75rem', textAlign: 'right', fontWeight: 'bold', fontSize: '1rem', color: '#0f172a', backgroundColor: '#fafafa' }}>
-                            {row.supplyFormatted} {row.unit}
-                          </td>
-                        </tr>
-                      ))}
-                  </tbody>
-                </table>
+                    {renderContractorSection(2)}
+                  </div>
+                )}
 
-                {/* Official 4-Signature Block as Specified */}
-                <div style={{ marginTop: '4rem', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', fontSize: '0.95rem', fontWeight: 'bold', color: '#0f172a', pageBreakInside: 'avoid' }}>
-                  <div style={{ textAlign: 'center', width: '22%' }}>
-                    <div style={{ borderBottom: '1.5px dotted #000', marginBottom: '0.5rem', height: '30px' }}></div>
-                    <span>Prepared By</span>
+                {/* Single Contractor 1 View */}
+                {contractorModalTab === '1' && (
+                  <div>
+                    {renderContractorSection(1)}
                   </div>
-                  <div style={{ textAlign: 'center', width: '22%' }}>
-                    <div style={{ borderBottom: '1.5px dotted #000', marginBottom: '0.5rem', height: '30px' }}></div>
-                    <span>Checked By</span>
+                )}
+
+                {/* Single Contractor 2 View */}
+                {contractorModalTab === '2' && (
+                  <div>
+                    {renderContractorSection(2)}
                   </div>
-                  <div style={{ textAlign: 'center', width: '22%' }}>
-                    <div style={{ borderBottom: '1.5px dotted #000', marginBottom: '0.5rem', height: '30px' }}></div>
-                    <span>Hospital Seal</span>
+                )}
+
+                {/* All Items / Other Contractors View */}
+                {contractorModalTab !== 'BOTH' && contractorModalTab !== '1' && contractorModalTab !== '2' && (
+                  <div>
+                    {contractorModalTab === 'ALL' ? (
+                      <div>
+                        {renderContractorSection(1)}
+                        <div style={{ display: 'flex', alignItems: 'center', margin: '4px 0', gap: '8px', color: '#0284c7' }}>
+                          <span style={{ fontSize: '0.85rem' }}>✂</span>
+                          <div style={{ flex: 1, borderBottom: '1.5px dashed #0284c7' }}></div>
+                          <span style={{ fontSize: '0.85rem' }}>✂</span>
+                        </div>
+                        {renderContractorSection(2)}
+                      </div>
+                    ) : (
+                      renderContractorSection(parseInt(contractorModalTab, 10) || 1)
+                    )}
                   </div>
-                  <div style={{ textAlign: 'center', width: '25%' }}>
-                    <div style={{ borderBottom: '1.5px dotted #000', marginBottom: '0.5rem', height: '30px' }}></div>
-                    <span>{activeContractorModal === 'ALL' ? 'Contractor Signature' : `${currentContractorObj?.name || 'Contractor'} Signature`}</span>
-                  </div>
-                </div>
+                )}
+
               </div>
 
             </div>
@@ -1064,22 +1566,40 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
           body * {
             visibility: hidden !important;
           }
-          .printable-diet-area, 
-          .printable-diet-area *,
-          .printable-contractor-sheet, 
-          .printable-contractor-sheet * {
-            visibility: visible !important;
-          }
-          .printable-diet-area {
-            position: absolute !important;
-            left: 0 !important;
-            top: 0 !important;
-            width: 100% !important;
-            margin: 0 !important;
-            padding: 10mm !important;
-            background-color: white !important;
-            z-index: 999999 !important;
-          }
+          ${activeContractorModal ? `
+            .printable-contractor-sheet, 
+            .printable-contractor-sheet * {
+              visibility: visible !important;
+            }
+            .printable-contractor-sheet {
+              position: absolute !important;
+              left: 0 !important;
+              top: 0 !important;
+              width: 100% !important;
+              margin: 0 !important;
+              padding: 4mm 6mm !important;
+              background-color: white !important;
+              z-index: 999999 !important;
+              box-sizing: border-box !important;
+              -webkit-print-color-adjust: exact !important;
+              print-color-adjust: exact !important;
+            }
+          ` : `
+            .printable-diet-area, 
+            .printable-diet-area * {
+              visibility: visible !important;
+            }
+            .printable-diet-area {
+              position: absolute !important;
+              left: 0 !important;
+              top: 0 !important;
+              width: 100% !important;
+              margin: 0 !important;
+              padding: 8mm !important;
+              background-color: white !important;
+              z-index: 999999 !important;
+            }
+          `}
           .printable-diet-area input,
           .printable-diet-area select {
             border: none !important;
@@ -1089,23 +1609,12 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
             -moz-appearance: none !important;
             appearance: none !important;
           }
-          .printable-contractor-sheet {
-            position: fixed !important;
-            left: 0 !important;
-            top: 0 !important;
-            width: 100% !important;
-            height: 100% !important;
-            margin: 0 !important;
-            padding: 15mm !important;
-            background-color: white !important;
-            z-index: 999999 !important;
-          }
           .no-print {
             display: none !important;
           }
           @page {
             size: A4 portrait;
-            margin: 10mm;
+            margin: 4mm 6mm;
           }
         }
       `}</style>
