@@ -661,8 +661,11 @@ export default function FoodItemSupplierModal({
     );
   };
 
-  // Handle Reset button click: When locked, strictly mandate OTP authorization with Date, Time, and Password!
+  // Handle Reset button click: When clicked, first ask "செய்யட்டுமா? you are sure?", then verify OTP authorization with Date, Time, and Password!
   const handleInitiateReset = () => {
+    if (!window.confirm('செய்யட்டுமா? you are sure?')) {
+      return;
+    }
     setResetOtpInput('');
     setResetOtpError('');
     setShowResetAuthModal(true);
@@ -2336,6 +2339,26 @@ export default function FoodItemSupplierModal({
             {/* Body */}
             <div style={{ padding: '1.5rem' }}>
               
+              {/* Question Banner requested by user: "செய்யட்டுமா? you are sure?" */}
+              <div
+                style={{
+                  backgroundColor: '#fef2f2',
+                  border: '2px dashed #ef4444',
+                  borderRadius: '10px',
+                  padding: '0.85rem 1rem',
+                  marginBottom: '1.25rem',
+                  textAlign: 'center',
+                  boxShadow: '0 2px 4px rgba(239, 68, 68, 0.1)'
+                }}
+              >
+                <div style={{ fontSize: '1.15rem', fontWeight: 900, color: '#b91c1c', letterSpacing: '0.3px' }}>
+                  ❓ செய்யட்டுமா? you are sure?
+                </div>
+                <div style={{ fontSize: '0.8rem', color: '#7f1d1d', marginTop: '3px', fontWeight: 600 }}>
+                  தொழிற்சாலை முன்னிருப்பு நிலைக்கு மீட்டமைக்க உறுதியாக விரும்புகிறீர்களா?
+                </div>
+              </div>
+
               {/* DATE & TIME & EMAIL INFO BOX */}
               <div
                 style={{
