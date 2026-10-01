@@ -13,7 +13,7 @@ const formatCurrency = (amt) => {
   return '₹' + Math.round(Number(amt) || 0).toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 0 });
 };
 
-export const formatStageRdDate = (val) => {
+export const formatStageDateOnly = (val) => {
   if (!val) return '';
   const s = String(val).trim();
   if (!s || s.toUpperCase() === 'NIL' || s.toUpperCase() === 'NULL' || s === '—') {
@@ -24,63 +24,71 @@ export const formatStageRdDate = (val) => {
     const day = parts[2].padStart(2, '0');
     const month = parts[1].padStart(2, '0');
     const year = parts[0];
-    return `Rd (${day}/${month}/${year})`;
+    return `${day}/${month}/${year}`;
   }
   const dotMatch = s.match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})/);
   if (dotMatch) {
     const day = dotMatch[1].padStart(2, '0');
     const month = dotMatch[2].padStart(2, '0');
     const year = dotMatch[3];
-    return `Rd (${day}/${month}/${year})`;
+    return `${day}/${month}/${year}`;
   }
   const m = s.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})/);
   if (m) {
     const day = m[1].padStart(2, '0');
     const month = m[2].padStart(2, '0');
     const year = m[3];
-    return `Rd (${day}/${month}/${year})`;
+    return `${day}/${month}/${year}`;
   }
   return '';
 };
 
-export const getBillRdBadgeDate = (bill, stage = '') => {
-  if (!bill) return 'Rd (dd/mm/yyyy)';
+export const getBillRdBadge = (bill, stage = 'RC') => {
+  if (!bill) return `✓ Rd (dd/mm/yyyy)- ${stage}`;
   const sKey = String(stage || '').toUpperCase().trim();
 
   let stageDate = '';
+  let stageLabel = stage || 'RC';
 
   if (sKey === 'RC' || sKey.includes('RECORD')) {
+    stageLabel = 'RC';
     const raw = bill.recordClerkReceivedAt || bill.recordClerkRdDate || bill.rcReceivedAt || bill.rcDate || bill.receivedDate || bill.createdAt;
-    stageDate = formatStageRdDate(raw);
+    stageDate = formatStageDateOnly(raw);
   } else if (sKey === 'A1' || sKey === 'B1' || sKey.includes('ASSISTANT-1') || sKey.includes('ASSISTANT_1')) {
+    stageLabel = 'A1';
     const raw = bill.b1ReceivedAt || bill.a1Date || bill.assistant1ReceivedAt || bill.assistantRdDate || bill.operatingDate || bill.forwardedAt || bill.updatedAt;
-    stageDate = formatStageRdDate(raw);
+    stageDate = formatStageDateOnly(raw);
   } else if (sKey === 'A2' || sKey === 'B2' || sKey.includes('ASSISTANT-2') || sKey.includes('ASSISTANT_2')) {
+    stageLabel = 'A2';
     const raw = bill.b2ReceivedAt || bill.a2Date || bill.assistant2ReceivedAt || bill.assistantRdDate || bill.operatingDate || bill.forwardedAt || bill.updatedAt;
-    stageDate = formatStageRdDate(raw);
+    stageDate = formatStageDateOnly(raw);
   } else if (sKey === 'A3' || sKey === 'B3' || sKey.includes('ASSISTANT-3') || sKey.includes('ASSISTANT_3')) {
+    stageLabel = 'A3';
     const raw = bill.b3ReceivedAt || bill.a3Date || bill.assistant3ReceivedAt || bill.assistantRdDate || bill.operatingDate || bill.forwardedAt || bill.updatedAt;
-    stageDate = formatStageRdDate(raw);
+    stageDate = formatStageDateOnly(raw);
   } else if (sKey === 'CMCHIS' || sKey === 'A4' || sKey.includes('CMCHIS')) {
+    stageLabel = 'CMCHIS';
     const raw = bill.cmchisReceivedAt || bill.cmchisDate || bill.assistant4ReceivedAt || bill.assistantRdDate || bill.operatingDate || bill.forwardedAt || bill.updatedAt;
-    stageDate = formatStageRdDate(raw);
+    stageDate = formatStageDateOnly(raw);
   } else if (sKey === 'SUPERINTENDENT' || sKey === 'OS' || sKey.includes('SUPERINTENDENT') || sKey.includes('VERIFIER')) {
+    stageLabel = 'OS';
     const raw = bill.superintendentReceivedAt || bill.superintendentRdDate || bill.osReceivedAt || bill.osDate || bill.superintendentDate || bill.operatingDate || bill.updatedAt;
-    stageDate = formatStageRdDate(raw);
+    stageDate = formatStageDateOnly(raw);
   } else if (sKey === 'JAO' || sKey.includes('JAO') || sKey.includes('APPROVAL')) {
+    stageLabel = 'JAO';
     const raw = bill.jaoReceivedAt || bill.jaoRdDate || bill.paidDate || bill.jaoDate || bill.operatingDate || bill.updatedAt;
-    stageDate = formatStageRdDate(raw);
+    stageDate = formatStageDateOnly(raw);
   } else if (sKey.startsWith('SO') || sKey.includes('STOCK')) {
+    stageLabel = 'SO';
     const raw = bill.stockOfficerRdDate || bill.stock1ReceivedAt || bill.stock2ReceivedAt || bill.stock3ReceivedAt || bill.stock4ReceivedAt || bill.stock5ReceivedAt || bill.stockReceivedAt;
-    stageDate = formatStageRdDate(raw);
+    stageDate = formatStageDateOnly(raw);
   }
 
-  if (stageDate) return stageDate;
-
-  // Fallback to general received date or invoice date
-  const fallback = formatStageRdDate(bill.receivedDate || bill.createdAt || bill.invoiceDate);
-  return fallback || 'Rd (dd/mm/yyyy)';
+  const d = stageDate || formatStageDateOnly(bill.receivedDate || bill.createdAt || bill.invoiceDate) || 'dd/mm/yyyy';
+  return `✓ Rd (${d})- ${stageLabel}`;
 };
+
+export const getBillRdBadgeDate = getBillRdBadge;
 
 const formatHumanStatus = (status, pendingPaid, bill = null) => {
   if (!status && !pendingPaid) return '⏳ Pending';
@@ -98,28 +106,28 @@ const formatHumanStatus = (status, pendingPaid, bill = null) => {
   }
 
   if (s === 'FORWARDED_TO_JAO' || s.includes('JAO')) {
-    return `✓ Received from JAO ${getBillRdBadgeDate(bill, 'JAO')}`;
+    return getBillRdBadge(bill, 'JAO');
   }
   if (s === 'FORWARDED_TO_OS_VERIFIER' || s === 'FORWARDED_TO_OS' || s === 'FORWARDED_TO_SUPERINTENDENT' || s.includes('SUPERINTENDENT')) {
-    return `✓ Received from Superintendent ${getBillRdBadgeDate(bill, 'SUPERINTENDENT')}`;
+    return getBillRdBadge(bill, 'OS');
   }
   if (s === 'FORWARDED_TO_CMCHIS' || s === 'FORWARDED_TO_A4') {
-    return `✓ Received from CMCHIS ${getBillRdBadgeDate(bill, 'CMCHIS')}`;
+    return getBillRdBadge(bill, 'CMCHIS');
   }
   if (s === 'FORWARDED_TO_A1') {
-    return `✓ Received from Assistant-1 ${getBillRdBadgeDate(bill, 'A1')}`;
+    return getBillRdBadge(bill, 'A1');
   }
   if (s === 'FORWARDED_TO_A2') {
-    return `✓ Received from Assistant-2 ${getBillRdBadgeDate(bill, 'A2')}`;
+    return getBillRdBadge(bill, 'A2');
   }
   if (s === 'FORWARDED_TO_A3') {
-    return `✓ Received from Assistant-3 ${getBillRdBadgeDate(bill, 'A3')}`;
+    return getBillRdBadge(bill, 'A3');
   }
   if (s === 'FORWARDED_TO_RECORD_CLERK' || s === 'FORWARDED_TO_RC' || s === 'FORWARDED_TO_DISTRIBUTE' || s.includes('DISTRIBUTE') || s.includes('RECORD_CLERK')) {
-    return `✓ Received from Record Clerk ${getBillRdBadgeDate(bill, 'RC')}`;
+    return getBillRdBadge(bill, 'RC');
   }
   if (s.startsWith('FORWARDED_TO_SO') || s.includes('STOCK')) {
-    return `✓ Received from Stock Officer ${getBillRdBadgeDate(bill, 'SO')}`;
+    return getBillRdBadge(bill, 'SO');
   }
   if (s === 'ACTIVE' || s === 'PENDING') {
     return '⏳ Pending';

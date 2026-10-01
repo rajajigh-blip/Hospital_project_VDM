@@ -161,7 +161,7 @@ const formatStatusRdDate = (bill) => {
   return `NIL-${shortName}`;
 };
 
-export const formatStageRdDate = (val) => {
+export const formatStageDateOnly = (val) => {
   if (!val) return '';
   const s = String(val).trim();
   if (!s || s.toUpperCase() === 'NIL' || s.toUpperCase() === 'NULL' || s === '—') {
@@ -172,63 +172,71 @@ export const formatStageRdDate = (val) => {
     const day = parts[2].padStart(2, '0');
     const month = parts[1].padStart(2, '0');
     const year = parts[0];
-    return `Rd (${day}/${month}/${year})`;
+    return `${day}/${month}/${year}`;
   }
   const dotMatch = s.match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})/);
   if (dotMatch) {
     const day = dotMatch[1].padStart(2, '0');
     const month = dotMatch[2].padStart(2, '0');
     const year = dotMatch[3];
-    return `Rd (${day}/${month}/${year})`;
+    return `${day}/${month}/${year}`;
   }
   const m = s.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})/);
   if (m) {
     const day = m[1].padStart(2, '0');
     const month = m[2].padStart(2, '0');
     const year = m[3];
-    return `Rd (${day}/${month}/${year})`;
+    return `${day}/${month}/${year}`;
   }
   return '';
 };
 
-export const getBillRdBadgeDate = (bill, stage = '') => {
-  if (!bill) return 'Rd (dd/mm/yyyy)';
+export const getBillRdBadge = (bill, stage = 'RC') => {
+  if (!bill) return `✓ Rd (dd/mm/yyyy)- ${stage}`;
   const sKey = String(stage || '').toUpperCase().trim();
 
   let stageDate = '';
+  let stageLabel = stage || 'RC';
 
   if (sKey === 'RC' || sKey.includes('RECORD')) {
+    stageLabel = 'RC';
     const raw = bill.recordClerkReceivedAt || bill.recordClerkRdDate || bill.rcReceivedAt || bill.rcDate || bill.receivedDate || bill.createdAt;
-    stageDate = formatStageRdDate(raw);
+    stageDate = formatStageDateOnly(raw);
   } else if (sKey === 'A1' || sKey === 'B1' || sKey.includes('ASSISTANT-1') || sKey.includes('ASSISTANT_1')) {
+    stageLabel = 'A1';
     const raw = bill.b1ReceivedAt || bill.a1Date || bill.assistant1ReceivedAt || bill.assistantRdDate || bill.operatingDate || bill.forwardedAt || bill.updatedAt;
-    stageDate = formatStageRdDate(raw);
+    stageDate = formatStageDateOnly(raw);
   } else if (sKey === 'A2' || sKey === 'B2' || sKey.includes('ASSISTANT-2') || sKey.includes('ASSISTANT_2')) {
+    stageLabel = 'A2';
     const raw = bill.b2ReceivedAt || bill.a2Date || bill.assistant2ReceivedAt || bill.assistantRdDate || bill.operatingDate || bill.forwardedAt || bill.updatedAt;
-    stageDate = formatStageRdDate(raw);
+    stageDate = formatStageDateOnly(raw);
   } else if (sKey === 'A3' || sKey === 'B3' || sKey.includes('ASSISTANT-3') || sKey.includes('ASSISTANT_3')) {
+    stageLabel = 'A3';
     const raw = bill.b3ReceivedAt || bill.a3Date || bill.assistant3ReceivedAt || bill.assistantRdDate || bill.operatingDate || bill.forwardedAt || bill.updatedAt;
-    stageDate = formatStageRdDate(raw);
+    stageDate = formatStageDateOnly(raw);
   } else if (sKey === 'CMCHIS' || sKey === 'A4' || sKey.includes('CMCHIS')) {
+    stageLabel = 'CMCHIS';
     const raw = bill.cmchisReceivedAt || bill.cmchisDate || bill.assistant4ReceivedAt || bill.assistantRdDate || bill.operatingDate || bill.forwardedAt || bill.updatedAt;
-    stageDate = formatStageRdDate(raw);
+    stageDate = formatStageDateOnly(raw);
   } else if (sKey === 'SUPERINTENDENT' || sKey === 'OS' || sKey.includes('SUPERINTENDENT') || sKey.includes('VERIFIER')) {
+    stageLabel = 'OS';
     const raw = bill.superintendentReceivedAt || bill.superintendentRdDate || bill.osReceivedAt || bill.osDate || bill.superintendentDate || bill.operatingDate || bill.updatedAt;
-    stageDate = formatStageRdDate(raw);
+    stageDate = formatStageDateOnly(raw);
   } else if (sKey === 'JAO' || sKey.includes('JAO') || sKey.includes('APPROVAL')) {
+    stageLabel = 'JAO';
     const raw = bill.jaoReceivedAt || bill.jaoRdDate || bill.paidDate || bill.jaoDate || bill.operatingDate || bill.updatedAt;
-    stageDate = formatStageRdDate(raw);
+    stageDate = formatStageDateOnly(raw);
   } else if (sKey.startsWith('SO') || sKey.includes('STOCK')) {
+    stageLabel = 'SO';
     const raw = bill.stockOfficerRdDate || bill.stock1ReceivedAt || bill.stock2ReceivedAt || bill.stock3ReceivedAt || bill.stock4ReceivedAt || bill.stock5ReceivedAt || bill.stockReceivedAt;
-    stageDate = formatStageRdDate(raw);
+    stageDate = formatStageDateOnly(raw);
   }
 
-  if (stageDate) return stageDate;
-
-  // Fallback to general received date or invoice date
-  const fallback = formatStageRdDate(bill.receivedDate || bill.createdAt || bill.invoiceDate);
-  return fallback || 'Rd (dd/mm/yyyy)';
+  const d = stageDate || formatStageDateOnly(bill.receivedDate || bill.createdAt || bill.invoiceDate) || 'dd/mm/yyyy';
+  return `✓ Rd (${d})- ${stageLabel}`;
 };
+
+export const getBillRdBadgeDate = getBillRdBadge;
 
 const PUSHBACK_DASHBOARD_OPTIONS = [
   { id: 'A1', label: 'Assistant-1 (A1)', stage: 'ASSISTANT_1' },
@@ -2203,7 +2211,8 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
               const arr = Array.isArray(d) ? d : (d.content || d._embedded?.newBillDetails || d.data || []);
               return arr.map(item => ({
                 ...item,
-                _isDirectSectionBill: true,
+                _isDirectSectionBill: src !== 'MASTER',
+                currentStageTable: src,
                 assistantTypeSource: item.assistantTypeSource || src,
                 sourceAssistant: item.sourceAssistant || src,
                 targetAssistant: item.targetAssistant || src
@@ -2213,24 +2222,38 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
             }
           };
 
-          const sources = ['A1', 'A2', 'A3', 'A4', 'RC', 'OS', 'JAO', 'MASTER'];
+          const sources = ['MASTER', 'A1', 'A2', 'A3', 'A4', 'RC', 'OS', 'JAO'];
           const lists = await Promise.all(results.map((r, i) => parseRes(r, sources[i])));
           const flatList = lists.flat();
 
+          const masterBills = flatList.filter(b => b.currentStageTable === 'MASTER');
+          const sectionBills = flatList.filter(b => b.currentStageTable !== 'MASTER');
+
           const dedupMap = new Map();
-          flatList.forEach(b => {
+          // First add all master records
+          masterBills.forEach(b => {
             if (!b) return;
             const reg = b.billRegisterNo ? String(b.billRegisterNo).trim() : '';
-            const inv = b.invoiceNo ? String(b.invoiceNo).trim() : '';
-            const comp = (b.companyNameAndAddress || b.companyName || '').trim();
-            const idKey = b.id != null ? String(b.id) : '';
-            const key = reg || (inv && comp ? `${inv}_${comp}` : (inv || idKey));
+            const key = reg || (b.id != null ? `id_${b.id}` : null);
+            if (key) dedupMap.set(key, b);
+          });
+          // Now section bills (RC, A1, A2, A3, A4, OS, JAO) override and stamp the exact live table
+          sectionBills.forEach(b => {
+            if (!b) return;
+            const reg = b.billRegisterNo ? String(b.billRegisterNo).trim() : '';
+            const key = reg || (b.id != null ? `id_${b.id}` : null);
             if (!key) return;
-            if (!dedupMap.has(key)) {
-              dedupMap.set(key, b);
-            } else {
+            if (dedupMap.has(key)) {
               const existing = dedupMap.get(key);
-              dedupMap.set(key, { ...existing, ...b, assistantTypeSource: existing.assistantTypeSource || b.assistantTypeSource });
+              dedupMap.set(key, {
+                ...existing,
+                ...b,
+                currentStageTable: b.currentStageTable,
+                assistantTypeSource: b.assistantTypeSource,
+                sourceAssistant: b.sourceAssistant || existing.sourceAssistant
+              });
+            } else {
+              dedupMap.set(key, b);
             }
           });
           cleanData = Array.from(dedupMap.values());
@@ -7651,35 +7674,35 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                             </span>
                           ) : (bill.status === 'FORWARDED_TO_DISTRIBUTE' || bill.status === 'FORWARDED_TO_RC' || bill.status === 'FORWARDED_TO_RECORD_CLERK' || assistantType === 'RC') ? (
                             <span style={{ backgroundColor: '#f0fdf4', color: '#166534', border: '1px solid #bbf7d0', padding: '0.25rem 0.6rem', borderRadius: '9999px', fontSize: '0.75rem', fontWeight: '700', whiteSpace: 'nowrap', display: 'inline-block', width: 'fit-content' }}>
-                              ✓ Received from Record Clerk {getBillRdBadgeDate(bill, 'RC')}
+                              {getBillRdBadge(bill, 'RC')}
                             </span>
                           ) : (bill.status === 'FORWARDED_TO_A1') ? (
                             <span style={{ backgroundColor: '#eff6ff', color: '#1e40af', border: '1px solid #bfdbfe', padding: '0.25rem 0.6rem', borderRadius: '9999px', fontSize: '0.75rem', fontWeight: '700', whiteSpace: 'nowrap', display: 'inline-block', width: 'fit-content' }}>
-                              ✓ Received from Assistant-1 {getBillRdBadgeDate(bill, 'A1')}
+                              {getBillRdBadge(bill, 'A1')}
                             </span>
                           ) : (bill.status === 'FORWARDED_TO_A2') ? (
                             <span style={{ backgroundColor: '#eff6ff', color: '#1e40af', border: '1px solid #bfdbfe', padding: '0.25rem 0.6rem', borderRadius: '9999px', fontSize: '0.75rem', fontWeight: '700', whiteSpace: 'nowrap', display: 'inline-block', width: 'fit-content' }}>
-                              ✓ Received from Assistant-2 {getBillRdBadgeDate(bill, 'A2')}
+                              {getBillRdBadge(bill, 'A2')}
                             </span>
                           ) : (bill.status === 'FORWARDED_TO_A3') ? (
                             <span style={{ backgroundColor: '#eff6ff', color: '#1e40af', border: '1px solid #bfdbfe', padding: '0.25rem 0.6rem', borderRadius: '9999px', fontSize: '0.75rem', fontWeight: '700', whiteSpace: 'nowrap', display: 'inline-block', width: 'fit-content' }}>
-                              ✓ Received from Assistant-3 {getBillRdBadgeDate(bill, 'A3')}
+                              {getBillRdBadge(bill, 'A3')}
                             </span>
                           ) : (bill.status === 'FORWARDED_TO_CMCHIS' || bill.status === 'FORWARDED_TO_A4') ? (
                             <span style={{ backgroundColor: '#eff6ff', color: '#1e40af', border: '1px solid #bfdbfe', padding: '0.25rem 0.6rem', borderRadius: '9999px', fontSize: '0.75rem', fontWeight: '700', whiteSpace: 'nowrap', display: 'inline-block', width: 'fit-content' }}>
-                              ✓ Received from CMCHIS {getBillRdBadgeDate(bill, 'CMCHIS')}
+                              {getBillRdBadge(bill, 'CMCHIS')}
                             </span>
                           ) : (bill.status === 'FORWARDED_TO_OS' || bill.status === 'FORWARDED_TO_OS_VERIFIER' || bill.status === 'FORWARDED_TO_SUPERINTENDENT') ? (
                             <span style={{ backgroundColor: '#f5f3ff', color: '#6b21a8', border: '1px solid #d8b4fe', padding: '0.25rem 0.6rem', borderRadius: '9999px', fontSize: '0.75rem', fontWeight: '700', whiteSpace: 'nowrap', display: 'inline-block', width: 'fit-content' }}>
-                              ✓ Received from Superintendent {getBillRdBadgeDate(bill, 'SUPERINTENDENT')}
+                              {getBillRdBadge(bill, 'OS')}
                             </span>
                           ) : (bill.status === 'FORWARDED_TO_JAO') ? (
                             <span style={{ backgroundColor: '#e0e7ff', color: '#3730a3', border: '1px solid #bfdbfe', padding: '0.25rem 0.6rem', borderRadius: '9999px', fontSize: '0.75rem', fontWeight: '700', whiteSpace: 'nowrap', display: 'inline-block', width: 'fit-content' }}>
-                              ✓ Received from JAO {getBillRdBadgeDate(bill, 'JAO')}
+                              {getBillRdBadge(bill, 'JAO')}
                             </span>
                           ) : (bill.status?.startsWith('FORWARDED_TO_SO') || bill.status?.includes('STOCK')) ? (
                             <span style={{ backgroundColor: '#fef3c7', color: '#92400e', border: '1px solid #fde68a', padding: '0.25rem 0.6rem', borderRadius: '9999px', fontSize: '0.75rem', fontWeight: '700', whiteSpace: 'nowrap', display: 'inline-block', width: 'fit-content' }}>
-                              ✓ Received from Stock Officer {getBillRdBadgeDate(bill, 'SO')}
+                              {getBillRdBadge(bill, 'SO')}
                             </span>
                           ) : null}
 

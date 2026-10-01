@@ -122,16 +122,29 @@ export default function JaoSectionDashboard({
     setIsLoadingLive(true);
     try {
       const endpoints = ['A1', 'A2', 'A3', 'A4', 'RC', 'OS', 'JAO'];
-      const responses = await Promise.allSettled(
-        endpoints.map(ep => fetch(`${API_BASE_URL}/api/assistant-tables/${ep}`).then(r => r.json()))
-      );
+      const responses = await Promise.allSettled([
+        fetch(`${API_BASE_URL}/api/bills/master?size=10000`).then(r => r.json()),
+        ...endpoints.map(ep => fetch(`${API_BASE_URL}/api/assistant-tables/${ep}`).then(r => r.json()))
+      ]);
+
+      const masterRes = responses[0];
+      const masterList = (masterRes.status === 'fulfilled' && masterRes.value)
+        ? (Array.isArray(masterRes.value) ? masterRes.value : (masterRes.value.content || []))
+        : [];
 
       const combined = [];
-      responses.forEach((res, i) => {
-        if (res.status === 'fulfilled' && res.value) {
-          const val = res.value;
-          const list = Array.isArray(val) ? val : (val.content || []);
-          const sec = endpoints[i];
+      masterList.forEach(item => {
+        combined.push({
+          ...item,
+          currentStageTable: 'MASTER',
+          assistantTypeSource: item.assistantTypeSource || 'MASTER'
+        });
+      });
+
+      endpoints.forEach((sec, idx) => {
+        const res = responses[idx + 1];
+        if (res && res.status === 'fulfilled' && res.value) {
+          const list = Array.isArray(res.value) ? res.value : (res.value.content || []);
           list.forEach(item => {
             combined.push({
               ...item,
@@ -143,7 +156,7 @@ export default function JaoSectionDashboard({
         }
       });
 
-      // Deduplicate by billRegisterNo (or sec_id if no billRegisterNo)
+      // Deduplicate by billRegisterNo (section tables overwrite MASTER)
       const dedupMap = new Map();
       combined.forEach(b => {
         if (!b) return;
@@ -151,20 +164,22 @@ export default function JaoSectionDashboard({
           ? String(b.billRegisterNo).trim()
           : (b.id != null ? `${b.currentStageTable || 'TBL'}_${b.id}` : `${b.currentStageTable || 'TBL'}_${Math.random()}`);
         if (!key) return;
+
         if (!dedupMap.has(key)) {
           dedupMap.set(key, b);
         } else {
           const prev = dedupMap.get(key);
           const isPaid = (b.pendingPaid === 'Paid' || b.status === 'PAID_CLOSED' || b.status === 'APPROVED') ||
                          (prev.pendingPaid === 'Paid' || prev.status === 'PAID_CLOSED' || prev.status === 'APPROVED');
+          const isIncomingSection = b.currentStageTable && b.currentStageTable !== 'MASTER';
           dedupMap.set(key, {
             ...prev,
             ...b,
             pendingPaid: isPaid ? 'Paid' : (b.pendingPaid || prev.pendingPaid),
             status: isPaid ? 'PAID_CLOSED' : (b.status || prev.status),
-            currentStageTable: b.currentStageTable || prev.currentStageTable,
-            assistantTypeSource: prev.assistantTypeSource || b.assistantTypeSource,
-            sourceAssistant: prev.sourceAssistant || b.sourceAssistant
+            currentStageTable: isIncomingSection ? b.currentStageTable : prev.currentStageTable,
+            assistantTypeSource: isIncomingSection ? b.assistantTypeSource : prev.assistantTypeSource,
+            sourceAssistant: isIncomingSection ? b.sourceAssistant : prev.sourceAssistant
           });
         }
       });
@@ -215,7 +230,7 @@ export default function JaoSectionDashboard({
   const getBillStage = (b) => {
     if (!b) return 'OTHER';
     const s = String(b.status || '').toUpperCase();
-    const asst = String(b.assistantTypeSource || b.sourceAssistant || b.targetAssistant || b.currentStageTable || '').toUpperCase();
+    const asst = String(b.assistantTypeSource || b.sourceAssistant || b.targetAssistant || '').toUpperCase();
     const tbl = String(b.currentStageTable || '').toUpperCase();
     const sub = String(b.subHead || '').toUpperCase();
 
@@ -225,13 +240,18 @@ export default function JaoSectionDashboard({
     if (s.includes('SO-4') || s.includes('SO_4')) return 'SO-4';
     if (s.includes('SO-5') || s.includes('SO_5')) return 'SO-5';
     if (s === 'REGISTERING' || s === 'BILLING_ENTRY') return 'BILLING_ENTRY';
-    if (tbl === 'A1' || asst === 'A1' || asst === 'B1' || s.includes('A1') || s.includes('B1')) return 'B1';
+
+    // Prioritize RC if currently in RC table or routed to RC
+    if (tbl === 'RC' || asst === 'RC' || s.includes('RECORD_CLERK') || s.includes('RC')) return 'RC';
+
+    // Assistances
     if (tbl === 'A2' || asst === 'A2' || asst === 'B2' || s.includes('A2') || s.includes('B2')) return 'B2';
     if (tbl === 'A3' || asst === 'A3' || asst === 'B3' || s.includes('A3') || s.includes('B3')) return 'B3';
     if (tbl === 'A4' || asst === 'A4' || asst === 'CMCHIS' || s.includes('CMCHIS') || s.includes('A4') || sub.includes('CMCHIS')) return 'CMCHIS';
-    if (tbl === 'RC' || asst === 'RC' || s.includes('RECORD_CLERK') || s.includes('RC')) return 'RC';
-    if (s.includes('OS') || s.includes('SUPERINTENDENT') || asst === 'OS') return 'OS';
-    if (s.includes('JAO') || asst === 'JAO') return 'JAO';
+    if (tbl === 'A1' || asst === 'A1' || asst === 'B1' || s.includes('A1') || s.includes('B1')) return 'B1';
+
+    if (s.includes('OS') || s.includes('SUPERINTENDENT') || asst === 'OS' || tbl === 'OS') return 'OS';
+    if (s.includes('JAO') || asst === 'JAO' || tbl === 'JAO') return 'JAO';
 
     return 'B1'; // Default
   };
@@ -894,20 +914,20 @@ export default function JaoSectionDashboard({
             gap: '0.5rem'
           }}>
             {[
-              { id: 'ALL', label: 'All Pending' },
-              { id: 'BILLING_ENTRY', label: 'Billing Entry' },
-              { id: 'SO-1', label: 'SO-1' },
-              { id: 'SO-2', label: 'SO-2' },
-              { id: 'SO-3', label: 'SO-3' },
-              { id: 'SO-4', label: 'SO-4' },
-              { id: 'SO-5', label: 'SO-5' },
-              { id: 'RC', label: 'RC' },
-              { id: 'B1', label: 'B1' },
-              { id: 'B2', label: 'B2' },
-              { id: 'B3', label: 'B3' },
-              { id: 'CMCHIS', label: 'CMCHIS' },
-              { id: 'OS', label: 'OS / Superintendent' },
-              { id: 'JAO', label: 'JAO' }
+              { id: 'ALL', label: 'All Pending', color: '#be185d', bg: '#fdf2f8', border: '#fbcfe8' },
+              { id: 'BILLING_ENTRY', label: 'Billing Entry', color: '#4338ca', bg: '#e0e7ff', border: '#c7d2fe' },
+              { id: 'SO-1', label: 'SO-1', color: '#b45309', bg: '#fef3c7', border: '#fde68a' },
+              { id: 'SO-2', label: 'SO-2', color: '#b45309', bg: '#fef3c7', border: '#fde68a' },
+              { id: 'SO-3', label: 'SO-3', color: '#b45309', bg: '#fef3c7', border: '#fde68a' },
+              { id: 'SO-4', label: 'SO-4', color: '#b45309', bg: '#fef3c7', border: '#fde68a' },
+              { id: 'SO-5', label: 'SO-5', color: '#b45309', bg: '#fef3c7', border: '#fde68a' },
+              { id: 'RC', label: 'RC', color: '#0891b2', bg: '#ecfeff', border: '#a5f3fc' },
+              { id: 'B1', label: 'B1', color: '#1d4ed8', bg: '#eff6ff', border: '#bfdbfe' },
+              { id: 'B2', label: 'B2', color: '#059669', bg: '#ecfdf5', border: '#a7f3d0' },
+              { id: 'B3', label: 'B3', color: '#7c3aed', bg: '#f5f3ff', border: '#ddd6fe' },
+              { id: 'CMCHIS', label: 'CMCHIS', color: '#ea580c', bg: '#fff7ed', border: '#fed7aa' },
+              { id: 'OS', label: 'OS / Superintendent', color: '#9333ea', bg: '#faf5ff', border: '#e9d5ff' },
+              { id: 'JAO', label: 'JAO', color: '#e11d48', bg: '#fff1f2', border: '#fecdd3' }
             ].map(stage => {
               const active = selectedPendingStage === stage.id;
               const count = stageStatsMap[stage.id]?.count || 0;
@@ -916,29 +936,30 @@ export default function JaoSectionDashboard({
                   key={stage.id}
                   onClick={() => setSelectedPendingStage(stage.id)}
                   style={{
-                    padding: '0.5rem 0.85rem',
+                    padding: '0.45rem 0.85rem',
                     borderRadius: '8px',
-                    border: active ? '2px solid #be185d' : '1px solid #cbd5e1',
-                    backgroundColor: active ? '#be185d' : '#ffffff',
-                    color: active ? '#ffffff' : '#334155',
-                    fontWeight: active ? '800' : '600',
+                    border: active ? `2px solid ${stage.color}` : `1.5px solid ${stage.border}`,
+                    backgroundColor: active ? stage.color : stage.bg,
+                    color: active ? '#ffffff' : stage.color,
+                    fontWeight: active ? '900' : '700',
                     fontSize: '0.84rem',
                     cursor: 'pointer',
                     display: 'flex',
                     alignItems: 'center',
-                    gap: '0.4rem',
-                    boxShadow: active ? '0 2px 6px rgba(190, 24, 93, 0.25)' : 'none',
-                    transition: 'all 0.15s'
+                    gap: '0.45rem',
+                    boxShadow: active ? `0 2px 8px ${stage.color}40` : '0 1px 2px rgba(0,0,0,0.03)',
+                    transition: 'all 0.15s ease'
                   }}
                 >
                   <span>{stage.label}</span>
                   <span style={{
-                    backgroundColor: active ? 'rgba(255,255,255,0.25)' : '#f1f5f9',
-                    color: active ? '#ffffff' : '#475569',
+                    backgroundColor: active ? 'rgba(255,255,255,0.3)' : '#ffffff',
+                    color: active ? '#ffffff' : stage.color,
                     borderRadius: '9999px',
-                    padding: '0.1rem 0.45rem',
-                    fontSize: '0.72rem',
-                    fontWeight: '800'
+                    padding: '0.1rem 0.5rem',
+                    fontSize: '0.75rem',
+                    fontWeight: '900',
+                    border: active ? 'none' : `1px solid ${stage.border}`
                   }}>
                     {count}
                   </span>
