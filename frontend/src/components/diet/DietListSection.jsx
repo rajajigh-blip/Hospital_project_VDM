@@ -140,6 +140,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
 
   // OTP Modal State for rajaji.gh@gmail.com
   const [showUnlockOtpModal, setShowUnlockOtpModal] = useState(false);
+  const [otpUnlockTarget, setOtpUnlockTarget] = useState('ALL'); // 'ALL' or number (row index)
   const [otpInput, setOtpInput] = useState('');
   const [otpSent, setOtpSent] = useState(false);
   const [otpSending, setOtpSending] = useState(false);
@@ -225,7 +226,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
       const localLock = getStoredManualDietLock(selectedDate);
       if (isMounted) {
         if (localData) {
-          setManualRows(localData.map(r => ({ ...r, isLocked: localLock })));
+          setManualRows(localData.map(r => ({ ...r, isLocked: r.isLocked !== undefined ? !!r.isLocked : false })));
         } else {
           setManualRows(JSON.parse(JSON.stringify(DEFAULT_MANUAL_DIET_ROWS)).map(r => ({ ...r, isLocked: false })));
         }
@@ -242,14 +243,14 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
             try {
               const parsedBackend = JSON.parse(data.dataJson);
               if (Array.isArray(parsedBackend) && parsedBackend.length > 0) {
-                setManualRows(parsedBackend.map(r => ({ ...r, isLocked: localLock })));
+                setManualRows(parsedBackend.map(r => ({ ...r, isLocked: r.isLocked !== undefined ? !!r.isLocked : false })));
                 saveStoredManualDiet(selectedDate, parsedBackend);
               } else if (parsedBackend && typeof parsedBackend === 'object') {
                 const backendLock = parsedBackend.isLocked !== undefined ? !!parsedBackend.isLocked : localLock;
                 setIsDietLocked(backendLock);
                 saveStoredManualDietLock(selectedDate, backendLock);
                 if (Array.isArray(parsedBackend.rows)) {
-                  setManualRows(parsedBackend.rows.map(r => ({ ...r, isLocked: backendLock })));
+                  setManualRows(parsedBackend.rows.map(r => ({ ...r, isLocked: r.isLocked !== undefined ? !!r.isLocked : false })));
                   saveStoredManualDiet(selectedDate, parsedBackend.rows);
                 }
                 if (Array.isArray(parsedBackend.excludedItemIds)) {
@@ -540,15 +541,69 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
     }
   };
 
-  // Row-level Save: "Save => Auto Lock"
+  // Row-level Save: "Save => Auto Lock" only for this specific row!
   const handleSaveWardRow = async (index) => {
     const updated = [...manualRows];
+    // ONLY this row is locked!
     updated[index] = { ...updated[index], isLocked: true };
     setManualRows(updated);
     saveStoredManualDiet(selectedDate, updated);
 
-    // Save date lock state
+    // Date lock is true only if ALL rows are locked
+    const allLocked = updated.every(r => !!r.isLocked);
+    setIsDietLocked(allLocked);
+    saveStoredManualDietLock(selectedDate, allLocked);
+
+    try {
+      const payload = {
+        date: selectedDate,
+        dataJson: JSON.stringify({
+          rows: updated,
+          excludedItemIds: excludedItemIds,
+          isLocked: allLocked
+        }),
+        totalDiet: manualTotalDiet,
+        totalSelfFood: manualTotalSelfFood,
+        totalEgg: manualTotalEgg
+      };
+      await fetch(`${API_BASE_URL}/api/diet/manual`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+    } catch (e) {
+      console.warn('Backend sync warning on row save', e);
+    }
+
+    setSaveSuccessMsg(`✅ Ward "${updated[index].wardName}" மட்டும் சேமிக்கப்பட்டு ஆட்டோ-லாக் செய்யப்பட்டது! (Ward "${updated[index].wardName}" saved & locked!)`);
+    setTimeout(() => setSaveSuccessMsg(''), 4000);
+  };
+
+  // Row-level Lock / Unlock toggle
+  const handleRowLockToggle = (index) => {
+    const row = manualRows[index];
+    if (row.isLocked) {
+      // This row is locked -> open OTP modal to unlock this specific row!
+      setOtpUnlockTarget(index);
+      setOtpInput('');
+      setOtpError('');
+      setShowUnlockOtpModal(true);
+      if (!otpSent) {
+        handleRequestOtp();
+      }
+    } else {
+      // Row is unlocked -> save and lock ONLY this row
+      handleSaveWardRow(index);
+    }
+  };
+
+  // Save All Wards at once (matches user circled "Save All" button)
+  const handleSaveAllWards = async () => {
+    setIsSaving(true);
+    const updated = manualRows.map(r => ({ ...r, isLocked: true }));
+    setManualRows(updated);
     setIsDietLocked(true);
+    saveStoredManualDiet(selectedDate, updated);
     saveStoredManualDietLock(selectedDate, true);
 
     try {
@@ -568,28 +623,25 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
       });
+      setSaveSuccessMsg(`✅ அனைத்து வார்டுகளும் சேமிக்கப்பட்டு லாக் செய்யப்பட்டன! (All Wards Saved & Locked!) Total Diet: ${manualTotalDiet} | Total Egg: ${manualTotalEgg}`);
+      setTimeout(() => setSaveSuccessMsg(''), 5000);
     } catch (e) {
-      console.warn('Backend sync warning on row save', e);
+      console.warn('Backend sync warning on save all', e);
+      setSaveSuccessMsg(`Saved locally! (Backend sync error: ${e.message})`);
+      setTimeout(() => setSaveSuccessMsg(''), 5000);
+    } finally {
+      setIsSaving(false);
     }
-
-    setSaveSuccessMsg(`✅ Ward "${updated[index].wardName}" சேமிக்கப்பட்டு ஆட்டோ-லாக் செய்யப்பட்டது! (Saved => Auto Lock!)`);
-    setTimeout(() => setSaveSuccessMsg(''), 4000);
   };
 
-  // Row-level Lock / Unlock toggle
-  const handleRowLockToggle = (index) => {
-    const row = manualRows[index];
-    if (row.isLocked || isDietLocked) {
-      // Row is locked -> open OTP modal
-      setOtpInput('');
-      setOtpError('');
-      setShowUnlockOtpModal(true);
-      if (!otpSent) {
-        handleRequestOtp();
-      }
-    } else {
-      // Not yet locked -> save and lock immediately
-      handleSaveWardRow(index);
+  // Unlock All Wards at once (matches user circled "Unlock all" button)
+  const handleUnlockAllWards = () => {
+    setOtpUnlockTarget('ALL');
+    setOtpInput('');
+    setOtpError('');
+    setShowUnlockOtpModal(true);
+    if (!otpSent) {
+      handleRequestOtp();
     }
   };
 
@@ -615,7 +667,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
     }
   };
 
-  // Verify OTP and open all locks on the page
+  // Verify OTP and open target locks (specific row or all rows)
   const handleVerifyOtp = async (e) => {
     if (e) e.preventDefault();
     if (!otpInput || otpInput.trim().length === 0) {
@@ -633,18 +685,33 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
       });
       const data = await res.json();
       if (res.ok && data.success) {
-        // Unlock all rows on this date!
-        const unlocked = manualRows.map(r => ({ ...r, isLocked: false }));
-        setManualRows(unlocked);
-        setIsDietLocked(false);
-        saveStoredManualDiet(selectedDate, unlocked);
-        saveStoredManualDietLock(selectedDate, false);
+        if (otpUnlockTarget === 'ALL') {
+          // Unlock all rows
+          const unlocked = manualRows.map(r => ({ ...r, isLocked: false }));
+          setManualRows(unlocked);
+          setIsDietLocked(false);
+          saveStoredManualDiet(selectedDate, unlocked);
+          saveStoredManualDietLock(selectedDate, false);
+          setSaveSuccessMsg('🔓 அனுமதி சரிபார்க்கப்பட்டது! அனைத்து வார்டுகளும் அன்லாக் செய்யப்பட்டன! (All ward records unlocked!)');
+        } else if (typeof otpUnlockTarget === 'number' && otpUnlockTarget >= 0 && otpUnlockTarget < manualRows.length) {
+          // Unlock ONLY that specific row
+          const updated = [...manualRows];
+          const targetWard = updated[otpUnlockTarget].wardName;
+          updated[otpUnlockTarget] = { ...updated[otpUnlockTarget], isLocked: false };
+          setManualRows(updated);
+          saveStoredManualDiet(selectedDate, updated);
+          
+          const allUnlocked = updated.every(r => !r.isLocked);
+          if (allUnlocked) {
+            setIsDietLocked(false);
+            saveStoredManualDietLock(selectedDate, false);
+          }
+          setSaveSuccessMsg(`🔓 அனுமதி சரிபார்க்கப்பட்டது! வார்டு "${targetWard}" மட்டும் அன்லாக் செய்யப்பட்டது! (Ward "${targetWard}" unlocked for editing!)`);
+        }
 
         setShowUnlockOtpModal(false);
         setOtpInput('');
         setOtpSent(false);
-
-        setSaveSuccessMsg('🔓 அனுமதி சரிபார்க்கப்பட்டது! வார்டு உணவுப் பதிவுகள் அன்லாக் செய்யப்பட்டன! (Ward records unlocked for editing!)');
         setTimeout(() => setSaveSuccessMsg(''), 4500);
       } else {
         setOtpError(data.message || 'தவறான OTP! தயவுசெய்து மீண்டும் முயற்சிக்கவும் (Invalid OTP)');
@@ -653,6 +720,66 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
       setOtpError(`Network error: ${err.message || 'Verification failed'}`);
     } finally {
       setOtpVerifying(false);
+    }
+  };
+
+  // Export Ward Wise Diet Details (Manual Entry) to Excel (.xlsx) - "EXCEL" button
+  const handleExportWardDietExcel = () => {
+    try {
+      const wb = XLSX.utils.book_new();
+      const wsData = [
+        ['அரசு மருத்துவமனை, விருத்தாசலம் - கடலூர் மாவட்டம்'],
+        ['GOVERNMENT HOSPITAL, VIRUDHACHALAM, CUDDALORE DISTRICT'],
+        ['WARD WISE DIET DETAILS (MANUAL ENTRY)'],
+        [`தேதி (Date): ${formattedSelectedDate} (As of 2:00 PM)`, `மருத்துவமனை: அரசு தலைமை மருத்துவமனை, விருத்தாசலம்`],
+        [`மொத்த உணவு (TOTAL DIET): ${manualTotalDiet}`, `சுய உணவு (TOTAL SELF FOOD): ${manualTotalSelfFood}`, `முட்டை (TOTAL EGGS): ${manualTotalEgg}`],
+        [],
+        ['Sl.No', 'வார்டு பெயர் (Ward Name)', 'உணவு எண்ணிக்கை (Diet Count)', 'சுய உணவு (Self Food Count)', 'முட்டை தேவை (Egg Required Count)', 'குறிப்புகள் (Remarks)']
+      ];
+
+      manualRows.forEach((r, idx) => {
+        wsData.push([
+          idx + 1,
+          r.wardName || `Ward ${idx + 1}`,
+          Number(r.dietCount) || 0,
+          Number(r.selfFoodCount) || 0,
+          Number(r.eggCount) || 0,
+          r.remarks || ''
+        ]);
+      });
+
+      // Total Row
+      wsData.push([
+        'TOTAL',
+        '',
+        manualTotalDiet,
+        manualTotalSelfFood,
+        manualTotalEgg,
+        '(Live dynamic total)'
+      ]);
+
+      // Spacing & Signatures
+      wsData.push([]);
+      wsData.push([]);
+      wsData.push(['', 'RC', '', 'OS', '', 'JAO (or) CMO']);
+
+      const ws = XLSX.utils.aoa_to_sheet(wsData);
+      
+      // Column widths
+      ws['!cols'] = [
+        { wch: 8 },
+        { wch: 30 },
+        { wch: 18 },
+        { wch: 18 },
+        { wch: 22 },
+        { wch: 35 }
+      ];
+
+      XLSX.utils.book_append_sheet(wb, ws, 'Ward Wise Diet');
+      XLSX.writeFile(wb, `Ward_Wise_Diet_Details_${selectedDate}.xlsx`);
+    } catch (e) {
+      console.error('Error generating Ward Wise Diet Excel', e);
+      alert('Error exporting Excel: ' + e.message);
     }
   };
 
@@ -810,30 +937,37 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
         }
       });
 
-      // 3. Official 4-Signature Block as requested
-      let sigY = (doc.lastAutoTable ? doc.lastAutoTable.finalY : 230) + 16;
-      if (sigY > 265) {
+      // 3. Official 3-Designation Signature Block in Red with Dedicated Signing Space matching Image 2
+      let sigY = (doc.lastAutoTable ? doc.lastAutoTable.finalY : 230) + 20;
+      if (sigY > 260) {
         doc.addPage();
         sigY = 35;
       }
       doc.setFont('helvetica', 'bold');
-      doc.setFontSize(8.5);
-      doc.setTextColor(0, 0, 0);
+      doc.setFontSize(10.5);
+      doc.setTextColor(220, 38, 38); // #dc2626 RED!
 
-      const sigWidth = 40;
-      const leftMargin = 12;
-      
-      doc.line(leftMargin, sigY, leftMargin + sigWidth, sigY);
-      doc.text('Prepared By', leftMargin + sigWidth / 2, sigY + 5, { align: 'center' });
+      const sigWidth = 42;
+      doc.setDrawColor(220, 38, 38);
+      if (typeof doc.setLineDashPattern === 'function') {
+        doc.setLineDashPattern([1.5, 1.5], 0);
+      }
 
-      doc.line(leftMargin + 48, sigY, leftMargin + 48 + sigWidth, sigY);
-      doc.text('Checked By', leftMargin + 48 + sigWidth / 2, sigY + 5, { align: 'center' });
+      // RC
+      doc.line(16, sigY, 16 + sigWidth, sigY);
+      doc.text('RC', 16 + sigWidth / 2, sigY + 6, { align: 'center' });
 
-      doc.line(leftMargin + 96, sigY, leftMargin + 96 + sigWidth, sigY);
-      doc.text('Hospital Seal', leftMargin + 96 + sigWidth / 2, sigY + 5, { align: 'center' });
+      // OS
+      doc.line(80, sigY, 80 + sigWidth, sigY);
+      doc.text('OS', 80 + sigWidth / 2, sigY + 6, { align: 'center' });
 
-      doc.line(leftMargin + 144, sigY, leftMargin + 144 + sigWidth, sigY);
-      doc.text('Diet In-Charge / NS', leftMargin + 144 + sigWidth / 2, sigY + 5, { align: 'center' });
+      // JAO (or) CMO
+      doc.line(144, sigY, 144 + sigWidth + 8, sigY);
+      doc.text('JAO   (or)   CMO', 144 + (sigWidth + 8) / 2, sigY + 6, { align: 'center' });
+
+      if (typeof doc.setLineDashPattern === 'function') {
+        doc.setLineDashPattern([], 0); // reset dash pattern
+      }
 
       doc.save(`Hospital-Ward-Diet-${formattedDate}.pdf`);
     } catch (err) {
@@ -1403,7 +1537,55 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
         <div style={{ textAlign: 'center', padding: '3rem', fontSize: '1.2rem', color: '#64748b' }}>Loading diet data...</div>
       ) : (
         <div className="printable-diet-area">
-          <div style={{ backgroundColor: '#0f3b8c', color: 'white', padding: '1.25rem', borderRadius: '8px 8px 0 0', textAlign: 'center', border: '1.5px solid #0f3b8c' }}>
+          <div style={{ position: 'relative', backgroundColor: '#0f3b8c', color: 'white', padding: '1.25rem', borderRadius: '8px 8px 0 0', textAlign: 'center', border: '1.5px solid #0f3b8c' }}>
+            {/* Top Right Action Buttons: PDF & EXCEL matching user image */}
+            <div className="no-print" style={{ position: 'absolute', top: '12px', right: '14px', display: 'flex', gap: '0.5rem', zIndex: 10 }}>
+              <button
+                type="button"
+                onClick={handleDownloadDietPdf}
+                style={{
+                  padding: '0.42rem 0.85rem',
+                  borderRadius: '6px',
+                  backgroundColor: '#dc2626',
+                  color: '#ffffff',
+                  border: '2px solid #ffffff',
+                  fontWeight: 800,
+                  fontSize: '0.85rem',
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '0.3rem',
+                  boxShadow: '0 2px 4px rgba(0,0,0,0.25)',
+                  transition: 'all 0.15s ease'
+                }}
+                title="Download Ward Wise Diet PDF"
+              >
+                📄 PDF
+              </button>
+              <button
+                type="button"
+                onClick={handleExportWardDietExcel}
+                style={{
+                  padding: '0.42rem 0.85rem',
+                  borderRadius: '6px',
+                  backgroundColor: '#16a34a',
+                  color: '#ffffff',
+                  border: '2px solid #ffffff',
+                  fontWeight: 800,
+                  fontSize: '0.85rem',
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '0.3rem',
+                  boxShadow: '0 2px 4px rgba(0,0,0,0.25)',
+                  transition: 'all 0.15s ease'
+                }}
+                title="Export Ward Wise Diet Table to Excel (.xlsx)"
+              >
+                📊 EXCEL
+              </button>
+            </div>
+
             <h2 style={{ color: '#ffffff', fontSize: '1.5rem', margin: '0 0 0.4rem 0', fontWeight: 'bold', letterSpacing: '0.5px' }}>
               GOVERNMENT HOSPITAL, VIRUDHACHALAM
             </h2>
@@ -1439,7 +1621,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
               </thead>
               <tbody>
                 {manualRows.map((row, idx) => {
-                  const rowLocked = !!(row.isLocked || isDietLocked);
+                  const rowLocked = !!row.isLocked;
                   return (
                     <tr
                       key={row.id || idx}
@@ -1669,29 +1851,79 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
             </table>
           </div>
 
-          {/* Add Row & Reset Buttons (hidden on print) */}
-          <div className="no-print" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0.85rem 1rem', backgroundColor: '#f8fafc', border: '1.5px solid #0f3b8c', borderTop: 'none', borderRadius: '0 0 8px 8px', flexWrap: 'wrap', gap: '0.5rem' }}>
-            <button
-              type="button"
-              onClick={handleAddRow}
-              disabled={isDietLocked}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '0.4rem',
-                backgroundColor: isDietLocked ? '#94a3b8' : '#2563eb',
-                color: '#ffffff',
-                border: 'none',
-                borderRadius: '6px',
-                padding: '0.5rem 1rem',
-                fontWeight: 600,
-                fontSize: '0.9rem',
-                cursor: isDietLocked ? 'not-allowed' : 'pointer',
-                boxShadow: isDietLocked ? 'none' : '0 1px 3px rgba(37,99,235,0.2)'
-              }}
-            >
-              ➕ Add Ward Row
-            </button>
+          {/* Add Row, Save All, Unlock all & Reset Buttons (hidden on print) */}
+          <div className="no-print" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0.85rem 1rem', backgroundColor: '#f8fafc', border: '1.5px solid #0f3b8c', borderTop: 'none', borderRadius: '0 0 8px 8px', flexWrap: 'wrap', gap: '0.65rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                onClick={handleAddRow}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '0.4rem',
+                  backgroundColor: '#2563eb',
+                  color: '#ffffff',
+                  border: 'none',
+                  borderRadius: '6px',
+                  padding: '0.52rem 1rem',
+                  fontWeight: 600,
+                  fontSize: '0.9rem',
+                  cursor: 'pointer',
+                  boxShadow: '0 1px 3px rgba(37,99,235,0.2)'
+                }}
+              >
+                ➕ Add Ward Row
+              </button>
+
+              {/* Save All Button (Red bordered box matching user drawing) */}
+              <button
+                type="button"
+                onClick={handleSaveAllWards}
+                disabled={isSaving}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '0.35rem',
+                  backgroundColor: '#ffffff',
+                  color: '#dc2626',
+                  border: '2px solid #ef4444',
+                  borderRadius: '8px',
+                  padding: '0.48rem 1.15rem',
+                  fontWeight: 800,
+                  fontSize: '0.92rem',
+                  cursor: isSaving ? 'not-allowed' : 'pointer',
+                  boxShadow: '0 1px 3px rgba(239,68,68,0.2)',
+                  transition: 'all 0.15s ease'
+                }}
+                title="Save and lock all ward rows at once"
+              >
+                💾 Save All
+              </button>
+
+              {/* Unlock all Button (Red / Green bordered box matching user drawing) */}
+              <button
+                type="button"
+                onClick={handleUnlockAllWards}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '0.35rem',
+                  backgroundColor: '#ffffff',
+                  color: '#dc2626',
+                  border: '2px solid #ef4444',
+                  borderRadius: '8px',
+                  padding: '0.48rem 1.15rem',
+                  fontWeight: 800,
+                  fontSize: '0.92rem',
+                  cursor: 'pointer',
+                  boxShadow: '0 1px 3px rgba(239,68,68,0.2)',
+                  transition: 'all 0.15s ease'
+                }}
+                title="Unlock all ward rows with OTP verification"
+              >
+                🔓 Unlock all
+              </button>
+            </div>
             <div style={{ display: 'flex', gap: '0.5rem' }}>
               <button
                 type="button"
@@ -2283,7 +2515,9 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
                 <KeyRound size={22} color="#fbbf24" />
                 <h3 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 800 }}>
-                  பாதுகாப்பு அனுமதி சரிபார்ப்பு (OTP Verification)
+                  {otpUnlockTarget === 'ALL'
+                    ? 'பாதுகாப்பு அனுமதி சரிபார்ப்பு (Unlock All Wards)'
+                    : `பாதுகாப்பு அனுமதி சரிபார்ப்பு - Ward "${manualRows[otpUnlockTarget]?.wardName || ''}"`}
                 </h3>
               </div>
               <button
@@ -2332,7 +2566,11 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
               </div>
 
               <div style={{ fontSize: '0.875rem', color: '#475569', lineHeight: '1.5', marginBottom: '1.25rem' }}>
-                வார்டு உணவுப் பதிவுகளை மாற்ற (Unlock செய்ய) <strong>rajaji.gh@gmail.com</strong> மின்னஞ்சலுக்கு அனுப்பப்படும் பாதுகாப்பு OTP குறியீட்டை உள்ளிட்டால், <strong>இப்பக்கத்தின் அனைத்து பூட்டுகளும் திறக்கப்படும் (All locks on this page will open)</strong>.
+                {otpUnlockTarget === 'ALL' ? (
+                  <>அனைத்து வார்டு உணவுப் பதிவுகளையும் மாற்ற (Unlock செய்ய) <strong>rajaji.gh@gmail.com</strong> மின்னஞ்சலுக்கு அனுப்பப்படும் பாதுகாப்பு OTP குறியீட்டை உள்ளிட்டால், <strong>அனைத்து பூட்டுகளும் திறக்கப்படும் (All locks will open)</strong>.</>
+                ) : (
+                  <>வார்டு <strong>"{manualRows[otpUnlockTarget]?.wardName}"</strong> பதிவை மட்டும் மாற்ற (Unlock செய்ய) <strong>rajaji.gh@gmail.com</strong> மின்னஞ்சலுக்கு அனுப்பப்படும் பாதுகாப்பு OTP குறியீட்டை உள்ளிடவும்.</>
+                )}
               </div>
 
               {/* Status / Error Banner */}
@@ -2479,7 +2717,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                     }}
                   >
                     <Unlock size={16} />
-                    {otpVerifying ? 'Verifying...' : 'Verify & Unlock All'}
+                    {otpVerifying ? 'Verifying...' : (otpUnlockTarget === 'ALL' ? 'Verify & Unlock All' : 'Verify & Unlock Row')}
                   </button>
                 </div>
               </form>
