@@ -74,10 +74,33 @@ export default function FoodItemSupplierModal({
     setTimeout(() => setSaveSuccessMsg(''), 3500);
   };
 
+  const handleQtyChange = (itemId, val) => {
+    const num = parseFloat(val);
+    setItems(prev =>
+      prev.map(item =>
+        item.itemId === itemId
+          ? { ...item, perPersonQty: isNaN(num) ? '' : num }
+          : item
+      )
+    );
+  };
+
+  const handleWastageChange = (itemId, val) => {
+    const num = parseFloat(val);
+    setItems(prev =>
+      prev.map(item =>
+        item.itemId === itemId
+          ? { ...item, wastageRate: isNaN(num) ? 0 : num }
+          : item
+      )
+    );
+  };
+
   const handleResetToDefaults = () => {
-    if (window.confirm('அனைத்து உணவுப் பொருள் மற்றும் சப்ளையர் அமைப்புகளையும் முன்னிருப்புக்கு மாற்றவா? (Reset all food item assignments and contractor codes to default?)')) {
+    if (window.confirm('அனைத்து உணவுப் பொருள் மற்றும் சப்ளையர் அமைப்புகளையும் முன்னிருப்பு 35 பொருட்கள் நிலைக்கு மாற்றவா? (Reset all food item assignments and contractor codes to default 35 items?)')) {
       localStorage.removeItem('gh_diet_contractors_master');
       localStorage.removeItem('gh_diet_food_items_master');
+      localStorage.removeItem('gh_diet_items_version');
       const defC = DEFAULT_CONTRACTORS;
       const defI = DIET_ITEM_MASTER;
       setContractors(defC);
@@ -87,7 +110,7 @@ export default function FoodItemSupplierModal({
       if (onAssignmentsUpdated) {
         onAssignmentsUpdated(defI, defC);
       }
-      setSaveSuccessMsg('முன்னிருப்பு நிலைக்கு மாற்றப்பட்டது! (Reset to defaults!)');
+      setSaveSuccessMsg('முன்னிருப்பு 35 பொருட்கள் நிலைக்கு மாற்றப்பட்டது! (Reset to defaults!)');
       setTimeout(() => setSaveSuccessMsg(''), 3000);
     }
   };
@@ -630,59 +653,76 @@ export default function FoodItemSupplierModal({
                           </td>
 
                           {/* Per Person Qty */}
-                          <td style={{ padding: '0.6rem 0.75rem', textAlign: 'center', border: '1px solid #e2e8f0' }}>
-                            <span style={{ backgroundColor: '#f1f5f9', padding: '0.25rem 0.55rem', borderRadius: '4px', fontWeight: 600, color: '#334155' }}>
-                              {item.unit === 'Nos' ? `${item.perPersonQty} No` : `${item.perPersonQty} ${item.unit}`}
-                            </span>
+                          <td style={{ padding: '0.5rem 0.5rem', textAlign: 'center', border: '1px solid #e2e8f0', whiteSpace: 'nowrap' }}>
+                            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>
+                              <input
+                                type="number"
+                                step="0.001"
+                                value={item.perPersonQty}
+                                onChange={(e) => handleQtyChange(item.itemId, e.target.value)}
+                                style={{
+                                  width: '64px',
+                                  padding: '0.25rem 0.35rem',
+                                  borderRadius: '4px',
+                                  border: '1px solid #cbd5e1',
+                                  textAlign: 'center',
+                                  fontWeight: 600,
+                                  fontSize: '0.85rem'
+                                }}
+                              />
+                              <span style={{ fontSize: '0.8rem', color: '#475569', fontWeight: 600 }}>
+                                {item.unit}
+                              </span>
+                            </div>
                           </td>
 
                           {/* Wastage */}
-                          <td style={{ padding: '0.6rem 0.75rem', textAlign: 'center', border: '1px solid #e2e8f0' }}>
-                            {item.wastageRate === 0.25 ? (
-                              <span style={{ backgroundColor: '#fed7aa', color: '#9a3412', padding: '0.2rem 0.5rem', borderRadius: '4px', fontWeight: 700, fontSize: '0.8rem' }}>
-                                1/4 (25%)
-                              </span>
-                            ) : item.wastageRate === 0.125 ? (
-                              <span style={{ backgroundColor: '#fef08a', color: '#854d0e', padding: '0.2rem 0.5rem', borderRadius: '4px', fontWeight: 700, fontSize: '0.8rem' }}>
-                                1/8 (12.5%)
-                              </span>
-                            ) : item.wastageRate > 0 ? (
-                              <span style={{ backgroundColor: '#fed7aa', color: '#9a3412', padding: '0.2rem 0.5rem', borderRadius: '4px', fontWeight: 700, fontSize: '0.8rem' }}>
-                                {(item.wastageRate * 100).toFixed(0)}%
-                              </span>
-                            ) : (
-                              <span style={{ color: '#94a3b8', fontSize: '0.85rem' }}>—</span>
-                            )}
+                          <td style={{ padding: '0.5rem 0.5rem', textAlign: 'center', border: '1px solid #e2e8f0' }}>
+                            <select
+                              value={item.wastageRate || 0}
+                              onChange={(e) => handleWastageChange(item.itemId, e.target.value)}
+                              style={{
+                                padding: '0.25rem 0.4rem',
+                                borderRadius: '4px',
+                                border: '1px solid #cbd5e1',
+                                fontSize: '0.8rem',
+                                fontWeight: 700,
+                                backgroundColor: item.wastageRate > 0 ? '#fff7ed' : '#ffffff',
+                                color: item.wastageRate > 0 ? '#9a3412' : '#475569',
+                                cursor: 'pointer'
+                              }}
+                            >
+                              <option value={0}>— (Nil)</option>
+                              <option value={0.125}>1/8 (12.5%)</option>
+                              <option value={0.25}>1/4 (25%)</option>
+                              <option value={0.333}>1/3 (33%)</option>
+                              <option value={0.5}>1/2 (50%)</option>
+                            </select>
                           </td>
 
                           {/* Action */}
-                          <td style={{ padding: '0.6rem 0.75rem', textAlign: 'center', border: '1px solid #e2e8f0' }}>
-                            {item.isCustom ? (
-                              <button
-                                type="button"
-                                onClick={() => handleDeleteItem(item.itemId)}
-                                style={{
-                                  backgroundColor: '#fee2e2',
-                                  color: '#dc2626',
-                                  border: '1px solid #fca5a5',
-                                  padding: '0.35rem 0.6rem',
-                                  borderRadius: '5px',
-                                  cursor: 'pointer',
-                                  display: 'inline-flex',
-                                  alignItems: 'center',
-                                  gap: '0.2rem',
-                                  fontSize: '0.8rem',
-                                  fontWeight: 600
-                                }}
-                                title="Delete custom item"
-                              >
-                                <Trash2 size={14} /> Delete
-                              </button>
-                            ) : (
-                              <span style={{ fontSize: '0.75rem', color: '#94a3b8', fontStyle: 'italic' }}>
-                                Standard
-                              </span>
-                            )}
+                          <td style={{ padding: '0.5rem 0.5rem', textAlign: 'center', border: '1px solid #e2e8f0' }}>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteItem(item.itemId)}
+                              style={{
+                                backgroundColor: '#fee2e2',
+                                color: '#dc2626',
+                                border: '1px solid #fca5a5',
+                                padding: '0.3rem 0.55rem',
+                                borderRadius: '5px',
+                                cursor: 'pointer',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '0.2rem',
+                                fontSize: '0.8rem',
+                                fontWeight: 600,
+                                transition: 'all 0.15s ease'
+                              }}
+                              title={`"${item.itemName}" பொருளை நீக்கு`}
+                            >
+                              <Trash2 size={13} /> Delete
+                            </button>
                           </td>
                         </tr>
                       );

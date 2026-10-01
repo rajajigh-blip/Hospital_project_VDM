@@ -102,210 +102,118 @@ export const getMoveAuditLogs = () => {
   }
 };
 
-// 18-Item Hospital Diet Master
+// 35-Item Hospital Diet Master (Govt Hospital Virudhachalam)
 export const DIET_ITEM_MASTER = [
-  // Contractor 1
+  // 1. மஞ்சள்
   {
     itemId: 1,
     serialNo: 1,
-    contractorId: 1,
-    contractorName: 'Contractor 1',
-    itemName: 'முட்டை',
-    itemNameEn: 'Egg',
-    perPersonQty: 1.000,
+    contractorId: 3,
+    contractorName: 'Contractor 3 (மளிகை & எண்ணெய்)',
+    itemName: 'மஞ்சள்',
+    itemNameEn: 'Turmeric',
+    perPersonQty: 0.001,
     wastageRate: 0.0000,
-    unit: 'Nos',
-    isEgg: true
+    unit: 'Kg',
+    isEgg: false
   },
+  // 2. துவரம் பருப்பு
   {
     itemId: 2,
     serialNo: 2,
-    contractorId: 1,
-    contractorName: 'Contractor 1',
-    itemName: 'கருவேப்பிலை / கொத்தமல்லி',
-    itemNameEn: 'Curry Leaves / Coriander',
-    perPersonQty: 0.001,
-    wastageRate: 0.0000,
-    unit: 'Kg',
-    isEgg: false
-  },
-  {
-    itemId: 3,
-    serialNo: 3,
-    contractorId: 1,
-    contractorName: 'Contractor 1',
-    itemName: 'கொ.கடலை',
-    itemNameEn: 'Bengal Gram / Chickpea',
-    perPersonQty: 0.030,
-    wastageRate: 0.0000,
-    unit: 'Kg',
-    isEgg: false
-  },
-  {
-    itemId: 4,
-    serialNo: 4,
-    contractorId: 1,
-    contractorName: 'Contractor 1',
-    itemName: 'உளுத்தம் பருப்பு',
-    itemNameEn: 'Urad Dal',
-    perPersonQty: 0.030,
-    wastageRate: 0.0000,
-    unit: 'Kg',
-    isEgg: false
-  },
-  {
-    itemId: 5,
-    serialNo: 5,
-    contractorId: 1,
-    contractorName: 'Contractor 1',
-    itemName: 'உப்பு',
-    itemNameEn: 'Salt',
-    perPersonQty: 0.007,
-    wastageRate: 0.0000,
-    unit: 'Kg',
-    isEgg: false
-  },
-  {
-    itemId: 6,
-    serialNo: 6,
-    contractorId: 1,
-    contractorName: 'Contractor 1',
-    itemName: 'வாழைப்பழம்',
-    itemNameEn: 'Banana',
-    perPersonQty: 1.000,
-    wastageRate: 0.0000,
-    unit: 'Nos',
-    isEgg: false
-  },
-
-  // Contractor 2
-  {
-    itemId: 7,
-    serialNo: 1,
-    contractorId: 2,
-    contractorName: 'Contractor 2',
-    itemName: 'காய்கறி',
-    itemNameEn: 'Vegetables',
-    perPersonQty: 0.100,
-    wastageRate: 0.2500, // 1/4 (25%)
-    unit: 'Kg',
-    isEgg: false
-  },
-  {
-    itemId: 8,
-    serialNo: 2,
-    contractorId: 2,
-    contractorName: 'Contractor 2',
-    itemName: 'வெங்காயம்',
-    itemNameEn: 'Onion',
-    perPersonQty: 0.050,
-    wastageRate: 0.1250, // 1/8 (12.5%)
-    unit: 'Kg',
-    isEgg: false
-  },
-  {
-    itemId: 9,
-    serialNo: 3,
-    contractorId: 2,
-    contractorName: 'Contractor 2',
-    itemName: 'தக்காளி',
-    itemNameEn: 'Tomato',
-    perPersonQty: 0.050,
-    wastageRate: 0.1250, // 1/8 (12.5%)
-    unit: 'Kg',
-    isEgg: false
-  },
-  {
-    itemId: 10,
-    serialNo: 4,
-    contractorId: 2,
-    contractorName: 'Contractor 2',
-    itemName: 'பீன்ஸ்',
-    itemNameEn: 'Beans',
-    perPersonQty: 0.025,
-    wastageRate: 0.2500, // 1/4 (25%)
-    unit: 'Kg',
-    isEgg: false
-  },
-  {
-    itemId: 11,
-    serialNo: 5,
-    contractorId: 2,
-    contractorName: 'Contractor 2',
-    itemName: 'கேரட்',
-    itemNameEn: 'Carrot',
-    perPersonQty: 0.025,
-    wastageRate: 0.2500, // 1/4 (25%)
-    unit: 'Kg',
-    isEgg: false
-  },
-  {
-    itemId: 12,
-    serialNo: 6,
-    contractorId: 2,
-    contractorName: 'Contractor 2',
-    itemName: 'கீரை',
-    itemNameEn: 'Greens / Spinach',
-    perPersonQty: 0.100,
-    wastageRate: 0.1250, // 1/8 (12.5%)
-    unit: 'Kg',
-    isEgg: false
-  },
-
-  // Contractor 3
-  {
-    itemId: 13,
-    serialNo: 1,
     contractorId: 3,
-    contractorName: 'Contractor 3',
-    itemName: 'கடுகு',
-    itemNameEn: 'Mustard',
-    perPersonQty: 0.001,
-    wastageRate: 0.0000,
-    unit: 'Kg',
-    isEgg: false
-  },
-  {
-    itemId: 14,
-    serialNo: 2,
-    contractorId: 3,
-    contractorName: 'Contractor 3',
-    itemName: 'புளி',
-    itemNameEn: 'Tamarind',
-    perPersonQty: 0.015,
-    wastageRate: 0.0000,
-    unit: 'Kg',
-    isEgg: false
-  },
-  {
-    itemId: 15,
-    serialNo: 3,
-    contractorId: 3,
-    contractorName: 'Contractor 3',
-    itemName: 'ரவை',
-    itemNameEn: 'Rava / Semolina',
-    perPersonQty: 0.075,
-    wastageRate: 0.0000,
-    unit: 'Kg',
-    isEgg: false
-  },
-  {
-    itemId: 16,
-    serialNo: 4,
-    contractorId: 3,
-    contractorName: 'Contractor 3',
-    itemName: 'து.பருப்பு',
+    contractorName: 'Contractor 3 (மளிகை & எண்ணெய்)',
+    itemName: 'துவரம் பருப்பு',
     itemNameEn: 'Toor Dal',
     perPersonQty: 0.050,
     wastageRate: 0.0000,
     unit: 'Kg',
     isEgg: false
   },
+  // 3. மிளகு
   {
-    itemId: 17,
+    itemId: 3,
+    serialNo: 3,
+    contractorId: 3,
+    contractorName: 'Contractor 3 (மளிகை & எண்ணெய்)',
+    itemName: 'மிளகு',
+    itemNameEn: 'Black Pepper',
+    perPersonQty: 0.001,
+    wastageRate: 0.0000,
+    unit: 'Kg',
+    isEgg: false
+  },
+  // 4. சீரகம்
+  {
+    itemId: 4,
+    serialNo: 4,
+    contractorId: 3,
+    contractorName: 'Contractor 3 (மளிகை & எண்ணெய்)',
+    itemName: 'சீரகம்',
+    itemNameEn: 'Cumin Seeds',
+    perPersonQty: 0.001,
+    wastageRate: 0.0000,
+    unit: 'Kg',
+    isEgg: false
+  },
+  // 5. காய்ந்த மிளகாய்
+  {
+    itemId: 5,
     serialNo: 5,
     contractorId: 3,
-    contractorName: 'Contractor 3',
+    contractorName: 'Contractor 3 (மளிகை & எண்ணெய்)',
+    itemName: 'காய்ந்த மிளகாய்',
+    itemNameEn: 'Dry Red Chilli',
+    perPersonQty: 0.001,
+    wastageRate: 0.0000,
+    unit: 'Kg',
+    isEgg: false
+  },
+  // 6. கடுகு
+  {
+    itemId: 6,
+    serialNo: 6,
+    contractorId: 3,
+    contractorName: 'Contractor 3 (மளிகை & எண்ணெய்)',
+    itemName: 'கடுகு',
+    itemNameEn: 'Mustard Seeds',
+    perPersonQty: 0.001,
+    wastageRate: 0.0000,
+    unit: 'Kg',
+    isEgg: false
+  },
+  // 7. புளி – விதை நீக்கியது
+  {
+    itemId: 7,
+    serialNo: 7,
+    contractorId: 3,
+    contractorName: 'Contractor 3 (மளிகை & எண்ணெய்)',
+    itemName: 'புளி – விதை நீக்கியது',
+    itemNameEn: 'Tamarind (Seedless)',
+    perPersonQty: 0.015,
+    wastageRate: 0.0000,
+    unit: 'Kg',
+    isEgg: false
+  },
+  // 8. வெந்தயம்
+  {
+    itemId: 8,
+    serialNo: 8,
+    contractorId: 3,
+    contractorName: 'Contractor 3 (மளிகை & எண்ணெய்)',
+    itemName: 'வெந்தயம்',
+    itemNameEn: 'Fenugreek Seeds',
+    perPersonQty: 0.001,
+    wastageRate: 0.0000,
+    unit: 'Kg',
+    isEgg: false
+  },
+  // 9. கடலை எண்ணெய்
+  {
+    itemId: 9,
+    serialNo: 9,
+    contractorId: 3,
+    contractorName: 'Contractor 3 (மளிகை & எண்ணெய்)',
     itemName: 'கடலை எண்ணெய்',
     itemNameEn: 'Groundnut Oil',
     perPersonQty: 0.020,
@@ -313,16 +221,342 @@ export const DIET_ITEM_MASTER = [
     unit: 'Litre',
     isEgg: false
   },
+  // 10. கொத்தமல்லி விதை
+  {
+    itemId: 10,
+    serialNo: 10,
+    contractorId: 3,
+    contractorName: 'Contractor 3 (மளிகை & எண்ணெய்)',
+    itemName: 'கொத்தமல்லி விதை',
+    itemNameEn: 'Coriander Seeds',
+    perPersonQty: 0.002,
+    wastageRate: 0.0000,
+    unit: 'Kg',
+    isEgg: false
+  },
+  // 11. ரவை
+  {
+    itemId: 11,
+    serialNo: 11,
+    contractorId: 3,
+    contractorName: 'Contractor 3 (மளிகை & எண்ணெய்)',
+    itemName: 'ரவை',
+    itemNameEn: 'Rava / Semolina',
+    perPersonQty: 0.075,
+    wastageRate: 0.0000,
+    unit: 'Kg',
+    isEgg: false
+  },
+  // 12. உப்பு
+  {
+    itemId: 12,
+    serialNo: 12,
+    contractorId: 3,
+    contractorName: 'Contractor 3 (மளிகை & எண்ணெய்)',
+    itemName: 'உப்பு',
+    itemNameEn: 'Salt',
+    perPersonQty: 0.007,
+    wastageRate: 0.0000,
+    unit: 'Kg',
+    isEgg: false
+  },
+  // 13. கருப்பு உளுத்தம் பருப்பு
+  {
+    itemId: 13,
+    serialNo: 13,
+    contractorId: 3,
+    contractorName: 'Contractor 3 (மளிகை & எண்ணெய்)',
+    itemName: 'கருப்பு உளுத்தம் பருப்பு',
+    itemNameEn: 'Black Urad Dal',
+    perPersonQty: 0.030,
+    wastageRate: 0.0000,
+    unit: 'Kg',
+    isEgg: false
+  },
+  // 14. கருப்பு கொண்டைக்கடலை
+  {
+    itemId: 14,
+    serialNo: 14,
+    contractorId: 3,
+    contractorName: 'Contractor 3 (மளிகை & எண்ணெய்)',
+    itemName: 'கருப்பு கொண்டைக்கடலை',
+    itemNameEn: 'Black Chickpeas (Kala Chana)',
+    perPersonQty: 0.030,
+    wastageRate: 0.0000,
+    unit: 'Kg',
+    isEgg: false
+  },
+  // 15. கோதுமை உப்புமா ரவை
+  {
+    itemId: 15,
+    serialNo: 15,
+    contractorId: 3,
+    contractorName: 'Contractor 3 (மளிகை & எண்ணெய்)',
+    itemName: 'கோதுமை உப்புமா ரவை',
+    itemNameEn: 'Wheat Upma Rava',
+    perPersonQty: 0.075,
+    wastageRate: 0.0000,
+    unit: 'Kg',
+    isEgg: false
+  },
+  // 16. கீரை – அரைக்கீரை மட்டும்
+  {
+    itemId: 16,
+    serialNo: 1,
+    contractorId: 2,
+    contractorName: 'Contractor 2 (காய்கறிகள் & கீரை)',
+    itemName: 'கீரை – அரைக்கீரை மட்டும்',
+    itemNameEn: 'Greens (Araikeerai only)',
+    perPersonQty: 0.100,
+    wastageRate: 0.1250, // 1/8 (12.5%)
+    unit: 'Kg',
+    isEgg: false
+  },
+  // 17. வெங்காயம்  பெல்லாரி
+  {
+    itemId: 17,
+    serialNo: 2,
+    contractorId: 2,
+    contractorName: 'Contractor 2 (காய்கறிகள் & கீரை)',
+    itemName: 'வெங்காயம்  பெல்லாரி',
+    itemNameEn: 'Bellary Onion',
+    perPersonQty: 0.050,
+    wastageRate: 0.1250, // 1/8 (12.5%)
+    unit: 'Kg',
+    isEgg: false
+  },
+  // 18. கருவேப்பிலை
   {
     itemId: 18,
-    serialNo: 6,
-    contractorId: 3,
-    contractorName: 'Contractor 3',
-    itemName: 'மிளகாய்',
-    itemNameEn: 'Dry Chilli',
+    serialNo: 3,
+    contractorId: 2,
+    contractorName: 'Contractor 2 (காய்கறிகள் & கீரை)',
+    itemName: 'கருவேப்பிலை',
+    itemNameEn: 'Curry Leaves',
     perPersonQty: 0.001,
     wastageRate: 0.0000,
     unit: 'Kg',
+    isEgg: false
+  },
+  // 19. கொத்தமல்லித்தழை
+  {
+    itemId: 19,
+    serialNo: 4,
+    contractorId: 2,
+    contractorName: 'Contractor 2 (காய்கறிகள் & கீரை)',
+    itemName: 'கொத்தமல்லித்தழை',
+    itemNameEn: 'Coriander Leaves',
+    perPersonQty: 0.001,
+    wastageRate: 0.0000,
+    unit: 'Kg',
+    isEgg: false
+  },
+  // 20. உருளைக்கிழங்கு
+  {
+    itemId: 20,
+    serialNo: 5,
+    contractorId: 2,
+    contractorName: 'Contractor 2 (காய்கறிகள் & கீரை)',
+    itemName: 'உருளைக்கிழங்கு',
+    itemNameEn: 'Potato',
+    perPersonQty: 0.050,
+    wastageRate: 0.1250, // 1/8 (12.5%)
+    unit: 'Kg',
+    isEgg: false
+  },
+  // 21. தக்காளி
+  {
+    itemId: 21,
+    serialNo: 6,
+    contractorId: 2,
+    contractorName: 'Contractor 2 (காய்கறிகள் & கீரை)',
+    itemName: 'தக்காளி',
+    itemNameEn: 'Tomato',
+    perPersonQty: 0.050,
+    wastageRate: 0.1250, // 1/8 (12.5%)
+    unit: 'Kg',
+    isEgg: false
+  },
+  // 22. பீன்ஸ்
+  {
+    itemId: 22,
+    serialNo: 7,
+    contractorId: 2,
+    contractorName: 'Contractor 2 (காய்கறிகள் & கீரை)',
+    itemName: 'பீன்ஸ்',
+    itemNameEn: 'Beans',
+    perPersonQty: 0.025,
+    wastageRate: 0.2500, // 1/4 (25%)
+    unit: 'Kg',
+    isEgg: false
+  },
+  // 23. கேரட்
+  {
+    itemId: 23,
+    serialNo: 8,
+    contractorId: 2,
+    contractorName: 'Contractor 2 (காய்கறிகள் & கீரை)',
+    itemName: 'கேரட்',
+    itemNameEn: 'Carrot',
+    perPersonQty: 0.025,
+    wastageRate: 0.2500, // 1/4 (25%)
+    unit: 'Kg',
+    isEgg: false
+  },
+  // 24. சின்ன வெங்காயம்
+  {
+    itemId: 24,
+    serialNo: 9,
+    contractorId: 2,
+    contractorName: 'Contractor 2 (காய்கறிகள் & கீரை)',
+    itemName: 'சின்ன வெங்காயம்',
+    itemNameEn: 'Small Onion (Shallots)',
+    perPersonQty: 0.020,
+    wastageRate: 0.1250, // 1/8 (12.5%)
+    unit: 'Kg',
+    isEgg: false
+  },
+  // 25. கொத்தவரங்காய்
+  {
+    itemId: 25,
+    serialNo: 10,
+    contractorId: 2,
+    contractorName: 'Contractor 2 (காய்கறிகள் & கீரை)',
+    itemName: 'கொத்தவரங்காய்',
+    itemNameEn: 'Cluster Beans',
+    perPersonQty: 0.050,
+    wastageRate: 0.2500, // 1/4 (25%)
+    unit: 'Kg',
+    isEgg: false
+  },
+  // 26. அவரைக்காய்
+  {
+    itemId: 26,
+    serialNo: 11,
+    contractorId: 2,
+    contractorName: 'Contractor 2 (காய்கறிகள் & கீரை)',
+    itemName: 'அவரைக்காய்',
+    itemNameEn: 'Broad Beans',
+    perPersonQty: 0.050,
+    wastageRate: 0.2500, // 1/4 (25%)
+    unit: 'Kg',
+    isEgg: false
+  },
+  // 27. சௌசௌ
+  {
+    itemId: 27,
+    serialNo: 12,
+    contractorId: 2,
+    contractorName: 'Contractor 2 (காய்கறிகள் & கீரை)',
+    itemName: 'சௌசௌ',
+    itemNameEn: 'Chow Chow',
+    perPersonQty: 0.050,
+    wastageRate: 0.2500, // 1/4 (25%)
+    unit: 'Kg',
+    isEgg: false
+  },
+  // 28. பீட்ரூட்
+  {
+    itemId: 28,
+    serialNo: 13,
+    contractorId: 2,
+    contractorName: 'Contractor 2 (காய்கறிகள் & கீரை)',
+    itemName: 'பீட்ரூட்',
+    itemNameEn: 'Beetroot',
+    perPersonQty: 0.025,
+    wastageRate: 0.2500, // 1/4 (25%)
+    unit: 'Kg',
+    isEgg: false
+  },
+  // 29. முள்ளங்கி
+  {
+    itemId: 29,
+    serialNo: 14,
+    contractorId: 2,
+    contractorName: 'Contractor 2 (காய்கறிகள் & கீரை)',
+    itemName: 'முள்ளங்கி',
+    itemNameEn: 'Radish',
+    perPersonQty: 0.050,
+    wastageRate: 0.2500, // 1/4 (25%)
+    unit: 'Kg',
+    isEgg: false
+  },
+  // 30. முருங்கைக்காய்
+  {
+    itemId: 30,
+    serialNo: 15,
+    contractorId: 2,
+    contractorName: 'Contractor 2 (காய்கறிகள் & கீரை)',
+    itemName: 'முருங்கைக்காய்',
+    itemNameEn: 'Drumstick',
+    perPersonQty: 0.050,
+    wastageRate: 0.2500, // 1/4 (25%)
+    unit: 'Kg',
+    isEgg: false
+  },
+  // 31. வெண்டைக்காய்
+  {
+    itemId: 31,
+    serialNo: 16,
+    contractorId: 2,
+    contractorName: 'Contractor 2 (காய்கறிகள் & கீரை)',
+    itemName: 'வெண்டைக்காய்',
+    itemNameEn: 'Ladies Finger',
+    perPersonQty: 0.050,
+    wastageRate: 0.2500, // 1/4 (25%)
+    unit: 'Kg',
+    isEgg: false
+  },
+  // 32. கத்திரிக்காய்
+  {
+    itemId: 32,
+    serialNo: 17,
+    contractorId: 2,
+    contractorName: 'Contractor 2 (காய்கறிகள் & கீரை)',
+    itemName: 'கத்திரிக்காய்',
+    itemNameEn: 'Brinjal',
+    perPersonQty: 0.050,
+    wastageRate: 0.2500, // 1/4 (25%)
+    unit: 'Kg',
+    isEgg: false
+  },
+  // 33. புடலங்காய்
+  {
+    itemId: 33,
+    serialNo: 18,
+    contractorId: 2,
+    contractorName: 'Contractor 2 (காய்கறிகள் & கீரை)',
+    itemName: 'புடலங்காய்',
+    itemNameEn: 'Snake Gourd',
+    perPersonQty: 0.050,
+    wastageRate: 0.2500, // 1/4 (25%)
+    unit: 'Kg',
+    isEgg: false
+  },
+  // 34. வாழைப்பழம் – பூவன்
+  {
+    itemId: 34,
+    serialNo: 1,
+    contractorId: 1,
+    contractorName: 'Contractor 1 (முட்டை, மசாலா & பழங்கள்)',
+    itemName: 'வாழைப்பழம் – பூவன்',
+    itemNameEn: 'Banana (Poovan)',
+    perPersonQty: 1,
+    wastageRate: 0.0000,
+    unit: 'No',
+    isEgg: false
+  },
+  // 35. முட்டை
+  {
+    itemId: 35,
+    serialNo: 2,
+    contractorId: 1,
+    contractorName: 'Contractor 1 (முட்டை, மசாலா & பழங்கள்)',
+    itemName: 'முட்டை',
+    itemNameEn: 'Egg',
+    perPersonQty: 1,
+    wastageRate: 0.0000,
+    unit: 'No',
     isEgg: false
   }
 ];
@@ -334,6 +568,8 @@ export const DEFAULT_CONTRACTORS = [
   { code: 4, name: 'Contractor 4', shortName: 'Contractor 4', category: 'கூடுதல் சப்ளையர்' },
   { code: 5, name: 'Contractor 5', shortName: 'Contractor 5', category: 'சிறப்பு சப்ளையர்' }
 ];
+
+export const DIET_ITEMS_VERSION = 'v3_35_items';
 
 export const getStoredContractors = () => {
   try {
@@ -358,13 +594,22 @@ export const saveStoredContractors = (contractors) => {
 
 export const getStoredDietItems = () => {
   try {
+    const version = localStorage.getItem('gh_diet_items_version');
     const raw = localStorage.getItem('gh_diet_food_items_master');
-    if (raw) {
+    if (raw && version === DIET_ITEMS_VERSION) {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed) && parsed.length > 0) return parsed;
     }
   } catch (e) {
     console.error('Failed to parse gh_diet_food_items_master', e);
+  }
+
+  // Auto-migrate to the new 35 items master
+  try {
+    localStorage.setItem('gh_diet_food_items_master', JSON.stringify(DIET_ITEM_MASTER));
+    localStorage.setItem('gh_diet_items_version', DIET_ITEMS_VERSION);
+  } catch (e) {
+    console.error('Failed to write initial DIET_ITEM_MASTER to localStorage', e);
   }
   return DIET_ITEM_MASTER;
 };
@@ -372,6 +617,7 @@ export const getStoredDietItems = () => {
 export const saveStoredDietItems = (items) => {
   try {
     localStorage.setItem('gh_diet_food_items_master', JSON.stringify(items));
+    localStorage.setItem('gh_diet_items_version', DIET_ITEMS_VERSION);
   } catch (e) {
     console.error('Failed to save gh_diet_food_items_master', e);
   }
@@ -389,15 +635,16 @@ export const calculateDietSupplies = (totalDietCount, totalEggCount, customItems
     const supply = required + wastage;
 
     const wastageFractionStr = wRate === 0.25 ? '1/4' : (wRate === 0.125 ? '1/8' : (wRate === 0 ? '—' : `${(wRate * 100).toFixed(0)}%`));
+    const isNoUnit = item.unit === 'Nos' || item.unit === 'No';
 
     return {
       slNo: idx + 1,
       ...item,
       count,
-      requiredFormatted: item.unit === 'Nos' ? Math.round(required).toString() : required.toFixed(3),
+      requiredFormatted: isNoUnit ? Math.round(required).toString() : required.toFixed(3),
       wastageFraction: wastageFractionStr,
-      wastageFormatted: item.unit === 'Nos' || wRate === 0 ? '—' : wastage.toFixed(3),
-      supplyFormatted: item.unit === 'Nos' ? Math.round(supply).toString() : supply.toFixed(3),
+      wastageFormatted: isNoUnit || wRate === 0 ? '—' : wastage.toFixed(3),
+      supplyFormatted: isNoUnit ? Math.round(supply).toString() : supply.toFixed(3),
       requiredVal: required,
       wastageVal: wastage,
       supplyVal: supply

@@ -14022,7 +14022,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                             {row.itemName} <span style={{ fontSize: '0.85rem', color: '#475569', fontWeight: 'normal' }}>({row.itemNameEn})</span>
                           </td>
                           <td style={{ border: '1px solid #94a3b8', padding: '0.55rem 0.75rem', textAlign: 'center' }}>
-                            {row.unit === 'Nos' ? `${row.perPersonQty} No` : `${row.perPersonQty} ${row.unit}`}
+                            {(row.unit === 'Nos' || row.unit === 'No') ? `${row.perPersonQty} No` : `${row.perPersonQty} ${row.unit}`}
                           </td>
                           <td style={{ border: '1px solid #94a3b8', padding: '0.55rem 0.75rem', textAlign: 'center', fontWeight: '600' }}>
                             {row.count}
