@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import * as XLSX from 'xlsx';
-import { X, Plus, Trash2, RotateCcw, Check, Building2, Utensils, Printer, Save, Lock, Unlock, Mail, KeyRound, AlertCircle, RefreshCw, FileSpreadsheet } from 'lucide-react';
+import { X, Plus, Trash2, RotateCcw, Check, Building2, Utensils, Printer, Save, Lock, Unlock, Mail, KeyRound, AlertCircle, RefreshCw, FileSpreadsheet, Package } from 'lucide-react';
 import {
   DEFAULT_CONTRACTORS,
   getStoredContractors,
@@ -9,6 +9,12 @@ import {
   saveStoredDietItems,
   DIET_ITEM_MASTER
 } from '../../utils/activePatientsHelper';
+import {
+  CHILLI_SET_MASTER_ITEM,
+  CHILLI_GRINDING_ITEMS,
+  TOTAL_SET_WEIGHT_KG
+} from '../../utils/chilliGrindingHelper';
+import ChilliGrindingBreakdownModal from './ChilliGrindingBreakdownModal';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
 
@@ -24,11 +30,17 @@ export default function FoodItemSupplierModal({
   const [items, setItems] = useState(() => {
     const stored = getStoredDietItems();
     const lockedFlag = localStorage.getItem('gh_diet_items_locked') === 'true';
-    return stored.map(item => ({
+    const mapped = stored.map(item => ({
       ...item,
       isLocked: item.isLocked !== undefined ? item.isLocked : lockedFlag
     }));
+    const hasChilli = mapped.some(i => i.itemName === 'மிளகாய் அறவை' || i.unit === 'Set');
+    if (!hasChilli) {
+      mapped.push({ ...CHILLI_SET_MASTER_ITEM, isLocked: lockedFlag });
+    }
+    return mapped;
   });
+  const [showChilliSetBreakdown, setShowChilliSetBreakdown] = useState(false);
   const [saveSuccessMsg, setSaveSuccessMsg] = useState('');
   const [isLocked, setIsLocked] = useState(() => {
     try {
@@ -857,6 +869,40 @@ export default function FoodItemSupplierModal({
                     </button>
                   </div>
 
+                  {/* 1-Click Preset for Chilli Grinding Set */}
+                  <div style={{ marginBottom: '0.75rem' }}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setNewItem({
+                          itemName: 'மிளகாய் அறவை',
+                          itemNameEn: 'Chilli Grinding Set',
+                          perPersonQty: '1',
+                          unit: 'Set',
+                          wastageRate: 0,
+                          contractorId: 1,
+                          isEgg: false
+                        });
+                      }}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '0.4rem',
+                        backgroundColor: '#fff7ed',
+                        color: '#c2410c',
+                        border: '1.5px solid #fdba74',
+                        padding: '0.38rem 0.8rem',
+                        borderRadius: '6px',
+                        fontSize: '0.825rem',
+                        fontWeight: 800,
+                        cursor: 'pointer',
+                        boxShadow: '0 1px 2px rgba(251, 146, 60, 0.15)'
+                      }}
+                    >
+                      🌶️ மிளகாய் அறவை (Chilli Grinding Set - 22.063 Kg) 1-Click நிரப்புக
+                    </button>
+                  </div>
+
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.75rem', marginBottom: '0.75rem' }}>
                     <div>
                       <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, color: '#334155', marginBottom: '0.2rem' }}>
@@ -921,6 +967,7 @@ export default function FoodItemSupplierModal({
                           style={{ width: '90px', padding: '0.45rem 0.4rem', borderRadius: '5px', border: '1px solid #cbd5e1', fontSize: '0.9rem', backgroundColor: 'white' }}
                         >
                           <option value="Kg">Kg</option>
+                          <option value="Set">Set</option>
                           <option value="Nos">Nos</option>
                           <option value="Litre">Litre</option>
                           <option value="Grams">Grams</option>
@@ -1021,6 +1068,11 @@ export default function FoodItemSupplierModal({
                           <td style={{ padding: '0.6rem 0.75rem', border: '1px solid #e2e8f0' }}>
                             <div style={{ fontWeight: 700, color: '#0f172a', fontSize: '0.95rem' }}>
                               {item.itemName}
+                              {(item.itemName.includes('மிளகாய் அறவை') || item.unit === 'Set') && (
+                                <span style={{ marginLeft: '0.5rem', backgroundColor: '#ffedd5', color: '#c2410c', padding: '0.1rem 0.45rem', borderRadius: '4px', fontSize: '0.75rem', fontWeight: 800 }}>
+                                  🌶️ 1 Set = 22.063 Kg (6 பொருட்கள்)
+                                </span>
+                              )}
                             </div>
                             <div style={{ fontSize: '0.8rem', color: '#64748b', marginTop: '1px' }}>
                               {item.itemNameEn}
@@ -1035,36 +1087,74 @@ export default function FoodItemSupplierModal({
                                 </span>
                               )}
                             </div>
+                            {(item.itemName.includes('மிளகாய் அறவை') || item.unit === 'Set') && (
+                              <div style={{ marginTop: '4px' }}>
+                                <button
+                                  type="button"
+                                  onClick={() => setShowChilliSetBreakdown(true)}
+                                  style={{
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: '0.3rem',
+                                    backgroundColor: '#fff7ed',
+                                    color: '#c2410c',
+                                    border: '1px solid #fdba74',
+                                    borderRadius: '5px',
+                                    padding: '0.18rem 0.5rem',
+                                    fontSize: '0.75rem',
+                                    fontWeight: 800,
+                                    cursor: 'pointer'
+                                  }}
+                                  title="Click to view 6 items multi-contractor breakdown"
+                                >
+                                  📦 6 மூலப்பொருட்கள் அறிக்கை
+                                </button>
+                              </div>
+                            )}
                           </td>
 
                           {/* Food Supplier Dropdown Contractor Code, 1, 2, 3, 4, 5 */}
                           <td style={{ padding: '0.6rem 0.75rem', border: '1px solid #e2e8f0' }}>
-                            <select
-                              disabled={rowLocked}
-                              value={item.contractorId || 1}
-                              onChange={(e) => handleItemContractorChange(item.itemId, e.target.value)}
-                              style={{
-                                width: '100%',
-                                padding: '0.45rem 0.65rem',
-                                borderRadius: '6px',
-                                border: isContractor4or5 ? '2px solid #8b5cf6' : '1.5px solid #3b82f6',
-                                backgroundColor: rowLocked ? '#f1f5f9' : '#ffffff',
-                                fontSize: '0.9rem',
-                                fontWeight: 700,
-                                color: rowLocked ? '#64748b' : '#1e293b',
-                                cursor: rowLocked ? 'not-allowed' : 'pointer',
-                                opacity: rowLocked ? 0.85 : 1
-                              }}
-                            >
-                              {contractors.map(c => (
-                                <option key={c.code} value={c.code}>
-                                  Contractor Code {c.code}: {c.name || `Contractor ${c.code}`}
-                                </option>
-                              ))}
-                            </select>
-                            <div style={{ fontSize: '0.75rem', color: '#64748b', marginTop: '3px' }}>
-                              Current Supplier: <strong>{assignedContractor ? assignedContractor.name : `Contractor ${item.contractorId}`}</strong>
-                            </div>
+                            {(item.itemName.includes('மிளகாய் அறவை') || item.unit === 'Set') ? (
+                              <div style={{ backgroundColor: '#eff6ff', border: '1.5px solid #bfdbfe', borderRadius: '6px', padding: '0.45rem 0.65rem' }}>
+                                <div style={{ fontWeight: 800, color: '#1e40af', fontSize: '0.825rem' }}>
+                                  Multi-Supplier (தனித்தனி சப்ளையர்):
+                                </div>
+                                <div style={{ fontSize: '0.75rem', color: '#1e3a8a', marginTop: '2px', lineHeight: '1.35' }}>
+                                  • Code 1 (Srinivasan B): <strong>20.063 Kg (4 பொருட்கள்)</strong><br />
+                                  • Code 2 (Jamunali JM): <strong>2.000 Kg (2 பொருட்கள்)</strong>
+                                </div>
+                              </div>
+                            ) : (
+                              <>
+                                <select
+                                  disabled={rowLocked}
+                                  value={item.contractorId || 1}
+                                  onChange={(e) => handleItemContractorChange(item.itemId, e.target.value)}
+                                  style={{
+                                    width: '100%',
+                                    padding: '0.45rem 0.65rem',
+                                    borderRadius: '6px',
+                                    border: isContractor4or5 ? '2px solid #8b5cf6' : '1.5px solid #3b82f6',
+                                    backgroundColor: rowLocked ? '#f1f5f9' : '#ffffff',
+                                    fontSize: '0.9rem',
+                                    fontWeight: 700,
+                                    color: rowLocked ? '#64748b' : '#1e293b',
+                                    cursor: rowLocked ? 'not-allowed' : 'pointer',
+                                    opacity: rowLocked ? 0.85 : 1
+                                  }}
+                                >
+                                  {contractors.map(c => (
+                                    <option key={c.code} value={c.code}>
+                                      Contractor Code {c.code}: {c.name || `Contractor ${c.code}`}
+                                    </option>
+                                  ))}
+                                </select>
+                                <div style={{ fontSize: '0.75rem', color: '#64748b', marginTop: '3px' }}>
+                                  Current Supplier: <strong>{assignedContractor ? assignedContractor.name : `Contractor ${item.contractorId}`}</strong>
+                                </div>
+                              </>
+                            )}
                           </td>
 
                           {/* Per Person Qty */}
@@ -1900,6 +1990,14 @@ export default function FoodItemSupplierModal({
         </div>
       )}
 
+      {/* Chilli Grinding Set Breakdown Modal */}
+      <ChilliGrindingBreakdownModal
+        isOpen={showChilliSetBreakdown}
+        onClose={() => setShowChilliSetBreakdown(false)}
+        selectedDate={new Date().toISOString().slice(0, 10)}
+        setCount={1}
+        onSetCountChange={() => {}}
+      />
     </div>
   );
 }
