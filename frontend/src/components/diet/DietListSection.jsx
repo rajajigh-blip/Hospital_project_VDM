@@ -7,6 +7,7 @@ import { calculateDietSupplies, getStoredContractors, getStoredDietItems } from 
 import MonthlyDietSheetModal from './MonthlyDietSheetModal';
 import FoodItemSupplierModal from './FoodItemSupplierModal';
 import HospitalDietDbBackupView from './HospitalDietDbBackupView';
+import ItemExclusionModal from './ItemExclusionModal';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
 
@@ -65,6 +66,27 @@ const saveStoredManualDiet = (dateStr, rows) => {
   }
 };
 
+const getStoredExcludedItems = (dateStr) => {
+  try {
+    const raw = localStorage.getItem(`gh_diet_excluded_items_${dateStr}`);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) return parsed;
+    }
+  } catch (e) {
+    console.error('Error reading excluded items from localStorage', e);
+  }
+  return [];
+};
+
+const saveStoredExcludedItems = (dateStr, itemIds) => {
+  try {
+    localStorage.setItem(`gh_diet_excluded_items_${dateStr}`, JSON.stringify(itemIds));
+  } catch (e) {
+    console.error('Error saving excluded items to localStorage', e);
+  }
+};
+
 const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePatient }) => {
   const [selectedDate, setSelectedDate] = useState(() => {
     const today = new Date();
@@ -79,6 +101,15 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
     const stored = getStoredManualDiet(todayStr);
     return stored || JSON.parse(JSON.stringify(DEFAULT_MANUAL_DIET_ROWS));
   });
+
+  const [excludedItemIds, setExcludedItemIds] = useState(() => {
+    const today = new Date();
+    const yyyy = today.getFullYear();
+    const mm = String(today.getMonth() + 1).padStart(2, '0');
+    const dd = String(today.getDate()).padStart(2, '0');
+    return getStoredExcludedItems(`${yyyy}-${mm}-${dd}`);
+  });
+  const [showItemExclusionModal, setShowItemExclusionModal] = useState(false);
 
   const [isLoading, setIsLoading] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
@@ -145,8 +176,10 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
       setIsLoading(true);
       // 1. Instant check from localStorage
       const localData = getStoredManualDiet(selectedDate);
-      if (localData && isMounted) {
-        setManualRows(localData);
+      const localExcluded = getStoredExcludedItems(selectedDate);
+      if (isMounted) {
+        if (localData) setManualRows(localData);
+        setExcludedItemIds(localExcluded);
       }
 
       // 2. Fetch from backend API
@@ -160,6 +193,15 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
               if (Array.isArray(parsedBackend) && parsedBackend.length > 0) {
                 setManualRows(parsedBackend);
                 saveStoredManualDiet(selectedDate, parsedBackend);
+              } else if (parsedBackend && typeof parsedBackend === 'object') {
+                if (Array.isArray(parsedBackend.rows)) {
+                  setManualRows(parsedBackend.rows);
+                  saveStoredManualDiet(selectedDate, parsedBackend.rows);
+                }
+                if (Array.isArray(parsedBackend.excludedItemIds)) {
+                  setExcludedItemIds(parsedBackend.excludedItemIds);
+                  saveStoredExcludedItems(selectedDate, parsedBackend.excludedItemIds);
+                }
               }
             } catch (err) {
               console.error('Failed to parse backend dataJson', err);
@@ -234,7 +276,165 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
   const totalDietPatientsCount = manualTotalDiet;
   const totalEggPatientsCount = manualTotalEgg;
 
-  const calculatedItems = calculateDietSupplies(totalDietPatientsCount, totalEggPatientsCount, dietItemsList);
+  const allMasterCalculatedItems = calculateDietSupplies(totalDietPatientsCount, totalEggPatientsCount, dietItemsList);
+  const calculatedItems = allMasterCalculatedItems.filter(item => !excludedItemIds.includes(item.itemId));
+
+  const handleExcludeItem = (itemId) => {
+    setExcludedItemIds(prev => {
+      if (prev.includes(itemId)) return prev;
+      const updated = [...prev, itemId];
+      saveStoredExcludedItems(selectedDate, updated);
+      return updated;
+    });
+  };
+
+  const handleReIncludeItem = (itemId) => {
+    setExcludedItemIds(prev => {
+      const updated = prev.filter(id => id !== itemId);
+      saveStoredExcludedItems(selectedDate, updated);
+      return updated;
+    });
+  };
+
+  const handleResetExclusions = () => {
+    if (window.confirm(`Reset all excluded items for ${selectedDate}? All food items will be included.`)) {
+      setExcludedItemIds([]);
+      saveStoredExcludedItems(selectedDate, []);
+    }
+  };
+
+  // Download Database SQL Table (.sql)
+  const handleDownloadDatabaseSQL = async () => {
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/diet/assignments/sql`);
+      if (res.ok) {
+        const text = await res.text();
+        const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+        const url = window.URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        const nowStr = new Date().toISOString().replace(/[-:T.]/g, '').slice(0, 14);
+        a.download = `hospitalDiet_db_backup_${nowStr}.sql`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        window.URL.revokeObjectURL(url);
+        return;
+      }
+    } catch (e) {
+      console.warn('Backend SQL download fallback to client generation', e);
+    }
+
+    // Client-side fallback SQL generation
+    let sql = `-- =================================================================\n`;
+    sql += `-- GOVERNMENT HOSPITAL, VIRUDHACHALAM, CUDDALORE DISTRICT\n`;
+    sql += `-- HOSPITAL DIET DATABASE BACKUP (PostgreSQL Schema & Inserts)\n`;
+    sql += `-- Export Date: ${new Date().toISOString()}\n`;
+    sql += `-- =================================================================\n\n`;
+
+    sql += `CREATE TABLE IF NOT EXISTS diet_item_supplier_assignments (\n`;
+    sql += `    item_id INT PRIMARY KEY,\n`;
+    sql += `    item_name VARCHAR(150),\n`;
+    sql += `    item_name_en VARCHAR(150),\n`;
+    sql += `    contractor_id INT,\n`;
+    sql += `    contractor_name VARCHAR(150),\n`;
+    sql += `    per_person_qty VARCHAR(50),\n`;
+    sql += `    unit VARCHAR(20),\n`;
+    sql += `    wastage_rate DOUBLE PRECISION,\n`;
+    sql += `    is_egg BOOLEAN DEFAULT FALSE,\n`;
+    sql += `    is_custom BOOLEAN DEFAULT FALSE,\n`;
+    sql += `    is_locked BOOLEAN DEFAULT FALSE,\n`;
+    sql += `    updated_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP\n`;
+    sql += `);\n\n`;
+
+    dietItemsList.forEach(it => {
+      const c = contractorsList.find(con => con.code === it.contractorId);
+      const cName = c ? c.name : (it.contractorName || `Contractor ${it.contractorId}`);
+      sql += `INSERT INTO diet_item_supplier_assignments (item_id, item_name, item_name_en, contractor_id, contractor_name, per_person_qty, unit, wastage_rate, is_egg, is_custom, is_locked) VALUES (${it.itemId}, '${(it.itemName || '').replace(/'/g, "''")}', '${(it.itemNameEn || '').replace(/'/g, "''")}', ${it.contractorId || 1}, '${(cName || '').replace(/'/g, "''")}', '${it.perPersonQty || '0.050'}', '${it.unit || 'Kg'}', ${it.wastageRate || 0.0}, ${!!it.isEgg}, ${!!it.isCustom}, ${!!it.isLocked}) ON CONFLICT (item_id) DO UPDATE SET contractor_id = EXCLUDED.contractor_id, contractor_name = EXCLUDED.contractor_name, per_person_qty = EXCLUDED.per_person_qty, unit = EXCLUDED.unit, wastage_rate = EXCLUDED.wastage_rate, is_locked = EXCLUDED.is_locked, updated_at = CURRENT_TIMESTAMP;\n`;
+    });
+
+    const blob = new Blob([sql], { type: 'text/sql;charset=utf-8' });
+    const url = window.URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `hospitalDiet_db_backup_${selectedDate}.sql`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.URL.revokeObjectURL(url);
+  };
+
+  // Download Complete Database Excel (.xlsx)
+  const handleDownloadDatabaseExcel = () => {
+    try {
+      const wb = XLSX.utils.book_new();
+
+      // Sheet 1: diet_item_supplier_assignments
+      const itemRows = dietItemsList.map(it => {
+        const c = contractorsList.find(con => con.code === it.contractorId);
+        const cName = c ? c.name : (it.contractorName || `Contractor ${it.contractorId}`);
+        return {
+          'Item ID': it.itemId,
+          'Food Item Name (Tamil)': it.itemName || '',
+          'English Name': it.itemNameEn || '',
+          'Contractor ID': it.contractorId || 1,
+          'Contractor Name': cName,
+          'Per Person Qty': it.perPersonQty || '0.050',
+          'Unit': it.unit || 'Kg',
+          'Wastage Rate': it.wastageRate || 0,
+          'Is Egg': it.isEgg ? 'YES' : 'NO',
+          'Status': it.isLocked ? 'SQL LOCKED' : 'ACTIVE'
+        };
+      });
+      const wsItems = XLSX.utils.json_to_sheet(itemRows);
+      XLSX.utils.book_append_sheet(wb, wsItems, 'Diet Item Assignments');
+
+      // Sheet 2: Contractors
+      const contractorRows = contractorsList.map(c => ({
+        'Contractor Code': c.code,
+        'Contractor Name': c.name || '-',
+        'Short Name': c.shortName || `Contractor ${c.code}`,
+        'Category / Supplies': c.category || '-',
+        'Total Assigned Items': dietItemsList.filter(it => it.contractorId === c.code).length
+      }));
+      const wsContractors = XLSX.utils.json_to_sheet(contractorRows);
+      XLSX.utils.book_append_sheet(wb, wsContractors, 'Contractors');
+
+      // Sheet 3: Ward Wise Manual Diet (Current Date)
+      const wardRows = manualRows.map((w, idx) => ({
+        'Sl.No': idx + 1,
+        'Diet Date': selectedDate,
+        'Ward Name': w.wardName,
+        'Diet Count': Number(w.dietCount) || 0,
+        'Self Food Count': Number(w.selfFoodCount) || 0,
+        'Egg Required Count': Number(w.eggCount) || 0,
+        'Remarks': w.remarks || ''
+      }));
+      const wsWards = XLSX.utils.json_to_sheet(wardRows);
+      XLSX.utils.book_append_sheet(wb, wsWards, 'Ward Wise Diet');
+
+      // Sheet 4: Calculated Diet Requirement (Filtered)
+      const supplyRows = calculatedItems.map((item, idx) => ({
+        'Sl.No': idx + 1,
+        'Food Item Name (Tamil)': item.itemName,
+        'English Name': item.itemNameEn,
+        'Contractor Code': item.contractorId,
+        'Contractor Name': item.contractorName,
+        'Per Person Qty': item.perPersonQty,
+        'Unit': item.unit,
+        'Total Calculated Qty': item.requiredQty,
+        'Rounded Required Qty': item.roundedQty
+      }));
+      const wsSupplies = XLSX.utils.json_to_sheet(supplyRows);
+      XLSX.utils.book_append_sheet(wb, wsSupplies, 'Diet Supplies Calculation');
+
+      const nowStr = new Date().toISOString().replace(/[-:T.]/g, '').slice(0, 14);
+      XLSX.writeFile(wb, `hospitalDiet_database_backup_${nowStr}.xlsx`);
+    } catch (e) {
+      console.error('Error generating Database Excel', e);
+      alert('Error downloading Database Excel: ' + e.message);
+    }
+  };
 
   const handleCellChange = (index, field, value) => {
     setManualRows(prev => {
@@ -286,11 +486,15 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
     try {
       // 1. Save to local storage
       saveStoredManualDiet(selectedDate, manualRows);
+      saveStoredExcludedItems(selectedDate, excludedItemIds);
 
       // 2. Save to backend database
       const payload = {
         date: selectedDate,
-        dataJson: JSON.stringify(manualRows),
+        dataJson: JSON.stringify({
+          rows: manualRows,
+          excludedItemIds: excludedItemIds
+        }),
         totalDiet: manualTotalDiet,
         totalSelfFood: manualTotalSelfFood,
         totalEgg: manualTotalEgg
@@ -306,12 +510,16 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
         console.warn('Backend save returned status:', res.status);
       }
 
-      setSaveSuccessMsg(`✅ Manual Diet saved successfully for ${formattedSelectedDate}! Total Diet: ${manualTotalDiet} | Total Egg: ${manualTotalEgg}`);
+      setSaveSuccessMsg(`✅ Manual Diet saved successfully for ${formattedSelectedDate}! Total Diet: ${manualTotalDiet} | Total Egg: ${manualTotalEgg}${excludedItemIds.length > 0 ? ` | Excluded Items: ${excludedItemIds.length}` : ''}`);
       setTimeout(() => setSaveSuccessMsg(''), 6000);
+
+      // Automatically open the daily food item review & exclusion modal
+      setShowItemExclusionModal(true);
     } catch (err) {
       console.error('Error saving manual diet', err);
       setSaveSuccessMsg(`Saved locally! (Backend sync error: ${err.message})`);
       setTimeout(() => setSaveSuccessMsg(''), 6000);
+      setShowItemExclusionModal(true);
     } finally {
       setIsSaving(false);
     }
@@ -822,10 +1030,58 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
           >
             💾 hospitalDiet_db_backup
           </button>
+
+          {/* Quick SQL Table Dump (.sql) */}
+          <button
+            type="button"
+            onClick={handleDownloadDatabaseSQL}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '0.45rem',
+              backgroundColor: '#0284c7',
+              color: '#ffffff',
+              border: '2px solid #0284c7',
+              borderRadius: '7px',
+              padding: '0.4rem 0.9rem',
+              fontWeight: '800',
+              fontSize: '0.9rem',
+              cursor: 'pointer',
+              boxShadow: '0 2px 4px rgba(2, 132, 199, 0.2)',
+              transition: 'all 0.2s ease'
+            }}
+            title="Download PostgreSQL SQL database dump file (.sql)"
+          >
+            📄 SQL Table (.sql)
+          </button>
+
+          {/* Quick Database Excel (.xlsx) */}
+          <button
+            type="button"
+            onClick={handleDownloadDatabaseExcel}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '0.45rem',
+              backgroundColor: '#16a34a',
+              color: '#ffffff',
+              border: '2px solid #16a34a',
+              borderRadius: '7px',
+              padding: '0.4rem 0.9rem',
+              fontWeight: '800',
+              fontSize: '0.9rem',
+              cursor: 'pointer',
+              boxShadow: '0 2px 4px rgba(22, 163, 74, 0.2)',
+              transition: 'all 0.2s ease'
+            }}
+            title="Download Complete Hospital Diet Database as Excel Workbook (.xlsx)"
+          >
+            📊 Database Excel (.xlsx)
+          </button>
         </div>
 
         {/* Primary Action Buttons */}
-        <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', alignItems: 'center' }}>
           <button 
             onClick={handleSaveAndGenerateManualDiet}
             disabled={isSaving}
@@ -835,6 +1091,30 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
           >
             {isSaving ? '⏳ Saving...' : '✔ Generate Manual Diet'}
           </button>
+
+          {/* Excluded Items Badge Button */}
+          {excludedItemIds.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setShowItemExclusionModal(true)}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.4rem',
+                backgroundColor: '#fff1f2',
+                color: '#e11d48',
+                border: '1.5px solid #fda4af',
+                borderRadius: '7px',
+                padding: '0.55rem 0.9rem',
+                fontWeight: 700,
+                fontSize: '0.88rem',
+                cursor: 'pointer'
+              }}
+              title="Click to view & manage items excluded for today"
+            >
+              🚫 {excludedItemIds.length} பொருட்கள் விலக்கப்பட்டுள்ளன (Review)
+            </button>
+          )}
 
           <button 
             onClick={handleDownloadDietPdf}
@@ -1574,6 +1854,28 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
           </div>
         </div>
       )}
+
+      {/* MANUAL DIET ITEM EXCLUSION REVIEW MODAL */}
+      <ItemExclusionModal
+        isOpen={showItemExclusionModal}
+        onClose={() => setShowItemExclusionModal(false)}
+        selectedDate={selectedDate}
+        formattedSelectedDate={formattedSelectedDate}
+        manualTotalDiet={manualTotalDiet}
+        manualTotalEgg={manualTotalEgg}
+        allMasterItems={allMasterCalculatedItems}
+        excludedItemIds={excludedItemIds}
+        onExcludeItem={handleExcludeItem}
+        onReIncludeItem={handleReIncludeItem}
+        onResetExclusions={handleResetExclusions}
+        onSaveAndApply={() => {
+          saveStoredExcludedItems(selectedDate, excludedItemIds);
+          setShowItemExclusionModal(false);
+          setSaveSuccessMsg(`✅ Exclusions applied for ${formattedSelectedDate}! Active Items: ${calculatedItems.length} | Excluded: ${excludedItemIds.length}`);
+          setTimeout(() => setSaveSuccessMsg(''), 5000);
+        }}
+        contractorsList={contractorsList}
+      />
 
       {/* Scoped Print Styles */}
       <style>{`

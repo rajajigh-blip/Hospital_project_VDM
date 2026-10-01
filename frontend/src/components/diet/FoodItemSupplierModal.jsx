@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { X, Plus, Trash2, RotateCcw, Check, Building2, Utensils, Printer, Save, Lock, Unlock, Mail, KeyRound, AlertCircle, RefreshCw } from 'lucide-react';
+import * as XLSX from 'xlsx';
+import { X, Plus, Trash2, RotateCcw, Check, Building2, Utensils, Printer, Save, Lock, Unlock, Mail, KeyRound, AlertCircle, RefreshCw, FileSpreadsheet } from 'lucide-react';
 import {
   DEFAULT_CONTRACTORS,
   getStoredContractors,
@@ -358,6 +359,49 @@ export default function FoodItemSupplierModal({
     a.click();
     a.remove();
     window.URL.revokeObjectURL(url);
+  };
+
+  const handleDownloadExcelTable = () => {
+    try {
+      const wb = XLSX.utils.book_new();
+
+      // Sheet 1: diet_item_supplier_assignments
+      const itemRows = items.map(it => {
+        const c = contractors.find(con => con.code === it.contractorId);
+        const cName = c ? c.name : (it.contractorName || `Contractor ${it.contractorId}`);
+        return {
+          'Item ID': it.itemId,
+          'Food Item Name (Tamil)': it.itemName || '',
+          'English Name': it.itemNameEn || '',
+          'Contractor ID': it.contractorId || 1,
+          'Contractor Name': cName,
+          'Per Person Qty': it.perPersonQty || '0.050',
+          'Unit': it.unit || 'Kg',
+          'Wastage Rate': it.wastageRate || 0,
+          'Is Egg': it.isEgg ? 'YES' : 'NO',
+          'Status': it.isLocked ? 'SQL LOCKED' : 'UNLOCKED'
+        };
+      });
+      const wsItems = XLSX.utils.json_to_sheet(itemRows);
+      XLSX.utils.book_append_sheet(wb, wsItems, 'Diet Item Assignments');
+
+      // Sheet 2: Contractors
+      const contractorRows = contractors.map(c => ({
+        'Contractor Code': c.code,
+        'Contractor Name': c.name || '-',
+        'Short Name': c.shortName || `Contractor ${c.code}`,
+        'Category / Supplies': c.category || '-',
+        'Total Assigned Items': items.filter(it => it.contractorId === c.code).length
+      }));
+      const wsContractors = XLSX.utils.json_to_sheet(contractorRows);
+      XLSX.utils.book_append_sheet(wb, wsContractors, 'Contractors');
+
+      const nowStr = new Date().toISOString().replace(/[-:T.]/g, '').slice(0, 14);
+      XLSX.writeFile(wb, `diet_item_supplier_assignments_${nowStr}.xlsx`);
+    } catch (e) {
+      console.error('Error generating Excel table', e);
+      alert('Error downloading Excel: ' + e.message);
+    }
   };
 
   const handleDownloadDbBackup = async () => {
@@ -1504,6 +1548,29 @@ export default function FoodItemSupplierModal({
               title="Download direct SQL Table file (.sql) for PostgreSQL"
             >
               📄 SQL Table (.sql)
+            </button>
+
+            {/* Download direct Database Excel file (.xlsx) */}
+            <button
+              type="button"
+              onClick={handleDownloadExcelTable}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.35rem',
+                backgroundColor: '#ffffff',
+                color: '#15803d',
+                border: '1.5px solid #86efac',
+                padding: '0.5rem 0.9rem',
+                borderRadius: '6px',
+                fontWeight: 700,
+                fontSize: '0.85rem',
+                cursor: 'pointer',
+                boxShadow: '0 1px 2px rgba(0,0,0,0.05)'
+              }}
+              title="Download Diet Item Assignments and Contractors as Excel (.xlsx)"
+            >
+              <FileSpreadsheet size={15} /> Database Excel (.xlsx)
             </button>
 
             {/* Save All Button */}
