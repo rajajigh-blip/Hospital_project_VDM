@@ -11,7 +11,7 @@ export const CHILLI_GRINDING_ITEMS = [
   {
     itemId: 1001,
     serialNo: 1,
-    itemName: 'மிளகாய் அறவை ஜாமான்',
+    itemName: 'மிளகாய் அறவை',
     itemNameEn: 'Dry Red Chilli (Grinding)',
     baseQty: 9.000,
     wastageQty: 0.563,
@@ -24,7 +24,7 @@ export const CHILLI_GRINDING_ITEMS = [
   {
     itemId: 1002,
     serialNo: 2,
-    itemName: 'கொத்தமல்லி அறவை ஜாமான்',
+    itemName: 'கொத்தமல்லி அறவை',
     itemNameEn: 'Coriander Seeds (Grinding)',
     baseQty: 8.000,
     wastageQty: 0.500,
@@ -37,7 +37,7 @@ export const CHILLI_GRINDING_ITEMS = [
   {
     itemId: 1003,
     serialNo: 3,
-    itemName: 'சீரகம் அறவை ஜாமான்',
+    itemName: 'சீரகம் அறவை',
     itemNameEn: 'Cumin Seeds (Grinding)',
     baseQty: 1.400,
     wastageQty: 0.000,
@@ -50,7 +50,7 @@ export const CHILLI_GRINDING_ITEMS = [
   {
     itemId: 1004,
     serialNo: 4,
-    itemName: 'மிளகு அறவை ஜாமான்',
+    itemName: 'மிளகு அறவை',
     itemNameEn: 'Black Pepper (Grinding)',
     baseQty: 1.000,
     wastageQty: 0.000,
@@ -63,7 +63,7 @@ export const CHILLI_GRINDING_ITEMS = [
   {
     itemId: 1005,
     serialNo: 5,
-    itemName: 'வெந்தயம் அறவை ஜாமான்',
+    itemName: 'வெந்தயம் அறவை',
     itemNameEn: 'Fenugreek Seeds (Grinding)',
     baseQty: 0.600,
     wastageQty: 0.000,
@@ -76,7 +76,7 @@ export const CHILLI_GRINDING_ITEMS = [
   {
     itemId: 1006,
     serialNo: 6,
-    itemName: 'மஞ்சள் அறவை ஜாமான்',
+    itemName: 'மஞ்சள் அறவை',
     itemNameEn: 'Turmeric (Grinding)',
     baseQty: 1.000,
     wastageQty: 0.000,
