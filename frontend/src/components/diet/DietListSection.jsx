@@ -87,6 +87,51 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
   const [contractorsList, setContractorsList] = useState(() => getStoredContractors());
   const [dietItemsList, setDietItemsList] = useState(() => getStoredDietItems());
 
+  // Sync contractor names and food items from backend database on mount
+  useEffect(() => {
+    let isMounted = true;
+    const fetchDietConfig = async () => {
+      try {
+        const res = await fetch(`${API_BASE_URL}/api/diet/config`);
+        if (res.ok) {
+          const data = await res.json();
+          if (data && data.contractors && isMounted) {
+            try {
+              const parsedC = typeof data.contractors === 'string' ? JSON.parse(data.contractors) : data.contractors;
+              if (Array.isArray(parsedC) && parsedC.length > 0) {
+                // Ensure Srinivasan B and Jamunali JM are present
+                const verifiedC = parsedC.map(c => {
+                  if (c.code === 1 && (!c.name || !c.name.trim())) return { ...c, name: 'Srinivasan B' };
+                  if (c.code === 2 && (!c.name || !c.name.trim())) return { ...c, name: 'Jamunali JM' };
+                  return c;
+                });
+                setContractorsList(verifiedC);
+                saveStoredContractors(verifiedC);
+              }
+            } catch (e) {
+              console.error('Failed to parse database contractors', e);
+            }
+          }
+          if (data && data.items && isMounted) {
+            try {
+              const parsedI = typeof data.items === 'string' ? JSON.parse(data.items) : data.items;
+              if (Array.isArray(parsedI) && parsedI.length > 0) {
+                setDietItemsList(parsedI);
+                saveStoredDietItems(parsedI);
+              }
+            } catch (e) {
+              console.error('Failed to parse database items', e);
+            }
+          }
+        }
+      } catch (err) {
+        console.error('Error fetching diet config from database', err);
+      }
+    };
+    fetchDietConfig();
+    return () => { isMounted = false; };
+  }, []);
+
   // Date-wise loading from LocalStorage and Backend Database
   useEffect(() => {
     let isMounted = true;
@@ -132,6 +177,47 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
     loadDateData();
     return () => { isMounted = false; };
   }, [selectedDate]);
+
+  // Download official hospitalDiet_db_backup file
+  const handleDownloadDbBackup = async () => {
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/diet/backup`);
+      if (res.ok) {
+        const blob = await res.blob();
+        const url = window.URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        const nowStr = new Date().toISOString().replace(/[-:T.]/g, '').slice(0, 14);
+        a.download = `hospitalDiet_db_backup_${nowStr}.json`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        window.URL.revokeObjectURL(url);
+        return;
+      }
+    } catch (e) {
+      console.error('Error fetching backend diet backup', e);
+    }
+
+    // Client side backup fallback
+    const backupObj = {
+      backupType: 'hospitalDiet_db_backup',
+      hospital: 'Government Hospital, Virudhachalam',
+      timestamp: new Date().toISOString(),
+      contractors: contractorsList,
+      dietItems: dietItemsList,
+      manualRowsCurrentDate: { date: selectedDate, rows: manualRows }
+    };
+    const blob = new Blob([JSON.stringify(backupObj, null, 2)], { type: 'application/json' });
+    const url = window.URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `hospitalDiet_db_backup_${selectedDate}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.URL.revokeObjectURL(url);
+  };
 
   // Live dynamic totals calculation
   const manualTotalDiet = manualRows.reduce((sum, r) => sum + (parseInt(r.dietCount, 10) || 0), 0);
@@ -500,6 +586,30 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
             title="Contractor code Table"
           >
             🏷️ Contractor code
+          </button>
+
+          {/* Dedicated Hospital Diet DB Backup Button */}
+          <button
+            type="button"
+            onClick={handleDownloadDbBackup}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '0.45rem',
+              backgroundColor: '#059669',
+              color: '#ffffff',
+              border: '2px solid #059669',
+              borderRadius: '7px',
+              padding: '0.4rem 0.9rem',
+              fontWeight: '800',
+              fontSize: '0.9rem',
+              cursor: 'pointer',
+              boxShadow: '0 2px 4px rgba(5, 150, 105, 0.2)',
+              transition: 'all 0.2s ease'
+            }}
+            title="Download full Hospital Diet database backup (hospitalDiet_db_backup)"
+          >
+            💾 hospitalDiet_db_backup
           </button>
         </div>
 

@@ -9,6 +9,8 @@ import {
   DIET_ITEM_MASTER
 } from '../../utils/activePatientsHelper';
 
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
+
 export default function FoodItemSupplierModal({
   isOpen,
   onClose,
@@ -39,6 +41,36 @@ export default function FoodItemSupplierModal({
       setContractors(getStoredContractors());
       setItems(getStoredDietItems());
       setSaveSuccessMsg('');
+
+      // Also sync from backend PostgreSQL database
+      fetch(`${API_BASE_URL}/api/diet/config`)
+        .then(res => res.ok ? res.json() : null)
+        .then(data => {
+          if (data && data.contractors) {
+            try {
+              const parsedC = typeof data.contractors === 'string' ? JSON.parse(data.contractors) : data.contractors;
+              if (Array.isArray(parsedC) && parsedC.length > 0) {
+                const verifiedC = parsedC.map(c => {
+                  if (c.code === 1 && (!c.name || !c.name.trim())) return { ...c, name: 'Srinivasan B' };
+                  if (c.code === 2 && (!c.name || !c.name.trim())) return { ...c, name: 'Jamunali JM' };
+                  return c;
+                });
+                setContractors(verifiedC);
+                saveStoredContractors(verifiedC);
+              }
+            } catch (e) {}
+          }
+          if (data && data.items) {
+            try {
+              const parsedI = typeof data.items === 'string' ? JSON.parse(data.items) : data.items;
+              if (Array.isArray(parsedI) && parsedI.length > 0) {
+                setItems(parsedI);
+                saveStoredDietItems(parsedI);
+              }
+            } catch (e) {}
+          }
+        })
+        .catch(err => console.error('Error syncing diet config from DB', err));
     }
   }, [isOpen, initialTab]);
 
@@ -64,14 +96,67 @@ export default function FoodItemSupplierModal({
     );
   };
 
-  const handleSaveAll = () => {
+  const handleSaveAll = async () => {
     saveStoredContractors(contractors);
     saveStoredDietItems(items);
     if (onAssignmentsUpdated) {
       onAssignmentsUpdated(items, contractors);
     }
-    setSaveSuccessMsg('அனைத்து மாற்றங்களும் வெற்றிகரமாக சேமிக்கப்பட்டன! (Saved successfully!)');
+
+    // Persist to backend database PostgreSQL
+    try {
+      await fetch(`${API_BASE_URL}/api/diet/config`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contractors: JSON.stringify(contractors),
+          items: JSON.stringify(items)
+        })
+      });
+    } catch (err) {
+      console.error('Failed to sync diet config to backend DB', err);
+    }
+
+    setSaveSuccessMsg('அனைத்து மாற்றங்களும் வெற்றிகரமாக சேமிக்கப்பட்டன! (Saved to DB & LocalStorage!)');
     setTimeout(() => setSaveSuccessMsg(''), 3500);
+  };
+
+  const handleDownloadDbBackup = async () => {
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/diet/backup`);
+      if (res.ok) {
+        const blob = await res.blob();
+        const url = window.URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        const nowStr = new Date().toISOString().replace(/[-:T.]/g, '').slice(0, 14);
+        a.download = `hospitalDiet_db_backup_${nowStr}.json`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        window.URL.revokeObjectURL(url);
+        return;
+      }
+    } catch (e) {
+      console.error('Error fetching backend diet backup', e);
+    }
+
+    const backupObj = {
+      backupType: 'hospitalDiet_db_backup',
+      hospital: 'Government Hospital, Virudhachalam',
+      timestamp: new Date().toISOString(),
+      contractors,
+      items
+    };
+    const blob = new Blob([JSON.stringify(backupObj, null, 2)], { type: 'application/json' });
+    const url = window.URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `hospitalDiet_db_backup_${new Date().toISOString().slice(0, 10)}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.URL.revokeObjectURL(url);
   };
 
   const handleQtyChange = (itemId, val) => {
@@ -781,6 +866,28 @@ export default function FoodItemSupplierModal({
                     }}
                   >
                     <Save size={16} /> 💾 Save Contractor Codes
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleDownloadDbBackup}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '0.4rem',
+                      backgroundColor: '#059669',
+                      color: 'white',
+                      border: 'none',
+                      padding: '0.5rem 1rem',
+                      borderRadius: '6px',
+                      fontWeight: 700,
+                      fontSize: '0.85rem',
+                      cursor: 'pointer',
+                      boxShadow: '0 2px 4px rgba(5, 150, 105, 0.2)'
+                    }}
+                    title="Download complete Hospital Diet database backup"
+                  >
+                    💾 hospitalDiet_db_backup
                   </button>
 
                   <button

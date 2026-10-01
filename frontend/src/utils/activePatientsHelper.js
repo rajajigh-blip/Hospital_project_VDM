@@ -562,29 +562,37 @@ export const DIET_ITEM_MASTER = [
 ];
 
 export const DEFAULT_CONTRACTORS = [
-  { code: 1, name: '', shortName: 'Contractor 1', category: '' },
-  { code: 2, name: '', shortName: 'Contractor 2', category: '' },
+  { code: 1, name: 'Srinivasan B', shortName: 'Contractor 1', category: '' },
+  { code: 2, name: 'Jamunali JM', shortName: 'Contractor 2', category: '' },
   { code: 3, name: '', shortName: 'Contractor 3', category: '' },
   { code: 4, name: '', shortName: 'Contractor 4', category: '' },
   { code: 5, name: '', shortName: 'Contractor 5', category: '' }
 ];
 
-export const CONTRACTORS_VERSION = 'v2_cleared_names';
+export const CONTRACTORS_VERSION = 'v3_srinivasan_jamunali';
 export const DIET_ITEMS_VERSION = 'v4_35_items_cleared_cnames';
 
 export const getStoredContractors = () => {
   try {
     const version = localStorage.getItem('gh_diet_contractors_version');
     const raw = localStorage.getItem('gh_diet_contractors_master');
-    if (raw && version === CONTRACTORS_VERSION) {
+    if (raw) {
       const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        // Ensure Srinivasan B and Jamunali JM are present if empty
+        const updated = parsed.map(c => {
+          if (c.code === 1 && (!c.name || !c.name.trim())) return { ...c, name: 'Srinivasan B' };
+          if (c.code === 2 && (!c.name || !c.name.trim())) return { ...c, name: 'Jamunali JM' };
+          return c;
+        });
+        return updated;
+      }
     }
   } catch (e) {
     console.error('Failed to parse gh_diet_contractors_master', e);
   }
 
-  // Clear and initialize with empty names
+  // Initialize with Srinivasan B & Jamunali JM
   try {
     localStorage.setItem('gh_diet_contractors_master', JSON.stringify(DEFAULT_CONTRACTORS));
     localStorage.setItem('gh_diet_contractors_version', CONTRACTORS_VERSION);

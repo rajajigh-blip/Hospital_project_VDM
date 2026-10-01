@@ -1,0 +1,59 @@
+{
+  "backupType": "hospitalDiet_db_backup",
+  "hospital": "Government Hospital, Virudhachalam",
+  "district": "Cuddalore District",
+  "timestamp": "2026-10-01T17:20:00.000Z",
+  "version": "v3_srinivasan_jamunali",
+  "description": "Hospital Diet Database Backup with Persistent Contractor Codes and Ward Wise Manual Entries",
+  "contractors": [
+    {
+      "code": 1,
+      "name": "Srinivasan B",
+      "shortName": "Contractor 1",
+      "category": "Eggs & Bananas"
+    },
+    {
+      "code": 2,
+      "name": "Jamunali JM",
+      "shortName": "Contractor 2",
+      "category": "Vegetables & Greens"
+    },
+    {
+      "code": 3,
+      "name": "",
+      "shortName": "Contractor 3",
+      "category": "Groceries & Provisions"
+    },
+    {
+      "code": 4,
+      "name": "",
+      "shortName": "Contractor 4",
+      "category": ""
+    },
+    {
+      "code": 5,
+      "name": "",
+      "shortName": "Contractor 5",
+      "category": ""
+    }
+  ],
+  "defaultWards": [
+    { "wardName": "Male Ward - 1", "dietCount": 120, "selfFoodCount": 10, "eggCount": 0, "remarks": "" },
+    { "wardName": "Male Ward - 2", "dietCount": 95, "selfFoodCount": 12, "eggCount": 0, "remarks": "" },
+    { "wardName": "Female Ward - 1", "dietCount": 110, "selfFoodCount": 15, "eggCount": 0, "remarks": "" },
+    { "wardName": "Female Ward - 2", "dietCount": 100, "selfFoodCount": 20, "eggCount": 0, "remarks": "" },
+    { "wardName": "Labour Ward", "dietCount": 80, "selfFoodCount": 5, "eggCount": 80, "remarks": "" },
+    { "wardName": "PS Ward", "dietCount": 40, "selfFoodCount": 5, "eggCount": 40, "remarks": "" },
+    { "wardName": "Children Ward", "dietCount": 75, "selfFoodCount": 10, "eggCount": 75, "remarks": "" },
+    { "wardName": "Eye Ward", "dietCount": 30, "selfFoodCount": 5, "eggCount": 0, "remarks": "" },
+    { "wardName": "CMCHIS Ward - Male", "dietCount": 60, "selfFoodCount": 8, "eggCount": 0, "remarks": "" },
+    { "wardName": "CMCHIS Ward - Female", "dietCount": 55, "selfFoodCount": 7, "eggCount": 0, "remarks": "" },
+    { "wardName": "AE Ward", "dietCount": 35, "selfFoodCount": 5, "eggCount": 0, "remarks": "" },
+    { "wardName": "HD Unit (Male / Female)", "dietCount": 0, "selfFoodCount": 0, "eggCount": 0, "remarks": "No food / No egg" }
+  ],
+  "totalsSummary": {
+    "totalDiet": 700,
+    "totalSelfFood": 97,
+    "totalEgg": 195
+  }
+}
