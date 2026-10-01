@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import * as XLSX from 'xlsx';
+import html2canvas from 'html2canvas';
 import { calculateDietSupplies, getStoredContractors, getStoredDietItems } from '../../utils/activePatientsHelper';
 import MonthlyDietSheetModal from './MonthlyDietSheetModal';
 import FoodItemSupplierModal from './FoodItemSupplierModal';
@@ -84,6 +85,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
   const [saveSuccessMsg, setSaveSuccessMsg] = useState('');
   const [activeContractorModal, setActiveContractorModal] = useState(null); // null, 1, 2, 3, 4, 5, 'BOTH', 'ALL'
   const [contractorModalTab, setContractorModalTab] = useState('BOTH'); // 'BOTH' | '1' | '2' | 'ALL'
+  const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
   const [showMonthlySheetModal, setShowMonthlySheetModal] = useState(false);
   const [showSupplierModal, setShowSupplierModal] = useState(false);
   const [supplierModalTab, setSupplierModalTab] = useState('assignment'); // 'assignment' | 'contractors'
@@ -533,7 +535,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
         });
 
         sheetData.push([]);
-        sheetData.push([`Total Items: ${items.length}`, '', '', '', 'Signatures:', 'RC   OS   JAO/CMO']);
+        sheetData.push([`Total Items: ${items.length}`, '', '', '', 'Signatures:', 'RC               OS                JAO   (or)   CMO']);
 
         return XLSX.utils.aoa_to_sheet(sheetData);
       };
@@ -578,6 +580,9 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
         ]);
       });
 
+      combinedData.push([]);
+      combinedData.push(['Total Items: ' + sortedAll.length, '', '', '', '', 'Signatures:', 'RC               OS                JAO   (or)   CMO']);
+
       const wsAll = XLSX.utils.aoa_to_sheet(combinedData);
       XLSX.utils.book_append_sheet(wb, wsAll, 'All Items');
 
@@ -587,102 +592,59 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
     }
   };
 
-  // Export Contractor-Wise Diet Requirement to PDF (.pdf)
-  const handleExportPdf = () => {
+  // Export Contractor-Wise Diet Requirement to PDF (.pdf) using html2canvas
+  // Captures the rendered DOM with exact Tamil fonts, layout, and zero text corruption!
+  const handleExportPdf = async () => {
+    setIsGeneratingPdf(true);
     try {
-      const doc = new jsPDF({
+      const sheetElem = document.querySelector('.printable-contractor-sheet');
+      if (!sheetElem) {
+        alert('Printable sheet not found');
+        return;
+      }
+
+      // High resolution capture (scale: 2.5 for crystal-clear Tamil fonts)
+      const canvas = await html2canvas(sheetElem, {
+        scale: 2.5,
+        useCORS: true,
+        backgroundColor: '#ffffff',
+        logging: false,
+        windowWidth: sheetElem.scrollWidth
+      });
+
+      const imgData = canvas.toDataURL('image/png');
+      const pdf = new jsPDF({
         orientation: 'portrait',
         unit: 'mm',
         format: 'a4'
       });
 
-      const callAutoTable = (options) => {
-        if (typeof autoTable === 'function') {
-          autoTable(doc, options);
-        } else if (typeof doc.autoTable === 'function') {
-          doc.autoTable(options);
-        }
-      };
+      const pdfWidth = 210;
+      const pdfHeight = 297;
+      const marginX = 4;
+      const marginY = 5;
+      const usableWidth = pdfWidth - marginX * 2;
+      const usableHeight = pdfHeight - marginY * 2;
 
-      // Header Banner
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(13);
-      doc.setTextColor(15, 59, 140);
-      doc.text('GOVERNMENT HOSPITAL, VIRUDHACHALAM', 105, 12, { align: 'center' });
-      doc.setFontSize(9.5);
-      doc.setTextColor(51, 65, 85);
-      doc.text('CUDDALORE DISTRICT', 105, 17, { align: 'center' });
-      doc.setFontSize(11);
-      doc.setTextColor(30, 64, 175);
-      doc.text('CONTRACTOR-WISE DIET REQUIREMENT', 105, 23, { align: 'center' });
-      doc.setFontSize(8.5);
-      doc.setTextColor(15, 23, 42);
-      doc.text(`Date: ${formattedSelectedDate}   |   Total Diet Patients: ${totalDietPatientsCount}   |   Egg Count: ${totalEggPatientsCount}`, 105, 28, { align: 'center' });
+      let renderedWidth = usableWidth;
+      let renderedHeight = (canvas.height * usableWidth) / canvas.width;
 
-      let currentY = 32;
-      const targetCodes = contractorModalTab === 'BOTH' ? [1, 2] : (contractorModalTab === 'ALL' ? [1, 2, 3, 4, 5] : [parseInt(contractorModalTab, 10) || 1]);
+      if (renderedHeight > usableHeight) {
+        const factor = usableHeight / renderedHeight;
+        renderedHeight = usableHeight;
+        renderedWidth = renderedWidth * factor;
+      }
 
-      targetCodes.forEach((cCode, cIdx) => {
-        const cObj = contractorsList.find(c => c.code === cCode) || { code: cCode, name: `Contractor ${cCode}` };
-        const items = calculatedItems
-          .filter(item => item.contractorId === cCode)
-          .sort((a, b) => {
-            const rankA = getUnitRank(a.unit);
-            const rankB = getUnitRank(b.unit);
-            if (rankA !== rankB) return rankA - rankB;
-            return (a.serialNo || a.itemId || 0) - (b.serialNo || b.itemId || 0);
-          });
+      const xOffset = marginX + (usableWidth - renderedWidth) / 2;
+      const yOffset = marginY;
 
-        if (items.length === 0) return;
-
-        if (cIdx > 0) {
-          currentY = (doc.lastAutoTable ? doc.lastAutoTable.finalY : currentY) + 10;
-        }
-
-        doc.setFont('helvetica', 'bold');
-        doc.setFontSize(9.5);
-        doc.setTextColor(3, 105, 161);
-        doc.text(`Contractor No.: ${cCode} (${cObj.name || `Contractor ${cCode}`})`, 14, currentY);
-
-        const head = [['Sl.No', 'Item Name', 'Unit', 'Rq. Qty', 'Wast. Qty', 'To. Rq. Qty']];
-        const body = items.map((it, idx) => [
-          idx + 1,
-          it.itemNameEn ? `${cleanTamilName(it.itemName)} (${it.itemNameEn})` : cleanTamilName(it.itemName),
-          formatUnitDisplay(it.unit),
-          formatQty(it.requiredFormatted),
-          it.wastageFormatted && parseFloat(it.wastageFormatted) > 0 ? formatQty(it.wastageFormatted) : '—',
-          formatQty(it.supplyFormatted)
-        ]);
-
-        callAutoTable({
-          startY: currentY + 2,
-          head,
-          body,
-          theme: 'grid',
-          styles: { fontSize: 7.5, cellPadding: 1.2, textColor: [15, 23, 42] },
-          headStyles: { fillColor: [224, 242, 254], textColor: [3, 105, 161], fontStyle: 'bold' },
-          columnStyles: {
-            0: { cellWidth: 12, halign: 'center' },
-            1: { cellWidth: 'auto', halign: 'left' },
-            2: { cellWidth: 16, halign: 'center' },
-            3: { cellWidth: 22, halign: 'right' },
-            4: { cellWidth: 20, halign: 'center' },
-            5: { cellWidth: 22, halign: 'right' }
-          },
-          margin: { left: 14, right: 14 }
-        });
-
-        const finalY = doc.lastAutoTable ? doc.lastAutoTable.finalY : currentY + 40;
-        doc.setFontSize(8);
-        doc.setTextColor(3, 105, 161);
-        doc.text(`Total Items : ${items.length}`, 14, finalY + 4);
-        doc.setTextColor(220, 38, 38);
-        doc.text('RC    OS    JAO / CMO', 150, finalY + 4);
-      });
-
-      doc.save(`Contractor-Wise-Diet-${selectedDate}.pdf`);
+      pdf.addImage(imgData, 'PNG', xOffset, yOffset, renderedWidth, renderedHeight, undefined, 'FAST');
+      pdf.save(`Contractor-Wise-Diet-Requirement-${selectedDate}.pdf`);
     } catch (err) {
+      console.error('Error generating PDF with html2canvas:', err);
       alert('Error generating PDF: ' + err.message);
+    } finally {
+      setIsGeneratingPdf(false);
     }
   };
 
@@ -1272,16 +1234,29 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                 </div>
               </div>
 
-              {/* Bottom Summary Bar with Room for Signatures */}
-              <div style={{ display: 'flex', width: '100%', border: '1.5px solid #0284c7', borderTop: 'none', boxSizing: 'border-box', height: '28px' }}>
-                <div style={{ width: '50%', borderRight: '1.5px solid #0284c7', backgroundColor: '#ffffff' }}></div>
-                <div style={{ width: '50%', display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '2px 8px', backgroundColor: '#e0f2fe' }}>
-                  <span style={{ fontWeight: '800', fontSize: '0.88rem', color: '#0369a1' }}>
+              {/* Bottom Summary & Signature Area */}
+              <div style={{ display: 'flex', width: '100%', border: '1.5px solid #0284c7', borderTop: 'none', boxSizing: 'border-box' }}>
+                {/* Left Half (aligned with left table) */}
+                <div style={{ width: '50%', borderRight: '1.5px solid #0284c7', backgroundColor: '#ffffff', display: 'flex', alignItems: 'flex-end', padding: '6px 8px' }}>
+                  <span style={{ fontWeight: '800', fontSize: '0.9rem', color: '#0369a1' }}>
                     Total Items : {items.length}
                   </span>
-                  <span style={{ fontWeight: '800', fontSize: '0.88rem', color: '#dc2626', letterSpacing: '2px' }}>
-                    RC &nbsp;&nbsp; OS &nbsp;&nbsp; JAO/CMO
-                  </span>
+                </div>
+
+                {/* Right Half (aligned with right table) */}
+                <div style={{ width: '50%', backgroundColor: '#f0f9ff', padding: '6px 14px 4px 14px', display: 'flex', flexDirection: 'column', justifyContent: 'flex-end' }}>
+                  {/* Space above for signatures */}
+                  <div style={{ height: '36px', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', paddingBottom: '3px' }}>
+                    <div style={{ width: '22%', borderBottom: '1.2px dotted #64748b' }}></div>
+                    <div style={{ width: '22%', borderBottom: '1.2px dotted #64748b' }}></div>
+                    <div style={{ width: '38%', borderBottom: '1.2px dotted #64748b' }}></div>
+                  </div>
+                  {/* Officer Labels with wide spacing requested by user */}
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: '#dc2626', fontWeight: '800', fontSize: '8.8pt', letterSpacing: '0.5px', marginTop: '3px' }}>
+                    <span style={{ width: '22%', textAlign: 'center' }}>RC</span>
+                    <span style={{ width: '22%', textAlign: 'center' }}>OS</span>
+                    <span style={{ width: '38%', textAlign: 'center' }}>JAO &nbsp; (or) &nbsp; CMO</span>
+                  </div>
                 </div>
               </div>
             </div>
@@ -1374,6 +1349,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                 <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
                   <button 
                     onClick={handleExportPdf}
+                    disabled={isGeneratingPdf}
                     style={{
                       backgroundColor: '#ffffff',
                       color: '#dc2626',
@@ -1382,16 +1358,17 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                       padding: '0.45rem 0.9rem',
                       fontWeight: '800',
                       fontSize: '0.9rem',
-                      cursor: 'pointer',
+                      cursor: isGeneratingPdf ? 'wait' : 'pointer',
                       display: 'inline-flex',
                       alignItems: 'center',
                       gap: '0.35rem',
                       boxShadow: '0 1px 3px rgba(220, 38, 38, 0.15)',
-                      transition: 'all 0.2s ease'
+                      transition: 'all 0.2s ease',
+                      opacity: isGeneratingPdf ? 0.7 : 1
                     }}
-                    title="Download PDF file"
+                    title="Download PDF file (Full Tamil font with exact layout)"
                   >
-                    PDF
+                    {isGeneratingPdf ? '⏳ PDF...' : 'PDF'}
                   </button>
 
                   <button 
