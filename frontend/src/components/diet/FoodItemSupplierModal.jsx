@@ -363,9 +363,8 @@ export default function FoodItemSupplierModal({
       console.error('Failed to sync diet config to backend DB', err);
     }
 
-    const saved = items.find(it => it.itemId === itemId);
-    setSaveSuccessMsg(`✅ "${saved?.itemName || 'பொருள்'}" சேமிக்கப்பட்டு ஆட்டோ-லாக் செய்யப்பட்டது! (Saved => Auto Lock!)`);
-    setTimeout(() => setSaveSuccessMsg(''), 3500);
+    setSaveSuccessMsg('சேமிக்கப்பட்டது ,saved');
+    setTimeout(() => setSaveSuccessMsg(''), 4000);
   };
 
   // Row-level Lock / Unlock: "This lock open=> rajaji.gh@gmail.com=>OTP next open this page all lock buttan"
@@ -474,8 +473,8 @@ export default function FoodItemSupplierModal({
       console.error('Failed to sync diet config to backend DB', err);
     }
 
-    setSaveSuccessMsg('அனைத்து உணவுப் பொருட்களும் SQL டேபிளில் (diet_item_supplier_assignments) வெற்றிகரமாக சேமிக்கப்பட்டு ஆட்டோ-லாக் செய்யப்பட்டன! (Saved & Auto-locked!)');
-    setTimeout(() => setSaveSuccessMsg(''), 3500);
+    setSaveSuccessMsg('சேமிக்கப்பட்டது ,saved');
+    setTimeout(() => setSaveSuccessMsg(''), 4000);
   };
 
   const handleToggleLock = async () => {
@@ -963,18 +962,21 @@ export default function FoodItemSupplierModal({
           <div
             style={{
               backgroundColor: '#ecfdf5',
-              borderLeft: '4px solid #10b981',
+              borderLeft: '5px solid #10b981',
+              borderBottom: '1px solid #a7f3d0',
               color: '#065f46',
-              padding: '0.65rem 1.25rem',
+              padding: '0.85rem 1.5rem',
               display: 'flex',
               alignItems: 'center',
-              gap: '0.5rem',
-              fontWeight: 600,
-              fontSize: '0.9rem'
+              gap: '0.65rem',
+              fontWeight: 800,
+              fontSize: '1.05rem',
+              letterSpacing: '0.3px',
+              boxShadow: '0 2px 4px rgba(16, 185, 129, 0.1)'
             }}
           >
-            <Check size={18} />
-            {saveSuccessMsg}
+            <Check size={22} color="#059669" />
+            <span>{saveSuccessMsg}</span>
           </div>
         )}
 
@@ -2583,6 +2585,33 @@ export default function FoodItemSupplierModal({
         setCount={1}
         onSetCountChange={() => {}}
       />
+
+      {/* Floating Save Toast for immediate visual confirmation */}
+      {saveSuccessMsg && (
+        <div
+          style={{
+            position: 'fixed',
+            bottom: '2.5rem',
+            right: '2.5rem',
+            zIndex: 99999999,
+            backgroundColor: '#065f46',
+            color: '#ffffff',
+            padding: '0.9rem 1.6rem',
+            borderRadius: '12px',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '0.65rem',
+            fontWeight: 800,
+            fontSize: '1.05rem',
+            boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.4), 0 8px 10px -6px rgba(0, 0, 0, 0.3)',
+            border: '2px solid #34d399',
+            pointerEvents: 'none'
+          }}
+        >
+          <Check size={22} color="#34d399" />
+          <span>{saveSuccessMsg}</span>
+        </div>
+      )}
     </div>
   );
 }

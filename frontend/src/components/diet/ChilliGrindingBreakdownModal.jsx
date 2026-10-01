@@ -151,8 +151,8 @@ export default function ChilliGrindingBreakdownModal({
         console.warn('Backend sync warning on chilli save and lock', e);
       }
 
-      setSaveSuccessMsg(`✅ சேமிக்கப்பட்டு உடனே ஆட்டோ-லாக் செய்யப்பட்டது! (${currentCount} Sets = ${(currentCount * TOTAL_SET_WEIGHT_KG).toFixed(3)} Kg). SQL, Excel, JS அட்டவணைகளில் பாதுகாப்பாகப் பதிவாகிவிட்டது.`);
-      setTimeout(() => setSaveSuccessMsg(''), 6000);
+      setSaveSuccessMsg('சேமிக்கப்பட்டது ,saved');
+      setTimeout(() => setSaveSuccessMsg(''), 4000);
     } catch (err) {
       setSaveSuccessMsg(`Saved locally! (Backend sync error: ${err.message})`);
       setTimeout(() => setSaveSuccessMsg(''), 6000);

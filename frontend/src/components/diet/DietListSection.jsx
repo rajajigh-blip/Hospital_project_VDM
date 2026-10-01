@@ -470,8 +470,8 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
       });
-      setSaveSuccessMsg(`✅ மிளகாய் அறவை (${safeCount} Sets = ${(safeCount * TOTAL_SET_WEIGHT_KG).toFixed(3)} Kg) சேமிக்கப்பட்டு ஆட்டோ-லாக் செய்யப்பட்டது! SQL, Excel மற்றும் வழங்கள் பட்டியலில் சேர்க்கப்பட்டுவிட்டது.`);
-      setTimeout(() => setSaveSuccessMsg(''), 5000);
+      setSaveSuccessMsg('சேமிக்கப்பட்டது ,saved');
+      setTimeout(() => setSaveSuccessMsg(''), 4000);
     } catch (e) {
       console.warn('Backend sync warning on chilli save', e);
     }
@@ -788,7 +788,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
       console.warn('Backend sync warning on row save', e);
     }
 
-    setSaveSuccessMsg(`✅ Ward "${updated[index].wardName}" மட்டும் சேமிக்கப்பட்டு ஆட்டோ-லாக் செய்யப்பட்டது! (Ward "${updated[index].wardName}" saved & locked!)`);
+    setSaveSuccessMsg('சேமிக்கப்பட்டது ,saved');
     setTimeout(() => setSaveSuccessMsg(''), 4000);
   };
 
@@ -838,8 +838,8 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
       });
-      setSaveSuccessMsg(`✅ அனைத்து வார்டுகளும் சேமிக்கப்பட்டு லாக் செய்யப்பட்டன! (All Wards Saved & Locked!) Total Diet: ${manualTotalDiet} | Total Egg: ${manualTotalEgg}`);
-      setTimeout(() => setSaveSuccessMsg(''), 5000);
+      setSaveSuccessMsg('சேமிக்கப்பட்டது ,saved');
+      setTimeout(() => setSaveSuccessMsg(''), 4000);
     } catch (e) {
       console.warn('Backend sync warning on save all', e);
       setSaveSuccessMsg(`Saved locally! (Backend sync error: ${e.message})`);
