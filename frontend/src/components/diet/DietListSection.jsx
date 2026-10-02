@@ -1982,7 +1982,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
               title={isChilliLocked ? "Locked! Click report to unlock with OTP" : "Click to lock this setting"}
             >
               {isChilliLocked ? <Lock size={14} /> : <Unlock size={14} />}
-              {isChilliLocked ? 'LOCK' : 'LOCK'}
+              {isChilliLocked ? 'UNLOCK' : 'LOCK'}
             </button>
 
             <button
@@ -2339,7 +2339,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                             }}
                             title={rowLocked ? "Locked! Click to Unlock with OTP" : "Click to Lock this ward row"}
                           >
-                            {rowLocked ? '🔒 LOCK' : '🔓 LOCK'}
+                            {rowLocked ? '🔒 UNLOCK' : '🔓 LOCK'}
                           </button>
                         </div>
                       </td>
