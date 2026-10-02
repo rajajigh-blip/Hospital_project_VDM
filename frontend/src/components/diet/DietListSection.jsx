@@ -189,6 +189,8 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
   const [saveSuccessMsg, setSaveSuccessMsg] = useState('');
   const [activeContractorModal, setActiveContractorModal] = useState(null); // null, 1, 2, 3, 4, 5, 'BOTH', 'ALL'
   const [contractorModalTab, setContractorModalTab] = useState('BOTH'); // 'BOTH' | '1' | '2' | 'ALL'
+  const [isSendingEmail, setIsSendingEmail] = useState(false);
+  const [emailDispatchResult, setEmailDispatchResult] = useState(null);
   const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
   const [showMonthlySheetModal, setShowMonthlySheetModal] = useState(false);
   const [showSupplierModal, setShowSupplierModal] = useState(false);
@@ -1255,9 +1257,48 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
   };
 
   const handlePrintContractor = (contractorId) => {
-    // Default to BOTH contractors so both Contractor 1 and Contractor 2 are always displayed together
-    setContractorModalTab('BOTH');
-    setActiveContractorModal(contractorId || 'BOTH');
+    const tab = String(contractorId || 'BOTH');
+    setContractorModalTab(tab);
+    setActiveContractorModal(tab);
+  };
+
+  const handleSendContractorEmails = async () => {
+    if (!window.confirm('சப்ளையர்களுக்கு (Contractor 1 & 2) மற்றும் அரசு மருத்துவமனை மின்னஞ்சல்களுக்கு உணவு விவரங்களை அனுப்பவா? (Send Diet Requirement emails now?)')) {
+      return;
+    }
+    setIsSendingEmail(true);
+    try {
+      const c1Items = calculatedItems.filter(item => item.contractorId === 1);
+      const c2Items = calculatedItems.filter(item => item.contractorId === 2);
+      const c1Obj = contractorsList.find(c => c.code === 1) || { name: 'Srinivasan B' };
+      const c2Obj = contractorsList.find(c => c.code === 2) || { name: 'Jamunali JM' };
+
+      const resp = await fetch(`${API_BASE_URL}/api/diet/send-contractor-emails`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          date: selectedDate,
+          totalDiet: manualTotalDiet,
+          totalEgg: manualTotalEgg,
+          contractor1Name: c1Obj.name || 'Srinivasan B',
+          contractor2Name: c2Obj.name || 'Jamunali JM',
+          contractor1Items: c1Items,
+          contractor2Items: c2Items
+        })
+      });
+      const data = await resp.json();
+      if (data.success) {
+        setEmailDispatchResult(data);
+        alert(`✅ மின்னஞ்சல் வெற்றிகரமாக அனுப்பப்பட்டது!\n\nநாள்: ${data.sentDate}\nநேரம்: ${data.sentTime}\n\n• Contractor 1 (${data.contractor1Email})\n• Contractor 2 (${data.contractor2Email})\n• அதிகாரப்பூர்வ அறிக்கை (${(data.officialEmails || []).join(', ')})`);
+      } else {
+        alert('மின்னஞ்சல் அனுப்புவதில் பிழை: ' + (data.error || data.message));
+      }
+    } catch (err) {
+      console.error('Email dispatch error:', err);
+      alert('மின்னஞ்சல் அனுப்புவதில் பிழை ஏற்பட்டது: ' + err.message);
+    } finally {
+      setIsSendingEmail(false);
+    }
   };
 
   const executePrintContractorSheet = () => {
@@ -1554,14 +1595,37 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
       <div className="no-print" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '1rem', marginBottom: '1.25rem' }}>
         
         {/* Card 1: Select Date */}
-        <div style={{ backgroundColor: '#ffffff', borderRadius: '10px', padding: '1rem', border: '1px solid #cbd5e1', boxShadow: '0 2px 4px rgba(0,0,0,0.04)', display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
-          <div style={{ fontSize: '0.85rem', fontWeight: 700, color: '#475569' }}>📅 SELECT DATE</div>
-          <input 
-            type="date" 
-            value={selectedDate} 
-            onChange={(e) => setSelectedDate(e.target.value)} 
-            style={{ padding: '0.5rem 0.75rem', borderRadius: '6px', border: '1.5px solid #94a3b8', fontSize: '1rem', fontWeight: 'bold', color: '#1e293b', outline: 'none', backgroundColor: '#f8fafc' }}
-          />
+        <div style={{ backgroundColor: '#ffffff', borderRadius: '10px', padding: '0.75rem 1rem', border: '2px solid #0f3b8c', boxShadow: '0 4px 6px -1px rgba(15, 59, 140, 0.1)', display: 'flex', flexDirection: 'column', gap: '0.25rem', position: 'relative' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <div style={{ fontSize: '0.85rem', fontWeight: 800, color: '#0f3b8c', letterSpacing: '0.5px' }}>📅 SELECT DATE</div>
+            <span style={{ fontSize: '0.75rem', color: '#64748b', fontWeight: 600 }}>(Click to change)</span>
+          </div>
+          
+          <div style={{ position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: '#f0f9ff', borderRadius: '8px', border: '1.5px solid #7dd3fc', padding: '0.35rem 0.6rem', minHeight: '62px' }}>
+            {/* Very Large 48px Displayed Date in DD/MM/YYYY format */}
+            <div style={{ fontSize: '48px', fontWeight: 900, color: '#0f3b8c', letterSpacing: '2px', fontFamily: 'monospace', textAlign: 'center', lineHeight: 1, userSelect: 'none', pointerEvents: 'none' }}>
+              {(() => {
+                const parts = (selectedDate || '').split('-');
+                return parts.length === 3 ? `${parts[2]}/${parts[1]}/${parts[0]}` : selectedDate;
+              })()}
+            </div>
+
+            {/* Native date picker overlayed on top */}
+            <input 
+              type="date" 
+              value={selectedDate} 
+              onChange={(e) => setSelectedDate(e.target.value)} 
+              style={{
+                position: 'absolute',
+                inset: 0,
+                width: '100%',
+                height: '100%',
+                opacity: 0,
+                cursor: 'pointer'
+              }}
+              title="Click anywhere to change date"
+            />
+          </div>
         </div>
 
         {/* Card 2: Automatic Diet (Disabled) */}
@@ -1840,13 +1904,11 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                 1 Set = 22.063 Kg (Multi-Supplier Split)
               </span>
             </div>
-            <div style={{ fontSize: '0.84rem', color: '#78350f', lineHeight: 1.4 }}>
-              மிளகாய் அறவைக்குத் தேவையான அனைத்து பொருட்களும் (6 பொருட்கள்) ஒரே தொகுப்பாக Contractor 1 (Srinivasan B: 20.063 Kg) &amp; Contractor 2 (Jamunali JM: 2.000 Kg) என தானாகப் பிரிக்கப்படும்.
-            </div>
+            
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', flexWrap: 'wrap' }}>
-            <span style={{ fontSize: '0.88rem', fontWeight: 800, color: '#92400e' }}>தேவையான செட்:</span>
+            
             <select
               disabled={isChilliLocked}
               value={chilliSetCount}
@@ -1973,9 +2035,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                 Contractor 2 (Jamunali JM): {(chilliSetCount * 2.000).toFixed(3)} Kg (2 பொருட்கள்)
               </span>
             </div>
-            <div style={{ color: '#64748b', fontSize: '0.8rem', fontStyle: 'italic' }}>
-              *ஒப்பந்ததாரர் 1 மற்றும் 2-ன் A4 கொள்முதல் தாள்களில் தானாகக் கணக்கிடப்பட்டுள்ளது.
-            </div>
+            
           </div>
         )}
       </div>
@@ -2051,7 +2111,57 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
         >
           📑 All Items Combined
         </button>
+
+        <button
+          onClick={handleSendContractorEmails}
+          disabled={isSendingEmail}
+          style={{
+            padding: '0.65rem 1.15rem',
+            backgroundColor: isSendingEmail ? '#94a3b8' : '#047857',
+            color: 'white',
+            border: 'none',
+            borderRadius: '6px',
+            fontWeight: 'bold',
+            fontSize: '0.95rem',
+            cursor: isSendingEmail ? 'wait' : 'pointer',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: '0.5rem',
+            transition: 'all 0.2s ease',
+            boxShadow: '0 2px 4px rgba(4, 120, 87, 0.25)'
+          }}
+          title="Send Contractor 1 to srinivasanbalu23@gmail.com, Contractor 2 to jamoonali7@gmail.com, and report to viruthachalamgh@gmail.com & rajaji.gh@gmail.com"
+        >
+          {isSendingEmail ? '⏳ Sending...' : '📧 Send Email to Contractors'}
+        </button>
       </div>
+
+      {/* Email Dispatch Confirmation Banner */}
+      {emailDispatchResult && (
+        <div className="no-print" style={{ backgroundColor: '#ecfdf5', border: '1.5px solid #10b981', borderRadius: '8px', padding: '0.85rem 1.25rem', marginBottom: '1.5rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem', boxShadow: '0 2px 4px rgba(16, 185, 129, 0.15)' }}>
+          <div>
+            <div style={{ fontWeight: 800, color: '#065f46', fontSize: '1rem', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+              <span>✅</span> <span>அனுப்பப்பட்டது (Emails Dispatched Successfully)</span>
+            </div>
+            <div style={{ fontSize: '0.85rem', color: '#047857', marginTop: '3px' }}>
+              📅 நாள்: <strong>{emailDispatchResult.sentDate}</strong> &nbsp;|&nbsp; ⏰ நேரம்: <strong>{emailDispatchResult.sentTime}</strong>
+            </div>
+            <div style={{ fontSize: '0.8rem', color: '#0f172a', marginTop: '2px' }}>
+              • Contractor 1 ({emailDispatchResult.contractor1Email}): <strong>{emailDispatchResult.c1ItemCount} பொருட்கள் அனுப்பப்பட்டது</strong><br />
+              • Contractor 2 ({emailDispatchResult.contractor2Email}): <strong>{emailDispatchResult.c2ItemCount} பொருட்கள் அனுப்பப்பட்டது</strong><br />
+              • அதிகாரப்பூர்வ அறிக்கை: <strong>{(emailDispatchResult.officialEmails || []).join(', ')}</strong>
+            </div>
+          </div>
+          <button
+            onClick={() => setEmailDispatchResult(null)}
+            style={{ background: 'none', border: 'none', color: '#065f46', cursor: 'pointer', fontSize: '1.1rem', fontWeight: 'bold' }}
+            title="Close banner"
+          >
+            ✕
+          </button>
+        </div>
+      )}
 
       {isLoading ? (
         <div style={{ textAlign: 'center', padding: '3rem', fontSize: '1.2rem', color: '#64748b' }}>Loading diet data...</div>
@@ -2706,38 +2816,30 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                         color: contractorModalTab === 'BOTH' ? '#ffffff' : '#0369a1'
                       }}
                     >
-                      📑 Both Contractors (1 & 2) – A4 Sheet
+                      📑 2-in-1 Both (1 & 2)
                     </button>
-                    <button
-                      onClick={() => setContractorModalTab('1')}
-                      style={{
-                        padding: '0.3rem 0.75rem',
-                        borderRadius: '6px',
-                        fontSize: '0.82rem',
-                        fontWeight: 'bold',
-                        cursor: 'pointer',
-                        border: '1.5px solid #2563eb',
-                        backgroundColor: contractorModalTab === '1' ? '#2563eb' : '#ffffff',
-                        color: contractorModalTab === '1' ? '#ffffff' : '#1d4ed8'
-                      }}
-                    >
-                      📄 Contractor 1 ({c1Obj.name || 'Srinivasan B'})
-                    </button>
-                    <button
-                      onClick={() => setContractorModalTab('2')}
-                      style={{
-                        padding: '0.3rem 0.75rem',
-                        borderRadius: '6px',
-                        fontSize: '0.82rem',
-                        fontWeight: 'bold',
-                        cursor: 'pointer',
-                        border: '1.5px solid #0284c7',
-                        backgroundColor: contractorModalTab === '2' ? '#0284c7' : '#ffffff',
-                        color: contractorModalTab === '2' ? '#ffffff' : '#0369a1'
-                      }}
-                    >
-                      📄 Contractor 2 ({c2Obj.name || 'Jamunali JM'})
-                    </button>
+                    {contractorsList.map((c) => {
+                      const isAct = String(contractorModalTab) === String(c.code);
+                      const cCount = calculatedItems.filter(item => String(item.contractorId) === String(c.code)).length;
+                      return (
+                        <button
+                          key={c.code}
+                          onClick={() => setContractorModalTab(String(c.code))}
+                          style={{
+                            padding: '0.3rem 0.75rem',
+                            borderRadius: '6px',
+                            fontSize: '0.82rem',
+                            fontWeight: 'bold',
+                            cursor: 'pointer',
+                            border: isAct ? '1.5px solid #2563eb' : '1px solid #cbd5e1',
+                            backgroundColor: isAct ? '#2563eb' : '#ffffff',
+                            color: isAct ? '#ffffff' : '#1e293b'
+                          }}
+                        >
+                          📄 Contractor {c.code} ({c.name || 'Contractor ' + c.code}) [{cCount}]
+                        </button>
+                      );
+                    })}
                     <button
                       onClick={() => setContractorModalTab('ALL')}
                       style={{
@@ -2751,7 +2853,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                         color: contractorModalTab === 'ALL' ? '#ffffff' : '#334155'
                       }}
                     >
-                      📑 All Items
+                      📑 All Items Combined
                     </button>
                   </div>
                 </div>
@@ -2802,6 +2904,28 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                     title="Download Excel file (.xlsx)"
                   >
                     EXCEL
+                  </button>
+
+                  <button 
+                    onClick={handleSendContractorEmails}
+                    disabled={isSendingEmail}
+                    style={{
+                      backgroundColor: isSendingEmail ? '#94a3b8' : '#047857',
+                      color: '#ffffff',
+                      border: 'none',
+                      borderRadius: '6px',
+                      padding: '0.5rem 1.15rem',
+                      fontWeight: '800',
+                      fontSize: '0.95rem',
+                      cursor: isSendingEmail ? 'wait' : 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '0.4rem',
+                      boxShadow: '0 2px 4px rgba(4, 120, 87, 0.25)'
+                    }}
+                    title="Send Contractor 1 & 2 diet emails and hospital report"
+                  >
+                    {isSendingEmail ? '⏳ Sending...' : '📧 Send Email'}
                   </button>
 
                   <button 
@@ -2877,36 +3001,25 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                   </div>
                 )}
 
-                {/* Single Contractor 1 View */}
-                {contractorModalTab === '1' && (
+                {/* All Items Combined */}
+                {contractorModalTab === 'ALL' && (
                   <div>
-                    {renderContractorSection(1)}
-                  </div>
-                )}
-
-                {/* Single Contractor 2 View */}
-                {contractorModalTab === '2' && (
-                  <div>
-                    {renderContractorSection(2)}
-                  </div>
-                )}
-
-                {/* All Items / Other Contractors View */}
-                {contractorModalTab !== 'BOTH' && contractorModalTab !== '1' && contractorModalTab !== '2' && (
-                  <div>
-                    {contractorModalTab === 'ALL' ? (
-                      <div>
-                        {renderContractorSection(1)}
-                        <div style={{ display: 'flex', alignItems: 'center', margin: '4px 0', gap: '8px', color: '#0284c7' }}>
-                          <span style={{ fontSize: '0.85rem' }}>✂</span>
-                          <div style={{ flex: 1, borderBottom: '1.5px dashed #0284c7' }}></div>
-                          <span style={{ fontSize: '0.85rem' }}>✂</span>
+                    {contractorsList.map(c => {
+                      const cCount = calculatedItems.filter(item => String(item.contractorId) === String(c.code)).length;
+                      if (cCount === 0) return null;
+                      return (
+                        <div key={c.code} style={{ marginBottom: '1.5rem', pageBreakAfter: 'always' }}>
+                          {renderContractorSection(c.code)}
                         </div>
-                        {renderContractorSection(2)}
-                      </div>
-                    ) : (
-                      renderContractorSection(parseInt(contractorModalTab, 10) || 1)
-                    )}
+                      );
+                    })}
+                  </div>
+                )}
+
+                {/* Single Contractor View (Contractor 1, Contractor 2, Contractor 3, 4, 5) */}
+                {contractorModalTab !== 'BOTH' && contractorModalTab !== 'ALL' && (
+                  <div>
+                    {renderContractorSection(parseInt(contractorModalTab, 10) || contractorModalTab)}
                   </div>
                 )}
 

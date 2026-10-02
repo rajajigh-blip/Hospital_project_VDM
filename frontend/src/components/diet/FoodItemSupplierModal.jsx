@@ -917,7 +917,7 @@ export default function FoodItemSupplierModal({
                 Food Item–Supplier Assignment
               </h2>
               <div style={{ fontSize: '0.85rem', color: '#cbd5e1', marginTop: '2px' }}>
-                உணவுப் பொருள் – சப்ளையர் ஒதுக்கீடு & ஒப்பந்ததாரர் குறியீடு மேலாண்மை
+                Diet Food Item &amp; Contractor Code Management
               </div>
             </div>
           </div>
@@ -1023,44 +1023,6 @@ export default function FoodItemSupplierModal({
           {/* ===================== TAB 1: FOOD ITEM SUPPLIER ASSIGNMENT ===================== */}
           {activeTab === 'assignment' && (
             <div>
-              {/* Locked Warning Banner */}
-              {isLocked && (
-                <div
-                  style={{
-                    backgroundColor: '#f0f9ff',
-                    border: '1.5px solid #0284c7',
-                    borderRadius: '8px',
-                    padding: '0.65rem 1rem',
-                    marginBottom: '1rem',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: '0.75rem',
-                    boxShadow: '0 2px 4px rgba(2, 132, 199, 0.1)'
-                  }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', color: '#0369a1', fontSize: '0.9rem', fontWeight: 600 }}>
-                    <Lock size={18} color="#0284c7" />
-                    <span>
-                      உணவுப் பொருட்கள் மற்றும் சப்ளையர் ஒதுக்கீடுகள் <strong>பூட்டப்பட்டுள்ளன (LOCKED)</strong>. மாற்றங்கள் செய்ய கீழே உள்ள நீல நிற <strong>"Unlock"</strong> பட்டனை அழுத்தவும்.
-                    </span>
-                  </div>
-                  <span
-                    style={{
-                      backgroundColor: '#0284c7',
-                      color: '#ffffff',
-                      padding: '0.25rem 0.65rem',
-                      borderRadius: '5px',
-                      fontSize: '0.75rem',
-                      fontWeight: 800,
-                      letterSpacing: '0.5px'
-                    }}
-                  >
-                    SQL LOCKED
-                  </span>
-                </div>
-              )}
-
               {/* Actions & Description Bar */}
               <div
                 style={{
@@ -1081,7 +1043,7 @@ export default function FoodItemSupplierModal({
                     Food Item–Supplier Assignment Table
                   </h3>
                   <div style={{ fontSize: '0.825rem', color: '#64748b', marginTop: '2px' }}>
-                    ஒவ்வொரு உணவுப் பொருளுக்கும் உரிய Contractor Code (1, 2, 3, 4, 5) சப்ளையரைத் தேர்வு செய்யவும்.
+                    Assign Contractor Code (1, 2, 3, 4, 5) to each diet food item.
                   </div>
                 </div>
 
@@ -1149,9 +1111,9 @@ export default function FoodItemSupplierModal({
                       boxShadow: '0 1px 2px rgba(239, 68, 68, 0.15)',
                       transition: 'all 0.15s ease'
                     }}
-                    title="மீட்டமைக்க அனுமதி தேவை / Reset protected by rajaji.gh@gmail.com OTP (Date, Password & Time required)"
+                    title="Reset protected by rajaji.gh@gmail.com OTP (Date, Password & Time required)"
                   >
-                    <Lock size={14} color="#dc2626" /> Reset (பாதுகாப்பு லாக்)
+                    <Lock size={14} color="#dc2626" /> Reset (Locked)
                   </button>
                 </div>
               </div>
@@ -1171,7 +1133,7 @@ export default function FoodItemSupplierModal({
                 >
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
                     <h4 style={{ margin: 0, fontSize: '0.95rem', fontWeight: 700, color: '#1e40af' }}>
-                      + புதிய உணவுப் பொருள் சேர்க்கவும் (Add New Food Item Supplier)
+                      + Add New Food Item
                     </h4>
                     <button
                       type="button"
@@ -1212,21 +1174,21 @@ export default function FoodItemSupplierModal({
                         boxShadow: '0 1px 2px rgba(251, 146, 60, 0.15)'
                       }}
                     >
-                      🌶️ மிளகாய் அறவை (Chilli Grinding Set - 22.063 Kg) 1-Click நிரப்புக
+                      🌶️ Chilli Grinding Set (22.063 Kg) 1-Click Preset
                     </button>
                   </div>
 
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.75rem', marginBottom: '0.75rem' }}>
                     <div>
                       <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, color: '#334155', marginBottom: '0.2rem' }}>
-                        உணவுப் பொருள் பெயர் (Tamil) *
+                        Item Name (Tamil) *
                       </label>
                       <input
                         type="text"
                         required
                         value={newItem.itemName}
                         onChange={(e) => setNewItem({ ...newItem, itemName: e.target.value })}
-                        placeholder="எ.கா: பாசிப்பருப்பு"
+                        placeholder="e.g.: பாசிப்பருப்பு"
                         style={{ width: '100%', padding: '0.45rem 0.6rem', borderRadius: '5px', border: '1px solid #cbd5e1', fontSize: '0.9rem' }}
                       />
                     </div>
@@ -1263,7 +1225,7 @@ export default function FoodItemSupplierModal({
 
                     <div>
                       <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, color: '#334155', marginBottom: '0.2rem' }}>
-                        ஒருவருக்கான அளவு (Per Person Qty)
+                        Per Person Quantity
                       </label>
                       <div style={{ display: 'flex', gap: '0.4rem' }}>
                         <input
@@ -1291,14 +1253,14 @@ export default function FoodItemSupplierModal({
 
                     <div>
                       <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, color: '#334155', marginBottom: '0.2rem' }}>
-                        கழிவு விகிதம் (Wastage Rate)
+                        Wastage Rate
                       </label>
                       <select
                         value={newItem.wastageRate}
                         onChange={(e) => setNewItem({ ...newItem, wastageRate: parseFloat(e.target.value) })}
                         style={{ width: '100%', padding: '0.45rem 0.6rem', borderRadius: '5px', border: '1px solid #cbd5e1', fontSize: '0.9rem', backgroundColor: 'white' }}
                       >
-                        <option value={0}>0% (கழிவு இல்லை / Nil)</option>
+                        <option value={0}>0% (Nil)</option>
                         <option value={0.125}>1/8 (12.5% Wastage)</option>
                         <option value={0.250}>1/4 (25% Wastage)</option>
                         <option value={0.333}>1/3 (33.3% Wastage)</option>
@@ -1314,7 +1276,7 @@ export default function FoodItemSupplierModal({
                           onChange={(e) => setNewItem({ ...newItem, isEgg: e.target.checked })}
                           style={{ width: '18px', height: '18px', cursor: 'pointer' }}
                         />
-                        முட்டை வார்டு நோயாளிகளுக்கு மட்டும் (Egg Count only)
+                        Egg Count only (Ward patients)
                       </label>
                     </div>
                   </div>
@@ -1383,7 +1345,7 @@ export default function FoodItemSupplierModal({
                               {item.itemName}
                               {(item.itemName.includes('மிளகாய் அறவை') || item.unit === 'Set') && (
                                 <span style={{ marginLeft: '0.5rem', backgroundColor: '#ffedd5', color: '#c2410c', padding: '0.1rem 0.45rem', borderRadius: '4px', fontSize: '0.75rem', fontWeight: 800 }}>
-                                  🌶️ 1 Set = 22.063 Kg (6 பொருட்கள்)
+                                  🌶️ 1 Set = 22.063 Kg (6 Items)
                                 </span>
                               )}
                             </div>
@@ -1420,7 +1382,7 @@ export default function FoodItemSupplierModal({
                                   }}
                                   title="Click to view 6 items multi-contractor breakdown"
                                 >
-                                  📦 6 மூலப்பொருட்கள் அறிக்கை
+                                  📦 6 Raw Ingredients Breakdown
                                 </button>
                               </div>
                             )}
@@ -1431,11 +1393,11 @@ export default function FoodItemSupplierModal({
                             {(item.itemName.includes('மிளகாய் அறவை') || item.unit === 'Set') ? (
                               <div style={{ backgroundColor: '#eff6ff', border: '1.5px solid #bfdbfe', borderRadius: '6px', padding: '0.45rem 0.65rem' }}>
                                 <div style={{ fontWeight: 800, color: '#1e40af', fontSize: '0.825rem' }}>
-                                  Multi-Supplier (தனித்தனி சப்ளையர்):
+                                  Multi-Supplier:
                                 </div>
                                 <div style={{ fontSize: '0.75rem', color: '#1e3a8a', marginTop: '2px', lineHeight: '1.35' }}>
-                                  • Code 1 (Srinivasan B): <strong>20.063 Kg (4 பொருட்கள்)</strong><br />
-                                  • Code 2 (Jamunali JM): <strong>2.000 Kg (2 பொருட்கள்)</strong>
+                                  • Code 1 (Srinivasan B): <strong>20.063 Kg (4 Items)</strong><br />
+                                  • Code 2 (Jamunali JM): <strong>2.000 Kg (2 Items)</strong>
                                 </div>
                               </div>
                             ) : (
@@ -1547,7 +1509,7 @@ export default function FoodItemSupplierModal({
                                   boxShadow: rowLocked ? 'none' : '0 1px 2px rgba(225, 29, 72, 0.15)',
                                   transition: 'all 0.15s ease'
                                 }}
-                                title={rowLocked ? "பொருள் பூட்டப்பட்டுள்ளது (Locked)" : "Save => Auto Lock"}
+                                title={rowLocked ? "Item is locked" : "Save => Auto Lock"}
                               >
                                 <Save size={13} /> Save
                               </button>
@@ -1597,7 +1559,7 @@ export default function FoodItemSupplierModal({
                                   opacity: rowLocked ? 0.45 : 1,
                                   transition: 'all 0.15s ease'
                                 }}
-                                title={rowLocked ? "Unlock to delete" : `"${item.itemName}" பொருளை நீக்கு`}
+                                title={rowLocked ? "Unlock to delete" : `Delete ${item.itemName}`}
                               >
                                 <Trash2 size={13} /> Delete
                               </button>
@@ -1615,44 +1577,6 @@ export default function FoodItemSupplierModal({
           {/* ===================== TAB 2: CONTRACTOR CODE TABLE (1 to 5 Typing) ===================== */}
           {activeTab === 'contractors' && (
             <div>
-              {/* Locked Warning Banner */}
-              {isLocked && (
-                <div
-                  style={{
-                    backgroundColor: '#f0f9ff',
-                    border: '1.5px solid #0284c7',
-                    borderRadius: '8px',
-                    padding: '0.65rem 1rem',
-                    marginBottom: '1rem',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: '0.75rem',
-                    boxShadow: '0 2px 4px rgba(2, 132, 199, 0.1)'
-                  }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', color: '#0369a1', fontSize: '0.9rem', fontWeight: 600 }}>
-                    <Lock size={18} color="#0284c7" />
-                    <span>
-                      ஒப்பந்ததாரர் குறியீடுகள் <strong>பூட்டப்பட்டுள்ளன (LOCKED)</strong>. பெயர்களை மாற்ற கீழே உள்ள நீல நிற <strong>"Unlock"</strong> பட்டனை அழுத்தவும்.
-                    </span>
-                  </div>
-                  <span
-                    style={{
-                      backgroundColor: '#0284c7',
-                      color: '#ffffff',
-                      padding: '0.25rem 0.65rem',
-                      borderRadius: '5px',
-                      fontSize: '0.75rem',
-                      fontWeight: 800,
-                      letterSpacing: '0.5px'
-                    }}
-                  >
-                    SQL LOCKED
-                  </span>
-                </div>
-              )}
-
               {/* Header Info */}
               <div
                 style={{
@@ -1670,10 +1594,10 @@ export default function FoodItemSupplierModal({
               >
                 <div>
                   <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: 700, color: '#1e293b' }}>
-                    Contractor Code Table (1=Typing, 2=Typing, 3=Typing, 4=Typing, 5=Typing)
+                    Contractor Code Table (1 to 5)
                   </h3>
                   <div style={{ fontSize: '0.825rem', color: '#64748b', marginTop: '2px' }}>
-                    ஒப்பந்ததாரர் குறியீடு 1 முதல் 5 வரை உள்ள சப்ளையர்களின் பெயர்களை டைப் செய்யவும் (Type contractor agency names).
+                    Enter contractor / supplier agency names for Contractor Codes 1 to 5.
                   </div>
                 </div>
 
@@ -1703,28 +1627,6 @@ export default function FoodItemSupplierModal({
 
                   <button
                     type="button"
-                    onClick={handleDownloadDbBackup}
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '0.4rem',
-                      backgroundColor: '#059669',
-                      color: 'white',
-                      border: 'none',
-                      padding: '0.5rem 1rem',
-                      borderRadius: '6px',
-                      fontWeight: 700,
-                      fontSize: '0.85rem',
-                      cursor: 'pointer',
-                      boxShadow: '0 2px 4px rgba(5, 150, 105, 0.2)'
-                    }}
-                    title="Download complete Hospital Diet database backup"
-                  >
-                    💾 hospitalDiet_db_backup
-                  </button>
-
-                  <button
-                    type="button"
                     onClick={handleInitiateReset}
                     style={{
                       display: 'inline-flex',
@@ -1741,9 +1643,9 @@ export default function FoodItemSupplierModal({
                       boxShadow: '0 1px 2px rgba(239, 68, 68, 0.15)',
                       transition: 'all 0.15s ease'
                     }}
-                    title="மீட்டமைக்க அனுமதி தேவை / Reset protected by rajaji.gh@gmail.com OTP (Date, Password & Time required)"
+                    title="Reset protected by rajaji.gh@gmail.com OTP (Date, Password & Time required)"
                   >
-                    <Lock size={14} color="#dc2626" /> Reset (பாதுகாப்பு லாக்)
+                    <Lock size={14} color="#dc2626" /> Reset (Locked)
                   </button>
                 </div>
               </div>
@@ -1757,7 +1659,7 @@ export default function FoodItemSupplierModal({
                         Contractor Code
                       </th>
                       <th style={{ padding: '0.75rem 0.75rem', border: '1px solid #0b2d6b', textAlign: 'left', minWidth: '320px' }}>
-                        Contractor Name / Supplier Name (Typing)
+                        Contractor Name / Supplier Name
                       </th>
                       <th style={{ padding: '0.75rem 0.75rem', border: '1px solid #0b2d6b', textAlign: 'center', width: '130px' }}>
                         Assigned Items
@@ -1799,7 +1701,7 @@ export default function FoodItemSupplierModal({
                                 padding: '0.35rem 0.75rem',
                                 borderRadius: '6px',
                                 fontWeight: 800,
-                                fontSize: '0.95rem'
+                                fontSize: '0.85rem'
                               }}
                             >
                               Code {c.code}
@@ -1817,7 +1719,7 @@ export default function FoodItemSupplierModal({
                                 disabled={isLocked}
                                 value={c.name || ''}
                                 onChange={(e) => handleContractorChange(c.code, 'name', e.target.value)}
-                                placeholder={`ஒப்பந்ததாரர் பெயர் உள்ளிடவும் / Type Contractor ${c.code} Name...`}
+                                placeholder={`Enter Contractor ${c.code} Name...`}
                                 style={{
                                   width: '100%',
                                   padding: '0.55rem 0.75rem',
@@ -1900,13 +1802,13 @@ export default function FoodItemSupplierModal({
                 }}
               >
                 <div style={{ fontWeight: 700, color: '#1e293b', marginBottom: '0.35rem' }}>
-                  📌 குறிப்பு (Notes):
+                  📌 Notes:
                 </div>
                 <ul style={{ margin: 0, paddingLeft: '1.2rem', lineHeight: '1.5' }}>
-                  <li>ஒப்பந்ததாரர் குறியீடு 1 முதல் 5 வரை (Contractor Code 1, 2, 3, 4, 5) நீங்கள் விரும்பும் பெயரை உள்ளிடலாம்.</li>
-                  <li>பெயரை உள்ளிட்ட பிறகு <strong>"Save Contractor Codes"</strong> பட்டனை அழுத்தவும்.</li>
-                  <li>பின்னர் "Food Item–Supplier Assignment" பக்கத்தில் ஒவ்வொரு உணவுப் பொருளுக்கும் உரிய Contractor Code-ஐத் தேர்வு செய்யலாம்.</li>
-                  <li>முகப்புப் பக்கத்தில் உள்ள Contractor A4 பொத்தான்களிலும், அச்சிடும் படிவங்களிலும் நீங்கள் உள்ளிட்ட பெயர்கள் தானாகவே மாற்றப்படும்.</li>
+                  <li>You can enter supplier/agency names for Contractor Codes 1 to 5.</li>
+                  <li>Click <strong>"Save Contractor Codes"</strong> after entering the names.</li>
+                  <li>In "Food Item–Supplier Assignment", map each diet item to the corresponding Contractor Code.</li>
+                  <li>The entered names will automatically reflect in all Contractor A4 print sheets and reports.</li>
                 </ul>
               </div>
             </div>
@@ -1931,51 +1833,6 @@ export default function FoodItemSupplierModal({
             Govt Hospital Virudhachalam • Diet Management System (Table: <code>diet_item_supplier_assignments</code>)
           </div>
           <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
-            {/* Download direct SQL Table dump (.sql) */}
-            <button
-              type="button"
-              onClick={handleDownloadSqlTable}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '0.35rem',
-                backgroundColor: '#ffffff',
-                color: '#0f172a',
-                border: '1.5px solid #cbd5e1',
-                padding: '0.5rem 0.9rem',
-                borderRadius: '6px',
-                fontWeight: 700,
-                fontSize: '0.85rem',
-                cursor: 'pointer',
-                boxShadow: '0 1px 2px rgba(0,0,0,0.05)'
-              }}
-              title="Download direct SQL Table file (.sql) for PostgreSQL"
-            >
-              📄 SQL Table (.sql)
-            </button>
-
-            {/* Download direct Database Excel file (.xlsx) */}
-            <button
-              type="button"
-              onClick={handleDownloadExcelTable}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '0.35rem',
-                backgroundColor: '#ffffff',
-                color: '#15803d',
-                border: '1.5px solid #86efac',
-                padding: '0.5rem 0.9rem',
-                borderRadius: '6px',
-                fontWeight: 700,
-                fontSize: '0.85rem',
-                cursor: 'pointer',
-                boxShadow: '0 1px 2px rgba(0,0,0,0.05)'
-              }}
-              title="Download Diet Item Assignments and Contractors as Excel (.xlsx)"
-            >
-              <FileSpreadsheet size={15} /> Database Excel (.xlsx)
-            </button>
 
             {/* Save All Button */}
             <button
@@ -2092,7 +1949,7 @@ export default function FoodItemSupplierModal({
                     Lock Authorization (OTP)
                   </h3>
                   <div style={{ fontSize: '0.8rem', color: '#cbd5e1', marginTop: '2px' }}>
-                    உணவுப் பொருள் பூட்டு திறக்கும் அனுமதி
+                    Enter OTP to unlock items
                   </div>
                 </div>
               </div>
@@ -2143,7 +2000,7 @@ export default function FoodItemSupplierModal({
               </div>
 
               <div style={{ fontSize: '0.875rem', color: '#475569', lineHeight: '1.5', marginBottom: '1.25rem' }}>
-                உணவுப் பொருட்களின் அமைப்பை மாற்ற (Unlock செய்ய) <strong>rajaji.gh@gmail.com</strong> மின்னஞ்சலுக்கு அனுப்பப்படும் பாதுகாப்பு OTP குறியீட்டை உள்ளிட்டால், <strong>இப்பக்கத்தின் அனைத்து பூட்டுகளும் திறக்கப்படும் (All locks on this page will open)</strong>.
+                To unlock and modify diet items, enter the 6-digit OTP code sent to <strong>rajaji.gh@gmail.com</strong>. Once verified, <strong>all item locks on this page will be unlocked</strong>.
               </div>
 
               {/* Status / Error Banner */}
@@ -2185,7 +2042,7 @@ export default function FoodItemSupplierModal({
                   }}
                 >
                   <Check size={16} color="#059669" />
-                  <span>OTP rajaji.gh@gmail.com மின்னஞ்சலுக்கு அனுப்பப்பட்டது!</span>
+                  <span>OTP sent to rajaji.gh@gmail.com!</span>
                 </div>
               )}
 
@@ -2246,7 +2103,7 @@ export default function FoodItemSupplierModal({
                     }}
                   >
                     <RefreshCw size={13} className={otpSending ? 'animate-spin' : ''} />
-                    {otpSending ? 'Sending OTP...' : otpCountdown > 0 ? `Resend OTP in ${otpCountdown}s` : 'Resend OTP / மீண்டும் அனுப்பு'}
+                    {otpSending ? 'Sending OTP...' : otpCountdown > 0 ? `Resend OTP in ${otpCountdown}s` : 'Resend OTP'}
                   </button>
                   <span style={{ fontSize: '0.75rem', color: '#64748b' }}>Valid for 10 minutes</span>
                 </div>
@@ -2295,7 +2152,7 @@ export default function FoodItemSupplierModal({
                     }}
                   >
                     <Unlock size={17} />
-                    {otpVerifying ? 'Verifying OTP...' : 'Verify & Unlock All / திறக்கவும்'}
+                    {otpVerifying ? 'Verifying OTP...' : 'Verify & Unlock All'}
                   </button>
                 </div>
               </form>
@@ -2351,7 +2208,7 @@ export default function FoodItemSupplierModal({
                     Reset Authorization Required
                   </h3>
                   <div style={{ fontSize: '0.8rem', color: '#fecaca', marginTop: '2px' }}>
-                    மீட்டமைப்பு பாதுகாப்பு அனுமதி – தேதி, பாஸ்வேர்டு, நேரம் சரிபார்ப்பு
+                    Date, Password & Time Verification
                   </div>
                 </div>
               </div>
@@ -2413,7 +2270,7 @@ export default function FoodItemSupplierModal({
                   <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', backgroundColor: '#ffffff', padding: '0.5rem 0.75rem', borderRadius: '6px', border: '1px solid #ffe4e6' }}>
                     <Calendar size={18} color="#e11d48" />
                     <div>
-                      <div style={{ fontSize: '0.7rem', color: '#881337', fontWeight: 700 }}>தேதி (DATE):</div>
+                      <div style={{ fontSize: '0.7rem', color: '#881337', fontWeight: 700 }}>DATE:</div>
                       <div style={{ fontSize: '0.85rem', fontWeight: 800, color: '#0f172a' }}>{currentDateStr}</div>
                     </div>
                   </div>
@@ -2422,7 +2279,7 @@ export default function FoodItemSupplierModal({
                   <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', backgroundColor: '#ffffff', padding: '0.5rem 0.75rem', borderRadius: '6px', border: '1px solid #ffe4e6' }}>
                     <Clock size={18} color="#e11d48" />
                     <div>
-                      <div style={{ fontSize: '0.7rem', color: '#881337', fontWeight: 700 }}>நேரம் (TIME):</div>
+                      <div style={{ fontSize: '0.7rem', color: '#881337', fontWeight: 700 }}>TIME:</div>
                       <div style={{ fontSize: '0.85rem', fontWeight: 800, color: '#0f172a' }}>{currentTimeStr}</div>
                     </div>
                   </div>
@@ -2432,7 +2289,7 @@ export default function FoodItemSupplierModal({
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', backgroundColor: '#ffffff', padding: '0.5rem 0.75rem', borderRadius: '6px', border: '1px solid #ffe4e6' }}>
                   <Mail size={18} color="#e11d48" />
                   <div>
-                    <div style={{ fontSize: '0.7rem', color: '#881337', fontWeight: 700 }}>அங்கீகரிக்கப்பட்ட மின்னஞ்சல் (AUTHORIZED EMAIL):</div>
+                    <div style={{ fontSize: '0.7rem', color: '#881337', fontWeight: 700 }}>AUTHORIZED EMAIL:</div>
                     <div style={{ fontSize: '0.9rem', fontWeight: 800, color: '#0f172a' }}>rajaji.gh@gmail.com</div>
                   </div>
                 </div>
@@ -2451,7 +2308,7 @@ export default function FoodItemSupplierModal({
                   borderLeft: '3px solid #b91c1c'
                 }}
               >
-                ⚠️ <strong>பாதுகாப்பு எச்சரிக்கை:</strong> உணவுப் பொருட்கள் லாக் செய்யப்பட்டுள்ளன. அனுமதி இன்றி மாற்ற முடியாது. <strong>rajaji.gh@gmail.com</strong> மின்னஞ்சலுக்கு அனுப்பப்பட்ட 6-இலக்க பாதுகாப்பு பாஸ்வேர்டு/OTP-ஐ உள்ளிட்ட பிறகே மீட்டமைப்பு செய்யப்படும்.
+                ⚠️ <strong>Security Notice:</strong> Food items are locked. To reset, enter the 6-digit password/OTP sent to <strong>rajaji.gh@gmail.com</strong>.
               </div>
 
               {/* Error Banner */}
@@ -2494,7 +2351,7 @@ export default function FoodItemSupplierModal({
                   }}
                 >
                   <Check size={16} color="#059669" />
-                  <span>பாதுகாப்பு OTP குறியீடு rajaji.gh@gmail.com மின்னஞ்சலுக்கு அனுப்பப்பட்டது!</span>
+                  <span>Security OTP sent to rajaji.gh@gmail.com!</span>
                 </div>
               )}
 
@@ -2510,7 +2367,7 @@ export default function FoodItemSupplierModal({
                       marginBottom: '0.4rem'
                     }}
                   >
-                    Enter 6-Digit Password / OTP Code (பாஸ்வேர்டு / OTP உள்ளிடவும்):
+                    Enter 6-Digit Password / OTP Code:
                   </label>
                   <input
                     type="text"
@@ -2555,7 +2412,7 @@ export default function FoodItemSupplierModal({
                     }}
                   >
                     <RefreshCw size={13} className={resetOtpSending ? 'animate-spin' : ''} />
-                    {resetOtpSending ? 'Sending OTP...' : resetOtpCountdown > 0 ? `Resend OTP in ${resetOtpCountdown}s` : 'Resend OTP / மீண்டும் அனுப்பு'}
+                    {resetOtpSending ? 'Sending OTP...' : resetOtpCountdown > 0 ? `Resend OTP in ${resetOtpCountdown}s` : 'Resend OTP'}
                   </button>
                   <span style={{ fontSize: '0.75rem', color: '#64748b' }}>Valid for 10 minutes</span>
                 </div>
@@ -2581,7 +2438,7 @@ export default function FoodItemSupplierModal({
                       cursor: 'pointer'
                     }}
                   >
-                    Cancel / ரத்து
+                    Cancel
                   </button>
                   <button
                     type="submit"
@@ -2604,7 +2461,7 @@ export default function FoodItemSupplierModal({
                     }}
                   >
                     <KeyRound size={17} />
-                    {resetOtpVerifying ? 'Verifying...' : 'Verify OTP & Authorize Reset / மீட்டமைக்க'}
+                    {resetOtpVerifying ? 'Verifying...' : 'Verify OTP & Authorize Reset'}
                   </button>
                 </div>
               </form>

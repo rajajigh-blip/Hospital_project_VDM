@@ -117,5 +117,41 @@ public class EmailService {
             System.out.println("----------------------------------------");
         }
     }
-}
 
+    public void sendHtmlEmail(String[] toEmails, String subject, String htmlContent) {
+        try {
+            java.nio.file.Files.writeString(
+                java.nio.file.Paths.get("email_dispatch_log.txt"),
+                "EMAIL TO: " + String.join(", ", toEmails) + "\n" +
+                "SUBJECT: " + subject + "\n" +
+                "TIME: " + java.time.LocalDateTime.now() + "\n\n",
+                java.nio.file.StandardOpenOption.CREATE,
+                java.nio.file.StandardOpenOption.APPEND
+            );
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
+
+        if (mailSender != null) {
+            try {
+                MimeMessage message = mailSender.createMimeMessage();
+                MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
+                helper.setTo(toEmails);
+                helper.setSubject(subject);
+                helper.setText(htmlContent, true);
+                helper.setFrom("rajaji.gh@gmail.com");
+                mailSender.send(message);
+                System.out.println("✅ HTML Email sent successfully to: " + String.join(", ", toEmails));
+            } catch (Exception e) {
+                System.err.println("❌ FAILED TO SEND HTML EMAIL TO " + String.join(", ", toEmails) + ": " + e.getMessage());
+                e.printStackTrace();
+            }
+        } else {
+            System.out.println("----------------------------------------");
+            System.out.println("SIMULATED HTML EMAIL TO: " + String.join(", ", toEmails));
+            System.out.println("SUBJECT: " + subject);
+            System.out.println("----------------------------------------");
+        }
+    }
+
+}
