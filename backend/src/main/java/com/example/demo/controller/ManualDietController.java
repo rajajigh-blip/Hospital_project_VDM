@@ -2,9 +2,11 @@ package com.example.demo.controller;
 
 import com.example.demo.entity.DietConfigRecord;
 import com.example.demo.entity.DietItemAssignment;
+import com.example.demo.entity.DietReceivedRecord;
 import com.example.demo.entity.ManualDietRecord;
 import com.example.demo.repository.DietConfigRecordRepository;
 import com.example.demo.repository.DietItemAssignmentRepository;
+import com.example.demo.repository.DietReceivedRecordRepository;
 import com.example.demo.repository.ManualDietRecordRepository;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -31,6 +33,9 @@ public class ManualDietController {
 
     @Autowired
     private DietItemAssignmentRepository dietItemAssignmentRepository;
+
+    @Autowired
+    private DietReceivedRecordRepository dietReceivedRecordRepository;
 
     @Autowired(required = false)
     private ObjectMapper objectMapper;
@@ -146,8 +151,15 @@ public class ManualDietController {
                             Boolean isCustom = map.get("isCustom") != null && Boolean.parseBoolean(map.get("isCustom").toString());
                             Boolean isLocked = map.get("isLocked") != null && Boolean.parseBoolean(map.get("isLocked").toString());
 
+                            Double approvedRate = 0.0;
+                            if (map.get("approvedRate") != null) {
+                                try { approvedRate = Double.valueOf(map.get("approvedRate").toString()); } catch (Exception ignored) {}
+                            } else if (map.get("rate") != null) {
+                                try { approvedRate = Double.valueOf(map.get("rate").toString()); } catch (Exception ignored) {}
+                            }
+
                             DietItemAssignment itemEntity = new DietItemAssignment(
-                                itemId, itemName, itemNameEn, contractorId, contractorName,
+                                itemId, itemName, itemNameEn, approvedRate, contractorId, contractorName,
                                 perPersonQty, unit, wastageRate, isEgg, isCustom, isLocked
                             );
                             dietItemAssignmentRepository.save(itemEntity);
@@ -177,6 +189,7 @@ public class ManualDietController {
         sql.append("    item_id INT PRIMARY KEY,\n");
         sql.append("    item_name VARCHAR(150),\n");
         sql.append("    item_name_en VARCHAR(150),\n");
+        sql.append("    approved_rate NUMERIC(10, 2) DEFAULT 0.00,\n");
         sql.append("    contractor_id INT,\n");
         sql.append("    contractor_name VARCHAR(150),\n");
         sql.append("    per_person_qty VARCHAR(50),\n");
@@ -189,10 +202,12 @@ public class ManualDietController {
         sql.append(");\n\n");
         for (DietItemAssignment i : list) {
             sql.append(String.format(
-                "INSERT INTO diet_item_supplier_assignments (item_id, item_name, item_name_en, contractor_id, contractor_name, per_person_qty, unit, wastage_rate, is_egg, is_custom, is_locked) VALUES (%d, '%s', '%s', %d, '%s', '%s', '%s', %f, %b, %b, %b) ON CONFLICT (item_id) DO UPDATE SET contractor_id = EXCLUDED.contractor_id, contractor_name = EXCLUDED.contractor_name, per_person_qty = EXCLUDED.per_person_qty, unit = EXCLUDED.unit, wastage_rate = EXCLUDED.wastage_rate, is_locked = EXCLUDED.is_locked, updated_at = CURRENT_TIMESTAMP;\n",
+                Locale.US,
+                "INSERT INTO diet_item_supplier_assignments (item_id, item_name, item_name_en, approved_rate, contractor_id, contractor_name, per_person_qty, unit, wastage_rate, is_egg, is_custom, is_locked) VALUES (%d, '%s', '%s', %.2f, %d, '%s', '%s', '%s', %f, %b, %b, %b) ON CONFLICT (item_id) DO UPDATE SET approved_rate = EXCLUDED.approved_rate, contractor_id = EXCLUDED.contractor_id, contractor_name = EXCLUDED.contractor_name, per_person_qty = EXCLUDED.per_person_qty, unit = EXCLUDED.unit, wastage_rate = EXCLUDED.wastage_rate, is_locked = EXCLUDED.is_locked, updated_at = CURRENT_TIMESTAMP;\n",
                 i.getItemId(),
                 i.getItemName() != null ? i.getItemName().replace("'", "''") : "",
                 i.getItemNameEn() != null ? i.getItemNameEn().replace("'", "''") : "",
+                i.getApprovedRate() != null ? i.getApprovedRate() : 0.0,
                 i.getContractorId() != null ? i.getContractorId() : 1,
                 i.getContractorName() != null ? i.getContractorName().replace("'", "''") : "",
                 i.getPerPersonQty() != null ? i.getPerPersonQty() : "0.050",
@@ -233,6 +248,7 @@ public class ManualDietController {
         backupData.put("contractorsDefault", DEFAULT_CONTRACTORS_JSON);
         backupData.put("dietConfig", allConfig);
         backupData.put("manualDietRecords", allManualDiet);
+        backupData.put("dietReceivedRecords", dietReceivedRecordRepository.findAll());
 
         String filename = "hospitalDiet_db_backup_" + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss")) + ".json";
 
@@ -287,10 +303,131 @@ public class ManualDietController {
                 }
             }
 
+            if (backupData.containsKey("dietReceivedRecords")) {
+                @SuppressWarnings("unchecked")
+                List<Map<String, Object>> receivedRecords = (List<Map<String, Object>>) backupData.get("dietReceivedRecords");
+                if (receivedRecords != null) {
+                    for (Map<String, Object> r : receivedRecords) {
+                        String date = (String) r.get("receivedDate");
+                        if (date != null && !date.trim().isEmpty()) {
+                            DietReceivedRecord record = dietReceivedRecordRepository.findById(date).orElse(new DietReceivedRecord());
+                            record.setReceivedDate(date);
+                            record.setDataJson((String) r.get("dataJson"));
+                            Number ta = (Number) r.get("totalAmount");
+                            record.setTotalAmount(ta != null ? ta.doubleValue() : 0.0);
+                            Number ti = (Number) r.get("totalItems");
+                            record.setTotalItems(ti != null ? ti.intValue() : 0);
+                            record.setIsLocked(r.get("isLocked") != null && Boolean.parseBoolean(r.get("isLocked").toString()));
+                            record.setReceivedBy((String) r.get("receivedBy"));
+                            record.setUpdatedAt(LocalDateTime.now());
+                            dietReceivedRecordRepository.save(record);
+                        }
+                    }
+                }
+            }
+
             return ResponseEntity.ok(Map.of("success", true, "message", "Hospital Diet backup restored successfully!"));
         } catch (Exception e) {
             return ResponseEntity.badRequest().body(Map.of("error", "Restore failed: " + e.getMessage()));
         }
+    }
+
+    // --- DIET ITEMS RECEIVED RECORD ENDPOINTS ---
+
+    @GetMapping("/received/{date}")
+    public ResponseEntity<?> getDietReceivedRecord(@PathVariable String date) {
+        Optional<DietReceivedRecord> record = dietReceivedRecordRepository.findById(date);
+        if (record.isPresent()) {
+            return ResponseEntity.ok(record.get());
+        }
+        return ResponseEntity.ok(Map.of("receivedDate", date, "exists", false));
+    }
+
+    @PostMapping("/received")
+    public ResponseEntity<?> saveDietReceivedRecord(@RequestBody Map<String, Object> payload) {
+        try {
+            String date = (String) payload.get("receivedDate");
+            if (date == null || date.trim().isEmpty()) {
+                date = (String) payload.get("date");
+            }
+            if (date == null || date.trim().isEmpty()) {
+                return ResponseEntity.badRequest().body(Map.of("error", "Received date is required"));
+            }
+
+            String dataJson = (String) payload.get("dataJson");
+            Number totalAmountNum = (Number) payload.get("totalAmount");
+            Double totalAmount = totalAmountNum != null ? totalAmountNum.doubleValue() : 0.0;
+            Number totalItemsNum = (Number) payload.get("totalItems");
+            Integer totalItems = totalItemsNum != null ? totalItemsNum.intValue() : 0;
+            Boolean isLocked = payload.get("isLocked") != null && Boolean.parseBoolean(payload.get("isLocked").toString());
+            String receivedBy = (String) payload.get("receivedBy");
+
+            DietReceivedRecord record = dietReceivedRecordRepository.findById(date).orElse(new DietReceivedRecord());
+            record.setReceivedDate(date);
+            record.setDataJson(dataJson);
+            record.setTotalAmount(totalAmount);
+            record.setTotalItems(totalItems);
+            record.setIsLocked(isLocked);
+            record.setReceivedBy(receivedBy);
+            record.setUpdatedAt(LocalDateTime.now());
+            dietReceivedRecordRepository.save(record);
+
+            return ResponseEntity.ok(Map.of(
+                "status", "SUCCESS",
+                "message", "Diet received record saved successfully",
+                "date", date,
+                "isLocked", isLocked
+            ));
+        } catch (Exception e) {
+            return ResponseEntity.internalServerError().body(Map.of("error", e.getMessage()));
+        }
+    }
+
+    @GetMapping("/received/all")
+    public ResponseEntity<?> getAllDietReceivedRecords() {
+        return ResponseEntity.ok(dietReceivedRecordRepository.findAll());
+    }
+
+    @GetMapping("/received/sql/{date}")
+    public ResponseEntity<?> getDietReceivedSql(@PathVariable String date) {
+        Optional<DietReceivedRecord> recordOpt = dietReceivedRecordRepository.findById(date);
+        StringBuilder sql = new StringBuilder();
+        sql.append("-- ================================================================\n");
+        sql.append("-- Government Hospital, Virudhachalam - Diet Items Received SQL Dump\n");
+        sql.append("-- Generated: ").append(LocalDateTime.now().toString()).append("\n");
+        sql.append("-- Date: ").append(date).append("\n");
+        sql.append("-- ================================================================\n\n");
+
+        sql.append("CREATE TABLE IF NOT EXISTS diet_received_records (\n");
+        sql.append("    received_date VARCHAR(30) PRIMARY KEY,\n");
+        sql.append("    data_json TEXT,\n");
+        sql.append("    total_amount DOUBLE PRECISION,\n");
+        sql.append("    total_items INTEGER,\n");
+        sql.append("    is_locked BOOLEAN DEFAULT FALSE,\n");
+        sql.append("    received_by VARCHAR(150),\n");
+        sql.append("    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP\n");
+        sql.append(");\n\n");
+
+        if (recordOpt.isPresent()) {
+            DietReceivedRecord r = recordOpt.get();
+            String escapedJson = r.getDataJson() != null ? r.getDataJson().replace("'", "''") : "[]";
+            String escapedBy = r.getReceivedBy() != null ? r.getReceivedBy().replace("'", "''") : "";
+            sql.append(String.format(
+                Locale.US,
+                "INSERT INTO diet_received_records (received_date, data_json, total_amount, total_items, is_locked, received_by, updated_at) VALUES ('%s', '%s', %.2f, %d, %b, '%s', CURRENT_TIMESTAMP) ON CONFLICT (received_date) DO UPDATE SET data_json = EXCLUDED.data_json, total_amount = EXCLUDED.total_amount, total_items = EXCLUDED.total_items, is_locked = EXCLUDED.is_locked, received_by = EXCLUDED.received_by, updated_at = CURRENT_TIMESTAMP;\n",
+                r.getReceivedDate(),
+                escapedJson,
+                r.getTotalAmount() != null ? r.getTotalAmount() : 0.0,
+                r.getTotalItems() != null ? r.getTotalItems() : 0,
+                r.getIsLocked() != null ? r.getIsLocked() : false,
+                escapedBy
+            ));
+        }
+
+        return ResponseEntity.ok()
+            .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"diet_received_" + date + ".sql\"")
+            .contentType(MediaType.TEXT_PLAIN)
+            .body(sql.toString());
     }
 
     // --- FOOD ITEM LOCK / UNLOCK OTP ENDPOINTS (rajaji.gh@gmail.com) ---

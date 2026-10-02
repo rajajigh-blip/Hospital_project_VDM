@@ -23,6 +23,7 @@ export const STANDARD_WARD_LIST = [
 export default function DischargeRegisterPage() {
   const [wardName, setWardName] = useState('');
   const [wardOptions, setWardOptions] = useState(STANDARD_WARD_LIST);
+  const [staffNurseName, setStaffNurseName] = useState('');
   const [officerName, setOfficerName] = useState('');
   const [mobileNumber, setMobileNumber] = useState('');
   const [password, setPassword] = useState('');
@@ -59,8 +60,8 @@ export default function DischargeRegisterPage() {
 
     const cleanMobile = mobileNumber.replace(/\D/g, '');
 
-    if (!officerName.trim()) {
-      setError('Officer Name is required.');
+    if (!staffNurseName.trim()) {
+      setError('Staff Nurse Name is required (செவிலியர் பெயர் கட்டாயம்).');
       return;
     }
     if (!cleanMobile || cleanMobile.length < 1) {
@@ -79,9 +80,11 @@ export default function DischargeRegisterPage() {
     setIsLoading(true);
 
     try {
+      const cleanNurseName = staffNurseName.trim();
       const newOfficer = {
-        wardName,
-        officerName: officerName.trim(),
+        wardName: 'All Wards',
+        staffNurseName: cleanNurseName,
+        officerName: cleanNurseName,
         mobileNumber: cleanMobile,
         password,
         status: 'PENDING',
@@ -101,7 +104,7 @@ export default function DischargeRegisterPage() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          name: `${officerName.trim()} [Discharge: ${wardName || 'All Wards'}]`,
+          name: `${cleanNurseName} [Staff Nurse - Discharge]`,
           email: `discharge_${cleanMobile}@ghvdm.org`,
           phoneNumber: cleanMobile,
           password: password
@@ -211,47 +214,18 @@ export default function DischargeRegisterPage() {
 
               <form onSubmit={handleSubmit} className="login-form">
                 
-                {/* Ward Name (Optional) */}
+                {/* Staff Nurse Name (செவிலியர் பெயர்) */}
                 <div className="form-group" style={{ marginBottom: '1rem' }}>
                   <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 700, color: '#334155', marginBottom: '0.35rem' }}>
-                    Ward Name <span style={{ color: '#64748b', fontWeight: 400 }}>(Optional)</span>
-                  </label>
-                  <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
-                    <Bed size={18} style={{ position: 'absolute', left: '12px', color: '#64748b', pointerEvents: 'none' }} />
-                    <select
-                      value={wardName}
-                      onChange={(e) => setWardName(e.target.value)}
-                      style={{
-                        width: '100%',
-                        padding: '0.65rem 1rem 0.65rem 2.5rem',
-                        borderRadius: '8px',
-                        border: '1px solid #cbd5e1',
-                        fontSize: '0.92rem',
-                        backgroundColor: '#ffffff',
-                        outline: 'none',
-                        color: wardName ? '#0f172a' : '#94a3b8'
-                      }}
-                    >
-                      <option value="">-- Select Ward --</option>
-                      {STANDARD_WARD_LIST.map((w) => (
-                        <option key={w} value={w} style={{ color: '#0f172a' }}>{w}</option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-
-                {/* Officer Name */}
-                <div className="form-group" style={{ marginBottom: '1rem' }}>
-                  <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 700, color: '#334155', marginBottom: '0.35rem' }}>
-                    Officer Name <span style={{ color: '#dc2626' }}>*</span>
+                    Staff Nurse Name (செவிலியர் பெயர்) <span style={{ color: '#dc2626' }}>*</span>
                   </label>
                   <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
                     <User size={18} style={{ position: 'absolute', left: '12px', color: '#64748b', pointerEvents: 'none' }} />
                     <input
                       type="text"
-                      placeholder="Enter officer name"
-                      value={officerName}
-                      onChange={(e) => setOfficerName(e.target.value)}
+                      placeholder="Enter staff nurse name / செவிலியர் பெயர்"
+                      value={staffNurseName}
+                      onChange={(e) => setStaffNurseName(e.target.value)}
                       required
                       style={{
                         width: '100%',

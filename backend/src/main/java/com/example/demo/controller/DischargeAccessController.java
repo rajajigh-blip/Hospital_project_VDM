@@ -181,6 +181,9 @@ public class DischargeAccessController {
             if (officer.getWardName() != null && !officer.getWardName().trim().isEmpty()) {
                 existing.setWardName(officer.getWardName().trim());
             }
+            if (officer.getStaffNurseName() != null && !officer.getStaffNurseName().trim().isEmpty()) {
+                existing.setStaffNurseName(officer.getStaffNurseName().trim());
+            }
             officerRepository.save(existing);
             return ResponseEntity.ok(Map.of(
                 "success", true,

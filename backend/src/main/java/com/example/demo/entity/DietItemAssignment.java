@@ -17,6 +17,9 @@ public class DietItemAssignment {
     @Column(name = "item_name_en", length = 150)
     private String itemNameEn;
 
+    @Column(name = "approved_rate")
+    private Double approvedRate = 0.0;
+
     @Column(name = "contractor_id")
     private Integer contractorId;
 
@@ -46,12 +49,13 @@ public class DietItemAssignment {
 
     public DietItemAssignment() {}
 
-    public DietItemAssignment(Integer itemId, String itemName, String itemNameEn, Integer contractorId,
-                              String contractorName, String perPersonQty, String unit, Double wastageRate,
-                              Boolean isEgg, Boolean isCustom, Boolean isLocked) {
+    public DietItemAssignment(Integer itemId, String itemName, String itemNameEn, Double approvedRate,
+                              Integer contractorId, String contractorName, String perPersonQty, String unit,
+                              Double wastageRate, Boolean isEgg, Boolean isCustom, Boolean isLocked) {
         this.itemId = itemId;
         this.itemName = itemName;
         this.itemNameEn = itemNameEn;
+        this.approvedRate = approvedRate != null ? approvedRate : 0.0;
         this.contractorId = contractorId;
         this.contractorName = contractorName;
         this.perPersonQty = perPersonQty;
@@ -63,6 +67,12 @@ public class DietItemAssignment {
         this.updatedAt = LocalDateTime.now();
     }
 
+    public DietItemAssignment(Integer itemId, String itemName, String itemNameEn, Integer contractorId,
+                              String contractorName, String perPersonQty, String unit, Double wastageRate,
+                              Boolean isEgg, Boolean isCustom, Boolean isLocked) {
+        this(itemId, itemName, itemNameEn, 0.0, contractorId, contractorName, perPersonQty, unit, wastageRate, isEgg, isCustom, isLocked);
+    }
+
     public Integer getItemId() { return itemId; }
     public void setItemId(Integer itemId) { this.itemId = itemId; }
 
@@ -71,6 +81,9 @@ public class DietItemAssignment {
 
     public String getItemNameEn() { return itemNameEn; }
     public void setItemNameEn(String itemNameEn) { this.itemNameEn = itemNameEn; }
+
+    public Double getApprovedRate() { return approvedRate; }
+    public void setApprovedRate(Double approvedRate) { this.approvedRate = approvedRate; }
 
     public Integer getContractorId() { return contractorId; }
     public void setContractorId(Integer contractorId) { this.contractorId = contractorId; }

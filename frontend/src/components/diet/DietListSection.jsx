@@ -537,6 +537,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
     sql += `    item_id INT PRIMARY KEY,\n`;
     sql += `    item_name VARCHAR(150),\n`;
     sql += `    item_name_en VARCHAR(150),\n`;
+    sql += `    approved_rate NUMERIC(10, 2) DEFAULT 0.00,\n`;
     sql += `    contractor_id INT,\n`;
     sql += `    contractor_name VARCHAR(150),\n`;
     sql += `    per_person_qty VARCHAR(50),\n`;
@@ -574,7 +575,8 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
     combinedSqlItems.forEach(it => {
       const c = contractorsList.find(con => con.code === it.contractorId);
       const cName = c ? c.name : (it.contractorName || `Contractor ${it.contractorId}`);
-      sql += `INSERT INTO diet_item_supplier_assignments (item_id, item_name, item_name_en, contractor_id, contractor_name, per_person_qty, unit, wastage_rate, is_egg, is_custom, is_locked) VALUES (${it.itemId}, '${(it.itemName || '').replace(/'/g, "''")}', '${(it.itemNameEn || '').replace(/'/g, "''")}', ${it.contractorId || 1}, '${(cName || '').replace(/'/g, "''")}', '${it.perPersonQty || '0.050'}', '${it.unit || 'Kg'}', ${it.wastageRate || 0.0}, ${!!it.isEgg}, ${!!it.isCustom}, ${!!it.isLocked}) ON CONFLICT (item_id) DO UPDATE SET contractor_id = EXCLUDED.contractor_id, contractor_name = EXCLUDED.contractor_name, per_person_qty = EXCLUDED.per_person_qty, unit = EXCLUDED.unit, wastage_rate = EXCLUDED.wastage_rate, is_locked = EXCLUDED.is_locked, updated_at = CURRENT_TIMESTAMP;\n`;
+      const rateVal = parseFloat(it.approvedRate || it.rate || 0).toFixed(2);
+      sql += `INSERT INTO diet_item_supplier_assignments (item_id, item_name, item_name_en, approved_rate, contractor_id, contractor_name, per_person_qty, unit, wastage_rate, is_egg, is_custom, is_locked) VALUES (${it.itemId}, '${(it.itemName || '').replace(/'/g, "''")}', '${(it.itemNameEn || '').replace(/'/g, "''")}', ${rateVal}, ${it.contractorId || 1}, '${(cName || '').replace(/'/g, "''")}', '${it.perPersonQty || '0.050'}', '${it.unit || 'Kg'}', ${it.wastageRate || 0.0}, ${!!it.isEgg}, ${!!it.isCustom}, ${!!it.isLocked}) ON CONFLICT (item_id) DO UPDATE SET approved_rate = EXCLUDED.approved_rate, contractor_id = EXCLUDED.contractor_id, contractor_name = EXCLUDED.contractor_name, per_person_qty = EXCLUDED.per_person_qty, unit = EXCLUDED.unit, wastage_rate = EXCLUDED.wastage_rate, is_locked = EXCLUDED.is_locked, updated_at = CURRENT_TIMESTAMP;\n`;
     });
 
     const blob = new Blob([sql], { type: 'text/sql;charset=utf-8' });
@@ -624,6 +626,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
           'Item ID': it.itemId,
           'Food Item Name (Tamil)': it.itemName || '',
           'English Name': it.itemNameEn || '',
+          'Approved Rate (₹)': it.approvedRate !== undefined && it.approvedRate !== null ? it.approvedRate : (it.rate || 0),
           'Contractor ID': it.contractorId || 1,
           'Contractor Name': cName,
           'Per Person Qty': it.perPersonQty || '0.050',

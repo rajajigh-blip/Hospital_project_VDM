@@ -190,6 +190,7 @@ export default function FoodItemSupplierModal({
   const [newItem, setNewItem] = useState({
     itemName: '',
     itemNameEn: '',
+    approvedRate: '',
     perPersonQty: '0.050',
     unit: 'Kg',
     wastageRate: 0,
@@ -537,6 +538,7 @@ export default function FoodItemSupplierModal({
     sql += `    item_id INT PRIMARY KEY,\n`;
     sql += `    item_name VARCHAR(150),\n`;
     sql += `    item_name_en VARCHAR(150),\n`;
+    sql += `    approved_rate NUMERIC(10, 2) DEFAULT 0.00,\n`;
     sql += `    contractor_id INT,\n`;
     sql += `    contractor_name VARCHAR(150),\n`;
     sql += `    per_person_qty VARCHAR(50),\n`;
@@ -551,7 +553,8 @@ export default function FoodItemSupplierModal({
     items.forEach(it => {
       const c = contractors.find(con => con.code === it.contractorId);
       const cName = c ? c.name : (it.contractorName || `Contractor ${it.contractorId}`);
-      sql += `INSERT INTO diet_item_supplier_assignments (item_id, item_name, item_name_en, contractor_id, contractor_name, per_person_qty, unit, wastage_rate, is_egg, is_custom, is_locked) VALUES (${it.itemId}, '${(it.itemName || '').replace(/'/g, "''")}', '${(it.itemNameEn || '').replace(/'/g, "''")}', ${it.contractorId || 1}, '${(cName || '').replace(/'/g, "''")}', '${it.perPersonQty || '0.050'}', '${it.unit || 'Kg'}', ${it.wastageRate || 0.0}, ${!!it.isEgg}, ${!!it.isCustom}, ${!!isLocked}) ON CONFLICT (item_id) DO UPDATE SET contractor_id = EXCLUDED.contractor_id, contractor_name = EXCLUDED.contractor_name, per_person_qty = EXCLUDED.per_person_qty, unit = EXCLUDED.unit, wastage_rate = EXCLUDED.wastage_rate, is_locked = EXCLUDED.is_locked, updated_at = CURRENT_TIMESTAMP;\n`;
+      const rateVal = parseFloat(it.approvedRate || it.rate || 0).toFixed(2);
+      sql += `INSERT INTO diet_item_supplier_assignments (item_id, item_name, item_name_en, approved_rate, contractor_id, contractor_name, per_person_qty, unit, wastage_rate, is_egg, is_custom, is_locked) VALUES (${it.itemId}, '${(it.itemName || '').replace(/'/g, "''")}', '${(it.itemNameEn || '').replace(/'/g, "''")}', ${rateVal}, ${it.contractorId || 1}, '${(cName || '').replace(/'/g, "''")}', '${it.perPersonQty || '0.050'}', '${it.unit || 'Kg'}', ${it.wastageRate || 0.0}, ${!!it.isEgg}, ${!!it.isCustom}, ${!!isLocked}) ON CONFLICT (item_id) DO UPDATE SET approved_rate = EXCLUDED.approved_rate, contractor_id = EXCLUDED.contractor_id, contractor_name = EXCLUDED.contractor_name, per_person_qty = EXCLUDED.per_person_qty, unit = EXCLUDED.unit, wastage_rate = EXCLUDED.wastage_rate, is_locked = EXCLUDED.is_locked, updated_at = CURRENT_TIMESTAMP;\n`;
     });
 
     const blob = new Blob([sql], { type: 'text/plain' });
@@ -577,6 +580,7 @@ export default function FoodItemSupplierModal({
           'Item ID': it.itemId,
           'Food Item Name (Tamil)': it.itemName || '',
           'English Name': it.itemNameEn || '',
+          'Approved Rate (₹)': it.approvedRate !== undefined && it.approvedRate !== null ? it.approvedRate : (it.rate || 0),
           'Contractor ID': it.contractorId || 1,
           'Contractor Name': cName,
           'Per Person Qty': it.perPersonQty || '0.050',
@@ -663,6 +667,16 @@ export default function FoodItemSupplierModal({
       prev.map(item =>
         item.itemId === itemId
           ? { ...item, wastageRate: isNaN(num) ? 0 : num }
+          : item
+      )
+    );
+  };
+
+  const handleRateChange = (itemId, val) => {
+    setItems(prev =>
+      prev.map(item =>
+        item.itemId === itemId
+          ? { ...item, approvedRate: val, rate: val }
           : item
       )
     );
@@ -832,6 +846,8 @@ export default function FoodItemSupplierModal({
       contractorName: targetContractor ? targetContractor.name : `Contractor ${cid}`,
       itemName: newItem.itemName.trim(),
       itemNameEn: newItem.itemNameEn.trim() || newItem.itemName.trim(),
+      approvedRate: parseFloat(newItem.approvedRate) || 0,
+      rate: parseFloat(newItem.approvedRate) || 0,
       perPersonQty: parseFloat(newItem.perPersonQty) || 0.010,
       wastageRate: parseFloat(newItem.wastageRate) || 0,
       unit: newItem.unit || 'Kg',
@@ -850,6 +866,7 @@ export default function FoodItemSupplierModal({
     setNewItem({
       itemName: '',
       itemNameEn: '',
+      approvedRate: '',
       perPersonQty: '0.050',
       unit: 'Kg',
       wastageRate: 0,
@@ -1058,6 +1075,35 @@ export default function FoodItemSupplierModal({
                 <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
                   <button
                     type="button"
+                    onClick={() => {
+                      const firstRateInput = document.querySelector('.approved-rate-input');
+                      if (firstRateInput) {
+                        firstRateInput.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                        if (!isLocked) firstRateInput.focus();
+                      }
+                    }}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '0.35rem',
+                      backgroundColor: '#eff6ff',
+                      color: '#0369a1',
+                      border: '1.5px solid #0284c7',
+                      padding: '0.5rem 0.95rem',
+                      borderRadius: '6px',
+                      fontWeight: 700,
+                      fontSize: '0.88rem',
+                      cursor: 'pointer',
+                      boxShadow: '0 1px 2px rgba(2, 132, 199, 0.15)',
+                      transition: 'all 0.15s ease'
+                    }}
+                    title="Approved Rate (₹) for Food Items"
+                  >
+                    <span style={{ fontSize: '1.05rem', fontWeight: 800, color: '#0284c7' }}>₹</span> Approved Rate
+                  </button>
+
+                  <button
+                    type="button"
                     disabled={isLocked}
                     onClick={() => setShowAddForm(true)}
                     style={{
@@ -1242,6 +1288,21 @@ export default function FoodItemSupplierModal({
 
                     <div>
                       <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, color: '#334155', marginBottom: '0.2rem' }}>
+                        Approved Rate (₹)
+                      </label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        value={newItem.approvedRate}
+                        onChange={(e) => setNewItem({ ...newItem, approvedRate: e.target.value })}
+                        placeholder="0.00"
+                        style={{ width: '100%', padding: '0.45rem 0.6rem', borderRadius: '5px', border: '1px solid #cbd5e1', fontSize: '0.9rem' }}
+                      />
+                    </div>
+
+                    <div>
+                      <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, color: '#334155', marginBottom: '0.2rem' }}>
                         Per Person Quantity
                       </label>
                       <div style={{ display: 'flex', gap: '0.4rem' }}>
@@ -1325,6 +1386,15 @@ export default function FoodItemSupplierModal({
                       <th style={{ padding: '0.75rem 0.75rem', border: '1px solid #0b2d6b', textAlign: 'left' }}>
                         Food Item Name (auto showed)
                       </th>
+                      <th style={{ padding: '0.75rem 0.5rem', border: '1px solid #0b2d6b', textAlign: 'center', width: '125px', minWidth: '125px' }}>
+                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', justifyContent: 'center' }}>
+                          <span style={{ fontSize: '1.05rem', fontWeight: 800, color: '#fef08a' }}>₹</span>
+                          <span style={{ fontWeight: 800 }}>Rate ₹</span>
+                        </div>
+                        <div style={{ fontSize: '0.72rem', fontWeight: 500, color: '#bfdbfe', marginTop: '1px' }}>
+                          Approved Rate
+                        </div>
+                      </th>
                       <th style={{ padding: '0.75rem 0.75rem', border: '1px solid #0b2d6b', textAlign: 'left', minWidth: '320px' }}>
                         Food Supplier Dropdown Contractor Code, 1, 2, 3, 4, 5
                       </th>
@@ -1403,6 +1473,36 @@ export default function FoodItemSupplierModal({
                                 </button>
                               </div>
                             )}
+                          </td>
+
+                          {/* Rate ₹ (Approved Rate) Input Box */}
+                          <td style={{ padding: '0.5rem 0.6rem', border: '1px solid #e2e8f0', textAlign: 'center', verticalAlign: 'middle' }}>
+                            <div style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '3px' }}>
+                              <span style={{ fontWeight: 800, color: '#0369a1', fontSize: '0.9rem' }}>₹</span>
+                              <input
+                                type="number"
+                                step="0.01"
+                                min="0"
+                                disabled={rowLocked}
+                                value={item.approvedRate !== undefined && item.approvedRate !== null ? item.approvedRate : (item.rate !== undefined && item.rate !== null ? item.rate : '')}
+                                onChange={(e) => handleRateChange(item.itemId, e.target.value)}
+                                placeholder="0.00"
+                                className="approved-rate-input"
+                                style={{
+                                  width: '84px',
+                                  padding: '0.35rem 0.45rem',
+                                  borderRadius: '5px',
+                                  border: '1.5px solid #cbd5e1',
+                                  fontSize: '0.88rem',
+                                  fontWeight: 700,
+                                  textAlign: 'right',
+                                  backgroundColor: rowLocked ? '#f1f5f9' : '#ffffff',
+                                  color: rowLocked ? '#64748b' : '#0f172a',
+                                  cursor: rowLocked ? 'not-allowed' : 'text'
+                                }}
+                                title={rowLocked ? "Unlock to edit Approved Rate ₹" : "Enter Approved Rate ₹"}
+                              />
+                            </div>
                           </td>
 
                           {/* Food Supplier Dropdown Contractor Code, 1, 2, 3, 4, 5 */}

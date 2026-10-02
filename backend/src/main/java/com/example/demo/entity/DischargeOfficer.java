@@ -14,6 +14,9 @@ public class DischargeOfficer {
     @Column(name = "ward_name", nullable = true)
     private String wardName;
 
+    @Column(name = "staff_nurse_name", nullable = true)
+    private String staffNurseName;
+
     @Column(name = "officer_name", nullable = false)
     private String officerName;
 
@@ -39,6 +42,9 @@ public class DischargeOfficer {
 
     public String getWardName() { return wardName; }
     public void setWardName(String wardName) { this.wardName = wardName; }
+
+    public String getStaffNurseName() { return staffNurseName; }
+    public void setStaffNurseName(String staffNurseName) { this.staffNurseName = staffNurseName; }
 
     public String getOfficerName() { return officerName; }
     public void setOfficerName(String officerName) { this.officerName = officerName; }
