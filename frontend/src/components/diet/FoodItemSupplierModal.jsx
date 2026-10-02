@@ -7,7 +7,8 @@ import {
   saveStoredContractors,
   getStoredDietItems,
   saveStoredDietItems,
-  DIET_ITEM_MASTER
+  DIET_ITEM_MASTER,
+  MASTER_APPROVED_RATES
 } from '../../utils/activePatientsHelper';
 import {
   CHILLI_SET_MASTER_ITEM,
@@ -156,15 +157,14 @@ export default function FoodItemSupplierModal({
       });
     }
 
-    // Auto-populate approved rates for the 10 vegetables if 0
+    // Auto-populate approved rates for all food items from MASTER_APPROVED_RATES if 0
     healed.forEach(it => {
       if (!it.approvedRate || parseFloat(it.approvedRate) === 0) {
-        if (PORIYAL_VEGETABLE_RATES[it.itemName] !== undefined) {
+        const defRate = MASTER_APPROVED_RATES[it.itemName] || MASTER_APPROVED_RATES[it.itemNameEn] || PORIYAL_VEGETABLE_RATES[it.itemName] || PORIYAL_VEGETABLE_RATES[it.itemNameEn] || 25.0;
+        if (defRate > 0) {
           needsHeal = true;
-          it.approvedRate = PORIYAL_VEGETABLE_RATES[it.itemName];
-        } else if (PORIYAL_VEGETABLE_RATES[it.itemNameEn] !== undefined) {
-          needsHeal = true;
-          it.approvedRate = PORIYAL_VEGETABLE_RATES[it.itemNameEn];
+          it.approvedRate = defRate;
+          it.rate = defRate;
         }
       }
     });
@@ -336,13 +336,13 @@ export default function FoodItemSupplierModal({
         });
       }
 
-      // Auto-populate approved rates for the 10 vegetables if 0
+      // Auto-populate approved rates for all food items from MASTER_APPROVED_RATES if 0
       verifiedI.forEach(it => {
         if (!it.approvedRate || parseFloat(it.approvedRate) === 0) {
-          if (PORIYAL_VEGETABLE_RATES[it.itemName] !== undefined) {
-            it.approvedRate = PORIYAL_VEGETABLE_RATES[it.itemName];
-          } else if (PORIYAL_VEGETABLE_RATES[it.itemNameEn] !== undefined) {
-            it.approvedRate = PORIYAL_VEGETABLE_RATES[it.itemNameEn];
+          const defRate = MASTER_APPROVED_RATES[it.itemName] || MASTER_APPROVED_RATES[it.itemNameEn] || PORIYAL_VEGETABLE_RATES[it.itemName] || PORIYAL_VEGETABLE_RATES[it.itemNameEn] || 25.0;
+          if (defRate > 0) {
+            it.approvedRate = defRate;
+            it.rate = defRate;
           }
         }
       });
@@ -468,6 +468,7 @@ export default function FoodItemSupplierModal({
       localStorage.setItem('gh_diet_items_locked', 'true');
     } catch (e) {}
     saveStoredDietItems(updatedItems);
+    window.dispatchEvent(new CustomEvent('gh_diet_assignments_updated', { detail: { items: updatedItems, contractors } }));
     if (onAssignmentsUpdated) {
       onAssignmentsUpdated(updatedItems, contractors);
     }
@@ -583,6 +584,7 @@ export default function FoodItemSupplierModal({
     } catch (e) {}
     saveStoredContractors(contractors);
     saveStoredDietItems(itemsToSave);
+    window.dispatchEvent(new CustomEvent('gh_diet_assignments_updated', { detail: { items: itemsToSave, contractors } }));
     if (onAssignmentsUpdated) {
       onAssignmentsUpdated(itemsToSave, contractors);
     }

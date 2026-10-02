@@ -162,11 +162,38 @@ export default function DietItemsReceivedPage({ isEmbedded = false, onBackToManu
     return () => clearTimeout(timer);
   }, [otpCountdown]);
 
-  // Official Hospital Contractors list (Contractor 1: Srinivasan B, Contractor 2: Jamunali JM)
-  const contractors = useMemo(() => [
-    { code: 1, name: 'Srinivasan B', shortName: 'Contractor 1', displayName: 'Srinivasan' },
-    { code: 2, name: 'Jamunali JM', shortName: 'Contractor 2', displayName: 'Jamunali' }
-  ], []);
+  // Official Hospital Contractors list (dynamically loaded from Food Item-Supplier Master)
+  const contractors = useMemo(() => {
+    const stored = getStoredContractors();
+    if (Array.isArray(stored) && stored.length > 0) {
+      return stored.map(c => ({
+        ...c,
+        shortName: `Contractor ${c.code}`,
+        displayName: c.displayName || (c.code === 1 ? 'Srinivasan' : (c.code === 2 ? 'Jamunali' : (c.name ? c.name.split(' ')[0] : `Contractor ${c.code}`)))
+      }));
+    }
+    return [
+      { code: 1, name: 'Srinivasan B', shortName: 'Contractor 1', displayName: 'Srinivasan' },
+      { code: 2, name: 'Jamunali JM', shortName: 'Contractor 2', displayName: 'Jamunali' }
+    ];
+  }, []);
+
+  // Dynamic contractor tabs (shows Contractor 1, Contractor 2, and any active contractors)
+  const availableContractorTabs = useMemo(() => {
+    const presentCodes = new Set(itemsData.map(it => it.contractorId));
+    return contractors.filter(c => c.code === 1 || c.code === 2 || presentCodes.has(c.code) || presentCodes.has(String(c.code)));
+  }, [contractors, itemsData]);
+
+  // Listen for assignments update from FoodItemSupplierModal so changes reflect immediately when unlocked
+  useEffect(() => {
+    const handleAssignmentsUpdate = () => {
+      if (!isLocked) {
+        loadReceivedDataForDate(selectedDate);
+      }
+    };
+    window.addEventListener('gh_diet_assignments_updated', handleAssignmentsUpdate);
+    return () => window.removeEventListener('gh_diet_assignments_updated', handleAssignmentsUpdate);
+  }, [selectedDate, isLocked]);
 
   // Format date helper (DD/MM/YYYY)
   const formatDisplayDate = (dStr) => {
@@ -274,8 +301,8 @@ export default function DietItemsReceivedPage({ isEmbedded = false, onBackToManu
       if (rateNum === 0) {
         rateNum = MASTER_APPROVED_RATES[it.itemName] || MASTER_APPROVED_RATES[it.itemNameEn] || 25.0;
       }
-      const cid = (it.contractorId === 2 || String(it.contractorId) === '2') ? 2 : 1;
-      const cName = cid === 1 ? 'Srinivasan B' : 'Jamunali JM';
+      const cid = it.contractorId ? parseInt(it.contractorId, 10) : (it.contractorCode ? parseInt(it.contractorCode, 10) : 1);
+      const cName = it.contractorName || (cid === 1 ? 'Srinivasan B' : (cid === 2 ? 'Jamunali JM' : `Contractor ${cid}`));
 
       return {
         itemId: it.itemId || (1000 + idx),
@@ -369,25 +396,60 @@ export default function DietItemsReceivedPage({ isEmbedded = false, onBackToManu
         }
 
         if (Array.isArray(parsedList) && parsedList.length > 0) {
+          // RULE 8: HISTORICAL RECORD PROTECTION
+          // When a record is locked, historical rates, quantities, and contractors
+          // MUST NOT BE MUTATED OR OVERWRITTEN by changes to the current Food Item-Supplier Assignment table.
+          if (savedRecord.isLocked) {
+            const preservedList = parsedList.map((s, idx) => ({
+              ...s,
+              serialNo: idx + 1,
+              suppliedQty: s.suppliedQty !== undefined ? s.suppliedQty : '',
+              wastageQty: s.wastageQty !== undefined ? s.wastageQty : 0,
+              netAcceptedQty: s.netAcceptedQty !== undefined ? s.netAcceptedQty : (
+                s.suppliedQty !== '' && s.suppliedQty !== undefined
+                  ? Math.max(0, parseFloat(((parseFloat(s.suppliedQty) || 0) - (parseFloat(s.wastageQty) || 0)).toFixed(3)))
+                  : 0
+              ),
+              approvedRate: s.approvedRate !== undefined ? parseFloat(s.approvedRate) : (MASTER_APPROVED_RATES[s.itemName] || 0),
+              totalAmount: s.totalAmount !== undefined ? parseFloat(s.totalAmount) : (
+                parseFloat(((s.netAcceptedQty || 0) * (s.approvedRate || 0)).toFixed(2))
+              )
+            }));
+            setItemsData(preservedList);
+            setIsLocked(true);
+            if (savedRecord.receivedBy) setReceivedBy(savedRecord.receivedBy);
+            setLoading(false);
+            return;
+          }
+
+          // If not locked yet, merge saved entries with fresh items, preserving entered values & rates
           const savedMap = {};
           parsedList.forEach(s => {
             if (s.itemName) savedMap[s.itemName] = s;
             if (s.itemNameEn) savedMap[s.itemNameEn] = s;
+            if (s.itemId) savedMap[s.itemId] = s;
           });
 
           const mergedList = freshItems.map(it => {
-            const saved = savedMap[it.itemName] || savedMap[it.itemNameEn];
+            const saved = savedMap[it.itemId] || savedMap[it.itemName] || savedMap[it.itemNameEn];
             if (saved) {
               const supVal = saved.suppliedQty !== undefined && saved.suppliedQty !== '' ? saved.suppliedQty : '';
               const numSup = supVal === '' ? 0 : (parseFloat(supVal) || 0);
-              const numWst = parseFloat(saved.wastageQty) || 0;
+              const numWst = saved.wastageQty !== undefined ? (parseFloat(saved.wastageQty) || 0) : 0;
               const netQty = supVal === '' ? 0 : Math.max(0, parseFloat((numSup - numWst).toFixed(3)));
-              const totAmt = parseFloat((netQty * it.approvedRate).toFixed(2));
+              // For historical protection: if saved had a specific approvedRate, preserve it, else use it.approvedRate
+              const rateToUse = (saved.approvedRate !== undefined && parseFloat(saved.approvedRate) > 0)
+                ? parseFloat(saved.approvedRate)
+                : it.approvedRate;
+              const totAmt = parseFloat((netQty * rateToUse).toFixed(2));
               return {
                 ...it,
+                contractorId: saved.contractorId || it.contractorId,
+                contractorName: saved.contractorName || it.contractorName,
                 suppliedQty: supVal,
                 wastageQty: saved.wastageQty !== undefined ? saved.wastageQty : 0,
                 netAcceptedQty: netQty,
+                approvedRate: rateToUse,
                 totalAmount: totAmt,
                 remarks: saved.remarks || it.remarks || ''
               };
@@ -1374,18 +1436,16 @@ export default function DietItemsReceivedPage({ isEmbedded = false, onBackToManu
               All Items ({itemsData.length})
             </button>
 
-            {[
-              { code: 1, name: 'Srinivasan', fullName: 'Srinivasan B' },
-              { code: 2, name: 'Jamunali', fullName: 'Jamunali JM' }
-            ].map((c) => {
+            {availableContractorTabs.map((c) => {
               const count = getContractorItemCount(c.code);
               const isSelected = selectedContractorTab === String(c.code);
+              const tabColor = c.code === 1 ? '#1d4ed8' : (c.code === 2 ? '#059669' : '#7c3aed');
               return (
                 <button
                   key={c.code}
                   onClick={() => setSelectedContractorTab(String(c.code))}
                   style={{
-                    backgroundColor: isSelected ? (c.code === 1 ? '#1d4ed8' : '#059669') : '#f8fafc',
+                    backgroundColor: isSelected ? tabColor : '#f8fafc',
                     color: isSelected ? '#ffffff' : '#334155',
                     border: isSelected ? '1px solid transparent' : '1px solid #cbd5e1',
                     borderRadius: '6px',
@@ -1402,7 +1462,7 @@ export default function DietItemsReceivedPage({ isEmbedded = false, onBackToManu
                 >
                   <span>Contractor {c.code} ({count})</span>
                   <span style={{ fontSize: '0.8rem', opacity: 0.95, fontWeight: 700 }}>
-                    - {c.name}
+                    - {c.displayName || (c.name ? c.name.split(' ')[0] : `Contractor ${c.code}`)}
                   </span>
                 </button>
               );
@@ -1621,7 +1681,7 @@ export default function DietItemsReceivedPage({ isEmbedded = false, onBackToManu
                     <th style={{ padding: '0.75rem 0.75rem', textAlign: 'center', backgroundColor: '#eff6ff', color: '#1d4ed8', borderLeft: '2px solid #3b82f6', borderRight: '2px solid #3b82f6' }}>
                       Supplied / Received Qty *<br />
                       <span style={{ fontSize: '0.72rem', fontWeight: 700 }}>வரப்பெற்ற அளவு </span>
-                      <span style={{ fontSize: '0.68rem', backgroundColor: '#2563eb', color: '#ffffff', padding: '1px 6px', borderRadius: '3px', fontWeight: 800 }}>✍️ Entry</span>
+                      <span style={{ fontSize: '0.68rem', backgroundColor: '#2563eb', color: '#ffffff', padding: '1px 6px', borderRadius: '3px', fontWeight: 800 }}>⌨ entry</span>
                     </th>
                     <th style={{ padding: '0.75rem 0.75rem', textAlign: 'center', backgroundColor: '#fef2f2', color: '#b91c1c' }}>
                       Wastage Qty<br />
@@ -1679,18 +1739,18 @@ export default function DietItemsReceivedPage({ isEmbedded = false, onBackToManu
                         <td style={{ padding: '0.65rem 0.75rem', textAlign: 'center' }}>
                           <span style={{
                             display: 'inline-block',
-                            backgroundColor: item.contractorId === 1 ? '#eff6ff' : '#f0fdf4',
-                            color: item.contractorId === 1 ? '#1d4ed8' : '#047857',
+                            backgroundColor: item.contractorId === 1 ? '#eff6ff' : (item.contractorId === 2 ? '#f0fdf4' : '#faf5ff'),
+                            color: item.contractorId === 1 ? '#1d4ed8' : (item.contractorId === 2 ? '#047857' : '#7e22ce'),
                             padding: '0.2rem 0.55rem',
                             borderRadius: '4px',
                             fontWeight: 800,
                             fontSize: '0.8rem',
-                            border: item.contractorId === 1 ? '1px solid #bfdbfe' : '1px solid #bbf7d0'
+                            border: item.contractorId === 1 ? '1px solid #bfdbfe' : (item.contractorId === 2 ? '1px solid #bbf7d0' : '1px solid #e9d5ff')
                           }}>
                             {`C-${item.contractorId}`}
                           </span>
                           <div style={{ fontSize: '0.72rem', color: '#475569', marginTop: '2px', fontWeight: 700 }}>
-                            {item.contractorId === 1 ? 'Srinivasan' : 'Jamunali'}
+                            {contractor ? contractor.displayName : (item.contractorName ? item.contractorName.split(' ')[0] : (item.contractorId === 1 ? 'Srinivasan' : 'Jamunali'))}
                           </div>
                         </td>
 
