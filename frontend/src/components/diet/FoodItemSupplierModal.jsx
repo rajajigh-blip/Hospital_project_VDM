@@ -15,6 +15,40 @@ import {
   TOTAL_SET_WEIGHT_KG
 } from '../../utils/chilliGrindingHelper';
 import ChilliGrindingBreakdownModal from './ChilliGrindingBreakdownModal';
+import {
+  PORIYAL_PER_PERSON_QTY,
+  SRINIVASAN_VEGETABLES,
+  JAMUNALI_VEGETABLES,
+  ALL_PORIYAL_VEGETABLES,
+  TAMIL_DAY_NAMES,
+  ENGLISH_DAY_NAMES,
+  getPoriyalConfigForDate,
+  getStoredPoriyalSelection,
+  saveStoredPoriyalSelection
+} from '../../utils/poriyalVegetableHelper';
+
+export const PORIYAL_VEGETABLE_RATES = {
+  'உருளைக்கிழங்கு': 25,
+  'Potato': 25,
+  'அவரைக்காய்': 30,
+  'Broad Beans': 30,
+  'முருங்கைக்காய்': 25,
+  'Drumstick': 25,
+  'பீட்ரூட்': 30,
+  'Beetroot': 30,
+  'சௌசௌ': 25,
+  'Chow Chow': 25,
+  'புடலங்காய்': 23,
+  'Snake Gourd': 23,
+  'கத்திரிக்காய்': 23,
+  'Brinjal': 23,
+  'வெண்டைக்காய்': 24,
+  'Ladies Finger': 24,
+  'முள்ளங்கி': 22,
+  'Radish': 22,
+  'கொத்தவரங்காய்': 19,
+  'Cluster Beans': 19
+};
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
 
@@ -122,11 +156,66 @@ export default function FoodItemSupplierModal({
       });
     }
 
+    // Auto-populate approved rates for the 10 vegetables if 0
+    healed.forEach(it => {
+      if (!it.approvedRate || parseFloat(it.approvedRate) === 0) {
+        if (PORIYAL_VEGETABLE_RATES[it.itemName] !== undefined) {
+          needsHeal = true;
+          it.approvedRate = PORIYAL_VEGETABLE_RATES[it.itemName];
+        } else if (PORIYAL_VEGETABLE_RATES[it.itemNameEn] !== undefined) {
+          needsHeal = true;
+          it.approvedRate = PORIYAL_VEGETABLE_RATES[it.itemNameEn];
+        }
+      }
+    });
+
+    const hasPoriyal = healed.some(i => i.itemName === 'பொறியல் காய்கறி' || i.itemId === 998);
+    if (!hasPoriyal) {
+      needsHeal = true;
+      healed.push({
+        itemId: 998,
+        serialNo: 36,
+        contractorId: 2,
+        contractorName: 'Dynamic (Mon-Thu: Jamunali / Fri-Sun: Srinivasan)',
+        itemName: 'பொறியல் காய்கறி',
+        itemNameEn: 'Poriyal Vegetable (100g)',
+        perPersonQty: '0.100',
+        unit: 'Kg',
+        wastageRate: 0.0,
+        approvedRate: 19.00,
+        isEgg: false,
+        isCustom: false,
+        isLocked: true
+      });
+    }
+
     if (needsHeal) {
       saveStoredDietItems(healed);
     }
     return healed;
   });
+
+  const [showPoriyalSection, setShowPoriyalSection] = useState(true);
+  const [simulatedDayIndex, setSimulatedDayIndex] = useState(() => new Date().getDay());
+  const [simulatedVegOverride, setSimulatedVegOverride] = useState({});
+
+  const simConfig = React.useMemo(() => {
+    const now = new Date();
+    const currentDay = now.getDay();
+    const diff = simulatedDayIndex - currentDay;
+    const target = new Date(now);
+    target.setDate(now.getDate() + diff);
+    return getPoriyalConfigForDate(target);
+  }, [simulatedDayIndex]);
+
+  const currentSimVeg = React.useMemo(() => {
+    const overrideId = simulatedVegOverride[simulatedDayIndex];
+    if (overrideId) {
+      const match = simConfig.availableVegetables.find(v => v.id === overrideId);
+      if (match) return match;
+    }
+    return simConfig.defaultVegetable;
+  }, [simConfig, simulatedVegOverride, simulatedDayIndex]);
 
   const [showChilliSetBreakdown, setShowChilliSetBreakdown] = useState(false);
   const [saveSuccessMsg, setSaveSuccessMsg] = useState('');
@@ -243,6 +332,36 @@ export default function FoodItemSupplierModal({
           ...CHILLI_SET_MASTER_ITEM,
           contractorId: 3,
           contractorName: 'Provisions Supplier',
+          isLocked: true
+        });
+      }
+
+      // Auto-populate approved rates for the 10 vegetables if 0
+      verifiedI.forEach(it => {
+        if (!it.approvedRate || parseFloat(it.approvedRate) === 0) {
+          if (PORIYAL_VEGETABLE_RATES[it.itemName] !== undefined) {
+            it.approvedRate = PORIYAL_VEGETABLE_RATES[it.itemName];
+          } else if (PORIYAL_VEGETABLE_RATES[it.itemNameEn] !== undefined) {
+            it.approvedRate = PORIYAL_VEGETABLE_RATES[it.itemNameEn];
+          }
+        }
+      });
+
+      const hasPoriyal = verifiedI.some(i => i.itemName === 'பொறியல் காய்கறி' || i.itemId === 998);
+      if (!hasPoriyal) {
+        verifiedI.push({
+          itemId: 998,
+          serialNo: 36,
+          contractorId: 2,
+          contractorName: 'Dynamic (Mon-Thu: Jamunali / Fri-Sun: Srinivasan)',
+          itemName: 'பொறியல் காய்கறி',
+          itemNameEn: 'Poriyal Vegetable (100g)',
+          perPersonQty: '0.100',
+          unit: 'Kg',
+          wastageRate: 0.0,
+          approvedRate: 19.00,
+          isEgg: false,
+          isCustom: false,
           isLocked: true
         });
       }
@@ -1104,6 +1223,29 @@ export default function FoodItemSupplierModal({
 
                   <button
                     type="button"
+                    onClick={() => setShowPoriyalSection(prev => !prev)}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '0.4rem',
+                      backgroundColor: showPoriyalSection ? '#ecfdf5' : '#f8fafc',
+                      color: '#065f46',
+                      border: '1.5px solid #059669',
+                      padding: '0.5rem 0.95rem',
+                      borderRadius: '6px',
+                      fontWeight: 800,
+                      fontSize: '0.88rem',
+                      cursor: 'pointer',
+                      boxShadow: '0 1px 2px rgba(5, 150, 105, 0.15)',
+                      transition: 'all 0.15s ease'
+                    }}
+                    title="Head: பொறியல் காய்கறி (Poriyal Vegetable - 0.100 Kg / 100g)"
+                  >
+                    <span>🥬 Head: பொறியல் காய்கறி (100g)</span>
+                  </button>
+
+                  <button
+                    type="button"
                     disabled={isLocked}
                     onClick={() => setShowAddForm(true)}
                     style={{
@@ -1180,6 +1322,241 @@ export default function FoodItemSupplierModal({
                   </button>
                 </div>
               </div>
+
+              {/* PORIYAL VEGETABLE (Head: பொறியல் காய்கறி) SECTION */}
+              {showPoriyalSection && (
+                <div
+                  style={{
+                    backgroundColor: '#f0fdf4',
+                    border: '2px solid #16a34a',
+                    borderRadius: '10px',
+                    padding: '1.25rem',
+                    marginBottom: '1.25rem',
+                    boxShadow: '0 4px 12px rgba(22, 163, 74, 0.12)'
+                  }}
+                >
+                  {/* Title & Info Banner */}
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '0.75rem', marginBottom: '1rem', borderBottom: '1.5px solid #bbf7d0', paddingBottom: '0.75rem' }}>
+                    <div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+                        <span style={{ fontSize: '1.4rem' }}>🥬</span>
+                        <h4 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 800, color: '#14532d' }}>
+                          Head: பொறியல் காய்கறி (Poriyal Vegetable)
+                        </h4>
+                        <span style={{ backgroundColor: '#dcfce7', color: '#15803d', border: '1.5px solid #86efac', padding: '0.2rem 0.65rem', borderRadius: '6px', fontSize: '0.82rem', fontWeight: 800 }}>
+                          1 Diet Qty: 0.100 Kg (100 கிராம்)
+                        </span>
+                      </div>
+                      <div style={{ fontSize: '0.825rem', color: '#166534', marginTop: '0.35rem', lineHeight: '1.4' }}>
+                        அரசு மருத்துவமனை, விருத்தாசலம் – ஒப்பந்ததாரர்கள் வழங்கும் காய்கறிகளின் விலை அடிப்படையில், குறைந்த விலையுள்ள காய்கறியை இயல்புநிலைப் பொருளாக (Default Item) தானாகத் தேர்வு செய்யும் முறை.
+                      </div>
+                    </div>
+
+                    <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+                      <span style={{ fontSize: '0.78rem', fontWeight: 700, color: '#15803d', backgroundColor: '#ffffff', padding: '0.35rem 0.75rem', borderRadius: '6px', border: '1px solid #86efac' }}>
+                        திங்கள்-வியாழன்: ஜாமுனாலி (கொத்தவரங்காய் ₹19) | வெள்ளி-ஞாயிறு: சீனிவாசன் (உருளைக்கிழங்கு ₹25)
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Interactive Model Input Form (Section 4 in User Specification) */}
+                  <div style={{ backgroundColor: '#ffffff', border: '1.5px solid #86efac', borderRadius: '8px', padding: '1rem', marginBottom: '1rem', boxShadow: '0 2px 4px rgba(0,0,0,0.04)' }}>
+                    <div style={{ fontSize: '0.85rem', fontWeight: 800, color: '#14532d', marginBottom: '0.75rem', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                      <span>📋 மாதிரி உள்ளீட்டுப் படிவம் & வாரத்தின் நாள் தேர்வு (Interactive Day Simulator)</span>
+                    </div>
+
+                    {/* Day Selection Pills */}
+                    <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap', marginBottom: '1rem' }}>
+                      {TAMIL_DAY_NAMES.map((tDay, dIdx) => {
+                        const isSelected = simulatedDayIndex === dIdx;
+                        const isJamunali = dIdx >= 1 && dIdx <= 4;
+                        return (
+                          <button
+                            key={dIdx}
+                            type="button"
+                            onClick={() => setSimulatedDayIndex(dIdx)}
+                            style={{
+                              backgroundColor: isSelected ? (isJamunali ? '#0284c7' : '#ea580c') : '#f8fafc',
+                              color: isSelected ? '#ffffff' : '#334155',
+                              border: isSelected ? '2px solid transparent' : '1.5px solid #cbd5e1',
+                              padding: '0.4rem 0.85rem',
+                              borderRadius: '6px',
+                              fontSize: '0.85rem',
+                              fontWeight: 700,
+                              cursor: 'pointer',
+                              display: 'flex',
+                              flexDirection: 'column',
+                              alignItems: 'center',
+                              minWidth: '82px',
+                              boxShadow: isSelected ? '0 2px 4px rgba(0,0,0,0.15)' : 'none'
+                            }}
+                          >
+                            <span>{tDay}</span>
+                            <span style={{ fontSize: '0.7rem', opacity: isSelected ? 0.9 : 0.65 }}>
+                              {ENGLISH_DAY_NAMES[dIdx].slice(0, 3)}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {/* Form Controls Grid */}
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '1rem', alignItems: 'center' }}>
+                      
+                      {/* 1. Selected Day */}
+                      <div style={{ backgroundColor: '#f8fafc', padding: '0.65rem 0.85rem', borderRadius: '6px', border: '1px solid #e2e8f0' }}>
+                        <div style={{ fontSize: '0.75rem', fontWeight: 700, color: '#64748b' }}>நாள் தேர்வு (Selected Day)</div>
+                        <div style={{ fontSize: '1rem', fontWeight: 800, color: '#0f172a', marginTop: '0.15rem' }}>
+                          {simConfig.dayNameTamil} ({simConfig.dayNameEn})
+                        </div>
+                      </div>
+
+                      {/* 2. Contractor */}
+                      <div style={{ backgroundColor: '#f8fafc', padding: '0.65rem 0.85rem', borderRadius: '6px', border: '1px solid #e2e8f0' }}>
+                        <div style={{ fontSize: '0.75rem', fontWeight: 700, color: '#64748b' }}>ஒப்பந்ததாரர் (Contractor)</div>
+                        <div style={{ fontSize: '0.95rem', fontWeight: 800, color: simConfig.isJamunaliDay ? '#0369a1' : '#c2410c', marginTop: '0.15rem' }}>
+                          {simConfig.contractorName} ({simConfig.contractorShortName})
+                        </div>
+                      </div>
+
+                      {/* 3. Vegetable Selection Dropdown */}
+                      <div>
+                        <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 700, color: '#334155', marginBottom: '0.25rem' }}>
+                          காய்கறி (மாற்றிக்கொள்ளலாம்) *
+                        </label>
+                        <select
+                          value={currentSimVeg.id}
+                          onChange={(e) => {
+                            setSimulatedVegOverride(prev => ({
+                              ...prev,
+                              [simulatedDayIndex]: e.target.value
+                            }));
+                          }}
+                          style={{
+                            width: '100%',
+                            padding: '0.55rem 0.75rem',
+                            borderRadius: '6px',
+                            border: '2px solid #16a34a',
+                            fontSize: '0.92rem',
+                            fontWeight: 700,
+                            backgroundColor: '#ffffff',
+                            color: '#0f172a',
+                            outline: 'none',
+                            cursor: 'pointer'
+                          }}
+                        >
+                          {simConfig.availableVegetables.map(v => (
+                            <option key={v.id} value={v.id}>
+                              {v.name} ({v.nameEn}) - ₹{v.rate}/கிலோ {v.isDefault ? '⭐ [Default - குறைந்த விலை]' : ''}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      {/* 4. Selected Price */}
+                      <div style={{ backgroundColor: '#fefce8', padding: '0.65rem 0.85rem', borderRadius: '6px', border: '1.5px solid #fde047' }}>
+                        <div style={{ fontSize: '0.75rem', fontWeight: 700, color: '#854d0e' }}>தேர்வு செய்யப்பட்ட பொருளின் விலை</div>
+                        <div style={{ fontSize: '1.15rem', fontWeight: 900, color: '#713f12', marginTop: '0.15rem' }}>
+                          ₹ {currentSimVeg.rate} / கிலோ
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Default Status Callout */}
+                    <div style={{ marginTop: '0.85rem', backgroundColor: '#f0fdf4', padding: '0.5rem 0.85rem', borderRadius: '6px', border: '1px solid #bbf7d0', fontSize: '0.82rem', color: '#166534', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                      <span style={{ fontSize: '1rem' }}>ℹ️</span>
+                      <span>
+                        இயல்புநிலை: <strong>{simConfig.defaultVegetable.name} (₹{simConfig.defaultVegetable.rate}/கிலோ)</strong> · மாற்றம் செய்யப்படாவிட்டால் இதுவே பதிவில் தானாகச் சேமிக்கப்படும்.
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Master Pricing Matrix Table for Both Contractors */}
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '1rem' }}>
+                    
+                    {/* Contractor 1: Srinivasan B */}
+                    <div style={{ backgroundColor: '#ffffff', border: '1.5px solid #fed7aa', borderRadius: '8px', overflow: 'hidden' }}>
+                      <div style={{ backgroundColor: '#fff7ed', padding: '0.6rem 0.85rem', borderBottom: '1px solid #fed7aa', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <div>
+                          <span style={{ fontWeight: 800, fontSize: '0.88rem', color: '#9a3412' }}>திரு. பி. சீனிவாசன் (Srinivasan B)</span>
+                          <span style={{ display: 'block', fontSize: '0.72rem', color: '#c2410c', fontWeight: 600 }}>வெள்ளி முதல் ஞாயிறு வரை (Fri - Sun)</span>
+                        </div>
+                        <span style={{ backgroundColor: '#ffedd5', color: '#9a3412', padding: '0.15rem 0.5rem', borderRadius: '4px', fontSize: '0.72rem', fontWeight: 700 }}>
+                          Contractor 1
+                        </span>
+                      </div>
+                      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.825rem' }}>
+                        <thead>
+                          <tr style={{ backgroundColor: '#f8fafc', borderBottom: '1px solid #e2e8f0', color: '#475569' }}>
+                            <th style={{ padding: '0.4rem 0.6rem', textAlign: 'center', width: '40px' }}>வ.எண்</th>
+                            <th style={{ padding: '0.4rem 0.75rem', textAlign: 'left' }}>காய்கறியின் பெயர்</th>
+                            <th style={{ padding: '0.4rem 0.75rem', textAlign: 'right' }}>விலை / கிலோ</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {SRINIVASAN_VEGETABLES.map(veg => (
+                            <tr key={veg.id} style={{ borderBottom: '1px solid #f1f5f9', backgroundColor: veg.isDefault ? '#fefce8' : 'transparent' }}>
+                              <td style={{ padding: '0.45rem 0.6rem', textAlign: 'center', color: '#64748b' }}>{veg.serialNo}</td>
+                              <td style={{ padding: '0.45rem 0.75rem', fontWeight: veg.isDefault ? 800 : 600, color: '#0f172a' }}>
+                                {veg.name} ({veg.nameEn})
+                                {veg.isDefault && (
+                                  <span style={{ marginLeft: '0.4rem', backgroundColor: '#fef08a', color: '#854d0e', padding: '1px 5px', borderRadius: '3px', fontSize: '0.7rem', fontWeight: 800 }}>
+                                    ⭐ இயல்புநிலை (Default)
+                                  </span>
+                                )}
+                              </td>
+                              <td style={{ padding: '0.45rem 0.75rem', textAlign: 'right', fontWeight: 800, color: veg.isDefault ? '#854d0e' : '#334155' }}>
+                                ₹ {veg.rate}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+
+                    {/* Contractor 2: Jamunali JM */}
+                    <div style={{ backgroundColor: '#ffffff', border: '1.5px solid #bae6fd', borderRadius: '8px', overflow: 'hidden' }}>
+                      <div style={{ backgroundColor: '#f0f9ff', padding: '0.6rem 0.85rem', borderBottom: '1px solid #bae6fd', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <div>
+                          <span style={{ fontWeight: 800, fontSize: '0.88rem', color: '#0369a1' }}>திரு. ஜாமுனாலி (Jamunali JM)</span>
+                          <span style={{ display: 'block', fontSize: '0.72rem', color: '#0284c7', fontWeight: 600 }}>திங்கள் முதல் வியாழன் வரை (Mon - Thu)</span>
+                        </div>
+                        <span style={{ backgroundColor: '#e0f2fe', color: '#0369a1', padding: '0.15rem 0.5rem', borderRadius: '4px', fontSize: '0.72rem', fontWeight: 700 }}>
+                          Contractor 2
+                        </span>
+                      </div>
+                      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.825rem' }}>
+                        <thead>
+                          <tr style={{ backgroundColor: '#f8fafc', borderBottom: '1px solid #e2e8f0', color: '#475569' }}>
+                            <th style={{ padding: '0.4rem 0.6rem', textAlign: 'center', width: '40px' }}>வ.எண்</th>
+                            <th style={{ padding: '0.4rem 0.75rem', textAlign: 'left' }}>காய்கறியின் பெயர்</th>
+                            <th style={{ padding: '0.4rem 0.75rem', textAlign: 'right' }}>விலை / கிலோ</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {JAMUNALI_VEGETABLES.map(veg => (
+                            <tr key={veg.id} style={{ borderBottom: '1px solid #f1f5f9', backgroundColor: veg.isDefault ? '#fefce8' : 'transparent' }}>
+                              <td style={{ padding: '0.45rem 0.6rem', textAlign: 'center', color: '#64748b' }}>{veg.serialNo}</td>
+                              <td style={{ padding: '0.45rem 0.75rem', fontWeight: veg.isDefault ? 800 : 600, color: '#0f172a' }}>
+                                {veg.name} ({veg.nameEn})
+                                {veg.isDefault && (
+                                  <span style={{ marginLeft: '0.4rem', backgroundColor: '#fef08a', color: '#854d0e', padding: '1px 5px', borderRadius: '3px', fontSize: '0.7rem', fontWeight: 800 }}>
+                                    ⭐ இயல்புநிலை (Default)
+                                  </span>
+                                )}
+                              </td>
+                              <td style={{ padding: '0.45rem 0.75rem', textAlign: 'right', fontWeight: 800, color: veg.isDefault ? '#854d0e' : '#334155' }}>
+                                ₹ {veg.rate}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+
+                  </div>
+                </div>
+              )}
 
               {/* Inline Add Food Item Supplier Form */}
               {showAddForm && !isLocked && (

@@ -20,6 +20,18 @@ import {
   CHILLI_GRINDING_ITEMS,
   TOTAL_SET_WEIGHT_KG
 } from '../../utils/chilliGrindingHelper';
+import {
+  PORIYAL_PER_PERSON_QTY,
+  SRINIVASAN_VEGETABLES,
+  JAMUNALI_VEGETABLES,
+  ALL_PORIYAL_VEGETABLES,
+  TAMIL_DAY_NAMES,
+  ENGLISH_DAY_NAMES,
+  getPoriyalConfigForDate,
+  getStoredPoriyalSelection,
+  saveStoredPoriyalSelection,
+  calculatePoriyalSupplies
+} from '../../utils/poriyalVegetableHelper';
 import { Lock, Unlock, Mail, KeyRound, AlertCircle, Check, X, ShieldCheck, Package } from 'lucide-react';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
@@ -164,6 +176,32 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
     const dd = String(today.getDate()).padStart(2, '0');
     return getStoredChilliGrindingLock(`${yyyy}-${mm}-${dd}`);
   });
+
+  // Poriyal vegetable selection state (Head: பொறியல் காய்கறி - 0.100 Kg / 100g)
+  const [poriyalSelection, setPoriyalSelection] = useState(() => {
+    const today = new Date();
+    const yyyy = today.getFullYear();
+    const mm = String(today.getMonth() + 1).padStart(2, '0');
+    const dd = String(today.getDate()).padStart(2, '0');
+    return getStoredPoriyalSelection(`${yyyy}-${mm}-${dd}`);
+  });
+
+  useEffect(() => {
+    setPoriyalSelection(getStoredPoriyalSelection(selectedDate));
+  }, [selectedDate]);
+
+  const poriyalConfig = getPoriyalConfigForDate(selectedDate);
+
+  const handleUpdatePoriyalVeg = (vegId) => {
+    const config = getPoriyalConfigForDate(selectedDate);
+    const matched = config.availableVegetables.find(v => v.id === vegId) || config.defaultVegetable;
+    const newSel = {
+      ...matched,
+      isCustomOverride: matched.id !== config.defaultVegetable.id
+    };
+    setPoriyalSelection(newSel);
+    saveStoredPoriyalSelection(selectedDate, newSel);
+  };
 
   // OTP Modal State for rajaji.gh@gmail.com
   const [showUnlockOtpModal, setShowUnlockOtpModal] = useState(false);
@@ -416,7 +454,38 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
     roundedQty: ci.supplyFormatted
   })) : [];
 
-  const calculatedItems = [...baseCalculatedItems, ...chilliCalculatedItems];
+  // Dynamic Poriyal Vegetable calculation (Head: பொறியல் காய்கறி - 0.100 Kg / 100g)
+  const poriyalSupply = calculatePoriyalSupplies(totalDietPatientsCount, selectedDate, poriyalSelection);
+  const poriyalCalculatedItem = {
+    slNo: 998,
+    itemId: 998,
+    serialNo: 98,
+    contractorId: poriyalSupply.contractorCode,
+    contractorCode: poriyalSupply.contractorCode,
+    contractorName: poriyalSupply.contractorName,
+    itemName: poriyalSupply.itemName,
+    itemNameEn: poriyalSupply.itemNameEn,
+    head: 'பொறியல் காய்கறி',
+    perPersonQty: '0.100 Kg (100g)',
+    wastageRate: 0.0,
+    wastageFraction: '—',
+    unit: 'Kg',
+    isEgg: false,
+    isPoriyal: true,
+    approvedRate: poriyalSupply.rate,
+    rate: poriyalSupply.rate,
+    requiredFormatted: poriyalSupply.totalQtyFormatted,
+    wastageFormatted: '—',
+    supplyFormatted: poriyalSupply.totalQtyFormatted,
+    requiredVal: poriyalSupply.totalQty,
+    wastageVal: 0,
+    supplyVal: poriyalSupply.totalQty,
+    requiredQty: poriyalSupply.totalQtyFormatted,
+    roundedQty: poriyalSupply.totalQtyFormatted,
+    totalAmount: poriyalSupply.totalAmount
+  };
+
+  const calculatedItems = [...baseCalculatedItems, ...chilliCalculatedItems, poriyalCalculatedItem];
 
   const handleUpdateChilliSetCount = async (count) => {
     const safeCount = Math.max(0, parseInt(count, 10) || 0);
@@ -1899,6 +1968,91 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
           {saveSuccessMsg}
         </div>
       )}
+
+      {/* PORIYAL VEGETABLE CONTROL CARD (Head: பொறியல் காய்கறி - 0.100 Kg / 100g) */}
+      <div
+        className="no-print"
+        style={{
+          backgroundColor: '#f0fdf4',
+          border: '2px solid #16a34a',
+          borderRadius: '10px',
+          padding: '1rem 1.25rem',
+          marginBottom: '1.25rem',
+          boxShadow: '0 2px 6px rgba(22, 163, 74, 0.15)'
+        }}
+      >
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem', marginBottom: '0.5rem' }}>
+          <div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.2rem' }}>
+              <span style={{ fontSize: '1.25rem' }}>🥬</span>
+              <span style={{ fontWeight: 800, fontSize: '1.05rem', color: '#14532d' }}>
+                Head: பொறியல் காய்கறி (Poriyal Vegetable)
+              </span>
+              <span style={{ backgroundColor: '#dcfce7', color: '#15803d', padding: '0.2rem 0.55rem', borderRadius: '4px', fontSize: '0.78rem', fontWeight: 800, border: '1px solid #86efac' }}>
+                1 Diet Qty: 0.100 Kg (100 கிராம்)
+              </span>
+              <span style={{ backgroundColor: '#ffffff', color: '#166534', padding: '0.2rem 0.55rem', borderRadius: '4px', fontSize: '0.78rem', fontWeight: 700, border: '1px solid #bbf7d0' }}>
+                {poriyalConfig.dayNameTamil} ({poriyalConfig.dayNameEn})
+              </span>
+            </div>
+            <div style={{ fontSize: '0.8rem', color: '#166534' }}>
+              ஒப்பந்ததாரர்: <strong>{poriyalConfig.contractorName} ({poriyalConfig.contractorShortName})</strong> • குறைந்த விலை இயல்புநிலைப் பொருள் தானாகத் தேர்வு செய்யப்பட்டுள்ளது.
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+              <label style={{ fontSize: '0.82rem', fontWeight: 700, color: '#14532d' }}>
+                காய்கறி (மாற்றிக்கொள்ளலாம்):
+              </label>
+              <select
+                disabled={isDietLocked}
+                value={poriyalSelection.id || poriyalSelection.vegId || poriyalConfig.defaultVegetable.id}
+                onChange={(e) => handleUpdatePoriyalVeg(e.target.value)}
+                style={{
+                  padding: '0.42rem 0.85rem',
+                  borderRadius: '7px',
+                  border: isDietLocked ? '1.5px solid #cbd5e1' : '2px solid #16a34a',
+                  backgroundColor: isDietLocked ? '#f1f5f9' : '#ffffff',
+                  color: isDietLocked ? '#64748b' : '#0f172a',
+                  fontWeight: 800,
+                  fontSize: '0.88rem',
+                  cursor: isDietLocked ? 'not-allowed' : 'pointer',
+                  outline: 'none'
+                }}
+              >
+                {poriyalConfig.availableVegetables.map(v => (
+                  <option key={v.id} value={v.id}>
+                    {v.name} ({v.nameEn}) - ₹{v.rate}/கிலோ {v.isDefault ? '⭐ [Default - குறைந்த விலை]' : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div style={{ backgroundColor: '#ffffff', padding: '0.35rem 0.75rem', borderRadius: '6px', border: '1px solid #86efac', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+              <span style={{ fontSize: '0.78rem', color: '#64748b', fontWeight: 600 }}>விலை:</span>
+              <span style={{ fontSize: '0.92rem', fontWeight: 900, color: '#15803d' }}>₹ {poriyalSelection.rate}/kg</span>
+            </div>
+
+            <div style={{ backgroundColor: '#ffffff', padding: '0.35rem 0.75rem', borderRadius: '6px', border: '1px solid #86efac', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+              <span style={{ fontSize: '0.78rem', color: '#64748b', fontWeight: 600 }}>தேவை:</span>
+              <span style={{ fontSize: '0.92rem', fontWeight: 900, color: '#0f172a' }}>{poriyalSupply.totalQtyFormatted} Kg</span>
+            </div>
+
+            <div style={{ backgroundColor: '#fefce8', padding: '0.35rem 0.75rem', borderRadius: '6px', border: '1px solid #fde047', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+              <span style={{ fontSize: '0.78rem', color: '#854d0e', fontWeight: 600 }}>தொகை:</span>
+              <span style={{ fontSize: '0.92rem', fontWeight: 900, color: '#713f12' }}>₹ {poriyalSupply.totalAmountFormatted}</span>
+            </div>
+          </div>
+        </div>
+
+        <div style={{ fontSize: '0.78rem', color: '#15803d', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+          <span>ℹ️</span>
+          <span>
+            இயல்புநிலை: <strong>{poriyalConfig.defaultVegetable.name} (₹{poriyalConfig.defaultVegetable.rate}/கிலோ)</strong> · மாற்றம் செய்யப்படாவிட்டால் இதுவே பதிவில் தானாகச் சேமிக்கப்படும்.
+          </span>
+        </div>
+      </div>
 
       {/* CHILLI GRINDING SET CONTROL CARD (மிளகாய் அறவை – செட் அடிப்படையிலான பதிவு) */}
       <div

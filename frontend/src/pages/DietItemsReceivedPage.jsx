@@ -30,6 +30,11 @@ import {
   getStoredChilliGrindingSets,
   CHILLI_GRINDING_ITEMS
 } from '../utils/chilliGrindingHelper';
+import {
+  calculatePoriyalSupplies,
+  getStoredPoriyalSelection,
+  getPoriyalConfigForDate
+} from '../utils/poriyalVegetableHelper';
 import { DEFAULT_MANUAL_DIET_ROWS } from '../components/diet/DietListSection';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
@@ -177,7 +182,26 @@ export default function DietItemsReceivedPage() {
         }));
       }
 
-      // Combine standard items and chilli items
+      // Check Poriyal Vegetable for the date (Head: பொறியல் காய்கறி - 0.100 Kg / 100g)
+      const poriyalSupply = calculatePoriyalSupplies(totalDiet, dateStr);
+      const poriyalItem = {
+        itemId: poriyalSupply.itemId,
+        serialNo: poriyalSupply.serialNo,
+        itemName: poriyalSupply.itemName,
+        itemNameEn: poriyalSupply.itemNameEn,
+        contractorId: poriyalSupply.contractorCode,
+        contractorName: poriyalSupply.contractorName,
+        unit: poriyalSupply.unit,
+        requiredQty: poriyalSupply.totalQty,
+        suppliedQty: poriyalSupply.totalQty,
+        wastageQty: 0,
+        netAcceptedQty: poriyalSupply.totalQty,
+        approvedRate: poriyalSupply.rate,
+        totalAmount: poriyalSupply.totalAmount,
+        remarks: 'Head: பொறியல் காய்கறி (100g)'
+      };
+
+      // Combine standard items, chilli items and poriyal vegetable
       const combined = [...calculatedSupplies, ...chilliItemsList].map(it => {
         const reqQtyNum = parseFloat(it.supplyFormatted || it.requiredQty || '0') || 0;
         const rateNum = parseFloat(it.approvedRate || it.rate || 0) || 0;
@@ -203,6 +227,8 @@ export default function DietItemsReceivedPage() {
           remarks: ''
         };
       });
+
+      combined.push(poriyalItem);
 
       setItemsData(combined);
       setIsLocked(false);
