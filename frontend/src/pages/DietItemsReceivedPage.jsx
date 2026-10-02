@@ -161,10 +161,11 @@ export default function DietItemsReceivedPage() {
     return () => clearTimeout(timer);
   }, [otpCountdown]);
 
-  // Contractors list
-  const contractors = useMemo(() => {
-    return getStoredContractors();
-  }, []);
+  // Official Hospital Contractors list (Contractor 1: Srinivasan B, Contractor 2: Jamunali JM)
+  const contractors = useMemo(() => [
+    { code: 1, name: 'Srinivasan B', shortName: 'Contractor 1', displayName: 'Srinivasan' },
+    { code: 2, name: 'Jamunali JM', shortName: 'Contractor 2', displayName: 'Jamunali' }
+  ], []);
 
   // Format date helper (DD/MM/YYYY)
   const formatDisplayDate = (dStr) => {
@@ -228,11 +229,20 @@ export default function DietItemsReceivedPage() {
             if (rate === 0) {
               rate = MASTER_APPROVED_RATES[it.itemName] || MASTER_APPROVED_RATES[it.itemNameEn] || 25.0;
             }
-            const netQty = it.netAcceptedQty !== undefined ? it.netAcceptedQty : Math.max(0, (it.suppliedQty || 0) - (it.wastageQty || 0));
+            const cid = (it.contractorId === 2 || String(it.contractorId) === '2') ? 2 : 1;
+            const cName = cid === 1 ? 'Srinivasan B' : 'Jamunali JM';
+            const supVal = it.suppliedQty !== undefined && it.suppliedQty !== '' ? it.suppliedQty : '';
+            const numSup = supVal === '' ? 0 : (parseFloat(supVal) || 0);
+            const numWst = parseFloat(it.wastageQty) || 0;
+            const netQty = supVal === '' ? 0 : Math.max(0, parseFloat((numSup - numWst).toFixed(3)));
             const totAmt = parseFloat((netQty * rate).toFixed(2));
             return {
               ...it,
+              contractorId: cid,
+              contractorName: cName,
               approvedRate: rate,
+              suppliedQty: supVal,
+              wastageQty: it.wastageQty !== undefined ? it.wastageQty : 0,
               netAcceptedQty: netQty,
               totalAmount: totAmt
             };
@@ -292,13 +302,14 @@ export default function DietItemsReceivedPage() {
 
       // Check Poriyal Vegetable for the date (Head: பொறியல் காய்கறி - 0.100 Kg / 100g)
       const poriyalSupply = calculatePoriyalSupplies(totalDiet, dateStr);
+      const poriyalCid = (poriyalSupply.contractorCode === 2 || String(poriyalSupply.contractorCode) === '2') ? 2 : 1;
       const poriyalItem = {
         itemId: poriyalSupply.itemId,
         serialNo: poriyalSupply.serialNo,
         itemName: poriyalSupply.itemName,
         itemNameEn: poriyalSupply.itemNameEn,
-        contractorId: poriyalSupply.contractorCode,
-        contractorName: poriyalSupply.contractorName,
+        contractorId: poriyalCid,
+        contractorName: poriyalCid === 1 ? 'Srinivasan B' : 'Jamunali JM',
         unit: poriyalSupply.unit,
         requiredQty: poriyalSupply.totalQty,
         suppliedQty: '',
@@ -311,31 +322,30 @@ export default function DietItemsReceivedPage() {
 
       // Combine standard items, chilli items and poriyal vegetable
       // All fields auto-filled EXCEPT Supplied / Received Qty *
+      // Every item belongs to Contractor 1 (Srinivasan B) or Contractor 2 (Jamunali JM)
       const combined = [...calculatedSupplies, ...chilliItemsList].map(it => {
         const reqQtyNum = parseFloat(it.supplyFormatted || it.requiredQty || '0') || 0;
         let rateNum = parseFloat(it.approvedRate || it.rate || 0) || 0;
         if (rateNum === 0) {
           rateNum = MASTER_APPROVED_RATES[it.itemName] || MASTER_APPROVED_RATES[it.itemNameEn] || 25.0;
         }
-        const suppliedQty = '';
-        const wastageQty = 0;
-        const netAcceptedQty = 0;
-        const totalAmount = 0;
+        const cid = (it.contractorId === 2 || String(it.contractorId) === '2') ? 2 : 1;
+        const cName = cid === 1 ? 'Srinivasan B' : 'Jamunali JM';
 
         return {
           itemId: it.itemId,
           serialNo: it.serialNo || it.itemId,
           itemName: it.itemName,
           itemNameEn: it.itemNameEn || '',
-          contractorId: it.contractorId || 1,
-          contractorName: it.contractorName || `Contractor ${it.contractorId || 1}`,
+          contractorId: cid,
+          contractorName: cName,
           unit: it.unit || 'Kg',
           requiredQty: reqQtyNum,
-          suppliedQty: suppliedQty,
-          wastageQty: wastageQty,
-          netAcceptedQty: netAcceptedQty,
+          suppliedQty: '',
+          wastageQty: 0,
+          netAcceptedQty: 0,
           approvedRate: rateNum,
-          totalAmount: totalAmount,
+          totalAmount: 0,
           remarks: ''
         };
       });
@@ -1147,38 +1157,36 @@ export default function DietItemsReceivedPage() {
               All Items ({itemsData.length})
             </button>
 
-            {[1, 2, 3, 4, 5].map((code) => {
-              const count = getContractorItemCount(code);
-              const c = contractors.find(c => c.code === code);
-              const isSelected = selectedContractorTab === String(code);
+            {[
+              { code: 1, name: 'Srinivasan', fullName: 'Srinivasan B' },
+              { code: 2, name: 'Jamunali', fullName: 'Jamunali JM' }
+            ].map((c) => {
+              const count = getContractorItemCount(c.code);
+              const isSelected = selectedContractorTab === String(c.code);
               return (
                 <button
-                  key={code}
-                  onClick={() => setSelectedContractorTab(String(code))}
+                  key={c.code}
+                  onClick={() => setSelectedContractorTab(String(c.code))}
                   style={{
-                    backgroundColor: isSelected ? '#059669' : '#f8fafc',
+                    backgroundColor: isSelected ? (c.code === 1 ? '#1d4ed8' : '#059669') : '#f8fafc',
                     color: isSelected ? '#ffffff' : '#334155',
-                    border: isSelected ? '1px solid #047857' : '1px solid #cbd5e1',
+                    border: isSelected ? '1px solid transparent' : '1px solid #cbd5e1',
                     borderRadius: '6px',
-                    padding: '0.45rem 0.85rem',
+                    padding: '0.45rem 0.95rem',
                     fontSize: '0.85rem',
                     fontWeight: 700,
                     cursor: 'pointer',
                     display: 'flex',
                     alignItems: 'center',
-                    gap: '0.35rem',
-                    transition: 'all 0.15s ease'
+                    gap: '0.4rem',
+                    transition: 'all 0.15s ease',
+                    boxShadow: isSelected ? '0 2px 6px rgba(0,0,0,0.15)' : 'none'
                   }}
                 >
-                  <span>Contractor {code}</span>
-                  <span style={{ fontSize: '0.75rem', opacity: 0.85 }}>
-                    ({count})
+                  <span>Contractor {c.code} ({count})</span>
+                  <span style={{ fontSize: '0.8rem', opacity: 0.95, fontWeight: 700 }}>
+                    - {c.name}
                   </span>
-                  {c && c.name && (
-                    <span style={{ fontSize: '0.7rem', opacity: isSelected ? 0.9 : 0.65 }}>
-                      - {c.name.split(' ')[0]}
-                    </span>
-                  )}
                 </button>
               );
             })}
@@ -1454,18 +1462,18 @@ export default function DietItemsReceivedPage() {
                         <td style={{ padding: '0.65rem 0.75rem', textAlign: 'center' }}>
                           <span style={{
                             display: 'inline-block',
-                            backgroundColor: '#f1f5f9',
-                            color: '#1e293b',
+                            backgroundColor: item.contractorId === 1 ? '#eff6ff' : '#f0fdf4',
+                            color: item.contractorId === 1 ? '#1d4ed8' : '#047857',
                             padding: '0.2rem 0.55rem',
                             borderRadius: '4px',
-                            fontWeight: 700,
+                            fontWeight: 800,
                             fontSize: '0.8rem',
-                            border: '1px solid #cbd5e1'
+                            border: item.contractorId === 1 ? '1px solid #bfdbfe' : '1px solid #bbf7d0'
                           }}>
                             {`C-${item.contractorId}`}
                           </span>
-                          <div style={{ fontSize: '0.72rem', color: '#64748b', marginTop: '2px', fontWeight: 600 }}>
-                            {contractor?.name ? contractor.name.split(' ')[0] : (item.contractorName || '')}
+                          <div style={{ fontSize: '0.72rem', color: '#475569', marginTop: '2px', fontWeight: 700 }}>
+                            {item.contractorId === 1 ? 'Srinivasan' : 'Jamunali'}
                           </div>
                         </td>
 
