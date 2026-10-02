@@ -19,7 +19,8 @@ import {
   Building,
   Menu,
   X,
-  PackageCheck
+  PackageCheck,
+  Truck
 } from 'lucide-react';
 import DietListSection from '../components/diet/DietListSection';
 import DietReport from '../components/reports/DietReport';
@@ -175,156 +176,186 @@ export default function DietDashboard() {
         </div>
       </header>
 
-      {/* Navigation Sub-Header (Tabs) */}
-      <nav className="no-print" style={{
-        backgroundColor: '#ffffff',
-        borderBottom: '1px solid #cbd5e1',
-        padding: '0.5rem 1.5rem',
+      {/* 2-Column Body Layout matching Image 1 (Left Sidebar + Right Workspace) */}
+      <div style={{
         display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        flexWrap: 'wrap',
-        gap: '0.75rem'
+        flex: 1,
+        minHeight: 'calc(100vh - 65px)',
+        backgroundColor: '#f8fafc'
       }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
-          
-          {/* Tab 1: Manual Diet Entry */}
+        {/* Left Sidebar Navigation */}
+        <aside className="no-print" style={{
+          width: '260px',
+          minWidth: '260px',
+          maxWidth: '260px',
+          backgroundColor: '#ffffff',
+          borderRight: '1px solid #e2e8f0',
+          padding: '1.25rem 0.85rem',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '0.65rem',
+          boxShadow: '1px 0 4px rgba(0, 0, 0, 0.02)',
+          boxSizing: 'border-box'
+        }}>
+          {/* Button 1: Manual Diet Entry */}
           <button
             type="button"
             onClick={() => setActiveTab('MANUAL_DIET')}
             style={{
-              display: 'inline-flex',
+              display: 'flex',
               alignItems: 'center',
-              gap: '0.45rem',
-              padding: '0.5rem 1rem',
-              borderRadius: '7px',
-              border: activeTab === 'MANUAL_DIET' ? '2px solid #2563eb' : '1px solid #e2e8f0',
-              backgroundColor: activeTab === 'MANUAL_DIET' ? '#eff6ff' : '#ffffff',
-              color: activeTab === 'MANUAL_DIET' ? '#1e40af' : '#475569',
-              fontWeight: activeTab === 'MANUAL_DIET' ? 800 : 600,
-              fontSize: '0.9rem',
-              cursor: 'pointer'
+              gap: '0.75rem',
+              width: '100%',
+              padding: '0.75rem 0.9rem',
+              borderRadius: '8px',
+              border: activeTab === 'MANUAL_DIET' ? '1px solid #0066cc' : '1px solid #e2e8f0',
+              backgroundColor: activeTab === 'MANUAL_DIET' ? '#0066cc' : '#ffffff',
+              color: activeTab === 'MANUAL_DIET' ? '#ffffff' : '#1e293b',
+              cursor: 'pointer',
+              boxShadow: activeTab === 'MANUAL_DIET' ? '0 2px 6px rgba(0, 102, 204, 0.25)' : 'none',
+              transition: 'all 0.15s ease'
             }}
           >
-            <UtensilsCrossed size={16} />
-            <span>Manual Diet Entry (டயட் தேவை & ஆணை)</span>
+            <FileText size={20} color={activeTab === 'MANUAL_DIET' ? '#ffffff' : '#2563eb'} />
+            <div style={{ display: 'flex', flexDirection: 'column', textAlign: 'left', lineHeight: '1.25' }}>
+              <span style={{ fontWeight: 700, fontSize: '0.88rem' }}>Manual Diet Entry</span>
+              <span style={{ fontSize: '0.76rem', color: activeTab === 'MANUAL_DIET' ? '#e0f2fe' : '#64748b', marginTop: '2px' }}>
+                (டயட் தேவை & ஆணை)
+              </span>
+            </div>
           </button>
 
-          {/* Tab 2: Diet Items Received Register */}
+          {/* Button 2: Diet Items Received Register */}
           <button
             type="button"
             onClick={() => navigate('/diet-items-received')}
             style={{
-              display: 'inline-flex',
+              display: 'flex',
               alignItems: 'center',
-              gap: '0.45rem',
-              padding: '0.5rem 1.05rem',
-              borderRadius: '7px',
-              border: '2px solid #059669',
-              backgroundColor: '#ecfdf5',
+              gap: '0.75rem',
+              width: '100%',
+              padding: '0.75rem 0.9rem',
+              borderRadius: '8px',
+              border: '1.5px solid #86efac',
+              backgroundColor: '#f0fdf4',
               color: '#065f46',
-              fontWeight: 800,
-              fontSize: '0.9rem',
               cursor: 'pointer',
-              boxShadow: '0 2px 6px rgba(5, 150, 105, 0.2)'
+              transition: 'all 0.15s ease'
             }}
             title="உணவுப் பொருட்கள் வரவுப் பதிவேடு பகுதிக்குச் செல்லவும்"
           >
-            <PackageCheck size={16} color="#059669" />
-            <span>Diet Items Received Register (வரவுப் பதிவேடு)</span>
+            <PackageCheck size={20} color="#059669" />
+            <div style={{ display: 'flex', flexDirection: 'column', textAlign: 'left', lineHeight: '1.25' }}>
+              <span style={{ fontWeight: 700, fontSize: '0.88rem', color: '#065f46' }}>Diet Items Received Register</span>
+              <span style={{ fontSize: '0.76rem', color: '#059669', marginTop: '2px' }}>
+                (வரவுப் பதிவேடு)
+              </span>
+            </div>
           </button>
 
-          {/* Tab 2: Active Patients */}
+          {/* Button 3: Active Patients */}
           <button
             type="button"
             onClick={() => setActiveTab('ACTIVE_PATIENTS')}
             style={{
-              display: 'inline-flex',
+              display: 'flex',
               alignItems: 'center',
-              gap: '0.45rem',
-              padding: '0.5rem 1rem',
-              borderRadius: '7px',
-              border: activeTab === 'ACTIVE_PATIENTS' ? '2px solid #2563eb' : '1px solid #e2e8f0',
-              backgroundColor: activeTab === 'ACTIVE_PATIENTS' ? '#eff6ff' : '#ffffff',
-              color: activeTab === 'ACTIVE_PATIENTS' ? '#1e40af' : '#475569',
-              fontWeight: activeTab === 'ACTIVE_PATIENTS' ? 800 : 600,
-              fontSize: '0.9rem',
-              cursor: 'pointer'
+              gap: '0.75rem',
+              width: '100%',
+              padding: '0.75rem 0.9rem',
+              borderRadius: '8px',
+              border: activeTab === 'ACTIVE_PATIENTS' ? '1px solid #0066cc' : '1px solid #e2e8f0',
+              backgroundColor: activeTab === 'ACTIVE_PATIENTS' ? '#0066cc' : '#ffffff',
+              color: activeTab === 'ACTIVE_PATIENTS' ? '#ffffff' : '#1e293b',
+              fontWeight: 700,
+              fontSize: '0.88rem',
+              cursor: 'pointer',
+              boxShadow: activeTab === 'ACTIVE_PATIENTS' ? '0 2px 6px rgba(0, 102, 204, 0.25)' : 'none',
+              transition: 'all 0.15s ease'
             }}
           >
-            <BedDouble size={16} />
-            <span>Active Patients ({activePatients.length})</span>
+            <Users size={20} color={activeTab === 'ACTIVE_PATIENTS' ? '#ffffff' : '#2563eb'} />
+            <span style={{ textAlign: 'left' }}>Active Patients ({activePatients.length})</span>
           </button>
 
-          {/* Tab 3: Diet Report */}
+          {/* Button 4: Diet Report */}
           <button
             type="button"
             onClick={() => setActiveTab('DIET_REPORT')}
             style={{
-              display: 'inline-flex',
+              display: 'flex',
               alignItems: 'center',
-              gap: '0.45rem',
-              padding: '0.5rem 1rem',
-              borderRadius: '7px',
-              border: activeTab === 'DIET_REPORT' ? '2px solid #2563eb' : '1px solid #e2e8f0',
-              backgroundColor: activeTab === 'DIET_REPORT' ? '#eff6ff' : '#ffffff',
-              color: activeTab === 'DIET_REPORT' ? '#1e40af' : '#475569',
-              fontWeight: activeTab === 'DIET_REPORT' ? 800 : 600,
-              fontSize: '0.9rem',
-              cursor: 'pointer'
+              gap: '0.75rem',
+              width: '100%',
+              padding: '0.75rem 0.9rem',
+              borderRadius: '8px',
+              border: activeTab === 'DIET_REPORT' ? '1px solid #0066cc' : '1px solid #e2e8f0',
+              backgroundColor: activeTab === 'DIET_REPORT' ? '#0066cc' : '#ffffff',
+              color: activeTab === 'DIET_REPORT' ? '#ffffff' : '#1e293b',
+              fontWeight: 700,
+              fontSize: '0.88rem',
+              cursor: 'pointer',
+              boxShadow: activeTab === 'DIET_REPORT' ? '0 2px 6px rgba(0, 102, 204, 0.25)' : 'none',
+              transition: 'all 0.15s ease'
             }}
           >
-            <BarChart3 size={16} />
-            <span>Diet Report (அறிக்கை)</span>
+            <BarChart3 size={20} color={activeTab === 'DIET_REPORT' ? '#ffffff' : '#ea580c'} />
+            <span style={{ textAlign: 'left' }}>Diet Report (அறிக்கை)</span>
           </button>
 
-          {/* Tab 4: Database Backup */}
+          {/* Button 5: Database Backup */}
           <button
             type="button"
             onClick={() => setActiveTab('DB_BACKUP')}
             style={{
-              display: 'inline-flex',
+              display: 'flex',
               alignItems: 'center',
-              gap: '0.45rem',
-              padding: '0.5rem 1rem',
-              borderRadius: '7px',
-              border: activeTab === 'DB_BACKUP' ? '2px solid #059669' : '1px solid #e2e8f0',
-              backgroundColor: activeTab === 'DB_BACKUP' ? '#ecfdf5' : '#ffffff',
-              color: activeTab === 'DB_BACKUP' ? '#065f46' : '#059669',
-              fontWeight: activeTab === 'DB_BACKUP' ? 800 : 600,
-              fontSize: '0.9rem',
-              cursor: 'pointer'
+              gap: '0.75rem',
+              width: '100%',
+              padding: '0.75rem 0.9rem',
+              borderRadius: '8px',
+              border: activeTab === 'DB_BACKUP' ? '1px solid #0066cc' : '1px solid #e2e8f0',
+              backgroundColor: activeTab === 'DB_BACKUP' ? '#0066cc' : '#ffffff',
+              color: activeTab === 'DB_BACKUP' ? '#ffffff' : '#1e293b',
+              cursor: 'pointer',
+              boxShadow: activeTab === 'DB_BACKUP' ? '0 2px 6px rgba(0, 102, 204, 0.25)' : 'none',
+              transition: 'all 0.15s ease'
             }}
           >
-            <Database size={16} />
-            <span>Database Backup (hospitalDiet_db_backup)</span>
+            <Database size={20} color={activeTab === 'DB_BACKUP' ? '#ffffff' : '#0284c7'} />
+            <div style={{ display: 'flex', flexDirection: 'column', textAlign: 'left', lineHeight: '1.25' }}>
+              <span style={{ fontWeight: 700, fontSize: '0.88rem' }}>Database Backup</span>
+              <span style={{ fontSize: '0.76rem', color: activeTab === 'DB_BACKUP' ? '#e0f2fe' : '#64748b', marginTop: '2px' }}>
+                (hospitalDiet_db_backup)
+              </span>
+            </div>
           </button>
 
-        </div>
-
-        {/* Quick Utility Buttons */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+          {/* Button 6: Monthly Sheet */}
           <button
             type="button"
             onClick={() => setShowMonthlyModal(true)}
             style={{
-              display: 'inline-flex',
+              display: 'flex',
               alignItems: 'center',
-              gap: '0.4rem',
-              padding: '0.45rem 0.85rem',
+              gap: '0.75rem',
+              width: '100%',
+              padding: '0.75rem 0.9rem',
+              borderRadius: '8px',
+              border: '1px solid #e2e8f0',
               backgroundColor: '#ffffff',
-              color: '#dc2626',
-              border: '1.5px solid #dc2626',
-              borderRadius: '6px',
+              color: '#1e293b',
               fontWeight: 700,
-              fontSize: '0.85rem',
-              cursor: 'pointer'
+              fontSize: '0.88rem',
+              cursor: 'pointer',
+              transition: 'all 0.15s ease'
             }}
-            title="Open Monthly Diet Sheet"
           >
-            <Calendar size={15} /> Monthly Sheet
+            <Calendar size={20} color="#dc2626" />
+            <span style={{ textAlign: 'left' }}>Monthly Sheet</span>
           </button>
 
+          {/* Button 7: Food Items Supplier */}
           <button
             type="button"
             onClick={() => {
@@ -332,27 +363,28 @@ export default function DietDashboard() {
               setShowSupplierModal(true);
             }}
             style={{
-              display: 'inline-flex',
+              display: 'flex',
               alignItems: 'center',
-              gap: '0.4rem',
-              padding: '0.45rem 0.85rem',
+              gap: '0.75rem',
+              width: '100%',
+              padding: '0.75rem 0.9rem',
+              borderRadius: '8px',
+              border: '1px solid #e2e8f0',
               backgroundColor: '#ffffff',
-              color: '#4f46e5',
-              border: '1.5px solid #4f46e5',
-              borderRadius: '6px',
+              color: '#1e293b',
               fontWeight: 700,
-              fontSize: '0.85rem',
-              cursor: 'pointer'
+              fontSize: '0.88rem',
+              cursor: 'pointer',
+              transition: 'all 0.15s ease'
             }}
-            title="Food Items & Supplier Assignment"
           >
-            <Settings size={15} /> Food Items Supplier
+            <Truck size={20} color="#2563eb" />
+            <span style={{ textAlign: 'left' }}>Food Items Supplier</span>
           </button>
-        </div>
-      </nav>
+        </aside>
 
-      {/* Main Content Area */}
-      <main style={{ flex: 1, padding: '1.25rem', maxWidth: '1600px', margin: '0 auto', width: '100%', boxSizing: 'border-box' }}>
+        {/* Right Main Content Area */}
+        <main style={{ flex: 1, padding: '1.25rem 1.5rem', overflowY: 'auto', minWidth: 0, boxSizing: 'border-box' }}>
         
         {/* TAB 1: MANUAL DIET ENTRY (DIET LIST SECTION) */}
         {activeTab === 'MANUAL_DIET' && (
@@ -466,7 +498,8 @@ export default function DietDashboard() {
           <HospitalDietDbBackupView onClose={() => setActiveTab('MANUAL_DIET')} />
         )}
 
-      </main>
+        </main>
+      </div>
 
       {/* MONTHLY DIET SHEET MODAL */}
       <MonthlyDietSheetModal
