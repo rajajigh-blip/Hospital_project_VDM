@@ -195,6 +195,17 @@ export default function DietItemsReceivedPage({ isEmbedded = false, onBackToManu
     return () => window.removeEventListener('gh_diet_assignments_updated', handleAssignmentsUpdate);
   }, [selectedDate, isLocked]);
 
+  // Listen for manual diet count updates from Manual Diet Entry
+  useEffect(() => {
+    const handleManualDietUpdate = () => {
+      if (!isLocked) {
+        loadReceivedDataForDate(selectedDate);
+      }
+    };
+    window.addEventListener('gh_manual_diet_updated', handleManualDietUpdate);
+    return () => window.removeEventListener('gh_manual_diet_updated', handleManualDietUpdate);
+  }, [selectedDate, isLocked]);
+
   // Format date helper (DD/MM/YYYY)
   const formatDisplayDate = (dStr) => {
     if (!dStr) return '';
@@ -335,21 +346,59 @@ export default function DietItemsReceivedPage({ isEmbedded = false, onBackToManu
     setSaveSuccessMsg('');
 
     try {
-      // Retrieve manual diet counts for the date to compute required quantities
+      // Strictly retrieve patient diet counts from MANUAL DIET ENTRY (Never from active records / IP admissions)
       let totalDiet = 0;
       let totalEgg = 0;
-      const rawManual = localStorage.getItem(`gh_manual_diet_${dateStr}`);
-      if (rawManual) {
-        try {
-          const rows = JSON.parse(rawManual);
-          if (Array.isArray(rows)) {
-            totalDiet = rows.reduce((sum, r) => sum + (parseInt(r.dietCount, 10) || 0), 0);
-            totalEgg = rows.reduce((sum, r) => sum + (parseInt(r.eggCount, 10) || 0), 0);
+      let manualRows = null;
+
+      try {
+        const resManual = await fetch(`${API_BASE_URL}/api/diet/manual?date=${dateStr}&_t=${Date.now()}`);
+        if (resManual.ok) {
+          const manualData = await resManual.json();
+          if (manualData) {
+            if (manualData.totalDiet !== undefined && parseInt(manualData.totalDiet, 10) > 0) {
+              totalDiet = parseInt(manualData.totalDiet, 10) || 0;
+            }
+            if (manualData.totalEgg !== undefined && parseInt(manualData.totalEgg, 10) >= 0) {
+              totalEgg = parseInt(manualData.totalEgg, 10) || 0;
+            }
+            const rawRows = manualData.rowsJson || manualData.dataJson;
+            if (rawRows) {
+              const parsed = typeof rawRows === 'string' ? JSON.parse(rawRows) : rawRows;
+              const rowsList = Array.isArray(parsed) ? parsed : (parsed?.rows || []);
+              if (Array.isArray(rowsList) && rowsList.length > 0) {
+                manualRows = rowsList;
+                if (totalDiet === 0) {
+                  totalDiet = rowsList.reduce((sum, r) => sum + (parseInt(r.dietCount, 10) || 0), 0);
+                }
+                if (totalEgg === 0) {
+                  totalEgg = rowsList.reduce((sum, r) => sum + (parseInt(r.eggCount, 10) || 0), 0);
+                }
+                localStorage.setItem(`gh_manual_diet_${dateStr}`, JSON.stringify(rowsList));
+              }
+            }
           }
-        } catch (e) {}
+        }
+      } catch (e) {
+        console.warn('Backend manual diet fetch error, checking localStorage', e);
       }
 
-      // If counts were 0, use defaults from DEFAULT_MANUAL_DIET_ROWS
+      // Fallback to localStorage if manualRows not loaded from backend
+      if (!manualRows) {
+        const rawManual = localStorage.getItem(`gh_manual_diet_${dateStr}`);
+        if (rawManual) {
+          try {
+            const rows = JSON.parse(rawManual);
+            if (Array.isArray(rows) && rows.length > 0) {
+              manualRows = rows;
+              totalDiet = rows.reduce((sum, r) => sum + (parseInt(r.dietCount, 10) || 0), 0);
+              totalEgg = rows.reduce((sum, r) => sum + (parseInt(r.eggCount, 10) || 0), 0);
+            }
+          } catch (e) {}
+        }
+      }
+
+      // If still 0, use defaults from DEFAULT_MANUAL_DIET_ROWS (Strictly manual diet default)
       if (totalDiet === 0) {
         totalDiet = DEFAULT_MANUAL_DIET_ROWS.reduce((sum, r) => sum + (r.dietCount || 0), 0);
         totalEgg = DEFAULT_MANUAL_DIET_ROWS.reduce((sum, r) => sum + (r.eggCount || 0), 0);

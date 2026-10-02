@@ -88,6 +88,9 @@ const getStoredManualDiet = (dateStr) => {
 const saveStoredManualDiet = (dateStr, rows) => {
   try {
     localStorage.setItem(`gh_manual_diet_${dateStr}`, JSON.stringify(rows));
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('gh_manual_diet_updated', { detail: { date: dateStr, rows } }));
+    }
   } catch (e) {
     console.error('Error saving manual diet to localStorage', e);
   }
