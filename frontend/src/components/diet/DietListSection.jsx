@@ -355,11 +355,16 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                 if (parsedBackend.poriyalSelection) {
                   setPoriyalSelection(parsedBackend.poriyalSelection);
                   saveStoredPoriyalSelection(selectedDate, parsedBackend.poriyalSelection);
+                } else {
+                  const defSel = getStoredPoriyalSelection(selectedDate);
+                  setPoriyalSelection(defSel);
                 }
                 if (parsedBackend.isPoriyalLocked !== undefined) {
                   const pLock = !!parsedBackend.isPoriyalLocked;
                   setIsPoriyalLocked(pLock);
                   saveStoredPoriyalLock(selectedDate, pLock);
+                } else {
+                  setIsPoriyalLocked(localPoriyalLock);
                 }
               }
             } catch (err) {
@@ -616,10 +621,10 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
       setOtpUnlockTarget('PORIYAL');
       setOtpInput('');
       setOtpError('');
+      setOtpSent(false);
       setShowUnlockOtpModal(true);
-      if (!otpSent) {
-        handleRequestOtp();
-      }
+      // Immediately dispatch 6-digit security OTP to rajaji.gh@gmail.com
+      handleRequestOtp();
       return;
     }
 
@@ -2177,27 +2182,28 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
               <Check size={16} strokeWidth={3} /> SAVE
             </button>
 
-            {/* LOCK / UNLOCK BUTTON */}
+            {/* LOCK / UNLOCK BUTTON - SOLID RED WHEN LOCKED AS REQUESTED */}
             <button
               type="button"
               onClick={handleTogglePoriyalLock}
               style={{
                 padding: '0.48rem 1.15rem',
                 borderRadius: '7px',
-                border: isPoriyalLocked ? '2px solid #ef4444' : '2px solid #059669',
-                backgroundColor: isPoriyalLocked ? '#fff1f2' : '#ffffff',
-                color: isPoriyalLocked ? '#b91c1c' : '#047857',
+                border: isPoriyalLocked ? '2px solid #b91c1c' : '2px solid #059669',
+                backgroundColor: isPoriyalLocked ? '#dc2626' : '#ffffff',
+                color: isPoriyalLocked ? '#ffffff' : '#047857',
                 fontWeight: 900,
                 fontSize: '0.9rem',
                 cursor: 'pointer',
-                boxShadow: isPoriyalLocked ? '0 2px 6px rgba(239,68,68,0.2)' : '0 2px 6px rgba(5,150,105,0.15)',
+                boxShadow: isPoriyalLocked ? '0 2px 8px rgba(220,38,38,0.35)' : '0 2px 6px rgba(5,150,105,0.15)',
                 display: 'inline-flex',
                 alignItems: 'center',
-                gap: '0.4rem'
+                gap: '0.4rem',
+                transition: 'all 0.2s ease'
               }}
               title={isPoriyalLocked ? "பூட்டப்பட்டுள்ளது! rajaji.gh@gmail.com OTP மூலம் அன்லாக் செய்ய அழுத்தவும் (Click to send OTP and unlock)" : "காய்கறியைப் பூட்ட LOCK அழுத்தவும்"}
             >
-              {isPoriyalLocked ? <Lock size={16} strokeWidth={2.5} /> : <Unlock size={16} strokeWidth={2.5} />}
+              {isPoriyalLocked ? <Unlock size={16} strokeWidth={2.5} /> : <Lock size={16} strokeWidth={2.5} />}
               {isPoriyalLocked ? 'UNLOCK' : 'LOCK'}
             </button>
           </div>

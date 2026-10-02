@@ -19,7 +19,12 @@ import {
   RefreshCw,
   Clock,
   ShieldCheck,
-  Filter
+  Filter,
+  Mail,
+  LogOut,
+  KeyRound,
+  X,
+  Download
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import jsPDF from 'jspdf';
@@ -38,6 +43,61 @@ import {
 import { DEFAULT_MANUAL_DIET_ROWS } from '../components/diet/DietListSection';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
+
+// Master Approved Rates dictionary so approvedRate never defaults to 0
+export const MASTER_APPROVED_RATES = {
+  // Contractor 1: Eggs & Bananas
+  'முட்டை': 5.50, 'Egg': 5.50,
+  'வாழைப்பழம்': 4.00, 'Banana': 4.00,
+  'உருளைக்கிழங்கு': 25.00, 'Potato': 25.00,
+  'அவரைக்காய்': 30.00, 'Broad Beans': 30.00,
+  'முருங்கைக்காய்': 25.00, 'Drumstick': 25.00,
+  'பீட்ரூட்': 30.00, 'Beetroot': 30.00,
+
+  // Contractor 2: Vegetables & Greens
+  'கீரை – அரைக்கீரை மட்டும்': 30.00, 'Greens (Araikeerai only)': 30.00,
+  'வெங்காயம்  பெல்லாரி': 35.00, 'Bellary Onion': 35.00,
+  'கருவேப்பிலை': 40.00, 'Curry Leaves': 40.00,
+  'கொத்தமல்லித்தழை': 50.00, 'Coriander Leaves': 50.00,
+  'பச்சை மிளகாய்': 60.00, 'Green Chilli': 60.00,
+  'பூண்டு': 180.00, 'Garlic': 180.00,
+  'இஞ்சி': 120.00, 'Ginger': 120.00,
+  'தக்காளி': 30.00, 'Tomato': 30.00,
+  'சௌசௌ': 25.00, 'Chow Chow': 25.00,
+  'புடலங்காய்': 23.00, 'Snake Gourd': 23.00,
+  'கத்திரிக்காய்': 23.00, 'Brinjal': 23.00,
+  'வெண்டைக்காய்': 24.00, 'Ladies Finger': 24.00,
+  'முள்ளங்கி': 22.00, 'Radish': 22.00,
+  'கொத்தவரங்காய்': 19.00, 'Cluster Beans': 19.00,
+
+  // Contractor 3: Provisions & Groceries
+  'ஆவின் பால்': 44.00, 'Aavin Milk': 44.00,
+  'பொன்னி புழுங்கல் அரிசி': 48.00, 'Ponni Boiled Rice': 48.00,
+  'துவரம் பருப்பு': 145.00, 'Toor Dal': 145.00,
+  'பாசிப்பருப்பு': 115.00, 'Moong Dal': 115.00,
+  'மிளகு': 720.00, 'Black Pepper': 720.00,
+  'சீரகம்': 380.00, 'Cumin Seeds': 380.00,
+  'பெருங்காயம்': 650.00, 'Asafoetida': 650.00,
+  'வெந்தயம்': 95.00, 'Fenugreek Seeds': 95.00,
+  'கடலை எண்ணெய்': 185.00, 'Groundnut Oil': 185.00,
+  'கொத்தமல்லி விதை': 140.00, 'Coriander Seeds': 140.00,
+  'ரவை': 42.00, 'Rava / Semolina': 42.00,
+  'உப்பு': 14.00, 'Salt': 14.00,
+  'கருப்பு உளுத்தம் பருப்பு': 135.00, 'Black Urad Dal': 135.00,
+  'கருப்பு கொண்டைக்கடலை': 90.00, 'Black Chickpeas (Kala Chana)': 90.00,
+  'கோதுமை உப்புமா ரவை': 45.00, 'Wheat Upma Rava': 45.00,
+  'டீ தூள்': 260.00, 'Tea Powder': 260.00,
+  'சர்க்கரை': 42.00, 'Sugar': 42.00,
+  'ஆட்டா': 44.00, 'Atta': 44.00,
+  'அவல்': 48.00, 'Aval / Poha': 48.00,
+  'மஞ்சள் தூள்': 190.00, 'Turmeric Powder': 190.00,
+  'மிளகாய் தூள்': 280.00, 'Chilli Powder': 280.00,
+  'மிளகாய் வற்றல்': 240.00, 'Dry Red Chilli': 240.00,
+  'கடுகு': 95.00, 'Mustard': 95.00,
+  'சோம்பு': 210.00, 'Fennel': 210.00,
+  'மிளகாய் அறவை': 450.00, 'Chilli Grinding Set': 450.00,
+  'பொறியல் காய்கறி': 19.00, 'Poriyal Vegetable': 19.00
+};
 
 export default function DietItemsReceivedPage() {
   const navigate = useNavigate();
@@ -66,6 +126,28 @@ export default function DietItemsReceivedPage() {
   const [loading, setLoading] = useState(true);
   const [saveSuccessMsg, setSaveSuccessMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
+
+  // OTP Modal State for rajaji.gh@gmail.com
+  const [showUnlockOtpModal, setShowUnlockOtpModal] = useState(false);
+  const [otpInput, setOtpInput] = useState('');
+  const [otpSent, setOtpSent] = useState(false);
+  const [otpSending, setOtpSending] = useState(false);
+  const [otpVerifying, setOtpVerifying] = useState(false);
+  const [otpError, setOtpError] = useState('');
+  const [otpCountdown, setOtpCountdown] = useState(0);
+
+  // Email dispatch state
+  const [isSendingEmail, setIsSendingEmail] = useState(false);
+  const [emailSuccessMsg, setEmailSuccessMsg] = useState('');
+
+  // Countdown timer effect
+  useEffect(() => {
+    let timer;
+    if (otpCountdown > 0) {
+      timer = setTimeout(() => setOtpCountdown(c => c - 1), 1000);
+    }
+    return () => clearTimeout(timer);
+  }, [otpCountdown]);
 
   // Contractors list
   const contractors = useMemo(() => {
@@ -119,7 +201,7 @@ export default function DietItemsReceivedPage() {
         }
       }
 
-      // If we have saved data, restore it
+      // If we have saved data, restore it with auto-healed approved rates
       if (savedRecord && savedRecord.dataJson) {
         let parsedList = [];
         try {
@@ -129,7 +211,21 @@ export default function DietItemsReceivedPage() {
         }
 
         if (Array.isArray(parsedList) && parsedList.length > 0) {
-          setItemsData(parsedList);
+          const healedList = parsedList.map(it => {
+            let rate = parseFloat(it.approvedRate || it.rate || 0);
+            if (rate === 0) {
+              rate = MASTER_APPROVED_RATES[it.itemName] || MASTER_APPROVED_RATES[it.itemNameEn] || 25.0;
+            }
+            const netQty = it.netAcceptedQty !== undefined ? it.netAcceptedQty : Math.max(0, (it.suppliedQty || 0) - (it.wastageQty || 0));
+            const totAmt = parseFloat((netQty * rate).toFixed(2));
+            return {
+              ...it,
+              approvedRate: rate,
+              netAcceptedQty: netQty,
+              totalAmount: totAmt
+            };
+          });
+          setItemsData(healedList);
           setIsLocked(!!savedRecord.isLocked);
           if (savedRecord.receivedBy) setReceivedBy(savedRecord.receivedBy);
           setLoading(false);
@@ -177,7 +273,7 @@ export default function DietItemsReceivedPage() {
           unit: ci.unit,
           perPersonQty: `${ci.totalQtyPerSet} Kg/set`,
           requiredQty: parseFloat(ci.supplyFormatted || '0') || 0,
-          approvedRate: 0.0,
+          approvedRate: MASTER_APPROVED_RATES[ci.itemName] || MASTER_APPROVED_RATES[ci.itemNameEn] || 150.0,
           isChilliGrinding: true
         }));
       }
@@ -196,15 +292,18 @@ export default function DietItemsReceivedPage() {
         suppliedQty: poriyalSupply.totalQty,
         wastageQty: 0,
         netAcceptedQty: poriyalSupply.totalQty,
-        approvedRate: poriyalSupply.rate,
-        totalAmount: poriyalSupply.totalAmount,
+        approvedRate: poriyalSupply.rate || MASTER_APPROVED_RATES[poriyalSupply.itemName] || 19.0,
+        totalAmount: parseFloat((poriyalSupply.totalQty * (poriyalSupply.rate || 19.0)).toFixed(2)),
         remarks: 'Head: பொறியல் காய்கறி (100g)'
       };
 
       // Combine standard items, chilli items and poriyal vegetable
       const combined = [...calculatedSupplies, ...chilliItemsList].map(it => {
         const reqQtyNum = parseFloat(it.supplyFormatted || it.requiredQty || '0') || 0;
-        const rateNum = parseFloat(it.approvedRate || it.rate || 0) || 0;
+        let rateNum = parseFloat(it.approvedRate || it.rate || 0) || 0;
+        if (rateNum === 0) {
+          rateNum = MASTER_APPROVED_RATES[it.itemName] || MASTER_APPROVED_RATES[it.itemNameEn] || 25.0;
+        }
         const suppliedQty = reqQtyNum;
         const wastageQty = 0;
         const netAcceptedQty = suppliedQty - wastageQty;
@@ -308,32 +407,132 @@ export default function DietItemsReceivedPage() {
     setTimeout(() => setSaveSuccessMsg(''), 4000);
   };
 
-  // Unlock handler
-  const handleUnlock = async () => {
-    setIsLocked(false);
-    const totalBillAmount = itemsData.reduce((sum, it) => sum + (it.totalAmount || 0), 0);
-    const payload = {
-      receivedDate: selectedDate,
-      dataJson: JSON.stringify(itemsData),
-      totalAmount: parseFloat(totalBillAmount.toFixed(2)),
-      totalItems: itemsData.length,
-      isLocked: false,
-      receivedBy: receivedBy.trim(),
-      updatedAt: new Date().toISOString()
-    };
+  // Request OTP for rajaji.gh@gmail.com
+  const handleRequestOtp = async () => {
+    setOtpSending(true);
+    setOtpError('');
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/diet/unlock-otp/request`, {
+        method: 'POST'
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setOtpSent(true);
+        setOtpCountdown(60);
+      } else {
+        setOtpError(data.message || 'Failed to send OTP to rajaji.gh@gmail.com');
+      }
+    } catch (err) {
+      setOtpError(`Network error: ${err.message || 'Failed to contact server'}`);
+    } finally {
+      setOtpSending(false);
+    }
+  };
 
-    localStorage.setItem(`gh_diet_received_${selectedDate}`, JSON.stringify(payload));
+  // Unlock handler: Opens OTP Modal and sends OTP to rajaji.gh@gmail.com
+  const handleUnlock = () => {
+    setOtpInput('');
+    setOtpError('');
+    setOtpSent(false);
+    setShowUnlockOtpModal(true);
+    handleRequestOtp();
+  };
+
+  // Verify OTP and unlock the register
+  const handleVerifyOtp = async (e) => {
+    if (e) e.preventDefault();
+    if (!otpInput || otpInput.trim().length === 0) {
+      setOtpError('தயவுசெய்து 6-இலக்க OTP குறியீட்டை உள்ளிடவும் (Please enter OTP)');
+      return;
+    }
+
+    setOtpVerifying(true);
+    setOtpError('');
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/diet/unlock-otp/verify`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ otp: otpInput.trim() })
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setIsLocked(false);
+        setShowUnlockOtpModal(false);
+        setOtpInput('');
+        setOtpSent(false);
+
+        const totalBillAmount = itemsData.reduce((sum, it) => sum + (it.totalAmount || 0), 0);
+        const payload = {
+          receivedDate: selectedDate,
+          dataJson: JSON.stringify(itemsData),
+          totalAmount: parseFloat(totalBillAmount.toFixed(2)),
+          totalItems: itemsData.length,
+          isLocked: false,
+          receivedBy: receivedBy.trim(),
+          updatedAt: new Date().toISOString()
+        };
+
+        localStorage.setItem(`gh_diet_received_${selectedDate}`, JSON.stringify(payload));
+
+        try {
+          await fetch(`${API_BASE_URL}/api/diet/received`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+          });
+        } catch (e) {}
+
+        setSaveSuccessMsg('🔓 அனுமதி சரிபார்க்கப்பட்டது! உணவுப் பொருட்கள் பதிவேடு மாற்றங்களுக்காக திறக்கப்பட்டது (Unlocked for editing)');
+        setTimeout(() => setSaveSuccessMsg(''), 4500);
+      } else {
+        setOtpError(data.message || 'தவறான OTP! தயவுசெய்து மீண்டும் முயற்சிக்கவும் (Invalid OTP)');
+      }
+    } catch (err) {
+      setOtpError(`Network error: ${err.message || 'Verification failed'}`);
+    } finally {
+      setOtpVerifying(false);
+    }
+  };
+
+  // Logout handler
+  const handleLogout = () => {
+    localStorage.removeItem('dietReceivedBy');
+    navigate('/login');
+  };
+
+  // Send Received Register to Contractors and GH Officials via Gmail
+  const handleSendReceivedEmails = async () => {
+    setIsSendingEmail(true);
+    setErrorMsg('');
+    setEmailSuccessMsg('');
 
     try {
-      await fetch(`${API_BASE_URL}/api/diet/received`, {
+      const totalAmt = itemsData.reduce((s, it) => s + (it.totalAmount || 0), 0);
+      const payload = {
+        date: selectedDate,
+        receivedBy: receivedBy.trim(),
+        totalAmount: totalAmt,
+        items: itemsData
+      };
+
+      const res = await fetch(`${API_BASE_URL}/api/diet/send-received-contractor-emails`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
       });
-    } catch (e) {}
 
-    setSaveSuccessMsg('Unlocked for editing. You can now modify quantities or rates and click Save & Lock. (மாற்றங்கள் செய்ய திறக்கப்பட்டது)');
-    setTimeout(() => setSaveSuccessMsg(''), 4000);
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setEmailSuccessMsg('✅ உணவுப் பொருட்கள் வரவு விவரம் ஒப்பந்ததாரர்கள் (srinivasanbalu23@gmail.com, jamoonali7@gmail.com) மற்றும் தலைமை அலுவலகத்திற்கு (viruthachalamgh@gmail.com, rajaji.gh@gmail.com) வெற்றிகரமாக மின்னஞ்சல் மூலம் அனுப்பப்பட்டது!');
+        setTimeout(() => setEmailSuccessMsg(''), 7000);
+      } else {
+        setErrorMsg(data.error || data.message || 'Failed to dispatch emails to contractors');
+      }
+    } catch (err) {
+      setErrorMsg(`Network error sending email: ${err.message}`);
+    } finally {
+      setIsSendingEmail(false);
+    }
   };
 
   // Filtered items based on contractor tab and search
@@ -716,15 +915,15 @@ export default function DietItemsReceivedPage() {
                   display: 'flex',
                   alignItems: 'center',
                   gap: '0.4rem',
-                  backgroundColor: '#2563eb',
+                  backgroundColor: '#dc2626',
                   color: '#ffffff',
                   border: 'none',
                   borderRadius: '6px',
                   padding: '0.5rem 1rem',
                   fontSize: '0.88rem',
-                  fontWeight: 700,
+                  fontWeight: 800,
                   cursor: 'pointer',
-                  boxShadow: '0 2px 6px rgba(37, 99, 235, 0.25)'
+                  boxShadow: '0 2px 6px rgba(220, 38, 38, 0.3)'
                 }}
               >
                 <Unlock size={16} />
@@ -743,7 +942,7 @@ export default function DietItemsReceivedPage() {
                   borderRadius: '6px',
                   padding: '0.5rem 1.1rem',
                   fontSize: '0.88rem',
-                  fontWeight: 700,
+                  fontWeight: 800,
                   cursor: 'pointer',
                   boxShadow: '0 2px 6px rgba(5, 150, 105, 0.25)'
                 }}
@@ -752,6 +951,52 @@ export default function DietItemsReceivedPage() {
                 <span>Save & Lock</span>
               </button>
             )}
+
+            {/* Sent to Gmail to Contractor (Box 2 in image) */}
+            <button
+              onClick={handleSendReceivedEmails}
+              disabled={isSendingEmail}
+              title="Send Received Food Items Register via Gmail to Contractor 1, Contractor 2, and GH Administration"
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.4rem',
+                backgroundColor: '#0284c7',
+                color: '#ffffff',
+                border: 'none',
+                borderRadius: '6px',
+                padding: '0.5rem 0.95rem',
+                fontSize: '0.85rem',
+                fontWeight: 700,
+                cursor: isSendingEmail ? 'not-allowed' : 'pointer',
+                boxShadow: '0 2px 6px rgba(2, 132, 199, 0.25)'
+              }}
+            >
+              <Mail size={16} />
+              <span>{isSendingEmail ? 'Sending...' : 'Sent to Gmail to Contractor'}</span>
+            </button>
+
+            {/* Logout Button (Box 1 in image) */}
+            <button
+              onClick={handleLogout}
+              title="Logout from Diet Section"
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.35rem',
+                backgroundColor: '#f1f5f9',
+                color: '#b91c1c',
+                border: '1.5px solid #fca5a5',
+                borderRadius: '6px',
+                padding: '0.48rem 0.9rem',
+                fontSize: '0.85rem',
+                fontWeight: 800,
+                cursor: 'pointer'
+              }}
+            >
+              <LogOut size={16} color="#dc2626" />
+              <span>Logout</span>
+            </button>
           </div>
         </div>
       </header>
@@ -767,6 +1012,13 @@ export default function DietItemsReceivedPage() {
           </div>
         )}
 
+        {emailSuccessMsg && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', padding: '0.75rem 1rem', backgroundColor: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: '8px', color: '#1d4ed8', fontSize: '0.9rem', fontWeight: 600, marginBottom: '1rem' }}>
+            <CheckCircle2 size={18} />
+            <span>{emailSuccessMsg}</span>
+          </div>
+        )}
+
         {errorMsg && (
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', padding: '0.75rem 1rem', backgroundColor: '#fef2f2', border: '1px solid #fecaca', borderRadius: '8px', color: '#dc2626', fontSize: '0.9rem', fontWeight: 600, marginBottom: '1rem' }}>
             <AlertCircle size={18} />
@@ -774,40 +1026,7 @@ export default function DietItemsReceivedPage() {
           </div>
         )}
 
-        {/* Top Summary Cards Banner */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '1rem', marginBottom: '1.25rem' }}>
-          <div style={{ backgroundColor: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '1rem', boxShadow: '0 1px 2px rgba(0,0,0,0.04)' }}>
-            <div style={{ fontSize: '0.75rem', fontWeight: 700, color: '#64748b', textTransform: 'uppercase' }}>Total Items</div>
-            <div style={{ fontSize: '1.5rem', fontWeight: 800, color: '#0f172a', marginTop: '0.2rem' }}>{summaryMetrics.totalItems}</div>
-            <div style={{ fontSize: '0.75rem', color: '#94a3b8' }}>Food items in list</div>
-          </div>
-
-          <div style={{ backgroundColor: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '1rem', boxShadow: '0 1px 2px rgba(0,0,0,0.04)' }}>
-            <div style={{ fontSize: '0.75rem', fontWeight: 700, color: '#64748b', textTransform: 'uppercase' }}>Supplied / Received Qty</div>
-            <div style={{ fontSize: '1.5rem', fontWeight: 800, color: '#2563eb', marginTop: '0.2rem' }}>{summaryMetrics.totalSupplied}</div>
-            <div style={{ fontSize: '0.75rem', color: '#94a3b8' }}>Total quantity delivered</div>
-          </div>
-
-          <div style={{ backgroundColor: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '1rem', boxShadow: '0 1px 2px rgba(0,0,0,0.04)' }}>
-            <div style={{ fontSize: '0.75rem', fontWeight: 700, color: '#64748b', textTransform: 'uppercase' }}>Wastage Qty</div>
-            <div style={{ fontSize: '1.5rem', fontWeight: 800, color: '#dc2626', marginTop: '0.2rem' }}>{summaryMetrics.totalWastage}</div>
-            <div style={{ fontSize: '0.75rem', color: '#94a3b8' }}>Rejected / spoiled</div>
-          </div>
-
-          <div style={{ backgroundColor: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '1rem', boxShadow: '0 1px 2px rgba(0,0,0,0.04)' }}>
-            <div style={{ fontSize: '0.75rem', fontWeight: 700, color: '#64748b', textTransform: 'uppercase' }}>Net Accepted Qty</div>
-            <div style={{ fontSize: '1.5rem', fontWeight: 800, color: '#059669', marginTop: '0.2rem' }}>{summaryMetrics.totalNetAccepted}</div>
-            <div style={{ fontSize: '0.75rem', color: '#94a3b8' }}>Supplied - Wastage</div>
-          </div>
-
-          <div style={{ backgroundColor: '#ffffff', border: '2px solid #059669', borderRadius: '8px', padding: '1rem', boxShadow: '0 2px 8px rgba(5,150,105,0.1)' }}>
-            <div style={{ fontSize: '0.75rem', fontWeight: 700, color: '#059669', textTransform: 'uppercase' }}>Total Amount ₹</div>
-            <div style={{ fontSize: '1.5rem', fontWeight: 900, color: '#047857', marginTop: '0.2rem' }}>₹ {summaryMetrics.totalAmount}</div>
-            <div style={{ fontSize: '0.75rem', color: '#059669' }}>Net Accepted × Approved Rate</div>
-          </div>
-        </div>
-
-        {/* Contractor Tabs & Search Toolbar */}
+        {/* Contractor Tabs & Search Toolbar (Summary Cards completely removed per user request) */}
         <div style={{ backgroundColor: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '0.75rem 1rem', marginBottom: '1rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.75rem' }}>
           
           {/* Tabs */}
@@ -886,8 +1105,9 @@ export default function DietItemsReceivedPage() {
               />
             </div>
 
+            {/* Print A4 (Box 5 in image) */}
             <button
-              onClick={handlePrintPdf}
+              onClick={() => window.print()}
               title="Print Official A4 Delivery / Received Slip"
               style={{
                 display: 'flex',
@@ -905,6 +1125,28 @@ export default function DietItemsReceivedPage() {
             >
               <Printer size={16} color="#059669" />
               <span>Print A4</span>
+            </button>
+
+            {/* PDF (Box 6 in image) */}
+            <button
+              onClick={handlePrintPdf}
+              title="Download Official PDF Document"
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.35rem',
+                backgroundColor: '#ffffff',
+                color: '#dc2626',
+                border: '1px solid #fca5a5',
+                borderRadius: '6px',
+                padding: '0.45rem 0.85rem',
+                fontSize: '0.85rem',
+                fontWeight: 700,
+                cursor: 'pointer'
+              }}
+            >
+              <Download size={16} color="#dc2626" />
+              <span>PDF</span>
             </button>
 
             <button
@@ -1205,6 +1447,255 @@ export default function DietItemsReceivedPage() {
           Government Hospital, Virudhachalam • Diet Items Received Register • Verified by Staff Nurse & Diet Section
         </div>
       </main>
+
+      {/* OTP UNLOCK MODAL for rajaji.gh@gmail.com */}
+      {showUnlockOtpModal && (
+        <div
+          className="modal-overlay no-print"
+          style={{
+            position: 'fixed',
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            backgroundColor: 'rgba(15, 23, 42, 0.75)',
+            zIndex: 99999,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '1rem',
+            backdropFilter: 'blur(4px)'
+          }}
+        >
+          <div
+            style={{
+              backgroundColor: '#ffffff',
+              borderRadius: '14px',
+              maxWidth: '460px',
+              width: '100%',
+              boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.4)',
+              overflow: 'hidden',
+              border: '1px solid #cbd5e1'
+            }}
+          >
+            {/* Header */}
+            <div
+              style={{
+                backgroundColor: '#0f3b8c',
+                color: '#ffffff',
+                padding: '1rem 1.25rem',
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center'
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+                <KeyRound size={22} color="#fbbf24" />
+                <h3 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 800 }}>
+                  பாதுகாப்பு அனுமதி சரிபார்ப்பு (Unlock Register)
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowUnlockOtpModal(false);
+                  setOtpError('');
+                }}
+                style={{
+                  background: 'none',
+                  border: 'none',
+                  color: '#ffffff',
+                  cursor: 'pointer',
+                  padding: '0.35rem',
+                  borderRadius: '6px'
+                }}
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            {/* Body */}
+            <div style={{ padding: '1.5rem' }}>
+              {/* Target Email Banner */}
+              <div
+                style={{
+                  backgroundColor: '#f8fafc',
+                  border: '1px solid #e2e8f0',
+                  borderRadius: '10px',
+                  padding: '0.85rem 1rem',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.75rem',
+                  marginBottom: '1.25rem'
+                }}
+              >
+                <Mail size={22} color="#2563eb" style={{ flexShrink: 0 }} />
+                <div>
+                  <div style={{ fontSize: '0.75rem', color: '#64748b', fontWeight: 600 }}>
+                    AUTHORIZED OFFICIAL EMAIL:
+                  </div>
+                  <div style={{ fontSize: '0.95rem', fontWeight: 800, color: '#0f172a' }}>
+                    rajaji.gh@gmail.com
+                  </div>
+                </div>
+              </div>
+
+              <div style={{ fontSize: '0.875rem', color: '#475569', lineHeight: '1.5', marginBottom: '1.25rem' }}>
+                பூட்டப்பட்ட உணவுப் பொருட்கள் வரவு பதிவேட்டை மாற்ற (Unlock செய்ய) <strong>rajaji.gh@gmail.com</strong> மின்னஞ்சலுக்கு அனுப்பப்பட்ட 6-இலக்க பாதுகாப்பு OTP குறியீட்டை உள்ளிடவும்.
+              </div>
+
+              {/* Status / Error Banner */}
+              {otpError && (
+                <div
+                  style={{
+                    backgroundColor: '#fef2f2',
+                    border: '1px solid #fecaca',
+                    borderRadius: '8px',
+                    padding: '0.65rem 0.85rem',
+                    marginBottom: '1rem',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.5rem',
+                    color: '#dc2626',
+                    fontSize: '0.85rem',
+                    fontWeight: 600
+                  }}
+                >
+                  <AlertCircle size={16} />
+                  <span>{otpError}</span>
+                </div>
+              )}
+
+              {otpSent && (
+                <div
+                  style={{
+                    backgroundColor: '#ecfdf5',
+                    border: '1px solid #a7f3d0',
+                    borderRadius: '8px',
+                    padding: '0.65rem 0.85rem',
+                    marginBottom: '1.25rem',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.5rem',
+                    color: '#065f46',
+                    fontSize: '0.85rem',
+                    fontWeight: 600
+                  }}
+                >
+                  <CheckCircle2 size={16} color="#059669" />
+                  <span>OTP rajaji.gh@gmail.com மின்னஞ்சலுக்கு அனுப்பப்பட்டது!</span>
+                </div>
+              )}
+
+              {/* OTP Input Form */}
+              <form onSubmit={handleVerifyOtp}>
+                <div style={{ marginBottom: '1.25rem' }}>
+                  <label
+                    style={{
+                      display: 'block',
+                      fontSize: '0.825rem',
+                      fontWeight: 700,
+                      color: '#334155',
+                      marginBottom: '0.4rem'
+                    }}
+                  >
+                    Enter 6-Digit OTP Code:
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={6}
+                    autoFocus
+                    placeholder="• • • • • •"
+                    value={otpInput}
+                    onChange={(e) => setOtpInput(e.target.value.replace(/\D/g, ''))}
+                    style={{
+                      width: '100%',
+                      padding: '0.75rem',
+                      fontSize: '1.5rem',
+                      letterSpacing: '0.5rem',
+                      textAlign: 'center',
+                      fontWeight: 800,
+                      color: '#0f172a',
+                      borderRadius: '8px',
+                      border: '2px solid #3b82f6',
+                      outline: 'none',
+                      backgroundColor: '#f8fafc',
+                      boxSizing: 'border-box'
+                    }}
+                  />
+                </div>
+
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem' }}>
+                  <button
+                    type="button"
+                    onClick={handleRequestOtp}
+                    disabled={otpSending || otpCountdown > 0}
+                    style={{
+                      background: 'none',
+                      border: 'none',
+                      color: otpCountdown > 0 ? '#94a3b8' : '#2563eb',
+                      fontWeight: 700,
+                      fontSize: '0.85rem',
+                      cursor: otpCountdown > 0 ? 'not-allowed' : 'pointer',
+                      padding: 0
+                    }}
+                  >
+                    {otpSending
+                      ? 'Sending OTP...'
+                      : otpCountdown > 0
+                      ? `Resend OTP in ${otpCountdown}s`
+                      : 'Resend OTP to Email'}
+                  </button>
+                </div>
+
+                <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'flex-end' }}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowUnlockOtpModal(false);
+                      setOtpError('');
+                    }}
+                    style={{
+                      padding: '0.6rem 1rem',
+                      backgroundColor: '#f1f5f9',
+                      color: '#475569',
+                      border: '1px solid #cbd5e1',
+                      borderRadius: '7px',
+                      fontWeight: 700,
+                      fontSize: '0.88rem',
+                      cursor: 'pointer'
+                    }}
+                  >
+                    Cancel
+                  </button>
+
+                  <button
+                    type="submit"
+                    disabled={otpVerifying || !otpInput || otpInput.length < 6}
+                    style={{
+                      padding: '0.6rem 1.25rem',
+                      backgroundColor: (otpVerifying || !otpInput || otpInput.length < 6) ? '#94a3b8' : '#16a34a',
+                      color: '#ffffff',
+                      border: 'none',
+                      borderRadius: '7px',
+                      fontWeight: 700,
+                      fontSize: '0.88rem',
+                      cursor: (otpVerifying || !otpInput || otpInput.length < 6) ? 'not-allowed' : 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '0.4rem',
+                      boxShadow: '0 2px 4px rgba(22, 163, 74, 0.25)'
+                    }}
+                  >
+                    <Unlock size={16} />
+                    {otpVerifying ? 'Verifying...' : 'Verify & Unlock Register'}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -572,6 +572,217 @@ public class ManualDietController {
         }
     }
 
+    // --- DIET ITEMS RECEIVED CONTRACTOR EMAIL DISPATCH ENDPOINT ---
+
+    @PostMapping("/send-received-contractor-emails")
+    public ResponseEntity<?> sendReceivedContractorEmails(@RequestBody Map<String, Object> payload) {
+        try {
+            String date = (String) payload.getOrDefault("date", "");
+            String receivedBy = (String) payload.getOrDefault("receivedBy", "Staff Nurse / Diet In-Charge");
+            Number totalAmount = (Number) payload.getOrDefault("totalAmount", 0.0);
+
+            @SuppressWarnings("unchecked")
+            List<Map<String, Object>> items = (List<Map<String, Object>>) payload.getOrDefault("items", Collections.emptyList());
+
+            List<Map<String, Object>> c1Items = items.stream()
+                .filter(it -> {
+                    Object cid = it.get("contractorId");
+                    return cid != null && (cid.toString().equals("1") || cid.toString().equals("C-1"));
+                })
+                .collect(Collectors.toList());
+
+            List<Map<String, Object>> c2Items = items.stream()
+                .filter(it -> {
+                    Object cid = it.get("contractorId");
+                    return cid != null && (cid.toString().equals("2") || cid.toString().equals("C-2"));
+                })
+                .collect(Collectors.toList());
+
+            LocalDateTime now = LocalDateTime.now();
+            String sentDateFormatted = now.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"));
+            String sentTimeFormatted = now.format(DateTimeFormatter.ofPattern("hh:mm:ss a"));
+
+            String dateFormatted = date;
+            if (date != null && date.contains("-")) {
+                String[] parts = date.split("-");
+                if (parts.length == 3) {
+                    dateFormatted = parts[2] + "/" + parts[1] + "/" + parts[0];
+                }
+            }
+
+            // 1. Send to Contractor 1 (srinivasanbalu23@gmail.com)
+            String c1Email = "srinivasanbalu23@gmail.com";
+            if (!c1Items.isEmpty()) {
+                String c1Subject = "GH Virudhachalam - Diet Items Received Register: Contractor 1 (Srinivasan B) - Date: " + dateFormatted;
+                String c1Html = buildReceivedContractorEmailHtml("Contractor 1", "Srinivasan B", dateFormatted, receivedBy, c1Items, sentDateFormatted, sentTimeFormatted);
+                if (emailService != null) {
+                    emailService.sendHtmlEmail(new String[]{c1Email}, c1Subject, c1Html);
+                }
+            }
+
+            // 2. Send to Contractor 2 (jamoonali7@gmail.com)
+            String c2Email = "jamoonali7@gmail.com";
+            if (!c2Items.isEmpty()) {
+                String c2Subject = "GH Virudhachalam - Diet Items Received Register: Contractor 2 (Jamunali JM) - Date: " + dateFormatted;
+                String c2Html = buildReceivedContractorEmailHtml("Contractor 2", "Jamunali JM", dateFormatted, receivedBy, c2Items, sentDateFormatted, sentTimeFormatted);
+                if (emailService != null) {
+                    emailService.sendHtmlEmail(new String[]{c2Email}, c2Subject, c2Html);
+                }
+            }
+
+            // 3. Send Consolidated Received Register to officials
+            String[] officialEmails = new String[]{"viruthachalamgh@gmail.com", "rajaji.gh@gmail.com"};
+            String reportSubject = "GH Virudhachalam - Diet Items Received Register (Consolidated) - Date: " + dateFormatted;
+            String reportHtml = buildReceivedConsolidatedReportHtml(dateFormatted, receivedBy, totalAmount, items, sentDateFormatted, sentTimeFormatted);
+            if (emailService != null) {
+                emailService.sendHtmlEmail(officialEmails, reportSubject, reportHtml);
+            }
+
+            Map<String, Object> resp = new HashMap<>();
+            resp.put("success", true);
+            resp.put("sentDate", sentDateFormatted);
+            resp.put("sentTime", sentTimeFormatted);
+            resp.put("c1ItemCount", c1Items.size());
+            resp.put("c2ItemCount", c2Items.size());
+            resp.put("totalItems", items.size());
+            resp.put("message", "Diet received register emailed successfully to contractors and hospital administration!");
+
+            return ResponseEntity.ok(resp);
+        } catch (Exception e) {
+            e.printStackTrace();
+            return ResponseEntity.status(500).body(Map.of("success", false, "error", e.getMessage()));
+        }
+    }
+
+    private String buildReceivedContractorEmailHtml(String contractorCode, String contractorName, String dateStr, String receivedBy, List<Map<String, Object>> items, String sentDate, String sentTime) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("<div style='font-family: Arial, sans-serif; max-width: 820px; margin: 0 auto; padding: 20px; border: 2px solid #059669; border-radius: 10px; background-color: #ffffff;'>");
+        sb.append("<div style='text-align: center; border-bottom: 2px solid #059669; padding-bottom: 12px; margin-bottom: 15px;'>");
+        sb.append("<h2 style='margin: 0; color: #047857; font-size: 20px;'>அரசு தலைமை மருத்துவமனை, விருத்தாசலம்</h2>");
+        sb.append("<h4 style='margin: 4px 0 0 0; color: #334155; font-size: 14px;'>Government Hospital, Virudhachalam • Diet Items Received Register</h4>");
+        sb.append("<div style='display: inline-block; margin-top: 8px; background-color: #ecfdf5; color: #065f46; padding: 4px 14px; border-radius: 4px; font-weight: bold; font-size: 13px; border: 1px solid #a7f3d0;'>");
+        sb.append(contractorCode).append(" (").append(contractorName).append(") - வரப்பெற்ற உணவுப் பொருட்கள் விவரம்");
+        sb.append("</div>");
+        sb.append("</div>");
+
+        sb.append("<div style='background-color: #f8fafc; border: 1px solid #cbd5e1; border-radius: 6px; padding: 10px 14px; margin-bottom: 15px; font-size: 13px;'>");
+        sb.append("<table style='width: 100%; border-collapse: collapse;'>");
+        sb.append("<tr>");
+        sb.append("<td style='padding: 3px 0;'><strong>தேதி (Received Date):</strong> ").append(dateStr).append("</td>");
+        sb.append("<td style='padding: 3px 0; text-align: right;'><strong>பதிவு செய்தவர்:</strong> ").append(receivedBy).append("</td>");
+        sb.append("</tr>");
+        sb.append("<tr>");
+        sb.append("<td style='padding: 3px 0;'><strong>அனுப்பப்பட்ட நேரம்:</strong> ").append(sentDate).append(" ").append(sentTime).append("</td>");
+        sb.append("<td style='padding: 3px 0; text-align: right;'><strong>பொருட்கள் எண்ணிக்கை:</strong> ").append(items.size()).append("</td>");
+        sb.append("</tr>");
+        sb.append("</table>");
+        sb.append("</div>");
+
+        sb.append(buildReceivedItemsTableHtml(items));
+
+        sb.append("<div style='margin-top: 20px; padding-top: 10px; border-top: 1px solid #e2e8f0; font-size: 12px; color: #64748b; text-align: center;'>");
+        sb.append("தமிழ்நாடு அரசு மருத்துவமனை உணவுப் பொருட்கள் வரவு பதிவேடு (Diet Items Received Register) • தானாக உருவாக்கப்பட்ட அறிக்கை.<br />");
+        sb.append("Govt Hospital Virudhachalam • Diet Section");
+        sb.append("</div>");
+        sb.append("</div>");
+        return sb.toString();
+    }
+
+    private String buildReceivedConsolidatedReportHtml(String dateStr, String receivedBy, Number totalAmount, List<Map<String, Object>> items, String sentDate, String sentTime) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("<div style='font-family: Arial, sans-serif; max-width: 860px; margin: 0 auto; padding: 20px; border: 2px solid #0f3b8c; border-radius: 10px; background-color: #ffffff;'>");
+        sb.append("<div style='text-align: center; border-bottom: 2px solid #0f3b8c; padding-bottom: 12px; margin-bottom: 15px;'>");
+        sb.append("<h2 style='margin: 0; color: #0f3b8c; font-size: 22px;'>அரசு தலைமை மருத்துவமனை, விருத்தாசலம்</h2>");
+        sb.append("<h3 style='margin: 4px 0 0 0; color: #1e3a8a; font-size: 16px;'>உணவுப் பொருட்கள் பெறப்பட்ட பதிவேடு - ஒருங்கிணைந்த அறிக்கை (Consolidated Received Register)</h3>");
+        sb.append("</div>");
+
+        sb.append("<div style='background-color: #ecfdf5; border: 1.5px solid #10b981; border-radius: 8px; padding: 12px 16px; margin-bottom: 20px;'>");
+        sb.append("<table style='width: 100%; border-collapse: collapse; font-size: 13px; color: #0f172a;'>");
+        sb.append("<tr>");
+        sb.append("<td style='padding: 3px 0;'><strong>வரவு தேதி (Date):</strong> ").append(dateStr).append("</td>");
+        sb.append("<td style='padding: 3px 0; text-align: right;'><strong>பதிவு செய்தவர்:</strong> ").append(receivedBy).append("</td>");
+        sb.append("</tr>");
+        sb.append("<tr>");
+        sb.append("<td style='padding: 3px 0;'><strong>அனுப்பப்பட்ட நாள் & நேரம்:</strong> ").append(sentDate).append(" ").append(sentTime).append("</td>");
+        sb.append("<td style='padding: 3px 0; text-align: right;'><strong>மொத்த தொகை:</strong> ₹ ").append(totalAmount != null ? String.format("%.2f", totalAmount.doubleValue()) : "0.00").append("</td>");
+        sb.append("</tr>");
+        sb.append("</table>");
+        sb.append("</div>");
+
+        sb.append(buildReceivedItemsTableHtml(items));
+
+        sb.append("<div style='margin-top: 25px; padding-top: 10px; border-top: 1px solid #cbd5e1; font-size: 12px; color: #64748b; text-align: center;'>");
+        sb.append("அரசு தலைமை மருத்துவமனை, விருத்தாசலம் • Diet Items Received Register • Verified Copy<br />");
+        sb.append("அதிகாரப்பூர்வ நகல்: viruthachalamgh@gmail.com, rajaji.gh@gmail.com");
+        sb.append("</div>");
+        sb.append("</div>");
+        return sb.toString();
+    }
+
+    private String buildReceivedItemsTableHtml(List<Map<String, Object>> items) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("<table style='width: 100%; border-collapse: collapse; font-family: Arial, sans-serif; font-size: 12px; margin: 0;'>");
+        sb.append("<thead>");
+        sb.append("<tr style='background-color: #0f3b8c; color: #ffffff;'>");
+        sb.append("<th style='border: 1px solid #cbd5e1; padding: 7px 5px; width: 35px; text-align: center;'>#</th>");
+        sb.append("<th style='border: 1px solid #cbd5e1; padding: 7px 8px; text-align: left;'>உணவுப் பொருள் / Item</th>");
+        sb.append("<th style='border: 1px solid #cbd5e1; padding: 7px 6px; width: 55px; text-align: center;'>Unit</th>");
+        sb.append("<th style='border: 1px solid #cbd5e1; padding: 7px 6px; width: 75px; text-align: right;'>Req Qty</th>");
+        sb.append("<th style='border: 1px solid #cbd5e1; padding: 7px 6px; width: 75px; text-align: right;'>Supplied</th>");
+        sb.append("<th style='border: 1px solid #cbd5e1; padding: 7px 6px; width: 65px; text-align: right;'>Wastage</th>");
+        sb.append("<th style='border: 1px solid #cbd5e1; padding: 7px 6px; width: 75px; text-align: right;'>Net Accepted</th>");
+        sb.append("<th style='border: 1px solid #cbd5e1; padding: 7px 6px; width: 75px; text-align: right;'>Rate ₹</th>");
+        sb.append("<th style='border: 1px solid #cbd5e1; padding: 7px 6px; width: 85px; text-align: right;'>Total ₹</th>");
+        sb.append("</tr>");
+        sb.append("</thead>");
+        sb.append("<tbody>");
+
+        int slNo = 1;
+        double grandTotal = 0.0;
+        for (Map<String, Object> it : items) {
+            String name = (String) it.getOrDefault("itemName", "");
+            String nameEn = (String) it.getOrDefault("itemNameEn", "");
+            String unit = (String) it.getOrDefault("unit", "Kg");
+            Object reqQty = it.getOrDefault("requiredQty", "0");
+            Object supQty = it.getOrDefault("suppliedQty", "0");
+            Object wstQty = it.getOrDefault("wastageQty", "0");
+            Object netQty = it.getOrDefault("netAcceptedQty", "0");
+            Object rate = it.getOrDefault("approvedRate", "0");
+            Object tot = it.getOrDefault("totalAmount", "0");
+
+            double itemTot = 0.0;
+            try { itemTot = Double.parseDouble(tot.toString().replace(",", "")); } catch (Exception ignored) {}
+            grandTotal += itemTot;
+
+            String rowBg = (slNo % 2 == 0) ? "#f8fafc" : "#ffffff";
+            sb.append("<tr style='background-color: ").append(rowBg).append(";'>");
+            sb.append("<td style='border: 1px solid #cbd5e1; padding: 6px; text-align: center;'>").append(slNo++).append("</td>");
+            sb.append("<td style='border: 1px solid #cbd5e1; padding: 6px 8px;'><strong>").append(name).append("</strong>");
+            if (nameEn != null && !nameEn.isEmpty()) {
+                sb.append("<br /><span style='font-size: 10.5px; color: #64748b;'>").append(nameEn).append("</span>");
+            }
+            sb.append("</td>");
+            sb.append("<td style='border: 1px solid #cbd5e1; padding: 6px; text-align: center;'>").append(unit).append("</td>");
+            sb.append("<td style='border: 1px solid #cbd5e1; padding: 6px; text-align: right;'>").append(reqQty).append("</td>");
+            sb.append("<td style='border: 1px solid #cbd5e1; padding: 6px; text-align: right; color: #1d4ed8; font-weight: bold;'>").append(supQty).append("</td>");
+            sb.append("<td style='border: 1px solid #cbd5e1; padding: 6px; text-align: right; color: #b91c1c;'>").append(wstQty).append("</td>");
+            sb.append("<td style='border: 1px solid #cbd5e1; padding: 6px; text-align: right; color: #047857; font-weight: bold;'>").append(netQty).append("</td>");
+            sb.append("<td style='border: 1px solid #cbd5e1; padding: 6px; text-align: right;'>₹ ").append(rate).append("</td>");
+            sb.append("<td style='border: 1px solid #cbd5e1; padding: 6px; text-align: right; font-weight: bold; color: #15803d;'>₹ ").append(tot).append("</td>");
+            sb.append("</tr>");
+        }
+
+        // Summary row
+        sb.append("<tr style='background-color: #0f172a; color: #ffffff; font-weight: bold;'>");
+        sb.append("<td colspan='8' style='border: 1px solid #cbd5e1; padding: 8px; text-align: right;'>TOTAL AMOUNT:</td>");
+        sb.append("<td style='border: 1px solid #cbd5e1; padding: 8px; text-align: right; color: #4ade80;'>₹ ").append(String.format("%.2f", grandTotal)).append("</td>");
+        sb.append("</tr>");
+
+        sb.append("</tbody>");
+        sb.append("</table>");
+        return sb.toString();
+    }
+
     private String buildContractorEmailHtml(String contractorCode, String contractorName, String dateStr, Number totalDiet, Number totalEgg, List<Map<String, Object>> items, String sentDate, String sentTime) {
         StringBuilder sb = new StringBuilder();
         sb.append("<div style='font-family: Arial, sans-serif; max-width: 700px; margin: 0 auto; padding: 20px; border: 1.5px solid #0f3b8c; border-radius: 10px; background-color: #ffffff;'>");
