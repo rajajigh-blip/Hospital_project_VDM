@@ -20,13 +20,15 @@ import {
   Menu,
   X,
   PackageCheck,
-  Truck
+  Truck,
+  ChevronRight
 } from 'lucide-react';
 import DietListSection from '../components/diet/DietListSection';
 import DietReport from '../components/reports/DietReport';
 import HospitalDietDbBackupView from '../components/diet/HospitalDietDbBackupView';
 import FoodItemSupplierModal from '../components/diet/FoodItemSupplierModal';
 import MonthlyDietSheetModal from '../components/diet/MonthlyDietSheetModal';
+import DietItemsReceivedPage from './DietItemsReceivedPage';
 import { getStoredContractors, getStoredDietItems } from '../utils/activePatientsHelper';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
@@ -228,7 +230,7 @@ export default function DietDashboard() {
           {/* Button 2: Diet Items Received Register */}
           <button
             type="button"
-            onClick={() => navigate('/diet-items-received')}
+            onClick={() => setActiveTab('DIET_ITEMS_RECEIVED')}
             style={{
               display: 'flex',
               alignItems: 'center',
@@ -236,18 +238,19 @@ export default function DietDashboard() {
               width: '100%',
               padding: '0.75rem 0.9rem',
               borderRadius: '8px',
-              border: '1.5px solid #86efac',
-              backgroundColor: '#f0fdf4',
-              color: '#065f46',
+              border: activeTab === 'DIET_ITEMS_RECEIVED' ? '1.5px solid #059669' : '1.5px solid #86efac',
+              backgroundColor: activeTab === 'DIET_ITEMS_RECEIVED' ? '#059669' : '#f0fdf4',
+              color: activeTab === 'DIET_ITEMS_RECEIVED' ? '#ffffff' : '#065f46',
               cursor: 'pointer',
+              boxShadow: activeTab === 'DIET_ITEMS_RECEIVED' ? '0 2px 6px rgba(5, 150, 105, 0.3)' : 'none',
               transition: 'all 0.15s ease'
             }}
             title="உணவுப் பொருட்கள் வரவுப் பதிவேடு பகுதிக்குச் செல்லவும்"
           >
-            <PackageCheck size={20} color="#059669" />
+            <PackageCheck size={20} color={activeTab === 'DIET_ITEMS_RECEIVED' ? '#ffffff' : '#059669'} />
             <div style={{ display: 'flex', flexDirection: 'column', textAlign: 'left', lineHeight: '1.25' }}>
-              <span style={{ fontWeight: 700, fontSize: '0.88rem', color: '#065f46' }}>Diet Items Received Register</span>
-              <span style={{ fontSize: '0.76rem', color: '#059669', marginTop: '2px' }}>
+              <span style={{ fontWeight: 700, fontSize: '0.88rem', color: activeTab === 'DIET_ITEMS_RECEIVED' ? '#ffffff' : '#065f46' }}>Diet Items Received Register</span>
+              <span style={{ fontSize: '0.76rem', color: activeTab === 'DIET_ITEMS_RECEIVED' ? '#d1fae5' : '#059669', marginTop: '2px' }}>
                 (வரவுப் பதிவேடு)
               </span>
             </div>
@@ -381,6 +384,38 @@ export default function DietDashboard() {
             <Truck size={20} color="#2563eb" />
             <span style={{ textAlign: 'left' }}>Food Items Supplier</span>
           </button>
+
+          {/* Button 8: DIET ITEMS RECEIVED (Matching Image 1 & Image 3) */}
+          <button
+            type="button"
+            onClick={() => setActiveTab('DIET_ITEMS_RECEIVED')}
+            style={{
+              backgroundColor: activeTab === 'DIET_ITEMS_RECEIVED' ? '#064e3b' : '#047857',
+              color: '#ffffff',
+              border: activeTab === 'DIET_ITEMS_RECEIVED' ? '2px solid #34d399' : '2px solid #065f46',
+              borderRadius: '10px',
+              padding: '0.85rem 1rem',
+              fontSize: '0.9rem',
+              fontWeight: '800',
+              cursor: 'pointer',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '0.5rem',
+              marginTop: 'auto',
+              boxShadow: activeTab === 'DIET_ITEMS_RECEIVED' ? '0 0 0 3px rgba(52, 211, 153, 0.4), 0 4px 12px rgba(4, 120, 87, 0.4)' : '0 4px 12px rgba(4, 120, 87, 0.35)',
+              transition: 'all 0.2s ease',
+              letterSpacing: '0.03em',
+              textTransform: 'uppercase'
+            }}
+            title="உணவுப் பொருட்கள் வரவுப் பதிவேடு (Diet Items Received Register)"
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+              <PackageCheck size={20} color="#ffffff" />
+              <span>DIET ITEMS RECEIVED</span>
+            </div>
+            <ChevronRight size={18} color="#ffffff" />
+          </button>
         </aside>
 
         {/* Right Main Content Area */}
@@ -496,6 +531,16 @@ export default function DietDashboard() {
         {/* TAB 4: DATABASE BACKUP (hospitalDiet_db_backup) */}
         {activeTab === 'DB_BACKUP' && (
           <HospitalDietDbBackupView onClose={() => setActiveTab('MANUAL_DIET')} />
+        )}
+
+        {/* TAB 5: DIET ITEMS RECEIVED REGISTER (IN-WORKSPACE VIEW) */}
+        {activeTab === 'DIET_ITEMS_RECEIVED' && (
+          <div style={{ backgroundColor: '#ffffff', borderRadius: '12px', overflow: 'hidden', boxShadow: '0 1px 4px rgba(0,0,0,0.06)', border: '1px solid #e2e8f0' }}>
+            <DietItemsReceivedPage 
+              isEmbedded={true} 
+              onBackToManual={() => setActiveTab('MANUAL_DIET')} 
+            />
+          </div>
         )}
 
         </main>

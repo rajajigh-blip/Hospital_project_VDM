@@ -433,40 +433,6 @@ const DepartmentsPage = () => {
               <span>Hospital Diet (DIET SUPPLIED)</span>
               <ChevronRight size={18} color="#6b21a8" />
             </button>
-
-            {/* DIET ITEMS RECEIVED BUTTON (உணவுப் பொருட்கள் பெறப்பட்ட விவரம்) */}
-            <button 
-              onClick={() => navigate('/diet-items-received')} 
-              style={{
-                backgroundColor: '#047857',
-                color: '#ffffff',
-                border: '2px solid #065f46',
-                borderRadius: '8px',
-                padding: '0.8rem 2rem',
-                fontSize: '1.05rem',
-                fontWeight: '800',
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '0.65rem',
-                boxShadow: '0 4px 12px rgba(4, 120, 87, 0.35)',
-                transition: 'all 0.2s ease',
-                letterSpacing: '0.04em',
-                textTransform: 'uppercase'
-              }}
-              onMouseEnter={(e) => {
-                e.currentTarget.style.backgroundColor = '#065f46';
-                e.currentTarget.style.transform = 'translateY(-2px)';
-              }}
-              onMouseLeave={(e) => {
-                e.currentTarget.style.backgroundColor = '#047857';
-                e.currentTarget.style.transform = 'none';
-              }}
-            >
-              <PackageCheck size={22} color="#ffffff" />
-              <span>DIET ITEMS RECEIVED</span>
-              <ChevronRight size={18} color="#ffffff" />
-            </button>
           </div>
         </div>
 

@@ -103,7 +103,7 @@ export const MASTER_APPROVED_RATES = {
   'பொறியல் காய்கறி': 19.00, 'Poriyal Vegetable': 19.00
 };
 
-export default function DietItemsReceivedPage() {
+export default function DietItemsReceivedPage({ isEmbedded = false, onBackToManual } = {}) {
   const navigate = useNavigate();
 
   // Date state (defaults to synchronized date or today)
@@ -1004,15 +1004,21 @@ export default function DietItemsReceivedPage() {
   };
 
   return (
-    <div style={{ minHeight: '100vh', backgroundColor: '#f8fafc', color: '#0f172a', fontFamily: 'system-ui, -apple-system, sans-serif' }}>
+    <div style={{ minHeight: isEmbedded ? 'auto' : '100vh', backgroundColor: '#f8fafc', color: '#0f172a', fontFamily: 'system-ui, -apple-system, sans-serif' }}>
       {/* Top Header */}
-      <header style={{ backgroundColor: '#ffffff', borderBottom: '1px solid #e2e8f0', padding: '0.85rem 1.5rem', boxShadow: '0 1px 3px rgba(0,0,0,0.05)', position: 'sticky', top: 0, zIndex: 30 }}>
+      <header style={{ backgroundColor: '#ffffff', borderBottom: '1px solid #e2e8f0', padding: '0.85rem 1.5rem', boxShadow: '0 1px 3px rgba(0,0,0,0.05)', position: isEmbedded ? 'static' : 'sticky', top: 0, zIndex: 30, borderRadius: isEmbedded ? '8px 8px 0 0' : 0 }}>
         <div style={{ maxWidth: '1440px', margin: '0 auto', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.75rem' }}>
           
           {/* Title & Back Button */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
             <button
-              onClick={() => navigate('/departments')}
+              onClick={() => {
+                if (isEmbedded && onBackToManual) {
+                  onBackToManual();
+                } else {
+                  navigate('/departments');
+                }
+              }}
               style={{
                 display: 'flex',
                 alignItems: 'center',
@@ -1026,14 +1032,20 @@ export default function DietItemsReceivedPage() {
                 fontWeight: 600,
                 cursor: 'pointer'
               }}
-              title="Return to Departments"
+              title={isEmbedded ? "Return to Manual Diet Entry" : "Return to Departments"}
             >
               <ArrowLeft size={16} />
               <span>Back</span>
             </button>
 
             <button
-              onClick={() => navigate('/diet')}
+              onClick={() => {
+                if (isEmbedded && onBackToManual) {
+                  onBackToManual();
+                } else {
+                  navigate('/diet');
+                }
+              }}
               title="Hospital Diet (DIET SUPPLIED / INDENT) பகுதிக்குச் செல்லவும்"
               style={{
                 display: 'flex',
