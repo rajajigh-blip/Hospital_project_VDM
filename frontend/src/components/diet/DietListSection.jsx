@@ -30,6 +30,8 @@ import {
   getPoriyalConfigForDate,
   getStoredPoriyalSelection,
   saveStoredPoriyalSelection,
+  getStoredPoriyalLock,
+  saveStoredPoriyalLock,
   calculatePoriyalSupplies
 } from '../../utils/poriyalVegetableHelper';
 import { Lock, Unlock, Mail, KeyRound, AlertCircle, Check, X, ShieldCheck, Package } from 'lucide-react';
@@ -185,9 +187,17 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
     const dd = String(today.getDate()).padStart(2, '0');
     return getStoredPoriyalSelection(`${yyyy}-${mm}-${dd}`);
   });
+  const [isPoriyalLocked, setIsPoriyalLocked] = useState(() => {
+    const today = new Date();
+    const yyyy = today.getFullYear();
+    const mm = String(today.getMonth() + 1).padStart(2, '0');
+    const dd = String(today.getDate()).padStart(2, '0');
+    return getStoredPoriyalLock(`${yyyy}-${mm}-${dd}`);
+  });
 
   useEffect(() => {
     setPoriyalSelection(getStoredPoriyalSelection(selectedDate));
+    setIsPoriyalLocked(getStoredPoriyalLock(selectedDate));
   }, [selectedDate]);
 
   const poriyalConfig = getPoriyalConfigForDate(selectedDate);
@@ -293,6 +303,8 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
       const localLock = getStoredManualDietLock(selectedDate);
       const localChilliSets = getStoredChilliGrindingSets(selectedDate);
       const localChilliLock = getStoredChilliGrindingLock(selectedDate);
+      const localPoriyalSelection = getStoredPoriyalSelection(selectedDate);
+      const localPoriyalLock = getStoredPoriyalLock(selectedDate);
       if (isMounted) {
         if (localData) {
           setManualRows(localData.map(r => ({ ...r, isLocked: r.isLocked !== undefined ? !!r.isLocked : false })));
@@ -303,6 +315,8 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
         setIsDietLocked(localLock);
         setChilliSetCount(localChilliSets);
         setIsChilliLocked(localChilliLock);
+        setPoriyalSelection(localPoriyalSelection);
+        setIsPoriyalLocked(localPoriyalLock);
       }
 
       // 2. Fetch from backend API
@@ -338,6 +352,15 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                   setIsChilliLocked(cLock);
                   saveStoredChilliGrindingLock(selectedDate, cLock);
                 }
+                if (parsedBackend.poriyalSelection) {
+                  setPoriyalSelection(parsedBackend.poriyalSelection);
+                  saveStoredPoriyalSelection(selectedDate, parsedBackend.poriyalSelection);
+                }
+                if (parsedBackend.isPoriyalLocked !== undefined) {
+                  const pLock = !!parsedBackend.isPoriyalLocked;
+                  setIsPoriyalLocked(pLock);
+                  saveStoredPoriyalLock(selectedDate, pLock);
+                }
               }
             } catch (err) {
               console.error('Failed to parse backend dataJson', err);
@@ -348,6 +371,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
             saveStoredManualDietLock(selectedDate, false);
             setChilliSetCount(localChilliSets);
             setIsChilliLocked(localChilliLock);
+            setIsPoriyalLocked(localPoriyalLock);
           }
         } else if (!localData && isMounted) {
           setManualRows(JSON.parse(JSON.stringify(DEFAULT_MANUAL_DIET_ROWS)).map(r => ({ ...r, isLocked: false })));
@@ -355,6 +379,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
           saveStoredManualDietLock(selectedDate, false);
           setChilliSetCount(localChilliSets);
           setIsChilliLocked(localChilliLock);
+          setIsPoriyalLocked(localPoriyalLock);
         }
       } catch (e) {
         console.error('Error fetching manual diet from backend', e);
@@ -364,6 +389,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
           saveStoredManualDietLock(selectedDate, false);
           setChilliSetCount(localChilliSets);
           setIsChilliLocked(localChilliLock);
+          setIsPoriyalLocked(localPoriyalLock);
         }
       } finally {
         if (isMounted) setIsLoading(false);
@@ -546,6 +572,78 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
       setTimeout(() => setSaveSuccessMsg(''), 4000);
     } catch (e) {
       console.warn('Backend sync warning on chilli save', e);
+    }
+  };
+
+  const handleSavePoriyal = async () => {
+    saveStoredPoriyalSelection(selectedDate, poriyalSelection);
+    saveStoredPoriyalLock(selectedDate, true);
+    setIsPoriyalLocked(true);
+
+    try {
+      const payload = {
+        date: selectedDate,
+        dataJson: JSON.stringify({
+          rows: manualRows,
+          excludedItemIds: excludedItemIds,
+          isLocked: isDietLocked,
+          chilliSetCount: chilliSetCount,
+          isChilliLocked: isChilliLocked,
+          poriyalSelection: poriyalSelection,
+          isPoriyalLocked: true
+        }),
+        totalDiet: manualTotalDiet,
+        totalSelfFood: manualTotalSelfFood,
+        totalEgg: manualTotalEgg
+      };
+      await fetch(`${API_BASE_URL}/api/diet/manual`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      setSaveSuccessMsg('சேமிக்கப்பட்டது ,saved');
+      setTimeout(() => setSaveSuccessMsg(''), 4000);
+    } catch (e) {
+      console.warn('Backend sync warning on poriyal save', e);
+      setSaveSuccessMsg('சேமிக்கப்பட்டது ,saved');
+      setTimeout(() => setSaveSuccessMsg(''), 4000);
+    }
+  };
+
+  const handleTogglePoriyalLock = async () => {
+    const nextLock = !isPoriyalLocked;
+    setIsPoriyalLocked(nextLock);
+    saveStoredPoriyalLock(selectedDate, nextLock);
+
+    try {
+      const payload = {
+        date: selectedDate,
+        dataJson: JSON.stringify({
+          rows: manualRows,
+          excludedItemIds: excludedItemIds,
+          isLocked: isDietLocked,
+          chilliSetCount: chilliSetCount,
+          isChilliLocked: isChilliLocked,
+          poriyalSelection: poriyalSelection,
+          isPoriyalLocked: nextLock
+        }),
+        totalDiet: manualTotalDiet,
+        totalSelfFood: manualTotalSelfFood,
+        totalEgg: manualTotalEgg
+      };
+      await fetch(`${API_BASE_URL}/api/diet/manual`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      if (nextLock) {
+        setSaveSuccessMsg('பூட்டப்பட்டது (Locked)');
+      } else {
+        setSaveSuccessMsg('திறக்கப்பட்டது (Unlocked - மாற்றிக்கொள்ளலாம்)');
+      }
+      setTimeout(() => setSaveSuccessMsg(''), 3000);
+    } catch (e) {
+      console.warn('Backend sync warning on poriyal lock toggle', e);
     }
   };
 
@@ -1086,6 +1184,8 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
       saveStoredExcludedItems(selectedDate, excludedItemIds);
       saveStoredManualDietLock(selectedDate, true);
       saveStoredChilliGrindingSets(selectedDate, chilliSetCount);
+      saveStoredPoriyalSelection(selectedDate, poriyalSelection);
+      saveStoredPoriyalLock(selectedDate, isPoriyalLocked);
 
       // 2. Save to backend database
       const payload = {
@@ -1094,7 +1194,10 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
           rows: lockedRows,
           excludedItemIds: excludedItemIds,
           isLocked: true,
-          chilliSetCount: chilliSetCount
+          chilliSetCount: chilliSetCount,
+          isChilliLocked: isChilliLocked,
+          poriyalSelection: poriyalSelection,
+          isPoriyalLocked: isPoriyalLocked
         }),
         totalDiet: manualTotalDiet,
         totalSelfFood: manualTotalSelfFood,
@@ -1981,71 +2084,123 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
           boxShadow: '0 2px 6px rgba(22, 163, 74, 0.15)'
         }}
       >
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem', marginBottom: '0.5rem' }}>
-          <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.2rem' }}>
-              <span style={{ fontSize: '1.25rem' }}>🥬</span>
-              <span style={{ fontWeight: 800, fontSize: '1.05rem', color: '#14532d' }}>
-                Head: பொறியல் காய்கறி (Poriyal Vegetable)
-              </span>
-              <span style={{ backgroundColor: '#dcfce7', color: '#15803d', padding: '0.2rem 0.55rem', borderRadius: '4px', fontSize: '0.78rem', fontWeight: 800, border: '1px solid #86efac' }}>
-                1 Diet Qty: 0.100 Kg (100 கிராம்)
-              </span>
-              <span style={{ backgroundColor: '#ffffff', color: '#166534', padding: '0.2rem 0.55rem', borderRadius: '4px', fontSize: '0.78rem', fontWeight: 700, border: '1px solid #bbf7d0' }}>
-                {poriyalConfig.dayNameTamil} ({poriyalConfig.dayNameEn})
-              </span>
-            </div>
-            <div style={{ fontSize: '0.8rem', color: '#166534' }}>
-              ஒப்பந்ததாரர்: <strong>{poriyalConfig.contractorName} ({poriyalConfig.contractorShortName})</strong> • குறைந்த விலை இயல்புநிலைப் பொருள் தானாகத் தேர்வு செய்யப்பட்டுள்ளது.
-            </div>
+        {/* Top Header Row with Title, Badges, and Action Buttons (SAVE & LOCK/UNLOCK) */}
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem', marginBottom: '0.4rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+            <span style={{ fontSize: '1.25rem' }}>🥬</span>
+            <span style={{ fontWeight: 800, fontSize: '1.05rem', color: '#14532d' }}>
+              Head: பொறியல் காய்கறி (Poriyal Vegetable)
+            </span>
+            <span style={{ backgroundColor: '#dcfce7', color: '#15803d', padding: '0.2rem 0.55rem', borderRadius: '4px', fontSize: '0.78rem', fontWeight: 800, border: '1px solid #86efac' }}>
+              1 Diet Qty: 0.100 Kg (100 கிராம்)
+            </span>
+            <span style={{ backgroundColor: '#ffffff', color: '#166534', padding: '0.2rem 0.55rem', borderRadius: '4px', fontSize: '0.78rem', fontWeight: 700, border: '1px solid #bbf7d0' }}>
+              {poriyalConfig.dayNameTamil} ({poriyalConfig.dayNameEn})
+            </span>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-              <label style={{ fontSize: '0.82rem', fontWeight: 700, color: '#14532d' }}>
-                காய்கறி (மாற்றிக்கொள்ளலாம்):
-              </label>
-              <select
-                disabled={isDietLocked}
-                value={poriyalSelection.id || poriyalSelection.vegId || poriyalConfig.defaultVegetable.id}
-                onChange={(e) => handleUpdatePoriyalVeg(e.target.value)}
-                style={{
-                  padding: '0.42rem 0.85rem',
-                  borderRadius: '7px',
-                  border: isDietLocked ? '1.5px solid #cbd5e1' : '2px solid #16a34a',
-                  backgroundColor: isDietLocked ? '#f1f5f9' : '#ffffff',
-                  color: isDietLocked ? '#64748b' : '#0f172a',
-                  fontWeight: 800,
-                  fontSize: '0.88rem',
-                  cursor: isDietLocked ? 'not-allowed' : 'pointer',
-                  outline: 'none'
-                }}
-              >
-                {poriyalConfig.availableVegetables.map(v => (
-                  <option key={v.id} value={v.id}>
-                    {v.name} ({v.nameEn}) - ₹{v.rate}/கிலோ {v.isDefault ? '⭐ [Default - குறைந்த விலை]' : ''}
-                  </option>
-                ))}
-              </select>
-            </div>
+          {/* Action Buttons as requested: [✓ SAVE] and [🔓 LOCK / 🔒 UNLOCK] */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem' }}>
+            {/* SAVE BUTTON */}
+            <button
+              type="button"
+              onClick={handleSavePoriyal}
+              style={{
+                padding: '0.42rem 0.85rem',
+                borderRadius: '6px',
+                border: '1.5px solid #16a34a',
+                backgroundColor: '#16a34a',
+                color: '#ffffff',
+                fontWeight: 800,
+                fontSize: '0.85rem',
+                cursor: 'pointer',
+                boxShadow: '0 1px 3px rgba(22,163,74,0.2)',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.35rem'
+              }}
+              title="Save selected Poriyal vegetable and lock"
+            >
+              <Check size={14} /> SAVE
+            </button>
 
-            <div style={{ backgroundColor: '#ffffff', padding: '0.35rem 0.75rem', borderRadius: '6px', border: '1px solid #86efac', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-              <span style={{ fontSize: '0.78rem', color: '#64748b', fontWeight: 600 }}>விலை:</span>
-              <span style={{ fontSize: '0.92rem', fontWeight: 900, color: '#15803d' }}>₹ {poriyalSelection.rate}/kg</span>
-            </div>
-
-            <div style={{ backgroundColor: '#ffffff', padding: '0.35rem 0.75rem', borderRadius: '6px', border: '1px solid #86efac', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-              <span style={{ fontSize: '0.78rem', color: '#64748b', fontWeight: 600 }}>தேவை:</span>
-              <span style={{ fontSize: '0.92rem', fontWeight: 900, color: '#0f172a' }}>{poriyalSupply.totalQtyFormatted} Kg</span>
-            </div>
-
-            <div style={{ backgroundColor: '#fefce8', padding: '0.35rem 0.75rem', borderRadius: '6px', border: '1px solid #fde047', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-              <span style={{ fontSize: '0.78rem', color: '#854d0e', fontWeight: 600 }}>தொகை:</span>
-              <span style={{ fontSize: '0.92rem', fontWeight: 900, color: '#713f12' }}>₹ {poriyalSupply.totalAmountFormatted}</span>
-            </div>
+            {/* LOCK / UNLOCK BUTTON */}
+            <button
+              type="button"
+              onClick={handleTogglePoriyalLock}
+              style={{
+                padding: '0.42rem 0.85rem',
+                borderRadius: '6px',
+                border: isPoriyalLocked ? '1.5px solid #16a34a' : '1.5px solid #86efac',
+                backgroundColor: isPoriyalLocked ? '#f0fdf4' : '#ffffff',
+                color: isPoriyalLocked ? '#15803d' : '#16a34a',
+                fontWeight: 800,
+                fontSize: '0.85rem',
+                cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.35rem'
+              }}
+              title={isPoriyalLocked ? "Locked! Click to unlock and change vegetable" : "Click to lock selected vegetable"}
+            >
+              {isPoriyalLocked ? <Lock size={14} /> : <Unlock size={14} />}
+              {isPoriyalLocked ? 'UNLOCK' : 'LOCK'}
+            </button>
           </div>
         </div>
 
+        {/* Contractor Subtitle */}
+        <div style={{ fontSize: '0.8rem', color: '#166534', marginBottom: '0.65rem' }}>
+          ஒப்பந்ததாரர்: <strong>{poriyalConfig.contractorName} ({poriyalConfig.contractorShortName})</strong> • குறைந்த விலை இயல்புநிலைப் பொருள் தானாகத் தேர்வு செய்யப்பட்டுள்ளது.
+        </div>
+
+        {/* Inputs and Metric Badges Row */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap', marginBottom: '0.5rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+            <label style={{ fontSize: '0.82rem', fontWeight: 700, color: '#14532d' }}>
+              காய்கறி (மாற்றிக்கொள்ளலாம்):
+            </label>
+            <select
+              disabled={isDietLocked || isPoriyalLocked}
+              value={poriyalSelection.id || poriyalSelection.vegId || poriyalConfig.defaultVegetable.id}
+              onChange={(e) => handleUpdatePoriyalVeg(e.target.value)}
+              style={{
+                padding: '0.42rem 0.85rem',
+                borderRadius: '7px',
+                border: (isDietLocked || isPoriyalLocked) ? '1.5px solid #cbd5e1' : '2px solid #16a34a',
+                backgroundColor: (isDietLocked || isPoriyalLocked) ? '#f1f5f9' : '#ffffff',
+                color: (isDietLocked || isPoriyalLocked) ? '#64748b' : '#0f172a',
+                fontWeight: 800,
+                fontSize: '0.88rem',
+                cursor: (isDietLocked || isPoriyalLocked) ? 'not-allowed' : 'pointer',
+                outline: 'none'
+              }}
+            >
+              {poriyalConfig.availableVegetables.map(v => (
+                <option key={v.id} value={v.id}>
+                  {v.name} ({v.nameEn}) - ₹{v.rate}/கிலோ {v.isDefault ? '⭐ [Default - குறைந்த விலை]' : ''}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div style={{ backgroundColor: '#ffffff', padding: '0.35rem 0.75rem', borderRadius: '6px', border: '1px solid #86efac', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+            <span style={{ fontSize: '0.78rem', color: '#64748b', fontWeight: 600 }}>விலை:</span>
+            <span style={{ fontSize: '0.92rem', fontWeight: 900, color: '#15803d' }}>₹ {poriyalSelection.rate}/kg</span>
+          </div>
+
+          <div style={{ backgroundColor: '#ffffff', padding: '0.35rem 0.75rem', borderRadius: '6px', border: '1px solid #86efac', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+            <span style={{ fontSize: '0.78rem', color: '#64748b', fontWeight: 600 }}>தேவை:</span>
+            <span style={{ fontSize: '0.92rem', fontWeight: 900, color: '#0f172a' }}>{poriyalSupply.totalQtyFormatted} Kg</span>
+          </div>
+
+          <div style={{ backgroundColor: '#fefce8', padding: '0.35rem 0.75rem', borderRadius: '6px', border: '1px solid #fde047', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+            <span style={{ fontSize: '0.78rem', color: '#854d0e', fontWeight: 600 }}>தொகை:</span>
+            <span style={{ fontSize: '0.92rem', fontWeight: 900, color: '#713f12' }}>₹ {poriyalSupply.totalAmountFormatted}</span>
+          </div>
+        </div>
+
+        {/* Note Footer */}
         <div style={{ fontSize: '0.78rem', color: '#15803d', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
           <span>ℹ️</span>
           <span>

@@ -187,6 +187,29 @@ export const saveStoredPoriyalSelection = (dateStr, selection) => {
 };
 
 /**
+ * Get Poriyal lock state for a date
+ */
+export const getStoredPoriyalLock = (dateStr) => {
+  try {
+    return localStorage.getItem(`gh_poriyal_veg_locked_${dateStr}`) === 'true';
+  } catch (e) {
+    return false;
+  }
+};
+
+/**
+ * Save Poriyal lock state for a date
+ */
+export const saveStoredPoriyalLock = (dateStr, isLocked) => {
+  try {
+    localStorage.setItem(`gh_poriyal_veg_locked_${dateStr}`, isLocked ? 'true' : 'false');
+    return !!isLocked;
+  } catch (e) {
+    return false;
+  }
+};
+
+/**
  * Calculate Poriyal supplies for a date and patient count
  */
 export const calculatePoriyalSupplies = (totalDietPatients, dateStr, currentSelection = null) => {
