@@ -925,24 +925,72 @@ export default function DietItemsReceivedPage() {
     let sql = `-- ================================================================\n`;
     sql += `-- Government Hospital, Virudhachalam - Diet Items Received Register\n`;
     sql += `-- Date: ${selectedDate}\n`;
+    sql += `-- Total Diet Patients: ${dietCounts.diet} | Total Eggs: ${dietCounts.egg}\n`;
     sql += `-- Generated: ${new Date().toISOString()}\n`;
     sql += `-- ================================================================\n\n`;
 
+    // 1. Header Summary Record Table
     sql += `CREATE TABLE IF NOT EXISTS diet_received_records (\n`;
     sql += `    received_date VARCHAR(30) PRIMARY KEY,\n`;
     sql += `    data_json TEXT,\n`;
-    sql += `    total_amount DOUBLE PRECISION,\n`;
-    sql += `    total_items INTEGER,\n`;
+    sql += `    total_amount NUMERIC(12, 2) DEFAULT 0.00,\n`;
+    sql += `    total_items INTEGER DEFAULT 0,\n`;
     sql += `    is_locked BOOLEAN DEFAULT FALSE,\n`;
     sql += `    received_by VARCHAR(150),\n`;
     sql += `    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP\n`;
     sql += `);\n\n`;
 
-    const totalAmt = filteredItems.reduce((s, i) => s + (i.totalAmount || 0), 0);
-    const escapedJson = JSON.stringify(filteredItems).replace(/'/g, "''");
-    const escapedBy = receivedBy.replace(/'/g, "''");
+    // 2. Relational Line Items Table
+    sql += `CREATE TABLE IF NOT EXISTS diet_received_items (\n`;
+    sql += `    id SERIAL PRIMARY KEY,\n`;
+    sql += `    received_date VARCHAR(30),\n`;
+    sql += `    serial_no INT,\n`;
+    sql += `    item_id INT,\n`;
+    sql += `    item_name VARCHAR(150),\n`;
+    sql += `    item_name_en VARCHAR(150),\n`;
+    sql += `    contractor_id INT,\n`;
+    sql += `    contractor_name VARCHAR(150),\n`;
+    sql += `    unit VARCHAR(30),\n`;
+    sql += `    required_qty NUMERIC(12, 3) DEFAULT 0.000,\n`;
+    sql += `    supplied_qty NUMERIC(12, 3) DEFAULT 0.000,\n`;
+    sql += `    wastage_qty NUMERIC(12, 3) DEFAULT 0.000,\n`;
+    sql += `    net_accepted_qty NUMERIC(12, 3) DEFAULT 0.000,\n`;
+    sql += `    approved_rate NUMERIC(10, 2) DEFAULT 0.00,\n`;
+    sql += `    total_amount NUMERIC(12, 2) DEFAULT 0.00,\n`;
+    sql += `    remarks TEXT,\n`;
+    sql += `    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP\n`;
+    sql += `);\n\n`;
 
-    sql += `INSERT INTO diet_received_records (received_date, data_json, total_amount, total_items, is_locked, received_by, updated_at) VALUES ('${selectedDate}', '${escapedJson}', ${totalAmt.toFixed(2)}, ${filteredItems.length}, ${isLocked}, '${escapedBy}', CURRENT_TIMESTAMP) ON CONFLICT (received_date) DO UPDATE SET data_json = EXCLUDED.data_json, total_amount = EXCLUDED.total_amount, total_items = EXCLUDED.total_items, is_locked = EXCLUDED.is_locked, received_by = EXCLUDED.received_by, updated_at = CURRENT_TIMESTAMP;\n`;
+    const exportList = itemsData.length > 0 ? itemsData : filteredItems;
+    const totalAmt = exportList.reduce((s, i) => s + (i.totalAmount || 0), 0);
+    const escapedJson = JSON.stringify(exportList).replace(/'/g, "''");
+    const escapedBy = (receivedBy || 'Staff Nurse / Diet In-Charge').replace(/'/g, "''");
+
+    // Insert Header Summary Record
+    sql += `INSERT INTO diet_received_records (received_date, data_json, total_amount, total_items, is_locked, received_by, updated_at) VALUES ('${selectedDate}', '${escapedJson}', ${totalAmt.toFixed(2)}, ${exportList.length}, ${isLocked}, '${escapedBy}', CURRENT_TIMESTAMP) ON CONFLICT (received_date) DO UPDATE SET data_json = EXCLUDED.data_json, total_amount = EXCLUDED.total_amount, total_items = EXCLUDED.total_items, is_locked = EXCLUDED.is_locked, received_by = EXCLUDED.received_by, updated_at = CURRENT_TIMESTAMP;\n\n`;
+
+    // Clear previous entries for this date if any before relational insert
+    sql += `DELETE FROM diet_received_items WHERE received_date = '${selectedDate}';\n`;
+
+    // Insert Individual Line Items
+    exportList.forEach((it, idx) => {
+      const sNo = it.serialNo || (idx + 1);
+      const itemId = it.itemId || sNo;
+      const iName = (it.itemName || '').replace(/'/g, "''");
+      const iNameEn = (it.itemNameEn || '').replace(/'/g, "''");
+      const cid = it.contractorId || 1;
+      const cName = (it.contractorName || (cid === 1 ? 'Srinivasan B' : 'Jamunali JM')).replace(/'/g, "''");
+      const unit = (it.unit || 'Kg').replace(/'/g, "''");
+      const reqQty = parseFloat(it.requiredQty || 0).toFixed(3);
+      const supQty = (it.suppliedQty !== '' && it.suppliedQty !== undefined ? parseFloat(it.suppliedQty) : 0).toFixed(3);
+      const wstQty = parseFloat(it.wastageQty || 0).toFixed(3);
+      const netQty = parseFloat(it.netAcceptedQty || 0).toFixed(3);
+      const rate = parseFloat(it.approvedRate || 0).toFixed(2);
+      const amt = parseFloat(it.totalAmount || 0).toFixed(2);
+      const rem = (it.remarks || '').replace(/'/g, "''");
+
+      sql += `INSERT INTO diet_received_items (received_date, serial_no, item_id, item_name, item_name_en, contractor_id, contractor_name, unit, required_qty, supplied_qty, wastage_qty, net_accepted_qty, approved_rate, total_amount, remarks, updated_at) VALUES ('${selectedDate}', ${sNo}, ${itemId}, '${iName}', '${iNameEn}', ${cid}, '${cName}', '${unit}', ${reqQty}, ${supQty}, ${wstQty}, ${netQty}, ${rate}, ${amt}, '${rem}', CURRENT_TIMESTAMP);\n`;
+    });
 
     const blob = new Blob([sql], { type: 'text/sql;charset=utf-8' });
     const url = window.URL.createObjectURL(blob);
