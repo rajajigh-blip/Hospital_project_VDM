@@ -18,7 +18,8 @@ import {
   ShieldCheck,
   Building,
   Menu,
-  X
+  X,
+  PackageCheck
 } from 'lucide-react';
 import DietListSection from '../components/diet/DietListSection';
 import DietReport from '../components/reports/DietReport';
@@ -206,7 +207,31 @@ export default function DietDashboard() {
             }}
           >
             <UtensilsCrossed size={16} />
-            <span>Manual Diet Entry (டயட் பதிவு)</span>
+            <span>Manual Diet Entry (டயட் தேவை & ஆணை)</span>
+          </button>
+
+          {/* Tab 2: Diet Items Received Register */}
+          <button
+            type="button"
+            onClick={() => navigate('/diet-items-received')}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '0.45rem',
+              padding: '0.5rem 1.05rem',
+              borderRadius: '7px',
+              border: '2px solid #059669',
+              backgroundColor: '#ecfdf5',
+              color: '#065f46',
+              fontWeight: 800,
+              fontSize: '0.9rem',
+              cursor: 'pointer',
+              boxShadow: '0 2px 6px rgba(5, 150, 105, 0.2)'
+            }}
+            title="உணவுப் பொருட்கள் வரவுப் பதிவேடு பகுதிக்குச் செல்லவும்"
+          >
+            <PackageCheck size={16} color="#059669" />
+            <span>Diet Items Received Register (வரவுப் பதிவேடு)</span>
           </button>
 
           {/* Tab 2: Active Patients */}

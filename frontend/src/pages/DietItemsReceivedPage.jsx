@@ -24,7 +24,8 @@ import {
   LogOut,
   KeyRound,
   X,
-  Download
+  Download,
+  UtensilsCrossed
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import jsPDF from 'jspdf';
@@ -105,14 +106,22 @@ export const MASTER_APPROVED_RATES = {
 export default function DietItemsReceivedPage() {
   const navigate = useNavigate();
 
-  // Date state (defaults to today)
+  // Date state (defaults to synchronized date or today)
   const [selectedDate, setSelectedDate] = useState(() => {
-    const today = new Date();
-    const yyyy = today.getFullYear();
-    const mm = String(today.getMonth() + 1).padStart(2, '0');
-    const dd = String(today.getDate()).padStart(2, '0');
-    return `${yyyy}-${mm}-${dd}`;
+    return localStorage.getItem('gh_diet_selected_date') || (() => {
+      const today = new Date();
+      const yyyy = today.getFullYear();
+      const mm = String(today.getMonth() + 1).padStart(2, '0');
+      const dd = String(today.getDate()).padStart(2, '0');
+      return `${yyyy}-${mm}-${dd}`;
+    })();
   });
+
+  useEffect(() => {
+    if (selectedDate) {
+      localStorage.setItem('gh_diet_selected_date', selectedDate);
+    }
+  }, [selectedDate]);
 
   // Receiving officer / staff nurse name
   const [receivedBy, setReceivedBy] = useState(() => {
@@ -873,9 +882,32 @@ export default function DietItemsReceivedPage() {
                 fontWeight: 600,
                 cursor: 'pointer'
               }}
+              title="Return to Departments"
             >
               <ArrowLeft size={16} />
               <span>Back</span>
+            </button>
+
+            <button
+              onClick={() => navigate('/diet')}
+              title="Hospital Diet (DIET SUPPLIED / INDENT) பகுதிக்குச் செல்லவும்"
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.45rem',
+                backgroundColor: '#f3e8ff',
+                color: '#6b21a8',
+                border: '1.5px solid #c084fc',
+                borderRadius: '6px',
+                padding: '0.45rem 0.85rem',
+                fontSize: '0.85rem',
+                fontWeight: 800,
+                cursor: 'pointer',
+                boxShadow: '0 1px 3px rgba(107, 33, 168, 0.15)'
+              }}
+            >
+              <UtensilsCrossed size={16} color="#6b21a8" />
+              <span>Hospital Diet (DIET SUPPLIED)</span>
             </button>
 
             <div>
@@ -945,50 +977,79 @@ export default function DietItemsReceivedPage() {
               />
             </div>
 
-            {/* Action Lock / Unlock / Save Buttons */}
-            {isLocked ? (
-              <button
-                onClick={handleUnlock}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '0.4rem',
-                  backgroundColor: '#dc2626',
-                  color: '#ffffff',
-                  border: 'none',
-                  borderRadius: '6px',
-                  padding: '0.5rem 1rem',
-                  fontSize: '0.88rem',
-                  fontWeight: 800,
-                  cursor: 'pointer',
-                  boxShadow: '0 2px 6px rgba(220, 38, 38, 0.3)'
-                }}
-              >
-                <Unlock size={16} />
-                <span>Unlock Changes</span>
-              </button>
-            ) : (
-              <button
-                onClick={handleSaveAndLock}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '0.4rem',
-                  backgroundColor: '#059669',
-                  color: '#ffffff',
-                  border: 'none',
-                  borderRadius: '6px',
-                  padding: '0.5rem 1.1rem',
-                  fontSize: '0.88rem',
-                  fontWeight: 800,
-                  cursor: 'pointer',
-                  boxShadow: '0 2px 6px rgba(5, 150, 105, 0.25)'
-                }}
-              >
-                <Save size={16} />
-                <span>Save & Lock</span>
-              </button>
-            )}
+            {/* DEDICATED SEPARATE BEAUTIFUL BOX FOR SAVE & LOCK/UNLOCK (பட்டன் தனியாக பாக்ஸ்) */}
+            <div
+              style={{
+                backgroundColor: isLocked ? '#fff1f2' : '#ffffff',
+                border: isLocked ? '2px solid #ef4444' : '2px solid #10b981',
+                borderRadius: '10px',
+                padding: '0.35rem 0.8rem',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.75rem',
+                boxShadow: isLocked
+                  ? '0 3px 10px rgba(239, 68, 68, 0.18)'
+                  : '0 3px 10px rgba(16, 185, 129, 0.15)',
+                transition: 'all 0.25s ease'
+              }}
+            >
+              {/* Status Tag inside Box */}
+              <div style={{ display: 'flex', flexDirection: 'column', paddingRight: '0.5rem', borderRight: isLocked ? '1.5px solid #fecdd3' : '1.5px solid #d1fae5' }}>
+                <span style={{ fontSize: '0.68rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.04em', color: isLocked ? '#991b1b' : '#065f46' }}>
+                  {isLocked ? '🔒 நிலை: பூட்டப்பட்டுள்ளது' : '🔓 நிலை: திறந்துள்ளது'}
+                </span>
+                <span style={{ fontSize: '0.78rem', fontWeight: 900, color: isLocked ? '#dc2626' : '#059669' }}>
+                  {isLocked ? 'LOCKED' : 'EDITABLE'}
+                </span>
+              </div>
+
+              {/* Action Lock / Unlock / Save Buttons */}
+              {isLocked ? (
+                <button
+                  onClick={handleUnlock}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.4rem',
+                    backgroundColor: '#dc2626',
+                    color: '#ffffff',
+                    border: '2px solid #991b1b',
+                    borderRadius: '6px',
+                    padding: '0.45rem 1.05rem',
+                    fontSize: '0.86rem',
+                    fontWeight: 900,
+                    cursor: 'pointer',
+                    boxShadow: '0 3px 8px rgba(220, 38, 38, 0.35)'
+                  }}
+                  title="பூட்டப்பட்டுள்ளது! rajaji.gh@gmail.com OTP மூலம் அன்லாக் செய்ய அழுத்தவும்"
+                >
+                  <Unlock size={15} strokeWidth={2.5} />
+                  <span>UNLOCK</span>
+                </button>
+              ) : (
+                <button
+                  onClick={handleSaveAndLock}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.4rem',
+                    backgroundColor: '#16a34a',
+                    color: '#ffffff',
+                    border: '1.5px solid #15803d',
+                    borderRadius: '6px',
+                    padding: '0.45rem 1.05rem',
+                    fontSize: '0.86rem',
+                    fontWeight: 900,
+                    cursor: 'pointer',
+                    boxShadow: '0 2px 6px rgba(22, 163, 74, 0.3)'
+                  }}
+                  title="வரவு விவரங்களைச் சேமித்துப் பூட்டவும்"
+                >
+                  <Save size={15} />
+                  <span>SAVE & LOCK</span>
+                </button>
+              )}
+            </div>
 
             {/* Sent to Gmail to Contractor (Box 2 in image) */}
             <button

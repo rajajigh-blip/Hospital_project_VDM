@@ -132,11 +132,13 @@ const saveStoredManualDietLock = (dateStr, isLocked) => {
 
 const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePatient }) => {
   const [selectedDate, setSelectedDate] = useState(() => {
-    const today = new Date();
-    const yyyy = today.getFullYear();
-    const mm = String(today.getMonth() + 1).padStart(2, '0');
-    const dd = String(today.getDate()).padStart(2, '0');
-    return `${yyyy}-${mm}-${dd}`;
+    return localStorage.getItem('gh_diet_selected_date') || (() => {
+      const today = new Date();
+      const yyyy = today.getFullYear();
+      const mm = String(today.getMonth() + 1).padStart(2, '0');
+      const dd = String(today.getDate()).padStart(2, '0');
+      return `${yyyy}-${mm}-${dd}`;
+    })();
   });
 
   const [isDietLocked, setIsDietLocked] = useState(() => {
@@ -196,6 +198,9 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
   });
 
   useEffect(() => {
+    if (selectedDate) {
+      localStorage.setItem('gh_diet_selected_date', selectedDate);
+    }
     setPoriyalSelection(getStoredPoriyalSelection(selectedDate));
     setIsPoriyalLocked(getStoredPoriyalLock(selectedDate));
   }, [selectedDate]);
@@ -2155,47 +2160,72 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
             )}
           </div>
 
-          {/* Action Buttons: [✓ SAVE] and [🔓 LOCK / 🔒 UNLOCK] */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
+          {/* DEDICATED SEPARATE BEAUTIFUL BOX FOR SAVE & LOCK/UNLOCK (பட்டன் தனியாக பாக்ஸ்) */}
+          <div
+            style={{
+              backgroundColor: isPoriyalLocked ? '#fff1f2' : '#ffffff',
+              border: isPoriyalLocked ? '2px solid #ef4444' : '2px solid #10b981',
+              borderRadius: '10px',
+              padding: '0.45rem 0.85rem',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '0.75rem',
+              boxShadow: isPoriyalLocked
+                ? '0 3px 10px rgba(239, 68, 68, 0.2)'
+                : '0 3px 10px rgba(16, 185, 129, 0.18)',
+              transition: 'all 0.25s ease'
+            }}
+          >
+            {/* Box Status Tag */}
+            <div style={{ display: 'flex', flexDirection: 'column', paddingRight: '0.5rem', borderRight: isPoriyalLocked ? '1.5px solid #fecdd3' : '1.5px solid #d1fae5' }}>
+              <span style={{ fontSize: '0.68rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.04em', color: isPoriyalLocked ? '#991b1b' : '#065f46' }}>
+                {isPoriyalLocked ? '🔒 நிலை: பூட்டப்பட்டுள்ளது' : '🔓 நிலை: திறந்துள்ளது'}
+              </span>
+              <span style={{ fontSize: '0.8rem', fontWeight: 900, color: isPoriyalLocked ? '#dc2626' : '#059669' }}>
+                {isPoriyalLocked ? 'LOCKED' : 'EDITABLE'}
+              </span>
+            </div>
+
             {/* SAVE BUTTON */}
             <button
               type="button"
               disabled={isPoriyalLocked}
               onClick={handleSavePoriyal}
               style={{
-                padding: '0.48rem 1.15rem',
-                borderRadius: '7px',
-                border: isPoriyalLocked ? '1.5px solid #94a3b8' : '1.5px solid #15803d',
-                backgroundColor: isPoriyalLocked ? '#94a3b8' : '#16a34a',
-                color: '#ffffff',
+                padding: '0.45rem 1rem',
+                borderRadius: '6px',
+                border: isPoriyalLocked ? '1.5px solid #cbd5e1' : '1.5px solid #15803d',
+                backgroundColor: isPoriyalLocked ? '#cbd5e1' : '#16a34a',
+                color: isPoriyalLocked ? '#64748b' : '#ffffff',
                 fontWeight: 900,
-                fontSize: '0.9rem',
+                fontSize: '0.88rem',
                 cursor: isPoriyalLocked ? 'not-allowed' : 'pointer',
-                boxShadow: isPoriyalLocked ? 'none' : '0 2px 6px rgba(22,163,74,0.3)',
+                boxShadow: isPoriyalLocked ? 'none' : '0 2px 5px rgba(22,163,74,0.3)',
                 display: 'inline-flex',
                 alignItems: 'center',
-                gap: '0.4rem',
-                opacity: isPoriyalLocked ? 0.7 : 1
+                gap: '0.35rem',
+                opacity: isPoriyalLocked ? 0.6 : 1,
+                transition: 'all 0.15s ease'
               }}
               title={isPoriyalLocked ? "ஏற்கனவே சேமிக்கப்பட்டு பூட்டப்பட்டுள்ளது (Saved & Locked)" : "Save selected Poriyal vegetable and lock"}
             >
               <Check size={16} strokeWidth={3} /> SAVE
             </button>
 
-            {/* LOCK / UNLOCK BUTTON - SOLID RED WHEN LOCKED AS REQUESTED */}
+            {/* LOCK / UNLOCK BUTTON - SOLID RED WHEN LOCKED */}
             <button
               type="button"
               onClick={handleTogglePoriyalLock}
               style={{
-                padding: '0.48rem 1.15rem',
-                borderRadius: '7px',
-                border: isPoriyalLocked ? '2px solid #b91c1c' : '2px solid #059669',
-                backgroundColor: isPoriyalLocked ? '#dc2626' : '#ffffff',
-                color: isPoriyalLocked ? '#ffffff' : '#047857',
+                padding: '0.45rem 1.15rem',
+                borderRadius: '6px',
+                border: isPoriyalLocked ? '2px solid #991b1b' : '2px solid #059669',
+                backgroundColor: isPoriyalLocked ? '#dc2626' : '#ecfdf5',
+                color: isPoriyalLocked ? '#ffffff' : '#065f46',
                 fontWeight: 900,
-                fontSize: '0.9rem',
+                fontSize: '0.88rem',
                 cursor: 'pointer',
-                boxShadow: isPoriyalLocked ? '0 2px 8px rgba(220,38,38,0.35)' : '0 2px 6px rgba(5,150,105,0.15)',
+                boxShadow: isPoriyalLocked ? '0 3px 10px rgba(220,38,38,0.4)' : '0 2px 5px rgba(5,150,105,0.2)',
                 display: 'inline-flex',
                 alignItems: 'center',
                 gap: '0.4rem',
@@ -2204,7 +2234,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
               title={isPoriyalLocked ? "பூட்டப்பட்டுள்ளது! rajaji.gh@gmail.com OTP மூலம் அன்லாக் செய்ய அழுத்தவும் (Click to send OTP and unlock)" : "காய்கறியைப் பூட்ட LOCK அழுத்தவும்"}
             >
               {isPoriyalLocked ? <Unlock size={16} strokeWidth={2.5} /> : <Lock size={16} strokeWidth={2.5} />}
-              {isPoriyalLocked ? 'UNLOCK' : 'LOCK'}
+              <span>{isPoriyalLocked ? 'UNLOCK' : 'LOCK'}</span>
             </button>
           </div>
         </div>
