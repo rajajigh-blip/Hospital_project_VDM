@@ -1256,6 +1256,20 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
     return num.toFixed(3);
   };
 
+  // Filter out items where quantity is 0 (value = 0 so not shown)
+  const isPositiveDietItem = (item) => {
+    if (!item) return false;
+    if (typeof item.supplyVal === 'number') {
+      return item.supplyVal > 0.00001;
+    }
+    if (typeof item.requiredVal === 'number') {
+      return item.requiredVal > 0.00001;
+    }
+    const rawQty = item.supplyFormatted || item.totalRequiredQty || item.totalQty || item.requiredFormatted || item.requiredQty || '0';
+    const parsed = parseFloat(String(rawQty).replace(/,/g, ''));
+    return !isNaN(parsed) && parsed > 0.00001;
+  };
+
   const handlePrintContractor = (contractorId) => {
     const tab = String(contractorId || 'BOTH');
     setContractorModalTab(tab);
@@ -1268,8 +1282,8 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
     }
     setIsSendingEmail(true);
     try {
-      const c1Items = calculatedItems.filter(item => item.contractorId === 1);
-      const c2Items = calculatedItems.filter(item => item.contractorId === 2);
+      const c1Items = calculatedItems.filter(item => String(item.contractorId) === '1' && isPositiveDietItem(item));
+      const c2Items = calculatedItems.filter(item => String(item.contractorId) === '2' && isPositiveDietItem(item));
       const c1Obj = contractorsList.find(c => c.code === 1) || { name: 'Srinivasan B' };
       const c2Obj = contractorsList.find(c => c.code === 2) || { name: 'Jamunali JM' };
 
@@ -1439,7 +1453,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
       // Contractor 1
       const c1 = contractorsList.find(c => c.code === 1) || { code: 1, name: 'Srinivasan B' };
       const c1Items = calculatedItems
-        .filter(item => item.contractorId === 1)
+        .filter(item => String(item.contractorId) === '1' && isPositiveDietItem(item))
         .sort((a, b) => {
           const rankA = getUnitRank(a.unit);
           const rankB = getUnitRank(b.unit);
@@ -1459,7 +1473,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
       // Contractor 2
       const c2 = contractorsList.find(c => c.code === 2) || { code: 2, name: 'Jamunali JM' };
       const c2Items = calculatedItems
-        .filter(item => item.contractorId === 2)
+        .filter(item => String(item.contractorId) === '2' && isPositiveDietItem(item))
         .sort((a, b) => {
           const rankA = getUnitRank(a.unit);
           const rankB = getUnitRank(b.unit);
@@ -1476,14 +1490,16 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
         false
       );
 
-      // Combined All Items
-      const sortedAll = [...calculatedItems].sort((a, b) => {
-        if (a.contractorId !== b.contractorId) return a.contractorId - b.contractorId;
-        const rankA = getUnitRank(a.unit);
-        const rankB = getUnitRank(b.unit);
-        if (rankA !== rankB) return rankA - rankB;
-        return (a.serialNo || a.itemId || 0) - (b.serialNo || b.itemId || 0);
-      });
+      // Combined All Items (excluding zero-quantity items)
+      const sortedAll = calculatedItems
+        .filter(item => isPositiveDietItem(item))
+        .sort((a, b) => {
+          if (a.contractorId !== b.contractorId) return a.contractorId - b.contractorId;
+          const rankA = getUnitRank(a.unit);
+          const rankB = getUnitRank(b.unit);
+          if (rankA !== rankB) return rankA - rankB;
+          return (a.serialNo || a.itemId || 0) - (b.serialNo || b.itemId || 0);
+        });
       const wsAll = workbook.addWorksheet('All Items');
       populateSheet(
         wsAll,
@@ -2074,7 +2090,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
             '#c026d3'  // Code 5
           ];
           const color = btnColors[(c.code - 1) % btnColors.length] || '#2563eb';
-          const assignedCount = calculatedItems.filter(item => item.contractorId === c.code).length;
+          const assignedCount = calculatedItems.filter(item => String(item.contractorId) === String(c.code) && isPositiveDietItem(item)).length;
           const displayLabel = c.name ? (c.name.length > 20 ? `${c.name.slice(0, 18)}...` : c.name) : `Contractor ${c.code}`;
 
           return (
@@ -2696,7 +2712,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
           };
           const displayName = customTitle || cObj.name || (String(cCode) === '1' ? 'Srinivasan B' : (String(cCode) === '2' ? 'Jamunali JM' : `Contractor ${cCode}`));
 
-          const rawItems = calculatedItems.filter(item => String(item.contractorId) === String(cCode));
+          const rawItems = calculatedItems.filter(item => String(item.contractorId) === String(cCode) && isPositiveDietItem(item));
           const items = [...rawItems].sort((a, b) => {
             const rankA = getUnitRank(a.unit);
             const rankB = getUnitRank(b.unit);
@@ -2820,7 +2836,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                     </button>
                     {contractorsList.map((c) => {
                       const isAct = String(contractorModalTab) === String(c.code);
-                      const cCount = calculatedItems.filter(item => String(item.contractorId) === String(c.code)).length;
+                      const cCount = calculatedItems.filter(item => String(item.contractorId) === String(c.code) && isPositiveDietItem(item)).length;
                       return (
                         <button
                           key={c.code}
@@ -3005,7 +3021,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                 {contractorModalTab === 'ALL' && (
                   <div>
                     {contractorsList.map(c => {
-                      const cCount = calculatedItems.filter(item => String(item.contractorId) === String(c.code)).length;
+                      const cCount = calculatedItems.filter(item => String(item.contractorId) === String(c.code) && isPositiveDietItem(item)).length;
                       if (cCount === 0) return null;
                       return (
                         <div key={c.code} style={{ marginBottom: '1.5rem', pageBreakAfter: 'always' }}>

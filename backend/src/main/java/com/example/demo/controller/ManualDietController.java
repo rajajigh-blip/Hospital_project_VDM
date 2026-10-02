@@ -17,6 +17,7 @@ import org.springframework.web.bind.annotation.*;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
+import java.util.stream.Collectors;
 
 @RestController
 @RequestMapping("/api/diet")
@@ -373,9 +374,12 @@ public class ManualDietController {
             String contractor2Name = (String) payload.getOrDefault("contractor2Name", "Jamunali JM");
 
             @SuppressWarnings("unchecked")
-            List<Map<String, Object>> c1Items = (List<Map<String, Object>>) payload.getOrDefault("contractor1Items", Collections.emptyList());
+            List<Map<String, Object>> rawC1 = (List<Map<String, Object>>) payload.getOrDefault("contractor1Items", Collections.emptyList());
             @SuppressWarnings("unchecked")
-            List<Map<String, Object>> c2Items = (List<Map<String, Object>>) payload.getOrDefault("contractor2Items", Collections.emptyList());
+            List<Map<String, Object>> rawC2 = (List<Map<String, Object>>) payload.getOrDefault("contractor2Items", Collections.emptyList());
+
+            List<Map<String, Object>> c1Items = rawC1.stream().filter(this::isPositiveItem).collect(Collectors.toList());
+            List<Map<String, Object>> c2Items = rawC2.stream().filter(this::isPositiveItem).collect(Collectors.toList());
 
             LocalDateTime now = LocalDateTime.now();
             String sentDateFormatted = now.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"));
@@ -574,6 +578,36 @@ public class ManualDietController {
         sb.append("</tbody>");
         sb.append("</table>");
         return sb.toString();
+    }
+
+    private boolean isPositiveItem(Map<String, Object> it) {
+        if (it == null) return false;
+        Object supplyVal = it.get("supplyVal");
+        if (supplyVal instanceof Number && ((Number) supplyVal).doubleValue() > 0.0001) return true;
+        Object requiredVal = it.get("requiredVal");
+        if (requiredVal instanceof Number && ((Number) requiredVal).doubleValue() > 0.0001) return true;
+        Object supplyFormatted = it.get("supplyFormatted");
+        if (supplyFormatted != null) {
+            try {
+                double v = Double.parseDouble(supplyFormatted.toString().replace(",", ""));
+                if (v > 0.0001) return true;
+            } catch (Exception ignored) {}
+        }
+        Object reqFormatted = it.get("requiredFormatted");
+        if (reqFormatted != null) {
+            try {
+                double v = Double.parseDouble(reqFormatted.toString().replace(",", ""));
+                if (v > 0.0001) return true;
+            } catch (Exception ignored) {}
+        }
+        Object reqQty = it.get("requiredQty");
+        if (reqQty != null) {
+            try {
+                double v = Double.parseDouble(reqQty.toString().replace(",", ""));
+                if (v > 0.0001) return true;
+            } catch (Exception ignored) {}
+        }
+        return false;
     }
 
 }
