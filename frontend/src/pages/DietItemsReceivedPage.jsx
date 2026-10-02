@@ -90,10 +90,13 @@ export const MASTER_APPROVED_RATES = {
   'சர்க்கரை': 42.00, 'Sugar': 42.00,
   'ஆட்டா': 44.00, 'Atta': 44.00,
   'அவல்': 48.00, 'Aval / Poha': 48.00,
+  'மஞ்சள்': 25.00, 'Turmeric': 25.00,
   'மஞ்சள் தூள்': 190.00, 'Turmeric Powder': 190.00,
   'மிளகாய் தூள்': 280.00, 'Chilli Powder': 280.00,
   'மிளகாய் வற்றல்': 240.00, 'Dry Red Chilli': 240.00,
-  'கடுகு': 95.00, 'Mustard': 95.00,
+  'காய்ந்த மிளகாய்': 240.00,
+  'புளி - விதை நீக்கியது': 25.00, 'Tamarind (Seedless)': 25.00, 'புளி': 25.00, 'Tamarind': 25.00,
+  'கடுகு': 95.00, 'Mustard Seeds': 95.00, 'Mustard': 95.00,
   'சோம்பு': 210.00, 'Fennel': 210.00,
   'மிளகாய் அறவை': 450.00, 'Chilli Grinding Set': 450.00,
   'பொறியல் காய்கறி': 19.00, 'Poriyal Vegetable': 19.00
@@ -289,25 +292,26 @@ export default function DietItemsReceivedPage() {
         contractorName: poriyalSupply.contractorName,
         unit: poriyalSupply.unit,
         requiredQty: poriyalSupply.totalQty,
-        suppliedQty: poriyalSupply.totalQty,
+        suppliedQty: '',
         wastageQty: 0,
-        netAcceptedQty: poriyalSupply.totalQty,
+        netAcceptedQty: 0,
         approvedRate: poriyalSupply.rate || MASTER_APPROVED_RATES[poriyalSupply.itemName] || 19.0,
-        totalAmount: parseFloat((poriyalSupply.totalQty * (poriyalSupply.rate || 19.0)).toFixed(2)),
+        totalAmount: 0,
         remarks: 'Head: பொறியல் காய்கறி (100g)'
       };
 
       // Combine standard items, chilli items and poriyal vegetable
+      // All fields auto-filled EXCEPT Supplied / Received Qty *
       const combined = [...calculatedSupplies, ...chilliItemsList].map(it => {
         const reqQtyNum = parseFloat(it.supplyFormatted || it.requiredQty || '0') || 0;
         let rateNum = parseFloat(it.approvedRate || it.rate || 0) || 0;
         if (rateNum === 0) {
           rateNum = MASTER_APPROVED_RATES[it.itemName] || MASTER_APPROVED_RATES[it.itemNameEn] || 25.0;
         }
-        const suppliedQty = reqQtyNum;
+        const suppliedQty = '';
         const wastageQty = 0;
-        const netAcceptedQty = suppliedQty - wastageQty;
-        const totalAmount = parseFloat((netAcceptedQty * rateNum).toFixed(2));
+        const netAcceptedQty = 0;
+        const totalAmount = 0;
 
         return {
           itemId: it.itemId,
@@ -348,24 +352,58 @@ export default function DietItemsReceivedPage() {
 
       const updated = { ...item };
       if (field === 'suppliedQty') {
-        const val = Math.max(0, parseFloat(value) || 0);
-        updated.suppliedQty = val;
-        updated.netAcceptedQty = Math.max(0, parseFloat((val - (updated.wastageQty || 0)).toFixed(3)));
-        updated.totalAmount = parseFloat((updated.netAcceptedQty * (updated.approvedRate || 0)).toFixed(2));
+        updated.suppliedQty = value;
+        const numVal = value === '' ? 0 : (parseFloat(value) || 0);
+        const wst = parseFloat(updated.wastageQty) || 0;
+        updated.netAcceptedQty = Math.max(0, parseFloat((numVal - wst).toFixed(3)));
+        updated.totalAmount = parseFloat((updated.netAcceptedQty * (parseFloat(updated.approvedRate) || 0)).toFixed(2));
       } else if (field === 'wastageQty') {
-        const val = Math.max(0, parseFloat(value) || 0);
-        updated.wastageQty = val;
-        updated.netAcceptedQty = Math.max(0, parseFloat(((updated.suppliedQty || 0) - val).toFixed(3)));
-        updated.totalAmount = parseFloat((updated.netAcceptedQty * (updated.approvedRate || 0)).toFixed(2));
+        updated.wastageQty = value;
+        const wst = value === '' ? 0 : (parseFloat(value) || 0);
+        const sup = updated.suppliedQty === '' ? 0 : (parseFloat(updated.suppliedQty) || 0);
+        updated.netAcceptedQty = Math.max(0, parseFloat((sup - wst).toFixed(3)));
+        updated.totalAmount = parseFloat((updated.netAcceptedQty * (parseFloat(updated.approvedRate) || 0)).toFixed(2));
       } else if (field === 'approvedRate') {
         const rate = Math.max(0, parseFloat(value) || 0);
         updated.approvedRate = rate;
-        updated.totalAmount = parseFloat(((updated.netAcceptedQty || 0) * rate).toFixed(2));
+        updated.totalAmount = parseFloat(((parseFloat(updated.netAcceptedQty) || 0) * rate).toFixed(2));
       } else if (field === 'remarks') {
         updated.remarks = value;
       }
       return updated;
     }));
+  };
+
+  // Auto-fill all supplied quantities from required quantities (1-click helper)
+  const handleAutoFillAllSupplied = () => {
+    if (isLocked) return;
+    setItemsData(prev => prev.map(item => {
+      const sup = parseFloat(item.requiredQty) || 0;
+      const wst = parseFloat(item.wastageQty) || 0;
+      const net = Math.max(0, parseFloat((sup - wst).toFixed(3)));
+      const rate = parseFloat(item.approvedRate) || 0;
+      return {
+        ...item,
+        suppliedQty: sup,
+        netAcceptedQty: net,
+        totalAmount: parseFloat((net * rate).toFixed(2))
+      };
+    }));
+    setSaveSuccessMsg('⚡ அனைத்துப் பொருட்களுக்கும் தேவை அளவு வரவு அளவாக (Supplied Qty) தானாக நிரப்பப்பட்டது!');
+    setTimeout(() => setSaveSuccessMsg(''), 4000);
+  };
+
+  // Clear all supplied quantities to empty
+  const handleClearAllSupplied = () => {
+    if (isLocked) return;
+    setItemsData(prev => prev.map(item => ({
+      ...item,
+      suppliedQty: '',
+      netAcceptedQty: 0,
+      totalAmount: 0
+    })));
+    setSaveSuccessMsg('🔄 வரவு அளவுகள் அழிக்கப்பட்டன. புதிய அளவுகளை உள்ளிடலாம்.');
+    setTimeout(() => setSaveSuccessMsg(''), 3000);
   };
 
   // Save & Lock handler
@@ -560,10 +598,10 @@ export default function DietItemsReceivedPage() {
   // Summary Metrics for displayed items
   const summaryMetrics = useMemo(() => {
     const totalItems = filteredItems.length;
-    const totalSupplied = filteredItems.reduce((sum, it) => sum + (it.suppliedQty || 0), 0);
-    const totalWastage = filteredItems.reduce((sum, it) => sum + (it.wastageQty || 0), 0);
-    const totalNetAccepted = filteredItems.reduce((sum, it) => sum + (it.netAcceptedQty || 0), 0);
-    const totalAmount = filteredItems.reduce((sum, it) => sum + (it.totalAmount || 0), 0);
+    const totalSupplied = filteredItems.reduce((sum, it) => sum + (parseFloat(it.suppliedQty) || 0), 0);
+    const totalWastage = filteredItems.reduce((sum, it) => sum + (parseFloat(it.wastageQty) || 0), 0);
+    const totalNetAccepted = filteredItems.reduce((sum, it) => sum + (parseFloat(it.netAcceptedQty) || 0), 0);
+    const totalAmount = filteredItems.reduce((sum, it) => sum + (parseFloat(it.totalAmount) || 0), 0);
 
     return {
       totalItems,
@@ -1211,6 +1249,54 @@ export default function DietItemsReceivedPage() {
               <Database size={16} color="#9333ea" />
               <span>SQL</span>
             </button>
+
+            {/* Auto-fill Helper Buttons */}
+            {!isLocked && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', marginLeft: '0.25rem' }}>
+                <button
+                  type="button"
+                  onClick={handleAutoFillAllSupplied}
+                  title="தேவை அளவு முழுவதையும் வரப்பெற்ற அளவாக (Supplied Qty) தானாக நிரப்பவும்"
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.35rem',
+                    backgroundColor: '#ecfdf5',
+                    color: '#065f46',
+                    border: '1.5px solid #34d399',
+                    borderRadius: '6px',
+                    padding: '0.45rem 0.85rem',
+                    fontSize: '0.82rem',
+                    fontWeight: 800,
+                    cursor: 'pointer',
+                    boxShadow: '0 1px 3px rgba(5,150,105,0.15)'
+                  }}
+                >
+                  <span>⚡ Auto-fill All as Received</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleClearAllSupplied}
+                  title="வரப்பெற்ற அளவை அழித்து புதிய அளவுகளை உள்ளிடவும்"
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.35rem',
+                    backgroundColor: '#fff1f2',
+                    color: '#9f1239',
+                    border: '1.5px solid #fecdd3',
+                    borderRadius: '6px',
+                    padding: '0.45rem 0.75rem',
+                    fontSize: '0.82rem',
+                    fontWeight: 700,
+                    cursor: 'pointer'
+                  }}
+                >
+                  <span>🔄 Clear Qty</span>
+                </button>
+              </div>
+            )}
           </div>
         </div>
 
@@ -1233,14 +1319,44 @@ export default function DietItemsReceivedPage() {
                   <tr style={{ backgroundColor: '#f1f5f9', color: '#334155', borderBottom: '2px solid #cbd5e1', textAlign: 'left' }}>
                     <th style={{ padding: '0.75rem 0.6rem', textAlign: 'center', width: '45px' }}>S.No</th>
                     <th style={{ padding: '0.75rem 1rem' }}>Food Item Name (பொருள் பெயர்)</th>
-                    <th style={{ padding: '0.75rem 0.75rem', textAlign: 'center' }}>Contractor</th>
-                    <th style={{ padding: '0.75rem 0.5rem', textAlign: 'center', width: '60px' }}>Unit</th>
-                    <th style={{ padding: '0.75rem 0.75rem', textAlign: 'right', backgroundColor: '#e2e8f0' }}>Required Qty<br /><span style={{ fontSize: '0.72rem', fontWeight: 400 }}>தேவை அளவு</span></th>
-                    <th style={{ padding: '0.75rem 0.75rem', textAlign: 'center', backgroundColor: '#eff6ff', color: '#1d4ed8' }}>Supplied / Received Qty *<br /><span style={{ fontSize: '0.72rem', fontWeight: 400 }}>வரப்பெற்ற அளவு</span></th>
-                    <th style={{ padding: '0.75rem 0.75rem', textAlign: 'center', backgroundColor: '#fef2f2', color: '#b91c1c' }}>Wastage Qty<br /><span style={{ fontSize: '0.72rem', fontWeight: 400 }}>கழிவு அளவு</span></th>
-                    <th style={{ padding: '0.75rem 0.75rem', textAlign: 'right', backgroundColor: '#ecfdf5', color: '#047857' }}>Net Accepted Qty<br /><span style={{ fontSize: '0.72rem', fontWeight: 400 }}>ஏற்கப்பட்ட அளவு</span></th>
-                    <th style={{ padding: '0.75rem 0.75rem', textAlign: 'right', backgroundColor: '#fefce8', color: '#a16207' }}>Approved Rate ₹<br /><span style={{ fontSize: '0.72rem', fontWeight: 400 }}>ஒப்பந்த விலை ₹</span></th>
-                    <th style={{ padding: '0.75rem 0.75rem', textAlign: 'right', backgroundColor: '#f0fdf4', color: '#15803d' }}>Total Amount ₹<br /><span style={{ fontSize: '0.72rem', fontWeight: 400 }}>மொத்த தொகை ₹</span></th>
+                    <th style={{ padding: '0.75rem 0.75rem', textAlign: 'center' }}>
+                      Contractor<br />
+                      <span style={{ fontSize: '0.68rem', backgroundColor: '#e2e8f0', color: '#475569', padding: '1px 5px', borderRadius: '3px', fontWeight: 700 }}>⚡ Auto</span>
+                    </th>
+                    <th style={{ padding: '0.75rem 0.5rem', textAlign: 'center', width: '60px' }}>
+                      Unit<br />
+                      <span style={{ fontSize: '0.68rem', backgroundColor: '#e2e8f0', color: '#475569', padding: '1px 5px', borderRadius: '3px', fontWeight: 700 }}>⚡ Auto</span>
+                    </th>
+                    <th style={{ padding: '0.75rem 0.75rem', textAlign: 'right', backgroundColor: '#e2e8f0' }}>
+                      Required Qty<br />
+                      <span style={{ fontSize: '0.72rem', fontWeight: 500 }}>தேவை அளவு </span>
+                      <span style={{ fontSize: '0.68rem', backgroundColor: '#cbd5e1', color: '#1e293b', padding: '1px 5px', borderRadius: '3px', fontWeight: 700 }}>⚡ Auto</span>
+                    </th>
+                    <th style={{ padding: '0.75rem 0.75rem', textAlign: 'center', backgroundColor: '#eff6ff', color: '#1d4ed8', borderLeft: '2px solid #3b82f6', borderRight: '2px solid #3b82f6' }}>
+                      Supplied / Received Qty *<br />
+                      <span style={{ fontSize: '0.72rem', fontWeight: 700 }}>வரப்பெற்ற அளவு </span>
+                      <span style={{ fontSize: '0.68rem', backgroundColor: '#2563eb', color: '#ffffff', padding: '1px 6px', borderRadius: '3px', fontWeight: 800 }}>✍️ Entry</span>
+                    </th>
+                    <th style={{ padding: '0.75rem 0.75rem', textAlign: 'center', backgroundColor: '#fef2f2', color: '#b91c1c' }}>
+                      Wastage Qty<br />
+                      <span style={{ fontSize: '0.72rem', fontWeight: 500 }}>கழிவு அளவு </span>
+                      <span style={{ fontSize: '0.68rem', backgroundColor: '#fee2e2', color: '#991b1b', padding: '1px 5px', borderRadius: '3px', fontWeight: 700 }}>⚡ Auto (0)</span>
+                    </th>
+                    <th style={{ padding: '0.75rem 0.75rem', textAlign: 'right', backgroundColor: '#ecfdf5', color: '#047857' }}>
+                      Net Accepted Qty<br />
+                      <span style={{ fontSize: '0.72rem', fontWeight: 500 }}>ஏற்கப்பட்ட அளவு </span>
+                      <span style={{ fontSize: '0.68rem', backgroundColor: '#d1fae5', color: '#065f46', padding: '1px 5px', borderRadius: '3px', fontWeight: 700 }}>⚡ Auto Calc</span>
+                    </th>
+                    <th style={{ padding: '0.75rem 0.75rem', textAlign: 'right', backgroundColor: '#fefce8', color: '#a16207' }}>
+                      Approved Rate ₹<br />
+                      <span style={{ fontSize: '0.72rem', fontWeight: 500 }}>ஒப்பந்த விலை ₹ </span>
+                      <span style={{ fontSize: '0.68rem', backgroundColor: '#fef08a', color: '#854d0e', padding: '1px 5px', borderRadius: '3px', fontWeight: 700 }}>⚡ Auto Rate</span>
+                    </th>
+                    <th style={{ padding: '0.75rem 0.75rem', textAlign: 'right', backgroundColor: '#f0fdf4', color: '#15803d' }}>
+                      Total Amount ₹<br />
+                      <span style={{ fontSize: '0.72rem', fontWeight: 500 }}>மொத்த தொகை ₹ </span>
+                      <span style={{ fontSize: '0.68rem', backgroundColor: '#bbf7d0', color: '#14532d', padding: '1px 5px', borderRadius: '3px', fontWeight: 700 }}>⚡ Auto Calc</span>
+                    </th>
                     <th style={{ padding: '0.75rem 0.75rem', textAlign: 'center' }}>Remarks</th>
                   </tr>
                 </thead>
@@ -1273,59 +1389,64 @@ export default function DietItemsReceivedPage() {
                           )}
                         </td>
 
-                        {/* Contractor */}
+                        {/* Contractor (Auto-filled) */}
                         <td style={{ padding: '0.65rem 0.75rem', textAlign: 'center' }}>
                           <span style={{
                             display: 'inline-block',
                             backgroundColor: '#f1f5f9',
-                            color: '#334155',
-                            padding: '0.2rem 0.5rem',
+                            color: '#1e293b',
+                            padding: '0.2rem 0.55rem',
                             borderRadius: '4px',
                             fontWeight: 700,
-                            fontSize: '0.78rem'
+                            fontSize: '0.8rem',
+                            border: '1px solid #cbd5e1'
                           }}>
                             {`C-${item.contractorId}`}
                           </span>
-                          <div style={{ fontSize: '0.72rem', color: '#64748b', marginTop: '2px' }}>
+                          <div style={{ fontSize: '0.72rem', color: '#64748b', marginTop: '2px', fontWeight: 600 }}>
                             {contractor?.name ? contractor.name.split(' ')[0] : (item.contractorName || '')}
                           </div>
                         </td>
 
-                        {/* Unit */}
-                        <td style={{ padding: '0.65rem 0.5rem', textAlign: 'center', fontWeight: 600, color: '#475569' }}>
-                          {item.unit}
+                        {/* Unit (Auto-filled) */}
+                        <td style={{ padding: '0.65rem 0.5rem', textAlign: 'center', fontWeight: 700, color: '#475569' }}>
+                          <span style={{ backgroundColor: '#f8fafc', padding: '2px 6px', borderRadius: '4px', border: '1px solid #e2e8f0', fontSize: '0.8rem' }}>
+                            {item.unit}
+                          </span>
                         </td>
 
-                        {/* Required Qty (Auto calculated) */}
-                        <td style={{ padding: '0.65rem 0.75rem', textAlign: 'right', fontWeight: 600, color: '#334155', backgroundColor: '#f8fafc' }}>
-                          {item.requiredQty > 0 ? item.requiredQty.toFixed(2) : '—'}
+                        {/* Required Qty (Auto calculated from patient diet) */}
+                        <td style={{ padding: '0.65rem 0.75rem', textAlign: 'right', fontWeight: 700, color: '#334155', backgroundColor: '#f8fafc' }}>
+                          {item.requiredQty > 0 ? Number(item.requiredQty).toFixed(2) : '—'}
                         </td>
 
-                        {/* Supplied / Received Qty (Input) */}
-                        <td style={{ padding: '0.45rem 0.5rem', textAlign: 'center', backgroundColor: '#eff6ff' }}>
+                        {/* Supplied / Received Qty * (USER ENTRY ONLY - Blue border) */}
+                        <td style={{ padding: '0.45rem 0.5rem', textAlign: 'center', backgroundColor: '#eff6ff', borderLeft: '2px solid #bfdbfe', borderRight: '2px solid #bfdbfe' }}>
                           <input
                             type="number"
                             step="0.01"
                             min="0"
                             disabled={isLocked}
+                            placeholder="0.00"
                             value={item.suppliedQty !== undefined ? item.suppliedQty : ''}
                             onChange={(e) => handleItemValueChange(item.itemId, 'suppliedQty', e.target.value)}
                             style={{
-                              width: '90px',
-                              padding: '0.35rem 0.5rem',
+                              width: '95px',
+                              padding: '0.4rem 0.5rem',
                               textAlign: 'right',
                               borderRadius: '6px',
-                              border: '1px solid #bfdbfe',
+                              border: isLocked ? '1px solid #cbd5e1' : '2px solid #2563eb',
                               backgroundColor: isLocked ? '#f1f5f9' : '#ffffff',
                               color: isLocked ? '#64748b' : '#1e3a8a',
-                              fontWeight: 700,
-                              fontSize: '0.88rem',
-                              outline: 'none'
+                              fontWeight: 800,
+                              fontSize: '0.92rem',
+                              outline: 'none',
+                              boxShadow: isLocked ? 'none' : '0 1px 4px rgba(37,99,235,0.2)'
                             }}
                           />
                         </td>
 
-                        {/* Wastage Qty (Input) */}
+                        {/* Wastage Qty (Auto-filled 0 default, editable) */}
                         <td style={{ padding: '0.45rem 0.5rem', textAlign: 'center', backgroundColor: '#fef2f2' }}>
                           <input
                             type="number"
@@ -1335,52 +1456,50 @@ export default function DietItemsReceivedPage() {
                             value={item.wastageQty !== undefined ? item.wastageQty : 0}
                             onChange={(e) => handleItemValueChange(item.itemId, 'wastageQty', e.target.value)}
                             style={{
-                              width: '80px',
+                              width: '75px',
                               padding: '0.35rem 0.5rem',
                               textAlign: 'right',
                               borderRadius: '6px',
-                              border: '1px solid #fecaca',
+                              border: '1px solid #fca5a5',
                               backgroundColor: isLocked ? '#f1f5f9' : '#ffffff',
                               color: isLocked ? '#64748b' : '#b91c1c',
                               fontWeight: 700,
-                              fontSize: '0.88rem',
+                              fontSize: '0.86rem',
                               outline: 'none'
                             }}
                           />
                         </td>
 
-                        {/* Net Accepted Qty (Supplied - Wastage) */}
+                        {/* Net Accepted Qty (Auto calculated: Supplied - Wastage) */}
                         <td style={{ padding: '0.65rem 0.75rem', textAlign: 'right', fontWeight: 800, color: '#047857', backgroundColor: '#ecfdf5' }}>
-                          {item.netAcceptedQty !== undefined ? item.netAcceptedQty.toFixed(2) : '0.00'}
+                          {item.suppliedQty !== '' && item.suppliedQty !== undefined
+                            ? Number(item.netAcceptedQty || 0).toFixed(2)
+                            : <span style={{ color: '#94a3b8' }}>—</span>}
                         </td>
 
-                        {/* Approved Rate ₹ */}
-                        <td style={{ padding: '0.45rem 0.5rem', textAlign: 'right', backgroundColor: '#fefce8' }}>
-                          <input
-                            type="number"
-                            step="0.01"
-                            min="0"
-                            disabled={isLocked}
-                            value={item.approvedRate !== undefined ? item.approvedRate : 0}
-                            onChange={(e) => handleItemValueChange(item.itemId, 'approvedRate', e.target.value)}
-                            style={{
-                              width: '85px',
-                              padding: '0.35rem 0.5rem',
-                              textAlign: 'right',
-                              borderRadius: '6px',
-                              border: '1px solid #fef08a',
-                              backgroundColor: isLocked ? '#f1f5f9' : '#ffffff',
-                              color: isLocked ? '#64748b' : '#854d0e',
-                              fontWeight: 700,
-                              fontSize: '0.88rem',
-                              outline: 'none'
-                            }}
-                          />
+                        {/* Approved Rate ₹ (Auto-filled tender rate - Read-only badge) */}
+                        <td style={{ padding: '0.65rem 0.75rem', textAlign: 'right', backgroundColor: '#fefce8' }}>
+                          <span style={{
+                            display: 'inline-block',
+                            backgroundColor: '#fef08a',
+                            color: '#713f12',
+                            padding: '0.2rem 0.55rem',
+                            borderRadius: '4px',
+                            fontWeight: 800,
+                            fontSize: '0.86rem',
+                            border: '1px solid #fde047'
+                          }}>
+                            ₹ {Number(item.approvedRate || 0).toFixed(2)}
+                          </span>
                         </td>
 
-                        {/* Total Amount ₹ (Net Accepted * Approved Rate) */}
+                        {/* Total Amount ₹ (Auto calculated: Net Accepted * Approved Rate) */}
                         <td style={{ padding: '0.65rem 0.75rem', textAlign: 'right', fontWeight: 800, color: '#15803d', backgroundColor: '#f0fdf4' }}>
-                          ₹ {item.totalAmount ? item.totalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '0.00'}
+                          {item.suppliedQty !== '' && item.suppliedQty !== undefined && item.totalAmount > 0 ? (
+                            `₹ ${Number(item.totalAmount).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+                          ) : (
+                            <span style={{ color: '#94a3b8' }}>₹ 0.00</span>
+                          )}
                         </td>
 
                         {/* Remarks */}
