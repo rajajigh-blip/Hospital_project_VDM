@@ -340,10 +340,13 @@ export default function FoodItemSupplierModal({
 
   // Row-level Save: "Save => Auto Lock"
   const handleSaveItem = async (itemId) => {
-    const updatedItems = items.map(it =>
-      it.itemId === itemId ? { ...it, isLocked: true } : it
-    );
+    // Save row item and auto-lock the page
+    const updatedItems = items.map(it => ({ ...it, isLocked: true }));
     setItems(updatedItems);
+    setIsLocked(true);
+    try {
+      localStorage.setItem('gh_diet_items_locked', 'true');
+    } catch (e) {}
     saveStoredDietItems(updatedItems);
     if (onAssignmentsUpdated) {
       onAssignmentsUpdated(updatedItems, contractors);
@@ -450,9 +453,14 @@ export default function FoodItemSupplierModal({
   };
 
   const handleSaveAll = async (overrideLocked) => {
+    // Save changes and auto-lock: "FIRST LOCK, AFTER SAVE AUTO-LOCK, TO CHANGE UNLOCK NEEDED"
     const lockVal = typeof overrideLocked === 'boolean' ? overrideLocked : true;
     const itemsToSave = items.map(it => ({ ...it, isLocked: lockVal }));
     setItems(itemsToSave);
+    setIsLocked(lockVal);
+    try {
+      localStorage.setItem('gh_diet_items_locked', lockVal ? 'true' : 'false');
+    } catch (e) {}
     saveStoredContractors(contractors);
     saveStoredDietItems(itemsToSave);
     if (onAssignmentsUpdated) {
@@ -478,8 +486,8 @@ export default function FoodItemSupplierModal({
   };
 
   const handleToggleLock = async () => {
-    if (isLocked || items.some(i => i.isLocked)) {
-      // User wants to open the lock -> Trigger OTP verification for rajaji.gh@gmail.com
+    if (isLocked) {
+      // Page is locked -> User clicks Unlock to make changes
       setOtpInput('');
       setOtpError('');
       setShowOtpModal(true);
@@ -487,13 +495,13 @@ export default function FoodItemSupplierModal({
         handleRequestOtp();
       }
     } else {
-      // Lock all items
+      // Page is unlocked -> User clicks Lock to protect items
       await handleSaveAll(true);
       setIsLocked(true);
       try {
         localStorage.setItem('gh_diet_items_locked', 'true');
       } catch (e) {}
-      setSaveSuccessMsg('🔒 அனைத்து உணவுப் பொருட்களும் பூட்டப்பட்டன! (Locked successfully!)');
+      setSaveSuccessMsg('🔒 Locked successfully!');
       setTimeout(() => setSaveSuccessMsg(''), 4000);
     }
   };
@@ -1074,21 +1082,30 @@ export default function FoodItemSupplierModal({
 
                   <button
                     type="button"
-                    onClick={() => handleSaveAll()}
+                    disabled={isLocked}
+                    onClick={() => {
+                      if (isLocked) {
+                        alert('இந்த பிரிவு லாக் செய்யப்பட்டுள்ளது இந்த லாக்கை ஓப்பன் செய்தால் மட்டுமே மாற்ற இயலும்');
+                        return;
+                      }
+                      handleSaveAll(true);
+                    }}
                     style={{
                       display: 'inline-flex',
                       alignItems: 'center',
                       gap: '0.4rem',
-                      backgroundColor: '#2563eb',
+                      backgroundColor: isLocked ? '#94a3b8' : '#2563eb',
                       color: 'white',
                       border: 'none',
                       padding: '0.5rem 1rem',
                       borderRadius: '6px',
                       fontWeight: 700,
                       fontSize: '0.9rem',
-                      cursor: 'pointer',
-                      boxShadow: '0 2px 4px rgba(37, 99, 235, 0.2)'
+                      cursor: isLocked ? 'not-allowed' : 'pointer',
+                      opacity: isLocked ? 0.65 : 1,
+                      boxShadow: isLocked ? 'none' : '0 2px 4px rgba(37, 99, 235, 0.2)'
                     }}
+                    title={isLocked ? "Unlock to save changes" : "Save Changes & Auto-Lock"}
                   >
                     <Save size={16} /> Save Changes
                   </button>
@@ -1326,7 +1343,7 @@ export default function FoodItemSupplierModal({
                     {items.map((item, idx) => {
                       const assignedContractor = contractors.find(c => c.code === item.contractorId);
                       const isContractor4or5 = item.contractorId === 4 || item.contractorId === 5;
-                      const rowLocked = item.isLocked ?? isLocked;
+                      const rowLocked = isLocked || (item.isLocked ?? true);
 
                       return (
                         <tr
@@ -1488,7 +1505,7 @@ export default function FoodItemSupplierModal({
                           {/* Action Column with Save => Auto Lock, Lock => OTP, and Delete */}
                           <td style={{ padding: '0.45rem 0.5rem', textAlign: 'center', border: '1px solid #e2e8f0', whiteSpace: 'nowrap' }}>
                             <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', justifyContent: 'center' }}>
-                              {/* 1. Red Save Button: Save => Auto Lock */}
+                              {/* 1. Save Button: Active when unlocked, Auto-Locks on Save */}
                               <button
                                 type="button"
                                 onClick={() => handleSaveItem(item.itemId)}
@@ -1509,19 +1526,19 @@ export default function FoodItemSupplierModal({
                                   boxShadow: rowLocked ? 'none' : '0 1px 2px rgba(225, 29, 72, 0.15)',
                                   transition: 'all 0.15s ease'
                                 }}
-                                title={rowLocked ? "Item is locked" : "Save => Auto Lock"}
+                                title={rowLocked ? "Locked - Unlock to save changes" : "Save changes & Auto-Lock"}
                               >
                                 <Save size={13} /> Save
                               </button>
 
-                              {/* 2. Green Lock Button: "This lock open=> rajaji.gh@gmail.com=>OTP next open this page all lock buttan" */}
+                              {/* 2. Lock / Unlock Button */}
                               <button
                                 type="button"
                                 onClick={() => handleRowLockClick(item)}
                                 style={{
-                                  backgroundColor: rowLocked ? '#f0fdf4' : '#f8fafc',
-                                  color: rowLocked ? '#16a34a' : '#475569',
-                                  border: rowLocked ? '1.5px solid #16a34a' : '1.5px solid #94a3b8',
+                                  backgroundColor: rowLocked ? '#fef2f2' : '#f0fdf4',
+                                  color: rowLocked ? '#dc2626' : '#16a34a',
+                                  border: rowLocked ? '1.5px solid #f87171' : '1.5px solid #16a34a',
                                   padding: '0.35rem 0.65rem',
                                   borderRadius: '6px',
                                   fontWeight: 700,
@@ -1530,13 +1547,13 @@ export default function FoodItemSupplierModal({
                                   display: 'inline-flex',
                                   alignItems: 'center',
                                   gap: '0.25rem',
-                                  boxShadow: rowLocked ? '0 1px 3px rgba(22, 163, 74, 0.2)' : 'none',
+                                  boxShadow: '0 1px 2px rgba(0, 0, 0, 0.05)',
                                   transition: 'all 0.15s ease'
                                 }}
-                                title={rowLocked ? "Open Lock via rajaji.gh@gmail.com OTP" : "Click to Lock this item"}
+                                title={rowLocked ? "Locked. Click to Unlock" : "Click to Lock"}
                               >
-                                {rowLocked ? <Lock size={13} color="#16a34a" /> : <Unlock size={13} />}
-                                <span>{rowLocked ? 'Lock' : 'Unlock'}</span>
+                                {rowLocked ? <Lock size={13} color="#dc2626" /> : <Unlock size={13} color="#16a34a" />}
+                                <span>{rowLocked ? 'Unlock' : 'Lock'}</span>
                               </button>
 
                               {/* 3. Delete Button */}
@@ -1834,29 +1851,40 @@ export default function FoodItemSupplierModal({
           </div>
           <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
 
-            {/* Save All Button */}
+            {/* Save All Button: Disabled when locked */}
             <button
               type="button"
-              onClick={() => handleSaveAll()}
+              disabled={isLocked}
+              onClick={() => {
+                if (isLocked) {
+                  alert('இந்த பிரிவு லாக் செய்யப்பட்டுள்ளது இந்த லாக்கை ஓப்பன் செய்தால் மட்டுமே மாற்ற இயலும்');
+                  setShowOtpModal(true);
+                  if (!otpSent) handleRequestOtp();
+                  return;
+                }
+                handleSaveAll(true);
+              }}
               style={{
                 display: 'inline-flex',
                 alignItems: 'center',
                 gap: '0.4rem',
-                backgroundColor: '#2563eb',
+                backgroundColor: isLocked ? '#94a3b8' : '#2563eb',
                 color: 'white',
                 border: 'none',
                 padding: '0.5rem 1.25rem',
                 borderRadius: '6px',
                 fontWeight: 700,
                 fontSize: '0.9rem',
-                cursor: 'pointer',
-                boxShadow: '0 2px 4px rgba(37, 99, 235, 0.25)'
+                cursor: isLocked ? 'not-allowed' : 'pointer',
+                opacity: isLocked ? 0.65 : 1,
+                boxShadow: isLocked ? 'none' : '0 2px 4px rgba(37, 99, 235, 0.25)'
               }}
+              title={isLocked ? "Unlock to save changes" : "Save All & Auto-Lock"}
             >
               <Save size={16} /> Save All
             </button>
 
-            {/* Cyan Lock Button matching user screenshot */}
+            {/* Cyan Unlock / Green Lock Button */}
             <button
               type="button"
               onClick={handleToggleLock}
@@ -1864,7 +1892,7 @@ export default function FoodItemSupplierModal({
                 display: 'inline-flex',
                 alignItems: 'center',
                 gap: '0.45rem',
-                backgroundColor: isLocked ? '#0284c7' : '#00a2ed',
+                backgroundColor: isLocked ? '#0284c7' : '#059669',
                 color: '#ffffff',
                 border: 'none',
                 padding: '0.5rem 1.4rem',
@@ -1872,7 +1900,7 @@ export default function FoodItemSupplierModal({
                 fontWeight: 800,
                 fontSize: '0.95rem',
                 cursor: 'pointer',
-                boxShadow: '0 3px 8px rgba(0, 162, 237, 0.45)',
+                boxShadow: isLocked ? '0 3px 8px rgba(2, 132, 199, 0.45)' : '0 3px 8px rgba(5, 150, 105, 0.45)',
                 transition: 'all 0.15s ease'
               }}
               title={isLocked ? 'Click to Unlock and edit items' : 'Click to Lock items and prevent accidental changes'}
