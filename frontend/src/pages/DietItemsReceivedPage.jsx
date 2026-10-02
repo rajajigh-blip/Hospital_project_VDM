@@ -138,6 +138,7 @@ export default function DietItemsReceivedPage() {
   const [loading, setLoading] = useState(true);
   const [saveSuccessMsg, setSaveSuccessMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
+  const [dietCounts, setDietCounts] = useState({ diet: 0, egg: 0 });
 
   // OTP Modal State for rajaji.gh@gmail.com
   const [showUnlockOtpModal, setShowUnlockOtpModal] = useState(false);
@@ -177,6 +178,125 @@ export default function DietItemsReceivedPage() {
     return dStr;
   };
 
+  // Build exact items list matching the Contractor-Wise Diet Requirement sheet (Image 2)
+  const buildDietRequirementItems = (dateStr, totalDiet, totalEgg) => {
+    const storedDietItems = getStoredDietItems();
+
+    let excludedIds = [];
+    const rawExcluded = localStorage.getItem(`gh_diet_excluded_items_${dateStr}`);
+    if (rawExcluded) {
+      try {
+        const parsed = JSON.parse(rawExcluded);
+        if (Array.isArray(parsed)) excludedIds = parsed;
+      } catch (e) {}
+    }
+
+    const allMasterCalculatedItems = calculateDietSupplies(totalDiet, totalEgg, storedDietItems);
+    const baseCalculatedItems = allMasterCalculatedItems.filter(item => !excludedIds.includes(item.itemId));
+
+    const chilliSets = getStoredChilliGrindingSets(dateStr);
+    let chilliCalculatedItems = [];
+    if (chilliSets > 0) {
+      const chilliSupplies = calculateChilliGrindingSupplies(chilliSets);
+      chilliCalculatedItems = chilliSupplies.items.map(ci => ({
+        slNo: ci.itemId,
+        itemId: ci.itemId,
+        serialNo: ci.serialNo,
+        contractorId: ci.contractorId,
+        contractorCode: ci.contractorCode,
+        contractorName: ci.contractorName,
+        itemName: ci.itemName,
+        itemNameEn: ci.itemNameEn,
+        perPersonQty: `${ci.totalQtyPerSet} Kg/set`,
+        wastageRate: ci.wastageQty > 0 ? (ci.wastageQty / ci.baseQty) : 0,
+        wastageFraction: ci.wastageQty > 0 ? ci.wastageQty.toFixed(3) : '—',
+        unit: ci.unit,
+        isEgg: false,
+        isChilliGrinding: true,
+        requiredFormatted: ci.requiredFormatted || ci.baseTotalFormatted,
+        wastageFormatted: ci.wastageTotalVal > 0 ? ci.wastageTotalVal.toFixed(3) : (ci.wastageFormatted && parseFloat(ci.wastageFormatted) > 0 ? ci.wastageFormatted : '—'),
+        supplyFormatted: ci.supplyFormatted,
+        requiredVal: ci.requiredVal || ci.baseTotalVal,
+        wastageVal: ci.wastageTotalVal || ci.wastageVal || 0,
+        supplyVal: ci.supplyVal,
+        requiredQty: ci.supplyFormatted,
+        roundedQty: ci.supplyFormatted
+      }));
+    }
+
+    const poriyalSel = getStoredPoriyalSelection(dateStr);
+    const poriyalSupply = calculatePoriyalSupplies(totalDiet, dateStr, poriyalSel);
+    const poriyalCalculatedItem = {
+      slNo: 998,
+      itemId: 998,
+      serialNo: 98,
+      contractorId: poriyalSupply.contractorCode,
+      contractorCode: poriyalSupply.contractorCode,
+      contractorName: poriyalSupply.contractorName,
+      itemName: poriyalSupply.itemName,
+      itemNameEn: poriyalSupply.itemNameEn,
+      head: 'பொறியல் காய்கறி',
+      perPersonQty: '0.100 Kg (100g)',
+      wastageRate: 0.0,
+      wastageFraction: '—',
+      unit: 'Kg',
+      isEgg: false,
+      isPoriyal: true,
+      approvedRate: poriyalSupply.rate,
+      rate: poriyalSupply.rate,
+      requiredFormatted: poriyalSupply.totalQtyFormatted,
+      wastageFormatted: '—',
+      supplyFormatted: poriyalSupply.totalQtyFormatted,
+      requiredVal: poriyalSupply.totalQty,
+      wastageVal: 0,
+      supplyVal: poriyalSupply.totalQty,
+      requiredQty: poriyalSupply.totalQtyFormatted,
+      roundedQty: poriyalSupply.totalQtyFormatted,
+      totalAmount: poriyalSupply.totalAmount
+    };
+
+    const allCalculatedItems = [...baseCalculatedItems, ...chilliCalculatedItems, poriyalCalculatedItem];
+
+    // Filter positive items (strictly matching Image 2 requirement sheet)
+    const positiveItems = allCalculatedItems.filter(item => {
+      if (!item) return false;
+      if (typeof item.supplyVal === 'number' && item.supplyVal > 0.00001) return true;
+      if (typeof item.requiredVal === 'number' && item.requiredVal > 0.00001) return true;
+      const rawQty = item.supplyFormatted || item.totalRequiredQty || item.totalQty || item.requiredFormatted || item.requiredQty || '0';
+      const parsed = parseFloat(String(rawQty).replace(/,/g, ''));
+      return !isNaN(parsed) && parsed > 0.00001;
+    });
+
+    return positiveItems.map((it, idx) => {
+      const isEggItem = it.isEgg === true || it.itemName === 'முட்டை' || it.itemNameEn === 'Egg' || it.itemId === 35;
+      const reqQtyNum = isEggItem ? totalEgg : (parseFloat(it.supplyFormatted || it.requiredFormatted || it.requiredQty || '0') || 0);
+      let rateNum = parseFloat(it.approvedRate || it.rate || 0) || 0;
+      if (rateNum === 0) {
+        rateNum = MASTER_APPROVED_RATES[it.itemName] || MASTER_APPROVED_RATES[it.itemNameEn] || 25.0;
+      }
+      const cid = (it.contractorId === 2 || String(it.contractorId) === '2') ? 2 : 1;
+      const cName = cid === 1 ? 'Srinivasan B' : 'Jamunali JM';
+
+      return {
+        itemId: it.itemId || (1000 + idx),
+        serialNo: idx + 1,
+        itemName: it.itemName,
+        itemNameEn: it.itemNameEn || '',
+        contractorId: cid,
+        contractorName: cName,
+        unit: it.unit || (isEggItem ? 'No' : 'Kg'),
+        requiredQty: reqQtyNum,
+        isEgg: isEggItem,
+        suppliedQty: '',
+        wastageQty: 0,
+        netAcceptedQty: 0,
+        approvedRate: rateNum,
+        totalAmount: 0,
+        remarks: it.head ? `Head: ${it.head}` : ''
+      };
+    });
+  };
+
   // Load items and daily calculated quantities
   useEffect(() => {
     loadReceivedDataForDate(selectedDate);
@@ -188,6 +308,31 @@ export default function DietItemsReceivedPage() {
     setSaveSuccessMsg('');
 
     try {
+      // Retrieve manual diet counts for the date to compute required quantities
+      let totalDiet = 0;
+      let totalEgg = 0;
+      const rawManual = localStorage.getItem(`gh_manual_diet_${dateStr}`);
+      if (rawManual) {
+        try {
+          const rows = JSON.parse(rawManual);
+          if (Array.isArray(rows)) {
+            totalDiet = rows.reduce((sum, r) => sum + (parseInt(r.dietCount, 10) || 0), 0);
+            totalEgg = rows.reduce((sum, r) => sum + (parseInt(r.eggCount, 10) || 0), 0);
+          }
+        } catch (e) {}
+      }
+
+      // If counts were 0, use defaults from DEFAULT_MANUAL_DIET_ROWS
+      if (totalDiet === 0) {
+        totalDiet = DEFAULT_MANUAL_DIET_ROWS.reduce((sum, r) => sum + (r.dietCount || 0), 0);
+        totalEgg = DEFAULT_MANUAL_DIET_ROWS.reduce((sum, r) => sum + (r.eggCount || 0), 0);
+      }
+
+      setDietCounts({ diet: totalDiet, egg: totalEgg });
+
+      // Generate the fresh items matching the Contractor Diet Requirement sheet (Image 2)
+      const freshItems = buildDietRequirementItems(dateStr, totalDiet, totalEgg);
+
       // 1. Check if backend already has a saved record for this date
       let savedRecord = null;
       try {
@@ -214,7 +359,7 @@ export default function DietItemsReceivedPage() {
         }
       }
 
-      // If we have saved data, restore it with auto-healed approved rates
+      // If we have saved data, merge previously entered supplied/wastage quantities with fresh requirement items
       if (savedRecord && savedRecord.dataJson) {
         let parsedList = [];
         try {
@@ -224,30 +369,33 @@ export default function DietItemsReceivedPage() {
         }
 
         if (Array.isArray(parsedList) && parsedList.length > 0) {
-          const healedList = parsedList.map(it => {
-            let rate = parseFloat(it.approvedRate || it.rate || 0);
-            if (rate === 0) {
-              rate = MASTER_APPROVED_RATES[it.itemName] || MASTER_APPROVED_RATES[it.itemNameEn] || 25.0;
-            }
-            const cid = (it.contractorId === 2 || String(it.contractorId) === '2') ? 2 : 1;
-            const cName = cid === 1 ? 'Srinivasan B' : 'Jamunali JM';
-            const supVal = it.suppliedQty !== undefined && it.suppliedQty !== '' ? it.suppliedQty : '';
-            const numSup = supVal === '' ? 0 : (parseFloat(supVal) || 0);
-            const numWst = parseFloat(it.wastageQty) || 0;
-            const netQty = supVal === '' ? 0 : Math.max(0, parseFloat((numSup - numWst).toFixed(3)));
-            const totAmt = parseFloat((netQty * rate).toFixed(2));
-            return {
-              ...it,
-              contractorId: cid,
-              contractorName: cName,
-              approvedRate: rate,
-              suppliedQty: supVal,
-              wastageQty: it.wastageQty !== undefined ? it.wastageQty : 0,
-              netAcceptedQty: netQty,
-              totalAmount: totAmt
-            };
+          const savedMap = {};
+          parsedList.forEach(s => {
+            if (s.itemName) savedMap[s.itemName] = s;
+            if (s.itemNameEn) savedMap[s.itemNameEn] = s;
           });
-          setItemsData(healedList);
+
+          const mergedList = freshItems.map(it => {
+            const saved = savedMap[it.itemName] || savedMap[it.itemNameEn];
+            if (saved) {
+              const supVal = saved.suppliedQty !== undefined && saved.suppliedQty !== '' ? saved.suppliedQty : '';
+              const numSup = supVal === '' ? 0 : (parseFloat(supVal) || 0);
+              const numWst = parseFloat(saved.wastageQty) || 0;
+              const netQty = supVal === '' ? 0 : Math.max(0, parseFloat((numSup - numWst).toFixed(3)));
+              const totAmt = parseFloat((netQty * it.approvedRate).toFixed(2));
+              return {
+                ...it,
+                suppliedQty: supVal,
+                wastageQty: saved.wastageQty !== undefined ? saved.wastageQty : 0,
+                netAcceptedQty: netQty,
+                totalAmount: totAmt,
+                remarks: saved.remarks || it.remarks || ''
+              };
+            }
+            return it;
+          });
+
+          setItemsData(mergedList);
           setIsLocked(!!savedRecord.isLocked);
           if (savedRecord.receivedBy) setReceivedBy(savedRecord.receivedBy);
           setLoading(false);
@@ -255,104 +403,7 @@ export default function DietItemsReceivedPage() {
         }
       }
 
-      // If no saved data for this date, compute from diet calculations
-      // Retrieve manual diet counts for the date to compute required quantities
-      let totalDiet = 0;
-      let totalEgg = 0;
-      const rawManual = localStorage.getItem(`gh_manual_diet_${dateStr}`);
-      if (rawManual) {
-        try {
-          const rows = JSON.parse(rawManual);
-          if (Array.isArray(rows)) {
-            totalDiet = rows.reduce((sum, r) => sum + (parseInt(r.dietCount, 10) || 0), 0);
-            totalEgg = rows.reduce((sum, r) => sum + (parseInt(r.eggCount, 10) || 0), 0);
-          }
-        } catch (e) {}
-      }
-
-      // If counts were 0, use defaults from DEFAULT_MANUAL_DIET_ROWS
-      if (totalDiet === 0) {
-        totalDiet = DEFAULT_MANUAL_DIET_ROWS.reduce((sum, r) => sum + (r.dietCount || 0), 0);
-        totalEgg = DEFAULT_MANUAL_DIET_ROWS.reduce((sum, r) => sum + (r.eggCount || 0), 0);
-      }
-
-      const masterDietItems = getStoredDietItems();
-      const calculatedSupplies = calculateDietSupplies(totalDiet, totalEgg, masterDietItems);
-
-      // Check chilli grinding items
-      const chilliSets = getStoredChilliGrindingSets(dateStr);
-      let chilliItemsList = [];
-      if (chilliSets > 0) {
-        const chilliSupplies = calculateChilliGrindingSupplies(chilliSets);
-        chilliItemsList = chilliSupplies.items.map(ci => ({
-          itemId: ci.itemId,
-          serialNo: ci.serialNo,
-          itemName: ci.itemName,
-          itemNameEn: ci.itemNameEn,
-          contractorId: ci.contractorId,
-          contractorCode: ci.contractorCode,
-          contractorName: ci.contractorName,
-          unit: ci.unit,
-          perPersonQty: `${ci.totalQtyPerSet} Kg/set`,
-          requiredQty: parseFloat(ci.supplyFormatted || '0') || 0,
-          approvedRate: MASTER_APPROVED_RATES[ci.itemName] || MASTER_APPROVED_RATES[ci.itemNameEn] || 150.0,
-          isChilliGrinding: true
-        }));
-      }
-
-      // Check Poriyal Vegetable for the date (Head: பொறியல் காய்கறி - 0.100 Kg / 100g)
-      const poriyalSupply = calculatePoriyalSupplies(totalDiet, dateStr);
-      const poriyalCid = (poriyalSupply.contractorCode === 2 || String(poriyalSupply.contractorCode) === '2') ? 2 : 1;
-      const poriyalItem = {
-        itemId: poriyalSupply.itemId,
-        serialNo: poriyalSupply.serialNo,
-        itemName: poriyalSupply.itemName,
-        itemNameEn: poriyalSupply.itemNameEn,
-        contractorId: poriyalCid,
-        contractorName: poriyalCid === 1 ? 'Srinivasan B' : 'Jamunali JM',
-        unit: poriyalSupply.unit,
-        requiredQty: poriyalSupply.totalQty,
-        suppliedQty: '',
-        wastageQty: 0,
-        netAcceptedQty: 0,
-        approvedRate: poriyalSupply.rate || MASTER_APPROVED_RATES[poriyalSupply.itemName] || 19.0,
-        totalAmount: 0,
-        remarks: 'Head: பொறியல் காய்கறி (100g)'
-      };
-
-      // Combine standard items, chilli items and poriyal vegetable
-      // All fields auto-filled EXCEPT Supplied / Received Qty *
-      // Every item belongs to Contractor 1 (Srinivasan B) or Contractor 2 (Jamunali JM)
-      const combined = [...calculatedSupplies, ...chilliItemsList].map(it => {
-        const reqQtyNum = parseFloat(it.supplyFormatted || it.requiredQty || '0') || 0;
-        let rateNum = parseFloat(it.approvedRate || it.rate || 0) || 0;
-        if (rateNum === 0) {
-          rateNum = MASTER_APPROVED_RATES[it.itemName] || MASTER_APPROVED_RATES[it.itemNameEn] || 25.0;
-        }
-        const cid = (it.contractorId === 2 || String(it.contractorId) === '2') ? 2 : 1;
-        const cName = cid === 1 ? 'Srinivasan B' : 'Jamunali JM';
-
-        return {
-          itemId: it.itemId,
-          serialNo: it.serialNo || it.itemId,
-          itemName: it.itemName,
-          itemNameEn: it.itemNameEn || '',
-          contractorId: cid,
-          contractorName: cName,
-          unit: it.unit || 'Kg',
-          requiredQty: reqQtyNum,
-          suppliedQty: '',
-          wastageQty: 0,
-          netAcceptedQty: 0,
-          approvedRate: rateNum,
-          totalAmount: 0,
-          remarks: ''
-        };
-      });
-
-      combined.push(poriyalItem);
-
-      setItemsData(combined);
+      setItemsData(freshItems);
       setIsLocked(false);
     } catch (err) {
       console.error('Error loading diet received data', err);
@@ -360,6 +411,41 @@ export default function DietItemsReceivedPage() {
     } finally {
       setLoading(false);
     }
+  };
+
+  // 1-Click Sync to refresh items directly from Contractor Diet Requirement sheet
+  const handleSyncWithDietRequirement = (force = false) => {
+    if (isLocked && !force) return;
+    const fresh = buildDietRequirementItems(selectedDate, dietCounts.diet, dietCounts.egg);
+    const existingMap = {};
+    itemsData.forEach(it => {
+      if (it.itemName) existingMap[it.itemName] = it;
+      if (it.itemNameEn) existingMap[it.itemNameEn] = it;
+    });
+
+    const synced = fresh.map(req => {
+      const prev = existingMap[req.itemName] || existingMap[req.itemNameEn];
+      if (prev && prev.suppliedQty !== '' && prev.suppliedQty !== undefined) {
+        const supVal = prev.suppliedQty;
+        const wstVal = prev.wastageQty !== undefined ? prev.wastageQty : 0;
+        const numSup = parseFloat(supVal) || 0;
+        const numWst = parseFloat(wstVal) || 0;
+        const netQty = Math.max(0, parseFloat((numSup - numWst).toFixed(3)));
+        return {
+          ...req,
+          suppliedQty: supVal,
+          wastageQty: wstVal,
+          netAcceptedQty: netQty,
+          totalAmount: parseFloat((netQty * req.approvedRate).toFixed(2)),
+          remarks: prev.remarks || req.remarks || ''
+        };
+      }
+      return req;
+    });
+
+    setItemsData(synced);
+    setSaveSuccessMsg('✅ உணவுத் தேவைப் பதிவேட்டின்படி (Diet Requirement Sheet) பொருட்கள் வெற்றிகரமாக ஒத்திசைக்கப்பட்டன!');
+    setTimeout(() => setSaveSuccessMsg(''), 4000);
   };
 
   // Handle changes in supplied quantity, wastage, or approved rate
@@ -1134,6 +1220,77 @@ export default function DietItemsReceivedPage() {
             <span>{errorMsg}</span>
           </div>
         )}
+
+        {/* Prominent High-Visibility Diet & Egg Count Banner (பெரிய எழுத்தில் உணவு & முட்டை எண்ணிக்கை) */}
+        <div style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          flexWrap: 'wrap',
+          gap: '1rem',
+          backgroundColor: '#f8fafc',
+          border: '2px solid #0284c7',
+          borderRadius: '12px',
+          padding: '1rem 1.5rem',
+          marginBottom: '1.25rem',
+          boxShadow: '0 4px 12px rgba(2, 132, 199, 0.12)'
+        }}>
+          {/* Total Diet Patients in Very Large Bold Font */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
+            <div style={{ width: '48px', height: '48px', borderRadius: '10px', backgroundColor: '#e0f2fe', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.75rem' }}>
+              🍽️
+            </div>
+            <div>
+              <div style={{ fontSize: '0.82rem', fontWeight: 800, color: '#0369a1', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                மொத்த உணவு உண்ணும் நோயாளிகள் எண்ணிக்கை (TOTAL DIET PATIENTS)
+              </div>
+              <div style={{ fontSize: '2.5rem', fontWeight: 900, color: '#0284c7', lineHeight: 1.1, letterSpacing: '-0.5px' }}>
+                {dietCounts.diet} <span style={{ fontSize: '1.2rem', fontWeight: 700, color: '#075985' }}>நபர்கள் (Patients)</span>
+              </div>
+            </div>
+          </div>
+
+          {/* Total Eggs in Very Large Bold Font */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', borderLeft: '2.5px dashed #bae6fd', paddingLeft: '1.75rem' }}>
+            <div style={{ width: '48px', height: '48px', borderRadius: '10px', backgroundColor: '#fef3c7', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.75rem' }}>
+              🥚
+            </div>
+            <div>
+              <div style={{ fontSize: '0.82rem', fontWeight: 800, color: '#92400e', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                மொத்த முட்டை தேவை எண்ணிக்கை (TOTAL EGGS REQUIRED)
+              </div>
+              <div style={{ fontSize: '2.5rem', fontWeight: 900, color: '#b45309', lineHeight: 1.1, letterSpacing: '-0.5px' }}>
+                {dietCounts.egg} <span style={{ fontSize: '1.2rem', fontWeight: 700, color: '#92400e' }}>எண்ணிக்கை (Nos)</span>
+              </div>
+            </div>
+          </div>
+
+          {/* Sync Action Button */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+            <button
+              onClick={() => handleSyncWithDietRequirement(true)}
+              disabled={isLocked}
+              title="உணவுத் தேவைப் பதிவேட்டில் (Contractor Diet Requirement Sheet) உள்ள அசல் பொருட்கள் மற்றும் அளவுகளை அப்படியே இந்தத் திரையில் கொண்டுவரவும்"
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.5rem',
+                backgroundColor: isLocked ? '#f1f5f9' : '#0284c7',
+                color: isLocked ? '#94a3b8' : '#ffffff',
+                border: isLocked ? '1px solid #cbd5e1' : 'none',
+                borderRadius: '8px',
+                padding: '0.65rem 1.15rem',
+                fontSize: '0.9rem',
+                fontWeight: 800,
+                cursor: isLocked ? 'not-allowed' : 'pointer',
+                boxShadow: isLocked ? 'none' : '0 2px 6px rgba(2, 132, 199, 0.25)',
+                transition: 'all 0.15s ease'
+              }}
+            >
+              <span>🔄 Sync with Diet Requirement</span>
+            </button>
+          </div>
+        </div>
 
         {/* Contractor Tabs & Search Toolbar (Summary Cards completely removed per user request) */}
         <div style={{ backgroundColor: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '0.75rem 1rem', marginBottom: '1rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.75rem' }}>

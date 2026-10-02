@@ -557,7 +557,7 @@ export const DIET_ITEM_MASTER = [
     perPersonQty: 1,
     wastageRate: 0.0000,
     unit: 'No',
-    isEgg: false
+    isEgg: true
   }
 ];
 
@@ -570,7 +570,7 @@ export const DEFAULT_CONTRACTORS = [
 ];
 
 export const CONTRACTORS_VERSION = 'v3_srinivasan_jamunali';
-export const DIET_ITEMS_VERSION = 'v4_35_items_cleared_cnames';
+export const DIET_ITEMS_VERSION = 'v5_35_items_egg_fixed';
 
 export const getStoredContractors = () => {
   try {
@@ -615,13 +615,15 @@ export const getStoredDietItems = () => {
     const raw = localStorage.getItem('gh_diet_food_items_master');
     if (raw && version === DIET_ITEMS_VERSION) {
       const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        return parsed.map(it => (it.itemId === 35 || it.itemName === 'முட்டை' || it.itemNameEn === 'Egg') ? { ...it, isEgg: true } : it);
+      }
     }
   } catch (e) {
     console.error('Failed to parse gh_diet_food_items_master', e);
   }
 
-  // Auto-migrate to the new 35 items master
+  // Auto-migrate to the new 35 items master with egg fixed
   try {
     localStorage.setItem('gh_diet_food_items_master', JSON.stringify(DIET_ITEM_MASTER));
     localStorage.setItem('gh_diet_items_version', DIET_ITEMS_VERSION);
@@ -644,7 +646,8 @@ export const saveStoredDietItems = (items) => {
 export const calculateDietSupplies = (totalDietCount, totalEggCount, customItemsList = null) => {
   const items = (Array.isArray(customItemsList) && customItemsList.length > 0) ? customItemsList : getStoredDietItems();
   return items.map((item, idx) => {
-    const count = item.isEgg ? totalEggCount : totalDietCount;
+    const isEggItem = item.isEgg === true || item.itemName === 'முட்டை' || item.itemNameEn === 'Egg' || item.itemId === 35;
+    const count = isEggItem ? totalEggCount : totalDietCount;
     const qty = Number(item.perPersonQty) || 0;
     const required = count * qty;
     const wRate = Number(item.wastageRate) || 0;
@@ -657,6 +660,7 @@ export const calculateDietSupplies = (totalDietCount, totalEggCount, customItems
     return {
       slNo: idx + 1,
       ...item,
+      isEgg: isEggItem,
       count,
       requiredFormatted: isNoUnit ? Math.round(required).toString() : required.toFixed(3),
       wastageFraction: wastageFractionStr,

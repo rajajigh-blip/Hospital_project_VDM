@@ -3136,7 +3136,10 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
           };
           const displayName = customTitle || cObj.name || (String(cCode) === '1' ? 'Srinivasan B' : (String(cCode) === '2' ? 'Jamunali JM' : `Contractor ${cCode}`));
 
-          const rawItems = calculatedItems.filter(item => String(item.contractorId) === String(cCode) && isPositiveDietItem(item));
+          const rawItems = calculatedItems.filter(item => {
+            const cid = (item.contractorId === 2 || String(item.contractorId) === '2') ? 2 : 1;
+            return String(cid) === String(cCode) && isPositiveDietItem(item);
+          });
           const items = [...rawItems].sort((a, b) => {
             const rankA = getUnitRank(a.unit);
             const rankB = getUnitRank(b.unit);
@@ -3258,9 +3261,15 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                     >
                       📑 2-in-1 Both (1 & 2)
                     </button>
-                    {contractorsList.map((c) => {
+                    {[
+                      { code: 1, name: 'Srinivasan B' },
+                      { code: 2, name: 'Jamunali JM' }
+                    ].map((c) => {
                       const isAct = String(contractorModalTab) === String(c.code);
-                      const cCount = calculatedItems.filter(item => String(item.contractorId) === String(c.code) && isPositiveDietItem(item)).length;
+                      const cCount = calculatedItems.filter(item => {
+                        const cid = (item.contractorId === 2 || String(item.contractorId) === '2') ? 2 : 1;
+                        return cid === c.code && isPositiveDietItem(item);
+                      }).length;
                       return (
                         <button
                           key={c.code}
@@ -3276,7 +3285,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                             color: isAct ? '#ffffff' : '#1e293b'
                           }}
                         >
-                          📄 Contractor {c.code} ({c.name || 'Contractor ' + c.code}) [{cCount}]
+                          📄 Contractor {c.code} ({c.name}) [{cCount}]
                         </button>
                       );
                     })}
