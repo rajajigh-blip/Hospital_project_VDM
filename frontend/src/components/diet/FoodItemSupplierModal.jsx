@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import * as XLSX from 'xlsx';
-import { X, Plus, Trash2, RotateCcw, Check, Building2, Utensils, Printer, Save, Lock, Unlock, Mail, KeyRound, AlertCircle, RefreshCw, FileSpreadsheet, Package, Calendar, Clock, ShieldAlert, ShieldCheck } from 'lucide-react';
+import { X, Plus, Trash2, RotateCcw, Check, Building2, Utensils, Printer, Save, Lock, Unlock, Mail, KeyRound, AlertCircle, RefreshCw, FileSpreadsheet, Package, Calendar, Clock, ShieldAlert, ShieldCheck, FileText } from 'lucide-react';
 import {
   DEFAULT_CONTRACTORS,
   getStoredContractors,
@@ -1016,6 +1016,179 @@ export default function FoodItemSupplierModal({
     return items.filter(i => i.contractorId === code).length;
   };
 
+  // Export to Excel with Contractor-wise Grouping (1: Srinivasan B, 2: Jamunali JM, etc.)
+  const handleExportExcel = () => {
+    try {
+      const contractorOrder = [
+        { id: 1, name: 'Srinivasan B' },
+        { id: 2, name: 'Jamunali JM' },
+        { id: 3, name: 'Provisions Supplier' },
+        { id: 4, name: 'Contractor 4' },
+        { id: 5, name: 'Contractor 5' }
+      ];
+
+      const rows = [];
+      rows.push(['GOVT HOSPITAL VIRUDHACHALAM - DIET MANAGEMENT SYSTEM']);
+      rows.push(['Food Item – Supplier Assignment Report (Contractor-wise Grouping)']);
+      rows.push([`Generated Date: ${new Date().toLocaleDateString('en-IN')}`]);
+      rows.push([]);
+
+      contractorOrder.forEach((c) => {
+        const contractorItems = items.filter(it => it.contractorId === c.id);
+        if (contractorItems.length === 0) return;
+
+        rows.push([`==================================================`]);
+        rows.push([`CONTRACTOR: ${c.name} (Code: ${c.id}) - Total Items: ${contractorItems.length}`]);
+        rows.push([`==================================================`]);
+        rows.push(['S.No', 'Food Item Name (Tamil)', 'Food Item Name (English)', 'Approved Rate (₹)', 'Per Person Qty', 'Unit', 'Wastage Rate (%)']);
+
+        contractorItems.forEach((it, idx) => {
+          rows.push([
+            idx + 1,
+            it.itemName || '',
+            it.itemNameEn || '',
+            it.approvedRate || it.rate || 0,
+            it.perPersonQty || '',
+            it.unit || 'Kg',
+            it.wastageRate ? `${it.wastageRate}%` : 'Nil'
+          ]);
+        });
+        rows.push([]);
+      });
+
+      const ws = XLSX.utils.aoa_to_sheet(rows);
+      ws['!cols'] = [
+        { wch: 8 },
+        { wch: 32 },
+        { wch: 32 },
+        { wch: 18 },
+        { wch: 16 },
+        { wch: 10 },
+        { wch: 16 }
+      ];
+
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, 'Supplier_Assignments');
+      XLSX.writeFile(wb, `Food_Item_Supplier_Assignment_${new Date().toISOString().slice(0, 10)}.xlsx`);
+    } catch (err) {
+      console.error('Failed to export Excel:', err);
+      alert('Excel ஏற்றுமதி செய்வதில் பிழை ஏற்பட்டது: ' + err.message);
+    }
+  };
+
+  // Export to PDF with Contractor-wise Print Window
+  const handleExportPDF = () => {
+    try {
+      const contractorOrder = [
+        { id: 1, name: 'Srinivasan B' },
+        { id: 2, name: 'Jamunali JM' },
+        { id: 3, name: 'Provisions Supplier' },
+        { id: 4, name: 'Contractor 4' },
+        { id: 5, name: 'Contractor 5' }
+      ];
+
+      const printWindow = window.open('', '_blank', 'width=900,height=700');
+      if (!printWindow) {
+        alert('பாப்-அப் பிளாக் செய்யப்பட்டுள்ளது. தயவுசெய்து Pop-up-ஐ அனுமதிக்கவும்.');
+        return;
+      }
+
+      let contentHtml = `
+        <!DOCTYPE html>
+        <html>
+        <head>
+          <title>Food Item–Supplier Assignment Report</title>
+          <style>
+            body { font-family: 'Segoe UI', Arial, sans-serif; padding: 20px; color: #0f172a; margin: 0; }
+            .header-banner { text-align: center; border-bottom: 2px solid #0f3b8c; padding-bottom: 12px; margin-bottom: 20px; }
+            .header-banner h2 { margin: 0; color: #0f3b8c; font-size: 20px; font-weight: 800; }
+            .header-banner h3 { margin: 4px 0; color: #1e293b; font-size: 15px; }
+            .header-banner p { margin: 2px 0; color: #64748b; font-size: 12px; }
+            .contractor-section { margin-bottom: 25px; page-break-inside: avoid; }
+            .contractor-title { background: #0f3b8c; color: #ffffff; padding: 7px 14px; font-size: 14px; font-weight: 700; border-radius: 4px; display: flex; justify-content: space-between; }
+            table { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 12px; }
+            th { background-color: #f1f5f9; color: #1e293b; border: 1px solid #cbd5e1; padding: 6px 8px; font-weight: 700; text-align: left; }
+            td { border: 1px solid #e2e8f0; padding: 6px 8px; }
+            tr:nth-child(even) { background-color: #f8fafc; }
+            .text-center { text-align: center; }
+            .text-right { text-align: right; }
+            @media print {
+              body { padding: 10px; }
+              .no-print { display: none; }
+            }
+          </style>
+        </head>
+        <body>
+          <div class="header-banner">
+            <h2>அரசு மருத்துவமனை விருத்தாசலம் - உணவு மேலாண்மை திட்டம்</h2>
+            <h3>Food Item – Supplier Assignment Report (Contractor-wise Grouping)</h3>
+            <p>தேதி: ${new Date().toLocaleDateString('ta-IN')} | மொத்தம்: ${items.length} பொருட்கள்</p>
+          </div>
+      `;
+
+      contractorOrder.forEach((c) => {
+        const contractorItems = items.filter(it => it.contractorId === c.id);
+        if (contractorItems.length === 0) return;
+
+        contentHtml += `
+          <div class="contractor-section">
+            <div class="contractor-title">
+              <span>ஒப்பந்ததாரர்: ${c.name} (Code: ${c.id})</span>
+              <span>பொருட்கள்: ${contractorItems.length}</span>
+            </div>
+            <table>
+              <thead>
+                <tr>
+                  <th style="width: 40px;" class="text-center">வ.எண்</th>
+                  <th>பொருளின் பெயர் (தமிழ்)</th>
+                  <th>பொருளின் பெயர் (English)</th>
+                  <th style="width: 90px;" class="text-right">அங்கீகரிக்கப்பட்ட விலை (₹)</th>
+                  <th style="width: 80px;" class="text-center">ஒரு நபருக்கான அளவு</th>
+                  <th style="width: 60px;" class="text-center">அலகு</th>
+                  <th style="width: 70px;" class="text-center">கழிவு</th>
+                </tr>
+              </thead>
+              <tbody>
+        `;
+
+        contractorItems.forEach((it, idx) => {
+          contentHtml += `
+            <tr>
+              <td class="text-center">${idx + 1}</td>
+              <td style="font-weight: 600;">${it.itemName || ''}</td>
+              <td>${it.itemNameEn || ''}</td>
+              <td class="text-right">₹${Number(it.approvedRate || it.rate || 0).toFixed(2)}</td>
+              <td class="text-center">${it.perPersonQty || ''}</td>
+              <td class="text-center">${it.unit || 'Kg'}</td>
+              <td class="text-center">${it.wastageRate ? it.wastageRate + '%' : '—'}</td>
+            </tr>
+          `;
+        });
+
+        contentHtml += `
+              </tbody>
+            </table>
+          </div>
+        `;
+      });
+
+      contentHtml += `
+        </body>
+        </html>
+      `;
+
+      printWindow.document.write(contentHtml);
+      printWindow.document.close();
+      printWindow.focus();
+      setTimeout(() => {
+        printWindow.print();
+      }, 350);
+    } catch (err) {
+      console.error('Failed to export PDF:', err);
+      alert('PDF ஏற்றுமதி செய்வதில் பிழை ஏற்பட்டது: ' + err.message);
+    }
+  };
+
   return (
     <div
       style={{
@@ -1067,23 +1240,82 @@ export default function FoodItemSupplierModal({
               </div>
             </div>
           </div>
-          <button
-            onClick={onClose}
-            style={{
-              background: 'transparent',
-              border: 'none',
-              color: '#ffffff',
-              cursor: 'pointer',
-              padding: '0.4rem',
-              borderRadius: '6px',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center'
-            }}
-            title="Close"
-          >
-            <X size={22} />
-          </button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+            {/* PDF & EXCEL Export Buttons */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginRight: '0.5rem' }}>
+              <button
+                type="button"
+                onClick={handleExportPDF}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '0.35rem',
+                  backgroundColor: '#dc2626',
+                  color: '#ffffff',
+                  border: '1.5px solid #ef4444',
+                  padding: '0.42rem 0.85rem',
+                  borderRadius: '6px',
+                  fontWeight: 800,
+                  fontSize: '0.85rem',
+                  letterSpacing: '0.5px',
+                  cursor: 'pointer',
+                  boxShadow: '0 2px 4px rgba(220, 38, 38, 0.35)',
+                  transition: 'all 0.15s ease'
+                }}
+                onMouseOver={(e) => { e.currentTarget.style.backgroundColor = '#b91c1c'; }}
+                onMouseOut={(e) => { e.currentTarget.style.backgroundColor = '#dc2626'; }}
+                title="Export Contractor-wise Assignment to PDF"
+              >
+                <FileText size={16} />
+                PDF
+              </button>
+
+              <button
+                type="button"
+                onClick={handleExportExcel}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '0.35rem',
+                  backgroundColor: '#16a34a',
+                  color: '#ffffff',
+                  border: '1.5px solid #22c55e',
+                  padding: '0.42rem 0.85rem',
+                  borderRadius: '6px',
+                  fontWeight: 800,
+                  fontSize: '0.85rem',
+                  letterSpacing: '0.5px',
+                  cursor: 'pointer',
+                  boxShadow: '0 2px 4px rgba(22, 163, 74, 0.35)',
+                  transition: 'all 0.15s ease'
+                }}
+                onMouseOver={(e) => { e.currentTarget.style.backgroundColor = '#15803d'; }}
+                onMouseOut={(e) => { e.currentTarget.style.backgroundColor = '#16a34a'; }}
+                title="Export Contractor-wise Assignment to Excel"
+              >
+                <FileSpreadsheet size={16} />
+                EXCEL
+              </button>
+            </div>
+
+            <button
+              onClick={onClose}
+              style={{
+                background: 'transparent',
+                border: 'none',
+                color: '#ffffff',
+                cursor: 'pointer',
+                padding: '0.4rem',
+                borderRadius: '6px',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center'
+              }}
+              title="Close"
+            >
+              <X size={22} />
+            </button>
+          </div>
         </div>
 
         {/* Tab Navigation */}

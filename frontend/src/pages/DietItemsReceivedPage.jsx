@@ -828,218 +828,340 @@ export default function DietItemsReceivedPage({ isEmbedded = false, onBackToManu
     }
   };
 
-  // Filtered items based on contractor tab and search
+  // ── SORTING CONSTANTS ────────────────────────────────────────────────────────
+  // Category priority: Grinding(1) → Poriyal(2) → Vegetable(3) → Grocery(4) → Other(5)
+  const GRINDING_NAMES = ['மிளகாய் அறவை', 'கொத்தமல்லி அறவை', 'சீரகம் அறவை', 'மிளகு அறவை', 'வெந்தயம் அறவை', 'மஞ்சள் அறவை'];
+  const PORIYAL_NAMES  = ['பொறியல் காய்கறி', 'Poriyal Vegetable', 'பொறியல்'];
+  const VEGETABLE_NAMES = ['உருளைக்கிழங்கு', 'தக்காளி', 'பீன்ஸ்', 'கேரட்', 'வெங்காயம்', 'அவரைக்காய்', 'சௌசௌ', 'பீட்ரூட்', 'முருங்கைக்காய்', 'வாழைப்பழம்', 'முட்டை'];
+  const GROCERY_NAMES  = ['மஞ்சள்', 'துவரம் பருப்பு', 'மிளகு', 'சீரகம்', 'வெந்தயம்', 'ரவை', 'உப்பு', 'எண்ணெய்', 'கடலை எண்ணெய்', 'கறுப்பு உளுத்தம் பருப்பு', 'கொத்தமல்லி விதை', 'கடுகு', 'புளி', 'சோம்பு'];
+
+  const getCategoryOrder = (item) => {
+    const n = item.itemName || '';
+    if (item.isChilliGrinding || GRINDING_NAMES.some(x => n.includes(x))) return 1;
+    if (item.isPoriyal || PORIYAL_NAMES.some(x => n.includes(x))) return 2;
+    if (VEGETABLE_NAMES.some(x => n.includes(x)) || item.isEgg) return 3;
+    if (GROCERY_NAMES.some(x => n.includes(x))) return 4;
+    return 5;
+  };
+
+  // Unit priority: Kg(1) → Litre(2) → Nos(3) → Set(4) → Other(5)
+  const UNIT_SORT_ORDER = { kg: 1, litre: 2, lr: 2, ltr: 2, nos: 3, no: 3, set: 4 };
+  const getUnitOrder = (unit) => UNIT_SORT_ORDER[(unit || '').toLowerCase()] || 5;
+
+  // Unit colour coding for badge (screen + print)
+  const getUnitStyle = (unit) => {
+    const u = (unit || '').toLowerCase();
+    if (u === 'kg')                         return { color: '#1d4ed8', bg: '#dbeafe', border: '#93c5fd' };
+    if (u === 'litre' || u === 'lr' || u === 'ltr') return { color: '#047857', bg: '#d1fae5', border: '#6ee7b7' };
+    if (u === 'nos' || u === 'no')          return { color: '#c2410c', bg: '#ffedd5', border: '#fdba74' };
+    if (u === 'set')                        return { color: '#6d28d9', bg: '#ede9fe', border: '#c4b5fd' };
+    return { color: '#475569', bg: '#f1f5f9', border: '#cbd5e1' };
+  };
+
+  // Sort a flat item list: contractor → category → unit → item name (Tamil)
+  const sortItems = (items) => [...items].sort((a, b) => {
+    const dc = (a.contractorId || 99) - (b.contractorId || 99); if (dc !== 0) return dc;
+    const dcat = getCategoryOrder(a) - getCategoryOrder(b);      if (dcat !== 0) return dcat;
+    const du = getUnitOrder(a.unit) - getUnitOrder(b.unit);      if (du !== 0) return du;
+    return (a.itemName || '').localeCompare(b.itemName || '', 'ta');
+  });
+
+  // Filtered items based on contractor tab and search — SORTED
   const filteredItems = useMemo(() => {
-    return itemsData.filter(item => {
-      // Contractor tab filter
+    const base = itemsData.filter(item => {
       if (selectedContractorTab !== 'ALL') {
         const cId = parseInt(selectedContractorTab, 10);
         if (item.contractorId !== cId) return false;
       }
-
-      // Search filter
       if (searchTerm.trim()) {
         const term = searchTerm.toLowerCase();
-        const matchName = (item.itemName || '').toLowerCase().includes(term);
-        const matchEn = (item.itemNameEn || '').toLowerCase().includes(term);
-        const matchContractor = (item.contractorName || '').toLowerCase().includes(term);
-        if (!matchName && !matchEn && !matchContractor) return false;
+        if (!(item.itemName || '').toLowerCase().includes(term) &&
+            !(item.itemNameEn || '').toLowerCase().includes(term) &&
+            !(item.contractorName || '').toLowerCase().includes(term)) return false;
       }
-
       return true;
     });
+    return sortItems(base);
   }, [itemsData, selectedContractorTab, searchTerm]);
+
+  // Contractor-wise groups (for grouped table rendering and PDF)
+  const contractorGroups = useMemo(() => {
+    const map = new Map();
+    filteredItems.forEach(item => {
+      const cid = item.contractorId;
+      if (!map.has(cid)) map.set(cid, { contractorId: cid, contractorName: item.contractorName || `Contractor ${cid}`, items: [] });
+      map.get(cid).items.push(item);
+    });
+    return [...map.values()].sort((a, b) => (a.contractorId || 99) - (b.contractorId || 99));
+  }, [filteredItems]);
 
   // Summary Metrics for displayed items
   const summaryMetrics = useMemo(() => {
     const totalItems = filteredItems.length;
-    const totalSupplied = filteredItems.reduce((sum, it) => sum + (parseFloat(it.suppliedQty) || 0), 0);
-    const totalWastage = filteredItems.reduce((sum, it) => sum + (parseFloat(it.wastageQty) || 0), 0);
-    const totalNetAccepted = filteredItems.reduce((sum, it) => sum + (parseFloat(it.netAcceptedQty) || 0), 0);
-    const totalAmount = filteredItems.reduce((sum, it) => sum + (parseFloat(it.totalAmount) || 0), 0);
-
+    const totalSupplied     = filteredItems.reduce((s, it) => s + (parseFloat(it.suppliedQty) || 0), 0);
+    const totalWastage      = filteredItems.reduce((s, it) => s + (parseFloat(it.wastageQty) || 0), 0);
+    const totalNetAccepted  = filteredItems.reduce((s, it) => s + (parseFloat(it.netAcceptedQty) || 0), 0);
+    const totalAmount       = filteredItems.reduce((s, it) => s + (parseFloat(it.totalAmount) || 0), 0);
     return {
       totalItems,
-      totalSupplied: totalSupplied.toFixed(2),
-      totalWastage: totalWastage.toFixed(2),
+      totalSupplied:    totalSupplied.toFixed(2),
+      totalWastage:     totalWastage.toFixed(2),
       totalNetAccepted: totalNetAccepted.toFixed(2),
-      totalAmount: totalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+      totalAmount:      totalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
     };
   }, [filteredItems]);
 
   // Contractor Counts helper
-  const getContractorItemCount = (code) => {
-    return itemsData.filter(it => it.contractorId === code).length;
-  };
+  const getContractorItemCount = (code) => itemsData.filter(it => it.contractorId === code).length;
 
-  // --- PRINT / PDF EXPORT ---
+  // --- PRINT / PDF EXPORT — Landscape A4, Contractor-Grouped ─────────────────
   const handlePrintPdf = () => {
-    const doc = new jsPDF('p', 'mm', 'a4');
-    const pageWidth = doc.internal.pageSize.getWidth();
+    // Unit colour helper for PDF
+    const pdfUnitColor = (unit) => {
+      const u = (unit || '').toLowerCase();
+      if (u === 'kg')                                return [29, 78, 216];
+      if (u === 'litre' || u === 'lr' || u === 'ltr') return [4, 120, 87];
+      if (u === 'nos' || u === 'no')                 return [194, 65, 12];
+      if (u === 'set')                               return [109, 40, 217];
+      return [71, 85, 105];
+    };
 
-    // Header
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(14);
-    doc.setTextColor(15, 23, 42);
-    doc.text('GOVERNMENT HOSPITAL, VIRUDHACHALAM', pageWidth / 2, 15, { align: 'center' });
+    const doc = new jsPDF('l', 'mm', 'a4'); // Landscape A4
+    const pw = doc.internal.pageSize.getWidth();
+    const ph = doc.internal.pageSize.getHeight();
 
-    doc.setFontSize(11);
-    doc.setFont('helvetica', 'bold');
-    doc.setTextColor(30, 41, 59);
-    doc.text('DIET ITEMS RECEIVED REGISTER / DELIVERY CHALLAN', pageWidth / 2, 22, { align: 'center' });
+    // Page header helper (called on every page via didDrawPage)
+    const drawHeader = () => {
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(13);
+      doc.setTextColor(15, 23, 42);
+      doc.text('GOVERNMENT HOSPITAL, VIRUDHACHALAM', pw / 2, 12, { align: 'center' });
 
-    doc.setFontSize(9);
-    doc.setFont('helvetica', 'normal');
-    doc.setTextColor(71, 85, 105);
-    const filterDesc = selectedContractorTab === 'ALL'
-      ? 'All Contractors Combined'
-      : `Contractor ${selectedContractorTab}: ${contractors.find(c => c.code === parseInt(selectedContractorTab, 10))?.name || ''}`;
+      doc.setFontSize(10);
+      doc.setTextColor(30, 41, 59);
+      doc.text('DIET ITEMS RECEIVED REGISTER / DELIVERY CHALLAN', pw / 2, 19, { align: 'center' });
 
-    doc.text(`Date: ${formatDisplayDate(selectedDate)}    |    Section: ${filterDesc}    |    Received By: ${receivedBy}`, pageWidth / 2, 28, { align: 'center' });
+      doc.setFontSize(8.5);
+      doc.setFont('helvetica', 'normal');
+      doc.setTextColor(71, 85, 105);
+      const filterDesc = selectedContractorTab === 'ALL'
+        ? 'All Contractors Combined'
+        : `Contractor: ${contractors.find(c => c.code === parseInt(selectedContractorTab, 10))?.name || selectedContractorTab}`;
+      doc.text(`Date: ${formatDisplayDate(selectedDate)}   |   ${filterDesc}   |   Received By: ${receivedBy}`, pw / 2, 25, { align: 'center' });
 
-    doc.setDrawColor(203, 213, 225);
-    doc.line(14, 31, pageWidth - 14, 31);
+      doc.setDrawColor(203, 213, 225);
+      doc.line(12, 27, pw - 12, 27);
+    };
 
-    // Table
-    const tableData = filteredItems.map((it, idx) => [
-      idx + 1,
-      it.itemNameEn ? `${it.itemNameEn}\n(${it.itemName})` : it.itemName,
-      `C-${it.contractorId} (${(it.contractorName || '').split(' ')[0]})`,
-      it.unit,
-      it.requiredQty > 0 ? it.requiredQty.toFixed(2) : '—',
-      it.suppliedQty > 0 ? it.suppliedQty.toFixed(2) : '—',
-      it.wastageQty > 0 ? it.wastageQty.toFixed(2) : '0.00',
-      it.netAcceptedQty > 0 ? it.netAcceptedQty.toFixed(2) : '0.00',
-      it.approvedRate > 0 ? `Rs. ${it.approvedRate.toFixed(2)}` : '0.00',
-      it.totalAmount > 0 ? `Rs. ${it.totalAmount.toFixed(2)}` : '0.00'
-    ]);
+    drawHeader();
+    let startY = 30;
 
+    // Unit colour tracking for didParseCell
+    const unitColorMap = {};
+    let runningIdx = 0; // Global row index tracker
+
+    // Build table body for all contractor groups
+    const cols = ['S.No', 'Item Name (English)', 'Item Name (Tamil)', 'Unit', 'Req Qty', 'Supplied', 'Wastage', 'Net Accepted', 'Rate (₹)', 'Total (₹)'];
+
+    // Grand totals
+    const grandTotals = { supplied: 0, wastage: 0, net: 0, amount: 0 };
+
+    contractorGroups.forEach((grp, gi) => {
+      const grpTotal = { supplied: 0, wastage: 0, net: 0, amount: 0 };
+      const bodyRows = [];
+
+      grp.items.forEach((it, idx) => {
+        const rowIdx = runningIdx++;
+        unitColorMap[rowIdx] = it.unit;
+        grpTotal.supplied += parseFloat(it.suppliedQty) || 0;
+        grpTotal.wastage  += parseFloat(it.wastageQty)  || 0;
+        grpTotal.net      += parseFloat(it.netAcceptedQty) || 0;
+        grpTotal.amount   += parseFloat(it.totalAmount)  || 0;
+        bodyRows.push([
+          idx + 1,
+          it.itemNameEn || it.itemName,
+          it.itemName || '',
+          it.unit || '',
+          it.requiredQty > 0 ? it.requiredQty.toFixed(2) : '—',
+          it.suppliedQty > 0 ? it.suppliedQty.toFixed(2) : '—',
+          it.wastageQty  > 0 ? it.wastageQty.toFixed(2)  : '0.00',
+          it.netAcceptedQty > 0 ? it.netAcceptedQty.toFixed(2) : '0.00',
+          it.approvedRate > 0 ? `${it.approvedRate.toFixed(2)}` : '0.00',
+          it.totalAmount  > 0 ? `${it.totalAmount.toFixed(2)}`  : '0.00'
+        ]);
+      });
+
+      grandTotals.supplied += grpTotal.supplied;
+      grandTotals.wastage  += grpTotal.wastage;
+      grandTotals.net      += grpTotal.net;
+      grandTotals.amount   += grpTotal.amount;
+
+      // Sub-total row for this contractor
+      const subTotalRow = [
+        '',
+        `Sub-Total — ${grp.contractorName}`,
+        '', '', '',
+        grpTotal.supplied.toFixed(2),
+        grpTotal.wastage.toFixed(2),
+        grpTotal.net.toFixed(2),
+        '',
+        grpTotal.amount.toFixed(2)
+      ];
+
+      autoTable(doc, {
+        startY,
+        head: [[
+          { content: `Contractor: ${grp.contractorName}`, colSpan: cols.length, styles: { halign: 'center', fillColor: [30, 58, 138], textColor: [255,255,255], fontSize: 8.5, fontStyle: 'bold', cellPadding: 3 } }
+        ], cols],
+        body: bodyRows,
+        foot: [subTotalRow],
+        theme: 'grid',
+        headStyles: {
+          fillColor: [15, 23, 42],
+          textColor: [255, 255, 255],
+          fontSize: 7.5,
+          fontStyle: 'bold',
+          halign: 'center'
+        },
+        bodyStyles: { fontSize: 7, cellPadding: 1.8, textColor: [15, 23, 42] },
+        footStyles: {
+          fillColor: [219, 234, 254],
+          textColor: [30, 58, 138],
+          fontSize: 7.5,
+          fontStyle: 'bold'
+        },
+        columnStyles: {
+          0: { halign: 'center', cellWidth: 10 },
+          1: { halign: 'left',   cellWidth: 45 },
+          2: { halign: 'left',   cellWidth: 38 },
+          3: { halign: 'center', cellWidth: 14 },
+          4: { halign: 'right',  cellWidth: 18 },
+          5: { halign: 'right',  cellWidth: 18 },
+          6: { halign: 'right',  cellWidth: 16 },
+          7: { halign: 'right',  cellWidth: 20, fontStyle: 'bold' },
+          8: { halign: 'right',  cellWidth: 18 },
+          9: { halign: 'right',  cellWidth: 22, fontStyle: 'bold' }
+        },
+        didParseCell: (data) => {
+          // Colour the Unit column (col index 3) based on unit value
+          if (data.section === 'body' && data.column.index === 3) {
+            const [r, g, b] = pdfUnitColor(data.cell.text[0]);
+            data.cell.styles.textColor = [r, g, b];
+            data.cell.styles.fontStyle = 'bold';
+          }
+        },
+        didDrawPage: (data) => {
+          drawHeader();
+        }
+      });
+
+      startY = doc.lastAutoTable.finalY + (gi < contractorGroups.length - 1 ? 4 : 2);
+    });
+
+    // Grand Total row
     autoTable(doc, {
-      startY: 34,
-      head: [['S.No', 'Item Name', 'Contractor', 'Unit', 'Req Qty', 'Supplied', 'Wastage', 'Net Accepted', 'Rate (Rs.)', 'Total (Rs.)']],
-      body: tableData,
+      startY,
+      body: [[
+        '', 'GRAND TOTAL (All Contractors)', '', '', '',
+        grandTotals.supplied.toFixed(2),
+        grandTotals.wastage.toFixed(2),
+        grandTotals.net.toFixed(2),
+        '',
+        grandTotals.amount.toFixed(2)
+      ]],
       theme: 'grid',
-      headStyles: {
+      bodyStyles: {
         fillColor: [15, 23, 42],
         textColor: [255, 255, 255],
-        fontSize: 7.5,
-        fontStyle: 'bold',
-        halign: 'center'
-      },
-      bodyStyles: {
-        fontSize: 7,
-        cellPadding: 2,
-        textColor: [15, 23, 42]
-      },
-      columnStyles: {
-        0: { halign: 'center', cellWidth: 10 },
-        1: { halign: 'left', cellWidth: 42 },
-        2: { halign: 'center', cellWidth: 26 },
-        3: { halign: 'center', cellWidth: 12 },
-        4: { halign: 'right', cellWidth: 16 },
-        5: { halign: 'right', cellWidth: 16 },
-        6: { halign: 'right', cellWidth: 15 },
-        7: { halign: 'right', cellWidth: 18, fontStyle: 'bold' },
-        8: { halign: 'right', cellWidth: 16 },
-        9: { halign: 'right', cellWidth: 20, fontStyle: 'bold' }
-      },
-      foot: [[
-        '', 'Grand Total', '', '', '',
-        summaryMetrics.totalSupplied,
-        summaryMetrics.totalWastage,
-        summaryMetrics.totalNetAccepted,
-        '',
-        `Rs. ${summaryMetrics.totalAmount}`
-      ]],
-      footStyles: {
-        fillColor: [241, 245, 249],
-        textColor: [15, 23, 42],
-        fontSize: 7.5,
+        fontSize: 8,
         fontStyle: 'bold',
         halign: 'right'
       },
-      didDrawPage: (data) => {
-        // Signatures area on last page
-        const pageCount = doc.internal.getNumberOfPages();
-        if (data.pageNumber === pageCount) {
-          const finalY = Math.min(270, (data.cursor ? data.cursor.y : 220) + 18);
-          doc.setFontSize(8);
-          doc.setFont('helvetica', 'bold');
-          doc.setTextColor(30, 41, 59);
-
-          const col1 = 18;
-          const col2 = 60;
-          const col3 = 100;
-          const col4 = 140;
-          const col5 = 175;
-
-          doc.text('Received By / Cook', col1, finalY);
-          doc.text('Staff Nurse', col2, finalY);
-          doc.text('Diet Officer', col3, finalY);
-          doc.text('Office Supdt (OS)', col4, finalY);
-          doc.text('Superintendent', col5, finalY);
-
-          doc.setFont('helvetica', 'normal');
-          doc.setFontSize(7);
-          doc.setTextColor(100, 116, 139);
-          doc.text('(Signature / Date)', col1, finalY + 5);
-          doc.text('(Signature / Date)', col2, finalY + 5);
-          doc.text('(Signature / Date)', col3, finalY + 5);
-          doc.text('(Signature / Date)', col4, finalY + 5);
-          doc.text('(Signature / Date)', col5, finalY + 5);
-        }
+      columnStyles: {
+        0: { cellWidth: 10 },
+        1: { cellWidth: 45, halign: 'left' },
+        2: { cellWidth: 38 },
+        3: { cellWidth: 14 },
+        4: { cellWidth: 18 },
+        5: { cellWidth: 18 },
+        6: { cellWidth: 16 },
+        7: { cellWidth: 20 },
+        8: { cellWidth: 18 },
+        9: { cellWidth: 22 }
       }
+    });
+
+    // Signature area
+    const sigY = Math.min(ph - 15, doc.lastAutoTable.finalY + 12);
+    doc.setFontSize(8);
+    doc.setFont('helvetica', 'bold');
+    doc.setTextColor(30, 41, 59);
+    const sigCols = [14, 65, 125, 185, 238];
+    const sigLabels = ['Received By / Cook', 'Staff Nurse', 'Diet Officer', 'Office Supdt (OS)', 'Superintendent'];
+    sigCols.forEach((x, i) => {
+      doc.text(sigLabels[i], x, sigY);
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7);
+      doc.setTextColor(100, 116, 139);
+      doc.text('(Signature / Date)', x, sigY + 5);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(8);
+      doc.setTextColor(30, 41, 59);
     });
 
     doc.save(`Diet_Items_Received_${selectedDate}_${selectedContractorTab}.pdf`);
   };
 
   // --- EXCEL EXPORT (.xlsx) ---
+  // --- EXCEL EXPORT (.xlsx) — Contractor-Grouped ──────────────────────────────
   const handleExportExcel = () => {
     const wb = XLSX.utils.book_new();
-
-    const headers = [
-      'S.No', 'Item Name (Tamil)', 'Item Name (English)', 'Contractor Code', 'Contractor Name',
-      'Unit', 'Required Qty', 'Supplied / Received Qty', 'Wastage Qty', 'Net Accepted Qty',
-      'Approved Rate (Rs.)', 'Total Amount (Rs.)', 'Remarks'
-    ];
-
-    const rows = filteredItems.map((it, idx) => [
-      idx + 1,
-      it.itemName || '',
-      it.itemNameEn || '',
-      it.contractorId,
-      it.contractorName || '',
-      it.unit,
-      it.requiredQty || 0,
-      it.suppliedQty || 0,
-      it.wastageQty || 0,
-      it.netAcceptedQty || 0,
-      it.approvedRate || 0,
-      it.totalAmount || 0,
-      it.remarks || ''
-    ]);
-
-    // Summary row
-    rows.push([
-      '', 'TOTAL / GRAND TOTAL', '', '', '', '',
-      parseFloat(filteredItems.reduce((s, i) => s + (i.requiredQty || 0), 0).toFixed(2)),
-      parseFloat(summaryMetrics.totalSupplied),
-      parseFloat(summaryMetrics.totalWastage),
-      parseFloat(summaryMetrics.totalNetAccepted),
-      '',
-      parseFloat(filteredItems.reduce((s, i) => s + (i.totalAmount || 0), 0).toFixed(2)),
-      `Status: ${isLocked ? 'LOCKED' : 'OPEN'}`
-    ]);
+    const headers = ['S.No', 'Item Name (Tamil)', 'Item Name (English)', 'Unit', 'Required Qty', 'Supplied / Received Qty', 'Wastage Qty', 'Net Accepted Qty', 'Approved Rate (₹)', 'Total Amount (₹)', 'Remarks'];
 
     const wsData = [
       ['GOVERNMENT HOSPITAL, VIRUDHACHALAM'],
-      ['DIET ITEMS RECEIVED REGISTER - உணவுப் பொருட்கள் வரவு பதிவேடு'],
-      [`Date: ${formatDisplayDate(selectedDate)}`, `Received By: ${receivedBy}`, `Contractor: ${selectedContractorTab}`],
+      ['DIET ITEMS RECEIVED REGISTER — உணவுப் பொருட்கள் வரவு பதிவேடு'],
+      [`Date: ${formatDisplayDate(selectedDate)}`, `Received By: ${receivedBy}`],
       [],
-      headers,
-      ...rows
+      headers
     ];
+
+    let grandSupplied = 0, grandNet = 0, grandAmount = 0;
+
+    contractorGroups.forEach(grp => {
+      // Contractor header row
+      wsData.push([`--- Contractor: ${grp.contractorName} ---`]);
+      let grpSupplied = 0, grpNet = 0, grpAmount = 0;
+
+      grp.items.forEach((it, idx) => {
+        grpSupplied += parseFloat(it.suppliedQty) || 0;
+        grpNet      += parseFloat(it.netAcceptedQty) || 0;
+        grpAmount   += parseFloat(it.totalAmount) || 0;
+        wsData.push([
+          idx + 1,
+          it.itemName || '',
+          it.itemNameEn || '',
+          it.unit,
+          it.requiredQty || 0,
+          it.suppliedQty || 0,
+          it.wastageQty || 0,
+          it.netAcceptedQty || 0,
+          it.approvedRate || 0,
+          it.totalAmount || 0,
+          it.remarks || ''
+        ]);
+      });
+
+      // Contractor sub-total
+      wsData.push(['', `Sub-Total (${grp.contractorName})`, '', '', '', grpSupplied.toFixed(2), '', grpNet.toFixed(2), '', grpAmount.toFixed(2), '']);
+      wsData.push([]);
+      grandSupplied += grpSupplied;
+      grandNet      += grpNet;
+      grandAmount   += grpAmount;
+    });
+
+    // Grand total
+    wsData.push(['', 'GRAND TOTAL (All Contractors)', '', '', '', grandSupplied.toFixed(2), '', grandNet.toFixed(2), '', grandAmount.toFixed(2), `Status: ${isLocked ? 'LOCKED' : 'OPEN'}`]);
 
     const ws = XLSX.utils.aoa_to_sheet(wsData);
     XLSX.utils.book_append_sheet(wb, ws, 'Received_Diet_Items');
