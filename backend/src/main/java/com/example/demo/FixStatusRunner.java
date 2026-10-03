@@ -50,7 +50,8 @@ public class FixStatusRunner implements CommandLineRunner {
                 jdbcTemplate.update("UPDATE due_sheet SET auto_no = 12 WHERE due_sheet_no = 'DS-0001' AND (auto_no IS NULL OR auto_no <= 0)");
 
                 // Advance sequence to highest assigned auto_no
-                jdbcTemplate.update("SELECT setval('account_auto_no_seq', GREATEST(COALESCE((SELECT MAX(auto_no) FROM account_transaction), 1), COALESCE((SELECT MAX(auto_no) FROM due_sheet), 1), 12))");
+                // NOTE: setval() returns a value, so use queryForObject (not update) to avoid "result was returned when none was expected"
+                jdbcTemplate.queryForObject("SELECT setval('account_auto_no_seq', GREATEST(COALESCE((SELECT MAX(auto_no) FROM account_transaction), 1), COALESCE((SELECT MAX(auto_no) FROM due_sheet), 1), 12))", Long.class);
             } catch (Exception e) {
                 System.err.println("FixStatusRunner schema error: " + e.getMessage());
             }

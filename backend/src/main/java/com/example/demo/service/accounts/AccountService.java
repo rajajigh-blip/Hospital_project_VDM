@@ -48,7 +48,8 @@ public class AccountService {
     public synchronized void advanceSequenceIfGreater(Long usedAutoNo) {
         if (usedAutoNo == null || usedAutoNo <= 0) return;
         try {
-            jdbcTemplate.update("SELECT setval('account_auto_no_seq', GREATEST(COALESCE((SELECT last_value FROM account_auto_no_seq), 1), ?))", usedAutoNo);
+            // setval() returns a value — use queryForObject to avoid "result was returned when none was expected"
+            jdbcTemplate.queryForObject("SELECT setval('account_auto_no_seq', GREATEST(COALESCE((SELECT last_value FROM account_auto_no_seq), 1), ?))", Long.class, usedAutoNo);
         } catch (Exception e) {}
     }
 
