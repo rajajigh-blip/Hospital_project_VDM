@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import * as XLSX from 'xlsx';
@@ -134,6 +134,7 @@ const saveStoredManualDietLock = (dateStr, isLocked) => {
 };
 
 const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePatient }) => {
+  const datePickerRef = useRef(null);
   const [selectedDate, setSelectedDate] = useState(() => {
     return localStorage.getItem('gh_diet_selected_date') || (() => {
       const today = new Date();
@@ -1845,32 +1846,95 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
             <div style={{ fontSize: '0.85rem', fontWeight: 800, color: '#0f3b8c', letterSpacing: '0.5px' }}>📅 SELECT DATE</div>
             <span style={{ fontSize: '0.75rem', color: '#64748b', fontWeight: 600 }}>(Click to change)</span>
           </div>
-          
-          <div style={{ position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: '#f0f9ff', borderRadius: '8px', border: '1.5px solid #7dd3fc', padding: '0.35rem 0.6rem', minHeight: '62px' }}>
-            {/* Very Large 48px Displayed Date in DD/MM/YYYY format */}
-            <div style={{ fontSize: '48px', fontWeight: 900, color: '#0f3b8c', letterSpacing: '2px', fontFamily: 'monospace', textAlign: 'center', lineHeight: 1, userSelect: 'none', pointerEvents: 'none' }}>
+
+          {/* Hidden native date input - triggered via ref */}
+          <input
+            ref={datePickerRef}
+            type="date"
+            value={selectedDate}
+            onChange={(e) => { if (e.target.value) setSelectedDate(e.target.value); }}
+            style={{ position: 'absolute', opacity: 0, pointerEvents: 'none', width: 0, height: 0 }}
+          />
+
+          {/* Clickable large date display — opens calendar via showPicker() */}
+          <div
+            onClick={() => {
+              if (datePickerRef.current) {
+                try { datePickerRef.current.showPicker(); } catch (_) { datePickerRef.current.click(); }
+              }
+            }}
+            style={{
+              display: 'flex', alignItems: 'center', justifyContent: 'center',
+              backgroundColor: '#f0f9ff', borderRadius: '8px', border: '1.5px solid #7dd3fc',
+              padding: '0.35rem 0.6rem', minHeight: '62px', cursor: 'pointer',
+              userSelect: 'none'
+            }}
+            title="கிளிக் செய்து தேதி மாற்றவும்"
+          >
+            <div style={{ fontSize: '48px', fontWeight: 900, color: '#0f3b8c', letterSpacing: '2px', fontFamily: 'monospace', textAlign: 'center', lineHeight: 1 }}>
               {(() => {
                 const parts = (selectedDate || '').split('-');
                 return parts.length === 3 ? `${parts[2]}/${parts[1]}/${parts[0]}` : selectedDate;
               })()}
             </div>
-
-            {/* Native date picker overlayed on top */}
-            <input 
-              type="date" 
-              value={selectedDate} 
-              onChange={(e) => setSelectedDate(e.target.value)} 
-              style={{
-                position: 'absolute',
-                inset: 0,
-                width: '100%',
-                height: '100%',
-                opacity: 0,
-                cursor: 'pointer'
-              }}
-              title="Click anywhere to change date"
-            />
           </div>
+
+          {/* Manual date text entry: type DD.MM.YYYY or DD/MM/YYYY */}
+          {(() => {
+            const applyTypedDate = (raw, inputEl) => {
+              const match = (raw || '').trim().match(/^(\d{1,2})[./\-](\d{1,2})[./\-](\d{4})$/);
+              if (match) {
+                const dd = String(match[1]).padStart(2, '0');
+                const mm = String(match[2]).padStart(2, '0');
+                const yyyy = parseInt(match[3], 10);
+                if (yyyy < 2020 || yyyy > 2035) {
+                  inputEl.style.borderColor = '#dc2626';
+                  setTimeout(() => { inputEl.style.borderColor = '#7dd3fc'; }, 2000);
+                  return;
+                }
+                const iso = `${yyyy}-${mm}-${dd}`;
+                const d = new Date(iso);
+                if (!isNaN(d.getTime()) && d.getFullYear() === yyyy) {
+                  setSelectedDate(iso);
+                  inputEl.value = '';
+                } else {
+                  inputEl.style.borderColor = '#dc2626';
+                  setTimeout(() => { inputEl.style.borderColor = '#7dd3fc'; }, 2000);
+                }
+              } else {
+                inputEl.style.borderColor = '#dc2626';
+                setTimeout(() => { inputEl.style.borderColor = '#7dd3fc'; }, 2000);
+              }
+            };
+            return (
+              <div style={{ display: 'flex', gap: '0.4rem', alignItems: 'center', marginTop: '0.3rem' }}>
+                <input
+                  type="text"
+                  placeholder="DD.MM.YYYY — Enter அழுத்தவும்"
+                  maxLength={10}
+                  onKeyDown={(e) => { if (e.key === 'Enter') applyTypedDate(e.target.value, e.target); }}
+                  style={{
+                    flex: 1, padding: '0.35rem 0.6rem', borderRadius: '6px',
+                    border: '1.5px solid #7dd3fc', fontSize: '0.83rem',
+                    fontFamily: 'monospace', color: '#0f3b8c', outline: 'none',
+                    backgroundColor: '#f0f9ff'
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    const inp = e.currentTarget.previousSibling;
+                    applyTypedDate(inp.value, inp);
+                  }}
+                  style={{
+                    padding: '0.35rem 0.7rem', backgroundColor: '#0f3b8c',
+                    color: '#ffffff', border: 'none', borderRadius: '6px',
+                    fontWeight: 700, fontSize: '0.82rem', cursor: 'pointer', whiteSpace: 'nowrap'
+                  }}
+                >செல் →</button>
+              </div>
+            );
+          })()}
         </div>
 
         {/* Card 2: Automatic Diet (Disabled) */}
