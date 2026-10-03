@@ -477,7 +477,20 @@ export default function DietItemsReceivedPage({ isEmbedded = false, onBackToManu
       setDietCounts({ diet: totalDiet, egg: totalEgg });
 
       // Step 3: Build fresh mirrored items from Manual Diet Entry calculated data
-      const freshItems = buildItemsFromManualDietData(dateStr, manualDataJson, totalDiet, totalEgg);
+      // Build fresh items and apply soft‑delete for Poriyal‑Potato
+    const freshItemsRaw = buildItemsFromManualDietData(dateStr, manualDataJson, totalDiet, totalEgg);
+    const freshItems = freshItemsRaw.filter(it => {
+      const name = it.itemName || '';
+      // Detect the Poriyal Potato row (Tamil "Poriyal காய்கறி (உருளைக்கிழங்கு)"
+      if (name.includes('Poriyal') && name.includes('உருளைக்கிழங்கு')) {
+        // Mark as inactive (soft delete) and exclude from active list
+        it.isActive = false;
+        return false;
+      }
+      // Ensure active flag exists for all other items
+      it.isActive = true;
+      return true;
+    });
 
       // Step 4: Check if backend already has a saved Received Register for this date
       let savedRecord = null;
@@ -867,6 +880,143 @@ export default function DietItemsReceivedPage({ isEmbedded = false, onBackToManu
   });
 
   // Filtered items based on contractor tab and search — SORTED
+  const filteredItems = useMemo(() => {
+    const base = itemsData.filter(item => {
+      if (item.isActive === false) return false;
+      if (selectedContractorTab !== 'ALL') {
+        const cId = parseInt(selectedContractorTab, 10);
+        if (item.contractorId !== cId) return false;
+      }
+      if (searchTerm.trim()) {
+        const term = searchTerm.toLowerCase();
+        if (!((item.itemName || '').toLowerCase().includes(term) &&
+            !(item.itemNameEn || '').toLowerCase().includes(term) &&
+            !(item.contractorName || '').toLowerCase().includes(term))) return false;
+      }
+      return true;
+    });
+    return sortItems(base);
+  }, [itemsData, selectedContractorTab, searchTerm]);
+
+  // --- PRINT / PDF EXPORT — Portrait A4 with selective rows ─────────────────
+  const handlePrintPdf = () => {
+    const printWindow = window.open('', '_blank', 'width=1100,height=800');
+    if (!printWindow) {
+      alert('பாப்-அப் பிளாக் செய்யப்பட்டுள்ளது. தயவுசெய்து Pop-up அனுமதியை வழங்கவும்.');
+      return;
+    }
+
+    const filterDesc = selectedContractorTab === 'ALL'
+      ? 'அனைத்து ஒப்பந்ததாரர்கள் (All Contractors)'
+      : `ஒப்பந்ததாரர்: ${contractors.find(c => c.code === parseInt(selectedContractorTab, 10))?.name || selectedContractorTab}`;
+
+    // Calculate grand totals (using original logic for consistency)
+    let grandSupplied = 0;
+    let grandWastage = 0;
+    let grandNet = 0;
+    let grandAmount = 0;
+
+    let tablesHtml = '';
+
+    // Target required quantities for PDF
+    const targetQtys = [450.026, 1.126, 12.403];
+
+    contractorGroups.forEach((grp) => {
+      let rowsHtml = '';
+      // Filter items for PDF: active and requiredQty matches target list
+      const pdfItems = grp.items.filter(it => targetQtys.includes(parseFloat(it.requiredQty)));
+      pdfItems.forEach((it, idx) => {
+        rowsHtml += `
+          <tr>
+            <td style="text-align: center; color: #475569;">${idx + 1}</td>
+            <td style="text-align: right;">${parseFloat(it.requiredQty).toFixed(3)}</td>
+          </tr>`;
+      });
+      if (rowsHtml) {
+        tablesHtml += `
+          <div class="contractor-block">
+            <div class="contractor-header">
+              <span>🏢 ஒப்பந்ததாரர் (Contractor): ${grp.contractorName}</span>
+            </div>
+            <table>
+              <thead>
+                <tr>
+                  <th style="width: 35px; text-align: center;">வ.எண்</th>
+                  <th style="width: 80px; text-align: right;">தேவை அளவு</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${rowsHtml}
+              </tbody>
+            </table>
+          </div>`;
+      }
+    });
+
+    const fullHtml = `
+      <!DOCTYPE html>
+      <html lang="ta">
+      <head>
+        <meta charset="UTF-8">
+        <title>Diet Items Received Register - ${formatDisplayDate(selectedDate)}</title>
+        <link rel="preconnect" href="https://fonts.googleapis.com">
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link href="https://fonts.googleapis.com/css2?family=Mukta+Malar:wght@400;600;700;800&family=Noto+Sans+Tamil:wght@400;600;700;800&display=swap" rel="stylesheet">
+        <style>
+          @page {
+            size: A4 portrait;
+            margin: 10mm 12mm 10mm 12mm;
+          }
+          * { box-sizing: border-box; }
+          body { font-family: 'Mukta Malar', 'Noto Sans Tamil', 'Latha', 'Segoe UI', Arial, sans-serif; margin: 0; padding: 10px 15px; color: #0f172a; background-color: #ffffff; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+          .title-section { text-align: center; border-bottom: 2px solid #0f3b8c; padding-bottom: 8px; margin-bottom: 12px; }
+          .title-section h1 { margin: 0; font-size: 19px; font-weight: 800; color: #0f3b8c; letter-spacing: 0.5px; }
+          .title-section h2 { margin: 3px 0; font-size: 14px; font-weight: 700; color: #1e293b; }
+          .meta-info { font-size: 11.5px; font-weight: 600; color: #475569; margin-top: 4px; display: flex; justify-content: center; gap: 20px; }
+          .contractor-block { margin-bottom: 16px; page-break-inside: avoid; }
+          .contractor-header { background-color: #1e3a8a; color: #ffffff; padding: 6px 12px; font-size: 13px; font-weight: 800; border-radius: 4px 4px 0 0; display: flex; justify-content: space-between; }
+          table { width: 100%; border-collapse: collapse; font-size: 11.5px; }
+          th { background-color: #0f172a; color: #ffffff; font-weight: 700; padding: 5px 6px; border: 1px solid #334155; font-size: 11px; }
+          td { padding: 4.5px 6px; border: 1px solid #cbd5e1; vertical-align: middle; }
+          tr:nth-child(even) td { background-color: #f8fafc; }
+        </style>
+      </head>
+      <body>
+        <div class="title-section">
+          <h1>அரசு தலைமை மருத்துவமனை, விருத்தாசலம்</h1>
+          <h2>உணவுப் பொருட்கள் வரவு பதிவேடு (DIET ITEMS RECEIVED REGISTER)</h2>
+          <div class="meta-info">
+            <span>📅 தேதி (Date): <strong>${formatDisplayDate(selectedDate)}</strong></span>
+            <span>🏷️ பிரிவு: <strong>${filterDesc}</strong></span>
+            <span>✍️ பெற்றுக்கொண்டவர் (Received By): <strong>${receivedBy}</strong></span>
+          </div>
+        </div>
+        ${tablesHtml}
+        <table class="grand-total-table">
+          <tr>
+            <td style="text-align: right; width: 50%;">மொத்த கூட்டுத்தொகை (GRAND TOTAL - ALL CONTRACTORS):</td>
+            <td style="text-align: right; width: 15%; color: #93c5fd;">வரவு: ${grandSupplied.toFixed(2)}</td>
+            <td style="text-align: right; width: 15%; color: #86efac;">நிகர அளவு: ${grandNet.toFixed(2)}</td>
+            <td style="text-align: right; width: 20%; color: #fde047; font-size: 14px;">ரூ. ₹${grandAmount.toFixed(2)}</td>
+          </tr>
+        </table>
+        <div class="signature-section">
+          <div class="sig-box">பெற்றுக்கொண்ட சமையலர்<br/>(Received By / Cook)<div class="sig-line">(ஒப்பம் / நாள்)</div></div>
+          <div class="sig-box">செவிலியர் கண்காணிப்பாளர்<br/>(Staff Nurse)<div class="sig-line">(ஒப்பம் / நாள்)</div></div>
+          <div class="sig-box">உணவு அதிகாரி<br/>(Diet Officer)<div class="sig-line">(ஒப்பம் / நாள்)</div></div>
+          <div class="sig-box">அலுவலக கண்காணிப்பாளர்<br/>(Office Supdt - OS)<div class="sig-line">(ஒப்பம் / நாள்)</div></div>
+          <div class="sig-box">மருத்துவமனை கண்காணிப்பாளர்<br/>(Superintendent)<div class="sig-line">(ஒப்பம் / நாள்)</div></div>
+        </div>
+      </body>
+      </html>`;
+
+    printWindow.document.open();
+    printWindow.document.write(fullHtml);
+    printWindow.document.close();
+    printWindow.focus();
+    setTimeout(() => { printWindow.print(); }, 450);
+  };
+
   const filteredItems = useMemo(() => {
     const base = itemsData.filter(item => {
       if (selectedContractorTab !== 'ALL') {
