@@ -216,7 +216,74 @@ export default function DietItemsReceivedPage({ isEmbedded = false, onBackToManu
     return dStr;
   };
 
-  // Build exact items list matching the Contractor-Wise Diet Requirement sheet (Image 2)
+  // Build items list by DIRECTLY MIRRORING from Manual Diet Entry's saved calculated items (dataJson)
+  // This is the primary source - NOT recalculated from scratch
+  const buildItemsFromManualDietData = (dateStr, manualDataJson, totalDiet, totalEgg) => {
+    // manualDataJson contains the full calculated items array saved during Manual Diet Entry
+    // It includes: itemName, itemNameEn, contractorId, contractorName, supplyFormatted, supplyVal,
+    //              wastageFormatted, wastageVal, approvedRate, rate, unit, etc.
+    let calculatedItems = [];
+    if (manualDataJson) {
+      try {
+        const parsed = typeof manualDataJson === 'string' ? JSON.parse(manualDataJson) : manualDataJson;
+        // The dataJson from api/diet/manual can be:
+        // - An array of calculated items directly
+        // - An object with {rows, excludedItemIds, ...} (ward rows - different format)
+        if (Array.isArray(parsed) && parsed.length > 0 && parsed[0]?.itemName) {
+          calculatedItems = parsed; // Direct items array
+        } else if (parsed && parsed.calculatedItems) {
+          calculatedItems = parsed.calculatedItems;
+        }
+      } catch (e) {
+        console.warn('Failed to parse manualDataJson', e);
+      }
+    }
+
+    // If we got valid calculated items from Manual Diet Entry, use them directly
+    if (calculatedItems.length > 0) {
+      return calculatedItems
+        .filter(it => {
+          const supVal = parseFloat(it.supplyVal || it.supplyFormatted || it.requiredVal || it.requiredFormatted || 0);
+          return supVal > 0.00001 || (it.itemName === 'முட்டை' && totalEgg > 0);
+        })
+        .map((it, idx) => {
+          const isEggItem = it.isEgg === true || it.itemName === 'முட்டை' || it.itemNameEn === 'Egg' || it.itemId === 35;
+          const reqQtyNum = isEggItem
+            ? totalEgg
+            : (parseFloat(it.supplyVal || it.supplyFormatted || it.requiredVal || it.requiredFormatted || 0) || 0);
+          const wastageNum = parseFloat(it.wastageVal || it.wastageFormatted || 0) || 0;
+          let rateNum = parseFloat(it.approvedRate || it.rate || 0) || 0;
+          if (rateNum === 0) {
+            rateNum = MASTER_APPROVED_RATES[it.itemName] || MASTER_APPROVED_RATES[it.itemNameEn] || 0;
+          }
+          const cid = it.contractorId ? parseInt(it.contractorId, 10) : (it.contractorCode ? parseInt(it.contractorCode, 10) : 1);
+          const netQty = Math.max(0, parseFloat((reqQtyNum - wastageNum).toFixed(3)));
+          return {
+            itemId: it.itemId || (1000 + idx),
+            serialNo: idx + 1,
+            itemName: it.itemName,
+            itemNameEn: it.itemNameEn || '',
+            contractorId: cid,
+            contractorName: cName,
+            unit: it.unit || (isEggItem ? 'No' : 'Kg'),
+            requiredQty: reqQtyNum,
+            wastageFromManual: wastageNum,  // Wastage from Manual Diet Entry (read-only reference)
+            isEgg: isEggItem,
+            suppliedQty: reqQtyNum > 0 ? reqQtyNum : '',           // Initialized from Recorded Qty (Auto / Editable)
+            wastageQty: wastageNum,    // Pre-filled from Manual Diet Entry (Auto / Read-only)
+            netAcceptedQty: netQty,    // Auto calculation (Received - Wastage)
+            approvedRate: rateNum,     // Auto / Read-only
+            totalAmount: parseFloat((netQty * rateNum).toFixed(2)), // Auto calculation (Net Accepted * Rate)
+            remarks: it.head ? `Head: ${it.head}` : ''
+          };
+        });
+    }
+
+    // Fallback: recalculate from diet counts if dataJson items not available
+    return buildDietRequirementItems(dateStr, totalDiet, totalEgg);
+  };
+
+  // Build exact items list matching the Contractor-Wise Diet Requirement sheet (fallback recalculation)
   const buildDietRequirementItems = (dateStr, totalDiet, totalEgg) => {
     const storedDietItems = getStoredDietItems();
 
@@ -295,7 +362,6 @@ export default function DietItemsReceivedPage({ isEmbedded = false, onBackToManu
 
     const allCalculatedItems = [...baseCalculatedItems, ...chilliCalculatedItems, poriyalCalculatedItem];
 
-    // Filter positive items (strictly matching Image 2 requirement sheet)
     const positiveItems = allCalculatedItems.filter(item => {
       if (!item) return false;
       if (typeof item.supplyVal === 'number' && item.supplyVal > 0.00001) return true;
@@ -315,6 +381,9 @@ export default function DietItemsReceivedPage({ isEmbedded = false, onBackToManu
       const cid = it.contractorId ? parseInt(it.contractorId, 10) : (it.contractorCode ? parseInt(it.contractorCode, 10) : 1);
       const cName = it.contractorName || (cid === 1 ? 'Srinivasan B' : (cid === 2 ? 'Jamunali JM' : `Contractor ${cid}`));
 
+      const wastageValNum = parseFloat(it.wastageVal || it.wastageFormatted || 0) || 0;
+      const netQty = Math.max(0, parseFloat((reqQtyNum - wastageValNum).toFixed(3)));
+
       return {
         itemId: it.itemId || (1000 + idx),
         serialNo: idx + 1,
@@ -324,12 +393,13 @@ export default function DietItemsReceivedPage({ isEmbedded = false, onBackToManu
         contractorName: cName,
         unit: it.unit || (isEggItem ? 'No' : 'Kg'),
         requiredQty: reqQtyNum,
+        wastageFromManual: wastageValNum,
         isEgg: isEggItem,
-        suppliedQty: '',
-        wastageQty: 0,
-        netAcceptedQty: 0,
+        suppliedQty: reqQtyNum > 0 ? reqQtyNum : '',
+        wastageQty: wastageValNum,
+        netAcceptedQty: netQty,
         approvedRate: rateNum,
-        totalAmount: 0,
+        totalAmount: parseFloat((netQty * rateNum).toFixed(2)),
         remarks: it.head ? `Head: ${it.head}` : ''
       };
     });
@@ -346,51 +416,52 @@ export default function DietItemsReceivedPage({ isEmbedded = false, onBackToManu
     setSaveSuccessMsg('');
 
     try {
-      // Strictly retrieve patient diet counts from MANUAL DIET ENTRY (Never from active records / IP admissions)
       let totalDiet = 0;
       let totalEgg = 0;
-      let manualRows = null;
+      let manualDataJson = null;  // The full calculated-items JSON from Manual Diet Entry
 
+      // Step 1: Fetch Manual Diet Entry backend record (PRIMARY SOURCE)
       try {
         const resManual = await fetch(`${API_BASE_URL}/api/diet/manual?date=${dateStr}&_t=${Date.now()}`);
         if (resManual.ok) {
           const manualData = await resManual.json();
           if (manualData) {
+            // Extract totals
             if (manualData.totalDiet !== undefined && parseInt(manualData.totalDiet, 10) > 0) {
               totalDiet = parseInt(manualData.totalDiet, 10) || 0;
             }
             if (manualData.totalEgg !== undefined && parseInt(manualData.totalEgg, 10) >= 0) {
               totalEgg = parseInt(manualData.totalEgg, 10) || 0;
             }
-            const rawRows = manualData.rowsJson || manualData.dataJson;
-            if (rawRows) {
-              const parsed = typeof rawRows === 'string' ? JSON.parse(rawRows) : rawRows;
-              const rowsList = Array.isArray(parsed) ? parsed : (parsed?.rows || []);
-              if (Array.isArray(rowsList) && rowsList.length > 0) {
-                manualRows = rowsList;
-                if (totalDiet === 0) {
-                  totalDiet = rowsList.reduce((sum, r) => sum + (parseInt(r.dietCount, 10) || 0), 0);
+            // Extract the calculated items JSON (stored by Manual Diet Entry's save)
+            const rawJson = manualData.calculatedItemsJson || manualData.itemsJson || manualData.dataJson || manualData.rowsJson;
+            if (rawJson) {
+              manualDataJson = rawJson;
+              // Also update ward rows totals if needed
+              const parsed = typeof rawJson === 'string' ? JSON.parse(rawJson) : rawJson;
+              if (Array.isArray(parsed) && parsed.length > 0) {
+                if (!parsed[0]?.itemName) {
+                  // It's ward rows format, calculate totals
+                  if (totalDiet === 0) totalDiet = parsed.reduce((s, r) => s + (parseInt(r.dietCount, 10) || 0), 0);
+                  if (totalEgg === 0) totalEgg = parsed.reduce((s, r) => s + (parseInt(r.eggCount, 10) || 0), 0);
+                  localStorage.setItem(`gh_manual_diet_${dateStr}`, JSON.stringify(parsed));
+                  manualDataJson = null; // ward rows, not calculated items
                 }
-                if (totalEgg === 0) {
-                  totalEgg = rowsList.reduce((sum, r) => sum + (parseInt(r.eggCount, 10) || 0), 0);
-                }
-                localStorage.setItem(`gh_manual_diet_${dateStr}`, JSON.stringify(rowsList));
               }
             }
           }
         }
       } catch (e) {
-        console.warn('Backend manual diet fetch error, checking localStorage', e);
+        console.warn('Backend manual diet fetch error, using localStorage', e);
       }
 
-      // Fallback to localStorage if manualRows not loaded from backend
-      if (!manualRows) {
+      // Step 2: Fallback to localStorage for ward rows if backend unavailable
+      if (totalDiet === 0) {
         const rawManual = localStorage.getItem(`gh_manual_diet_${dateStr}`);
         if (rawManual) {
           try {
             const rows = JSON.parse(rawManual);
             if (Array.isArray(rows) && rows.length > 0) {
-              manualRows = rows;
               totalDiet = rows.reduce((sum, r) => sum + (parseInt(r.dietCount, 10) || 0), 0);
               totalEgg = rows.reduce((sum, r) => sum + (parseInt(r.eggCount, 10) || 0), 0);
             }
@@ -398,7 +469,6 @@ export default function DietItemsReceivedPage({ isEmbedded = false, onBackToManu
         }
       }
 
-      // If still 0, use defaults from DEFAULT_MANUAL_DIET_ROWS (Strictly manual diet default)
       if (totalDiet === 0) {
         totalDiet = DEFAULT_MANUAL_DIET_ROWS.reduce((sum, r) => sum + (r.dietCount || 0), 0);
         totalEgg = DEFAULT_MANUAL_DIET_ROWS.reduce((sum, r) => sum + (r.eggCount || 0), 0);
@@ -406,10 +476,10 @@ export default function DietItemsReceivedPage({ isEmbedded = false, onBackToManu
 
       setDietCounts({ diet: totalDiet, egg: totalEgg });
 
-      // Generate the fresh items matching the Contractor Diet Requirement sheet (Image 2)
-      const freshItems = buildDietRequirementItems(dateStr, totalDiet, totalEgg);
+      // Step 3: Build fresh mirrored items from Manual Diet Entry calculated data
+      const freshItems = buildItemsFromManualDietData(dateStr, manualDataJson, totalDiet, totalEgg);
 
-      // 1. Check if backend already has a saved record for this date
+      // Step 4: Check if backend already has a saved Received Register for this date
       let savedRecord = null;
       try {
         const res = await fetch(`${API_BASE_URL}/api/diet/received/${dateStr}?_t=${Date.now()}`);
@@ -423,31 +493,22 @@ export default function DietItemsReceivedPage({ isEmbedded = false, onBackToManu
         console.warn('Backend fetch failed, checking localStorage', err);
       }
 
-      // Fallback to localStorage if backend record not found
       if (!savedRecord || !savedRecord.dataJson) {
         const localRaw = localStorage.getItem(`gh_diet_received_${dateStr}`);
         if (localRaw) {
-          try {
-            savedRecord = JSON.parse(localRaw);
-          } catch (e) {
-            console.error(e);
-          }
+          try { savedRecord = JSON.parse(localRaw); } catch (e) {}
         }
       }
 
-      // If we have saved data, merge previously entered supplied/wastage quantities with fresh requirement items
+      // Step 5: Merge saved received quantities with fresh mirrored items
       if (savedRecord && savedRecord.dataJson) {
         let parsedList = [];
         try {
           parsedList = typeof savedRecord.dataJson === 'string' ? JSON.parse(savedRecord.dataJson) : savedRecord.dataJson;
-        } catch (e) {
-          parsedList = [];
-        }
+        } catch (e) { parsedList = []; }
 
         if (Array.isArray(parsedList) && parsedList.length > 0) {
-          // RULE 8: HISTORICAL RECORD PROTECTION
-          // When a record is locked, historical rates, quantities, and contractors
-          // MUST NOT BE MUTATED OR OVERWRITTEN by changes to the current Food Item-Supplier Assignment table.
+          // LOCKED: preserve saved record entirely (historical protection)
           if (savedRecord.isLocked) {
             const preservedList = parsedList.map((s, idx) => ({
               ...s,
@@ -471,12 +532,12 @@ export default function DietItemsReceivedPage({ isEmbedded = false, onBackToManu
             return;
           }
 
-          // If not locked yet, merge saved entries with fresh items, preserving entered values & rates
+          // UNLOCKED: merge saved supplied/wastage values with fresh mirrored required qty
           const savedMap = {};
           parsedList.forEach(s => {
+            if (s.itemId) savedMap[s.itemId] = s;
             if (s.itemName) savedMap[s.itemName] = s;
             if (s.itemNameEn) savedMap[s.itemNameEn] = s;
-            if (s.itemId) savedMap[s.itemId] = s;
           });
 
           const mergedList = freshItems.map(it => {
@@ -486,20 +547,16 @@ export default function DietItemsReceivedPage({ isEmbedded = false, onBackToManu
               const numSup = supVal === '' ? 0 : (parseFloat(supVal) || 0);
               const numWst = saved.wastageQty !== undefined ? (parseFloat(saved.wastageQty) || 0) : 0;
               const netQty = supVal === '' ? 0 : Math.max(0, parseFloat((numSup - numWst).toFixed(3)));
-              // For historical protection: if saved had a specific approvedRate, preserve it, else use it.approvedRate
-              const rateToUse = (saved.approvedRate !== undefined && parseFloat(saved.approvedRate) > 0)
+              const rateToUse = (saved.approvedRate !== undefined && parseFloat(saved.approvedRate) >= 0)
                 ? parseFloat(saved.approvedRate)
                 : it.approvedRate;
-              const totAmt = parseFloat((netQty * rateToUse).toFixed(2));
               return {
                 ...it,
-                contractorId: saved.contractorId || it.contractorId,
-                contractorName: saved.contractorName || it.contractorName,
                 suppliedQty: supVal,
-                wastageQty: saved.wastageQty !== undefined ? saved.wastageQty : 0,
+                wastageQty: saved.wastageQty !== undefined ? saved.wastageQty : it.wastageFromManual || 0,
                 netAcceptedQty: netQty,
                 approvedRate: rateToUse,
-                totalAmount: totAmt,
+                totalAmount: parseFloat((netQty * rateToUse).toFixed(2)),
                 remarks: saved.remarks || it.remarks || ''
               };
             }
@@ -507,13 +564,14 @@ export default function DietItemsReceivedPage({ isEmbedded = false, onBackToManu
           });
 
           setItemsData(mergedList);
-          setIsLocked(!!savedRecord.isLocked);
+          setIsLocked(false);
           if (savedRecord.receivedBy) setReceivedBy(savedRecord.receivedBy);
           setLoading(false);
           return;
         }
       }
 
+      // No saved record: show fresh mirrored items
       setItemsData(freshItems);
       setIsLocked(false);
     } catch (err) {
@@ -524,42 +582,16 @@ export default function DietItemsReceivedPage({ isEmbedded = false, onBackToManu
     }
   };
 
-  // 1-Click Sync to refresh items directly from Contractor Diet Requirement sheet
+  // 1-Click Sync to refresh items directly from Manual Diet Entry (live re-mirror)
   const handleSyncWithDietRequirement = (force = false) => {
     if (isLocked && !force) return;
-    const fresh = buildDietRequirementItems(selectedDate, dietCounts.diet, dietCounts.egg);
-    const existingMap = {};
-    itemsData.forEach(it => {
-      if (it.itemName) existingMap[it.itemName] = it;
-      if (it.itemNameEn) existingMap[it.itemNameEn] = it;
-    });
-
-    const synced = fresh.map(req => {
-      const prev = existingMap[req.itemName] || existingMap[req.itemNameEn];
-      if (prev && prev.suppliedQty !== '' && prev.suppliedQty !== undefined) {
-        const supVal = prev.suppliedQty;
-        const wstVal = prev.wastageQty !== undefined ? prev.wastageQty : 0;
-        const numSup = parseFloat(supVal) || 0;
-        const numWst = parseFloat(wstVal) || 0;
-        const netQty = Math.max(0, parseFloat((numSup - numWst).toFixed(3)));
-        return {
-          ...req,
-          suppliedQty: supVal,
-          wastageQty: wstVal,
-          netAcceptedQty: netQty,
-          totalAmount: parseFloat((netQty * req.approvedRate).toFixed(2)),
-          remarks: prev.remarks || req.remarks || ''
-        };
-      }
-      return req;
-    });
-
-    setItemsData(synced);
-    setSaveSuccessMsg('✅ உணவுத் தேவைப் பதிவேட்டின்படி (Diet Requirement Sheet) பொருட்கள் வெற்றிகரமாக ஒத்திசைக்கப்பட்டன!');
-    setTimeout(() => setSaveSuccessMsg(''), 4000);
+    loadReceivedDataForDate(selectedDate);
   };
 
+
+
   // Handle changes in supplied quantity, wastage, or approved rate
+
   const handleItemValueChange = (itemId, field, value) => {
     if (isLocked) return;
 
@@ -568,21 +600,28 @@ export default function DietItemsReceivedPage({ isEmbedded = false, onBackToManu
 
       const updated = { ...item };
       if (field === 'suppliedQty') {
-        updated.suppliedQty = value;
-        const numVal = value === '' ? 0 : (parseFloat(value) || 0);
-        const wst = parseFloat(updated.wastageQty) || 0;
-        updated.netAcceptedQty = Math.max(0, parseFloat((numVal - wst).toFixed(3)));
-        updated.totalAmount = parseFloat((updated.netAcceptedQty * (parseFloat(updated.approvedRate) || 0)).toFixed(2));
+        const parsed = parseFloat(value);
+        updated.suppliedQty = value === '' ? '' : (parsed < 0 ? 0 : value);
+        const numVal = value === '' ? 0 : Math.max(0, parsed || 0);
+        const wst = Math.max(0, parseFloat(updated.wastageQty) || 0);
+        // Net Accepted Qty = Math.max(0, Received - Wastage)
+        const net = Math.max(0, parseFloat((numVal - wst).toFixed(3)));
+        updated.netAcceptedQty = net;
+        const rate = Math.max(0, parseFloat(updated.approvedRate) || 0);
+        updated.totalAmount = rate > 0 ? parseFloat((net * rate).toFixed(2)) : 0;
       } else if (field === 'wastageQty') {
-        updated.wastageQty = value;
-        const wst = value === '' ? 0 : (parseFloat(value) || 0);
-        const sup = updated.suppliedQty === '' ? 0 : (parseFloat(updated.suppliedQty) || 0);
-        updated.netAcceptedQty = Math.max(0, parseFloat((sup - wst).toFixed(3)));
-        updated.totalAmount = parseFloat((updated.netAcceptedQty * (parseFloat(updated.approvedRate) || 0)).toFixed(2));
+        const parsedW = parseFloat(value);
+        const wst = isNaN(parsedW) || parsedW < 0 ? 0 : parsedW;
+        updated.wastageQty = wst;
+        const sup = updated.suppliedQty === '' ? 0 : Math.max(0, parseFloat(updated.suppliedQty) || 0);
+        const net = Math.max(0, parseFloat((sup - wst).toFixed(3)));
+        updated.netAcceptedQty = net;
+        const rate = Math.max(0, parseFloat(updated.approvedRate) || 0);
+        updated.totalAmount = rate > 0 ? parseFloat((net * rate).toFixed(2)) : 0;
       } else if (field === 'approvedRate') {
         const rate = Math.max(0, parseFloat(value) || 0);
         updated.approvedRate = rate;
-        updated.totalAmount = parseFloat(((parseFloat(updated.netAcceptedQty) || 0) * rate).toFixed(2));
+        updated.totalAmount = rate > 0 ? parseFloat(((parseFloat(updated.netAcceptedQty) || 0) * rate).toFixed(2)) : 0;
       } else if (field === 'remarks') {
         updated.remarks = value;
       }
@@ -1841,28 +1880,23 @@ export default function DietItemsReceivedPage({ isEmbedded = false, onBackToManu
                           />
                         </td>
 
-                        {/* Wastage Qty (Auto-filled 0 default, editable) */}
+                        {/* Wastage Qty (Auto from Manual Diet Entry - Auto / Read-only) */}
                         <td style={{ padding: '0.45rem 0.5rem', textAlign: 'center', backgroundColor: '#fef2f2' }}>
-                          <input
-                            type="number"
-                            step="0.01"
-                            min="0"
-                            disabled={isLocked}
-                            value={item.wastageQty !== undefined ? item.wastageQty : 0}
-                            onChange={(e) => handleItemValueChange(item.itemId, 'wastageQty', e.target.value)}
-                            style={{
-                              width: '75px',
-                              padding: '0.35rem 0.5rem',
-                              textAlign: 'right',
-                              borderRadius: '6px',
-                              border: '1px solid #fca5a5',
-                              backgroundColor: isLocked ? '#f1f5f9' : '#ffffff',
-                              color: isLocked ? '#64748b' : '#b91c1c',
-                              fontWeight: 700,
-                              fontSize: '0.86rem',
-                              outline: 'none'
-                            }}
-                          />
+                          <span style={{
+                            display: 'inline-block',
+                            minWidth: '65px',
+                            padding: '0.35rem 0.5rem',
+                            textAlign: 'right',
+                            borderRadius: '6px',
+                            backgroundColor: '#fee2e2',
+                            color: '#991b1b',
+                            fontWeight: 700,
+                            fontSize: '0.86rem',
+                            border: '1px solid #fca5a5',
+                            boxSizing: 'border-box'
+                          }}>
+                            {Number(item.wastageQty || 0).toFixed(2)}
+                          </span>
                         </td>
 
                         {/* Net Accepted Qty (Auto calculated: Supplied - Wastage) */}

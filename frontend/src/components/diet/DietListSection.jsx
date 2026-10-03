@@ -1252,7 +1252,30 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
           chilliSetCount: chilliSetCount,
           isChilliLocked: isChilliLocked,
           poriyalSelection: poriyalSelection,
-          isPoriyalLocked: isPoriyalLocked
+          isPoriyalLocked: isPoriyalLocked,
+          // Mirror source for Diet Items Received Register — exact calculated items with all quantities and rates
+          calculatedItems: calculatedItems.map(it => ({
+            itemId: it.itemId,
+            itemName: it.itemName,
+            itemNameEn: it.itemNameEn || '',
+            contractorId: it.contractorId || it.contractorCode,
+            contractorName: it.contractorName,
+            unit: it.unit,
+            supplyVal: it.supplyVal || parseFloat(it.supplyFormatted) || 0,
+            supplyFormatted: it.supplyFormatted || '',
+            requiredVal: it.requiredVal || it.supplyVal || 0,
+            requiredFormatted: it.requiredFormatted || it.supplyFormatted || '',
+            wastageVal: it.wastageVal || parseFloat(it.wastageFormatted) || 0,
+            wastageFormatted: it.wastageFormatted || '',
+            approvedRate: parseFloat(it.approvedRate || it.rate || 0) || 0,
+            rate: parseFloat(it.rate || it.approvedRate || 0) || 0,
+            isEgg: it.isEgg || false,
+            isPoriyal: it.isPoriyal || false,
+            isChilliGrinding: it.isChilliGrinding || false,
+            head: it.head || '',
+            slNo: it.slNo,
+            serialNo: it.serialNo
+          }))
         }),
         totalDiet: manualTotalDiet,
         totalSelfFood: manualTotalSelfFood,
