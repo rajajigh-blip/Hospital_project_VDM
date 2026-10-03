@@ -523,7 +523,12 @@ export default function DietItemsReceivedPage({ isEmbedded = false, onBackToManu
         if (Array.isArray(parsedList) && parsedList.length > 0) {
           // LOCKED: preserve saved record entirely (historical protection)
           if (savedRecord.isLocked) {
-            const preservedList = parsedList.map((s, idx) => ({
+            const preservedList = parsedList.filter(s => {
+              // Soft-delete: exclude Poriyal Potato duplicate from preserved list
+              const n = s.itemName || '';
+              if (n.includes('Poriyal') && n.includes('உருளைக்கிழங்கு')) return false;
+              return true;
+            }).map((s, idx) => ({
               ...s,
               serialNo: idx + 1,
               suppliedQty: s.suppliedQty !== undefined ? s.suppliedQty : '',

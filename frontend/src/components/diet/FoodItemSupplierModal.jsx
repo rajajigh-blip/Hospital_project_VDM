@@ -573,7 +573,47 @@ export default function FoodItemSupplierModal({
     }
   };
 
+
+  // ── AUTO ARRANGE: Sort items contractor-wise (1→2→3→4→5) ──────────────────
+  const handleAutoArrange = async () => {
+    const sorted = [...items].sort((a, b) => {
+      const ca = a.contractorId || 99;
+      const cb = b.contractorId || 99;
+      if (ca !== cb) return ca - cb;
+      // Within same contractor, keep original order
+      return (a.serialNo || 0) - (b.serialNo || 0);
+    });
+    // Re-assign serialNo within each contractor group
+    const contractorCounters = {};
+    const arranged = sorted.map(it => {
+      const cid = it.contractorId || 99;
+      contractorCounters[cid] = (contractorCounters[cid] || 0) + 1;
+      return { ...it, serialNo: contractorCounters[cid] };
+    });
+
+    const lockedArranged = arranged.map(it => ({ ...it, isLocked: true }));
+    setItems(lockedArranged);
+    setIsLocked(true);
+    try { localStorage.setItem('gh_diet_items_locked', 'true'); } catch (e) {}
+    saveStoredDietItems(lockedArranged);
+    window.dispatchEvent(new CustomEvent('gh_diet_assignments_updated', { detail: { items: lockedArranged, contractors } }));
+    if (onAssignmentsUpdated) onAssignmentsUpdated(lockedArranged, contractors);
+
+    // Persist to DB
+    try {
+      await fetch(`${API_BASE_URL}/api/diet/config`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ contractors: JSON.stringify(contractors), items: JSON.stringify(lockedArranged) })
+      });
+    } catch (err) { console.error('Auto Arrange DB sync failed', err); }
+
+    setSaveSuccessMsg('✅ ஒப்பந்ததாரர் வாரியாக சரிசெய்யப்பட்டு சேமிக்கப்பட்டது! (Auto Arranged & Saved by Contractor Code 1→2→3→4→5)');
+    setTimeout(() => setSaveSuccessMsg(''), 5000);
+  };
+
   const handleSaveAll = async (overrideLocked) => {
+
     // Save changes and auto-lock: "FIRST LOCK, AFTER SAVE AUTO-LOCK, TO CHANGE UNLOCK NEEDED"
     const lockVal = typeof overrideLocked === 'boolean' ? overrideLocked : true;
     const itemsToSave = items.map(it => ({ ...it, isLocked: lockVal }));
@@ -1465,9 +1505,9 @@ export default function FoodItemSupplierModal({
                       display: 'inline-flex',
                       alignItems: 'center',
                       gap: '0.4rem',
-                      backgroundColor: showPoriyalSection ? '#ecfdf5' : '#f8fafc',
-                      color: '#065f46',
-                      border: '1.5px solid #059669',
+                      backgroundColor: showPoriyalSection ? '#ecfdf5' : '#fef3c7',
+                      color: showPoriyalSection ? '#065f46' : '#92400e',
+                      border: showPoriyalSection ? '1.5px solid #059669' : '2px dashed #d97706',
                       padding: '0.5rem 0.95rem',
                       borderRadius: '6px',
                       fontWeight: 800,
@@ -1478,7 +1518,7 @@ export default function FoodItemSupplierModal({
                     }}
                     title="Head: பொறியல் காய்கறி (Poriyal Vegetable - 0.100 Kg / 100g)"
                   >
-                    <span>🥬 Head: பொறியல் காய்கறி (100g)</span>
+                    <span>{showPoriyalSection ? '🥬 Hide: பொறியல் காய்கறி (100g)' : '🥬 Click to Open: பொறியல் காய்கறி (Hidden)'}</span>
                   </button>
 
                   <button
@@ -1535,7 +1575,34 @@ export default function FoodItemSupplierModal({
                     <Save size={16} /> Save Changes
                   </button>
 
+                  
+
+                  {/* AUTO ARRANGE & SAVE */}
                   <button
+                    type="button"
+                    onClick={handleAutoArrange}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '0.4rem',
+                      backgroundColor: '#7c3aed',
+                      color: 'white',
+                      border: 'none',
+                      padding: '0.5rem 1rem',
+                      borderRadius: '6px',
+                      fontWeight: 700,
+                      fontSize: '0.9rem',
+                      cursor: 'pointer',
+                      boxShadow: '0 2px 4px rgba(124,58,237,0.25)'
+                    }}
+                    onMouseOver={(e) => { e.currentTarget.style.backgroundColor = '#6d28d9'; }}
+                    onMouseOut={(e) => { e.currentTarget.style.backgroundColor = '#7c3aed'; }}
+                    title="Auto Arrange: Code 1->2->3->4->5 (ஒப்பந்ததாரர் வாரியாக வரிசைப்படுத்தி சேமிக்கவும்)"
+                  >
+                    <RefreshCw size={15} /> Auto Arrange &amp; Save
+                  </button>
+
+<button
                     type="button"
                     onClick={handleInitiateReset}
                     style={{
