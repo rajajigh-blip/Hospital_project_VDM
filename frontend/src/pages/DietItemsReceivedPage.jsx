@@ -914,202 +914,326 @@ export default function DietItemsReceivedPage({ isEmbedded = false, onBackToManu
   // Contractor Counts helper
   const getContractorItemCount = (code) => itemsData.filter(it => it.contractorId === code).length;
 
-  // --- PRINT / PDF EXPORT — Landscape A4, Contractor-Grouped ─────────────────
+  // --- PRINT / PDF EXPORT — Landscape A4 with Beautiful Tamil Font Support ─────────────────
   const handlePrintPdf = () => {
-    // Unit colour helper for PDF
-    const pdfUnitColor = (unit) => {
-      const u = (unit || '').toLowerCase();
-      if (u === 'kg')                                return [29, 78, 216];
-      if (u === 'litre' || u === 'lr' || u === 'ltr') return [4, 120, 87];
-      if (u === 'nos' || u === 'no')                 return [194, 65, 12];
-      if (u === 'set')                               return [109, 40, 217];
-      return [71, 85, 105];
-    };
+    const printWindow = window.open('', '_blank', 'width=1100,height=800');
+    if (!printWindow) {
+      alert('பாப்-அப் பிளாக் செய்யப்பட்டுள்ளது. தயவுசெய்து Pop-up அனுமதியை வழங்கவும்.');
+      return;
+    }
 
-    const doc = new jsPDF('l', 'mm', 'a4'); // Landscape A4
-    const pw = doc.internal.pageSize.getWidth();
-    const ph = doc.internal.pageSize.getHeight();
+    const filterDesc = selectedContractorTab === 'ALL'
+      ? 'அனைத்து ஒப்பந்ததாரர்கள் (All Contractors)'
+      : `ஒப்பந்ததாரர்: ${contractors.find(c => c.code === parseInt(selectedContractorTab, 10))?.name || selectedContractorTab}`;
 
-    // Page header helper (called on every page via didDrawPage)
-    const drawHeader = () => {
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(13);
-      doc.setTextColor(15, 23, 42);
-      doc.text('GOVERNMENT HOSPITAL, VIRUDHACHALAM', pw / 2, 12, { align: 'center' });
+    // Calculate grand totals
+    let grandSupplied = 0;
+    let grandWastage = 0;
+    let grandNet = 0;
+    let grandAmount = 0;
 
-      doc.setFontSize(10);
-      doc.setTextColor(30, 41, 59);
-      doc.text('DIET ITEMS RECEIVED REGISTER / DELIVERY CHALLAN', pw / 2, 19, { align: 'center' });
+    let tablesHtml = '';
 
-      doc.setFontSize(8.5);
-      doc.setFont('helvetica', 'normal');
-      doc.setTextColor(71, 85, 105);
-      const filterDesc = selectedContractorTab === 'ALL'
-        ? 'All Contractors Combined'
-        : `Contractor: ${contractors.find(c => c.code === parseInt(selectedContractorTab, 10))?.name || selectedContractorTab}`;
-      doc.text(`Date: ${formatDisplayDate(selectedDate)}   |   ${filterDesc}   |   Received By: ${receivedBy}`, pw / 2, 25, { align: 'center' });
+    contractorGroups.forEach((grp) => {
+      let grpSupplied = 0;
+      let grpWastage = 0;
+      let grpNet = 0;
+      let grpAmount = 0;
 
-      doc.setDrawColor(203, 213, 225);
-      doc.line(12, 27, pw - 12, 27);
-    };
-
-    drawHeader();
-    let startY = 30;
-
-    // Unit colour tracking for didParseCell
-    const unitColorMap = {};
-    let runningIdx = 0; // Global row index tracker
-
-    // Build table body for all contractor groups
-    const cols = ['S.No', 'Item Name (English)', 'Item Name (Tamil)', 'Unit', 'Req Qty', 'Supplied', 'Wastage', 'Net Accepted', 'Rate (₹)', 'Total (₹)'];
-
-    // Grand totals
-    const grandTotals = { supplied: 0, wastage: 0, net: 0, amount: 0 };
-
-    contractorGroups.forEach((grp, gi) => {
-      const grpTotal = { supplied: 0, wastage: 0, net: 0, amount: 0 };
-      const bodyRows = [];
-
+      let rowsHtml = '';
       grp.items.forEach((it, idx) => {
-        const rowIdx = runningIdx++;
-        unitColorMap[rowIdx] = it.unit;
-        grpTotal.supplied += parseFloat(it.suppliedQty) || 0;
-        grpTotal.wastage  += parseFloat(it.wastageQty)  || 0;
-        grpTotal.net      += parseFloat(it.netAcceptedQty) || 0;
-        grpTotal.amount   += parseFloat(it.totalAmount)  || 0;
-        bodyRows.push([
-          idx + 1,
-          it.itemNameEn || it.itemName,
-          it.itemName || '',
-          it.unit || '',
-          it.requiredQty > 0 ? it.requiredQty.toFixed(2) : '—',
-          it.suppliedQty > 0 ? it.suppliedQty.toFixed(2) : '—',
-          it.wastageQty  > 0 ? it.wastageQty.toFixed(2)  : '0.00',
-          it.netAcceptedQty > 0 ? it.netAcceptedQty.toFixed(2) : '0.00',
-          it.approvedRate > 0 ? `${it.approvedRate.toFixed(2)}` : '0.00',
-          it.totalAmount  > 0 ? `${it.totalAmount.toFixed(2)}`  : '0.00'
-        ]);
+        const sup = parseFloat(it.suppliedQty) || 0;
+        const wst = parseFloat(it.wastageQty) || 0;
+        const net = parseFloat(it.netAcceptedQty) || 0;
+        const rate = parseFloat(it.approvedRate) || 0;
+        const amt = parseFloat(it.totalAmount) || 0;
+
+        grpSupplied += sup;
+        grpWastage += wst;
+        grpNet += net;
+        grpAmount += amt;
+
+        // Unit badge color styling
+        const u = (it.unit || '').toLowerCase();
+        let unitBadgeStyle = 'color: #1e40af; font-weight: 700;';
+        if (u === 'litre' || u === 'liter' || u === 'lr') unitBadgeStyle = 'color: #047857; font-weight: 700;';
+        if (u === 'nos' || u === 'no') unitBadgeStyle = 'color: #c2410c; font-weight: 700;';
+        if (u === 'set') unitBadgeStyle = 'color: #7e22ce; font-weight: 700;';
+
+        rowsHtml += `
+          <tr>
+            <td style="text-align: center; color: #475569;">${idx + 1}</td>
+            <td style="font-weight: 700; color: #0f172a; font-size: 13px;">${it.itemName || ''}</td>
+            <td style="color: #475569; font-size: 12px;">${it.itemNameEn || ''}</td>
+            <td style="text-align: center; ${unitBadgeStyle}">${it.unit || ''}</td>
+            <td style="text-align: right;">${it.requiredQty > 0 ? it.requiredQty.toFixed(2) : '—'}</td>
+            <td style="text-align: right; font-weight: 600;">${it.suppliedQty > 0 ? it.suppliedQty.toFixed(2) : '—'}</td>
+            <td style="text-align: right; color: ${wst > 0 ? '#b91c1c' : '#64748b'};">${wst > 0 ? wst.toFixed(2) : '0.00'}</td>
+            <td style="text-align: right; font-weight: 800; color: #047857;">${net > 0 ? net.toFixed(2) : '0.00'}</td>
+            <td style="text-align: right;">₹${rate.toFixed(2)}</td>
+            <td style="text-align: right; font-weight: 800; color: #0f172a;">₹${amt.toFixed(2)}</td>
+          </tr>
+        `;
       });
 
-      grandTotals.supplied += grpTotal.supplied;
-      grandTotals.wastage  += grpTotal.wastage;
-      grandTotals.net      += grpTotal.net;
-      grandTotals.amount   += grpTotal.amount;
+      grandSupplied += grpSupplied;
+      grandWastage += grpWastage;
+      grandNet += grpNet;
+      grandAmount += grpAmount;
 
-      // Sub-total row for this contractor
-      const subTotalRow = [
-        '',
-        `Sub-Total — ${grp.contractorName}`,
-        '', '', '',
-        grpTotal.supplied.toFixed(2),
-        grpTotal.wastage.toFixed(2),
-        grpTotal.net.toFixed(2),
-        '',
-        grpTotal.amount.toFixed(2)
-      ];
+      tablesHtml += `
+        <div class="contractor-block">
+          <div class="contractor-header">
+            <span>🏢 ஒப்பந்ததாரர் (Contractor): ${grp.contractorName}</span>
+            <span>மொத்தப் பொருட்கள்: ${grp.items.length}</span>
+          </div>
+          <table>
+            <thead>
+              <tr>
+                <th style="width: 35px; text-align: center;">வ.எண்</th>
+                <th style="width: 220px; text-align: left;">பொருளின் பெயர் (தமிழ்)</th>
+                <th style="width: 180px; text-align: left;">Item Name (English)</th>
+                <th style="width: 65px; text-align: center;">அலகு (Unit)</th>
+                <th style="width: 80px; text-align: right;">தேவை அளவு</th>
+                <th style="width: 85px; text-align: right;">வரவு அளவு</th>
+                <th style="width: 75px; text-align: right;">கழிவு அளவு</th>
+                <th style="width: 85px; text-align: right;">நிகர அளவு</th>
+                <th style="width: 85px; text-align: right;">விலை (₹)</th>
+                <th style="width: 95px; text-align: right;">மொத்தத் தொகை (₹)</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${rowsHtml}
+            </tbody>
+            <tfoot>
+              <tr class="subtotal-row">
+                <td colspan="4" style="text-align: right; font-weight: 800;">கூட்டுத்தொகை — ${grp.contractorName}:</td>
+                <td style="text-align: right;">—</td>
+                <td style="text-align: right;">${grpSupplied.toFixed(2)}</td>
+                <td style="text-align: right;">${grpWastage.toFixed(2)}</td>
+                <td style="text-align: right; color: #047857;">${grpNet.toFixed(2)}</td>
+                <td style="text-align: right;">—</td>
+                <td style="text-align: right; color: #0f172a;">₹${grpAmount.toFixed(2)}</td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      `;
+    });
 
-      autoTable(doc, {
-        startY,
-        head: [[
-          { content: `Contractor: ${grp.contractorName}`, colSpan: cols.length, styles: { halign: 'center', fillColor: [30, 58, 138], textColor: [255,255,255], fontSize: 8.5, fontStyle: 'bold', cellPadding: 3 } }
-        ], cols],
-        body: bodyRows,
-        foot: [subTotalRow],
-        theme: 'grid',
-        headStyles: {
-          fillColor: [15, 23, 42],
-          textColor: [255, 255, 255],
-          fontSize: 7.5,
-          fontStyle: 'bold',
-          halign: 'center'
-        },
-        bodyStyles: { fontSize: 7, cellPadding: 1.8, textColor: [15, 23, 42] },
-        footStyles: {
-          fillColor: [219, 234, 254],
-          textColor: [30, 58, 138],
-          fontSize: 7.5,
-          fontStyle: 'bold'
-        },
-        columnStyles: {
-          0: { halign: 'center', cellWidth: 10 },
-          1: { halign: 'left',   cellWidth: 45 },
-          2: { halign: 'left',   cellWidth: 38 },
-          3: { halign: 'center', cellWidth: 14 },
-          4: { halign: 'right',  cellWidth: 18 },
-          5: { halign: 'right',  cellWidth: 18 },
-          6: { halign: 'right',  cellWidth: 16 },
-          7: { halign: 'right',  cellWidth: 20, fontStyle: 'bold' },
-          8: { halign: 'right',  cellWidth: 18 },
-          9: { halign: 'right',  cellWidth: 22, fontStyle: 'bold' }
-        },
-        didParseCell: (data) => {
-          // Colour the Unit column (col index 3) based on unit value
-          if (data.section === 'body' && data.column.index === 3) {
-            const [r, g, b] = pdfUnitColor(data.cell.text[0]);
-            data.cell.styles.textColor = [r, g, b];
-            data.cell.styles.fontStyle = 'bold';
+    const fullHtml = `
+      <!DOCTYPE html>
+      <html lang="ta">
+      <head>
+        <meta charset="UTF-8">
+        <title>Diet Items Received Register - ${formatDisplayDate(selectedDate)}</title>
+        <link rel="preconnect" href="https://fonts.googleapis.com">
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link href="https://fonts.googleapis.com/css2?family=Mukta+Malar:wght@400;600;700;800&family=Noto+Sans+Tamil:wght@400;600;700;800&display=swap" rel="stylesheet">
+        <style>
+          @page {
+            size: A4 landscape;
+            margin: 10mm 12mm 10mm 12mm;
           }
-        },
-        didDrawPage: (data) => {
-          drawHeader();
-        }
-      });
+          * {
+            box-sizing: border-box;
+          }
+          body {
+            font-family: 'Mukta Malar', 'Noto Sans Tamil', 'Latha', 'Segoe UI', Arial, sans-serif;
+            margin: 0;
+            padding: 10px 15px;
+            color: #0f172a;
+            background-color: #ffffff;
+            -webkit-print-color-adjust: exact;
+            print-color-adjust: exact;
+          }
+          .title-section {
+            text-align: center;
+            border-bottom: 2px solid #0f3b8c;
+            padding-bottom: 8px;
+            margin-bottom: 12px;
+          }
+          .title-section h1 {
+            margin: 0;
+            font-size: 19px;
+            font-weight: 800;
+            color: #0f3b8c;
+            letter-spacing: 0.5px;
+          }
+          .title-section h2 {
+            margin: 3px 0;
+            font-size: 14px;
+            font-weight: 700;
+            color: #1e293b;
+          }
+          .meta-info {
+            font-size: 11.5px;
+            font-weight: 600;
+            color: #475569;
+            margin-top: 4px;
+            display: flex;
+            justify-content: center;
+            gap: 20px;
+          }
+          .contractor-block {
+            margin-bottom: 16px;
+            page-break-inside: avoid;
+          }
+          .contractor-header {
+            background-color: #1e3a8a;
+            color: #ffffff;
+            padding: 6px 12px;
+            font-size: 13px;
+            font-weight: 800;
+            border-radius: 4px 4px 0 0;
+            display: flex;
+            justify-content: space-between;
+          }
+          table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 11.5px;
+          }
+          th {
+            background-color: #0f172a;
+            color: #ffffff;
+            font-weight: 700;
+            padding: 5px 6px;
+            border: 1px solid #334155;
+            font-size: 11px;
+          }
+          td {
+            padding: 4.5px 6px;
+            border: 1px solid #cbd5e1;
+            vertical-align: middle;
+          }
+          tr:nth-child(even) td {
+            background-color: #f8fafc;
+          }
+          .subtotal-row td {
+            background-color: #dbeafe !important;
+            color: #1e3a8a;
+            font-weight: 800;
+            border-top: 1.5px solid #93c5fd;
+            font-size: 11.5px;
+          }
+          .grand-total-table {
+            margin-top: 10px;
+            width: 100%;
+            border-collapse: collapse;
+            page-break-inside: avoid;
+          }
+          .grand-total-table td {
+            background-color: #0f172a !important;
+            color: #ffffff;
+            font-weight: 800;
+            font-size: 13px;
+            padding: 7px 10px;
+          }
+          .signature-section {
+            margin-top: 25px;
+            display: flex;
+            justify-content: space-between;
+            page-break-inside: avoid;
+            padding: 0 10px;
+          }
+          .sig-box {
+            text-align: center;
+            font-size: 11px;
+            font-weight: 700;
+            color: #1e293b;
+          }
+          .sig-line {
+            margin-top: 28px;
+            font-size: 10px;
+            color: #64748b;
+            font-weight: normal;
+          }
+          .btn-print-bar {
+            background-color: #f1f5f9;
+            padding: 8px 12px;
+            border-radius: 6px;
+            margin-bottom: 12px;
+            display: flex;
+            justify-content: flex-end;
+            gap: 10px;
+          }
+          .btn-print {
+            background-color: #dc2626;
+            color: #ffffff;
+            border: none;
+            padding: 6px 16px;
+            font-size: 13px;
+            font-weight: 800;
+            border-radius: 4px;
+            cursor: pointer;
+          }
+          @media print {
+            .btn-print-bar {
+              display: none !important;
+            }
+          }
+        </style>
+      </head>
+      <body>
+        <div class="btn-print-bar">
+          <button class="btn-print" onclick="window.print()">🖨️ PDF சேமிக்க / அச்சிட (Print to PDF)</button>
+        </div>
 
-      startY = doc.lastAutoTable.finalY + (gi < contractorGroups.length - 1 ? 4 : 2);
-    });
+        <div class="title-section">
+          <h1>அரசு தலைமை மருத்துவமனை, விருத்தாசலம்</h1>
+          <h2>உணவுப் பொருட்கள் வரவு பதிவேடு (DIET ITEMS RECEIVED REGISTER)</h2>
+          <div class="meta-info">
+            <span>📅 தேதி (Date): <strong>${formatDisplayDate(selectedDate)}</strong></span>
+            <span>🏷️ பிரிவு: <strong>${filterDesc}</strong></span>
+            <span>✍️ பெற்றுக்கொண்டவர் (Received By): <strong>${receivedBy}</strong></span>
+          </div>
+        </div>
 
-    // Grand Total row
-    autoTable(doc, {
-      startY,
-      body: [[
-        '', 'GRAND TOTAL (All Contractors)', '', '', '',
-        grandTotals.supplied.toFixed(2),
-        grandTotals.wastage.toFixed(2),
-        grandTotals.net.toFixed(2),
-        '',
-        grandTotals.amount.toFixed(2)
-      ]],
-      theme: 'grid',
-      bodyStyles: {
-        fillColor: [15, 23, 42],
-        textColor: [255, 255, 255],
-        fontSize: 8,
-        fontStyle: 'bold',
-        halign: 'right'
-      },
-      columnStyles: {
-        0: { cellWidth: 10 },
-        1: { cellWidth: 45, halign: 'left' },
-        2: { cellWidth: 38 },
-        3: { cellWidth: 14 },
-        4: { cellWidth: 18 },
-        5: { cellWidth: 18 },
-        6: { cellWidth: 16 },
-        7: { cellWidth: 20 },
-        8: { cellWidth: 18 },
-        9: { cellWidth: 22 }
-      }
-    });
+        ${tablesHtml}
 
-    // Signature area
-    const sigY = Math.min(ph - 15, doc.lastAutoTable.finalY + 12);
-    doc.setFontSize(8);
-    doc.setFont('helvetica', 'bold');
-    doc.setTextColor(30, 41, 59);
-    const sigCols = [14, 65, 125, 185, 238];
-    const sigLabels = ['Received By / Cook', 'Staff Nurse', 'Diet Officer', 'Office Supdt (OS)', 'Superintendent'];
-    sigCols.forEach((x, i) => {
-      doc.text(sigLabels[i], x, sigY);
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(7);
-      doc.setTextColor(100, 116, 139);
-      doc.text('(Signature / Date)', x, sigY + 5);
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(8);
-      doc.setTextColor(30, 41, 59);
-    });
+        <table class="grand-total-table">
+          <tr>
+            <td style="text-align: right; width: 50%;">மொத்த கூட்டுத்தொகை (GRAND TOTAL - ALL CONTRACTORS):</td>
+            <td style="text-align: right; width: 15%; color: #93c5fd;">வரவு: ${grandSupplied.toFixed(2)}</td>
+            <td style="text-align: right; width: 15%; color: #86efac;">நிகர அளவு: ${grandNet.toFixed(2)}</td>
+            <td style="text-align: right; width: 20%; color: #fde047; font-size: 14px;">ரூ. ₹${grandAmount.toFixed(2)}</td>
+          </tr>
+        </table>
 
-    doc.save(`Diet_Items_Received_${selectedDate}_${selectedContractorTab}.pdf`);
+        <div class="signature-section">
+          <div class="sig-box">
+            பெற்றுக்கொண்ட சமையலர்<br>(Received By / Cook)
+            <div class="sig-line">(ஒப்பம் / நாள்)</div>
+          </div>
+          <div class="sig-box">
+            செவிலியர் கண்காணிப்பாளர்<br>(Staff Nurse)
+            <div class="sig-line">(ஒப்பம் / நாள்)</div>
+          </div>
+          <div class="sig-box">
+            உணவு அதிகாரி<br>(Diet Officer)
+            <div class="sig-line">(ஒப்பம் / நாள்)</div>
+          </div>
+          <div class="sig-box">
+            அலுவலக கண்காணிப்பாளர்<br>(Office Supdt - OS)
+            <div class="sig-line">(ஒப்பம் / நாள்)</div>
+          </div>
+          <div class="sig-box">
+            மருத்துவமனை கண்காணிப்பாளர்<br>(Superintendent)
+            <div class="sig-line">(ஒப்பம் / நாள்)</div>
+          </div>
+        </div>
+      </body>
+      </html>
+    `;
+
+    printWindow.document.open();
+    printWindow.document.write(fullHtml);
+    printWindow.document.close();
+    printWindow.focus();
+    setTimeout(() => {
+      printWindow.print();
+    }, 450);
   };
 
   // --- EXCEL EXPORT (.xlsx) ---

@@ -1098,8 +1098,11 @@ export default function FoodItemSupplierModal({
         <html>
         <head>
           <title>Food Item–Supplier Assignment Report</title>
+          <link rel="preconnect" href="https://fonts.googleapis.com">
+          <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+          <link href="https://fonts.googleapis.com/css2?family=Mukta+Malar:wght@400;600;700;800&family=Noto+Sans+Tamil:wght@400;600;700;800&display=swap" rel="stylesheet">
           <style>
-            body { font-family: 'Segoe UI', Arial, sans-serif; padding: 20px; color: #0f172a; margin: 0; }
+            body { font-family: 'Mukta Malar', 'Noto Sans Tamil', 'Latha', 'Segoe UI', Arial, sans-serif; padding: 20px; color: #0f172a; margin: 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
             .header-banner { text-align: center; border-bottom: 2px solid #0f3b8c; padding-bottom: 12px; margin-bottom: 20px; }
             .header-banner h2 { margin: 0; color: #0f3b8c; font-size: 20px; font-weight: 800; }
             .header-banner h3 { margin: 4px 0; color: #1e293b; font-size: 15px; }
