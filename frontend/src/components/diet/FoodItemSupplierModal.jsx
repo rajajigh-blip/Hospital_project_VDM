@@ -1208,7 +1208,7 @@ export default function FoodItemSupplierModal({
           backgroundColor: '#ffffff',
           borderRadius: '12px',
           width: '100%',
-          maxWidth: '1150px',
+          maxWidth: 'min(1420px, 96vw)',
           maxHeight: '92vh',
           display: 'flex',
           flexDirection: 'column',
@@ -1989,15 +1989,15 @@ export default function FoodItemSupplierModal({
               )}
 
               {/* Food Item–Supplier Assignment Table */}
-              <div style={{ border: '1px solid #cbd5e1', borderRadius: '8px', overflow: 'hidden', boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}>
-                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.925rem' }}>
+              <div style={{ border: '1px solid #cbd5e1', borderRadius: '8px', overflowX: 'auto', overflowY: 'visible', boxShadow: '0 1px 3px rgba(0,0,0,0.05)', backgroundColor: '#ffffff' }}>
+                <table style={{ width: '100%', minWidth: '1080px', borderCollapse: 'collapse', fontSize: '0.925rem' }}>
                   <thead>
                     <tr style={{ backgroundColor: '#0f3b8c', color: '#ffffff' }}>
-                      <th style={{ padding: '0.75rem 0.5rem', border: '1px solid #0b2d6b', width: '55px', textAlign: 'center' }}>S.No.</th>
-                      <th style={{ padding: '0.75rem 0.75rem', border: '1px solid #0b2d6b', textAlign: 'left' }}>
+                      <th style={{ padding: '0.75rem 0.5rem', border: '1px solid #0b2d6b', width: '50px', textAlign: 'center' }}>S.No.</th>
+                      <th style={{ padding: '0.75rem 0.75rem', border: '1px solid #0b2d6b', textAlign: 'left', minWidth: '180px' }}>
                         Food Item Name (auto showed)
                       </th>
-                      <th style={{ padding: '0.75rem 0.5rem', border: '1px solid #0b2d6b', textAlign: 'center', width: '125px', minWidth: '125px' }}>
+                      <th style={{ padding: '0.75rem 0.5rem', border: '1px solid #0b2d6b', textAlign: 'center', width: '115px', minWidth: '115px' }}>
                         <div style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', justifyContent: 'center' }}>
                           <span style={{ fontSize: '1.05rem', fontWeight: 800, color: '#fef08a' }}>₹</span>
                           <span style={{ fontWeight: 800 }}>Rate ₹</span>
@@ -2006,16 +2006,16 @@ export default function FoodItemSupplierModal({
                           Approved Rate
                         </div>
                       </th>
-                      <th style={{ padding: '0.75rem 0.75rem', border: '1px solid #0b2d6b', textAlign: 'left', minWidth: '320px' }}>
+                      <th style={{ padding: '0.75rem 0.75rem', border: '1px solid #0b2d6b', textAlign: 'left', minWidth: '280px' }}>
                         Food Supplier Dropdown Contractor Code, 1, 2, 3, 4, 5
                       </th>
-                      <th style={{ padding: '0.75rem 0.75rem', border: '1px solid #0b2d6b', textAlign: 'center', width: '130px' }}>
+                      <th style={{ padding: '0.75rem 0.6rem', border: '1px solid #0b2d6b', textAlign: 'center', width: '115px', minWidth: '115px' }}>
                         Per Person Qty
                       </th>
-                      <th style={{ padding: '0.75rem 0.75rem', border: '1px solid #0b2d6b', textAlign: 'center', width: '110px' }}>
+                      <th style={{ padding: '0.75rem 0.6rem', border: '1px solid #0b2d6b', textAlign: 'center', width: '105px', minWidth: '105px' }}>
                         Wastage
                       </th>
-                      <th style={{ padding: '0.75rem 0.75rem', border: '1px solid #0b2d6b', textAlign: 'center', width: '220px', minWidth: '220px' }}>
+                      <th style={{ padding: '0.75rem 0.75rem', border: '1px solid #0b2d6b', textAlign: 'center', width: '235px', minWidth: '235px', position: 'sticky', right: 0, backgroundColor: '#0f3b8c', zIndex: 2 }}>
                         Action
                       </th>
                     </tr>
@@ -2214,7 +2214,19 @@ export default function FoodItemSupplierModal({
                           </td>
 
                           {/* Action Column with Save => Auto Lock, Lock => OTP, and Delete */}
-                          <td style={{ padding: '0.45rem 0.5rem', textAlign: 'center', border: '1px solid #e2e8f0', whiteSpace: 'nowrap' }}>
+                          <td
+                            style={{
+                              padding: '0.45rem 0.5rem',
+                              textAlign: 'center',
+                              border: '1px solid #e2e8f0',
+                              whiteSpace: 'nowrap',
+                              position: 'sticky',
+                              right: 0,
+                              backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc',
+                              boxShadow: '-3px 0 6px rgba(0, 0, 0, 0.06)',
+                              zIndex: 1
+                            }}
+                          >
                             <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', justifyContent: 'center' }}>
                               {/* 1. Save Button: Active when unlocked, Auto-Locks on Save */}
                               <button
@@ -2273,18 +2285,19 @@ export default function FoodItemSupplierModal({
                                 disabled={rowLocked}
                                 onClick={() => handleDeleteItem(item.itemId)}
                                 style={{
-                                  backgroundColor: rowLocked ? '#f8fafc' : '#fee2e2',
-                                  color: rowLocked ? '#cbd5e1' : '#dc2626',
-                                  border: rowLocked ? '1px solid #e2e8f0' : '1px solid #fca5a5',
-                                  padding: '0.35rem 0.55rem',
+                                  backgroundColor: rowLocked ? '#fef2f2' : '#fee2e2',
+                                  color: rowLocked ? '#f87171' : '#b91c1c',
+                                  border: rowLocked ? '1.5px solid #fca5a5' : '1.5px solid #ef4444',
+                                  padding: '0.35rem 0.6rem',
                                   borderRadius: '6px',
                                   cursor: rowLocked ? 'not-allowed' : 'pointer',
                                   display: 'inline-flex',
                                   alignItems: 'center',
-                                  gap: '0.2rem',
+                                  gap: '0.25rem',
                                   fontSize: '0.8rem',
-                                  fontWeight: 600,
-                                  opacity: rowLocked ? 0.45 : 1,
+                                  fontWeight: 700,
+                                  opacity: rowLocked ? 0.65 : 1,
+                                  boxShadow: rowLocked ? 'none' : '0 1px 2px rgba(220, 38, 38, 0.15)',
                                   transition: 'all 0.15s ease'
                                 }}
                                 title={rowLocked ? "Unlock to delete" : `Delete ${item.itemName}`}
