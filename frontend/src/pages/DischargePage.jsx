@@ -443,6 +443,14 @@ const DischargePage = ({ embedded = false, initialIp = '', onBack = null }) => {
   const handleDischarge = async (e) => {
     e.preventDefault();
     if (isSubmitting) return;
+
+    // Front-end validation: dischargeType must be selected
+    if (!dischargeType || !dischargeType.trim()) {
+      setError('Please select a Discharge Type before proceeding.');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+
     if (showRemarks && summaryText.trim().length < 20) {
       setError(`Summary/Remarks is required and must be at least 20 characters long.`);
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -451,12 +459,19 @@ const DischargePage = ({ embedded = false, initialIp = '', onBack = null }) => {
     setIsSubmitting(true);
     setError('');
 
+    // AbortController with 30-second timeout to prevent infinite "Processing..." state
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 30000);
+
     try {
       const response = await fetch(`${API_BASE_URL}/api/patients/${patientId}/discharge`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ dischargeType, dischargeWard, dischargeDate: `${dischargeDate}T${dischargeTime}`, destinationTable, caseType, summaryText })
+        body: JSON.stringify({ dischargeType, dischargeWard, dischargeDate: `${dischargeDate}T${dischargeTime}`, destinationTable, caseType, summaryText }),
+        signal: controller.signal
       });
+
+      clearTimeout(timeoutId);
 
       if (response.ok) {
         const result = await response.json();
@@ -473,13 +488,18 @@ const DischargePage = ({ embedded = false, initialIp = '', onBack = null }) => {
       } else {
         try {
           const errData = await response.json();
-          setError(errData.error || 'Failed to discharge patient.');
+          setError(errData.error || 'Failed to discharge patient. Please try again.');
         } catch {
-          setError('Failed to discharge patient.');
+          setError('Failed to discharge patient. Server returned an error.');
         }
       }
     } catch (err) {
-      setError('Could not connect to the server.');
+      clearTimeout(timeoutId);
+      if (err.name === 'AbortError') {
+        setError('Request timed out after 30 seconds. The server may be busy. Please try again.');
+      } else {
+        setError('Could not connect to the server: ' + err.message);
+      }
     } finally {
       setIsSubmitting(false);
     }

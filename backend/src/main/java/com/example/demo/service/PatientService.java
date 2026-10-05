@@ -57,7 +57,7 @@ public class PatientService {
             today = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Kolkata"));
         }
         java.sql.Date sqlToday = java.sql.Date.valueOf(today);
-        
+
         Integer todaysAdmissions = 0;
         try {
             String admissionsQuery = "SELECT COUNT(*) FROM master_admission_table_of_patients WHERE admission_date = ?";
@@ -65,7 +65,7 @@ public class PatientService {
         } catch (Exception e) {
             System.err.println("Error fetching todaysAdmissions: " + e.getMessage());
         }
-        
+
         Integer todaysDischarges = 0;
         try {
             String dischargesQuery = "SELECT COUNT(*) FROM discharge_entry WHERE discharge_date = ?";
@@ -73,7 +73,7 @@ public class PatientService {
         } catch (Exception e) {
             System.err.println("Error fetching todaysDischarges: " + e.getMessage());
         }
-        
+
         Integer occupiedBeds = 0;
         try {
             String occupiedBedsQuery = "SELECT COUNT(*) FROM active_patients p WHERE COALESCE(UPPER(p.status), 'ADMITTED') <> 'DISCHARGED' AND NOT EXISTS (SELECT 1 FROM discharge_entry d WHERE d.custom_patient_id IS NOT NULL AND d.custom_patient_id = p.patient_id AND (d.discharge_number IS NULL OR d.discharge_number NOT LIKE '%-Re admitted%'))";
@@ -81,36 +81,52 @@ public class PatientService {
         } catch (Exception e) {
             System.err.println("Error fetching occupiedBeds: " + e.getMessage());
         }
-        
+
         String shiftQuery = "SELECT " +
-            "SUM(CASE WHEN CAST(admission_time AS TIME) >= CAST('00:00:00' AS TIME) AND CAST(admission_time AS TIME) < CAST('06:00:00' AS TIME) THEN 1 ELSE 0 END) AS shift1, " +
-            "SUM(CASE WHEN CAST(admission_time AS TIME) >= CAST('06:00:00' AS TIME) AND CAST(admission_time AS TIME) < CAST('12:00:00' AS TIME) THEN 1 ELSE 0 END) AS shift2, " +
-            "SUM(CASE WHEN CAST(admission_time AS TIME) >= CAST('12:00:00' AS TIME) AND CAST(admission_time AS TIME) < CAST('18:00:00' AS TIME) THEN 1 ELSE 0 END) AS shift3, " +
-            "SUM(CASE WHEN CAST(admission_time AS TIME) >= CAST('18:00:00' AS TIME) AND CAST(admission_time AS TIME) <= CAST('23:59:59' AS TIME) THEN 1 ELSE 0 END) AS shift4 " +
-            "FROM master_admission_table_of_patients WHERE admission_date = ?";
+                "SUM(CASE WHEN CAST(admission_time AS TIME) >= CAST('00:00:00' AS TIME) AND CAST(admission_time AS TIME) < CAST('06:00:00' AS TIME) THEN 1 ELSE 0 END) AS shift1, "
+                +
+                "SUM(CASE WHEN CAST(admission_time AS TIME) >= CAST('06:00:00' AS TIME) AND CAST(admission_time AS TIME) < CAST('12:00:00' AS TIME) THEN 1 ELSE 0 END) AS shift2, "
+                +
+                "SUM(CASE WHEN CAST(admission_time AS TIME) >= CAST('12:00:00' AS TIME) AND CAST(admission_time AS TIME) < CAST('18:00:00' AS TIME) THEN 1 ELSE 0 END) AS shift3, "
+                +
+                "SUM(CASE WHEN CAST(admission_time AS TIME) >= CAST('18:00:00' AS TIME) AND CAST(admission_time AS TIME) <= CAST('23:59:59' AS TIME) THEN 1 ELSE 0 END) AS shift4 "
+                +
+                "FROM master_admission_table_of_patients WHERE admission_date = ?";
         java.util.Map<String, Object> shiftCounts = null;
         try {
             shiftCounts = jdbcTemplate.queryForMap(shiftQuery, sqlToday);
         } catch (Exception e) {
             System.err.println("Error calculating shift metrics: " + e.getMessage());
         }
-        
-        int shift1 = (shiftCounts != null && shiftCounts.get("shift1") != null) ? ((Number) shiftCounts.get("shift1")).intValue() : 0;
-        int shift2 = (shiftCounts != null && shiftCounts.get("shift2") != null) ? ((Number) shiftCounts.get("shift2")).intValue() : 0;
-        int shift3 = (shiftCounts != null && shiftCounts.get("shift3") != null) ? ((Number) shiftCounts.get("shift3")).intValue() : 0;
-        int shift4 = (shiftCounts != null && shiftCounts.get("shift4") != null) ? ((Number) shiftCounts.get("shift4")).intValue() : 0;
 
-        if (todaysAdmissions == null) todaysAdmissions = 0;
-        if (todaysDischarges == null) todaysDischarges = 0;
-        if (occupiedBeds == null) occupiedBeds = 0;
+        int shift1 = (shiftCounts != null && shiftCounts.get("shift1") != null)
+                ? ((Number) shiftCounts.get("shift1")).intValue()
+                : 0;
+        int shift2 = (shiftCounts != null && shiftCounts.get("shift2") != null)
+                ? ((Number) shiftCounts.get("shift2")).intValue()
+                : 0;
+        int shift3 = (shiftCounts != null && shiftCounts.get("shift3") != null)
+                ? ((Number) shiftCounts.get("shift3")).intValue()
+                : 0;
+        int shift4 = (shiftCounts != null && shiftCounts.get("shift4") != null)
+                ? ((Number) shiftCounts.get("shift4")).intValue()
+                : 0;
+
+        if (todaysAdmissions == null)
+            todaysAdmissions = 0;
+        if (todaysDischarges == null)
+            todaysDischarges = 0;
+        if (occupiedBeds == null)
+            occupiedBeds = 0;
 
         java.util.Map<String, Integer> wardOccupiedCounts = new java.util.HashMap<>();
         try {
             String wardOccQuery = "SELECT COALESCE(ward_name, 'Other') as ward, COUNT(*) as cnt " +
-                "FROM active_patients p " +
-                "WHERE COALESCE(UPPER(p.status), 'ADMITTED') <> 'DISCHARGED' " +
-                "AND NOT EXISTS (SELECT 1 FROM discharge_entry d WHERE d.custom_patient_id IS NOT NULL AND d.custom_patient_id = p.patient_id AND (d.discharge_number IS NULL OR d.discharge_number NOT LIKE '%-Re admitted%')) " +
-                "GROUP BY COALESCE(ward_name, 'Other')";
+                    "FROM active_patients p " +
+                    "WHERE COALESCE(UPPER(p.status), 'ADMITTED') <> 'DISCHARGED' " +
+                    "AND NOT EXISTS (SELECT 1 FROM discharge_entry d WHERE d.custom_patient_id IS NOT NULL AND d.custom_patient_id = p.patient_id AND (d.discharge_number IS NULL OR d.discharge_number NOT LIKE '%-Re admitted%')) "
+                    +
+                    "GROUP BY COALESCE(ward_name, 'Other')";
             java.util.List<java.util.Map<String, Object>> rows = jdbcTemplate.queryForList(wardOccQuery);
             for (java.util.Map<String, Object> r : rows) {
                 String w = (String) r.get("ward");
@@ -126,8 +142,8 @@ public class PatientService {
         java.util.Map<String, Integer> wardDischargeCounts = new java.util.HashMap<>();
         try {
             String wardDisQuery = "SELECT COALESCE(ward_name, 'Other') as ward, COUNT(*) as cnt " +
-                "FROM discharge_entry WHERE discharge_date = ? " +
-                "GROUP BY COALESCE(ward_name, 'Other')";
+                    "FROM discharge_entry WHERE discharge_date = ? " +
+                    "GROUP BY COALESCE(ward_name, 'Other')";
             java.util.List<java.util.Map<String, Object>> rows = jdbcTemplate.queryForList(wardDisQuery, sqlToday);
             for (java.util.Map<String, Object> r : rows) {
                 String w = (String) r.get("ward");
@@ -139,7 +155,7 @@ public class PatientService {
         } catch (Exception e) {
             System.err.println("Error calculating ward discharge counts: " + e.getMessage());
         }
-        
+
         java.util.Map<String, Object> stats = new java.util.HashMap<>();
         stats.put("todaysAdmissions", todaysAdmissions);
         stats.put("todaysDischarges", todaysDischarges);
@@ -155,11 +171,11 @@ public class PatientService {
     }
 
     public static final int MIN_VALID_IP_NUMBER = 17034;
-    public static final String BLOCKED_IP_ERROR_MESSAGE = 
-        "Invalid IP Number: IP Numbers 1–17033 are permanently blocked. Valid IP Number series starts from 17034.";
+    public static final String BLOCKED_IP_ERROR_MESSAGE = "Invalid IP Number: IP Numbers 1–17033 are permanently blocked. Valid IP Number series starts from 17034.";
 
     public static int extractNumericIp(String patientId) {
-        if (patientId == null || patientId.trim().isEmpty()) return -1;
+        if (patientId == null || patientId.trim().isEmpty())
+            return -1;
         String clean = patientId.trim();
         if (clean.toLowerCase().contains("example") || clean.toLowerCase().contains("exa:")) {
             return -1;
@@ -170,14 +186,16 @@ public class PatientService {
             if (!lastPart.isEmpty()) {
                 try {
                     return Integer.parseInt(lastPart);
-                } catch (Exception ignored) {}
+                } catch (Exception ignored) {
+                }
             }
         } else {
             String digits = clean.replaceAll("\\D+", "");
             if (!digits.isEmpty()) {
                 try {
                     return Integer.parseInt(digits);
-                } catch (Exception ignored) {}
+                } catch (Exception ignored) {
+                }
             }
         }
         return -1;
@@ -189,7 +207,8 @@ public class PatientService {
         }
         String cleanId = patientId.trim();
         if (cleanId.toLowerCase().contains("example") || cleanId.toLowerCase().contains("exa:")) {
-            throw new IllegalArgumentException("Invalid Patient ID: Example placeholder text cannot be saved as Patient ID.");
+            throw new IllegalArgumentException(
+                    "Invalid Patient ID: Example placeholder text cannot be saved as Patient ID.");
         }
         int num = extractNumericIp(cleanId);
         if (num > 0 && num < MIN_VALID_IP_NUMBER) {
@@ -202,7 +221,7 @@ public class PatientService {
         String prefix = currentYear + "-";
         try {
             int maxSequence = MIN_VALID_IP_NUMBER - 1; // 17035, so next is at least 17036
-            
+
             // 1. Query master table
             try {
                 java.util.List<String> masterIds = masterAdmissionRepository.findPatientIdsWithPrefix(prefix);
@@ -214,8 +233,9 @@ public class PatientService {
                         }
                     }
                 }
-            } catch (Exception ignored) {}
-            
+            } catch (Exception ignored) {
+            }
+
             // 2. Query active table
             try {
                 java.util.List<String> patientIds = patientRepository.findPatientIdsWithPrefix(prefix);
@@ -227,7 +247,8 @@ public class PatientService {
                         }
                     }
                 }
-            } catch (Exception ignored) {}
+            } catch (Exception ignored) {
+            }
 
             int nextSequence = Math.max(maxSequence + 1, MIN_VALID_IP_NUMBER);
             return prefix + nextSequence;
@@ -239,23 +260,26 @@ public class PatientService {
     public java.util.Map<String, Object> getMissingIpNumbers(Integer year) {
         int targetYear = (year != null && year > 2000) ? year : java.time.Year.now().getValue();
         String prefix = targetYear + "-";
-        
+
         java.util.Map<Integer, java.util.Map<String, String>> existingMap = new java.util.HashMap<>();
-        
+
         try {
             java.util.List<java.util.Map<String, Object>> masterRows = jdbcTemplate.queryForList(
-                "SELECT patient_id, patient_name, admission_date, ward_name FROM master_admission_table_of_patients WHERE patient_id LIKE ?", 
-                prefix + "%"
-            );
+                    "SELECT patient_id, patient_name, admission_date, ward_name FROM master_admission_table_of_patients WHERE patient_id LIKE ?",
+                    prefix + "%");
             if (masterRows != null) {
                 for (java.util.Map<String, Object> row : masterRows) {
                     String id = (String) row.get("patient_id");
                     int num = extractNumericIp(id);
                     if (num >= MIN_VALID_IP_NUMBER) {
                         java.util.Map<String, String> meta = new java.util.HashMap<>();
-                        meta.put("name", row.get("patient_name") != null ? String.valueOf(row.get("patient_name")).trim() : "");
-                        meta.put("date", row.get("admission_date") != null ? String.valueOf(row.get("admission_date")).trim() : "");
-                        meta.put("ward", row.get("ward_name") != null ? String.valueOf(row.get("ward_name")).trim() : "");
+                        meta.put("name",
+                                row.get("patient_name") != null ? String.valueOf(row.get("patient_name")).trim() : "");
+                        meta.put("date",
+                                row.get("admission_date") != null ? String.valueOf(row.get("admission_date")).trim()
+                                        : "");
+                        meta.put("ward",
+                                row.get("ward_name") != null ? String.valueOf(row.get("ward_name")).trim() : "");
                         existingMap.put(num, meta);
                     }
                 }
@@ -263,21 +287,24 @@ public class PatientService {
         } catch (Exception e) {
             System.err.println("Error fetching master IDs for missing check: " + e.getMessage());
         }
-        
+
         try {
             java.util.List<java.util.Map<String, Object>> activeRows = jdbcTemplate.queryForList(
-                "SELECT patient_id, patient_name, admission_date, ward_name FROM active_patients WHERE patient_id LIKE ?", 
-                prefix + "%"
-            );
+                    "SELECT patient_id, patient_name, admission_date, ward_name FROM active_patients WHERE patient_id LIKE ?",
+                    prefix + "%");
             if (activeRows != null) {
                 for (java.util.Map<String, Object> row : activeRows) {
                     String id = (String) row.get("patient_id");
                     int num = extractNumericIp(id);
                     if (num >= MIN_VALID_IP_NUMBER && !existingMap.containsKey(num)) {
                         java.util.Map<String, String> meta = new java.util.HashMap<>();
-                        meta.put("name", row.get("patient_name") != null ? String.valueOf(row.get("patient_name")).trim() : "");
-                        meta.put("date", row.get("admission_date") != null ? String.valueOf(row.get("admission_date")).trim() : "");
-                        meta.put("ward", row.get("ward_name") != null ? String.valueOf(row.get("ward_name")).trim() : "");
+                        meta.put("name",
+                                row.get("patient_name") != null ? String.valueOf(row.get("patient_name")).trim() : "");
+                        meta.put("date",
+                                row.get("admission_date") != null ? String.valueOf(row.get("admission_date")).trim()
+                                        : "");
+                        meta.put("ward",
+                                row.get("ward_name") != null ? String.valueOf(row.get("ward_name")).trim() : "");
                         existingMap.put(num, meta);
                     }
                 }
@@ -321,12 +348,14 @@ public class PatientService {
                 if (existingMap.containsKey(prev)) {
                     java.util.Map<String, String> m = existingMap.get(prev);
                     prevText = prefix + prev + (m.get("name").isEmpty() ? "" : " (" + m.get("name") + ")");
-                    if (!m.get("date").isEmpty()) approxDate = m.get("date");
+                    if (!m.get("date").isEmpty())
+                        approxDate = m.get("date");
                 }
                 if (existingMap.containsKey(next)) {
                     java.util.Map<String, String> m = existingMap.get(next);
                     nextText = prefix + next + (m.get("name").isEmpty() ? "" : " (" + m.get("name") + ")");
-                    if (approxDate.isEmpty() && !m.get("date").isEmpty()) approxDate = m.get("date");
+                    if (approxDate.isEmpty() && !m.get("date").isEmpty())
+                        approxDate = m.get("date");
                 }
 
                 row.put("prevIp", prefix + prev);
@@ -364,8 +393,10 @@ public class PatientService {
         if (submittedId != null && !submittedId.trim().isEmpty()) {
             String cleanId = submittedId.trim();
             validateIpNumber(cleanId);
-            if (masterAdmissionRepository.findByPatientId(cleanId).isPresent() || patientRepository.findByPatientId(cleanId).isPresent()) {
-                throw new RuntimeException("IP Number already exists. Duplicate IP Number is not allowed. / இந்த IP எண் ஏற்கனவே பதிவாகியுள்ளது. ஒரே IP எண்ணில் இரண்டு பதிவுகள் அனுமதிக்கப்படாது.");
+            if (masterAdmissionRepository.findByPatientId(cleanId).isPresent()
+                    || patientRepository.findByPatientId(cleanId).isPresent()) {
+                throw new RuntimeException(
+                        "IP Number already exists. Duplicate IP Number is not allowed. / இந்த IP எண் ஏற்கனவே பதிவாகியுள்ளது. ஒரே IP எண்ணில் இரண்டு பதிவுகள் அனுமதிக்கப்படாது.");
             }
         } else {
             patient.setPatientId(generateNextPatientId());
@@ -382,25 +413,25 @@ public class PatientService {
         if (patient.getAdmissionTime() == null) {
             patient.setAdmissionTime(java.time.LocalTime.now());
         }
-        
+
         // Diet automation for specific Wards and Baby names
         boolean isSNCU = "SNCU".equalsIgnoreCase(patient.getWardName());
         boolean isHDUnit = "HD Unit".equalsIgnoreCase(patient.getWardName());
-        boolean isBaby = patient.getPatientName() != null && 
-                         (patient.getPatientName().toLowerCase().startsWith("b/o") || 
-                          patient.getPatientName().toLowerCase().startsWith("baby of") ||
-                          patient.getPatientName().toLowerCase().contains("b/o") ||
-                          patient.getPatientName().toLowerCase().contains("baby of"));
-                          
+        boolean isBaby = patient.getPatientName() != null &&
+                (patient.getPatientName().toLowerCase().startsWith("b/o") ||
+                        patient.getPatientName().toLowerCase().startsWith("baby of") ||
+                        patient.getPatientName().toLowerCase().contains("b/o") ||
+                        patient.getPatientName().toLowerCase().contains("baby of"));
+
         if (isSNCU || isHDUnit || isBaby) {
             patient.setDietRequired(false);
             patient.setSelfFood(true);
             patient.setEggRequired(false);
         }
-        
+
         // Save the patient to the database to get the auto-generated internal ID
         Patient savedPatient = patientRepository.save(patient);
-        
+
         // Auto-generate the custom Patient ID based on the internal ID
         if (savedPatient.getPatientId() == null || savedPatient.getPatientId().trim().isEmpty()) {
             savedPatient.setPatientId(String.valueOf(savedPatient.getId()));
@@ -435,10 +466,9 @@ public class PatientService {
 
         // Send WhatsApp notification
         notificationService.sendAdmissionWhatsApp(
-            savedPatient.getPatientName(),
-            savedPatient.getPatientId(),
-            savedPatient.getMobileNo()
-        );
+                savedPatient.getPatientName(),
+                savedPatient.getPatientId(),
+                savedPatient.getMobileNo());
 
         return savedPatient;
     }
@@ -454,59 +484,68 @@ public class PatientService {
     public int purgeDischargedFromActivePatients() {
         int totalDeleted = 0;
         try {
-            // Rule 1: Delete any records in active_patients where status is marked DISCHARGED or COMPLETED
+            // Rule 1: Delete any records in active_patients where status is marked
+            // DISCHARGED or COMPLETED
             totalDeleted += jdbcTemplate.update(
-                "DELETE FROM active_patients WHERE COALESCE(UPPER(status), '') IN ('DISCHARGED', 'COMPLETED')"
-            );
+                    "DELETE FROM active_patients WHERE COALESCE(UPPER(status), '') IN ('DISCHARGED', 'COMPLETED')");
 
-            // Rule 2: Delete from active_patients if master_admission_table_of_patients has status DISCHARGED
+            // Rule 2: Delete from active_patients if master_admission_table_of_patients has
+            // status DISCHARGED
             totalDeleted += jdbcTemplate.update(
-                "DELETE FROM active_patients a WHERE EXISTS (" +
-                "  SELECT 1 FROM master_admission_table_of_patients m " +
-                "  WHERE (m.patient_id = a.patient_id " +
-                "     OR (m.patient_id IS NOT NULL AND a.patient_id LIKE CONCAT('%-', m.patient_id)) " +
-                "     OR (a.patient_id IS NOT NULL AND m.patient_id LIKE CONCAT('%-', a.patient_id))) " +
-                "    AND UPPER(COALESCE(m.status, '')) IN ('DISCHARGED', 'COMPLETED')" +
-                ")"
-            );
+                    "DELETE FROM active_patients a WHERE EXISTS (" +
+                            "  SELECT 1 FROM master_admission_table_of_patients m " +
+                            "  WHERE (m.patient_id = a.patient_id " +
+                            "     OR (m.patient_id IS NOT NULL AND a.patient_id LIKE CONCAT('%-', m.patient_id)) " +
+                            "     OR (a.patient_id IS NOT NULL AND m.patient_id LIKE CONCAT('%-', a.patient_id))) " +
+                            "    AND UPPER(COALESCE(m.status, '')) IN ('DISCHARGED', 'COMPLETED')" +
+                            ")");
 
-            // Rule 3: Delete from active_patients if present in discharge_entry (and not re-admitted)
+            // Rule 3: Delete from active_patients if present in discharge_entry (and not
+            // re-admitted)
             totalDeleted += jdbcTemplate.update(
-                "DELETE FROM active_patients a WHERE EXISTS (" +
-                "  SELECT 1 FROM discharge_entry d " +
-                "  WHERE (d.custom_patient_id = a.patient_id " +
-                "     OR (d.custom_patient_id IS NOT NULL AND a.patient_id LIKE CONCAT('%-', d.custom_patient_id)) " +
-                "     OR (a.patient_id IS NOT NULL AND d.custom_patient_id LIKE CONCAT('%-', a.patient_id)) " +
-                "     OR (d.patient_db_id IS NOT NULL AND d.patient_db_id = a.id)) " +
-                "    AND (d.discharge_number IS NULL OR d.discharge_number NOT LIKE '%-Re admitted%')" +
-                ")"
-            );
+                    "DELETE FROM active_patients a WHERE EXISTS (" +
+                            "  SELECT 1 FROM discharge_entry d " +
+                            "  WHERE (d.custom_patient_id = a.patient_id " +
+                            "     OR (d.custom_patient_id IS NOT NULL AND a.patient_id LIKE CONCAT('%-', d.custom_patient_id)) "
+                            +
+                            "     OR (a.patient_id IS NOT NULL AND d.custom_patient_id LIKE CONCAT('%-', a.patient_id)) "
+                            +
+                            "     OR (d.patient_db_id IS NOT NULL AND d.patient_db_id = a.id)) " +
+                            "    AND (d.discharge_number IS NULL OR d.discharge_number NOT LIKE '%-Re admitted%')" +
+                            ")");
 
-            // Rule 4: Delete from active_patients if present in any destination discharge table (and not re-admitted)
-            String[] destTables = {"general_side_discharge", "mlc_discharge", "death_discharge", "maternity_block_discharge", "insurance_block_discharge", "x6", "x7"};
+            // Rule 4: Delete from active_patients if present in any destination discharge
+            // table (and not re-admitted)
+            String[] destTables = { "general_side_discharge", "mlc_discharge", "death_discharge",
+                    "maternity_block_discharge", "insurance_block_discharge", "x6", "x7" };
             for (String tbl : destTables) {
                 try {
                     totalDeleted += jdbcTemplate.update(
-                        "DELETE FROM active_patients a WHERE EXISTS (" +
-                        "  SELECT 1 FROM " + tbl + " t " +
-                        "  WHERE (t.custom_patient_id = a.patient_id " +
-                        "     OR (t.custom_patient_id IS NOT NULL AND a.patient_id LIKE CONCAT('%-', t.custom_patient_id)) " +
-                        "     OR (a.patient_id IS NOT NULL AND t.custom_patient_id LIKE CONCAT('%-', a.patient_id)) " +
-                        "     OR (t.patient_db_id IS NOT NULL AND t.patient_db_id = a.id)) " +
-                        ") AND NOT EXISTS (" +
-                        "  SELECT 1 FROM discharge_entry d " +
-                        "  WHERE (d.custom_patient_id = a.patient_id " +
-                        "     OR (d.custom_patient_id IS NOT NULL AND a.patient_id LIKE CONCAT('%-', d.custom_patient_id)) " +
-                        "     OR (a.patient_id IS NOT NULL AND d.custom_patient_id LIKE CONCAT('%-', a.patient_id)) " +
-                        "     OR (d.patient_db_id IS NOT NULL AND d.patient_db_id = a.id)) " +
-                        "    AND d.discharge_number LIKE '%-Re admitted%'" +
-                        ")"
-                    );
-                } catch (Exception ignored) {}
+                            "DELETE FROM active_patients a WHERE EXISTS (" +
+                                    "  SELECT 1 FROM " + tbl + " t " +
+                                    "  WHERE (t.custom_patient_id = a.patient_id " +
+                                    "     OR (t.custom_patient_id IS NOT NULL AND a.patient_id LIKE CONCAT('%-', t.custom_patient_id)) "
+                                    +
+                                    "     OR (a.patient_id IS NOT NULL AND t.custom_patient_id LIKE CONCAT('%-', a.patient_id)) "
+                                    +
+                                    "     OR (t.patient_db_id IS NOT NULL AND t.patient_db_id = a.id)) " +
+                                    ") AND NOT EXISTS (" +
+                                    "  SELECT 1 FROM discharge_entry d " +
+                                    "  WHERE (d.custom_patient_id = a.patient_id " +
+                                    "     OR (d.custom_patient_id IS NOT NULL AND a.patient_id LIKE CONCAT('%-', d.custom_patient_id)) "
+                                    +
+                                    "     OR (a.patient_id IS NOT NULL AND d.custom_patient_id LIKE CONCAT('%-', a.patient_id)) "
+                                    +
+                                    "     OR (d.patient_db_id IS NOT NULL AND d.patient_db_id = a.id)) " +
+                                    "    AND d.discharge_number LIKE '%-Re admitted%'" +
+                                    ")");
+                } catch (Exception ignored) {
+                }
             }
 
             if (totalDeleted > 0) {
-                System.out.println("Strict Business Rule: Purged " + totalDeleted + " discharged patient records from active_patients.");
+                System.out.println("Strict Business Rule: Purged " + totalDeleted
+                        + " discharged patient records from active_patients.");
             }
         } catch (Exception e) {
             System.err.println("Notice on purgeDischargedFromActivePatients: " + e.getMessage());
@@ -519,54 +558,56 @@ public class PatientService {
         try {
             // From master admissions marked DISCHARGED
             java.util.List<String> masterIds = jdbcTemplate.queryForList(
-                "SELECT patient_id FROM master_admission_table_of_patients WHERE UPPER(COALESCE(status, '')) IN ('DISCHARGED', 'COMPLETED')",
-                String.class
-            );
+                    "SELECT patient_id FROM master_admission_table_of_patients WHERE UPPER(COALESCE(status, '')) IN ('DISCHARGED', 'COMPLETED')",
+                    String.class);
             for (String id : masterIds) {
                 if (id != null && !id.trim().isEmpty()) {
                     set.add(id.trim());
-                    if (id.contains("-")) set.add(id.substring(id.lastIndexOf("-") + 1).trim());
+                    if (id.contains("-"))
+                        set.add(id.substring(id.lastIndexOf("-") + 1).trim());
                 }
             }
 
             // From discharge_entry where not re-admitted
             java.util.List<String> dischargeIds = jdbcTemplate.queryForList(
-                "SELECT custom_patient_id FROM discharge_entry WHERE custom_patient_id IS NOT NULL AND (discharge_number IS NULL OR discharge_number NOT LIKE '%-Re admitted%')",
-                String.class
-            );
+                    "SELECT custom_patient_id FROM discharge_entry WHERE custom_patient_id IS NOT NULL AND (discharge_number IS NULL OR discharge_number NOT LIKE '%-Re admitted%')",
+                    String.class);
             for (String id : dischargeIds) {
                 if (id != null && !id.trim().isEmpty()) {
                     set.add(id.trim());
-                    if (id.contains("-")) set.add(id.substring(id.lastIndexOf("-") + 1).trim());
+                    if (id.contains("-"))
+                        set.add(id.substring(id.lastIndexOf("-") + 1).trim());
                 }
             }
 
             // From destination discharge tables
-            String[] destTables = {"general_side_discharge", "mlc_discharge", "death_discharge", "maternity_block_discharge", "insurance_block_discharge", "x6", "x7"};
+            String[] destTables = { "general_side_discharge", "mlc_discharge", "death_discharge",
+                    "maternity_block_discharge", "insurance_block_discharge", "x6", "x7" };
             for (String tbl : destTables) {
                 try {
                     java.util.List<String> tblIds = jdbcTemplate.queryForList(
-                        "SELECT custom_patient_id FROM " + tbl + " WHERE custom_patient_id IS NOT NULL",
-                        String.class
-                    );
+                            "SELECT custom_patient_id FROM " + tbl + " WHERE custom_patient_id IS NOT NULL",
+                            String.class);
                     for (String id : tblIds) {
                         if (id != null && !id.trim().isEmpty()) {
                             set.add(id.trim());
-                            if (id.contains("-")) set.add(id.substring(id.lastIndexOf("-") + 1).trim());
+                            if (id.contains("-"))
+                                set.add(id.substring(id.lastIndexOf("-") + 1).trim());
                         }
                     }
-                } catch (Exception ignored) {}
+                } catch (Exception ignored) {
+                }
             }
 
             // Remove any patients that are currently re-admitted
             java.util.List<String> reAdmitted = jdbcTemplate.queryForList(
-                "SELECT custom_patient_id FROM discharge_entry WHERE discharge_number LIKE '%-Re admitted%'",
-                String.class
-            );
+                    "SELECT custom_patient_id FROM discharge_entry WHERE discharge_number LIKE '%-Re admitted%'",
+                    String.class);
             for (String r : reAdmitted) {
                 if (r != null) {
                     set.remove(r.trim());
-                    if (r.contains("-")) set.remove(r.substring(r.lastIndexOf("-") + 1).trim());
+                    if (r.contains("-"))
+                        set.remove(r.substring(r.lastIndexOf("-") + 1).trim());
                 }
             }
         } catch (Exception e) {
@@ -581,33 +622,34 @@ public class PatientService {
         purgeDischargedFromActivePatients();
 
         String sql = "INSERT INTO active_patients (" +
-            "patient_id, patient_name, age, mother_name, admission_date, admission_time, " +
-            "ward_name, mobile_no, aadhar_no, occupation, income, address, case_type, " +
-            "ar_no, gender, op_no, created_at, status, is_newborn, mother_ip_no, " +
-            "date_of_birth, time_of_birth, birth_weight, baby_length, head_circumference, " +
-            "delivery_type, place_of_birth, diet_required, self_food, egg_required, diet_remarks" +
-            ") " +
-            "SELECT " +
-            "m.patient_id, m.patient_name, m.age, m.mother_name, m.admission_date, m.admission_time, " +
-            "m.ward_name, m.mobile_no, m.aadhar_no, m.occupation, m.income, m.address, m.case_type, " +
-            "m.ar_no, m.gender, m.op_no, m.created_at, COALESCE(m.status, 'ADMITTED'), m.is_newborn, m.mother_ip_no, " +
-            "m.date_of_birth, m.time_of_birth, m.birth_weight, m.baby_length, m.head_circumference, " +
-            "m.delivery_type, m.place_of_birth, m.diet_required, m.self_food, m.egg_required, m.diet_remarks " +
-            "FROM master_admission_table_of_patients m " +
-            "WHERE COALESCE(UPPER(m.status), 'ADMITTED') NOT IN ('DISCHARGED', 'COMPLETED') " +
-            "AND NOT EXISTS (" +
-            "    SELECT 1 FROM discharge_entry d " +
-            "    WHERE (" +
-            "      d.custom_patient_id = m.patient_id " +
-            "      OR (d.custom_patient_id IS NOT NULL AND m.patient_id LIKE CONCAT('%-', d.custom_patient_id)) " +
-            "      OR (m.patient_id IS NOT NULL AND d.custom_patient_id LIKE CONCAT('%-', m.patient_id)) " +
-            "    )" +
-            "    AND (d.discharge_number IS NULL OR d.discharge_number NOT LIKE '%-Re admitted%')" +
-            ") " +
-            "AND NOT EXISTS (" +
-            "    SELECT 1 FROM active_patients a " +
-            "    WHERE a.patient_id = m.patient_id" +
-            ")";
+                "patient_id, patient_name, age, mother_name, admission_date, admission_time, " +
+                "ward_name, mobile_no, aadhar_no, occupation, income, address, case_type, " +
+                "ar_no, gender, op_no, created_at, status, is_newborn, mother_ip_no, " +
+                "date_of_birth, time_of_birth, birth_weight, baby_length, head_circumference, " +
+                "delivery_type, place_of_birth, diet_required, self_food, egg_required, diet_remarks" +
+                ") " +
+                "SELECT " +
+                "m.patient_id, m.patient_name, m.age, m.mother_name, m.admission_date, m.admission_time, " +
+                "m.ward_name, m.mobile_no, m.aadhar_no, m.occupation, m.income, m.address, m.case_type, " +
+                "m.ar_no, m.gender, m.op_no, m.created_at, COALESCE(m.status, 'ADMITTED'), m.is_newborn, m.mother_ip_no, "
+                +
+                "m.date_of_birth, m.time_of_birth, m.birth_weight, m.baby_length, m.head_circumference, " +
+                "m.delivery_type, m.place_of_birth, m.diet_required, m.self_food, m.egg_required, m.diet_remarks " +
+                "FROM master_admission_table_of_patients m " +
+                "WHERE COALESCE(UPPER(m.status), 'ADMITTED') NOT IN ('DISCHARGED', 'COMPLETED') " +
+                "AND NOT EXISTS (" +
+                "    SELECT 1 FROM discharge_entry d " +
+                "    WHERE (" +
+                "      d.custom_patient_id = m.patient_id " +
+                "      OR (d.custom_patient_id IS NOT NULL AND m.patient_id LIKE CONCAT('%-', d.custom_patient_id)) " +
+                "      OR (m.patient_id IS NOT NULL AND d.custom_patient_id LIKE CONCAT('%-', m.patient_id)) " +
+                "    )" +
+                "    AND (d.discharge_number IS NULL OR d.discharge_number NOT LIKE '%-Re admitted%')" +
+                ") " +
+                "AND NOT EXISTS (" +
+                "    SELECT 1 FROM active_patients a " +
+                "    WHERE a.patient_id = m.patient_id" +
+                ")";
         try {
             int inserted = jdbcTemplate.update(sql);
             System.out.println("Fast synced " + inserted + " active patients from master table.");
@@ -622,29 +664,43 @@ public class PatientService {
     @org.springframework.transaction.annotation.Transactional
     public java.util.Map<String, Object> fixSpecificIpAndSync() {
         java.util.Map<String, Object> result = new java.util.HashMap<>();
-        
-        String[] destTables = {"general_side_discharge", "mlc_discharge", "death_discharge", "maternity_block_discharge", "insurance_block_discharge", "x6", "x7"};
+
+        String[] destTables = { "general_side_discharge", "mlc_discharge", "death_discharge",
+                "maternity_block_discharge", "insurance_block_discharge", "x6", "x7" };
 
         // 1. Rename conflicting historical duplicate records
         int renames = 0;
         try {
-            renames += jdbcTemplate.update("UPDATE master_admission_table_of_patients SET patient_id = '2026-17034-OLD' WHERE patient_id = '2026-17034' AND LOWER(patient_name) LIKE '%jayakumar%'");
-            renames += jdbcTemplate.update("UPDATE master_admission_table_of_patients SET patient_id = '2026-17035-OLD' WHERE patient_id = '2026-17035' AND LOWER(patient_name) LIKE '%selvam%'");
-            renames += jdbcTemplate.update("UPDATE master_admission_table_of_patients SET patient_id = '2026-17036-OLD' WHERE patient_id = '2026-17036' AND LOWER(patient_name) LIKE '%manikandan%'");
-            renames += jdbcTemplate.update("UPDATE master_admission_table_of_patients SET patient_id = '2026-17037-OLD' WHERE patient_id = '2026-17037' AND LOWER(patient_name) LIKE '%manikandan%'");
-            
-            jdbcTemplate.update("UPDATE discharge_entry SET custom_patient_id = '2026-17034-OLD' WHERE custom_patient_id = '2026-17034' AND LOWER(patient_name) LIKE '%jayakumar%'");
-            jdbcTemplate.update("UPDATE discharge_entry SET custom_patient_id = '2026-17035-OLD' WHERE custom_patient_id = '2026-17035' AND LOWER(patient_name) LIKE '%selvam%'");
-            jdbcTemplate.update("UPDATE discharge_entry SET custom_patient_id = '2026-17036-OLD' WHERE custom_patient_id = '2026-17036' AND LOWER(patient_name) LIKE '%manikandan%'");
-            jdbcTemplate.update("UPDATE discharge_entry SET custom_patient_id = '2026-17037-OLD' WHERE custom_patient_id = '2026-17037' AND LOWER(patient_name) LIKE '%manikandan%'");
+            renames += jdbcTemplate.update(
+                    "UPDATE master_admission_table_of_patients SET patient_id = '2026-17034-OLD' WHERE patient_id = '2026-17034' AND LOWER(patient_name) LIKE '%jayakumar%'");
+            renames += jdbcTemplate.update(
+                    "UPDATE master_admission_table_of_patients SET patient_id = '2026-17035-OLD' WHERE patient_id = '2026-17035' AND LOWER(patient_name) LIKE '%selvam%'");
+            renames += jdbcTemplate.update(
+                    "UPDATE master_admission_table_of_patients SET patient_id = '2026-17036-OLD' WHERE patient_id = '2026-17036' AND LOWER(patient_name) LIKE '%manikandan%'");
+            renames += jdbcTemplate.update(
+                    "UPDATE master_admission_table_of_patients SET patient_id = '2026-17037-OLD' WHERE patient_id = '2026-17037' AND LOWER(patient_name) LIKE '%manikandan%'");
+
+            jdbcTemplate.update(
+                    "UPDATE discharge_entry SET custom_patient_id = '2026-17034-OLD' WHERE custom_patient_id = '2026-17034' AND LOWER(patient_name) LIKE '%jayakumar%'");
+            jdbcTemplate.update(
+                    "UPDATE discharge_entry SET custom_patient_id = '2026-17035-OLD' WHERE custom_patient_id = '2026-17035' AND LOWER(patient_name) LIKE '%selvam%'");
+            jdbcTemplate.update(
+                    "UPDATE discharge_entry SET custom_patient_id = '2026-17036-OLD' WHERE custom_patient_id = '2026-17036' AND LOWER(patient_name) LIKE '%manikandan%'");
+            jdbcTemplate.update(
+                    "UPDATE discharge_entry SET custom_patient_id = '2026-17037-OLD' WHERE custom_patient_id = '2026-17037' AND LOWER(patient_name) LIKE '%manikandan%'");
 
             for (String tbl : destTables) {
                 try {
-                    jdbcTemplate.update("UPDATE " + tbl + " SET custom_patient_id = '2026-17034-OLD' WHERE custom_patient_id = '2026-17034' AND LOWER(patient_name) LIKE '%jayakumar%'");
-                    jdbcTemplate.update("UPDATE " + tbl + " SET custom_patient_id = '2026-17035-OLD' WHERE custom_patient_id = '2026-17035' AND LOWER(patient_name) LIKE '%selvam%'");
-                    jdbcTemplate.update("UPDATE " + tbl + " SET custom_patient_id = '2026-17036-OLD' WHERE custom_patient_id = '2026-17036' AND LOWER(patient_name) LIKE '%manikandan%'");
-                    jdbcTemplate.update("UPDATE " + tbl + " SET custom_patient_id = '2026-17037-OLD' WHERE custom_patient_id = '2026-17037' AND LOWER(patient_name) LIKE '%manikandan%'");
-                } catch (Exception ignored) {}
+                    jdbcTemplate.update("UPDATE " + tbl
+                            + " SET custom_patient_id = '2026-17034-OLD' WHERE custom_patient_id = '2026-17034' AND LOWER(patient_name) LIKE '%jayakumar%'");
+                    jdbcTemplate.update("UPDATE " + tbl
+                            + " SET custom_patient_id = '2026-17035-OLD' WHERE custom_patient_id = '2026-17035' AND LOWER(patient_name) LIKE '%selvam%'");
+                    jdbcTemplate.update("UPDATE " + tbl
+                            + " SET custom_patient_id = '2026-17036-OLD' WHERE custom_patient_id = '2026-17036' AND LOWER(patient_name) LIKE '%manikandan%'");
+                    jdbcTemplate.update("UPDATE " + tbl
+                            + " SET custom_patient_id = '2026-17037-OLD' WHERE custom_patient_id = '2026-17037' AND LOWER(patient_name) LIKE '%manikandan%'");
+                } catch (Exception ignored) {
+                }
             }
         } catch (Exception e) {
             System.err.println("Error renaming historical entries: " + e.getMessage());
@@ -654,13 +710,18 @@ public class PatientService {
         // 2. Change 2026-1001 to 2026-17034 (SOWTHARYA)
         int sowtharyaUpdated = 0;
         try {
-            sowtharyaUpdated += jdbcTemplate.update("UPDATE master_admission_table_of_patients SET patient_id = '2026-17034' WHERE (patient_id = '2026-1001' OR (patient_id = '2026-17036' AND LOWER(patient_name) LIKE '%sowtharya%'))");
-            sowtharyaUpdated += jdbcTemplate.update("UPDATE active_patients SET patient_id = '2026-17034' WHERE (patient_id = '2026-1001' OR (patient_id = '2026-17036' AND LOWER(patient_name) LIKE '%sowtharya%'))");
-            sowtharyaUpdated += jdbcTemplate.update("UPDATE discharge_entry SET custom_patient_id = '2026-17034' WHERE (custom_patient_id = '2026-1001' OR (custom_patient_id = '2026-17036' AND LOWER(patient_name) LIKE '%sowtharya%'))");
+            sowtharyaUpdated += jdbcTemplate.update(
+                    "UPDATE master_admission_table_of_patients SET patient_id = '2026-17034' WHERE (patient_id = '2026-1001' OR (patient_id = '2026-17036' AND LOWER(patient_name) LIKE '%sowtharya%'))");
+            sowtharyaUpdated += jdbcTemplate.update(
+                    "UPDATE active_patients SET patient_id = '2026-17034' WHERE (patient_id = '2026-1001' OR (patient_id = '2026-17036' AND LOWER(patient_name) LIKE '%sowtharya%'))");
+            sowtharyaUpdated += jdbcTemplate.update(
+                    "UPDATE discharge_entry SET custom_patient_id = '2026-17034' WHERE (custom_patient_id = '2026-1001' OR (custom_patient_id = '2026-17036' AND LOWER(patient_name) LIKE '%sowtharya%'))");
             for (String tbl : destTables) {
                 try {
-                    jdbcTemplate.update("UPDATE " + tbl + " SET custom_patient_id = '2026-17034' WHERE (custom_patient_id = '2026-1001' OR (custom_patient_id = '2026-17036' AND LOWER(patient_name) LIKE '%sowtharya%'))");
-                } catch (Exception ignored) {}
+                    jdbcTemplate.update("UPDATE " + tbl
+                            + " SET custom_patient_id = '2026-17034' WHERE (custom_patient_id = '2026-1001' OR (custom_patient_id = '2026-17036' AND LOWER(patient_name) LIKE '%sowtharya%'))");
+                } catch (Exception ignored) {
+                }
             }
         } catch (Exception e) {
             System.err.println("Error updating SOWTHARYA to 2026-17034: " + e.getMessage());
@@ -670,13 +731,18 @@ public class PatientService {
         // 3. Change 2026-1048 to 2026-17035 (PATHIMAPRIYA)
         int pathimapriyaUpdated = 0;
         try {
-            pathimapriyaUpdated += jdbcTemplate.update("UPDATE master_admission_table_of_patients SET patient_id = '2026-17035' WHERE (patient_id = '2026-1048' OR (patient_id = '2026-17037' AND LOWER(patient_name) LIKE '%pathimapriya%'))");
-            pathimapriyaUpdated += jdbcTemplate.update("UPDATE active_patients SET patient_id = '2026-17035' WHERE (patient_id = '2026-1048' OR (patient_id = '2026-17037' AND LOWER(patient_name) LIKE '%pathimapriya%'))");
-            pathimapriyaUpdated += jdbcTemplate.update("UPDATE discharge_entry SET custom_patient_id = '2026-17035' WHERE (custom_patient_id = '2026-1048' OR (custom_patient_id = '2026-17037' AND LOWER(patient_name) LIKE '%pathimapriya%'))");
+            pathimapriyaUpdated += jdbcTemplate.update(
+                    "UPDATE master_admission_table_of_patients SET patient_id = '2026-17035' WHERE (patient_id = '2026-1048' OR (patient_id = '2026-17037' AND LOWER(patient_name) LIKE '%pathimapriya%'))");
+            pathimapriyaUpdated += jdbcTemplate.update(
+                    "UPDATE active_patients SET patient_id = '2026-17035' WHERE (patient_id = '2026-1048' OR (patient_id = '2026-17037' AND LOWER(patient_name) LIKE '%pathimapriya%'))");
+            pathimapriyaUpdated += jdbcTemplate.update(
+                    "UPDATE discharge_entry SET custom_patient_id = '2026-17035' WHERE (custom_patient_id = '2026-1048' OR (custom_patient_id = '2026-17037' AND LOWER(patient_name) LIKE '%pathimapriya%'))");
             for (String tbl : destTables) {
                 try {
-                    jdbcTemplate.update("UPDATE " + tbl + " SET custom_patient_id = '2026-17035' WHERE (custom_patient_id = '2026-1048' OR (custom_patient_id = '2026-17037' AND LOWER(patient_name) LIKE '%pathimapriya%'))");
-                } catch (Exception ignored) {}
+                    jdbcTemplate.update("UPDATE " + tbl
+                            + " SET custom_patient_id = '2026-17035' WHERE (custom_patient_id = '2026-1048' OR (custom_patient_id = '2026-17037' AND LOWER(patient_name) LIKE '%pathimapriya%'))");
+                } catch (Exception ignored) {
+                }
             }
         } catch (Exception e) {
             System.err.println("Error updating PATHIMAPRIYA to 2026-17035: " + e.getMessage());
@@ -686,13 +752,18 @@ public class PatientService {
         // 4. Change 2026-2266 to 2026-17036 (ABINAIYA)
         int abinaiyaUpdated = 0;
         try {
-            abinaiyaUpdated += jdbcTemplate.update("UPDATE master_admission_table_of_patients SET patient_id = '2026-17036' WHERE patient_id = '2026-2266'");
-            abinaiyaUpdated += jdbcTemplate.update("UPDATE active_patients SET patient_id = '2026-17036' WHERE patient_id = '2026-2266'");
-            abinaiyaUpdated += jdbcTemplate.update("UPDATE discharge_entry SET custom_patient_id = '2026-17036' WHERE custom_patient_id = '2026-2266'");
+            abinaiyaUpdated += jdbcTemplate.update(
+                    "UPDATE master_admission_table_of_patients SET patient_id = '2026-17036' WHERE patient_id = '2026-2266'");
+            abinaiyaUpdated += jdbcTemplate
+                    .update("UPDATE active_patients SET patient_id = '2026-17036' WHERE patient_id = '2026-2266'");
+            abinaiyaUpdated += jdbcTemplate.update(
+                    "UPDATE discharge_entry SET custom_patient_id = '2026-17036' WHERE custom_patient_id = '2026-2266'");
             for (String tbl : destTables) {
                 try {
-                    jdbcTemplate.update("UPDATE " + tbl + " SET custom_patient_id = '2026-17036' WHERE custom_patient_id = '2026-2266'");
-                } catch (Exception ignored) {}
+                    jdbcTemplate.update("UPDATE " + tbl
+                            + " SET custom_patient_id = '2026-17036' WHERE custom_patient_id = '2026-2266'");
+                } catch (Exception ignored) {
+                }
             }
         } catch (Exception e) {
             System.err.println("Error updating ABINAIYA to 2026-17036: " + e.getMessage());
@@ -702,13 +773,18 @@ public class PatientService {
         // 5. Change 2026-4520 to 2026-17037 (asothai)
         int asothaiUpdated = 0;
         try {
-            asothaiUpdated += jdbcTemplate.update("UPDATE master_admission_table_of_patients SET patient_id = '2026-17037' WHERE patient_id = '2026-4520'");
-            asothaiUpdated += jdbcTemplate.update("UPDATE active_patients SET patient_id = '2026-17037' WHERE patient_id = '2026-4520'");
-            asothaiUpdated += jdbcTemplate.update("UPDATE discharge_entry SET custom_patient_id = '2026-17037' WHERE custom_patient_id = '2026-4520'");
+            asothaiUpdated += jdbcTemplate.update(
+                    "UPDATE master_admission_table_of_patients SET patient_id = '2026-17037' WHERE patient_id = '2026-4520'");
+            asothaiUpdated += jdbcTemplate
+                    .update("UPDATE active_patients SET patient_id = '2026-17037' WHERE patient_id = '2026-4520'");
+            asothaiUpdated += jdbcTemplate.update(
+                    "UPDATE discharge_entry SET custom_patient_id = '2026-17037' WHERE custom_patient_id = '2026-4520'");
             for (String tbl : destTables) {
                 try {
-                    jdbcTemplate.update("UPDATE " + tbl + " SET custom_patient_id = '2026-17037' WHERE custom_patient_id = '2026-4520'");
-                } catch (Exception ignored) {}
+                    jdbcTemplate.update("UPDATE " + tbl
+                            + " SET custom_patient_id = '2026-17037' WHERE custom_patient_id = '2026-4520'");
+                } catch (Exception ignored) {
+                }
             }
         } catch (Exception e) {
             System.err.println("Error updating asothai to 2026-17037: " + e.getMessage());
@@ -723,7 +799,8 @@ public class PatientService {
     }
 
     public java.util.List<Patient> getAllPatients() {
-        return patientRepository.findActivePatientsPaginatedAll(org.springframework.data.domain.Pageable.unpaged()).getContent();
+        return patientRepository.findActivePatientsPaginatedAll(org.springframework.data.domain.Pageable.unpaged())
+                .getContent();
     }
 
     public java.util.List<DischargeEntry> getAllDischargeEntries() {
@@ -739,57 +816,65 @@ public class PatientService {
                     String type = entry.getDischargeType();
                     String caseType = entry.getCaseType();
                     String ward = entry.getDischargeWard();
-                    
+
                     if ("Death".equalsIgnoreCase(type)) {
                         table = "death_discharge";
                     } else if ("MLC".equalsIgnoreCase(caseType)) {
                         table = "mlc_discharge";
-                    } else if (ward != null && (ward.equalsIgnoreCase("Labour Ward") || 
-                               ward.equalsIgnoreCase("CH-Children Ward") || 
-                               ward.equalsIgnoreCase("SNCU") || 
-                               ward.equalsIgnoreCase("Children Ward"))) {
+                    } else if (ward != null && (ward.equalsIgnoreCase("Labour Ward") ||
+                            ward.equalsIgnoreCase("CH-Children Ward") ||
+                            ward.equalsIgnoreCase("SNCU") ||
+                            ward.equalsIgnoreCase("Children Ward"))) {
                         table = "maternity_block_discharge";
-                    } else if (ward != null && (ward.equalsIgnoreCase("HD-Dialysis ward") || 
-                               ward.equalsIgnoreCase("CMCHIS Male Ward") || 
-                               ward.equalsIgnoreCase("CMCHIS Female Ward") || 
-                               ward.equalsIgnoreCase("Dialysis Ward"))) {
+                    } else if (ward != null && (ward.equalsIgnoreCase("HD-Dialysis ward") ||
+                            ward.equalsIgnoreCase("CMCHIS Male Ward") ||
+                            ward.equalsIgnoreCase("CMCHIS Female Ward") ||
+                            ward.equalsIgnoreCase("Dialysis Ward"))) {
                         table = "insurance_block_discharge";
                     } else {
                         table = "general_side_discharge";
                     }
                 }
-                
+
                 // Query the respective destination table to get the auto-generated primary ID
                 String query = "SELECT id FROM " + table + " WHERE custom_patient_id = ?";
-                java.util.List<Long> ids = jdbcTemplate.query(query, (rs, rowNum) -> rs.getLong("id"), entry.getCustomPatientId());
+                java.util.List<Long> ids = jdbcTemplate.query(query, (rs, rowNum) -> rs.getLong("id"),
+                        entry.getCustomPatientId());
                 if (!ids.isEmpty()) {
                     Long baseId = ids.get(0);
                     String prefix = "";
-                    if ("mlc_discharge".equals(table)) prefix = "MLC-";
-                    else if ("maternity_block_discharge".equals(table)) prefix = "MAT-";
-                    else if ("insurance_block_discharge".equals(table)) prefix = "INSU-";
-                    else if ("general_side_discharge".equals(table)) prefix = "GEN-";
-                    else if ("death_discharge".equals(table)) prefix = "DEA-";
-                    else prefix = table.toUpperCase().replace("_DISCHARGE", "") + "-";
-                    
+                    if ("mlc_discharge".equals(table))
+                        prefix = "MLC-";
+                    else if ("maternity_block_discharge".equals(table))
+                        prefix = "MAT-";
+                    else if ("insurance_block_discharge".equals(table))
+                        prefix = "INSU-";
+                    else if ("general_side_discharge".equals(table))
+                        prefix = "GEN-";
+                    else if ("death_discharge".equals(table))
+                        prefix = "DEA-";
+                    else
+                        prefix = table.toUpperCase().replace("_DISCHARGE", "") + "-";
+
                     String expectedDischargeNum = prefix + baseId;
-                    
+
                     // If discharge_number or destination_table is null/incorrect in DB, sync it
-                    if (entry.getDischargeNumber() == null || !entry.getDischargeNumber().equals(expectedDischargeNum) || 
-                        entry.getDestinationTable() == null || !entry.getDestinationTable().equals(table)) {
-                        
+                    if (entry.getDischargeNumber() == null || !entry.getDischargeNumber().equals(expectedDischargeNum)
+                            ||
+                            entry.getDestinationTable() == null || !entry.getDestinationTable().equals(table)) {
+
                         entry.setDestinationTable(table);
                         entry.setDischargeNumber(expectedDischargeNum);
-                        
+
                         jdbcTemplate.update(
-                            "UPDATE discharge_entry SET destination_table = ?, discharge_number = ? WHERE id = ?",
-                            table, expectedDischargeNum, entry.getId()
-                        );
+                                "UPDATE discharge_entry SET destination_table = ?, discharge_number = ? WHERE id = ?",
+                                table, expectedDischargeNum, entry.getId());
                     }
                 }
             } catch (Exception e) {
                 // Fail-safe: if destination query fails, just proceed with existing DB values
-                System.err.println("Warning: Could not dynamically refresh discharge details for " + entry.getCustomPatientId() + ": " + e.getMessage());
+                System.err.println("Warning: Could not dynamically refresh discharge details for "
+                        + entry.getCustomPatientId() + ": " + e.getMessage());
             }
         }
         return entries;
@@ -799,7 +884,8 @@ public class PatientService {
         return masterAdmissionRepository.findAll();
     }
 
-    public java.util.List<MasterAdmission> getMasterAdmissionsByDateRange(java.time.LocalDate startDate, java.time.LocalDate endDate) {
+    public java.util.List<MasterAdmission> getMasterAdmissionsByDateRange(java.time.LocalDate startDate,
+            java.time.LocalDate endDate) {
         return masterAdmissionRepository.findByAdmissionDateBetween(startDate, endDate);
     }
 
@@ -807,15 +893,18 @@ public class PatientService {
         return masterAdmissionRepository.findDietEligibleAdmissions(endDate);
     }
 
-    public java.util.List<DischargeEntry> getDischargeEntriesByDateRange(java.time.LocalDate startDate, java.time.LocalDate endDate) {
+    public java.util.List<DischargeEntry> getDischargeEntriesByDateRange(java.time.LocalDate startDate,
+            java.time.LocalDate endDate) {
         return dischargeEntryRepository.findByDischargeDateBetween(startDate, endDate);
     }
 
-    public java.util.List<DischargeEntry> getDietEligibleDischarges(java.time.LocalDate startDate, java.time.LocalDate endDate) {
+    public java.util.List<DischargeEntry> getDietEligibleDischarges(java.time.LocalDate startDate,
+            java.time.LocalDate endDate) {
         return dischargeEntryRepository.findDietEligibleDischarges(startDate, endDate);
     }
 
-    public org.springframework.data.domain.Page<MasterAdmission> getMasterAdmissionsPaginated(String query, int page, int size) {
+    public org.springframework.data.domain.Page<MasterAdmission> getMasterAdmissionsPaginated(String query, int page,
+            int size) {
         org.springframework.data.domain.Pageable pageable = org.springframework.data.domain.PageRequest.of(page, size);
         if (query != null && !query.trim().isEmpty()) {
             return masterAdmissionRepository.searchPatients(query, pageable);
@@ -823,7 +912,8 @@ public class PatientService {
         return masterAdmissionRepository.findAllOrderByIdDesc(pageable);
     }
 
-    public org.springframework.data.domain.Page<MasterAdmission> getMasterAdmissionsByIpRange(int fromIp, int toIp, String query, int page, int size) {
+    public org.springframework.data.domain.Page<MasterAdmission> getMasterAdmissionsByIpRange(int fromIp, int toIp,
+            String query, int page, int size) {
         org.springframework.data.domain.Pageable pageable = org.springframework.data.domain.PageRequest.of(page, size);
         String cleanQuery = (query != null && !query.trim().isEmpty()) ? query.trim() : null;
         return masterAdmissionRepository.findByIpRange(fromIp, toIp, cleanQuery, pageable);
@@ -851,33 +941,43 @@ public class PatientService {
         // Generate PDF using OpenPDF
         java.util.List<MasterAdmission> patients = masterAdmissionRepository.findAllByIpRangeAsc(fromIp, toIp);
 
-        com.lowagie.text.Document document = new com.lowagie.text.Document(com.lowagie.text.PageSize.A4, 25, 25, 25, 25);
+        com.lowagie.text.Document document = new com.lowagie.text.Document(com.lowagie.text.PageSize.A4, 25, 25, 25,
+                25);
         java.io.ByteArrayOutputStream baos = new java.io.ByteArrayOutputStream();
         com.lowagie.text.pdf.PdfWriter.getInstance(document, baos);
 
         document.open();
 
         // Header fonts
-        com.lowagie.text.Font titleFont = new com.lowagie.text.Font(com.lowagie.text.Font.HELVETICA, 13, com.lowagie.text.Font.BOLD, new java.awt.Color(15, 59, 140));
-        com.lowagie.text.Font subTitleFont = new com.lowagie.text.Font(com.lowagie.text.Font.HELVETICA, 10, com.lowagie.text.Font.BOLD, java.awt.Color.DARK_GRAY);
-        com.lowagie.text.Font metaFont = new com.lowagie.text.Font(com.lowagie.text.Font.HELVETICA, 8, com.lowagie.text.Font.NORMAL, java.awt.Color.GRAY);
-        com.lowagie.text.Font tableHeaderFont = new com.lowagie.text.Font(com.lowagie.text.Font.HELVETICA, 8, com.lowagie.text.Font.BOLD, java.awt.Color.WHITE);
-        com.lowagie.text.Font cellFont = new com.lowagie.text.Font(com.lowagie.text.Font.HELVETICA, 7.5f, com.lowagie.text.Font.NORMAL, java.awt.Color.BLACK);
-        com.lowagie.text.Font boldCellFont = new com.lowagie.text.Font(com.lowagie.text.Font.HELVETICA, 7.5f, com.lowagie.text.Font.BOLD, java.awt.Color.BLACK);
+        com.lowagie.text.Font titleFont = new com.lowagie.text.Font(com.lowagie.text.Font.HELVETICA, 13,
+                com.lowagie.text.Font.BOLD, new java.awt.Color(15, 59, 140));
+        com.lowagie.text.Font subTitleFont = new com.lowagie.text.Font(com.lowagie.text.Font.HELVETICA, 10,
+                com.lowagie.text.Font.BOLD, java.awt.Color.DARK_GRAY);
+        com.lowagie.text.Font metaFont = new com.lowagie.text.Font(com.lowagie.text.Font.HELVETICA, 8,
+                com.lowagie.text.Font.NORMAL, java.awt.Color.GRAY);
+        com.lowagie.text.Font tableHeaderFont = new com.lowagie.text.Font(com.lowagie.text.Font.HELVETICA, 8,
+                com.lowagie.text.Font.BOLD, java.awt.Color.WHITE);
+        com.lowagie.text.Font cellFont = new com.lowagie.text.Font(com.lowagie.text.Font.HELVETICA, 7.5f,
+                com.lowagie.text.Font.NORMAL, java.awt.Color.BLACK);
+        com.lowagie.text.Font boldCellFont = new com.lowagie.text.Font(com.lowagie.text.Font.HELVETICA, 7.5f,
+                com.lowagie.text.Font.BOLD, java.awt.Color.BLACK);
 
-        com.lowagie.text.Paragraph title = new com.lowagie.text.Paragraph("GOVERNMENT HOSPITAL, VIRUDHACHALAM", titleFont);
+        com.lowagie.text.Paragraph title = new com.lowagie.text.Paragraph("GOVERNMENT HOSPITAL, VIRUDHACHALAM",
+                titleFont);
         title.setAlignment(com.lowagie.text.Element.ALIGN_CENTER);
         document.add(title);
 
-        com.lowagie.text.Paragraph subTitle = new com.lowagie.text.Paragraph("PATIENT RECORDS – IP RANGE REPORT", subTitleFont);
+        com.lowagie.text.Paragraph subTitle = new com.lowagie.text.Paragraph("PATIENT RECORDS – IP RANGE REPORT",
+                subTitleFont);
         subTitle.setAlignment(com.lowagie.text.Element.ALIGN_CENTER);
         document.add(subTitle);
 
         com.lowagie.text.Paragraph meta = new com.lowagie.text.Paragraph(
-            "IP Number Range: " + fromIp + " – " + toIp + "   |   Total Patients: " + patients.size() + 
-            "   |   Generated: " + java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm")), 
-            metaFont
-        );
+                "IP Number Range: " + fromIp + " – " + toIp + "   |   Total Patients: " + patients.size() +
+                        "   |   Generated: "
+                        + java.time.LocalDateTime.now()
+                                .format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm")),
+                metaFont);
         meta.setAlignment(com.lowagie.text.Element.ALIGN_CENTER);
         meta.setSpacingAfter(8f);
         document.add(meta);
@@ -885,11 +985,12 @@ public class PatientService {
         // 6 columns table: Patient ID, Name, Age, Gender, Case Type, Admission Date
         com.lowagie.text.pdf.PdfPTable table = new com.lowagie.text.pdf.PdfPTable(6);
         table.setWidthPercentage(100);
-        table.setWidths(new float[]{ 20f, 30f, 10f, 12f, 12f, 16f });
+        table.setWidths(new float[] { 20f, 30f, 10f, 12f, 12f, 16f });
 
         String[] headers = { "Patient ID", "Name", "Age", "Gender", "Case Type", "Admission Date" };
         for (String h : headers) {
-            com.lowagie.text.pdf.PdfPCell cell = new com.lowagie.text.pdf.PdfPCell(new com.lowagie.text.Phrase(h, tableHeaderFont));
+            com.lowagie.text.pdf.PdfPCell cell = new com.lowagie.text.pdf.PdfPCell(
+                    new com.lowagie.text.Phrase(h, tableHeaderFont));
             cell.setBackgroundColor(new java.awt.Color(37, 99, 235));
             cell.setHorizontalAlignment(com.lowagie.text.Element.ALIGN_CENTER);
             cell.setPadding(4f);
@@ -904,35 +1005,52 @@ public class PatientService {
             java.awt.Color bg = (rowIdx % 2 == 1) ? altRowColor : java.awt.Color.WHITE;
 
             // Patient ID
-            com.lowagie.text.pdf.PdfPCell c1 = new com.lowagie.text.pdf.PdfPCell(new com.lowagie.text.Phrase(p.getPatientId() != null ? p.getPatientId() : "-", boldCellFont));
-            c1.setBackgroundColor(bg); c1.setPadding(3.5f); c1.setHorizontalAlignment(com.lowagie.text.Element.ALIGN_CENTER);
+            com.lowagie.text.pdf.PdfPCell c1 = new com.lowagie.text.pdf.PdfPCell(
+                    new com.lowagie.text.Phrase(p.getPatientId() != null ? p.getPatientId() : "-", boldCellFont));
+            c1.setBackgroundColor(bg);
+            c1.setPadding(3.5f);
+            c1.setHorizontalAlignment(com.lowagie.text.Element.ALIGN_CENTER);
             table.addCell(c1);
 
             // Name
-            com.lowagie.text.pdf.PdfPCell c2 = new com.lowagie.text.pdf.PdfPCell(new com.lowagie.text.Phrase(p.getPatientName() != null ? p.getPatientName() : "-", cellFont));
-            c2.setBackgroundColor(bg); c2.setPadding(3.5f);
+            com.lowagie.text.pdf.PdfPCell c2 = new com.lowagie.text.pdf.PdfPCell(
+                    new com.lowagie.text.Phrase(p.getPatientName() != null ? p.getPatientName() : "-", cellFont));
+            c2.setBackgroundColor(bg);
+            c2.setPadding(3.5f);
             table.addCell(c2);
 
             // Age
             String ageStr = (p.getAge() != null) ? String.valueOf(p.getAge()) : "-";
-            com.lowagie.text.pdf.PdfPCell c3 = new com.lowagie.text.pdf.PdfPCell(new com.lowagie.text.Phrase(ageStr, cellFont));
-            c3.setBackgroundColor(bg); c3.setPadding(3.5f); c3.setHorizontalAlignment(com.lowagie.text.Element.ALIGN_CENTER);
+            com.lowagie.text.pdf.PdfPCell c3 = new com.lowagie.text.pdf.PdfPCell(
+                    new com.lowagie.text.Phrase(ageStr, cellFont));
+            c3.setBackgroundColor(bg);
+            c3.setPadding(3.5f);
+            c3.setHorizontalAlignment(com.lowagie.text.Element.ALIGN_CENTER);
             table.addCell(c3);
 
             // Gender
-            com.lowagie.text.pdf.PdfPCell c4 = new com.lowagie.text.pdf.PdfPCell(new com.lowagie.text.Phrase(p.getGender() != null ? p.getGender() : "-", cellFont));
-            c4.setBackgroundColor(bg); c4.setPadding(3.5f); c4.setHorizontalAlignment(com.lowagie.text.Element.ALIGN_CENTER);
+            com.lowagie.text.pdf.PdfPCell c4 = new com.lowagie.text.pdf.PdfPCell(
+                    new com.lowagie.text.Phrase(p.getGender() != null ? p.getGender() : "-", cellFont));
+            c4.setBackgroundColor(bg);
+            c4.setPadding(3.5f);
+            c4.setHorizontalAlignment(com.lowagie.text.Element.ALIGN_CENTER);
             table.addCell(c4);
 
             // Case Type
-            com.lowagie.text.pdf.PdfPCell c5 = new com.lowagie.text.pdf.PdfPCell(new com.lowagie.text.Phrase(p.getCaseType() != null ? p.getCaseType() : "-", cellFont));
-            c5.setBackgroundColor(bg); c5.setPadding(3.5f); c5.setHorizontalAlignment(com.lowagie.text.Element.ALIGN_CENTER);
+            com.lowagie.text.pdf.PdfPCell c5 = new com.lowagie.text.pdf.PdfPCell(
+                    new com.lowagie.text.Phrase(p.getCaseType() != null ? p.getCaseType() : "-", cellFont));
+            c5.setBackgroundColor(bg);
+            c5.setPadding(3.5f);
+            c5.setHorizontalAlignment(com.lowagie.text.Element.ALIGN_CENTER);
             table.addCell(c5);
 
             // Admission Date
             String dateStr = (p.getAdmissionDate() != null) ? p.getAdmissionDate().format(dtf) : "-";
-            com.lowagie.text.pdf.PdfPCell c6 = new com.lowagie.text.pdf.PdfPCell(new com.lowagie.text.Phrase(dateStr, cellFont));
-            c6.setBackgroundColor(bg); c6.setPadding(3.5f); c6.setHorizontalAlignment(com.lowagie.text.Element.ALIGN_CENTER);
+            com.lowagie.text.pdf.PdfPCell c6 = new com.lowagie.text.pdf.PdfPCell(
+                    new com.lowagie.text.Phrase(dateStr, cellFont));
+            c6.setBackgroundColor(bg);
+            c6.setPadding(3.5f);
+            c6.setHorizontalAlignment(com.lowagie.text.Element.ALIGN_CENTER);
             table.addCell(c6);
 
             rowIdx++;
@@ -952,7 +1070,8 @@ public class PatientService {
     }
 
     public void invalidateRangePdfCache(String patientId) {
-        if (patientId == null) return;
+        if (patientId == null)
+            return;
         try {
             String clean = patientId.trim();
             int seq = -1;
@@ -961,7 +1080,8 @@ public class PatientService {
             } else if (clean.matches("^\\d+$")) {
                 seq = Integer.parseInt(clean);
             }
-            if (seq < 17036) return;
+            if (seq < 17036)
+                return;
 
             int fromIp;
             int toIp;
@@ -982,22 +1102,26 @@ public class PatientService {
     }
 
     public org.springframework.data.domain.Page<Patient> getActivePatientsPaginated(String query, int page, int size) {
-        org.springframework.data.domain.Pageable pageable = org.springframework.data.domain.PageRequest.of(page, size, org.springframework.data.domain.Sort.by(org.springframework.data.domain.Sort.Direction.DESC, "id"));
+        org.springframework.data.domain.Pageable pageable = org.springframework.data.domain.PageRequest.of(page, size,
+                org.springframework.data.domain.Sort.by(org.springframework.data.domain.Sort.Direction.DESC, "id"));
         if (query != null && !query.trim().isEmpty()) {
             return patientRepository.findActivePatientsPaginated(query, pageable);
         }
         return patientRepository.findActivePatientsPaginatedAll(pageable);
     }
 
-    public org.springframework.data.domain.Page<com.example.demo.entity.RecordMovement> getRecordMovementsPaginated(String recordType, String query, int page, int size) {
-        org.springframework.data.domain.Pageable pageable = org.springframework.data.domain.PageRequest.of(page, size, org.springframework.data.domain.Sort.by(org.springframework.data.domain.Sort.Direction.DESC, "id"));
+    public org.springframework.data.domain.Page<com.example.demo.entity.RecordMovement> getRecordMovementsPaginated(
+            String recordType, String query, int page, int size) {
+        org.springframework.data.domain.Pageable pageable = org.springframework.data.domain.PageRequest.of(page, size,
+                org.springframework.data.domain.Sort.by(org.springframework.data.domain.Sort.Direction.DESC, "id"));
         if (query != null && !query.trim().isEmpty()) {
             return recordMovementRepository.findRecordMovementsPaginated(recordType, query, pageable);
         }
         return recordMovementRepository.findRecordMovementsPaginatedAll(recordType, pageable);
     }
 
-    public org.springframework.data.domain.Page<DischargeEntry> getDischargeEntriesPaginated(String query, int page, int size) {
+    public org.springframework.data.domain.Page<DischargeEntry> getDischargeEntriesPaginated(String query, int page,
+            int size) {
         return getDischargeEntriesPaginated(query, null, null, null, null, null, page, size);
     }
 
@@ -1023,7 +1147,8 @@ public class PatientService {
             String dNo = (dischargeNo != null && !dischargeNo.trim().isEmpty()) ? dischargeNo.trim() : null;
             String pId = (patientId != null && !patientId.trim().isEmpty()) ? patientId.trim() : null;
             String pName = (name != null && !name.trim().isEmpty()) ? name.trim() : null;
-            return dischargeEntryRepository.searchDischargesWithFilters(startDate, endDate, dNo, pId, pName, q, pageable);
+            return dischargeEntryRepository.searchDischargesWithFilters(startDate, endDate, dNo, pId, pName, q,
+                    pageable);
         }
         return dischargeEntryRepository.findAllOrderByIdDesc(pageable);
     }
@@ -1045,17 +1170,19 @@ public class PatientService {
         if (cleanId.contains("-")) {
             numberPart = cleanId.substring(cleanId.indexOf("-") + 1).trim();
         }
-        
-        java.util.List<DischargeEntry> list = dischargeEntryRepository.findByCustomPatientIdOrSuffixOrderByIdDesc(cleanId, "-" + numberPart);
+
+        java.util.List<DischargeEntry> list = dischargeEntryRepository
+                .findByCustomPatientIdOrSuffixOrderByIdDesc(cleanId, "-" + numberPart);
         if (!list.isEmpty()) {
             return java.util.Optional.of(list.get(0));
         }
-        
-        java.util.Optional<DischargeEntry> shortOpt = dischargeEntryRepository.findFirstByCustomPatientIdOrderByIdDesc(numberPart);
+
+        java.util.Optional<DischargeEntry> shortOpt = dischargeEntryRepository
+                .findFirstByCustomPatientIdOrderByIdDesc(numberPart);
         if (shortOpt.isPresent()) {
             return shortOpt;
         }
-        
+
         return java.util.Optional.empty();
     }
 
@@ -1068,17 +1195,19 @@ public class PatientService {
         if (cleanId.contains("-")) {
             numberPart = cleanId.substring(cleanId.indexOf("-") + 1).trim();
         }
-        
-        java.util.List<MasterAdmission> list = masterAdmissionRepository.findByPatientIdOrSuffixOrderByIdDesc(cleanId, "-" + numberPart);
+
+        java.util.List<MasterAdmission> list = masterAdmissionRepository.findByPatientIdOrSuffixOrderByIdDesc(cleanId,
+                "-" + numberPart);
         if (!list.isEmpty()) {
             return java.util.Optional.of(list.get(0));
         }
-        
-        java.util.Optional<MasterAdmission> shortOpt = masterAdmissionRepository.findFirstByPatientIdOrderByIdDesc(numberPart);
+
+        java.util.Optional<MasterAdmission> shortOpt = masterAdmissionRepository
+                .findFirstByPatientIdOrderByIdDesc(numberPart);
         if (shortOpt.isPresent()) {
             return shortOpt;
         }
-        
+
         return java.util.Optional.empty();
     }
 
@@ -1095,61 +1224,70 @@ public class PatientService {
                     String type = entry.getDischargeType();
                     String caseType = entry.getCaseType();
                     String ward = entry.getDischargeWard();
-                    
+
                     if ("Death".equalsIgnoreCase(type)) {
                         table = "death_discharge";
                     } else if ("MLC".equalsIgnoreCase(caseType)) {
                         table = "mlc_discharge";
-                    } else if (ward != null && (ward.equalsIgnoreCase("Labour Ward") || 
-                               ward.equalsIgnoreCase("CH-Children Ward") || 
-                               ward.equalsIgnoreCase("SNCU") || 
-                               ward.equalsIgnoreCase("Children Ward"))) {
+                    } else if (ward != null && (ward.equalsIgnoreCase("Labour Ward") ||
+                            ward.equalsIgnoreCase("CH-Children Ward") ||
+                            ward.equalsIgnoreCase("SNCU") ||
+                            ward.equalsIgnoreCase("Children Ward"))) {
                         table = "maternity_block_discharge";
-                    } else if (ward != null && (ward.equalsIgnoreCase("HD-Dialysis ward") || 
-                               ward.equalsIgnoreCase("CMCHIS Male Ward") || 
-                               ward.equalsIgnoreCase("CMCHIS Female Ward") || 
-                               ward.equalsIgnoreCase("Dialysis Ward"))) {
+                    } else if (ward != null && (ward.equalsIgnoreCase("HD-Dialysis ward") ||
+                            ward.equalsIgnoreCase("CMCHIS Male Ward") ||
+                            ward.equalsIgnoreCase("CMCHIS Female Ward") ||
+                            ward.equalsIgnoreCase("Dialysis Ward"))) {
                         table = "insurance_block_discharge";
                     } else {
                         table = "general_side_discharge";
                     }
                 }
-                
+
                 String query = "SELECT id FROM " + table + " WHERE custom_patient_id = ?";
-                java.util.List<Long> ids = jdbcTemplate.query(query, (rs, rowNum) -> rs.getLong("id"), entry.getCustomPatientId());
+                java.util.List<Long> ids = jdbcTemplate.query(query, (rs, rowNum) -> rs.getLong("id"),
+                        entry.getCustomPatientId());
                 if (!ids.isEmpty()) {
                     Long baseId = ids.get(0);
                     String prefix = "";
-                    if ("mlc_discharge".equals(table)) prefix = "MLC-";
-                    else if ("maternity_block_discharge".equals(table)) prefix = "MAT-";
-                    else if ("insurance_block_discharge".equals(table)) prefix = "INSU-";
-                    else if ("general_side_discharge".equals(table)) prefix = "GEN-";
-                    else if ("death_discharge".equals(table)) prefix = "DEA-";
-                    else prefix = table.toUpperCase().replace("_DISCHARGE", "") + "-";
-                    
+                    if ("mlc_discharge".equals(table))
+                        prefix = "MLC-";
+                    else if ("maternity_block_discharge".equals(table))
+                        prefix = "MAT-";
+                    else if ("insurance_block_discharge".equals(table))
+                        prefix = "INSU-";
+                    else if ("general_side_discharge".equals(table))
+                        prefix = "GEN-";
+                    else if ("death_discharge".equals(table))
+                        prefix = "DEA-";
+                    else
+                        prefix = table.toUpperCase().replace("_DISCHARGE", "") + "-";
+
                     String expectedDischargeNum = prefix + baseId;
-                    
-                    if (entry.getDischargeNumber() == null || !entry.getDischargeNumber().equals(expectedDischargeNum) || 
-                        entry.getDestinationTable() == null || !entry.getDestinationTable().equals(table)) {
-                        
+
+                    if (entry.getDischargeNumber() == null || !entry.getDischargeNumber().equals(expectedDischargeNum)
+                            ||
+                            entry.getDestinationTable() == null || !entry.getDestinationTable().equals(table)) {
+
                         entry.setDestinationTable(table);
                         entry.setDischargeNumber(expectedDischargeNum);
-                        
+
                         jdbcTemplate.update(
-                            "UPDATE discharge_entry SET destination_table = ?, discharge_number = ? WHERE id = ?",
-                            table, expectedDischargeNum, entry.getId()
-                        );
+                                "UPDATE discharge_entry SET destination_table = ?, discharge_number = ? WHERE id = ?",
+                                table, expectedDischargeNum, entry.getId());
                     }
                 }
             } catch (Exception e) {
-                System.err.println("Warning: Could not dynamically refresh discharge details for " + entry.getCustomPatientId() + ": " + e.getMessage());
+                System.err.println("Warning: Could not dynamically refresh discharge details for "
+                        + entry.getCustomPatientId() + ": " + e.getMessage());
             }
         }
         return entryOpt;
     }
 
     public void saveCaseFile(String patientId, MultipartFile file) throws java.io.IOException {
-        java.util.Optional<MasterAdmission> masterOpt = masterAdmissionRepository.findFirstByPatientIdOrderByIdDesc(patientId);
+        java.util.Optional<MasterAdmission> masterOpt = masterAdmissionRepository
+                .findFirstByPatientIdOrderByIdDesc(patientId);
         if (masterOpt.isPresent()) {
             MasterAdmission master = masterOpt.get();
             master.setCaseFileName(file.getOriginalFilename());
@@ -1162,7 +1300,8 @@ public class PatientService {
     }
 
     public void deleteCaseFile(String patientId) {
-        java.util.Optional<MasterAdmission> masterOpt = masterAdmissionRepository.findFirstByPatientIdOrderByIdDesc(patientId);
+        java.util.Optional<MasterAdmission> masterOpt = masterAdmissionRepository
+                .findFirstByPatientIdOrderByIdDesc(patientId);
         if (masterOpt.isPresent()) {
             MasterAdmission master = masterOpt.get();
             master.setCaseFileName(null);
@@ -1176,26 +1315,28 @@ public class PatientService {
 
     public MasterAdmission getCaseFile(String patientId) {
         return masterAdmissionRepository.findFirstByPatientIdOrderByIdDesc(patientId)
-            .orElseThrow(() -> new RuntimeException("Patient record not found"));
+                .orElseThrow(() -> new RuntimeException("Patient record not found"));
     }
 
     @Transactional
     public Patient updatePatient(String patientId, Patient updatedData) {
         // Update Patient table
         Patient patient = patientRepository.findByPatientId(patientId)
-            .orElseThrow(() -> new RuntimeException("Patient not found with ID: " + patientId));
+                .orElseThrow(() -> new RuntimeException("Patient not found with ID: " + patientId));
 
         // Determine if the patient ID is being changed
         String newPatientId = (updatedData.getPatientId() != null && !updatedData.getPatientId().trim().isEmpty())
-            ? updatedData.getPatientId().trim()
-            : patientId;
+                ? updatedData.getPatientId().trim()
+                : patientId;
         boolean idChanged = !newPatientId.equals(patientId);
 
         // Validate new ID is not already in use in Patient Records (Master Admissions)
         if (idChanged) {
             validateIpNumber(newPatientId);
-            if (masterAdmissionRepository.findByPatientId(newPatientId).isPresent() || patientRepository.findByPatientId(newPatientId).isPresent()) {
-                throw new RuntimeException("IP Number already exists. Duplicate IP Number is not allowed. / இந்த IP எண் ஏற்கனவே பதிவாகியுள்ளது. ஒரே IP எண்ணில் இரண்டு பதிவுகள் அனுமதிக்கப்படாது.");
+            if (masterAdmissionRepository.findByPatientId(newPatientId).isPresent()
+                    || patientRepository.findByPatientId(newPatientId).isPresent()) {
+                throw new RuntimeException(
+                        "IP Number already exists. Duplicate IP Number is not allowed. / இந்த IP எண் ஏற்கனவே பதிவாகியுள்ளது. ஒரே IP எண்ணில் இரண்டு பதிவுகள் அனுமதிக்கப்படாது.");
             }
         }
 
@@ -1204,14 +1345,14 @@ public class PatientService {
         patient.setMotherName(updatedData.getMotherName());
         patient.setWardName(updatedData.getWardName());
         patient.setMobileNo(updatedData.getMobileNo());
-        
+
         String rawAadhar = updatedData.getAadharNo();
         if (rawAadhar != null && rawAadhar.trim().isEmpty()) {
             rawAadhar = null;
         }
         final String finalAadhar = rawAadhar;
         patient.setAadharNo(finalAadhar);
-        
+
         patient.setOccupation(updatedData.getOccupation());
         patient.setIncome(updatedData.getIncome());
         patient.setAddress(updatedData.getAddress());
@@ -1219,7 +1360,7 @@ public class PatientService {
         patient.setArNo(updatedData.getArNo());
         patient.setGender(updatedData.getGender());
         patient.setOpNo(updatedData.getOpNo());
-        
+
         if (updatedData.getAdmissionDate() != null) {
             patient.setAdmissionDate(updatedData.getAdmissionDate());
         }
@@ -1248,7 +1389,7 @@ public class PatientService {
             master.setArNo(updatedData.getArNo());
             master.setGender(updatedData.getGender());
             master.setOpNo(updatedData.getOpNo());
-            
+
             if (updatedData.getAdmissionDate() != null) {
                 master.setAdmissionDate(updatedData.getAdmissionDate());
             }
@@ -1262,29 +1403,28 @@ public class PatientService {
             masterAdmissionRepository.save(master);
         });
 
-        // If the patient ID changed, propagate the new ID to all discharge-related tables
+        // If the patient ID changed, propagate the new ID to all discharge-related
+        // tables
         if (idChanged) {
             // Update discharge_entry
             try {
                 jdbcTemplate.update(
-                    "UPDATE discharge_entry SET custom_patient_id = ? WHERE custom_patient_id = ?",
-                    newPatientId, patientId
-                );
+                        "UPDATE discharge_entry SET custom_patient_id = ? WHERE custom_patient_id = ?",
+                        newPatientId, patientId);
             } catch (Exception e) {
                 System.err.println("Warning: Could not update discharge_entry for ID change: " + e.getMessage());
             }
 
             // Update all destination discharge tables
             String[] destinationTables = {
-                "mlc_discharge", "death_discharge", "maternity_block_discharge",
-                "insurance_block_discharge", "general_side_discharge", "x6", "x7"
+                    "mlc_discharge", "death_discharge", "maternity_block_discharge",
+                    "insurance_block_discharge", "general_side_discharge", "x6", "x7"
             };
             for (String table : destinationTables) {
                 try {
                     jdbcTemplate.update(
-                        "UPDATE " + table + " SET custom_patient_id = ? WHERE custom_patient_id = ?",
-                        newPatientId, patientId
-                    );
+                            "UPDATE " + table + " SET custom_patient_id = ? WHERE custom_patient_id = ?",
+                            newPatientId, patientId);
                 } catch (Exception e) {
                     System.err.println("Warning: Could not update " + table + " for ID change: " + e.getMessage());
                 }
@@ -1294,9 +1434,48 @@ public class PatientService {
         return savedPatient;
     }
 
-    public String dischargePatient(String patientId, String dischargeType, String dischargeWard, String dischargeDateStr, String destinationTable, String updatedCaseType, String summaryText) {
-        Patient patient = patientRepository.findByPatientId(patientId)
-            .orElseThrow(() -> new RuntimeException("Patient not found with ID: " + patientId));
+    @Transactional
+    public String dischargePatient(String patientId, String dischargeType, String dischargeWard,
+            String dischargeDateStr, String destinationTable, String updatedCaseType, String summaryText) {
+        String cleanPId = patientId != null ? patientId.trim() : "";
+        String numPart = cleanPId.contains("-") ? cleanPId.substring(cleanPId.lastIndexOf("-") + 1).trim() : cleanPId;
+
+        // Try exact match first, then numeric-only or year-prefixed
+        java.util.Optional<Patient> patientOpt = patientRepository.findByPatientId(cleanPId);
+        if (patientOpt.isEmpty() && !numPart.equals(cleanPId)) {
+            patientOpt = patientRepository.findByPatientId(numPart);
+        }
+        if (patientOpt.isEmpty()) {
+            patientOpt = patientRepository.findByPatientId(java.time.Year.now().getValue() + "-" + numPart);
+        }
+
+        Patient patient = patientOpt.orElse(null);
+        if (patient == null) {
+            // Robust fallback: check master_admission_table_of_patients if not in
+            // active_patients
+            MasterAdmission master = findMasterAdmissionRobustly(cleanPId).orElse(null);
+            if (master != null) {
+                patient = new Patient();
+                patient.setPatientId(master.getPatientId());
+                patient.setPatientName(master.getPatientName());
+                patient.setAge(master.getAge());
+                patient.setGender(master.getGender());
+                patient.setCaseType(master.getCaseType());
+                patient.setArNo(master.getArNo());
+                patient.setAadharNo(master.getAadharNo());
+                patient.setMobileNo(master.getMobileNo());
+                patient.setWardName(master.getWardName());
+                patient.setAdmissionDate(master.getAdmissionDate());
+                patient.setAdmissionTime(master.getAdmissionTime());
+                patient.setOccupation(master.getOccupation());
+                patient.setIncome(master.getIncome());
+                patient.setMotherName(master.getMotherName());
+                patient.setAddress(master.getAddress());
+                patient.setOpNo(master.getOpNo());
+            } else {
+                throw new RuntimeException("Patient not found with ID: " + patientId);
+            }
+        }
 
         // Parse discharge date/time — must be effectively final for use in lambda
         java.time.LocalDateTime parsedDt;
@@ -1312,177 +1491,174 @@ public class PatientService {
         final java.time.LocalDate finalDischargeDate = parsedDt.toLocalDate();
         final java.time.LocalTime finalDischargeTime = parsedDt.toLocalTime();
 
-        String finalCaseType = (updatedCaseType != null && !updatedCaseType.trim().isEmpty()) ? updatedCaseType : patient.getCaseType();
+        String finalCaseType = (updatedCaseType != null && !updatedCaseType.trim().isEmpty()) ? updatedCaseType
+                : patient.getCaseType();
 
-        // Ensure newborn columns exist dynamically in discharge_entry
-        try { jdbcTemplate.execute("ALTER TABLE discharge_entry ADD COLUMN IF NOT EXISTS is_newborn BOOLEAN DEFAULT FALSE"); } catch (Exception e) {}
-        try { jdbcTemplate.execute("ALTER TABLE discharge_entry ADD COLUMN IF NOT EXISTS mother_ip_no VARCHAR(255)"); } catch (Exception e) {}
-        try { jdbcTemplate.execute("ALTER TABLE discharge_entry ADD COLUMN IF NOT EXISTS date_of_birth VARCHAR(255)"); } catch (Exception e) {}
-        try { jdbcTemplate.execute("ALTER TABLE discharge_entry ADD COLUMN IF NOT EXISTS time_of_birth VARCHAR(255)"); } catch (Exception e) {}
-        try { jdbcTemplate.execute("ALTER TABLE discharge_entry ADD COLUMN IF NOT EXISTS birth_weight VARCHAR(255)"); } catch (Exception e) {}
-        try { jdbcTemplate.execute("ALTER TABLE discharge_entry ADD COLUMN IF NOT EXISTS baby_length VARCHAR(255)"); } catch (Exception e) {}
-        try { jdbcTemplate.execute("ALTER TABLE discharge_entry ADD COLUMN IF NOT EXISTS head_circumference VARCHAR(255)"); } catch (Exception e) {}
-        try { jdbcTemplate.execute("ALTER TABLE discharge_entry ADD COLUMN IF NOT EXISTS delivery_type VARCHAR(255)"); } catch (Exception e) {}
-        try { jdbcTemplate.execute("ALTER TABLE discharge_entry ADD COLUMN IF NOT EXISTS place_of_birth VARCHAR(255)"); } catch (Exception e) {}
+        // NOTE: ALTER TABLE DDL statements for schema migration have been moved to
+        // @PostConstruct
+        // to only run once at startup instead of on every discharge operation.
 
         // Step 1: Save to discharge_entry via raw JDBC (bypasses JPA FK tracking)
         String checkSql = "SELECT id FROM discharge_entry WHERE custom_patient_id = ? OR patient_db_id = ? ORDER BY id DESC LIMIT 1";
         java.util.List<Long> existingIds = java.util.Collections.emptyList();
         try {
             existingIds = jdbcTemplate.queryForList(checkSql, Long.class, patient.getPatientId(), patient.getId());
-        } catch (Exception ignored) {}
+        } catch (Exception ignored) {
+        }
 
         if (existingIds != null && !existingIds.isEmpty()) {
             Long existingEntryId = existingIds.get(0);
             jdbcTemplate.update(
-                "UPDATE discharge_entry SET custom_patient_id=?, discharge_type=?, discharge_ward=?, " +
-                "ar_no=?, case_type=?, patient_name=?, age=?, gender=?, mother_name=?, mobile_no=?, " +
-                "aadhar_no=?, occupation=?, income=?, address=?, admission_ward=?, " +
-                "admission_date=?, admission_time=?, discharge_date=?, discharge_time=?, summary=?, op_no=?, " +
-                "is_newborn=?, mother_ip_no=?, date_of_birth=?, time_of_birth=?, birth_weight=?, baby_length=?, head_circumference=?, delivery_type=?, place_of_birth=? WHERE id=?",
-                patient.getPatientId(), dischargeType, dischargeWard,
-                patient.getArNo(), finalCaseType, patient.getPatientName(), patient.getAge(), patient.getGender(),
-                patient.getMotherName(), patient.getMobileNo(), patient.getAadharNo(), patient.getOccupation(),
-                patient.getIncome(), patient.getAddress(), patient.getWardName(),
-                patient.getAdmissionDate(), patient.getAdmissionTime(), finalDischargeDate, finalDischargeTime, summaryText, patient.getOpNo(),
-                patient.getIsNewborn(), patient.getMotherIpNo(), patient.getDateOfBirth(), patient.getTimeOfBirth(), patient.getBirthWeight(), patient.getBabyLength(), patient.getHeadCircumference(), patient.getDeliveryType(), patient.getPlaceOfBirth(),
-                existingEntryId
-            );
+                    "UPDATE discharge_entry SET custom_patient_id=?, discharge_type=?, discharge_ward=?, " +
+                            "ar_no=?, case_type=?, patient_name=?, age=?, gender=?, mother_name=?, mobile_no=?, " +
+                            "aadhar_no=?, occupation=?, income=?, address=?, admission_ward=?, " +
+                            "admission_date=?, admission_time=?, discharge_date=?, discharge_time=?, summary=?, op_no=?, "
+                            +
+                            "is_newborn=?, mother_ip_no=?, date_of_birth=?, time_of_birth=?, birth_weight=?, baby_length=?, head_circumference=?, delivery_type=?, place_of_birth=? WHERE id=?",
+                    patient.getPatientId(), dischargeType, dischargeWard,
+                    patient.getArNo(), finalCaseType, patient.getPatientName(), patient.getAge(), patient.getGender(),
+                    patient.getMotherName(), patient.getMobileNo(), patient.getAadharNo(), patient.getOccupation(),
+                    patient.getIncome(), patient.getAddress(), patient.getWardName(),
+                    patient.getAdmissionDate(), patient.getAdmissionTime(), finalDischargeDate, finalDischargeTime,
+                    summaryText, patient.getOpNo(),
+                    patient.getIsNewborn(), patient.getMotherIpNo(), patient.getDateOfBirth(), patient.getTimeOfBirth(),
+                    patient.getBirthWeight(), patient.getBabyLength(), patient.getHeadCircumference(),
+                    patient.getDeliveryType(), patient.getPlaceOfBirth(),
+                    existingEntryId);
         } else {
             jdbcTemplate.update(
-                "INSERT INTO discharge_entry (custom_patient_id, discharge_type, patient_db_id, discharge_ward, " +
-                "ar_no, case_type, patient_name, age, gender, mother_name, mobile_no, " +
-                "aadhar_no, occupation, income, address, admission_ward, " +
-                "admission_date, admission_time, discharge_date, discharge_time, summary, op_no, " +
-                "is_newborn, mother_ip_no, date_of_birth, time_of_birth, birth_weight, baby_length, head_circumference, delivery_type, place_of_birth) " +
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                patient.getPatientId(), dischargeType, patient.getId(), dischargeWard,
-                patient.getArNo(), finalCaseType, patient.getPatientName(), patient.getAge(), patient.getGender(),
-                patient.getMotherName(), patient.getMobileNo(), patient.getAadharNo(), patient.getOccupation(),
-                patient.getIncome(), patient.getAddress(), patient.getWardName(),
-                patient.getAdmissionDate(), patient.getAdmissionTime(), finalDischargeDate, finalDischargeTime, summaryText, patient.getOpNo(),
-                patient.getIsNewborn(), patient.getMotherIpNo(), patient.getDateOfBirth(), patient.getTimeOfBirth(), patient.getBirthWeight(), patient.getBabyLength(), patient.getHeadCircumference(), patient.getDeliveryType(), patient.getPlaceOfBirth()
-            );
+                    "INSERT INTO discharge_entry (custom_patient_id, discharge_type, patient_db_id, discharge_ward, " +
+                            "ar_no, case_type, patient_name, age, gender, mother_name, mobile_no, " +
+                            "aadhar_no, occupation, income, address, admission_ward, " +
+                            "admission_date, admission_time, discharge_date, discharge_time, summary, op_no, " +
+                            "is_newborn, mother_ip_no, date_of_birth, time_of_birth, birth_weight, baby_length, head_circumference, delivery_type, place_of_birth) "
+                            +
+                            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    patient.getPatientId(), dischargeType, patient.getId(), dischargeWard,
+                    patient.getArNo(), finalCaseType, patient.getPatientName(), patient.getAge(), patient.getGender(),
+                    patient.getMotherName(), patient.getMobileNo(), patient.getAadharNo(), patient.getOccupation(),
+                    patient.getIncome(), patient.getAddress(), patient.getWardName(),
+                    patient.getAdmissionDate(), patient.getAdmissionTime(), finalDischargeDate, finalDischargeTime,
+                    summaryText, patient.getOpNo(),
+                    patient.getIsNewborn(), patient.getMotherIpNo(), patient.getDateOfBirth(), patient.getTimeOfBirth(),
+                    patient.getBirthWeight(), patient.getBabyLength(), patient.getHeadCircumference(),
+                    patient.getDeliveryType(), patient.getPlaceOfBirth());
         }
 
         // Step 2: Update master_admission status to DISCHARGED
         jdbcTemplate.update(
-            "UPDATE master_admission_table_of_patients SET status=?, case_type=? WHERE patient_id=?",
-            "DISCHARGED", finalCaseType, patientId
-        );
+                "UPDATE master_admission_table_of_patients SET status=?, case_type=? WHERE patient_id=?",
+                "DISCHARGED", finalCaseType, patientId);
 
         String generatedId = null;
 
         // Step 3: Replicate to destination table (mlc_discharge, death_discharge, etc.)
         try {
-            if (destinationTable != null && destinationTable.matches("x[6-7]|mlc_discharge|death_discharge|maternity_block_discharge|insurance_block_discharge|general_side_discharge")) {
-                
-                // Ensure the custom auto-increment ID column exists
-                String newIdColumnName = "patient_" + destinationTable + "_id";
-                try {
-                    jdbcTemplate.execute("ALTER TABLE " + destinationTable + " ADD COLUMN IF NOT EXISTS " + newIdColumnName + " VARCHAR(255)");
-                    jdbcTemplate.execute("ALTER TABLE " + destinationTable + " ALTER COLUMN " + newIdColumnName + " TYPE VARCHAR(255) USING " + newIdColumnName + "::varchar");
-                    jdbcTemplate.execute("ALTER TABLE " + destinationTable + " ALTER COLUMN " + newIdColumnName + " DROP DEFAULT");
-                    jdbcTemplate.execute("ALTER TABLE " + destinationTable + " ALTER COLUMN " + newIdColumnName + " DROP NOT NULL");
-                } catch (Exception e) {
-                    System.err.println("Could not alter column " + newIdColumnName + " to VARCHAR in " + destinationTable + ": " + e.getMessage());
-                }
-                
-                // Dynamically ensure new columns exist (auto-healing the DB schema)
-                try { jdbcTemplate.execute("ALTER TABLE " + destinationTable + " ADD COLUMN IF NOT EXISTS income VARCHAR(255)"); } catch (Exception e) {}
-                try { jdbcTemplate.execute("ALTER TABLE " + destinationTable + " ADD COLUMN IF NOT EXISTS summary TEXT"); } catch (Exception e) {}
-                try { jdbcTemplate.execute("ALTER TABLE discharge_entry ADD COLUMN IF NOT EXISTS summary TEXT"); } catch (Exception e) {}
-                try { jdbcTemplate.execute("ALTER TABLE " + destinationTable + " ADD COLUMN IF NOT EXISTS op_no VARCHAR(255)"); } catch (Exception e) {}
-                try { jdbcTemplate.execute("ALTER TABLE discharge_entry ADD COLUMN IF NOT EXISTS op_no VARCHAR(255)"); } catch (Exception e) {}
-                
-                try { jdbcTemplate.execute("ALTER TABLE " + destinationTable + " ADD COLUMN IF NOT EXISTS is_newborn BOOLEAN DEFAULT FALSE"); } catch (Exception e) {}
-                try { jdbcTemplate.execute("ALTER TABLE " + destinationTable + " ADD COLUMN IF NOT EXISTS mother_ip_no VARCHAR(255)"); } catch (Exception e) {}
-                try { jdbcTemplate.execute("ALTER TABLE " + destinationTable + " ADD COLUMN IF NOT EXISTS date_of_birth VARCHAR(255)"); } catch (Exception e) {}
-                try { jdbcTemplate.execute("ALTER TABLE " + destinationTable + " ADD COLUMN IF NOT EXISTS time_of_birth VARCHAR(255)"); } catch (Exception e) {}
-                try { jdbcTemplate.execute("ALTER TABLE " + destinationTable + " ADD COLUMN IF NOT EXISTS birth_weight VARCHAR(255)"); } catch (Exception e) {}
-                try { jdbcTemplate.execute("ALTER TABLE " + destinationTable + " ADD COLUMN IF NOT EXISTS baby_length VARCHAR(255)"); } catch (Exception e) {}
-                try { jdbcTemplate.execute("ALTER TABLE " + destinationTable + " ADD COLUMN IF NOT EXISTS head_circumference VARCHAR(255)"); } catch (Exception e) {}
-                try { jdbcTemplate.execute("ALTER TABLE " + destinationTable + " ADD COLUMN IF NOT EXISTS delivery_type VARCHAR(255)"); } catch (Exception e) {}
-                try { jdbcTemplate.execute("ALTER TABLE " + destinationTable + " ADD COLUMN IF NOT EXISTS place_of_birth VARCHAR(255)"); } catch (Exception e) {}
+            if (destinationTable != null && destinationTable.matches(
+                    "x[6-7]|mlc_discharge|death_discharge|maternity_block_discharge|insurance_block_discharge|general_side_discharge")) {
 
-                // Clean up any stale records from OTHER destination tables to prevent cross-table duplicates
-                String[] allDestTables = {"general_side_discharge", "mlc_discharge", "death_discharge", "maternity_block_discharge", "insurance_block_discharge", "x6", "x7"};
+                String newIdColumnName = "patient_" + destinationTable + "_id";
+                // NOTE: Destination table custom ID column and schema migration are pre-handled
+                // once at startup in @PostConstruct.
+
+                // Clean up any stale records from OTHER destination tables to prevent
+                // cross-table duplicates
+                String[] allDestTables = { "general_side_discharge", "mlc_discharge", "death_discharge",
+                        "maternity_block_discharge", "insurance_block_discharge", "x6", "x7" };
                 for (String t : allDestTables) {
                     if (!t.equals(destinationTable)) {
                         try {
-                            jdbcTemplate.update("DELETE FROM " + t + " WHERE custom_patient_id = ?", patient.getPatientId());
-                        } catch (Exception ignored) {}
+                            jdbcTemplate.update("DELETE FROM " + t + " WHERE custom_patient_id = ?",
+                                    patient.getPatientId());
+                        } catch (Exception ignored) {
+                        }
                     }
                 }
 
                 // Check if patient already exists in this destinationTable
-                String checkDestSql = "SELECT id FROM " + destinationTable + " WHERE custom_patient_id = ? ORDER BY id DESC LIMIT 1";
+                String checkDestSql = "SELECT id FROM " + destinationTable
+                        + " WHERE custom_patient_id = ? ORDER BY id DESC LIMIT 1";
                 java.util.List<Long> existingDestIds = java.util.Collections.emptyList();
                 try {
                     existingDestIds = jdbcTemplate.queryForList(checkDestSql, Long.class, patient.getPatientId());
-                } catch (Exception ignored) {}
+                } catch (Exception ignored) {
+                }
 
                 Long baseId;
                 if (existingDestIds != null && !existingDestIds.isEmpty()) {
                     baseId = existingDestIds.get(0);
                     String updateDestSql = "UPDATE " + destinationTable + " SET " +
-                        "discharge_type=?, patient_db_id=?, discharge_ward=?, ar_no=?, case_type=?, " +
-                        "patient_name=?, age=?, gender=?, mother_name=?, mobile_no=?, aadhar_no=?, " +
-                        "occupation=?, income=?, address=?, admission_ward=?, admission_date=?, " +
-                        "admission_time=?, discharge_date=?, discharge_time=?, summary=?, op_no=?, " +
-                        "is_newborn=?, mother_ip_no=?, date_of_birth=?, time_of_birth=?, birth_weight=?, " +
-                        "baby_length=?, head_circumference=?, delivery_type=?, place_of_birth=? WHERE id=?";
+                            "discharge_type=?, patient_db_id=?, discharge_ward=?, ar_no=?, case_type=?, " +
+                            "patient_name=?, age=?, gender=?, mother_name=?, mobile_no=?, aadhar_no=?, " +
+                            "occupation=?, income=?, address=?, admission_ward=?, admission_date=?, " +
+                            "admission_time=?, discharge_date=?, discharge_time=?, summary=?, op_no=?, " +
+                            "is_newborn=?, mother_ip_no=?, date_of_birth=?, time_of_birth=?, birth_weight=?, " +
+                            "baby_length=?, head_circumference=?, delivery_type=?, place_of_birth=? WHERE id=?";
                     jdbcTemplate.update(updateDestSql,
-                        dischargeType, patient.getId(), dischargeWard, patient.getArNo(), finalCaseType,
-                        patient.getPatientName(), patient.getAge(), patient.getGender(), patient.getMotherName(),
-                        patient.getMobileNo(), patient.getAadharNo(), patient.getOccupation(), patient.getIncome(),
-                        patient.getAddress(), patient.getWardName(), patient.getAdmissionDate(), patient.getAdmissionTime(),
-                        finalDischargeDate, finalDischargeTime, summaryText, patient.getOpNo(),
-                        patient.getIsNewborn(), patient.getMotherIpNo(), patient.getDateOfBirth(), patient.getTimeOfBirth(),
-                        patient.getBirthWeight(), patient.getBabyLength(), patient.getHeadCircumference(), patient.getDeliveryType(),
-                        patient.getPlaceOfBirth(), baseId
-                    );
+                            dischargeType, patient.getId(), dischargeWard, patient.getArNo(), finalCaseType,
+                            patient.getPatientName(), patient.getAge(), patient.getGender(), patient.getMotherName(),
+                            patient.getMobileNo(), patient.getAadharNo(), patient.getOccupation(), patient.getIncome(),
+                            patient.getAddress(), patient.getWardName(), patient.getAdmissionDate(),
+                            patient.getAdmissionTime(),
+                            finalDischargeDate, finalDischargeTime, summaryText, patient.getOpNo(),
+                            patient.getIsNewborn(), patient.getMotherIpNo(), patient.getDateOfBirth(),
+                            patient.getTimeOfBirth(),
+                            patient.getBirthWeight(), patient.getBabyLength(), patient.getHeadCircumference(),
+                            patient.getDeliveryType(),
+                            patient.getPlaceOfBirth(), baseId);
                 } else {
                     String sql = "INSERT INTO " + destinationTable + " (" +
-                        "custom_patient_id, discharge_type, patient_db_id, discharge_ward, " +
-                        "ar_no, case_type, patient_name, age, gender, mother_name, mobile_no, " +
-                        "aadhar_no, occupation, income, address, admission_ward, " +
-                        "admission_date, admission_time, discharge_date, discharge_time, summary, op_no, " +
-                        "is_newborn, mother_ip_no, date_of_birth, time_of_birth, birth_weight, baby_length, head_circumference, delivery_type, place_of_birth" +
-                        ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id";
+                            "custom_patient_id, discharge_type, patient_db_id, discharge_ward, " +
+                            "ar_no, case_type, patient_name, age, gender, mother_name, mobile_no, " +
+                            "aadhar_no, occupation, income, address, admission_ward, " +
+                            "admission_date, admission_time, discharge_date, discharge_time, summary, op_no, " +
+                            "is_newborn, mother_ip_no, date_of_birth, time_of_birth, birth_weight, baby_length, head_circumference, delivery_type, place_of_birth"
+                            +
+                            ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id";
 
-                    baseId = jdbcTemplate.queryForObject(sql, Long.class, 
-                        patient.getPatientId(), dischargeType, patient.getId(), dischargeWard,
-                        patient.getArNo(), finalCaseType, patient.getPatientName(), patient.getAge(), patient.getGender(),
-                        patient.getMotherName(), patient.getMobileNo(), patient.getAadharNo(), patient.getOccupation(),
-                        patient.getIncome(), patient.getAddress(), patient.getWardName(),
-                        patient.getAdmissionDate(), patient.getAdmissionTime(), finalDischargeDate, finalDischargeTime, summaryText, patient.getOpNo(),
-                        patient.getIsNewborn(), patient.getMotherIpNo(), patient.getDateOfBirth(), patient.getTimeOfBirth(), patient.getBirthWeight(), patient.getBabyLength(), patient.getHeadCircumference(), patient.getDeliveryType(), patient.getPlaceOfBirth()
-                    );
+                    baseId = jdbcTemplate.queryForObject(sql, Long.class,
+                            patient.getPatientId(), dischargeType, patient.getId(), dischargeWard,
+                            patient.getArNo(), finalCaseType, patient.getPatientName(), patient.getAge(),
+                            patient.getGender(),
+                            patient.getMotherName(), patient.getMobileNo(), patient.getAadharNo(),
+                            patient.getOccupation(),
+                            patient.getIncome(), patient.getAddress(), patient.getWardName(),
+                            patient.getAdmissionDate(), patient.getAdmissionTime(), finalDischargeDate,
+                            finalDischargeTime, summaryText, patient.getOpNo(),
+                            patient.getIsNewborn(), patient.getMotherIpNo(), patient.getDateOfBirth(),
+                            patient.getTimeOfBirth(), patient.getBirthWeight(), patient.getBabyLength(),
+                            patient.getHeadCircumference(), patient.getDeliveryType(), patient.getPlaceOfBirth());
                 }
 
                 if (baseId != null) {
                     String formattedId = java.time.Year.now().getValue() + "-" + baseId;
-                    jdbcTemplate.update("UPDATE " + destinationTable + " SET " + newIdColumnName + " = ? WHERE id = ?", formattedId, baseId);
+                    jdbcTemplate.update("UPDATE " + destinationTable + " SET " + newIdColumnName + " = ? WHERE id = ?",
+                            formattedId, baseId);
                     generatedId = formattedId;
 
                     // Generate a concise Discharge Number: MLC-#, MAT-#, INSU-#, or GEN-#
                     String prefix = "";
-                    if ("mlc_discharge".equals(destinationTable)) prefix = "MLC-";
-                    else if ("maternity_block_discharge".equals(destinationTable)) prefix = "MAT-";
-                    else if ("insurance_block_discharge".equals(destinationTable)) prefix = "INSU-";
-                    else if ("general_side_discharge".equals(destinationTable)) prefix = "GEN-";
-                    else if ("death_discharge".equals(destinationTable)) prefix = "DEA-";
-                    else prefix = destinationTable.toUpperCase().replace("_DISCHARGE", "") + "-";
+                    if ("mlc_discharge".equals(destinationTable))
+                        prefix = "MLC-";
+                    else if ("maternity_block_discharge".equals(destinationTable))
+                        prefix = "MAT-";
+                    else if ("insurance_block_discharge".equals(destinationTable))
+                        prefix = "INSU-";
+                    else if ("general_side_discharge".equals(destinationTable))
+                        prefix = "GEN-";
+                    else if ("death_discharge".equals(destinationTable))
+                        prefix = "DEA-";
+                    else
+                        prefix = destinationTable.toUpperCase().replace("_DISCHARGE", "") + "-";
 
                     String dischargeNum = prefix + baseId;
                     try {
                         jdbcTemplate.update(
-                            "UPDATE discharge_entry SET destination_table = ?, discharge_number = ? WHERE custom_patient_id = ?",
-                            destinationTable, dischargeNum, patient.getPatientId()
-                        );
+                                "UPDATE discharge_entry SET destination_table = ?, discharge_number = ? WHERE custom_patient_id = ?",
+                                destinationTable, dischargeNum, patient.getPatientId());
                     } catch (Exception updateEx) {
-                        System.err.println("Warning: Could not update discharge_entry with discharge_number: " + updateEx.getMessage());
+                        System.err.println("Warning: Could not update discharge_entry with discharge_number: "
+                                + updateEx.getMessage());
                     }
                 }
             }
@@ -1493,15 +1669,12 @@ public class PatientService {
         }
 
         // Step 4: DELETE patient from active patients table robustly
-        String cleanPId = patientId != null ? patientId.trim() : "";
-        String numPart = cleanPId.contains("-") ? cleanPId.substring(cleanPId.lastIndexOf("-") + 1).trim() : cleanPId;
         try {
             jdbcTemplate.update(
-                "DELETE FROM active_patients WHERE patient_id = ? OR patient_id = ? OR patient_id LIKE ? OR id = ?",
-                cleanPId, numPart, "%-" + numPart, patient.getId()
-            );
+                    "DELETE FROM active_patients WHERE patient_id = ? OR patient_id = ? OR patient_id LIKE ? OR id = ?",
+                    cleanPId, numPart, "%-" + numPart, patient.getId());
         } catch (Exception e) {
-            jdbcTemplate.update("DELETE FROM active_patients WHERE patient_id = ?", patientId);
+            jdbcTemplate.update("DELETE FROM active_patients WHERE patient_id = ?", cleanPId);
         }
         purgeDischargedFromActivePatients();
 
@@ -1512,28 +1685,158 @@ public class PatientService {
     public void cleanupDuplicateDischargeEntries() {
         java.util.concurrent.CompletableFuture.runAsync(() -> {
             try {
-                // Retain ONLY the latest recorded discharge entry per custom_patient_id
-                jdbcTemplate.execute(
-                    "DELETE FROM discharge_entry WHERE id NOT IN (" +
-                    "    SELECT MAX(id) FROM discharge_entry WHERE custom_patient_id IS NOT NULL AND custom_patient_id != '' GROUP BY custom_patient_id" +
-                    ") AND custom_patient_id IS NOT NULL AND custom_patient_id != ''"
-                );
+                // === ONE-TIME SCHEMA MIGRATION at startup ===
+                // These ALTER TABLE statements run ONCE at startup (not on every discharge).
+                // This prevents DDL locks in PostgreSQL that caused the discharge endpoint to
+                // hang.
+                String[] destTblsForSchema = { "general_side_discharge", "mlc_discharge", "death_discharge",
+                        "maternity_block_discharge", "insurance_block_discharge", "x6", "x7" };
 
-                String[] destinationTables = {
-                    "general_side_discharge", "mlc_discharge", "death_discharge",
-                    "maternity_block_discharge", "insurance_block_discharge", "x6", "x7"
-                };
-                for (String tbl : destinationTables) {
+                // discharge_entry columns
+                try {
+                    jdbcTemplate.execute(
+                            "ALTER TABLE discharge_entry ADD COLUMN IF NOT EXISTS is_newborn BOOLEAN DEFAULT FALSE");
+                } catch (Exception e) {
+                }
+                try {
+                    jdbcTemplate
+                            .execute("ALTER TABLE discharge_entry ADD COLUMN IF NOT EXISTS mother_ip_no VARCHAR(255)");
+                } catch (Exception e) {
+                }
+                try {
+                    jdbcTemplate
+                            .execute("ALTER TABLE discharge_entry ADD COLUMN IF NOT EXISTS date_of_birth VARCHAR(255)");
+                } catch (Exception e) {
+                }
+                try {
+                    jdbcTemplate
+                            .execute("ALTER TABLE discharge_entry ADD COLUMN IF NOT EXISTS time_of_birth VARCHAR(255)");
+                } catch (Exception e) {
+                }
+                try {
+                    jdbcTemplate
+                            .execute("ALTER TABLE discharge_entry ADD COLUMN IF NOT EXISTS birth_weight VARCHAR(255)");
+                } catch (Exception e) {
+                }
+                try {
+                    jdbcTemplate
+                            .execute("ALTER TABLE discharge_entry ADD COLUMN IF NOT EXISTS baby_length VARCHAR(255)");
+                } catch (Exception e) {
+                }
+                try {
+                    jdbcTemplate.execute(
+                            "ALTER TABLE discharge_entry ADD COLUMN IF NOT EXISTS head_circumference VARCHAR(255)");
+                } catch (Exception e) {
+                }
+                try {
+                    jdbcTemplate
+                            .execute("ALTER TABLE discharge_entry ADD COLUMN IF NOT EXISTS delivery_type VARCHAR(255)");
+                } catch (Exception e) {
+                }
+                try {
+                    jdbcTemplate.execute(
+                            "ALTER TABLE discharge_entry ADD COLUMN IF NOT EXISTS place_of_birth VARCHAR(255)");
+                } catch (Exception e) {
+                }
+                try {
+                    jdbcTemplate.execute("ALTER TABLE discharge_entry ADD COLUMN IF NOT EXISTS summary TEXT");
+                } catch (Exception e) {
+                }
+                try {
+                    jdbcTemplate.execute("ALTER TABLE discharge_entry ADD COLUMN IF NOT EXISTS op_no VARCHAR(255)");
+                } catch (Exception e) {
+                }
+
+                // destination table columns
+                for (String tbl : destTblsForSchema) {
+                    try {
+                        jdbcTemplate.execute("ALTER TABLE " + tbl + " ADD COLUMN IF NOT EXISTS income VARCHAR(255)");
+                    } catch (Exception e) {
+                    }
+                    try {
+                        jdbcTemplate.execute("ALTER TABLE " + tbl + " ADD COLUMN IF NOT EXISTS summary TEXT");
+                    } catch (Exception e) {
+                    }
+                    try {
+                        jdbcTemplate.execute("ALTER TABLE " + tbl + " ADD COLUMN IF NOT EXISTS op_no VARCHAR(255)");
+                    } catch (Exception e) {
+                    }
                     try {
                         jdbcTemplate.execute(
-                            "DELETE FROM " + tbl + " WHERE id NOT IN (" +
-                            "    SELECT MAX(id) FROM " + tbl + " WHERE custom_patient_id IS NOT NULL AND custom_patient_id != '' GROUP BY custom_patient_id" +
-                            ") AND custom_patient_id IS NOT NULL AND custom_patient_id != ''"
-                        );
-                    } catch (Exception ignored) {}
+                                "ALTER TABLE " + tbl + " ADD COLUMN IF NOT EXISTS is_newborn BOOLEAN DEFAULT FALSE");
+                    } catch (Exception e) {
+                    }
+                    try {
+                        jdbcTemplate
+                                .execute("ALTER TABLE " + tbl + " ADD COLUMN IF NOT EXISTS mother_ip_no VARCHAR(255)");
+                    } catch (Exception e) {
+                    }
+                    try {
+                        jdbcTemplate
+                                .execute("ALTER TABLE " + tbl + " ADD COLUMN IF NOT EXISTS date_of_birth VARCHAR(255)");
+                    } catch (Exception e) {
+                    }
+                    try {
+                        jdbcTemplate
+                                .execute("ALTER TABLE " + tbl + " ADD COLUMN IF NOT EXISTS time_of_birth VARCHAR(255)");
+                    } catch (Exception e) {
+                    }
+                    try {
+                        jdbcTemplate
+                                .execute("ALTER TABLE " + tbl + " ADD COLUMN IF NOT EXISTS birth_weight VARCHAR(255)");
+                    } catch (Exception e) {
+                    }
+                    try {
+                        jdbcTemplate
+                                .execute("ALTER TABLE " + tbl + " ADD COLUMN IF NOT EXISTS baby_length VARCHAR(255)");
+                    } catch (Exception e) {
+                    }
+                    try {
+                        jdbcTemplate.execute(
+                                "ALTER TABLE " + tbl + " ADD COLUMN IF NOT EXISTS head_circumference VARCHAR(255)");
+                    } catch (Exception e) {
+                    }
+                    try {
+                        jdbcTemplate
+                                .execute("ALTER TABLE " + tbl + " ADD COLUMN IF NOT EXISTS delivery_type VARCHAR(255)");
+                    } catch (Exception e) {
+                    }
+                    try {
+                        jdbcTemplate.execute(
+                                "ALTER TABLE " + tbl + " ADD COLUMN IF NOT EXISTS place_of_birth VARCHAR(255)");
+                    } catch (Exception e) {
+                    }
+                    // Ensure custom ID column exists for each destination table
+                    String idCol = "patient_" + tbl + "_id";
+                    try {
+                        jdbcTemplate
+                                .execute("ALTER TABLE " + tbl + " ADD COLUMN IF NOT EXISTS " + idCol + " VARCHAR(255)");
+                    } catch (Exception e) {
+                    }
+                }
+                System.out.println("One-time schema migration at startup completed.");
+
+                // === DUPLICATE CLEANUP ===
+                // Retain ONLY the latest recorded discharge entry per custom_patient_id
+                jdbcTemplate.execute(
+                        "DELETE FROM discharge_entry WHERE id NOT IN (" +
+                                "    SELECT MAX(id) FROM discharge_entry WHERE custom_patient_id IS NOT NULL AND custom_patient_id != '' GROUP BY custom_patient_id"
+                                +
+                                ") AND custom_patient_id IS NOT NULL AND custom_patient_id != ''");
+
+                for (String tbl : destTblsForSchema) {
+                    try {
+                        jdbcTemplate.execute(
+                                "DELETE FROM " + tbl + " WHERE id NOT IN (" +
+                                        "    SELECT MAX(id) FROM " + tbl
+                                        + " WHERE custom_patient_id IS NOT NULL AND custom_patient_id != '' GROUP BY custom_patient_id"
+                                        +
+                                        ") AND custom_patient_id IS NOT NULL AND custom_patient_id != ''");
+                    } catch (Exception ignored) {
+                    }
                 }
                 System.out.println("Discharge duplicate cleanup completed successfully. Only latest records retained.");
-                
+
                 // Auto-fix requested IP numbers and fast-sync active patients
                 try {
                     fixSpecificIpAndSync();
@@ -1542,14 +1845,15 @@ public class PatientService {
                     System.err.println("Notice: Startup sync: " + syncEx.getMessage());
                 }
 
-                // Strictly enforce Business Rule: purge any discharged patients from active_patients
+                // Strictly enforce Business Rule: purge any discharged patients from
+                // active_patients
                 try {
                     purgeDischargedFromActivePatients();
                 } catch (Exception purgeEx) {
                     System.err.println("Notice: Startup purge: " + purgeEx.getMessage());
                 }
             } catch (Exception e) {
-                System.err.println("Notice: Duplicate discharge cleanup: " + e.getMessage());
+                System.err.println("Notice: Startup initialization: " + e.getMessage());
             }
         });
     }
@@ -1574,9 +1878,11 @@ public class PatientService {
         }
         final String finalResolvedPatientId = resolvedPatientId;
 
-        // 1. Keep discharge records in the destination table permanently (Do not delete)
+        // 1. Keep discharge records in the destination table permanently (Do not
+        // delete)
 
-        // 2. Update the discharge entry instead of deleting (append "-Re admitted" to the discharge number)
+        // 2. Update the discharge entry instead of deleting (append "-Re admitted" to
+        // the discharge number)
         findDischargeEntryRobustly(finalResolvedPatientId).ifPresent(entry -> {
             String currentNo = entry.getDischargeNumber();
             if (currentNo != null) {
@@ -1590,32 +1896,40 @@ public class PatientService {
                     table = destinationTable;
                 }
                 String prefix = "";
-                if ("mlc_discharge".equals(table)) prefix = "MLC-";
-                else if ("maternity_block_discharge".equals(table)) prefix = "MAT-";
-                else if ("insurance_block_discharge".equals(table)) prefix = "INSU-";
-                else if ("general_side_discharge".equals(table)) prefix = "GEN-";
-                else if ("death_discharge".equals(table)) prefix = "DEA-";
-                else if (table != null) prefix = table.toUpperCase().replace("_DISCHARGE", "") + "-";
-                
+                if ("mlc_discharge".equals(table))
+                    prefix = "MLC-";
+                else if ("maternity_block_discharge".equals(table))
+                    prefix = "MAT-";
+                else if ("insurance_block_discharge".equals(table))
+                    prefix = "INSU-";
+                else if ("general_side_discharge".equals(table))
+                    prefix = "GEN-";
+                else if ("death_discharge".equals(table))
+                    prefix = "DEA-";
+                else if (table != null)
+                    prefix = table.toUpperCase().replace("_DISCHARGE", "") + "-";
+
                 String baseIdPart = "";
                 if (destinationId != null && destinationId.contains("-")) {
                     baseIdPart = destinationId.substring(destinationId.indexOf("-") + 1);
                 } else if (destinationId != null) {
                     baseIdPart = destinationId;
                 }
-                
+
                 entry.setDischargeNumber(prefix + baseIdPart + "-Re admitted");
             }
             dischargeEntryRepository.save(entry);
         });
 
-        // 3. Re-activate the patient in the master table (safely fetch latest to avoid NonUniqueResultException)
+        // 3. Re-activate the patient in the master table (safely fetch latest to avoid
+        // NonUniqueResultException)
         MasterAdmission master = findMasterAdmissionRobustly(finalResolvedPatientId).orElse(null);
         if (master != null) {
             master.setStatus("ADMITTED");
             masterAdmissionRepository.save(master);
 
-            // 4. Re-insert/Update the patient in the active patients table to prevent unique key violation exceptions
+            // 4. Re-insert/Update the patient in the active patients table to prevent
+            // unique key violation exceptions
             Patient existingActive = patientRepository.findByPatientId(master.getPatientId()).orElse(null);
             if (existingActive == null) {
                 Patient restoredPatient = new Patient();
@@ -1636,7 +1950,7 @@ public class PatientService {
                 restoredPatient.setAddress(master.getAddress());
                 restoredPatient.setCreatedAt(LocalDateTime.now());
                 restoredPatient.setStatus("ADMITTED");
-                
+
                 patientRepository.save(restoredPatient);
             } else {
                 existingActive.setStatus("ADMITTED");
@@ -1645,8 +1959,10 @@ public class PatientService {
 
             // 5. Write audit trail log
             try {
-                String details = String.format("Re-admitted patient %s (Name: %s) back to active list.", finalResolvedPatientId, master.getPatientName());
-                auditTrailRepository.save(new RecordRoomAuditTrail(username != null ? username : "admin", "RE_ADMIT", details));
+                String details = String.format("Re-admitted patient %s (Name: %s) back to active list.",
+                        finalResolvedPatientId, master.getPatientName());
+                auditTrailRepository
+                        .save(new RecordRoomAuditTrail(username != null ? username : "admin", "RE_ADMIT", details));
             } catch (Exception ex) {
                 System.err.println("Warning: Could not save re-admission audit trail log: " + ex.getMessage());
             }
@@ -1660,8 +1976,8 @@ public class PatientService {
     public java.util.Map<String, String> bulkUndoDischarge(java.util.List<String> patientIds, String username) {
         java.util.Map<String, String> results = new java.util.LinkedHashMap<>();
         String[] destinationTables = {
-            "mlc_discharge", "death_discharge", "maternity_block_discharge",
-            "insurance_block_discharge", "general_side_discharge", "x6", "x7"
+                "mlc_discharge", "death_discharge", "maternity_block_discharge",
+                "insurance_block_discharge", "general_side_discharge", "x6", "x7"
         };
 
         for (String patientId : patientIds) {
@@ -1670,30 +1986,33 @@ public class PatientService {
                 String foundTable = null;
                 String foundDestId = null;
                 String actualDbPatientId = patientId;
-                
+
                 String numberPart = patientId.trim();
                 if (numberPart.contains("-")) {
                     numberPart = numberPart.substring(numberPart.indexOf("-") + 1).trim();
                 }
-                
+
                 for (String table : destinationTables) {
                     try {
                         String idCol = "patient_" + table + "_id";
-                        // Query with exact match, or matching suffix (e.g. LIKE '%-12300'), or exact short ID match
-                        String sql = "SELECT " + idCol + ", custom_patient_id FROM " + table + 
-                                     " WHERE custom_patient_id = ? OR custom_patient_id LIKE ? OR custom_patient_id = ? LIMIT 1";
+                        // Query with exact match, or matching suffix (e.g. LIKE '%-12300'), or exact
+                        // short ID match
+                        String sql = "SELECT " + idCol + ", custom_patient_id FROM " + table +
+                                " WHERE custom_patient_id = ? OR custom_patient_id LIKE ? OR custom_patient_id = ? LIMIT 1";
                         String likeParam = "%-" + numberPart;
-                        
-                        java.util.List<java.util.Map<String, Object>> rows = jdbcTemplate.queryForList(sql, patientId, likeParam, numberPart);
+
+                        java.util.List<java.util.Map<String, Object>> rows = jdbcTemplate.queryForList(sql, patientId,
+                                likeParam, numberPart);
                         if (!rows.isEmpty() && rows.get(0).get(idCol) != null) {
                             foundTable = table;
                             foundDestId = String.valueOf(rows.get(0).get(idCol));
                             actualDbPatientId = String.valueOf(rows.get(0).get("custom_patient_id"));
                             break;
                         }
-                    } catch (Exception ignored) {}
+                    } catch (Exception ignored) {
+                    }
                 }
-                
+
                 undoDischarge(actualDbPatientId, foundTable, foundDestId, username);
                 results.put(patientId, "SUCCESS");
             } catch (Exception e) {
@@ -1706,32 +2025,37 @@ public class PatientService {
     }
 
     public java.util.List<DischargeEntry> getDestinationTableRecords(String tableName) {
-        if (tableName == null || !tableName.matches("x[6-7]|mlc_discharge|death_discharge|maternity_block_discharge|insurance_block_discharge|general_side_discharge")) {
+        if (tableName == null || !tableName.matches(
+                "x[6-7]|mlc_discharge|death_discharge|maternity_block_discharge|insurance_block_discharge|general_side_discharge")) {
             return java.util.Collections.emptyList();
         }
         String sql = "SELECT * FROM " + tableName + " ORDER BY id DESC";
         return jdbcTemplate.query(sql, (rs, rowNum) -> {
             DischargeEntry entry = new DischargeEntry();
             try {
-                // Try to find the primary key column. Check "patient_tableName_id" first, then "id", then "tableName_id"
+                // Try to find the primary key column. Check "patient_tableName_id" first, then
+                // "id", then "tableName_id"
                 boolean idSet = false;
                 try {
                     entry.setDestinationTableId(rs.getString("patient_" + tableName + "_id"));
                     idSet = true;
-                } catch (Exception e) {}
-                
+                } catch (Exception e) {
+                }
+
                 if (!idSet) {
                     try {
                         entry.setDestinationTableId(rs.getString("id"));
                         idSet = true;
-                    } catch (Exception e) {}
+                    } catch (Exception e) {
+                    }
                 }
-                
+
                 if (!idSet) {
                     try {
                         entry.setDestinationTableId(rs.getString(tableName + "_id"));
                         idSet = true;
-                    } catch (Exception e) {}
+                    } catch (Exception e) {
+                    }
                 }
             } catch (Exception e) {
                 // Ignore if all attempts fail
@@ -1745,52 +2069,85 @@ public class PatientService {
             entry.setAadharNo(rs.getString("aadhar_no"));
             entry.setMobileNo(rs.getString("mobile_no"));
             entry.setAdmissionWard(rs.getString("admission_ward"));
-            
+
             java.sql.Date admDate = rs.getDate("admission_date");
-            if (admDate != null) entry.setAdmissionDate(admDate.toLocalDate());
-            
+            if (admDate != null)
+                entry.setAdmissionDate(admDate.toLocalDate());
+
             java.sql.Time admTime = rs.getTime("admission_time");
-            if (admTime != null) entry.setAdmissionTime(admTime.toLocalTime());
-            
+            if (admTime != null)
+                entry.setAdmissionTime(admTime.toLocalTime());
+
             entry.setDischargeWard(rs.getString("discharge_ward"));
-            
+
             java.sql.Date disDate = rs.getDate("discharge_date");
-            if (disDate != null) entry.setDischargeDate(disDate.toLocalDate());
-            
+            if (disDate != null)
+                entry.setDischargeDate(disDate.toLocalDate());
+
             java.sql.Time disTime = rs.getTime("discharge_time");
-            if (disTime != null) entry.setDischargeTime(disTime.toLocalTime());
-            
+            if (disTime != null)
+                entry.setDischargeTime(disTime.toLocalTime());
+
             entry.setDischargeType(rs.getString("discharge_type"));
             entry.setOccupation(rs.getString("occupation"));
             entry.setIncome(rs.getString("income"));
             entry.setMotherName(rs.getString("mother_name"));
 
-            try { entry.setIsNewborn(rs.getBoolean("is_newborn")); } catch (Exception e) {}
-            try { entry.setMotherIpNo(rs.getString("mother_ip_no")); } catch (Exception e) {}
-            try { entry.setDateOfBirth(rs.getString("date_of_birth")); } catch (Exception e) {}
-            try { entry.setTimeOfBirth(rs.getString("time_of_birth")); } catch (Exception e) {}
-            try { entry.setBirthWeight(rs.getString("birth_weight")); } catch (Exception e) {}
-            try { entry.setBabyLength(rs.getString("baby_length")); } catch (Exception e) {}
-            try { entry.setHeadCircumference(rs.getString("head_circumference")); } catch (Exception e) {}
-            try { entry.setDeliveryType(rs.getString("delivery_type")); } catch (Exception e) {}
-            try { entry.setPlaceOfBirth(rs.getString("place_of_birth")); } catch (Exception e) {}
+            try {
+                entry.setIsNewborn(rs.getBoolean("is_newborn"));
+            } catch (Exception e) {
+            }
+            try {
+                entry.setMotherIpNo(rs.getString("mother_ip_no"));
+            } catch (Exception e) {
+            }
+            try {
+                entry.setDateOfBirth(rs.getString("date_of_birth"));
+            } catch (Exception e) {
+            }
+            try {
+                entry.setTimeOfBirth(rs.getString("time_of_birth"));
+            } catch (Exception e) {
+            }
+            try {
+                entry.setBirthWeight(rs.getString("birth_weight"));
+            } catch (Exception e) {
+            }
+            try {
+                entry.setBabyLength(rs.getString("baby_length"));
+            } catch (Exception e) {
+            }
+            try {
+                entry.setHeadCircumference(rs.getString("head_circumference"));
+            } catch (Exception e) {
+            }
+            try {
+                entry.setDeliveryType(rs.getString("delivery_type"));
+            } catch (Exception e) {
+            }
+            try {
+                entry.setPlaceOfBirth(rs.getString("place_of_birth"));
+            } catch (Exception e) {
+            }
 
             entry.setAddress(rs.getString("address"));
             return entry;
         });
     }
 
-    public org.springframework.data.domain.Page<DischargeEntry> getDestinationRecordsPaginated(String tableName, String query, int page, int size) {
-        if (tableName == null || !tableName.matches("x[6-7]|mlc_discharge|death_discharge|maternity_block_discharge|insurance_block_discharge|general_side_discharge")) {
+    public org.springframework.data.domain.Page<DischargeEntry> getDestinationRecordsPaginated(String tableName,
+            String query, int page, int size) {
+        if (tableName == null || !tableName.matches(
+                "x[6-7]|mlc_discharge|death_discharge|maternity_block_discharge|insurance_block_discharge|general_side_discharge")) {
             return org.springframework.data.domain.Page.empty();
         }
-        
+
         String countSql = "SELECT count(*) FROM " + tableName;
         String dataSql = "SELECT * FROM " + tableName;
-        
+
         java.util.List<Object> countParams = new java.util.ArrayList<>();
         java.util.List<Object> dataParams = new java.util.ArrayList<>();
-        
+
         if (query != null && !query.trim().isEmpty()) {
             String q = "%" + query.toLowerCase() + "%";
             String whereClause = " WHERE LOWER(custom_patient_id) LIKE ? OR LOWER(patient_name) LIKE ?";
@@ -1801,131 +2158,236 @@ public class PatientService {
             dataParams.add(q);
             dataParams.add(q);
         }
-        
+
         Long total = jdbcTemplate.queryForObject(countSql, Long.class, countParams.toArray());
-        
+
         // Find correct id column for order by
         String idCol = "id";
-        if (tableName.equals("general_side_discharge")) idCol = "patient_general_side_discharge_id";
-        else if (tableName.equals("insurance_block_discharge")) idCol = "patient_insurance_block_discharge_id";
-        else if (tableName.equals("maternity_block_discharge")) idCol = "patient_maternity_block_discharge_id";
-        else if (tableName.equals("mlc_discharge")) idCol = "patient_mlc_discharge_id";
-        else if (tableName.equals("death_discharge")) idCol = "patient_death_discharge_id";
-        
+        if (tableName.equals("general_side_discharge"))
+            idCol = "patient_general_side_discharge_id";
+        else if (tableName.equals("insurance_block_discharge"))
+            idCol = "patient_insurance_block_discharge_id";
+        else if (tableName.equals("maternity_block_discharge"))
+            idCol = "patient_maternity_block_discharge_id";
+        else if (tableName.equals("mlc_discharge"))
+            idCol = "patient_mlc_discharge_id";
+        else if (tableName.equals("death_discharge"))
+            idCol = "patient_death_discharge_id";
+
         dataSql += " ORDER BY " + idCol + " DESC LIMIT ? OFFSET ?";
         dataParams.add(size);
         dataParams.add(page * size);
-        
+
         java.util.List<DischargeEntry> content = jdbcTemplate.query(dataSql, (rs, rowNum) -> {
             DischargeEntry entry = new DischargeEntry();
             try {
                 boolean idSet = false;
-                try { entry.setDestinationTableId(rs.getString("patient_" + tableName + "_id")); idSet = true; } catch (Exception e) {}
-                if (!idSet) { try { entry.setDestinationTableId(rs.getString("id")); idSet = true; } catch (Exception e) {} }
-                if (!idSet) { try { entry.setDestinationTableId(rs.getString(tableName + "_id")); idSet = true; } catch (Exception e) {} }
-            } catch (Exception e) {}
-            
-            try { entry.setCustomPatientId(rs.getString("custom_patient_id")); } catch (Exception e) {}
-            try { entry.setPatientName(rs.getString("patient_name")); } catch (Exception e) {}
-            try { entry.setAge(rs.getInt("age")); } catch (Exception e) {}
-            try { entry.setGender(rs.getString("gender")); } catch (Exception e) {}
-            try { entry.setCaseType(rs.getString("case_type")); } catch (Exception e) {}
-            try { entry.setArNo(rs.getString("ar_no")); } catch (Exception e) {}
-            try { entry.setAadharNo(rs.getString("aadhar_no")); } catch (Exception e) {}
-            try { entry.setMobileNo(rs.getString("mobile_no")); } catch (Exception e) {}
-            try { entry.setAdmissionWard(rs.getString("admission_ward")); } catch (Exception e) {}
+                try {
+                    entry.setDestinationTableId(rs.getString("patient_" + tableName + "_id"));
+                    idSet = true;
+                } catch (Exception e) {
+                }
+                if (!idSet) {
+                    try {
+                        entry.setDestinationTableId(rs.getString("id"));
+                        idSet = true;
+                    } catch (Exception e) {
+                    }
+                }
+                if (!idSet) {
+                    try {
+                        entry.setDestinationTableId(rs.getString(tableName + "_id"));
+                        idSet = true;
+                    } catch (Exception e) {
+                    }
+                }
+            } catch (Exception e) {
+            }
+
+            try {
+                entry.setCustomPatientId(rs.getString("custom_patient_id"));
+            } catch (Exception e) {
+            }
+            try {
+                entry.setPatientName(rs.getString("patient_name"));
+            } catch (Exception e) {
+            }
+            try {
+                entry.setAge(rs.getInt("age"));
+            } catch (Exception e) {
+            }
+            try {
+                entry.setGender(rs.getString("gender"));
+            } catch (Exception e) {
+            }
+            try {
+                entry.setCaseType(rs.getString("case_type"));
+            } catch (Exception e) {
+            }
+            try {
+                entry.setArNo(rs.getString("ar_no"));
+            } catch (Exception e) {
+            }
+            try {
+                entry.setAadharNo(rs.getString("aadhar_no"));
+            } catch (Exception e) {
+            }
+            try {
+                entry.setMobileNo(rs.getString("mobile_no"));
+            } catch (Exception e) {
+            }
+            try {
+                entry.setAdmissionWard(rs.getString("admission_ward"));
+            } catch (Exception e) {
+            }
             try {
                 java.sql.Date admDate = rs.getDate("admission_date");
-                if (admDate != null) entry.setAdmissionDate(admDate.toLocalDate());
-            } catch (Exception e) {}
+                if (admDate != null)
+                    entry.setAdmissionDate(admDate.toLocalDate());
+            } catch (Exception e) {
+            }
             try {
                 java.sql.Time admTime = rs.getTime("admission_time");
-                if (admTime != null) entry.setAdmissionTime(admTime.toLocalTime());
-            } catch (Exception e) {}
-            try { entry.setDischargeWard(rs.getString("discharge_ward")); } catch (Exception e) {}
+                if (admTime != null)
+                    entry.setAdmissionTime(admTime.toLocalTime());
+            } catch (Exception e) {
+            }
+            try {
+                entry.setDischargeWard(rs.getString("discharge_ward"));
+            } catch (Exception e) {
+            }
             try {
                 java.sql.Date disDate = rs.getDate("discharge_date");
-                if (disDate != null) entry.setDischargeDate(disDate.toLocalDate());
-            } catch (Exception e) {}
+                if (disDate != null)
+                    entry.setDischargeDate(disDate.toLocalDate());
+            } catch (Exception e) {
+            }
             try {
                 java.sql.Time disTime = rs.getTime("discharge_time");
-                if (disTime != null) entry.setDischargeTime(disTime.toLocalTime());
-            } catch (Exception e) {}
-            try { entry.setDischargeType(rs.getString("discharge_type")); } catch (Exception e) {}
-            try { entry.setOccupation(rs.getString("occupation")); } catch (Exception e) {}
-            try { entry.setIncome(rs.getString("income")); } catch (Exception e) {}
-            try { entry.setMotherName(rs.getString("mother_name")); } catch (Exception e) {}
-            try { entry.setIsNewborn(rs.getBoolean("is_newborn")); } catch (Exception e) {}
-            try { entry.setMotherIpNo(rs.getString("mother_ip_no")); } catch (Exception e) {}
-            try { entry.setDateOfBirth(rs.getString("date_of_birth")); } catch (Exception e) {}
-            try { entry.setTimeOfBirth(rs.getString("time_of_birth")); } catch (Exception e) {}
-            try { entry.setBirthWeight(rs.getString("birth_weight")); } catch (Exception e) {}
-            try { entry.setBabyLength(rs.getString("baby_length")); } catch (Exception e) {}
-            try { entry.setHeadCircumference(rs.getString("head_circumference")); } catch (Exception e) {}
-            try { entry.setDeliveryType(rs.getString("delivery_type")); } catch (Exception e) {}
-            try { entry.setPlaceOfBirth(rs.getString("place_of_birth")); } catch (Exception e) {}
-            try { entry.setAddress(rs.getString("address")); } catch (Exception e) {}
+                if (disTime != null)
+                    entry.setDischargeTime(disTime.toLocalTime());
+            } catch (Exception e) {
+            }
+            try {
+                entry.setDischargeType(rs.getString("discharge_type"));
+            } catch (Exception e) {
+            }
+            try {
+                entry.setOccupation(rs.getString("occupation"));
+            } catch (Exception e) {
+            }
+            try {
+                entry.setIncome(rs.getString("income"));
+            } catch (Exception e) {
+            }
+            try {
+                entry.setMotherName(rs.getString("mother_name"));
+            } catch (Exception e) {
+            }
+            try {
+                entry.setIsNewborn(rs.getBoolean("is_newborn"));
+            } catch (Exception e) {
+            }
+            try {
+                entry.setMotherIpNo(rs.getString("mother_ip_no"));
+            } catch (Exception e) {
+            }
+            try {
+                entry.setDateOfBirth(rs.getString("date_of_birth"));
+            } catch (Exception e) {
+            }
+            try {
+                entry.setTimeOfBirth(rs.getString("time_of_birth"));
+            } catch (Exception e) {
+            }
+            try {
+                entry.setBirthWeight(rs.getString("birth_weight"));
+            } catch (Exception e) {
+            }
+            try {
+                entry.setBabyLength(rs.getString("baby_length"));
+            } catch (Exception e) {
+            }
+            try {
+                entry.setHeadCircumference(rs.getString("head_circumference"));
+            } catch (Exception e) {
+            }
+            try {
+                entry.setDeliveryType(rs.getString("delivery_type"));
+            } catch (Exception e) {
+            }
+            try {
+                entry.setPlaceOfBirth(rs.getString("place_of_birth"));
+            } catch (Exception e) {
+            }
+            try {
+                entry.setAddress(rs.getString("address"));
+            } catch (Exception e) {
+            }
             try {
                 String pId = rs.getString("custom_patient_id");
                 if (pId != null) {
                     try {
                         String dn = jdbcTemplate.queryForObject(
-                            "SELECT discharge_number FROM discharge_entry WHERE custom_patient_id = ? LIMIT 1",
-                            String.class, pId
-                        );
+                                "SELECT discharge_number FROM discharge_entry WHERE custom_patient_id = ? LIMIT 1",
+                                String.class, pId);
                         entry.setDischargeNumber(dn);
                     } catch (Exception ex) {
                         // ignore if not found
                     }
                 }
-            } catch (Exception e) {}
+            } catch (Exception e) {
+            }
             return entry;
         }, dataParams.toArray());
-        
-        return new org.springframework.data.domain.PageImpl<>(content, org.springframework.data.domain.PageRequest.of(page, size), total != null ? total : 0);
+
+        return new org.springframework.data.domain.PageImpl<>(content,
+                org.springframework.data.domain.PageRequest.of(page, size), total != null ? total : 0);
     }
 
     @SuppressWarnings("unused")
-    private void dummyKeepImports(PreparedStatement ps, Statement st, KeyHolder kh, GeneratedKeyHolder gkh) {}
+    private void dummyKeepImports(PreparedStatement ps, Statement st, KeyHolder kh, GeneratedKeyHolder gkh) {
+    }
 
     public static final java.util.Set<String> VERIFIED_ACTIVE_156_SET = new java.util.HashSet<>(java.util.Arrays.asList(
-        "2026-26764", "2026-26766", "2026-26805", "2026-26780", "2026-26439",
-        "2026-26498", "2026-26440", "2026-26409", "2026-25949", "2026-26927",
-        "2026-26899", "2026-26079", "2026-26468", "2026-26740", "2026-26648",
-        "2026-26640", "2026-26107", "2026-25775", "2026-25857", "2026-24775",
-        "2026-27037", "2026-27031", "2026-26889", "2026-26722", "2026-26804",
-        "2026-26750", "2026-26747", "2026-26741", "2026-26717", "2026-26675",
-        "2026-22816", "2026-26389", "2026-26295", "2026-26051", "2026-26567",
-        "2026-26664", "2026-25039", "2026-2149",  "2026-27004", "2026-27168",
-        "2026-27174", "2026-26846", "2026-26045", "2026-25642", "2026-25171",
-        "2026-27200", "2026-27134", "2026-27162", "2026-27166", "2026-27181",
-        "2026-27204", "2026-27279", "2026-27138", "2026-27465", "2026-27121",
-        "2026-26913", "2026-26670", "2026-27135", "2026-27088", "2026-27070",
-        "2026-27024", "2026-27053", "2026-26632", "2026-27175", "2026-27182",
-        "2026-27169", "2026-27184", "2026-27183", "2026-27167", "2026-27154",
-        "2026-27150", "2026-27051", "2026-27017", "2026-26709", "2026-27047",
-        "2026-26813", "2026-26941", "2026-27018", "2026-27043", "2026-27103",
-        "2026-26605", "2026-27028", "2026-27065", "2026-26455", "2026-24326",
-        "2026-27066", "2026-27113", "2026-27081", "2026-26975", "2026-26920",
-        "2026-26843", "2026-26791", "2026-26989", "2026-26946", "2026-26762",
-        "2026-26990", "2026-26943", "2026-26877", "2026-26770", "2026-26759",
-        "2026-26857", "2026-26806", "2026-27262", "2026-27272", "2026-27273",
-        "2026-27246", "2026-27241", "2026-27240", "2026-27221", "2026-27170",
-        "2026-27159", "2026-26478", "2026-27152", "2026-27069", "2026-27029",
-        "2026-27050", "2026-26981", "2026-26945", "2026-26875", "2026-26897",
-        "2026-26674", "2026-26853", "2026-26814", "2026-25419", "2026-26524",
-        "2026-27314", "2026-27315", "2026-27316", "2026-27317", "2026-27318",
-        "2026-27319", "2026-27320", "2026-27321", "2026-27322", "2026-27323",
-        "2026-27324", "2026-27325", "2026-27326", "2026-27327", "2026-27328",
-        "2026-27329", "2026-27330", "2026-27331", "2026-27332", "2026-27333",
-        "2026-27334", "2026-27335", "2026-27336", "2026-27337", "2026-27338",
-        "2026-27339", "2026-27340", "2026-27341", "2026-27342", "2026-27343"
-    ));
+            "2026-26764", "2026-26766", "2026-26805", "2026-26780", "2026-26439",
+            "2026-26498", "2026-26440", "2026-26409", "2026-25949", "2026-26927",
+            "2026-26899", "2026-26079", "2026-26468", "2026-26740", "2026-26648",
+            "2026-26640", "2026-26107", "2026-25775", "2026-25857", "2026-24775",
+            "2026-27037", "2026-27031", "2026-26889", "2026-26722", "2026-26804",
+            "2026-26750", "2026-26747", "2026-26741", "2026-26717", "2026-26675",
+            "2026-22816", "2026-26389", "2026-26295", "2026-26051", "2026-26567",
+            "2026-26664", "2026-25039", "2026-2149", "2026-27004", "2026-27168",
+            "2026-27174", "2026-26846", "2026-26045", "2026-25642", "2026-25171",
+            "2026-27200", "2026-27134", "2026-27162", "2026-27166", "2026-27181",
+            "2026-27204", "2026-27279", "2026-27138", "2026-27465", "2026-27121",
+            "2026-26913", "2026-26670", "2026-27135", "2026-27088", "2026-27070",
+            "2026-27024", "2026-27053", "2026-26632", "2026-27175", "2026-27182",
+            "2026-27169", "2026-27184", "2026-27183", "2026-27167", "2026-27154",
+            "2026-27150", "2026-27051", "2026-27017", "2026-26709", "2026-27047",
+            "2026-26813", "2026-26941", "2026-27018", "2026-27043", "2026-27103",
+            "2026-26605", "2026-27028", "2026-27065", "2026-26455", "2026-24326",
+            "2026-27066", "2026-27113", "2026-27081", "2026-26975", "2026-26920",
+            "2026-26843", "2026-26791", "2026-26989", "2026-26946", "2026-26762",
+            "2026-26990", "2026-26943", "2026-26877", "2026-26770", "2026-26759",
+            "2026-26857", "2026-26806", "2026-27262", "2026-27272", "2026-27273",
+            "2026-27246", "2026-27241", "2026-27240", "2026-27221", "2026-27170",
+            "2026-27159", "2026-26478", "2026-27152", "2026-27069", "2026-27029",
+            "2026-27050", "2026-26981", "2026-26945", "2026-26875", "2026-26897",
+            "2026-26674", "2026-26853", "2026-26814", "2026-25419", "2026-26524",
+            "2026-27314", "2026-27315", "2026-27316", "2026-27317", "2026-27318",
+            "2026-27319", "2026-27320", "2026-27321", "2026-27322", "2026-27323",
+            "2026-27324", "2026-27325", "2026-27326", "2026-27327", "2026-27328",
+            "2026-27329", "2026-27330", "2026-27331", "2026-27332", "2026-27333",
+            "2026-27334", "2026-27335", "2026-27336", "2026-27337", "2026-27338",
+            "2026-27339", "2026-27340", "2026-27341", "2026-27342", "2026-27343"));
 
     public static boolean isTrueActivePatient(String patientId) {
-        if (patientId == null || patientId.trim().isEmpty()) return false;
+        if (patientId == null || patientId.trim().isEmpty())
+            return false;
         String id = patientId.trim();
-        if (VERIFIED_ACTIVE_156_SET.contains(id)) return true;
+        if (VERIFIED_ACTIVE_156_SET.contains(id))
+            return true;
         try {
             String[] parts = id.split("-");
             int seq = Integer.parseInt(parts.length > 1 ? parts[1].trim() : parts[0].trim());
@@ -1937,19 +2399,20 @@ public class PatientService {
 
     public java.util.List<java.util.Map<String, Object>> getActivePatientsOnDate(java.time.LocalDate date) {
         String sql = "SELECT p.patient_id, p.patient_name, p.ward_name, p.gender, p.age, " +
-                     "       COALESCE(p.admission_date, m.admission_date) as admission_date, " +
-                     "       COALESCE(p.admission_time, m.admission_time) as admission_time, " +
-                     "       COALESCE(p.diet_required, m.diet_required, true) as diet_required, " +
-                     "       COALESCE(p.self_food, m.self_food, false) as self_food, " +
-                     "       COALESCE(p.egg_required, m.egg_required, true) as egg_required, " +
-                     "       COALESCE(p.diet_remarks, m.diet_remarks, '') as diet_remarks " +
-                     "FROM active_patients p " +
-                     "LEFT JOIN master_admission_table_of_patients m ON p.patient_id = m.patient_id " +
-                     "LEFT JOIN discharge_entry d ON p.patient_id = d.custom_patient_id AND (d.discharge_number IS NULL OR d.discharge_number NOT LIKE '%-Re admitted%') " +
-                     "WHERE COALESCE(UPPER(p.status), 'ADMITTED') <> 'DISCHARGED' " +
-                     "  AND d.custom_patient_id IS NULL " +
-                     "ORDER BY p.ward_name, p.patient_name";
-                     
+                "       COALESCE(p.admission_date, m.admission_date) as admission_date, " +
+                "       COALESCE(p.admission_time, m.admission_time) as admission_time, " +
+                "       COALESCE(p.diet_required, m.diet_required, true) as diet_required, " +
+                "       COALESCE(p.self_food, m.self_food, false) as self_food, " +
+                "       COALESCE(p.egg_required, m.egg_required, true) as egg_required, " +
+                "       COALESCE(p.diet_remarks, m.diet_remarks, '') as diet_remarks " +
+                "FROM active_patients p " +
+                "LEFT JOIN master_admission_table_of_patients m ON p.patient_id = m.patient_id " +
+                "LEFT JOIN discharge_entry d ON p.patient_id = d.custom_patient_id AND (d.discharge_number IS NULL OR d.discharge_number NOT LIKE '%-Re admitted%') "
+                +
+                "WHERE COALESCE(UPPER(p.status), 'ADMITTED') <> 'DISCHARGED' " +
+                "  AND d.custom_patient_id IS NULL " +
+                "ORDER BY p.ward_name, p.patient_name";
+
         java.util.List<java.util.Map<String, Object>> rawList = jdbcTemplate.query(sql, (rs, rowNum) -> {
             java.util.Map<String, Object> map = new java.util.HashMap<>();
             map.put("patientId", rs.getString("patient_id"));
@@ -1957,8 +2420,10 @@ public class PatientService {
             map.put("wardName", rs.getString("ward_name"));
             map.put("gender", rs.getString("gender"));
             map.put("age", rs.getInt("age"));
-            map.put("admissionDate", rs.getDate("admission_date") != null ? rs.getDate("admission_date").toString() : null);
-            map.put("admissionTime", rs.getTime("admission_time") != null ? rs.getTime("admission_time").toString() : null);
+            map.put("admissionDate",
+                    rs.getDate("admission_date") != null ? rs.getDate("admission_date").toString() : null);
+            map.put("admissionTime",
+                    rs.getTime("admission_time") != null ? rs.getTime("admission_time").toString() : null);
             map.put("dietRequired", rs.getBoolean("diet_required"));
             map.put("selfFood", rs.getBoolean("self_food"));
             map.put("eggRequired", rs.getBoolean("egg_required"));
@@ -1968,16 +2433,17 @@ public class PatientService {
 
         if (rawList.isEmpty()) {
             String fallbackSql = "SELECT m.patient_id, m.patient_name, m.ward_name, m.gender, m.age, " +
-                         "       m.admission_date, m.admission_time, " +
-                         "       COALESCE(m.diet_required, true) as diet_required, " +
-                         "       COALESCE(m.self_food, false) as self_food, " +
-                         "       COALESCE(m.egg_required, true) as egg_required, " +
-                         "       COALESCE(m.diet_remarks, '') as diet_remarks " +
-                         "FROM master_admission_table_of_patients m " +
-                         "LEFT JOIN discharge_entry d ON m.patient_id = d.custom_patient_id AND (d.discharge_number IS NULL OR d.discharge_number NOT LIKE '%-Re admitted%') " +
-                         "WHERE COALESCE(UPPER(m.status), 'ADMITTED') NOT IN ('DISCHARGED', 'COMPLETED') " +
-                         "  AND d.custom_patient_id IS NULL " +
-                         "ORDER BY m.ward_name, m.patient_name";
+                    "       m.admission_date, m.admission_time, " +
+                    "       COALESCE(m.diet_required, true) as diet_required, " +
+                    "       COALESCE(m.self_food, false) as self_food, " +
+                    "       COALESCE(m.egg_required, true) as egg_required, " +
+                    "       COALESCE(m.diet_remarks, '') as diet_remarks " +
+                    "FROM master_admission_table_of_patients m " +
+                    "LEFT JOIN discharge_entry d ON m.patient_id = d.custom_patient_id AND (d.discharge_number IS NULL OR d.discharge_number NOT LIKE '%-Re admitted%') "
+                    +
+                    "WHERE COALESCE(UPPER(m.status), 'ADMITTED') NOT IN ('DISCHARGED', 'COMPLETED') " +
+                    "  AND d.custom_patient_id IS NULL " +
+                    "ORDER BY m.ward_name, m.patient_name";
             rawList = jdbcTemplate.query(fallbackSql, (rs, rowNum) -> {
                 java.util.Map<String, Object> map = new java.util.HashMap<>();
                 map.put("patientId", rs.getString("patient_id"));
@@ -1985,8 +2451,10 @@ public class PatientService {
                 map.put("wardName", rs.getString("ward_name"));
                 map.put("gender", rs.getString("gender"));
                 map.put("age", rs.getInt("age"));
-                map.put("admissionDate", rs.getDate("admission_date") != null ? rs.getDate("admission_date").toString() : null);
-                map.put("admissionTime", rs.getTime("admission_time") != null ? rs.getTime("admission_time").toString() : null);
+                map.put("admissionDate",
+                        rs.getDate("admission_date") != null ? rs.getDate("admission_date").toString() : null);
+                map.put("admissionTime",
+                        rs.getTime("admission_time") != null ? rs.getTime("admission_time").toString() : null);
                 map.put("dietRequired", rs.getBoolean("diet_required"));
                 map.put("selfFood", rs.getBoolean("self_food"));
                 map.put("eggRequired", rs.getBoolean("egg_required"));
@@ -1995,7 +2463,8 @@ public class PatientService {
             });
         }
 
-        // Strictly filter to Verified Active Inpatients only (matches Bed Occupancy count)
+        // Strictly filter to Verified Active Inpatients only (matches Bed Occupancy
+        // count)
         rawList = rawList.stream()
                 .filter(p -> isTrueActivePatient((String) p.get("patientId")))
                 .collect(java.util.stream.Collectors.toList());
@@ -2008,9 +2477,11 @@ public class PatientService {
             p.put("wardName", normWard);
 
             String pName = (String) p.get("patientName");
-            boolean isHd = normWard.toLowerCase().contains("dialysis") || normWard.toLowerCase().contains("hd") || normWard.toLowerCase().contains("ae");
+            boolean isHd = normWard.toLowerCase().contains("dialysis") || normWard.toLowerCase().contains("hd")
+                    || normWard.toLowerCase().contains("ae");
             boolean isSncu = "SNCU".equalsIgnoreCase(normWard);
-            boolean isBaby = pName != null && (pName.toLowerCase().contains("b/o") || pName.toLowerCase().contains("baby of"));
+            boolean isBaby = pName != null
+                    && (pName.toLowerCase().contains("b/o") || pName.toLowerCase().contains("baby of"));
 
             if (isHd || isSncu || isBaby) {
                 p.put("dietRequired", false);
@@ -2020,13 +2491,13 @@ public class PatientService {
 
             String admDateStr = (String) p.get("admissionDate");
             String admTimeStr = (String) p.get("admissionTime");
-            
+
             if (admDateStr == null || admDateStr.trim().isEmpty()) {
                 p.put("dietDate", "");
                 filteredList.add(p);
                 continue;
             }
-            
+
             java.time.LocalDate admDate;
             try {
                 admDate = java.time.LocalDate.parse(admDateStr.substring(0, 10));
@@ -2046,16 +2517,19 @@ public class PatientService {
                     String[] parts = digits.split(":");
                     int hh = parts.length > 0 && !parts[0].isEmpty() ? Integer.parseInt(parts[0]) : 0;
                     int mm = parts.length > 1 && !parts[1].isEmpty() ? Integer.parseInt(parts[1]) : 0;
-                    if (isPm && hh != 12) hh += 12;
-                    if (isAm && hh == 12) hh = 0;
+                    if (isPm && hh != 12)
+                        hh += 12;
+                    if (isAm && hh == 12)
+                        hh = 0;
                     mins = hh * 60 + mm;
-                } catch (Exception e) {}
+                } catch (Exception e) {
+                }
             }
 
             int addDays = (mins >= 840) ? 2 : 1; // 840 mins = 14:00 (2:00 PM)
             java.time.LocalDate dietStart = admDate.plusDays(addDays);
             p.put("dietDate", dietStart.toString());
-            
+
             if (date != null && dietStart.isAfter(date)) {
                 // Patient occupies a bed, but diet has not started yet on the selected date
                 p.put("dietRequired", false);
@@ -2070,14 +2544,19 @@ public class PatientService {
         filteredList.sort((a, b) -> {
             String wA = (String) a.get("wardName");
             String wB = (String) b.get("wardName");
-            if (wA == null) wA = "";
-            if (wB == null) wB = "";
+            if (wA == null)
+                wA = "";
+            if (wB == null)
+                wB = "";
             int cmp = wA.compareToIgnoreCase(wB);
-            if (cmp != 0) return cmp;
+            if (cmp != 0)
+                return cmp;
             String nA = (String) a.get("patientName");
             String nB = (String) b.get("patientName");
-            if (nA == null) nA = "";
-            if (nB == null) nB = "";
+            if (nA == null)
+                nA = "";
+            if (nB == null)
+                nB = "";
             return nA.compareToIgnoreCase(nB);
         });
 
@@ -2085,7 +2564,8 @@ public class PatientService {
     }
 
     @Transactional
-    public void updatePatientDiet(String patientId, Boolean dietRequired, Boolean selfFood, Boolean eggRequired, String dietRemarks) {
+    public void updatePatientDiet(String patientId, Boolean dietRequired, Boolean selfFood, Boolean eggRequired,
+            String dietRemarks) {
         String updateMasterSql = "UPDATE master_admission_table_of_patients SET diet_required = ?, self_food = ?, egg_required = ?, diet_remarks = ? WHERE patient_id = ?";
         jdbcTemplate.update(updateMasterSql, dietRequired, selfFood, eggRequired, dietRemarks, patientId);
 
@@ -2155,7 +2635,8 @@ public class PatientService {
             }
         }
 
-        String sql = "SELECT * FROM " + table + " WHERE LOWER(CAST(" + colName + " AS VARCHAR)) LIKE ? ORDER BY id DESC LIMIT 500";
+        String sql = "SELECT * FROM " + table + " WHERE LOWER(CAST(" + colName
+                + " AS VARCHAR)) LIKE ? ORDER BY id DESC LIMIT 500";
         String searchPattern = "%" + value.trim().toLowerCase() + "%";
 
         try {
@@ -2172,12 +2653,17 @@ public class PatientService {
                 norm.put("arNo", row.get("ar_no"));
                 norm.put("aadharNo", row.get("aadhar_no"));
                 norm.put("mobileNo", row.get("mobile_no"));
-                norm.put("wardName", row.getOrDefault("ward_name", row.getOrDefault("discharge_ward", row.get("admission_ward"))));
-                norm.put("admissionDate", row.get("admission_date") != null ? row.get("admission_date").toString() : "");
-                norm.put("admissionTime", row.get("admission_time") != null ? row.get("admission_time").toString() : "");
+                norm.put("wardName",
+                        row.getOrDefault("ward_name", row.getOrDefault("discharge_ward", row.get("admission_ward"))));
+                norm.put("admissionDate",
+                        row.get("admission_date") != null ? row.get("admission_date").toString() : "");
+                norm.put("admissionTime",
+                        row.get("admission_time") != null ? row.get("admission_time").toString() : "");
                 norm.put("dischargeNumber", row.get("discharge_number"));
-                norm.put("dischargeDate", row.get("discharge_date") != null ? row.get("discharge_date").toString() : "");
-                norm.put("dischargeTime", row.get("discharge_time") != null ? row.get("discharge_time").toString() : "");
+                norm.put("dischargeDate",
+                        row.get("discharge_date") != null ? row.get("discharge_date").toString() : "");
+                norm.put("dischargeTime",
+                        row.get("discharge_time") != null ? row.get("discharge_time").toString() : "");
                 norm.put("occupation", row.get("occupation"));
                 norm.put("income", row.get("income"));
                 norm.put("motherName", row.get("mother_name"));
@@ -2197,7 +2683,8 @@ public class PatientService {
             result.put("count", sanitized.size());
             result.put("records", sanitized);
         } catch (Exception e) {
-            System.err.println("Error executing duplicate search on " + table + " column " + colName + ": " + e.getMessage());
+            System.err.println(
+                    "Error executing duplicate search on " + table + " column " + colName + ": " + e.getMessage());
             result.put("count", 0);
             result.put("records", java.util.Collections.emptyList());
             result.put("error", e.getMessage());
@@ -2206,4 +2693,3 @@ public class PatientService {
         return result;
     }
 }
-

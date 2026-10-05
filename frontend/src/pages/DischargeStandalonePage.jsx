@@ -270,12 +270,32 @@ export default function DischargeStandalonePage() {
   // Confirm Discharge Handler (Step 6 -> Step 7)
   const handleConfirmDischarge = async () => {
     if (isSubmitting || !patientData) return;
+    if (!dischargeType || !dischargeType.trim()) {
+      alert('Please select a Discharge Type before proceeding.');
+      return;
+    }
     setIsSubmitting(true);
 
     const generatedId = generateDischargeId();
 
+    // AbortController with 30-second timeout to prevent infinite "Processing..." state
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 30000);
+
     try {
-      // 1. Submit to Backend API
+      // Determine destination table
+      let targetTable = 'general_side_discharge';
+      if (dischargeType === 'Death') {
+        targetTable = 'death_discharge';
+      } else if (patientData.caseType === 'MLC') {
+        targetTable = 'mlc_discharge';
+      } else if (['Labour Ward', 'CH-Children Ward', 'SNCU', 'Children Ward'].includes(patientData.wardName)) {
+        targetTable = 'maternity_block_discharge';
+      } else if (['HD-Dialysis ward', 'CMCHIS Male Ward', 'CMCHIS Female Ward', 'Dialysis Ward'].includes(patientData.wardName)) {
+        targetTable = 'insurance_block_discharge';
+      }
+
+      // Submit to Backend API via /api/discharge/confirm
       const res = await fetch(`${API_BASE_URL}/api/discharge/confirm`, {
         method: 'POST',
         headers: {
@@ -290,28 +310,23 @@ export default function DischargeStandalonePage() {
           dischargeDate,
           dischargeTime,
           dischargeType,
+          caseType: patientData.caseType,
+          destinationTable: targetTable,
           officerName: currentUser?.officerName || 'Discharge Officer',
           mobileNumber: currentUser?.mobileNumber || '',
           dischargeId: generatedId
-        })
-      }).catch(() => null);
+        }),
+        signal: controller.signal
+      });
 
-      let data = res && res.ok ? await res.json() : null;
+      clearTimeout(timeoutId);
 
-      // Fallback: Also try legacy discharge endpoint if present
-      if (!res || !res.ok) {
-        let targetTable = 'general_side_discharge';
-        if (dischargeType === 'Death') {
-          targetTable = 'death_discharge';
-        } else if (patientData.caseType === 'MLC') {
-          targetTable = 'mlc_discharge';
-        } else if (['Labour Ward', 'CH-Children Ward', 'SNCU', 'Children Ward'].includes(patientData.wardName)) {
-          targetTable = 'maternity_block_discharge';
-        } else if (['HD-Dialysis ward', 'CMCHIS Male Ward', 'CMCHIS Female Ward', 'Dialysis Ward'].includes(patientData.wardName)) {
-          targetTable = 'insurance_block_discharge';
-        }
-
-        await fetch(`${API_BASE_URL}/api/patients/${patientData.patientId}/discharge`, {
+      let data = null;
+      if (res.ok) {
+        data = await res.json();
+      } else {
+        // Fallback: try the legacy patient-specific discharge endpoint
+        const fallbackRes = await fetch(`${API_BASE_URL}/api/patients/${patientData.patientId}/discharge`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -323,10 +338,18 @@ export default function DischargeStandalonePage() {
             summaryText: ''
           })
         }).catch(() => null);
+
+        if (fallbackRes && fallbackRes.ok) {
+          data = await fallbackRes.json();
+        } else {
+          let errMsg = 'Discharge failed. Please try again.';
+          try { const errData = await res.json(); errMsg = errData.error || errMsg; } catch {}
+          throw new Error(errMsg);
+        }
       }
 
-      // Extract generated Discharge Number and Sl.No (Image 3)
-      let retDischargeNum = data?.dischargeNumber || data?.dischargeId;
+      // Extract generated Discharge Number and Sl.No
+      let retDischargeNum = data?.dischargeNumber || data?.dischargeId || data?.destinationId;
       let retSlNo = data?.slNo;
 
       if (!retDischargeNum) {
@@ -343,7 +366,7 @@ export default function DischargeStandalonePage() {
         localStorage.setItem('gh_discharge_sl_counter', (retSlNo + 1).toString());
       }
 
-      // 2. Save Discharge Transaction locally for audit
+      // Save Discharge Transaction locally for audit
       const existingLogs = JSON.parse(localStorage.getItem('gh_discharge_audit_logs') || '[]');
       existingLogs.unshift({
         slNo: retSlNo,
@@ -372,7 +395,12 @@ export default function DischargeStandalonePage() {
         dischargeType: dischargeType
       });
     } catch (err) {
-      alert('Error recording discharge transaction: ' + err.message);
+      clearTimeout(timeoutId);
+      if (err.name === 'AbortError') {
+        alert('Request timed out after 30 seconds. The server may be busy. Please try again.');
+      } else {
+        alert('Error recording discharge transaction: ' + err.message);
+      }
     } finally {
       setIsSubmitting(false);
     }
