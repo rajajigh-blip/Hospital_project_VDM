@@ -89,6 +89,9 @@ const OfficialLoginPage = () => {
       
       if (data.success) {
         localStorage.setItem('jwtToken', data.token);
+        localStorage.setItem('token', data.token);
+        localStorage.setItem('role', 'SUPER_ADMIN');
+        sessionStorage.setItem('role', 'SUPER_ADMIN');
         console.log('Official Login successful');
         navigate('/official-dashboard', { replace: true });
       } else {

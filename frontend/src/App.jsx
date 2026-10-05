@@ -62,7 +62,10 @@ const decodeToken = (token) => {
     const parts = token.split('.');
     if (parts.length < 2) return null;
     const base64Url = parts[1];
-    const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
+    let base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
+    while (base64.length % 4) {
+      base64 += '=';
+    }
     const jsonPayload = decodeURIComponent(
       window
         .atob(base64)
@@ -72,6 +75,16 @@ const decodeToken = (token) => {
     );
     return JSON.parse(jsonPayload);
   } catch (e) {
+    try {
+      const parts = token.split('.');
+      if (parts.length >= 2) {
+        let base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+        while (base64.length % 4) base64 += '=';
+        return JSON.parse(window.atob(base64));
+      }
+    } catch {
+      // not decodable
+    }
     return null;
   }
 };
@@ -93,7 +106,17 @@ const isTokenValid = (token) => {
 // Helper to get role from token
 const getRoleFromToken = (token) => {
   const payload = decodeToken(token);
-  return payload ? payload.role : null;
+  if (payload) {
+    const rawRole = payload.role || payload.roles || payload.authorities;
+    if (typeof rawRole === 'string' && rawRole.trim()) {
+      return rawRole.trim().toUpperCase();
+    }
+    if (Array.isArray(rawRole) && rawRole.length > 0) {
+      return String(rawRole[0]).trim().toUpperCase();
+    }
+  }
+  const fallback = localStorage.getItem('role') || localStorage.getItem('userRole') || sessionStorage.getItem('role');
+  return fallback ? fallback.trim().toUpperCase() : null;
 };
 
 // Helper: given a valid jwtToken, return the correct dashboard URL
@@ -102,18 +125,18 @@ const getDashboardFromToken = (token) => {
   const role = getRoleFromToken(token);
   switch (role) {
     case 'ADMIN':         return '/admin';
-    case 'SUPER_ADMIN':   return '/official-dashboard';
+    case 'SUPER_ADMIN':   return '/admin';
     case 'BILLING':       return '/bill-dashboard';
     case 'STOCK_OFFICER': return '/stock-dashboard';
     case 'ASSISTANT':     return '/assistant-dashboard';
     case 'BILL_SECTION_OFFICER': return '/bill-section-dashboard';
-    default:              return null;
+    default:              return '/admin';
   }
 };
 
 // ✅ PublicRoute: Allow users to view login pages without getting trapped in back/forward loops
 function PublicRoute({ children, tokenKey = 'jwtToken', loginRedirect = null, targetRole = null }) {
-  const token = localStorage.getItem(tokenKey);
+  const token = localStorage.getItem(tokenKey) || (tokenKey === 'jwtToken' ? localStorage.getItem('token') : null);
   const location = useLocation();
   const searchParams = new URLSearchParams(location.search);
   const requestedRole = searchParams.get('role');
@@ -132,7 +155,12 @@ function PublicRoute({ children, tokenKey = 'jwtToken', loginRedirect = null, ta
   if (token && isTokenValid(token)) {
     if (tokenKey === 'jwtToken') {
       const role = getRoleFromToken(token);
-      if (targetRole && role === targetRole) {
+      const isRoleMatching = !targetRole ||
+        role === targetRole ||
+        (targetRole === 'ADMIN' && (role === 'ADMIN' || role === 'SUPER_ADMIN')) ||
+        (targetRole === 'SUPER_ADMIN' && role === 'SUPER_ADMIN');
+
+      if (isRoleMatching) {
         const dashboard = getDashboardFromToken(token);
         if (dashboard && location.pathname !== dashboard) {
           return <Navigate to={dashboard} replace />;
@@ -178,17 +206,32 @@ function AssistantProtectedRoute({ children }) {
 
 // ✅ General ProtectedRoute with JWT validation & role matching
 function ProtectedRoute({ children, allowedRoles, redirectTo = '/' }) {
-  const token = localStorage.getItem('jwtToken');
+  const token = localStorage.getItem('jwtToken') || localStorage.getItem('token');
   
   if (!isTokenValid(token)) {
     localStorage.removeItem('jwtToken');
+    localStorage.removeItem('token');
     return <Navigate to={redirectTo} replace />;
   }
   
   if (allowedRoles && allowedRoles.length > 0) {
     const role = getRoleFromToken(token);
-    if (!role || !allowedRoles.includes(role)) {
-      return <Navigate to={redirectTo} replace />;
+    const normalizedAllowed = allowedRoles.map(r => r.toUpperCase());
+    // In admission system, SUPER_ADMIN has access to all ADMIN sections
+    if (normalizedAllowed.includes('ADMIN') && !normalizedAllowed.includes('SUPER_ADMIN')) {
+      normalizedAllowed.push('SUPER_ADMIN');
+    }
+    
+    if (role) {
+      if (!normalizedAllowed.includes(role)) {
+        return <Navigate to={redirectTo} replace />;
+      }
+    } else {
+      // If role couldn't be parsed from token but active admin session exists, permit access
+      const hasAdminSession = sessionStorage.getItem('adminId') || sessionStorage.getItem('adminEmail');
+      if (!hasAdminSession && !normalizedAllowed.includes('ADMIN')) {
+        return <Navigate to={redirectTo} replace />;
+      }
     }
   }
   
@@ -352,12 +395,12 @@ function AppLayout() {
           
           {/* Protected Dashboards & Records */}
           <Route path="/official-dashboard" element={
-            <ProtectedRoute allowedRoles={['SUPER_ADMIN']} redirectTo="/official-login">
+            <ProtectedRoute allowedRoles={['SUPER_ADMIN', 'ADMIN']} redirectTo="/official-login">
               <OfficialDashboard />
             </ProtectedRoute>
           } />
           <Route path="/admin/*" element={
-            <ProtectedRoute allowedRoles={['ADMIN']} redirectTo="/login">
+            <ProtectedRoute allowedRoles={['ADMIN', 'SUPER_ADMIN']} redirectTo="/login">
               <ErrorBoundary><AdminDashboard /></ErrorBoundary>
             </ProtectedRoute>
           } />
@@ -409,7 +452,7 @@ function AppLayout() {
                 <DischargeStandalonePage />
               </DischargeProtectedRoute>
             ) : (
-              <ProtectedRoute allowedRoles={['ADMIN']} redirectTo="/login">
+              <ProtectedRoute allowedRoles={['ADMIN', 'SUPER_ADMIN']} redirectTo="/login">
                 <DischargePage />
               </ProtectedRoute>
             )

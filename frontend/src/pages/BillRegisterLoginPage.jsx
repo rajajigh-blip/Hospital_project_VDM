@@ -53,6 +53,9 @@ const BillRegisterLoginPage = () => {
       
       if (data.success && data.token) {
         localStorage.setItem('jwtToken', data.token);
+        localStorage.setItem('token', data.token);
+        localStorage.setItem('role', 'BILLING');
+        sessionStorage.setItem('role', 'BILLING');
         localStorage.setItem('billingUserEmail', email);
         localStorage.setItem('billToken', data.token);
         setSuccessMsg('Login successful! Redirecting...');

@@ -30,16 +30,24 @@ public class AdminController {
             Admin admin = adminService.login(email, password);
 
             if (admin != null) {
-                String token = jwtUtils.generateToken(admin.getEmail(), admin.getRole());
-                return ResponseEntity.ok(Map.of(
-                    "message", "Login successful",
-                    "success", true,
-                    "token", token,
-                    "adminId", admin.getId(),
-                    "adminName", admin.getName(),
-                    "adminEmail", admin.getEmail(),
-                    "patientIdEditEnabled", admin.isPatientIdEditEnabled()
-                ));
+                String role = admin.getRole();
+                if (role == null || role.trim().isEmpty()) {
+                    role = "ADMIN";
+                }
+                role = role.trim().toUpperCase();
+                String token = jwtUtils.generateToken(admin.getEmail(), role);
+
+                java.util.Map<String, Object> response = new java.util.HashMap<>();
+                response.put("message", "Login successful");
+                response.put("success", true);
+                response.put("token", token);
+                response.put("role", role);
+                response.put("adminId", admin.getId());
+                response.put("adminName", admin.getName() != null ? admin.getName() : "Admin");
+                response.put("adminEmail", admin.getEmail());
+                response.put("patientIdEditEnabled", admin.isPatientIdEditEnabled());
+
+                return ResponseEntity.ok(response);
             } else {
                 return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                         .body(Map.of("message", "Invalid email or password", "success", false));

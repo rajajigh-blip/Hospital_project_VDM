@@ -79,6 +79,13 @@ export default function UnifiedLoginPage() {
         sessionStorage.clear();
 
         localStorage.setItem('jwtToken', data.token);
+        localStorage.setItem('token', data.token);
+        localStorage.setItem('role', (data.role || '').toUpperCase());
+        sessionStorage.setItem('role', (data.role || '').toUpperCase());
+        if (data.role === 'SUPER_ADMIN' || data.role === 'ADMIN') {
+          sessionStorage.setItem('adminId', data.userId || '1');
+          sessionStorage.setItem('adminName', data.displayName || 'Admin');
+        }
         
         // Store Role specific data as needed by individual dashboards
         if (data.role === 'BILLING') {

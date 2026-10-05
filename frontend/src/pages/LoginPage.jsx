@@ -52,13 +52,17 @@ function LoginForm({ onSwitch }) {
       });
       const data = await res.json();
       if (data.success) {
+        const userRole = (data.role || 'ADMIN').toUpperCase();
         localStorage.setItem('jwtToken', data.token);
+        localStorage.setItem('token', data.token);
+        localStorage.setItem('role', userRole);
+        sessionStorage.setItem('role', userRole);
         sessionStorage.setItem('adminId', data.adminId);
-        sessionStorage.setItem('adminName', data.adminName);
-        sessionStorage.setItem('adminEmail', data.adminEmail);
+        sessionStorage.setItem('adminName', data.adminName || 'Admin');
+        sessionStorage.setItem('adminEmail', data.adminEmail || email);
         sessionStorage.setItem('patientIdEditEnabled', data.patientIdEditEnabled ? 'true' : 'false');
         setSuccess('Login successful! Redirecting…');
-        setTimeout(() => navigate('/admin', { replace: true }), 1000);
+        setTimeout(() => navigate('/admin', { replace: true }), 800);
       } else {
         setError(data.message || 'Invalid credentials');
       }
