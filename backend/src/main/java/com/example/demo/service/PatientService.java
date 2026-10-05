@@ -484,61 +484,29 @@ public class PatientService {
     public int purgeDischargedFromActivePatients() {
         int totalDeleted = 0;
         try {
-            // Rule 1: Delete any records in active_patients where status is marked
-            // DISCHARGED or COMPLETED
+            // Rule 1: Delete any records in active_patients where status is marked DISCHARGED or COMPLETED
             totalDeleted += jdbcTemplate.update(
                     "DELETE FROM active_patients WHERE COALESCE(UPPER(status), '') IN ('DISCHARGED', 'COMPLETED')");
 
-            // Rule 2: Delete from active_patients if master_admission_table_of_patients has
-            // status DISCHARGED
+            // Rule 2: Fast indexed delete from master_admission_table_of_patients where status is DISCHARGED or COMPLETED
             totalDeleted += jdbcTemplate.update(
-                    "DELETE FROM active_patients a WHERE EXISTS (" +
-                            "  SELECT 1 FROM master_admission_table_of_patients m " +
-                            "  WHERE (m.patient_id = a.patient_id " +
-                            "     OR (m.patient_id IS NOT NULL AND a.patient_id LIKE CONCAT('%-', m.patient_id)) " +
-                            "     OR (a.patient_id IS NOT NULL AND m.patient_id LIKE CONCAT('%-', a.patient_id))) " +
-                            "    AND UPPER(COALESCE(m.status, '')) IN ('DISCHARGED', 'COMPLETED')" +
-                            ")");
+                    "DELETE FROM active_patients WHERE patient_id IN (" +
+                    "  SELECT patient_id FROM master_admission_table_of_patients WHERE UPPER(COALESCE(status, '')) IN ('DISCHARGED', 'COMPLETED')" +
+                    ")");
 
-            // Rule 3: Delete from active_patients if present in discharge_entry (and not
-            // re-admitted)
+            // Rule 3: Fast indexed delete from discharge_entry (and not re-admitted)
             totalDeleted += jdbcTemplate.update(
-                    "DELETE FROM active_patients a WHERE EXISTS (" +
-                            "  SELECT 1 FROM discharge_entry d " +
-                            "  WHERE (d.custom_patient_id = a.patient_id " +
-                            "     OR (d.custom_patient_id IS NOT NULL AND a.patient_id LIKE CONCAT('%-', d.custom_patient_id)) "
-                            +
-                            "     OR (a.patient_id IS NOT NULL AND d.custom_patient_id LIKE CONCAT('%-', a.patient_id)) "
-                            +
-                            "     OR (d.patient_db_id IS NOT NULL AND d.patient_db_id = a.id)) " +
-                            "    AND (d.discharge_number IS NULL OR d.discharge_number NOT LIKE '%-Re admitted%')" +
-                            ")");
+                    "DELETE FROM active_patients WHERE patient_id IN (" +
+                    "  SELECT custom_patient_id FROM discharge_entry WHERE custom_patient_id IS NOT NULL AND (discharge_number IS NULL OR discharge_number NOT LIKE '%-Re admitted%')" +
+                    ")");
 
-            // Rule 4: Delete from active_patients if present in any destination discharge
-            // table (and not re-admitted)
+            // Rule 4: Fast indexed delete from destination discharge tables
             String[] destTables = { "general_side_discharge", "mlc_discharge", "death_discharge",
                     "maternity_block_discharge", "insurance_block_discharge", "x6", "x7" };
             for (String tbl : destTables) {
                 try {
                     totalDeleted += jdbcTemplate.update(
-                            "DELETE FROM active_patients a WHERE EXISTS (" +
-                                    "  SELECT 1 FROM " + tbl + " t " +
-                                    "  WHERE (t.custom_patient_id = a.patient_id " +
-                                    "     OR (t.custom_patient_id IS NOT NULL AND a.patient_id LIKE CONCAT('%-', t.custom_patient_id)) "
-                                    +
-                                    "     OR (a.patient_id IS NOT NULL AND t.custom_patient_id LIKE CONCAT('%-', a.patient_id)) "
-                                    +
-                                    "     OR (t.patient_db_id IS NOT NULL AND t.patient_db_id = a.id)) " +
-                                    ") AND NOT EXISTS (" +
-                                    "  SELECT 1 FROM discharge_entry d " +
-                                    "  WHERE (d.custom_patient_id = a.patient_id " +
-                                    "     OR (d.custom_patient_id IS NOT NULL AND a.patient_id LIKE CONCAT('%-', d.custom_patient_id)) "
-                                    +
-                                    "     OR (a.patient_id IS NOT NULL AND d.custom_patient_id LIKE CONCAT('%-', a.patient_id)) "
-                                    +
-                                    "     OR (d.patient_db_id IS NOT NULL AND d.patient_db_id = a.id)) " +
-                                    "    AND d.discharge_number LIKE '%-Re admitted%'" +
-                                    ")");
+                            "DELETE FROM active_patients WHERE patient_id IN (SELECT custom_patient_id FROM " + tbl + " WHERE custom_patient_id IS NOT NULL)");
                 } catch (Exception ignored) {
                 }
             }
@@ -1676,7 +1644,11 @@ public class PatientService {
         } catch (Exception e) {
             jdbcTemplate.update("DELETE FROM active_patients WHERE patient_id = ?", cleanPId);
         }
-        purgeDischargedFromActivePatients();
+        java.util.concurrent.CompletableFuture.runAsync(() -> {
+            try {
+                purgeDischargedFromActivePatients();
+            } catch (Exception ignored) {}
+        });
 
         return generatedId;
     }
@@ -1814,7 +1786,21 @@ public class PatientService {
                     } catch (Exception e) {
                     }
                 }
-                System.out.println("One-time schema migration at startup completed.");
+
+                // Create indexes for fast discharge search and filtering
+                try { jdbcTemplate.execute("CREATE INDEX IF NOT EXISTS idx_discharge_entry_cust_pid ON discharge_entry(custom_patient_id)"); } catch (Exception ignored) {}
+                try { jdbcTemplate.execute("CREATE INDEX IF NOT EXISTS idx_discharge_entry_pid_db ON discharge_entry(patient_db_id)"); } catch (Exception ignored) {}
+                try { jdbcTemplate.execute("CREATE INDEX IF NOT EXISTS idx_discharge_entry_pname ON discharge_entry(patient_name)"); } catch (Exception ignored) {}
+                try { jdbcTemplate.execute("CREATE INDEX IF NOT EXISTS idx_discharge_entry_disdate ON discharge_entry(discharge_date)"); } catch (Exception ignored) {}
+                try { jdbcTemplate.execute("CREATE INDEX IF NOT EXISTS idx_discharge_entry_disnum ON discharge_entry(discharge_number)"); } catch (Exception ignored) {}
+                try { jdbcTemplate.execute("CREATE INDEX IF NOT EXISTS idx_active_patients_pid ON active_patients(patient_id)"); } catch (Exception ignored) {}
+                try { jdbcTemplate.execute("CREATE INDEX IF NOT EXISTS idx_master_adm_pid ON master_admission_table_of_patients(patient_id)"); } catch (Exception ignored) {}
+                try { jdbcTemplate.execute("CREATE INDEX IF NOT EXISTS idx_master_adm_status ON master_admission_table_of_patients(status)"); } catch (Exception ignored) {}
+                for (String tbl : destTblsForSchema) {
+                    try { jdbcTemplate.execute("CREATE INDEX IF NOT EXISTS idx_" + tbl + "_cust_pid ON " + tbl + "(custom_patient_id)"); } catch (Exception ignored) {}
+                }
+
+                System.out.println("One-time schema migration and search indexes at startup completed.");
 
                 // === DUPLICATE CLEANUP ===
                 // Retain ONLY the latest recorded discharge entry per custom_patient_id

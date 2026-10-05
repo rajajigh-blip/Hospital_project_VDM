@@ -251,20 +251,22 @@ const DischargePage = ({ embedded = false, initialIp = '', onBack = null }) => {
     setSuccess(false);
 
     try {
-      // 1. Search Active Patients first
-      const activeRes = await fetch(`${API_BASE_URL}/api/patients/id/${idToSearch}`);
+      // Parallel fast lookup: query active patient and discharge entry simultaneously
+      const [activeRes, dischRes] = await Promise.all([
+        fetch(`${API_BASE_URL}/api/patients/id/${idToSearch}`).catch(() => null),
+        fetch(`${API_BASE_URL}/api/patients/discharge-entry/${idToSearch}`).catch(() => null)
+      ]);
       
       const savedPromoted = localStorage.getItem('gh_promoted_active_ids');
       const promotedSet = new Set(savedPromoted ? JSON.parse(savedPromoted) : []);
 
-      if (activeRes.ok) {
+      if (activeRes && activeRes.ok) {
         const data = await activeRes.json();
         
         // Check if patient is marked discharged or already in discharge entries
         const isDischarged = !isPatientActive(data);
         if (isDischarged) {
-          const dischRes = await fetch(`${API_BASE_URL}/api/patients/discharge-entry/${idToSearch}`);
-          const dischData = dischRes.ok ? await dischRes.json() : data;
+          const dischData = (dischRes && dischRes.ok) ? await dischRes.json() : data;
           setDischargedPatientData(dischData);
           setSearchStatus('PREVIOUSLY_DISCHARGED');
           return;
@@ -303,10 +305,8 @@ const DischargePage = ({ embedded = false, initialIp = '', onBack = null }) => {
         }
       }
 
-      // If activeRes was 404, search other records:
-      // 2. Search Discharge Records
-      const dischRes = await fetch(`${API_BASE_URL}/api/patients/discharge-entry/${idToSearch}`);
-      if (dischRes.ok) {
+      // If not in active_patients, check if found in discharge records
+      if (dischRes && dischRes.ok) {
         const dischData = await dischRes.json();
         setDischargedPatientData(dischData);
         setSearchStatus('PREVIOUSLY_DISCHARGED');
@@ -314,8 +314,8 @@ const DischargePage = ({ embedded = false, initialIp = '', onBack = null }) => {
       }
 
       // 3. Search Master Admissions (Patient Records)
-      const masterRes = await fetch(`${API_BASE_URL}/api/patients/master-admissions/by-patient-id/${idToSearch}`);
-      if (masterRes.ok) {
+      const masterRes = await fetch(`${API_BASE_URL}/api/patients/master-admissions/by-patient-id/${idToSearch}`).catch(() => null);
+      if (masterRes && masterRes.ok) {
         const masterData = await masterRes.json();
         setMasterPatientData(masterData);
         setSearchStatus('PATIENT_RECORD');
@@ -459,9 +459,9 @@ const DischargePage = ({ embedded = false, initialIp = '', onBack = null }) => {
     setIsSubmitting(true);
     setError('');
 
-    // AbortController with 30-second timeout to prevent infinite "Processing..." state
+    // AbortController with 60-second timeout window
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 30000);
+    const timeoutId = setTimeout(() => controller.abort(), 60000);
 
     try {
       const response = await fetch(`${API_BASE_URL}/api/patients/${patientId}/discharge`, {
@@ -496,7 +496,7 @@ const DischargePage = ({ embedded = false, initialIp = '', onBack = null }) => {
     } catch (err) {
       clearTimeout(timeoutId);
       if (err.name === 'AbortError') {
-        setError('Request timed out after 30 seconds. The server may be busy. Please try again.');
+        setError('Request timed out. The server was processing your request. Please click Find Patient or refresh to verify.');
       } else {
         setError('Could not connect to the server: ' + err.message);
       }
