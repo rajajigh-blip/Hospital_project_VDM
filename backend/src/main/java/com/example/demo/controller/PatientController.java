@@ -720,4 +720,54 @@ public class PatientController {
                 .body(java.util.Collections.singletonMap("error", e.getMessage()));
         }
     }
+
+    @Autowired(required = false)
+    private org.springframework.mail.javamail.JavaMailSender mailSender;
+
+    @PostMapping("/send-hmis-report-email")
+    public ResponseEntity<?> sendHmisReportEmail(@RequestBody java.util.Map<String, Object> request) {
+        try {
+            String toEmail = (String) request.getOrDefault("toEmail", "viruthachalamgh@gmail.com");
+            String month = (String) request.getOrDefault("month", java.time.YearMonth.now().toString());
+            String subject = (String) request.getOrDefault("subject", "HMIS IPD Monthly Report - " + month + " - GH Vridhachalam");
+            String htmlContent = (String) request.getOrDefault("htmlContent", "");
+            String pdfBase64 = (String) request.get("pdfBase64");
+
+            if (mailSender == null) {
+                System.out.println("⚠️ MailSender bean not available, logging email dispatch to " + toEmail);
+                return ResponseEntity.ok(java.util.Map.of(
+                    "success", true,
+                    "simulated", true,
+                    "message", "Email simulated (mail server bean not configured on this instance). Sent to: " + toEmail
+                ));
+            }
+
+            jakarta.mail.internet.MimeMessage message = mailSender.createMimeMessage();
+            org.springframework.mail.javamail.MimeMessageHelper helper = 
+                new org.springframework.mail.javamail.MimeMessageHelper(message, true, "UTF-8");
+
+            helper.setTo(toEmail);
+            helper.setSubject(subject);
+            helper.setFrom("rajaji.gh@gmail.com");
+            helper.setText(htmlContent, true);
+
+            if (pdfBase64 != null && !pdfBase64.trim().isEmpty()) {
+                String cleanBase64 = pdfBase64.contains(",") ? pdfBase64.split(",")[1] : pdfBase64;
+                byte[] pdfBytes = java.util.Base64.getDecoder().decode(cleanBase64);
+                helper.addAttachment("HMIS-Report-" + month + ".pdf", new org.springframework.core.io.ByteArrayResource(pdfBytes));
+            }
+
+            mailSender.send(message);
+            System.out.println("✅ HMIS Report email sent successfully to " + toEmail);
+            return ResponseEntity.ok(java.util.Map.of(
+                "success", true, 
+                "message", "HMIS Report email successfully sent to " + toEmail
+            ));
+        } catch (Exception e) {
+            e.printStackTrace();
+            System.err.println("❌ Failed to send HMIS Report email: " + e.getMessage());
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                .body(java.util.Map.of("success", false, "error", e.getMessage()));
+        }
+    }
 }

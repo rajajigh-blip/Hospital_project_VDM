@@ -28,13 +28,15 @@ import {
   Search,
   RotateCcw,
   Clock,
-  Database
+  Database,
+  FileText
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import AdmissionReport from '../components/reports/AdmissionReport';
 import DischargeReport from '../components/reports/DischargeReport';
+import HMISReport from '../components/reports/HMISReport';
 import AdmissionDbBackupView from '../components/admission/AdmissionDbBackupView';
 
 
@@ -5478,7 +5480,7 @@ const isPatientActive = (p) => {
           <div className="nav-item-group">
             <a 
               href="#" 
-              className={`nav-item ${['ADMISSION_REPORT', 'DIET_REPORT', 'DISCHARGE_REPORT'].includes(activeTab) ? 'active' : ''}`} 
+              className={`nav-item ${['ADMISSION_REPORT', 'DIET_REPORT', 'DISCHARGE_REPORT', 'HMIS_REPORT'].includes(activeTab) ? 'active' : ''}`} 
               onClick={(e) => { e.preventDefault(); setIsReportDropdownOpen(!isReportDropdownOpen); }}
               style={{ justifyContent: 'space-between' }}
             >
@@ -5504,6 +5506,31 @@ const isPatientActive = (p) => {
                   onClick={(e) => { e.preventDefault(); setActiveTab('DISCHARGE_REPORT'); setIsSidebarOpen(false); }}
                 >
                   • Discharge Report
+                </a>
+                <a 
+                  href="#" 
+                  className={`nav-item ${activeTab === 'HMIS_REPORT' ? 'active' : ''}`} 
+                  style={{ 
+                    padding: '0.45rem 0.65rem', 
+                    fontSize: '0.84rem', 
+                    fontWeight: '700',
+                    color: activeTab === 'HMIS_REPORT' ? '#ffffff' : '#b91c1c',
+                    backgroundColor: activeTab === 'HMIS_REPORT' ? '#dc2626' : '#fee2e2',
+                    borderRadius: '20px',
+                    border: '1.5px solid #dc2626',
+                    marginTop: '0.35rem',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '0.35rem',
+                    textDecoration: 'none',
+                    letterSpacing: '0.5px',
+                    boxShadow: '0 1px 2px rgba(220, 38, 38, 0.15)'
+                  }} 
+                  onClick={(e) => { e.preventDefault(); setActiveTab('HMIS_REPORT'); setIsSidebarOpen(false); }}
+                  title="HMIS National Portal IPD Monthly Report"
+                >
+                  <FileText size={14} /> HMIS-REPORT
                 </a>
               </div>
             )}
@@ -5575,6 +5602,11 @@ const isPatientActive = (p) => {
             <div>
               <h1>Discharge Report</h1>
               <p className="subtitle">View discharge statistics and reports.</p>
+            </div>
+          ) : activeTab === 'HMIS_REPORT' ? (
+            <div>
+              <h1 style={{ margin: '0 0 2px 0', fontSize: '1.35rem', lineHeight: '1.2' }}>HMIS Report - Inpatient Details</h1>
+              <p className="subtitle" style={{ margin: 0, fontSize: '0.82rem', color: '#64748b' }}>Month-wise HMIS National Health Portal IPD Format & Automated Dispatch</p>
             </div>
           ) : activeTab === 'ACTIVE_PATIENTS' ? (
             <div>
@@ -9819,6 +9851,10 @@ const isPatientActive = (p) => {
 
           {activeTab === 'DISCHARGE_REPORT' && (
             <DischargeReport />
+          )}
+
+          {activeTab === 'HMIS_REPORT' && (
+            <HMISReport />
           )}
 
           {activeTab === 'ADMISSION' && viewMode === 'PRINT' && submittedData && (
