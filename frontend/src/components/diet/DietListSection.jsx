@@ -3924,40 +3924,6 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
           body * {
             visibility: hidden !important;
           }
-          ${activeContractorModal ? `
-            .printable-contractor-sheet, 
-            .printable-contractor-sheet * {
-              visibility: visible !important;
-            }
-            .printable-contractor-sheet {
-              position: absolute !important;
-              left: 0 !important;
-              top: 0 !important;
-              width: 100% !important;
-              margin: 0 !important;
-              padding: 4mm 6mm !important;
-              background-color: white !important;
-              z-index: 999999 !important;
-              box-sizing: border-box !important;
-              -webkit-print-color-adjust: exact !important;
-              print-color-adjust: exact !important;
-            }
-          ` : `
-            .printable-diet-area, 
-            .printable-diet-area * {
-              visibility: visible !important;
-            }
-            .printable-diet-area {
-              position: absolute !important;
-              left: 0 !important;
-              top: 0 !important;
-              width: 100% !important;
-              margin: 0 !important;
-              padding: 8mm !important;
-              background-color: white !important;
-              z-index: 999999 !important;
-            }
-          `}
           .printable-diet-area input,
           .printable-diet-area select {
             border: none !important;
@@ -3976,6 +3942,49 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
           }
         }
       `}</style>
+      {activeContractorModal && (
+        <style>{`
+          @media print {
+            .printable-contractor-sheet, 
+            .printable-contractor-sheet * {
+              visibility: visible !important;
+            }
+            .printable-contractor-sheet {
+              position: absolute !important;
+              left: 0 !important;
+              top: 0 !important;
+              width: 100% !important;
+              margin: 0 !important;
+              padding: 4mm 6mm !important;
+              background-color: white !important;
+              z-index: 999999 !important;
+              box-sizing: border-box !important;
+              -webkit-print-color-adjust: exact !important;
+              print-color-adjust: exact !important;
+            }
+          }
+        `}</style>
+      )}
+      {!activeContractorModal && (
+        <style>{`
+          @media print {
+            .printable-diet-area, 
+            .printable-diet-area * {
+              visibility: visible !important;
+            }
+            .printable-diet-area {
+              position: absolute !important;
+              left: 0 !important;
+              top: 0 !important;
+              width: 100% !important;
+              margin: 0 !important;
+              padding: 8mm !important;
+              background-color: white !important;
+              z-index: 999999 !important;
+            }
+          }
+        `}</style>
+      )}
     </div>
   );
 };

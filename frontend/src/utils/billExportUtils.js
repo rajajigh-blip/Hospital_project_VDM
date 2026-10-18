@@ -47,18 +47,28 @@ export const formatCompanyName = (name) => {
  * Helper to identify section of bill (A1, A2, A3, CMCHIS, RC)
  */
 export const getBillSection = (b) => {
-  if (!b) return 'A1';
+  if (!b) return '—';
   const s = String(b.status || '').toUpperCase();
   const asst = String(b.assistantTypeSource || b.sourceAssistant || b.targetAssistant || b.currentStageTable || '').toUpperCase();
   const tbl = String(b.currentStageTable || '').toUpperCase();
   const sub = String(b.subHead || '').toUpperCase();
+  const target = String(b.targetOfficer || b.targetStockOfficer || b.sourceStockOfficer || '').toUpperCase();
+
+  // If in Stock Officer stage
+  if (tbl.startsWith('SO') || target.startsWith('SO') || s.includes('SO-') || s.includes('SO_') || s.includes('STOCK')) {
+    return '—';
+  }
+
+  // If in Record Clerk stage
+  if (tbl === 'RC' || asst === 'RC' || s.includes('RECORD_CLERK') || s === 'FORWARDED_TO_RECORD_CLERK') {
+    return '—';
+  }
 
   if (tbl === 'A1' || asst === 'A1' || asst === 'B1' || s.includes('A1') || s.includes('B1')) return 'A1';
   if (tbl === 'A2' || asst === 'A2' || asst === 'B2' || s.includes('A2') || s.includes('B2')) return 'A2';
   if (tbl === 'A3' || asst === 'A3' || asst === 'B3' || s.includes('A3') || s.includes('B3')) return 'A3';
   if (tbl === 'A4' || asst === 'A4' || asst === 'CMCHIS' || s.includes('CMCHIS') || s.includes('A4') || sub.includes('CMCHIS')) return 'CMCHIS';
-  if (tbl === 'RC' || asst === 'RC' || s.includes('RECORD_CLERK') || s.includes('RC')) return 'RC';
-  return 'A1';
+  return '—';
 };
 
 /**
@@ -223,7 +233,20 @@ export const prepareCompanyAbstract = (billsList) => {
  * Exports to Excel (.xlsx) with Company Abstract Sheet and Detailed Bills with Running Total
  */
 export const exportStandardBillsToExcel = (billsList, filename = 'Bills_Report.xlsx', sheetName = 'Detailed_Bills', options = {}) => {
-  const rows = prepareStandardBillRows(billsList, options);
+  const fn = String(filename || '').toLowerCase();
+  const sn = String(sheetName || '').toLowerCase();
+  const dk = String(options.dashboardKey || '').toLowerCase();
+  const stage = String(options.stage || '').toLowerCase();
+
+  const isStockOrRc = options.hideSection === true ||
+    options.isStockOrRc === true ||
+    fn.includes('stock') || fn.includes('so_') || fn.includes('so-') ||
+    fn.includes('record') || fn.includes('_rc_') || fn.includes('rc_') ||
+    sn.includes('stock') || sn.includes('record') || sn.includes('rc') ||
+    dk.includes('stock') || dk.includes('so') || dk.includes('rc') || dk.includes('record') ||
+    stage.includes('stock') || stage.includes('rc');
+
+  const rows = prepareStandardBillRows(billsList, { ...options, isStockOrRc });
   const filteredForAbstract = options.section && options.section !== 'ALL' 
     ? billsList.filter(b => getBillSection(b) === options.section)
     : billsList;
@@ -243,19 +266,24 @@ export const exportStandardBillsToExcel = (billsList, filename = 'Bills_Report.x
   XLSX.utils.book_append_sheet(wb, ws1, 'Company_Abstract');
 
   // Sheet 2: Detailed Bills with Running Total
-  const excelData = rows.map(r => ({
-    'Sl.No': r.slNo,
-    'Bill Register No': r.billRegisterNo,
-    'Received Date': r.receivedDate,
-    'Company Name': r.companyName,
-    'Batch No': r.batchNo,
-    'Invoice No': r.invoiceNo,
-    'Invoice Date': r.invoiceDate,
-    'Amount (₹)': r.amount,
-    'Running Total (₹)': r.runningTotal,
-    'Section': r.section,
-    'No. of Days': r.noOfDays
-  }));
+  const excelData = rows.map(r => {
+    const item = {
+      'Sl.No': r.slNo,
+      'Bill Register No': r.billRegisterNo,
+      'Received Date': r.receivedDate,
+      'Company Name': r.companyName,
+      'Batch No': r.batchNo,
+      'Invoice No': r.invoiceNo,
+      'Invoice Date': r.invoiceDate,
+      'Amount (₹)': r.amount,
+      'Running Total (₹)': r.runningTotal
+    };
+    if (!isStockOrRc) {
+      item['Section'] = r.section && r.section !== '—' ? r.section : '—';
+    }
+    item['No. of Days'] = r.noOfDays;
+    return item;
+  });
   const ws2 = XLSX.utils.json_to_sheet(excelData);
   XLSX.utils.book_append_sheet(wb, ws2, sheetName || 'Detailed_Bills');
 
@@ -267,7 +295,20 @@ export const exportStandardBillsToExcel = (billsList, filename = 'Bills_Report.x
  * Exports to PDF (.pdf) with Unicode Roboto font, Company Abstract, and Detailed Bills with Running Total
  */
 export const exportStandardBillsToPDF = (billsList, title = 'Bills Report', filename = 'Bills_Report.pdf', options = {}) => {
-  const rows = prepareStandardBillRows(billsList, options);
+  const fn = String(filename || '').toLowerCase();
+  const tl = String(title || '').toLowerCase();
+  const dk = String(options.dashboardKey || '').toLowerCase();
+  const stage = String(options.stage || '').toLowerCase();
+
+  const isStockOrRc = options.hideSection === true ||
+    options.isStockOrRc === true ||
+    fn.includes('stock') || fn.includes('so_') || fn.includes('so-') ||
+    fn.includes('record') || fn.includes('_rc_') || fn.includes('rc_') ||
+    tl.includes('stock') || tl.includes('record') || tl.includes('rc') ||
+    dk.includes('stock') || dk.includes('so') || dk.includes('rc') || dk.includes('record') ||
+    stage.includes('stock') || stage.includes('rc');
+
+  const rows = prepareStandardBillRows(billsList, { ...options, isStockOrRc });
   const filteredForAbstract = options.section && options.section !== 'ALL' 
     ? billsList.filter(b => getBillSection(b) === options.section)
     : billsList;
@@ -338,33 +379,34 @@ export const exportStandardBillsToPDF = (billsList, title = 'Bills Report', file
   doc.setTextColor(30, 58, 138);
   doc.text('DETAILED BILLS WITH RUNNING TOTAL — ' + title, 148, 12, { align: 'center' });
 
-  const headers = [['Sl.No', 'Bill Reg No', 'Received Date', 'Company Name', 'Batch No', 'Invoice No', 'Invoice Date', 'Amount (₹)', 'Running Total (₹)', 'Section']];
-  const tableData = rows.map(r => [
-    r.slNo,
-    r.billRegisterNo,
-    r.receivedDate,
-    formatCompanyName(r.companyName),
-    r.batchNo,
-    r.invoiceNo,
-    r.invoiceDate,
-    r.amount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
-    r.runningTotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
-    r.section
-  ]);
+  const headers = isStockOrRc
+    ? [['Sl.No', 'Bill Reg No', 'Received Date', 'Company Name', 'Batch No', 'Invoice No', 'Invoice Date', 'Amount (₹)', 'Running Total (₹)', 'No. of Days']]
+    : [['Sl.No', 'Bill Reg No', 'Received Date', 'Company Name', 'Batch No', 'Invoice No', 'Invoice Date', 'Amount (₹)', 'Running Total (₹)', 'Section', 'No. of Days']];
+
+  const tableData = rows.map(r => {
+    const row = [
+      r.slNo,
+      r.billRegisterNo,
+      r.receivedDate,
+      formatCompanyName(r.companyName),
+      r.batchNo,
+      r.invoiceNo,
+      r.invoiceDate,
+      r.amount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+      r.runningTotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+    ];
+    if (!isStockOrRc) {
+      row.push(r.section && r.section !== '—' ? r.section : '—');
+    }
+    row.push(r.noOfDays);
+    return row;
+  });
 
   const totalSum = rows.length > 0 ? rows[rows.length - 1].runningTotal : 0;
-  tableData.push([
-    '',
-    '',
-    '',
-    'TOTAL CUMULATIVE AMOUNT',
-    '',
-    '',
-    '',
-    totalSum.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
-    totalSum.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
-    ''
-  ]);
+  const footerRow = isStockOrRc
+    ? ['', '', '', 'TOTAL CUMULATIVE AMOUNT', '', '', '', totalSum.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }), totalSum.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }), '']
+    : ['', '', '', 'TOTAL CUMULATIVE AMOUNT', '', '', '', totalSum.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }), totalSum.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }), '', ''];
+  tableData.push(footerRow);
 
   autoTable(doc, {
     startY: 18,
@@ -373,18 +415,31 @@ export const exportStandardBillsToPDF = (billsList, title = 'Bills Report', file
     theme: 'grid',
     headStyles: { fillColor: [30, 58, 138], textColor: 255, fontStyle: 'bold', fontSize: 8 },
     styles: { fontSize: 7.5, cellPadding: 2, font: 'Roboto' },
-    columnStyles: {
-      0: { cellWidth: 12, halign: 'center' },
-      1: { cellWidth: 24, halign: 'center' },
-      2: { cellWidth: 22, halign: 'center' },
-      3: { cellWidth: 50, halign: 'left' },
-      4: { cellWidth: 32, halign: 'center' },
-      5: { cellWidth: 24, halign: 'center' },
-      6: { cellWidth: 22, halign: 'center' },
-      7: { cellWidth: 28, halign: 'right' },
-      8: { cellWidth: 30, halign: 'right' },
-      9: { cellWidth: 18, halign: 'center' }
-    },
+    columnStyles: isStockOrRc
+      ? {
+          0: { cellWidth: 12, halign: 'center' },
+          1: { cellWidth: 26, halign: 'center' },
+          2: { cellWidth: 24, halign: 'center' },
+          3: { cellWidth: 56, halign: 'left' },
+          4: { cellWidth: 32, halign: 'center' },
+          5: { cellWidth: 24, halign: 'center' },
+          6: { cellWidth: 22, halign: 'center' },
+          7: { cellWidth: 28, halign: 'right' },
+          8: { cellWidth: 30, halign: 'right' },
+          9: { cellWidth: 16, halign: 'center' }
+        }
+      : {
+          0: { cellWidth: 12, halign: 'center' },
+          1: { cellWidth: 24, halign: 'center' },
+          2: { cellWidth: 22, halign: 'center' },
+          3: { cellWidth: 50, halign: 'left' },
+          4: { cellWidth: 32, halign: 'center' },
+          5: { cellWidth: 24, halign: 'center' },
+          6: { cellWidth: 22, halign: 'center' },
+          7: { cellWidth: 28, halign: 'right' },
+          8: { cellWidth: 30, halign: 'right' },
+          9: { cellWidth: 18, halign: 'center' }
+        },
     didParseCell: function(data) {
       if (data.row.index === tableData.length - 1) {
         data.cell.styles.fontStyle = 'bold';

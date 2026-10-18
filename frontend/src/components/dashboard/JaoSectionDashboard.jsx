@@ -121,10 +121,25 @@ export default function JaoSectionDashboard({
   const fetchAllHospitalTables = useCallback(async () => {
     setIsLoadingLive(true);
     try {
-      const endpoints = ['A1', 'A2', 'A3', 'A4', 'RC', 'OS', 'JAO'];
+      const stageSources = [
+        { key: 'BILLING_ENTRY', url: `${API_BASE_URL}/api/bills/registering` },
+        { key: 'SO-1', url: `${API_BASE_URL}/api/stock-officer-bills/officer/SO-1` },
+        { key: 'SO-2', url: `${API_BASE_URL}/api/stock-officer-bills/officer/SO-2` },
+        { key: 'SO-3', url: `${API_BASE_URL}/api/stock-officer-bills/officer/SO-3` },
+        { key: 'SO-4', url: `${API_BASE_URL}/api/stock-officer-bills/officer/SO-4` },
+        { key: 'SO-5', url: `${API_BASE_URL}/api/stock-officer-bills/officer/SO-5` },
+        { key: 'RC', url: `${API_BASE_URL}/api/assistant-tables/RC` },
+        { key: 'A1', url: `${API_BASE_URL}/api/assistant-tables/A1` },
+        { key: 'A2', url: `${API_BASE_URL}/api/assistant-tables/A2` },
+        { key: 'A3', url: `${API_BASE_URL}/api/assistant-tables/A3` },
+        { key: 'A4', url: `${API_BASE_URL}/api/assistant-tables/A4` },
+        { key: 'OS', url: `${API_BASE_URL}/api/assistant-tables/OS` },
+        { key: 'JAO', url: `${API_BASE_URL}/api/assistant-tables/JAO` }
+      ];
+
       const responses = await Promise.allSettled([
         fetch(`${API_BASE_URL}/api/bills/master?size=10000`).then(r => r.json()),
-        ...endpoints.map(ep => fetch(`${API_BASE_URL}/api/assistant-tables/${ep}`).then(r => r.json()))
+        ...stageSources.map(s => fetch(s.url).then(r => r.json()))
       ]);
 
       const masterRes = responses[0];
@@ -141,16 +156,17 @@ export default function JaoSectionDashboard({
         });
       });
 
-      endpoints.forEach((sec, idx) => {
+      stageSources.forEach((source, idx) => {
         const res = responses[idx + 1];
         if (res && res.status === 'fulfilled' && res.value) {
           const list = Array.isArray(res.value) ? res.value : (res.value.content || []);
           list.forEach(item => {
             combined.push({
               ...item,
-              currentStageTable: sec,
-              assistantTypeSource: item.assistantTypeSource || sec,
-              sourceAssistant: item.sourceAssistant || sec
+              currentStageTable: source.key,
+              targetOfficer: item.targetOfficer || (source.key.startsWith('SO-') ? source.key : item.targetOfficer),
+              assistantTypeSource: item.assistantTypeSource || source.key,
+              sourceAssistant: item.sourceAssistant || source.key
             });
           });
         }
@@ -178,6 +194,7 @@ export default function JaoSectionDashboard({
             pendingPaid: isPaid ? 'Paid' : (b.pendingPaid || prev.pendingPaid),
             status: isPaid ? 'PAID_CLOSED' : (b.status || prev.status),
             currentStageTable: isIncomingSection ? b.currentStageTable : prev.currentStageTable,
+            targetOfficer: b.targetOfficer || prev.targetOfficer,
             assistantTypeSource: isIncomingSection ? b.assistantTypeSource : prev.assistantTypeSource,
             sourceAssistant: isIncomingSection ? b.sourceAssistant : prev.sourceAssistant
           });
@@ -229,29 +246,49 @@ export default function JaoSectionDashboard({
   // Stage mapping helper for Pending Bills
   const getBillStage = (b) => {
     if (!b) return 'OTHER';
+    if (isBillPaid(b)) return 'PAID';
+
     const s = String(b.status || '').toUpperCase();
     const asst = String(b.assistantTypeSource || b.sourceAssistant || b.targetAssistant || '').toUpperCase();
     const tbl = String(b.currentStageTable || '').toUpperCase();
     const sub = String(b.subHead || '').toUpperCase();
+    const target = String(b.targetOfficer || b.targetStockOfficer || b.sourceStockOfficer || '').toUpperCase();
+    const stage = String(b.currentStage || '').toUpperCase();
 
-    if (s.includes('SO-1') || s.includes('SO_1')) return 'SO-1';
-    if (s.includes('SO-2') || s.includes('SO_2')) return 'SO-2';
-    if (s.includes('SO-3') || s.includes('SO_3')) return 'SO-3';
-    if (s.includes('SO-4') || s.includes('SO_4')) return 'SO-4';
-    if (s.includes('SO-5') || s.includes('SO_5')) return 'SO-5';
-    if (s === 'REGISTERING' || s === 'BILLING_ENTRY') return 'BILLING_ENTRY';
+    // 1. JAO Approver
+    if (tbl === 'JAO' || s.includes('JAO') || asst === 'JAO' || stage === 'JAO') return 'JAO';
 
-    // Prioritize RC if currently in RC table or routed to RC
-    if (tbl === 'RC' || asst === 'RC' || s.includes('RECORD_CLERK') || s.includes('RC')) return 'RC';
+    // 2. OS / Superintendent
+    if (tbl === 'OS' || s.includes('OS') || s.includes('SUPERINTENDENT') || asst === 'OS' || stage === 'OS' || stage === 'SUPERINTENDENT') return 'OS';
 
-    // Assistances
-    if (tbl === 'A2' || asst === 'A2' || asst === 'B2' || s.includes('A2') || s.includes('B2')) return 'B2';
-    if (tbl === 'A3' || asst === 'A3' || asst === 'B3' || s.includes('A3') || s.includes('B3')) return 'B3';
-    if (tbl === 'A4' || asst === 'A4' || asst === 'CMCHIS' || s.includes('CMCHIS') || s.includes('A4') || sub.includes('CMCHIS')) return 'CMCHIS';
-    if (tbl === 'A1' || asst === 'A1' || asst === 'B1' || s.includes('A1') || s.includes('B1')) return 'B1';
+    // 3. Assistant sections (B1/A1, B2/A2, B3/A3, CMCHIS/A4)
+    if (tbl === 'A4' || tbl === 'CMCHIS' || asst === 'A4' || asst === 'CMCHIS' || s.includes('CMCHIS') || s.includes('A4') || sub.includes('CMCHIS') || stage === 'CMCHIS' || stage === 'A4') return 'CMCHIS';
+    if (tbl === 'A3' || tbl === 'B3' || asst === 'A3' || asst === 'B3' || s.includes('A3') || s.includes('B3') || stage === 'A3' || stage === 'B3') return 'B3';
+    if (tbl === 'A2' || tbl === 'B2' || asst === 'A2' || asst === 'B2' || s.includes('A2') || s.includes('B2') || stage === 'A2' || stage === 'B2') return 'B2';
+    if (tbl === 'A1' || tbl === 'B1' || asst === 'A1' || asst === 'B1' || s.includes('A1') || s.includes('B1') || stage === 'A1' || stage === 'B1') return 'B1';
 
-    if (s.includes('OS') || s.includes('SUPERINTENDENT') || asst === 'OS' || tbl === 'OS') return 'OS';
-    if (s.includes('JAO') || asst === 'JAO' || tbl === 'JAO') return 'JAO';
+    // 4. Record Clerk
+    if (tbl === 'RC' || asst === 'RC' || s.includes('RECORD_CLERK') || s.includes('RC') || stage === 'RECORD_CLERK' || stage === 'RC') return 'RC';
+
+    // 5. Stock Officers (SO 1 to 5)
+    if (tbl === 'SO-1' || tbl === 'SO_1' || tbl === 'SO1' || target.includes('SO-1') || target.includes('SO_1') || target.includes('OFFICER-1') || target.includes('OFFICER 1') || s.includes('SO-1') || s.includes('SO_1') || stage.includes('SO-1') || stage.includes('SO_1')) return 'SO-1';
+    if (tbl === 'SO-2' || tbl === 'SO_2' || tbl === 'SO2' || target.includes('SO-2') || target.includes('SO_2') || target.includes('OFFICER-2') || target.includes('OFFICER 2') || s.includes('SO-2') || s.includes('SO_2') || stage.includes('SO-2') || stage.includes('SO_2')) return 'SO-2';
+    if (tbl === 'SO-3' || tbl === 'SO_3' || tbl === 'SO3' || target.includes('SO-3') || target.includes('SO_3') || target.includes('OFFICER-3') || target.includes('OFFICER 3') || s.includes('SO-3') || s.includes('SO_3') || stage.includes('SO-3') || stage.includes('SO_3')) return 'SO-3';
+    if (tbl === 'SO-4' || tbl === 'SO_4' || tbl === 'SO4' || target.includes('SO-4') || target.includes('SO_4') || target.includes('OFFICER-4') || target.includes('OFFICER 4') || s.includes('SO-4') || s.includes('SO_4') || stage.includes('SO-4') || stage.includes('SO_4')) return 'SO-4';
+    if (tbl === 'SO-5' || tbl === 'SO_5' || tbl === 'SO5' || target.includes('SO-5') || target.includes('SO_5') || target.includes('OFFICER-5') || target.includes('OFFICER 5') || s.includes('SO-5') || s.includes('SO_5') || stage.includes('SO-5') || stage.includes('SO_5')) return 'SO-5';
+
+    // 6. Billing Entry / Registering
+    if (tbl === 'BILLING_ENTRY' || stage === 'REGISTERING' || stage === 'BILLING_ENTRY' || s === 'REGISTERING' || s === 'BILLING_ENTRY') return 'BILLING_ENTRY';
+
+    // Fallbacks
+    if (target.includes('1')) return 'SO-1';
+    if (target.includes('2')) return 'SO-2';
+    if (target.includes('3')) return 'SO-3';
+    if (target.includes('4')) return 'SO-4';
+    if (target.includes('5')) return 'SO-5';
+
+    if (sub.includes('GAS') || sub.includes('OXYGEN')) return 'B2';
+    if (sub.includes('EQUIP') || sub.includes('LAB')) return 'B3';
 
     return 'B1'; // Default
   };

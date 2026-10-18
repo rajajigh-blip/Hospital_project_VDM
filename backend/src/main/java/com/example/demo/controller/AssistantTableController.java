@@ -261,6 +261,63 @@ public class AssistantTableController {
                 List<AssistantBaseTable> result = new java.util.ArrayList<>(map.values());
                 result.sort((x, y) -> Long.compare(y.getId() == null ? 0 : y.getId(), x.getId() == null ? 0 : x.getId()));
                 return ResponseEntity.ok(result);
+            } else if (assistantType != null && (assistantType.toUpperCase().startsWith("SO") || assistantType.toUpperCase().startsWith("STOCK"))) {
+                String officerNum = assistantType.replaceAll("\\D+", "");
+                String targetOfficer = "SO-" + (officerNum.isEmpty() ? "1" : officerNum);
+                List<StockOfficerBill> allPending = stockOfficerBillRepository.findByStatusOrderByCreatedAtDesc("PENDING");
+                
+                List<StockOfficerBill> filtered = allPending.stream().filter(bill -> {
+                    String target = bill.getTargetOfficer();
+                    if (target == null) return false;
+                    
+                    if (bill.getBillRegisterNo() != null) {
+                        Optional<NewBillDetail> nbOpt = newBillDetailRepository.findByBillRegisterNo(bill.getBillRegisterNo());
+                        if (nbOpt.isPresent()) {
+                            String st = nbOpt.get().getBillStatus();
+                            String stage = nbOpt.get().getCurrentStage();
+                            if ("REGISTERING".equalsIgnoreCase(st) || "REGISTERING".equalsIgnoreCase(stage) || "BILLING_ENTRY".equalsIgnoreCase(stage)) {
+                                return false;
+                            }
+                        }
+                    }
+
+                    if (target.equalsIgnoreCase(targetOfficer) || target.contains(targetOfficer) || targetOfficer.contains(target)) {
+                        return true;
+                    }
+                    
+                    if (!officerNum.isEmpty()) {
+                        String targetNum = target.replaceAll("\\D+", "");
+                        if (officerNum.equals(targetNum)) {
+                            return true;
+                        }
+                    }
+                    return false;
+                }).toList();
+
+                java.util.Map<String, StockOfficerBill> uniqueMap = new java.util.LinkedHashMap<>();
+                for (StockOfficerBill sob : filtered) {
+                    String inv = sob.getInvoiceNo() != null ? sob.getInvoiceNo().trim().toLowerCase() : "";
+                    String comp = sob.getCompanyNameAndAddress();
+                    String core = com.example.demo.service.NewBillDetailService.getCoreCompanyName(comp).toLowerCase();
+                    String key = core + "|" + inv;
+
+                    if (inv.isEmpty() || core.isEmpty()) {
+                        key = sob.getBillRegisterNo() != null ? sob.getBillRegisterNo() : String.valueOf(sob.getId());
+                    }
+
+                    if (!uniqueMap.containsKey(key)) {
+                        uniqueMap.put(key, sob);
+                    } else {
+                        StockOfficerBill existing = uniqueMap.get(key);
+                        if (sob.getId() > existing.getId()) {
+                            uniqueMap.put(key, sob);
+                        }
+                    }
+                }
+                return ResponseEntity.ok(new java.util.ArrayList<>(uniqueMap.values()));
+            } else if ("BILLING_ENTRY".equalsIgnoreCase(assistantType) || "REGISTERING".equalsIgnoreCase(assistantType)) {
+                List<NewBillDetail> registering = newBillDetailRepository.findByBillStatusOrderByIdDesc("REGISTERING");
+                return ResponseEntity.ok(registering);
             } else {
                 List<AssistantBaseTable> verifierList = new java.util.ArrayList<>();
                 

@@ -625,22 +625,22 @@ const StockOfficerDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => 
 
   const handleExportExcel = () => {
     const list = filteredBills && filteredBills.length > 0 ? filteredBills : bills;
-    exportStandardBillsToExcel(list, `Stock_Officer_${officerType}_Assigned_Bills.xlsx`, "Assigned Bills");
+    exportStandardBillsToExcel(list, `Stock_Officer_${officerType}_Assigned_Bills.xlsx`, "Assigned Bills", { hideSection: true, dashboardKey: officerType });
   };
 
   const handleExportPdf = () => {
     const list = filteredBills && filteredBills.length > 0 ? filteredBills : bills;
-    exportStandardBillsToPDF(list, `Stock Officer - ${officerType ? officerType.replace(/\D+/g, '') : '1'} Bills`, `Stock_Officer_${officerType}_Assigned_Bills.pdf`);
+    exportStandardBillsToPDF(list, `Stock Officer - ${officerType ? officerType.replace(/\D+/g, '') : '1'} Bills`, `Stock_Officer_${officerType}_Assigned_Bills.pdf`, { hideSection: true, dashboardKey: officerType });
   };
 
   const handleDuplicateExcelDownload = () => {
     const allDuplicateBills = duplicateGroups.flatMap(g => g.bills);
-    exportStandardBillsToExcel(allDuplicateBills, `Duplicate_Bills_Report_${duplicateGroups.length}_Groups.xlsx`, "Duplicate Bills");
+    exportStandardBillsToExcel(allDuplicateBills, `Duplicate_Bills_Report_${duplicateGroups.length}_Groups.xlsx`, "Duplicate Bills", { hideSection: true, dashboardKey: officerType });
   };
 
   const handleDuplicatePdfDownload = () => {
     const allDuplicateBills = duplicateGroups.flatMap(g => g.bills);
-    exportStandardBillsToPDF(allDuplicateBills, `Stock Officer Duplicate Bills (${duplicateGroups.length} Groups)`, `Stock_Officer_Duplicate_Bills_${duplicateGroups.length}_Groups.pdf`);
+    exportStandardBillsToPDF(allDuplicateBills, `Stock Officer Duplicate Bills (${duplicateGroups.length} Groups)`, `Stock_Officer_Duplicate_Bills_${duplicateGroups.length}_Groups.pdf`, { hideSection: true, dashboardKey: officerType });
   };
 
   const handleDeleteAllDuplicates = () => {

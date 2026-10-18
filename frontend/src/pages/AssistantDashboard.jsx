@@ -2729,7 +2729,10 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
 
   const handleExportExcel = () => {
     const list = filteredBills && filteredBills.length > 0 ? filteredBills : bills;
-    exportStandardBillsToExcel(list, `Assistant_${assistantType}_Bills_Report.xlsx`, `Assistant_${assistantType}`);
+    exportStandardBillsToExcel(list, `Assistant_${assistantType}_Bills_Report.xlsx`, `Assistant_${assistantType}`, {
+      hideSection: isRc || assistantType === 'RC',
+      dashboardKey: assistantType
+    });
   };
 
   const calculatePendingDays = (billOrInvoiceDate, fallbackReceivedDate) => {
@@ -3448,7 +3451,10 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
 
   const handleExportPendingReport = () => {
     const pendingBillsList = bills.filter(b => b.pendingPaid !== 'Paid' && b.pendingPaid !== 'paid');
-    exportStandardBillsToExcel(pendingBillsList, `Assistant_${assistantType}_Pending_Report.xlsx`, `Pending_${assistantType}`);
+    exportStandardBillsToExcel(pendingBillsList, `Assistant_${assistantType}_Pending_Report.xlsx`, `Pending_${assistantType}`, {
+      hideSection: isRc || assistantType === 'RC',
+      dashboardKey: assistantType
+    });
   };
 
     const openBulkEditModal = () => {

@@ -181,7 +181,14 @@ export default function ReceivedBillsSection({
   // Excel Download function
   const handleExportExcel = () => {
     const safeTitle = dashboardTitle.replace(/[^a-zA-Z0-9]/g, '_');
-    exportStandardBillsToExcel(filteredAndSortedBills, `${safeTitle}_Received_Bills.xlsx`, "Received Bills");
+    const isStockOrRc = String(dashboardKey || dashboardTitle || '').toUpperCase().includes('STOCK') ||
+                        String(dashboardKey || dashboardTitle || '').toUpperCase().includes('SO') ||
+                        String(dashboardKey || dashboardTitle || '').toUpperCase().includes('RECORD') ||
+                        String(dashboardKey || dashboardTitle || '').toUpperCase().includes('RC');
+    exportStandardBillsToExcel(filteredAndSortedBills, `${safeTitle}_Received_Bills.xlsx`, "Received Bills", {
+      hideSection: isStockOrRc,
+      dashboardKey: dashboardKey
+    });
   };
 
   // Print function
