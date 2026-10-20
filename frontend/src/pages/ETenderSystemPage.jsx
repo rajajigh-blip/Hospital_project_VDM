@@ -286,15 +286,49 @@ export default function ETenderSystemPage() {
 
   // WMO New Requirement Form State
   const [wmoTitle, setWmoTitle] = useState('');
-  const [wmoCategory, setWmoCategory] = useState('Medicine Procurement');
   const [wmoWardName, setWmoWardName] = useState('');
+  const [wmoDoctorName, setWmoDoctorName] = useState('');
+  const [wmoCategory, setWmoCategory] = useState('Medicine Procurement (மருந்துகள் கொள்முதல்)');
+  const [showCategoryList, setShowCategoryList] = useState(false);
+  const [generatedSeqNo, setGeneratedSeqNo] = useState(126);
+  const [generatedAutoNo, setGeneratedAutoNo] = useState('');
+  const [wmoUploadedFile, setWmoUploadedFile] = useState(null);
+  const wmoFileInputRef = useRef(null);
   const [wmoRows, setWmoRows] = useState([
-    { itemName: 'Paracetamol Tablets IP 500mg (10×10)', unit: 'Box', availableStock: 120, requiredQty: 200, tnmscRate: 18.5, marketRate: 24.0 },
+    { batchNo: 'B-126-01', itemName: 'Paracetamol Tablets IP 500mg (10×10)', unit: 'Box', availableStock: 120, requiredQty: 200, tnmscRate: 18.5, marketRate: 24.0 },
   ]);
   const [selectedTenderId, setSelectedTenderId] = useState(tenders[0]?.id || '');
 
+  // Helper: Format R.No:126/Ward Name/2026 Dated:20.10.2026
+  const getFormattedRefLine = (seqNum, wardStr) => {
+    const now = new Date();
+    const dd = String(now.getDate()).padStart(2, '0');
+    const mm = String(now.getMonth() + 1).padStart(2, '0');
+    const yyyy = now.getFullYear();
+    const wName = (wardStr || '').trim() || 'Ward Name';
+    return `R.No:${seqNum || 126}/${wName}/${yyyy} Dated:${dd}.${mm}.${yyyy}`;
+  };
+
+  const CATEGORY_OPTIONS = [
+    'Medicine Procurement (மருந்துகள் கொள்முதல்)',
+    'Medical Equipment Repair (மருத்துவ உபகரணங்கள் பழுதுநீக்கம்)',
+    'Electrical Equipment Repair (மின் சாதனங்கள் பழுதுநீக்கம்)',
+    'Pipeline Repair (பைப் லைன் சரிசெய்தல்)',
+  ];
+
+  // Normalize category string to one of the 4 keys or custom
+  const resolveCategoryKey = (val) => {
+    const v = (val || '').toLowerCase();
+    if (v.includes('medical equipment') || v.includes('மருத்துவ உபகரண')) return 'Medical Equipment Repair';
+    if (v.includes('electrical') || v.includes('மின் சாதன')) return 'Electrical Equipment Repair';
+    if (v.includes('pipeline') || v.includes('பைப் லைன்')) return 'Pipeline Repair';
+    if (v.includes('medicine') || v.includes('மருந்து') || !v.trim()) return 'Medicine Procurement';
+    return 'CUSTOM';
+  };
+
   // Helper: Generate Official Tamil Letter Data for the 4 Categories
   const getOfficialLetterDetails = (categoryValue, rowsList) => {
+    const catKey = resolveCategoryKey(categoryValue);
     const validRows = (rowsList || []).filter((r) => r.itemName && r.itemName.trim() !== '');
     const defaultFallbacks = {
       'Medicine Procurement': ['Paracetamol Tablets IP 500mg (10×10)', 'Amoxicillin Capsules IP 500mg'],
@@ -302,7 +336,7 @@ export default function ETenderSystemPage() {
       'Electrical Equipment Repair': ['AC', 'Refrigerator'],
       'Pipeline Repair': ['Water Supply Pipe Line', 'Drainage Pipe Line'],
     };
-    const fallbackPair = defaultFallbacks[categoryValue] || defaultFallbacks['Medicine Procurement'];
+    const fallbackPair = defaultFallbacks[catKey] || defaultFallbacks['Medicine Procurement'];
 
     let itemPairText = '';
     if (validRows.length >= 2) {
@@ -317,15 +351,16 @@ export default function ETenderSystemPage() {
       validRows.length > 0
         ? validRows.map((r, idx) => ({
             slNo: idx + 1,
+            batchNo: r.batchNo || `B-${generatedSeqNo || 126}-${String(idx + 1).padStart(2, '0')}`,
             itemName: r.itemName.trim(),
             requiredQty: `${r.requiredQty || 1} ${r.unit || 'Nos'}`,
           }))
         : [
-            { slNo: 1, itemName: fallbackPair[0], requiredQty: categoryValue === 'Medicine Procurement' ? '200 Box' : categoryValue === 'Pipeline Repair' ? '1 Job' : '1 No' },
-            { slNo: 2, itemName: fallbackPair[1], requiredQty: categoryValue === 'Medicine Procurement' ? '100 Box' : categoryValue === 'Pipeline Repair' ? '1 Job' : '1 No' },
+            { slNo: 1, batchNo: `B-${generatedSeqNo || 126}-01`, itemName: fallbackPair[0], requiredQty: catKey === 'Medicine Procurement' ? '200 Box' : catKey === 'Pipeline Repair' ? '1 Job' : '1 No' },
+            { slNo: 2, batchNo: `B-${generatedSeqNo || 126}-02`, itemName: fallbackPair[1], requiredQty: catKey === 'Medicine Procurement' ? '100 Box' : catKey === 'Pipeline Repair' ? '1 Job' : '1 No' },
           ];
 
-    if (categoryValue === 'Medical Equipment Repair') {
+    if (catKey === 'Medical Equipment Repair') {
       return {
         badgeTitle: '2. மருத்துவ உபகரணங்கள் பழுதுநீக்கம் கடிதம்',
         badgeBg: '#dcfce7',
@@ -340,7 +375,7 @@ export default function ETenderSystemPage() {
       };
     }
 
-    if (categoryValue === 'Electrical Equipment Repair') {
+    if (catKey === 'Electrical Equipment Repair') {
       return {
         badgeTitle: '3. மின் சாதனங்கள் பழுதுநீக்கம் கடிதம்',
         badgeBg: '#fef3c7',
@@ -355,7 +390,7 @@ export default function ETenderSystemPage() {
       };
     }
 
-    if (categoryValue === 'Pipeline Repair') {
+    if (catKey === 'Pipeline Repair') {
       return {
         badgeTitle: '4. பைப் லைன் சரிசெய்தல் கடிதம்',
         badgeBg: '#fce7f3',
@@ -366,6 +401,20 @@ export default function ETenderSystemPage() {
           `எனவே, மருத்துவமனை சுகாதாரம் மற்றும் நோயாளிகளின் நலன் கருதி, கீழ்க்காணும் பைப் லைன் தொடர்பான பழுதுகளை உடனடியாகச் சரிசெய்து தருமாறு பணிவுடன் கேட்டுக்கொள்கிறேன்.`,
         ],
         attachmentLabel: 'பைப் லைன் பழுதுகள் மற்றும் தேவையான பொருட்களின் பட்டியல்.',
+        tableRows,
+      };
+    }
+
+    if (catKey === 'CUSTOM') {
+      return {
+        badgeTitle: `${categoryValue} கடிதம்`,
+        badgeBg: '#e0e7ff',
+        badgeColor: '#1e1b4b',
+        subject: `அரசு மருத்துவமனை, விருத்தாசலம் – ${itemPairText} உள்ளிட்ட (${categoryValue}) தேவைகளை நிறைவேற்றக் கோருதல் – தொடர்பாக.`,
+        paragraphs: [
+          `அரசு மருத்துவமனை, விருத்தாசலம் – எமது வார்டில் நோயாளிகளின் சிகிச்சை மற்றும் வார்டுப் பயன்பாட்டிற்காகத் தேவைப்படும் ${itemPairText} உள்ளிட்ட (${categoryValue}) பணிகள் / பொருட்களை விரைந்து ஏற்பாடு செய்து தருமாறு பணிவுடன் கேட்டுக்கொள்கிறேன்.`,
+        ],
+        attachmentLabel: 'தேவையான பொருட்களின் பட்டியல்.',
         tableRows,
       };
     }
@@ -388,6 +437,8 @@ export default function ETenderSystemPage() {
   const handleDownloadLetter = () => {
     const letter = getOfficialLetterDetails(wmoCategory, wmoRows);
     const wardLine = wmoWardName.trim() ? wmoWardName.trim() : '________________________';
+    const doctorLine = wmoDoctorName.trim() ? wmoDoctorName.trim() : '________________________';
+    const refDateLine = getFormattedRefLine(generatedSeqNo, wmoWardName);
     const htmlContent = `<!DOCTYPE html>
 <html lang="ta">
 <head>
@@ -443,10 +494,24 @@ export default function ETenderSystemPage() {
       font-weight: 800;
       margin-bottom: 4px;
     }
+    .salutation-row {
+      display: flex;
+      align-items: baseline;
+      gap: 16px;
+      margin: 12px 0 12px 0;
+    }
     .salutation {
       font-weight: 800;
       font-size: 14px;
-      margin: 12px 0 8px 0;
+    }
+    .ref-line {
+      flex: 1;
+      text-align: center;
+      font-weight: 800;
+      font-size: 14px;
+      color: #b91c1c;
+      border-bottom: 1.5px solid #16a34a;
+      padding-bottom: 2px;
     }
     .subject {
       margin-left: 28px;
@@ -526,7 +591,7 @@ export default function ETenderSystemPage() {
     <div class="addr-grid">
       <div class="addr-box">
         <div class="addr-heading">அனுப்புநர்,</div>
-        <div>மருத்துவ அலுவலர்,</div>
+        <div>மருத்துவ அலுவலர்: ${doctorLine}</div>
         <div>வார்டு பெயர்: ${wardLine}</div>
         <div>அரசு மருத்துவமனை,</div>
         <div>விருத்தாசலம், கடலூர் மாவட்டம்.</div>
@@ -539,7 +604,10 @@ export default function ETenderSystemPage() {
       </div>
     </div>
 
-    <div class="salutation">ஐயா,</div>
+    <div class="salutation-row">
+      <span class="salutation">ஐயா,</span>
+      <span class="ref-line">${refDateLine}</span>
+    </div>
 
     <div class="subject">
       பொருள்: ${letter.subject}
@@ -547,15 +615,16 @@ export default function ETenderSystemPage() {
 
     ${letter.paragraphs.map((p) => `<div class="body-para">${p}</div>`).join('')}
 
-    <div class="attach-line"><strong>இணைப்பு:</strong> ${letter.attachmentLabel}</div>
+    <div class="attach-line"><strong>இணைப்பு:</strong> ${letter.attachmentLabel}${wmoUploadedFile ? ` (Uploaded File: ${wmoUploadedFile.name})` : ''}</div>
 
     <div class="bottom-layout">
       <table class="items-table">
         <thead>
           <tr>
-            <th style="width: 60px;">Sl. No.</th>
+            <th style="width: 55px;">Sl. No.</th>
+            <th style="width: 95px;">Batch No</th>
             <th>Name of the Items</th>
-            <th style="width: 120px;">Required Qty</th>
+            <th style="width: 110px;">Required Qty</th>
           </tr>
         </thead>
         <tbody>
@@ -563,6 +632,7 @@ export default function ETenderSystemPage() {
             .map(
               (row) => `<tr>
             <td style="text-align: center; font-weight: 700;">${row.slNo}</td>
+            <td style="text-align: center; font-weight: 700; color: #b91c1c;">${row.batchNo}</td>
             <td style="font-weight: 600;">${row.itemName}</td>
             <td style="text-align: center; font-weight: 700;">${row.requiredQty}</td>
           </tr>`
@@ -573,7 +643,7 @@ export default function ETenderSystemPage() {
 
       <div class="sign-block">
         <div>இப்படிக்கு,</div>
-        <div style="margin-top: 24px;">மருத்துவ அலுவலர்,</div>
+        <div style="margin-top: 24px;">மருத்துவ அலுவலர்: ${doctorLine}</div>
         <div style="margin-top: 4px;">வார்டு பெயர்: ${wardLine}</div>
       </div>
     </div>
@@ -684,12 +754,15 @@ export default function ETenderSystemPage() {
 
   const activeTender = tenders.find((t) => t.id === selectedTenderId) || tenders[0] || null;
 
-  // Create Requirement (Step 1 - WMO)
+  // Create / Save Requirement & Generate Auto Number (Step 1 - WMO)
   const handleCreateRequirement = (e) => {
     e.preventDefault();
-    if (!wmoTitle.trim()) return;
-    const count = tenders.length + 1;
-    const fileNo = `GHVDM/TND/2026/${String(count).padStart(3, '0')}`;
+    const seqNum = 125 + tenders.length;
+    const formattedRef = getFormattedRefLine(seqNum, wmoWardName);
+    const autoTitle = wmoWardName.trim()
+      ? `${wmoWardName.trim()} – ${wmoCategory}`
+      : wmoTitle.trim() || `${wmoCategory} Requirement`;
+
     const newItems = wmoRows.map((r, idx) => ({
       id: `ti-${Date.now()}-${idx}`,
       itemName: r.itemName,
@@ -717,8 +790,11 @@ export default function ETenderSystemPage() {
 
     const newTender = {
       id: `tnd-${Date.now()}`,
-      tenderFileNo: fileNo,
-      title: wmoTitle,
+      tenderFileNo: formattedRef,
+      title: autoTitle,
+      wardName: wmoWardName.trim(),
+      doctorName: wmoDoctorName.trim(),
+      uploadedFileName: wmoUploadedFile?.name || '',
       category: wmoCategory,
       status: 'PENDING_CMO',
       createdAt: new Date().toISOString(),
@@ -728,6 +804,8 @@ export default function ETenderSystemPage() {
       purchaseOrder: null,
     };
 
+    setGeneratedSeqNo(seqNum);
+    setGeneratedAutoNo(formattedRef);
     setTenders([newTender, ...tenders]);
     setSelectedTenderId(newTender.id);
     setEmailLogs([
@@ -736,13 +814,12 @@ export default function ETenderSystemPage() {
         sentAt: new Date().toLocaleString(),
         event: 'WMO_REQUEST',
         to: 'ghvdmpharmacist@gmail.com, viruthachalamgh@gmail.com',
-        subject: `[GHVDM New Requirement] ${fileNo} - ${wmoTitle}`,
+        subject: `[GHVDM New Requirement] ${formattedRef} - ${autoTitle}`,
         status: 'SENT',
       },
       ...emailLogs,
     ]);
-    setWmoTitle('');
-    showToast(`Requirement ${fileNo} created & emailed to ghvdmpharmacist@gmail.com and viruthachalamgh@gmail.com!`);
+    showToast(`Saved! Auto Number Generated: ${formattedRef}`);
   };
 
   // Workflow Status Update Helper
@@ -2207,6 +2284,9 @@ export default function ETenderSystemPage() {
             {activeView === 'WARD_MO' && (() => {
               const currentLetter = getOfficialLetterDetails(wmoCategory, wmoRows);
               const wardDisplay = wmoWardName.trim() ? wmoWardName.trim() : '________________________';
+              const doctorDisplay = wmoDoctorName.trim() ? wmoDoctorName.trim() : '________________________';
+              const catKey = resolveCategoryKey(wmoCategory);
+              const liveRefLine = getFormattedRefLine(generatedSeqNo, wmoWardName);
               return (
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: '1.25rem' }}>
                   <form onSubmit={handleCreateRequirement} style={{ backgroundColor: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: '12px', padding: '1.25rem' }}>
@@ -2214,6 +2294,48 @@ export default function ETenderSystemPage() {
                       <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: '800', color: '#0f172a' }}>
                         New Medicine / Equipment Repair Requirement Entry
                       </h3>
+
+                      {/* Center: Upload File: pdf/Image */}
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                        <input
+                          ref={wmoFileInputRef}
+                          type="file"
+                          accept=".pdf,image/*"
+                          style={{ display: 'none' }}
+                          onChange={(e) => {
+                            const file = e.target.files?.[0];
+                            if (file) {
+                              setWmoUploadedFile(file);
+                              showToast(`Uploaded: ${file.name}`);
+                            }
+                          }}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => wmoFileInputRef.current?.click()}
+                          style={{
+                            backgroundColor: '#ffffff',
+                            color: '#b91c1c',
+                            border: '2px solid #dc2626',
+                            borderRadius: '8px',
+                            padding: '0.45rem 1rem',
+                            fontSize: '0.82rem',
+                            fontWeight: '800',
+                            cursor: 'pointer',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '0.4rem',
+                          }}
+                        >
+                          <FileText size={15} /> Upload File: pdf/Image
+                        </button>
+                        {wmoUploadedFile && (
+                          <span style={{ fontSize: '0.76rem', fontWeight: '700', color: '#15803d', backgroundColor: '#dcfce7', padding: '4px 8px', borderRadius: '6px', border: '1px solid #86efac' }}>
+                            ✓ {wmoUploadedFile.name}
+                          </span>
+                        )}
+                      </div>
+
                       <button
                         type="button"
                         onClick={handleDownloadLetter}
@@ -2236,30 +2358,141 @@ export default function ETenderSystemPage() {
                       </button>
                     </div>
 
-                    <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '1rem', marginBottom: '1rem' }}>
+                    {/* Top 3 Fields: Ward Name, Doctor Name, and Category (List Box + Typing) */}
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '1rem', marginBottom: '1rem' }}>
                       <div>
-                        <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: '700', marginBottom: '4px' }}>Tender Title *</label>
+                        <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: '700', marginBottom: '4px', color: '#0f172a' }}>
+                          Ward Name *
+                        </label>
                         <input
                           type="text"
                           required
-                          placeholder="e.g. Ward Emergency IV Fluids & Dialysis Consumables"
-                          value={wmoTitle}
-                          onChange={(e) => setWmoTitle(e.target.value)}
-                          style={{ width: '100%', padding: '0.55rem', borderRadius: '8px', border: '1px solid #cbd5e1', boxSizing: 'border-box' }}
+                          placeholder="Ward Name (வார்டு பெயர்)"
+                          value={wmoWardName}
+                          onChange={(e) => setWmoWardName(e.target.value)}
+                          style={{ width: '100%', padding: '0.55rem', borderRadius: '8px', border: '1px solid #cbd5e1', boxSizing: 'border-box', fontWeight: '600' }}
                         />
                       </div>
+
                       <div>
-                        <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: '700', marginBottom: '4px' }}>Category *</label>
-                        <select
-                          value={wmoCategory}
-                          onChange={(e) => setWmoCategory(e.target.value)}
-                          style={{ width: '100%', padding: '0.55rem', borderRadius: '8px', border: '1px solid #cbd5e1', fontWeight: '700' }}
-                        >
-                          <option value="Medicine Procurement">Medicine Procurement (மருந்துகள் கொள்முதல்)</option>
-                          <option value="Medical Equipment Repair">Medical Equipment Repair (மருத்துவ உபகரணங்கள் பழுதுநீக்கம்)</option>
-                          <option value="Electrical Equipment Repair">Electrical Equipment Repair (மின் சாதனங்கள் பழுதுநீக்கம்)</option>
-                          <option value="Pipeline Repair">Pipeline Repair (பைப் லைன் சரிசெய்தல்)</option>
-                        </select>
+                        <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: '700', marginBottom: '4px', color: '#0f172a' }}>
+                          Doctor Name *
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          placeholder="Doctor Name (மருத்துவ அலுவலர் பெயர்)"
+                          value={wmoDoctorName}
+                          onChange={(e) => setWmoDoctorName(e.target.value)}
+                          style={{ width: '100%', padding: '0.55rem', borderRadius: '8px', border: '1px solid #cbd5e1', boxSizing: 'border-box', fontWeight: '600' }}
+                        />
+                      </div>
+
+                      <div style={{ position: 'relative' }}>
+                        <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: '700', marginBottom: '4px', color: '#0f172a' }}>
+                          Category * <span style={{ fontSize: '0.7rem', color: '#64748b', fontWeight: '600' }}>(Select or Type)</span>
+                        </label>
+                        <div style={{ display: 'flex', position: 'relative' }}>
+                          <input
+                            type="text"
+                            required
+                            list="wmo-category-datalist"
+                            placeholder="Select from list or type category..."
+                            value={wmoCategory}
+                            onChange={(e) => setWmoCategory(e.target.value)}
+                            onFocus={() => setShowCategoryList(true)}
+                            style={{
+                              width: '100%',
+                              padding: '0.55rem 2.2rem 0.55rem 0.65rem',
+                              borderRadius: '8px',
+                              border: '1px solid #cbd5e1',
+                              boxSizing: 'border-box',
+                              fontWeight: '700',
+                              backgroundColor: '#ffffff',
+                            }}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowCategoryList(!showCategoryList)}
+                            title="Show Category List"
+                            style={{
+                              position: 'absolute',
+                              right: '4px',
+                              top: '4px',
+                              bottom: '4px',
+                              width: '30px',
+                              border: 'none',
+                              background: '#f1f5f9',
+                              borderRadius: '6px',
+                              cursor: 'pointer',
+                              fontWeight: '900',
+                              color: '#334155',
+                              fontSize: '0.75rem',
+                            }}
+                          >
+                            ▼
+                          </button>
+                          <datalist id="wmo-category-datalist">
+                            {CATEGORY_OPTIONS.map((opt) => (
+                              <option key={opt} value={opt} />
+                            ))}
+                          </datalist>
+                        </div>
+
+                        {showCategoryList && (
+                          <div
+                            style={{
+                              position: 'absolute',
+                              top: '100%',
+                              left: 0,
+                              right: 0,
+                              zIndex: 50,
+                              backgroundColor: '#ffffff',
+                              border: '1px solid #94a3b8',
+                              borderRadius: '8px',
+                              marginTop: '4px',
+                              boxShadow: '0 8px 20px rgba(0,0,0,0.14)',
+                              overflow: 'hidden',
+                            }}
+                          >
+                            {CATEGORY_OPTIONS.map((opt) => (
+                              <div
+                                key={opt}
+                                onClick={() => {
+                                  setWmoCategory(opt);
+                                  setShowCategoryList(false);
+                                }}
+                                style={{
+                                  padding: '0.55rem 0.75rem',
+                                  fontSize: '0.8rem',
+                                  fontWeight: wmoCategory === opt ? '800' : '600',
+                                  backgroundColor: wmoCategory === opt ? '#eff6ff' : '#ffffff',
+                                  color: wmoCategory === opt ? '#1d4ed8' : '#0f172a',
+                                  borderBottom: '1px solid #f1f5f9',
+                                  cursor: 'pointer',
+                                }}
+                              >
+                                {opt}
+                              </div>
+                            ))}
+                            <div
+                              onClick={() => {
+                                setWmoCategory('');
+                                setShowCategoryList(false);
+                              }}
+                              style={{
+                                padding: '0.45rem 0.75rem',
+                                fontSize: '0.75rem',
+                                fontWeight: '700',
+                                backgroundColor: '#f8fafc',
+                                color: '#475569',
+                                cursor: 'pointer',
+                              }}
+                            >
+                              ✎ Clear & Type Custom Category...
+                            </div>
+                          </div>
+                        )}
                       </div>
                     </div>
 
@@ -2267,6 +2500,7 @@ export default function ETenderSystemPage() {
                       <thead>
                         <tr style={{ backgroundColor: '#e2e8f0', textAlign: 'left' }}>
                           <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '65px', textAlign: 'center' }}>Sl. No.</th>
+                          <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '125px', textAlign: 'center', color: '#b91c1c' }}>Batch No</th>
                           <th style={{ padding: '8px', border: '1px solid #cbd5e1' }}>Item Name</th>
                           <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '95px' }}>Unit</th>
                           <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '120px' }}>Available Stock</th>
@@ -2278,87 +2512,103 @@ export default function ETenderSystemPage() {
                         </tr>
                       </thead>
                       <tbody>
-                        {wmoRows.map((r, i) => (
-                          <tr key={i}>
-                            <td style={{ padding: '6px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800', color: '#0f172a', backgroundColor: '#f8fafc' }}>
-                              {i + 1}
-                            </td>
-                            <td style={{ padding: '6px', border: '1px solid #cbd5e1' }}>
-                              <input
-                                type="text"
-                                placeholder={`Enter Item ${i + 1} Name`}
-                                value={r.itemName}
-                                onChange={(e) => {
-                                  const copy = [...wmoRows];
-                                  copy[i].itemName = e.target.value;
-                                  setWmoRows(copy);
-                                }}
-                                style={{ width: '100%', padding: '4px 6px', border: '1px solid #cbd5e1', borderRadius: '4px', boxSizing: 'border-box' }}
-                              />
-                            </td>
-                            <td style={{ padding: '6px', border: '1px solid #cbd5e1' }}>
-                              <input
-                                type="text"
-                                value={r.unit}
-                                onChange={(e) => {
-                                  const copy = [...wmoRows];
-                                  copy[i].unit = e.target.value;
-                                  setWmoRows(copy);
-                                }}
-                                style={{ width: '100%', padding: '4px 6px', border: '1px solid #cbd5e1', borderRadius: '4px', boxSizing: 'border-box' }}
-                              />
-                            </td>
-                            <td style={{ padding: '6px', border: '1px solid #cbd5e1' }}>
-                              <input
-                                type="number"
-                                value={r.availableStock}
-                                onChange={(e) => {
-                                  const copy = [...wmoRows];
-                                  copy[i].availableStock = e.target.value;
-                                  setWmoRows(copy);
-                                }}
-                                style={{ width: '100%', padding: '4px 6px', border: '1px solid #cbd5e1', borderRadius: '4px', boxSizing: 'border-box' }}
-                              />
-                            </td>
-                            <td style={{ padding: '6px', border: '1px solid #cbd5e1' }}>
-                              <input
-                                type="number"
-                                value={r.requiredQty}
-                                onChange={(e) => {
-                                  const copy = [...wmoRows];
-                                  copy[i].requiredQty = e.target.value;
-                                  setWmoRows(copy);
-                                }}
-                                style={{ width: '100%', padding: '4px 6px', border: '1px solid #cbd5e1', borderRadius: '4px', boxSizing: 'border-box' }}
-                              />
-                            </td>
-                            <td style={{ padding: '6px', border: '1px solid #cbd5e1' }}>
-                              <input
-                                type="number"
-                                step="0.01"
-                                value={r.tnmscRate}
-                                onChange={(e) => {
-                                  const copy = [...wmoRows];
-                                  copy[i].tnmscRate = e.target.value;
-                                  setWmoRows(copy);
-                                }}
-                                style={{ width: '100%', padding: '4px 6px', border: '1px solid #cbd5e1', borderRadius: '4px', boxSizing: 'border-box' }}
-                              />
-                            </td>
-                            {wmoRows.length > 1 && (
-                              <td style={{ padding: '6px', border: '1px solid #cbd5e1', textAlign: 'center' }}>
-                                <button
-                                  type="button"
-                                  onClick={() => setWmoRows(wmoRows.filter((_, idx) => idx !== i))}
-                                  title="Remove Row"
-                                  style={{ background: 'none', border: 'none', color: '#dc2626', cursor: 'pointer', padding: '2px' }}
-                                >
-                                  <Trash2 size={15} />
-                                </button>
+                        {wmoRows.map((r, i) => {
+                          const autoBatch = r.batchNo || `B-${generatedSeqNo}-${String(i + 1).padStart(2, '0')}`;
+                          return (
+                            <tr key={i}>
+                              <td style={{ padding: '6px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800', color: '#0f172a', backgroundColor: '#f8fafc' }}>
+                                {i + 1}
                               </td>
-                            )}
-                          </tr>
-                        ))}
+                              <td style={{ padding: '6px', border: '1px solid #cbd5e1', backgroundColor: '#fef2f2' }}>
+                                <input
+                                  type="text"
+                                  value={autoBatch}
+                                  onChange={(e) => {
+                                    const copy = [...wmoRows];
+                                    copy[i].batchNo = e.target.value;
+                                    setWmoRows(copy);
+                                  }}
+                                  title="Auto-generated Batch No"
+                                  style={{ width: '100%', padding: '4px 6px', border: '1px solid #fca5a5', borderRadius: '4px', boxSizing: 'border-box', fontWeight: '800', color: '#b91c1c', textAlign: 'center', backgroundColor: '#fff' }}
+                                />
+                              </td>
+                              <td style={{ padding: '6px', border: '1px solid #cbd5e1' }}>
+                                <input
+                                  type="text"
+                                  placeholder={`Enter Item ${i + 1} Name`}
+                                  value={r.itemName}
+                                  onChange={(e) => {
+                                    const copy = [...wmoRows];
+                                    copy[i].itemName = e.target.value;
+                                    setWmoRows(copy);
+                                  }}
+                                  style={{ width: '100%', padding: '4px 6px', border: '1px solid #cbd5e1', borderRadius: '4px', boxSizing: 'border-box' }}
+                                />
+                              </td>
+                              <td style={{ padding: '6px', border: '1px solid #cbd5e1' }}>
+                                <input
+                                  type="text"
+                                  value={r.unit}
+                                  onChange={(e) => {
+                                    const copy = [...wmoRows];
+                                    copy[i].unit = e.target.value;
+                                    setWmoRows(copy);
+                                  }}
+                                  style={{ width: '100%', padding: '4px 6px', border: '1px solid #cbd5e1', borderRadius: '4px', boxSizing: 'border-box' }}
+                                />
+                              </td>
+                              <td style={{ padding: '6px', border: '1px solid #cbd5e1' }}>
+                                <input
+                                  type="number"
+                                  value={r.availableStock}
+                                  onChange={(e) => {
+                                    const copy = [...wmoRows];
+                                    copy[i].availableStock = e.target.value;
+                                    setWmoRows(copy);
+                                  }}
+                                  style={{ width: '100%', padding: '4px 6px', border: '1px solid #cbd5e1', borderRadius: '4px', boxSizing: 'border-box' }}
+                                />
+                              </td>
+                              <td style={{ padding: '6px', border: '1px solid #cbd5e1' }}>
+                                <input
+                                  type="number"
+                                  value={r.requiredQty}
+                                  onChange={(e) => {
+                                    const copy = [...wmoRows];
+                                    copy[i].requiredQty = e.target.value;
+                                    setWmoRows(copy);
+                                  }}
+                                  style={{ width: '100%', padding: '4px 6px', border: '1px solid #cbd5e1', borderRadius: '4px', boxSizing: 'border-box' }}
+                                />
+                              </td>
+                              <td style={{ padding: '6px', border: '1px solid #cbd5e1' }}>
+                                <input
+                                  type="number"
+                                  step="0.01"
+                                  value={r.tnmscRate}
+                                  onChange={(e) => {
+                                    const copy = [...wmoRows];
+                                    copy[i].tnmscRate = e.target.value;
+                                    setWmoRows(copy);
+                                  }}
+                                  style={{ width: '100%', padding: '4px 6px', border: '1px solid #cbd5e1', borderRadius: '4px', boxSizing: 'border-box' }}
+                                />
+                              </td>
+                              {wmoRows.length > 1 && (
+                                <td style={{ padding: '6px', border: '1px solid #cbd5e1', textAlign: 'center' }}>
+                                  <button
+                                    type="button"
+                                    onClick={() => setWmoRows(wmoRows.filter((_, idx) => idx !== i))}
+                                    title="Remove Row"
+                                    style={{ background: 'none', border: 'none', color: '#dc2626', cursor: 'pointer', padding: '2px' }}
+                                  >
+                                    <Trash2 size={15} />
+                                  </button>
+                                </td>
+                              )}
+                            </tr>
+                          );
+                        })}
                       </tbody>
                     </table>
 
@@ -2369,10 +2619,11 @@ export default function ETenderSystemPage() {
                           setWmoRows([
                             ...wmoRows,
                             {
+                              batchNo: `B-${generatedSeqNo}-${String(wmoRows.length + 1).padStart(2, '0')}`,
                               itemName: '',
-                              unit: wmoCategory === 'Medicine Procurement' ? 'Box' : wmoCategory === 'Pipeline Repair' ? 'Job' : 'No',
+                              unit: catKey === 'Medicine Procurement' ? 'Box' : catKey === 'Pipeline Repair' ? 'Job' : 'No',
                               availableStock: 0,
-                              requiredQty: wmoCategory === 'Medicine Procurement' ? 100 : 1,
+                              requiredQty: catKey === 'Medicine Procurement' ? 100 : 1,
                               tnmscRate: 0,
                               marketRate: 0,
                             },
@@ -2382,37 +2633,58 @@ export default function ETenderSystemPage() {
                       >
                         + Add Item Row
                       </button>
-                      <button
-                        type="submit"
-                        style={{ backgroundColor: '#15803d', color: '#fff', border: 'none', borderRadius: '8px', padding: '0.6rem 1.5rem', fontWeight: '800', cursor: 'pointer' }}
-                      >
-                        Submit Requirement & Forward to CCSMO →
-                      </button>
+
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+                        {/* Auto Number Display Box (Generated when Save is clicked) */}
+                        <div
+                          style={{
+                            backgroundColor: generatedAutoNo ? '#dcfce7' : '#ffffff',
+                            border: generatedAutoNo ? '2px solid #16a34a' : '1px dashed #94a3b8',
+                            borderRadius: '8px',
+                            padding: '0.5rem 1rem',
+                            fontSize: '0.84rem',
+                            fontWeight: '800',
+                            color: generatedAutoNo ? '#166534' : '#b91c1c',
+                            minWidth: '240px',
+                            textAlign: 'center',
+                          }}
+                        >
+                          {generatedAutoNo ? `✓ ${liveRefLine}` : liveRefLine}
+                        </div>
+
+                        <button
+                          type="submit"
+                          style={{
+                            backgroundColor: '#15803d',
+                            color: '#fff',
+                            border: 'none',
+                            borderRadius: '8px',
+                            padding: '0.6rem 2rem',
+                            fontSize: '0.9rem',
+                            fontWeight: '800',
+                            cursor: 'pointer',
+                            boxShadow: '0 2px 6px rgba(21, 128, 61, 0.3)',
+                          }}
+                        >
+                          Save
+                        </button>
+                      </div>
                     </div>
                   </form>
 
-                  {/* Live Official Tamil Letter Preview Card (Auto-updates from Category & First 2 Items) */}
+                  {/* Live Official Tamil Letter Preview Card (Auto-updates from Ward Name, Doctor Name, Category & First 2 Items) */}
                   <div style={{ backgroundColor: '#ffffff', border: '2px solid #475569', borderRadius: '10px', padding: '1.5rem 2rem', maxWidth: '820px', margin: '0 auto', width: '100%', boxSizing: 'border-box', boxShadow: '0 4px 12px rgba(0,0,0,0.05)' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem', borderBottom: '1px dashed #cbd5e1', paddingBottom: '0.6rem' }}>
                       <span style={{ fontSize: '0.78rem', fontWeight: '700', color: '#475569' }}>
                         கடித மாதிரி முன்னோட்டம் (Selected Category: <strong>{wmoCategory}</strong>)
                       </span>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                        <input
-                          type="text"
-                          placeholder="வார்டு பெயர் (Optional)"
-                          value={wmoWardName}
-                          onChange={(e) => setWmoWardName(e.target.value)}
-                          style={{ padding: '4px 8px', fontSize: '0.78rem', borderRadius: '6px', border: '1px solid #cbd5e1' }}
-                        />
-                        <button
-                          type="button"
-                          onClick={handleDownloadLetter}
-                          style={{ backgroundColor: '#1d4ed8', color: '#fff', border: 'none', borderRadius: '6px', padding: '5px 12px', fontSize: '0.78rem', fontWeight: '800', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
-                        >
-                          <Download size={14} /> Download / Print Letter
-                        </button>
-                      </div>
+                      <button
+                        type="button"
+                        onClick={handleDownloadLetter}
+                        style={{ backgroundColor: '#1d4ed8', color: '#fff', border: 'none', borderRadius: '6px', padding: '5px 12px', fontSize: '0.78rem', fontWeight: '800', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                      >
+                        <Download size={14} /> Download / Print Letter
+                      </button>
                     </div>
 
                     <div style={{ textAlign: 'center', marginBottom: '0.6rem' }}>
@@ -2421,15 +2693,15 @@ export default function ETenderSystemPage() {
                       </span>
                     </div>
 
-                    <div style={{ textAlign: 'center', fontWeight: '800', fontSize: '0.92rem', color: '#0f172a', marginBottom: '1rem' }}>
+                    <div style={{ textAlign: 'center', fontWeight: '800', fontSize: '0.92rem', color: '#0f172a', marginBottom: '0.75rem' }}>
                       அரசு மருத்துவமனை, விருத்தாசலம், கடலூர் மாவட்டம்.
                     </div>
 
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1.5rem', fontSize: '0.84rem', marginBottom: '0.85rem', lineHeight: 1.55 }}>
                       <div>
                         <div style={{ fontWeight: '800' }}>அனுப்புநர்,</div>
-                        <div>மருத்துவ அலுவலர்,</div>
-                        <div>வார்டு பெயர்: {wardDisplay}</div>
+                        <div>மருத்துவ அலுவலர்: <strong>{doctorDisplay}</strong></div>
+                        <div>வார்டு பெயர்: <strong>{wardDisplay}</strong></div>
                         <div>அரசு மருத்துவமனை,</div>
                         <div>விருத்தாசலம், கடலூர் மாவட்டம்.</div>
                       </div>
@@ -2441,7 +2713,22 @@ export default function ETenderSystemPage() {
                       </div>
                     </div>
 
-                    <div style={{ fontWeight: '800', fontSize: '0.85rem', marginBottom: '0.5rem' }}>ஐயா,</div>
+                    <div style={{ display: 'flex', alignItems: 'baseline', gap: '1rem', marginBottom: '0.65rem' }}>
+                      <span style={{ fontWeight: '800', fontSize: '0.85rem' }}>ஐயா,</span>
+                      <span
+                        style={{
+                          flex: 1,
+                          textAlign: 'center',
+                          fontWeight: '800',
+                          fontSize: '0.86rem',
+                          color: '#b91c1c',
+                          borderBottom: '1.5px solid #16a34a',
+                          paddingBottom: '2px',
+                        }}
+                      >
+                        {liveRefLine}
+                      </span>
+                    </div>
 
                     <div style={{ marginLeft: '1.5rem', fontWeight: '800', fontSize: '0.86rem', marginBottom: '0.75rem', lineHeight: 1.55, color: '#0f172a' }}>
                       பொருள்: {currentLetter.subject}
@@ -2455,21 +2742,24 @@ export default function ETenderSystemPage() {
 
                     <div style={{ fontSize: '0.84rem', margin: '0.75rem 0 0.5rem 0' }}>
                       <strong>இணைப்பு:</strong> {currentLetter.attachmentLabel}
+                      {wmoUploadedFile && <span style={{ color: '#15803d', fontWeight: '700', marginLeft: '8px' }}>(Uploaded: {wmoUploadedFile.name})</span>}
                     </div>
 
                     <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'flex-end', gap: '1rem', marginTop: '0.5rem' }}>
                       <table style={{ width: '65%', minWidth: '300px', borderCollapse: 'collapse', fontSize: '0.8rem' }}>
                         <thead>
                           <tr style={{ backgroundColor: '#dbeafe', textAlign: 'center' }}>
-                            <th style={{ border: '1px solid #475569', padding: '5px 8px', width: '55px' }}>Sl. No.</th>
+                            <th style={{ border: '1px solid #475569', padding: '5px 8px', width: '50px' }}>Sl. No.</th>
+                            <th style={{ border: '1px solid #475569', padding: '5px 8px', width: '90px' }}>Batch No</th>
                             <th style={{ border: '1px solid #475569', padding: '5px 8px' }}>Name of the Items</th>
-                            <th style={{ border: '1px solid #475569', padding: '5px 8px', width: '110px' }}>Required Qty</th>
+                            <th style={{ border: '1px solid #475569', padding: '5px 8px', width: '105px' }}>Required Qty</th>
                           </tr>
                         </thead>
                         <tbody>
                           {currentLetter.tableRows.map((tr) => (
                             <tr key={tr.slNo}>
                               <td style={{ border: '1px solid #475569', padding: '5px 8px', textAlign: 'center', fontWeight: '700' }}>{tr.slNo}</td>
+                              <td style={{ border: '1px solid #475569', padding: '5px 8px', textAlign: 'center', fontWeight: '700', color: '#b91c1c' }}>{tr.batchNo}</td>
                               <td style={{ border: '1px solid #475569', padding: '5px 8px', fontWeight: '600' }}>{tr.itemName}</td>
                               <td style={{ border: '1px solid #475569', padding: '5px 8px', textAlign: 'center', fontWeight: '700' }}>{tr.requiredQty}</td>
                             </tr>
@@ -2479,7 +2769,7 @@ export default function ETenderSystemPage() {
 
                       <div style={{ textAlign: 'center', fontSize: '0.84rem', fontWeight: '700', minWidth: '180px' }}>
                         <div>இப்படிக்கு,</div>
-                        <div style={{ marginTop: '1.2rem' }}>மருத்துவ அலுவலர்</div>
+                        <div style={{ marginTop: '1.2rem' }}>மருத்துவ அலுவலர்: {doctorDisplay}</div>
                         <div style={{ marginTop: '0.2rem' }}>வார்டு பெயர்: {wardDisplay}</div>
                       </div>
                     </div>
