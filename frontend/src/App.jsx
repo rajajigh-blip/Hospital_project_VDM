@@ -29,6 +29,7 @@ import RecordRoomLoginPage from './pages/RecordRoomLoginPage';
 import RecordRoomDashboard from './pages/RecordRoomDashboard';
 import TenderLoginPage from './pages/TenderLoginPage';
 import TenderDashboard from './pages/TenderDashboard';
+import ETenderSystemPage from './pages/ETenderSystemPage';
 import BillSectionLoginPage from './pages/BillSectionLoginPage';
 import BillSectionRegisterPage from './pages/BillSectionRegisterPage';
 import BillSectionOfficerDashboard from './pages/BillSectionOfficerDashboard';
@@ -344,7 +345,7 @@ const HIDE_HEADER_PATHS = [
   '/stock-login', '/stock-register',
   '/distribute-login', '/distribute-register',
   '/assistant-login', '/assistant-register',
-  '/letters-login', '/record-room-login', '/tender-login',
+  '/letters-login', '/record-room-login', '/tender-login', '/e-tender',
   '/accounts', '/accounts-login', '/accounts-register', '/tally-dashboard', '/cash-balance-tally',
   '/accounts-map', '/plan-map',
   '/bill-section-login', '/bill-section-register',
@@ -525,6 +526,7 @@ function AppLayout() {
           } />
 
           {/* Tender & Quotation Management */}
+          <Route path="/e-tender" element={<ETenderSystemPage />} />
           <Route path="/tender-login" element={
             <PublicRoute tokenKey="tenderToken" loginRedirect="/tender-dashboard">
               <TenderLoginPage />

@@ -433,6 +433,39 @@ const DepartmentsPage = () => {
               <span>Hospital Diet (DIET SUPPLIED)</span>
               <ChevronRight size={18} color="#6b21a8" />
             </button>
+
+            {/* E-TENDER BUTTON (OPENS IMAGE 2 TENDER MANAGEMENT SYSTEM) */}
+            <button 
+              onClick={() => navigate('/e-tender')} 
+              style={{
+                backgroundColor: '#fef08a',
+                color: '#dc2626',
+                border: '2px solid #ef4444',
+                borderRadius: '8px',
+                padding: '0.8rem 2rem',
+                fontSize: '1.1rem',
+                fontWeight: '900',
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.65rem',
+                boxShadow: '0 4px 12px rgba(239, 68, 68, 0.35)',
+                transition: 'all 0.2s ease',
+                letterSpacing: '0.03em'
+              }}
+              onMouseEnter={(e) => {
+                e.currentTarget.style.backgroundColor = '#fde047';
+                e.currentTarget.style.transform = 'translateY(-2px)';
+              }}
+              onMouseLeave={(e) => {
+                e.currentTarget.style.backgroundColor = '#fef08a';
+                e.currentTarget.style.transform = 'none';
+              }}
+            >
+              <FileSpreadsheet size={22} color="#dc2626" />
+              <span>E-Tender</span>
+              <ChevronRight size={18} color="#dc2626" />
+            </button>
           </div>
         </div>
 
