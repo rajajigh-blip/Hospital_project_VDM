@@ -1,5 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
+import html2canvas from 'html2canvas';
+import { jsPDF } from 'jspdf';
+import * as XLSX from 'xlsx';
 import {
   Home,
   Rocket,
@@ -28,6 +31,9 @@ import {
   Send,
   KeyRound,
   Lock,
+  Unlock,
+  Save,
+  Image as ImageIcon,
   Printer,
   Download,
   Database,
@@ -36,15 +42,19 @@ import {
   Edit3,
   AlertCircle,
   Trophy,
+  RotateCcw,
+  Calendar,
   X
 } from 'lucide-react';
 
-// Initial 8 Companies matching Image 2
+// Initial 8 Companies matching Image 2 (with complete Address & City/PIN for official letters)
 const INITIAL_COMPANIES = [
   {
     id: 'comp-1',
     code: 'COMPANY_1',
     name: 'Company 1',
+    address: 'No. 45, Anna Salai, Medical Supplies Complex',
+    cityStatePin: 'Cuddalore, Tamil Nadu – 607001',
     email: 'company1@gmail.com',
     gstin: '33ABCDE1234F1Z5',
     phone: '9876543210',
@@ -56,6 +66,8 @@ const INITIAL_COMPANIES = [
     id: 'comp-2',
     code: 'COMPANY_2',
     name: 'Company 2',
+    address: 'Plot 12, SIDCO Industrial Estate, Guindy',
+    cityStatePin: 'Chennai, Tamil Nadu – 600032',
     email: 'company2@gmail.com',
     gstin: '33XYZAB5678G1Z9',
     phone: '9876543211',
@@ -67,6 +79,8 @@ const INITIAL_COMPANIES = [
     id: 'comp-3',
     code: 'COMPANY_3',
     name: 'Company 3',
+    address: 'No. 18, Trichy Main Road, Healthcare Hub',
+    cityStatePin: 'Villupuram, Tamil Nadu – 605602',
     email: 'company3@gmail.com',
     gstin: '33LMNOP1234H1Z7',
     phone: '9876543212',
@@ -78,6 +92,8 @@ const INITIAL_COMPANIES = [
     id: 'comp-4',
     code: 'COMPANY_4',
     name: 'Company 4',
+    address: 'No. 78, Junction Road, Pharma Towers',
+    cityStatePin: 'Virudhachalam, Tamil Nadu – 606001',
     email: 'company4@gmail.com',
     gstin: '33QRST7890A1Z1',
     phone: '9876543213',
@@ -89,6 +105,8 @@ const INITIAL_COMPANIES = [
     id: 'comp-5',
     code: 'COMPANY_5',
     name: 'Company 5',
+    address: 'No. 22, Bharathi Street, Surgical Plaza',
+    cityStatePin: 'Puducherry – 605001',
     email: 'company5@gmail.com',
     gstin: '33UVWX4567B1Z2',
     phone: '9876543214',
@@ -100,6 +118,8 @@ const INITIAL_COMPANIES = [
     id: 'comp-6',
     code: 'COMPANY_6',
     name: 'Company 6',
+    address: 'No. 104, Mettu Street, BioMed Enclave',
+    cityStatePin: 'Salem, Tamil Nadu – 636001',
     email: 'company6@gmail.com',
     gstin: '33IJKLM8901C1Z3',
     phone: '9876543215',
@@ -111,6 +131,8 @@ const INITIAL_COMPANIES = [
     id: 'comp-7',
     code: 'COMPANY_7',
     name: 'Company 7',
+    address: 'No. 9, Gandhi Road, MedTech Park',
+    cityStatePin: 'Tiruchirappalli, Tamil Nadu – 620001',
     email: 'company7@gmail.com',
     gstin: '33NOPQR2345D1Z4',
     phone: '9876543216',
@@ -122,6 +144,8 @@ const INITIAL_COMPANIES = [
     id: 'comp-8',
     code: 'COMPANY_N',
     name: 'Company N',
+    address: 'No. 55, Main Bazaar Road, Medical District',
+    cityStatePin: 'Cuddalore, Tamil Nadu – 607002',
     email: 'companyn@gmail.com',
     gstin: '33ZZZZ9999Z1Z9',
     phone: '9876543299',
@@ -142,6 +166,7 @@ const INITIAL_MASTER_ITEMS = [
 const INITIAL_TENDERS = [
   {
     id: 'tnd-1',
+    refCode: '001',
     tenderFileNo: 'GHVDM/TND/2026/001',
     title: 'Emergency Medicines & Dialysis Consumables',
     category: 'Medicine',
@@ -151,17 +176,29 @@ const INITIAL_TENDERS = [
     dateRequestCMO: '2026-10-18T12:30:00Z',
     dateRequestPharmacist: '2026-10-18T15:00:00Z',
     dateQuotationCall: '2026-10-19T09:30:00Z',
-    tenderOpeningDate: '2026-10-20T11:00:00Z',
+    tenderPeriodFrom: '20/10/2026',
+    tenderPeriodTo: '27/10/2026',
+    tenderOpeningDate: '28/10/2026',
     dateSuperintendent: null,
     dateTenderApproved: null,
+    isLocked: false,
+    lockedAt: null,
+    lockedBy: null,
+    lockHistory: [],
+    selectedItemIds: ['ti-1', 'ti-2'],
+    selectedCompanyIds: ['comp-1', 'comp-2', 'comp-3', 'comp-4', 'comp-5', 'comp-6', 'comp-7'],
+    letterTemplateType: 'MEDICINE',
     remarks: 'Stock & TNMSC benchmark rates verified',
     items: [
       {
         id: 'ti-1',
+        batchNo: 'B-001-01',
+        itemCode: 'MED-001',
         itemName: 'Paracetamol Tablets IP 500mg (10x10)',
         unit: 'Box',
         availableStock: 120,
         requiredQty: 500,
+        workDetails: 'Supply as per IP specification',
         tnmscRate: 18.5,
         marketRate: 24.0,
         lowestRate: 19.2,
@@ -170,10 +207,13 @@ const INITIAL_TENDERS = [
       },
       {
         id: 'ti-2',
+        batchNo: 'B-001-02',
+        itemCode: 'SUR-001',
         itemName: 'Disposable Syringe with Needle 5ml',
         unit: 'Nos',
         availableStock: 500,
         requiredQty: 2000,
+        workDetails: 'Sterile single-use syringe supply',
         tnmscRate: 3.2,
         marketRate: 5.5,
         lowestRate: 3.4,
@@ -190,6 +230,7 @@ const INITIAL_TENDERS = [
       { companyId: 'comp-6', companyName: 'Company 6', email: 'company6@gmail.com', quotationNo: 'Q-106', gstPercent: 18, isSubmitted: true, participationStatus: 'OTP_VERIFIED', otpCode: '123456', rates: { 'ti-1': 20.0, 'ti-2': 3.7 } },
       { companyId: 'comp-7', companyName: 'Company 7', email: 'company7@gmail.com', quotationNo: 'Q-107', gstPercent: 18, isSubmitted: true, participationStatus: 'OTP_VERIFIED', otpCode: '123456', rates: { 'ti-1': 20.2, 'ti-2': 3.75 } },
     ],
+    companyDispatches: {},
     purchaseOrder: null,
   },
 ];
@@ -197,12 +238,23 @@ const INITIAL_TENDERS = [
 export default function ETenderSystemPage() {
   const navigate = useNavigate();
   const companyNameInputRef = useRef(null);
+  const taLetterPreviewRef = useRef(null);
 
   // Persistent state in localStorage so user changes persist across refreshes
   const [companies, setCompanies] = useState(() => {
     try {
       const saved = localStorage.getItem('ghvdm_etender_companies');
-      return saved ? JSON.parse(saved) : INITIAL_COMPANIES;
+      if (!saved) return INITIAL_COMPANIES;
+      const parsed = JSON.parse(saved);
+      // Enrich existing default companies with address & cityStatePin if missing
+      return parsed.map((c) => {
+        const def = INITIAL_COMPANIES.find((ic) => ic.id === c.id || ic.email === c.email);
+        return {
+          ...c,
+          address: c.address || def?.address || '',
+          cityStatePin: c.cityStatePin || def?.cityStatePin || '',
+        };
+      });
     } catch {
       return INITIAL_COMPANIES;
     }
@@ -211,7 +263,30 @@ export default function ETenderSystemPage() {
   const [tenders, setTenders] = useState(() => {
     try {
       const saved = localStorage.getItem('ghvdm_etender_files');
-      return saved ? JSON.parse(saved) : INITIAL_TENDERS;
+      if (!saved) return INITIAL_TENDERS;
+      const parsed = JSON.parse(saved);
+      return parsed.map((t, idx) => ({
+        ...t,
+        selectedItemIds: Array.isArray(t.selectedItemIds) ? t.selectedItemIds : (t.items || []).map((it) => it.id),
+        selectedCompanyIds: Array.isArray(t.selectedCompanyIds)
+          ? t.selectedCompanyIds
+          : (t.quotations || []).map((q) => q.companyId),
+        tenderPeriodFrom: t.tenderPeriodFrom || '20/10/2026',
+        tenderPeriodTo: t.tenderPeriodTo || '27/10/2026',
+        tenderOpeningDate:
+          t.tenderOpeningDate && t.tenderOpeningDate.includes('T')
+            ? '28/10/2026'
+            : t.tenderOpeningDate || '28/10/2026',
+        letterTemplateType: t.letterTemplateType || 'MEDICINE',
+        isLocked: Boolean(t.isLocked),
+        lockHistory: Array.isArray(t.lockHistory) ? t.lockHistory : [],
+        companyDispatches: t.companyDispatches || {},
+        refCode:
+          t.refCode ||
+          (t.tenderFileNo?.match(/R\.No:(\d+)/)?.[1] ||
+            t.tenderFileNo?.match(/\/(\d{3})\b/)?.[1] ||
+            String(126 + idx)),
+      }));
     } catch {
       return INITIAL_TENDERS;
     }
@@ -232,9 +307,9 @@ export default function ETenderSystemPage() {
       return saved
         ? JSON.parse(saved)
         : [
-            { id: 'e1', sentAt: '2026-10-18 10:01', event: 'WMO_REQUEST', to: 'ghvdmpharmacist@gmail.com, viruthachalamgh@gmail.com', subject: '[GHVDM] New Requirement GHVDM/TND/2026/001', status: 'SENT' },
-            { id: 'e2', sentAt: '2026-10-18 15:02', event: 'PHARMACIST_FORWARD', to: 'viruthachalamgh@gmail.com', subject: '[GHVDM] Stock Verified GHVDM/TND/2026/001', status: 'SENT' },
-            { id: 'e3', sentAt: '2026-10-19 09:31', event: 'QUOTATION_REQUEST', to: 'company1@gmail.com ... company7@gmail.com', subject: '[GHVDM] Quotation Call GHVDM/TND/2026/001', status: 'SENT' },
+            { id: 'e1', sentAt: '18-10-2026 10:01:12', event: 'WMO_REQUEST', to: 'ghvdmpharmacist@gmail.com, viruthachalamgh@gmail.com', tenderNo: 'GHVDM/TND/2026/001', refNo: 'R.No. 001/Tender/2026', subject: '[GHVDM] New Requirement GHVDM/TND/2026/001', status: 'Sent' },
+            { id: 'e2', sentAt: '18-10-2026 15:02:40', event: 'PHARMACIST_FORWARD', to: 'viruthachalamgh@gmail.com', tenderNo: 'GHVDM/TND/2026/001', refNo: 'R.No. 001/Tender/2026', subject: '[GHVDM] Stock Verified GHVDM/TND/2026/001', status: 'Sent' },
+            { id: 'e3', sentAt: '19-10-2026 09:31:05', event: 'QUOTATION_REQUEST', to: 'company1@gmail.com ... company7@gmail.com', tenderNo: 'GHVDM/TND/2026/001', refNo: 'R.No. 001/Tender/2026', subject: '[GHVDM] Quotation Call GHVDM/TND/2026/001', status: 'Sent' },
           ];
     } catch {
       return [];
@@ -262,8 +337,10 @@ export default function ETenderSystemPage() {
   const [selectedCompanyForPortal, setSelectedCompanyForPortal] = useState(null);
   const [bannerMsg, setBannerMsg] = useState('');
 
-  // Company Registration Form State (Matching Image 2 Left Panel)
+  // Company Registration Form State (Matching Image 2 Left Panel + Address/City-State-PIN)
   const [compName, setCompName] = useState('');
+  const [compAddress, setCompAddress] = useState('');
+  const [compCityStatePin, setCompCityStatePin] = useState('');
   const [compEmail, setCompEmail] = useState('');
   const [compGst, setCompGst] = useState('');
   const [compMobile, setCompMobile] = useState('');
@@ -296,8 +373,30 @@ export default function ETenderSystemPage() {
   const wmoFileInputRef = useRef(null);
   const [wmoRows, setWmoRows] = useState([
     { batchNo: 'B-126-01', itemName: 'Paracetamol Tablets IP 500mg (10×10)', unit: 'Box', availableStock: 120, requiredQty: 200, tnmscRate: 18.5, marketRate: 24.0 },
+    { batchNo: 'B-126-02', itemName: 'Amoxicillin Capsules IP 500mg (10×10)', unit: 'Box', availableStock: 45, requiredQty: 100, tnmscRate: 52.0, marketRate: 68.0 },
   ]);
   const [selectedTenderId, setSelectedTenderId] = useState(tenders[0]?.id || '');
+
+  // Tender Assistant Dashboard State (Modals, Selected Letter Preview Company, New Item / Resend / Lock / Delete)
+  const [taPreviewCompanyId, setTaPreviewCompanyId] = useState(companies[0]?.id || 'comp-1');
+  const [taLockModalOpen, setTaLockModalOpen] = useState(false);
+  const [taUnlockModalOpen, setTaUnlockModalOpen] = useState(false);
+  const [taUnlockReason, setTaUnlockReason] = useState('');
+  const [taDeleteModalOpen, setTaDeleteModalOpen] = useState(false);
+  const [taDeleteMode, setTaDeleteMode] = useState('SELECTED_ITEMS'); // 'SELECTED_ITEMS' | 'TENDER_RECORD'
+  const [taDeleteReason, setTaDeleteReason] = useState('');
+  const [taEmailConfirmModalOpen, setTaEmailConfirmModalOpen] = useState(false);
+  const [taResendModalCompany, setTaResendModalCompany] = useState(null);
+  const [taResendReason, setTaResendReason] = useState('');
+  const [taOtpModalOpen, setTaOtpModalOpen] = useState(false);
+  const [taNewItemName, setTaNewItemName] = useState('');
+  const [taNewItemUnit, setTaNewItemUnit] = useState('Box');
+  const [taNewItemStock, setTaNewItemStock] = useState(0);
+  const [taNewItemQty, setTaNewItemQty] = useState(100);
+  const [taNewItemRate, setTaNewItemRate] = useState(0);
+  const [taNewItemWorkDetails, setTaNewItemWorkDetails] = useState('');
+  const [taDownloadingPdf, setTaDownloadingPdf] = useState(false);
+  const [taDownloadingImg, setTaDownloadingImg] = useState(false);
 
   // Helper: Format R.No:126/Ward Name/2026 Dated:20.10.2026
   const getFormattedRefLine = (seqNum, wardStr) => {
@@ -711,6 +810,8 @@ export default function ETenderSystemPage() {
       id: `comp-${Date.now()}`,
       code: `COMPANY_${companies.length + 1}`,
       name: compName.trim(),
+      address: compAddress.trim(),
+      cityStatePin: compCityStatePin.trim(),
       email: compEmail.trim().toLowerCase(),
       gstin: compGst.trim().toUpperCase(),
       phone: compMobile.trim(),
@@ -726,6 +827,8 @@ export default function ETenderSystemPage() {
 
   const handleClearCompanyForm = () => {
     setCompName('');
+    setCompAddress('');
+    setCompCityStatePin('');
     setCompEmail('');
     setCompGst('');
     setCompMobile('');
@@ -752,7 +855,114 @@ export default function ETenderSystemPage() {
     );
   });
 
-  const activeTender = tenders.find((t) => t.id === selectedTenderId) || tenders[0] || null;
+  const activeTendersList = tenders.filter((t) => !t.isDeleted);
+  const activeTender = activeTendersList.find((t) => t.id === selectedTenderId) || activeTendersList[0] || null;
+
+  // ── DATE & REFERENCE NUMBER HELPERS (DYNAMIC YEAR & BRITISH DD-MM-YYYY / DD/MM/YYYY) ──
+  const getBritishDateNow = () => {
+    const now = new Date();
+    const dd = String(now.getDate()).padStart(2, '0');
+    const mm = String(now.getMonth() + 1).padStart(2, '0');
+    const yyyy = now.getFullYear();
+    return `${dd}-${mm}-${yyyy}`;
+  };
+
+  const getBritishDateTimeNow = () => {
+    const now = new Date();
+    const dd = String(now.getDate()).padStart(2, '0');
+    const mm = String(now.getMonth() + 1).padStart(2, '0');
+    const yyyy = now.getFullYear();
+    const hh = String(now.getHours()).padStart(2, '0');
+    const min = String(now.getMinutes()).padStart(2, '0');
+    const ss = String(now.getSeconds()).padStart(2, '0');
+    return `${dd}-${mm}-${yyyy} ${hh}:${min}:${ss}`;
+  };
+
+  const toDashFormat = (val) => {
+    if (!val) return getBritishDateNow();
+    const s = String(val).trim();
+    if (/^\d{2}\/\d{2}\/\d{4}$/.test(s)) return s.replace(/\//g, '-');
+    if (/^\d{2}-\d{2}-\d{4}$/.test(s)) return s;
+    if (/^\d{4}-\d{2}-\d{2}/.test(s)) {
+      const [yyyy, mm, dd] = s.slice(0, 10).split('-');
+      return `${dd}-${mm}-${yyyy}`;
+    }
+    return s;
+  };
+
+  const toSlashFormat = (val) => {
+    if (!val) return '';
+    const s = String(val).trim();
+    if (/^\d{2}\/\d{2}\/\d{4}$/.test(s)) return s;
+    if (/^\d{2}-\d{2}-\d{4}$/.test(s)) return s.replace(/-/g, '/');
+    if (/^\d{4}-\d{2}-\d{2}/.test(s)) {
+      const [yyyy, mm, dd] = s.slice(0, 10).split('-');
+      return `${dd}/${mm}/${yyyy}`;
+    }
+    return s;
+  };
+
+  const toIsoDateFormat = (val) => {
+    if (!val) return '';
+    const s = String(val).trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+    const m = s.match(/^(\d{2})[/-](\d{2})[/-](\d{4})$/);
+    if (m) return `${m[3]}-${m[2]}-${m[1]}`;
+    return '';
+  };
+
+  const parseDashboardDate = (val) => {
+    if (!val) return null;
+    const s = String(val).trim();
+    const m = s.match(/^(\d{2})[/-](\d{2})[/-](\d{4})$/);
+    if (m) {
+      const d = new Date(Number(m[3]), Number(m[2]) - 1, Number(m[1]));
+      if (!isNaN(d.getTime())) return d;
+    }
+    const iso = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (iso) {
+      const d = new Date(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3]));
+      if (!isNaN(d.getTime())) return d;
+    }
+    return null;
+  };
+
+  const validateTenderDates = (fromStr, toStr, openStr) => {
+    const dFrom = parseDashboardDate(fromStr);
+    const dTo = parseDashboardDate(toStr);
+    const dOpen = parseDashboardDate(openStr);
+    if (!dFrom || !dTo || !dOpen) {
+      return { valid: false, error: 'Please enter valid dates (DD/MM/YYYY) for Tender Period From, Tender Period To, and Tender Opening Date.' };
+    }
+    if (dTo < dFrom) {
+      return { valid: false, error: 'Validation Error: Tender Period To cannot be earlier than Tender Period From.' };
+    }
+    if (dOpen < dFrom) {
+      return { valid: false, error: 'Validation Error: Tender Opening Date cannot be earlier than Tender Period From.' };
+    }
+    return { valid: true, error: '' };
+  };
+
+  const getOfficialRefNo = (tender) => {
+    const year = new Date().getFullYear();
+    if (!tender) return `R.No. 126/Tender/${year}`;
+    const code =
+      tender.refCode ||
+      tender.tenderFileNo?.match(/R\.No:(\d+)/)?.[1] ||
+      tender.tenderFileNo?.match(/\/(\d{3})\b/)?.[1] ||
+      '126';
+    return `R.No. ${code}/Tender/${year}`;
+  };
+
+  const updateActiveTender = (updater) => {
+    if (!activeTender) return;
+    setTenders((prev) =>
+      prev.map((t) => {
+        if (t.id !== activeTender.id) return t;
+        return typeof updater === 'function' ? updater(t) : { ...t, ...updater };
+      })
+    );
+  };
 
   // Create / Save Requirement & Generate Auto Number (Step 1 - WMO)
   const handleCreateRequirement = (e) => {
@@ -763,12 +973,20 @@ export default function ETenderSystemPage() {
       ? `${wmoWardName.trim()} – ${wmoCategory}`
       : wmoTitle.trim() || `${wmoCategory} Requirement`;
 
+    const catKey = resolveCategoryKey(wmoCategory);
+    const defaultLetterType =
+      catKey === 'Medical Equipment Repair' || catKey === 'Electrical Equipment Repair' || catKey === 'Pipeline Repair'
+        ? 'REPAIR_RECTIFICATION'
+        : 'MEDICINE';
+
     const newItems = wmoRows.map((r, idx) => ({
       id: `ti-${Date.now()}-${idx}`,
+      batchNo: r.batchNo || `B-${seqNum}-${String(idx + 1).padStart(2, '0')}`,
       itemName: r.itemName,
       unit: r.unit,
       availableStock: Number(r.availableStock || 0),
       requiredQty: Number(r.requiredQty || 1),
+      workDetails: catKey === 'Medicine Procurement' ? 'Supply as per hospital requirement' : 'Repair / Rectification & Service',
       tnmscRate: Number(r.tnmscRate || 0),
       marketRate: Number(r.marketRate || 0),
       lowestRate: null,
@@ -776,7 +994,8 @@ export default function ETenderSystemPage() {
       isTie: false,
     }));
 
-    const newQuotations = companies.slice(0, 7).map((c) => ({
+    const activeComps = companies.filter((c) => c.status === 'Active');
+    const newQuotations = activeComps.map((c) => ({
       companyId: c.id,
       companyName: c.name,
       email: c.email,
@@ -788,8 +1007,15 @@ export default function ETenderSystemPage() {
       rates: {},
     }));
 
+    const now = new Date();
+    const nextWeek = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
+    const openDay = new Date(now.getTime() + 8 * 24 * 60 * 60 * 1000);
+    const fmtSlash = (d) =>
+      `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
+
     const newTender = {
       id: `tnd-${Date.now()}`,
+      refCode: String(seqNum),
       tenderFileNo: formattedRef,
       title: autoTitle,
       wardName: wmoWardName.trim(),
@@ -799,6 +1025,15 @@ export default function ETenderSystemPage() {
       status: 'PENDING_CMO',
       createdAt: new Date().toISOString(),
       dateRequestWMO: new Date().toISOString(),
+      tenderPeriodFrom: fmtSlash(now),
+      tenderPeriodTo: fmtSlash(nextWeek),
+      tenderOpeningDate: fmtSlash(openDay),
+      selectedItemIds: newItems.map((it) => it.id),
+      selectedCompanyIds: activeComps.map((c) => c.id),
+      letterTemplateType: defaultLetterType,
+      isLocked: false,
+      lockHistory: [],
+      companyDispatches: {},
       items: newItems,
       quotations: newQuotations,
       purchaseOrder: null,
@@ -811,11 +1046,13 @@ export default function ETenderSystemPage() {
     setEmailLogs([
       {
         id: `e-${Date.now()}`,
-        sentAt: new Date().toLocaleString(),
+        sentAt: getBritishDateTimeNow(),
         event: 'WMO_REQUEST',
         to: 'ghvdmpharmacist@gmail.com, viruthachalamgh@gmail.com',
+        tenderNo: formattedRef,
+        refNo: `R.No. ${seqNum}/Tender/${now.getFullYear()}`,
         subject: `[GHVDM New Requirement] ${formattedRef} - ${autoTitle}`,
-        status: 'SENT',
+        status: 'Sent',
       },
       ...emailLogs,
     ]);
@@ -824,6 +1061,7 @@ export default function ETenderSystemPage() {
 
   // Workflow Status Update Helper
   const updateTenderStatus = (tenderId, nextStatus, roleNote, emailEvent = null, emailTo = 'viruthachalamgh@gmail.com') => {
+    const targetTender = tenders.find((t) => t.id === tenderId);
     setTenders((prev) =>
       prev.map((t) => {
         if (t.id !== tenderId) return t;
@@ -834,10 +1072,10 @@ export default function ETenderSystemPage() {
         if (nextStatus === 'PO_GENERATED' || nextStatus === 'APPROVED') {
           updated.dateTenderApproved = new Date().toISOString();
           updated.purchaseOrder = {
-            poNumber: `GHVDM/PO/2026/${String(prev.length).padStart(3, '0')}`,
+            poNumber: `GHVDM/PO/${new Date().getFullYear()}/${String(prev.length).padStart(3, '0')}`,
             awardedCompany: t.items[0]?.lowestCompany || 'Company 2',
-            orderType: t.category === 'Equipment Repair' ? 'REPAIR_WORK_ORDER' : 'PURCHASE_ORDER',
-            issuedAt: new Date().toLocaleDateString(),
+            orderType: t.category?.includes('Repair') ? 'REPAIR_WORK_ORDER' : 'PURCHASE_ORDER',
+            issuedAt: getBritishDateNow(),
           };
         }
         return updated;
@@ -848,11 +1086,13 @@ export default function ETenderSystemPage() {
       setEmailLogs((prev) => [
         {
           id: `e-${Date.now()}`,
-          sentAt: new Date().toLocaleString(),
+          sentAt: getBritishDateTimeNow(),
           event: emailEvent,
           to: emailTo,
-          subject: `[GHVDM ${emailEvent}] Update for Tender File`,
-          status: 'SENT',
+          tenderNo: targetTender?.tenderFileNo || tenderId,
+          refNo: getOfficialRefNo(targetTender),
+          subject: `[GHVDM ${emailEvent}] ${targetTender?.tenderFileNo || ''}`,
+          status: 'Sent',
         },
         ...prev,
       ]);
@@ -860,37 +1100,861 @@ export default function ETenderSystemPage() {
     showToast(`Tender status updated to ${nextStatus}`);
   };
 
-  // Calculate Comparative Statement (L1 & Ties among OTP_VERIFIED companies)
+  // Calculate Comparative Statement (L1 & Ties among OTP_VERIFIED companies, never treating missing/0 as L1)
   const handleCalculateComparative = (tenderId) => {
+    const target = tenders.find((t) => t.id === tenderId);
+    if (!target) return;
+    if (target.isLocked) {
+      alert('This tender record is locked. Unlock with authorisation before modifying comparative statement calculations.');
+      return;
+    }
+
     setTenders((prev) =>
       prev.map((t) => {
         if (t.id !== tenderId) return t;
-        const eligibleQuotes = t.quotations.filter((q) => q.participationStatus === 'OTP_VERIFIED' && q.isSubmitted);
+        const eligibleQuotes = (t.quotations || []).filter(
+          (q) => q.participationStatus === 'OTP_VERIFIED' && q.isSubmitted
+        );
         const updatedItems = t.items.map((item) => {
           let minRate = null;
           let winners = [];
           eligibleQuotes.forEach((q) => {
-            const r = Number(q.rates?.[item.id] || 0);
-            if (r > 0) {
-              if (minRate === null || r < minRate) {
-                minRate = r;
-                winners = [q.companyName];
-              } else if (r === minRate) {
-                winners.push(q.companyName);
+            const rawVal = q.rates?.[item.id];
+            // Never treat missing, null, empty, or <= 0 rate as a valid quotation
+            if (rawVal !== undefined && rawVal !== null && String(rawVal).trim() !== '') {
+              const r = Number(rawVal);
+              if (!isNaN(r) && r > 0) {
+                if (minRate === null || r < minRate) {
+                  minRate = r;
+                  winners = [q.companyName];
+                } else if (r === minRate) {
+                  winners.push(q.companyName);
+                }
               }
             }
           });
           return {
             ...item,
             lowestRate: minRate,
-            lowestCompany: winners.length > 1 ? `TIE: ${winners.join(' & ')}` : winners[0] || 'N/A',
+            lowestCompany:
+              minRate === null
+                ? 'No Valid Quote'
+                : winners.length > 1
+                ? `TIE: ${winners.join(' & ')}`
+                : winners[0],
             isTie: winners.length > 1,
           };
         });
         return { ...t, items: updatedItems, status: 'PENDING_SUPERINTENDENT' };
       })
     );
-    showToast('Comparative Statement generated from OTP-verified companies & emailed to Company 1–7!');
+
+    setEmailLogs((prev) => [
+      {
+        id: `e-comp-${Date.now()}`,
+        sentAt: getBritishDateTimeNow(),
+        event: 'COMPARATIVE_STATEMENT_GENERATED',
+        to: 'viruthachalamgh@gmail.com',
+        tenderNo: target.tenderFileNo,
+        refNo: getOfficialRefNo(target),
+        subject: `[GHVDM] Comparative Statement Generated – ${target.tenderFileNo}`,
+        status: 'Sent',
+      },
+      ...prev,
+    ]);
+    showToast('Comparative Statement generated from eligible OTP-verified quotations!');
+  };
+
+  // ── TENDER ASSISTANT: ITEM & COMPANY SELECTION, SAVE, LOCK, UNLOCK, DELETE, EMAILS & DOWNLOADS ──
+  const getSelectedItemsForTender = (t) => {
+    if (!t) return [];
+    const selIds = Array.isArray(t.selectedItemIds) ? t.selectedItemIds : t.items.map((it) => it.id);
+    return t.items.filter((it) => selIds.includes(it.id));
+  };
+
+  const handleToggleItemCheckbox = (itemId) => {
+    if (!activeTender || activeTender.isLocked) return;
+    const current = Array.isArray(activeTender.selectedItemIds)
+      ? activeTender.selectedItemIds
+      : activeTender.items.map((it) => it.id);
+    const exists = current.includes(itemId);
+    const next = exists ? current.filter((id) => id !== itemId) : [...current, itemId];
+    updateActiveTender({ selectedItemIds: next });
+  };
+
+  const handleToggleAllItemsCheckbox = () => {
+    if (!activeTender || activeTender.isLocked) return;
+    const allIds = activeTender.items.map((it) => it.id);
+    const current = Array.isArray(activeTender.selectedItemIds) ? activeTender.selectedItemIds : allIds;
+    const allSelected = allIds.length > 0 && allIds.every((id) => current.includes(id));
+    updateActiveTender({ selectedItemIds: allSelected ? [] : allIds });
+  };
+
+  const handleToggleCompanyCheckbox = (compId) => {
+    if (!activeTender || activeTender.isLocked) return;
+    const activeIds = companies.filter((c) => c.status === 'Active').map((c) => c.id);
+    const current = Array.isArray(activeTender.selectedCompanyIds) ? activeTender.selectedCompanyIds : activeIds;
+    const exists = current.includes(compId);
+    const next = exists ? current.filter((id) => id !== compId) : [...current, compId];
+    updateActiveTender({ selectedCompanyIds: next });
+  };
+
+  const handleToggleAllCompaniesCheckbox = () => {
+    if (!activeTender || activeTender.isLocked) return;
+    const activeIds = companies.filter((c) => c.status === 'Active').map((c) => c.id);
+    const current = Array.isArray(activeTender.selectedCompanyIds) ? activeTender.selectedCompanyIds : activeIds;
+    const allSelected = activeIds.length > 0 && activeIds.every((id) => current.includes(id));
+    updateActiveTender({ selectedCompanyIds: allSelected ? [] : activeIds });
+  };
+
+  const handleSaveTenderDetails = () => {
+    if (!activeTender) return;
+    if (activeTender.isLocked) {
+      alert('This tender is locked and cannot be modified without authorised unlock.');
+      return;
+    }
+    const dateCheck = validateTenderDates(
+      activeTender.tenderPeriodFrom,
+      activeTender.tenderPeriodTo,
+      activeTender.tenderOpeningDate
+    );
+    if (!dateCheck.valid) {
+      alert(dateCheck.error);
+      return;
+    }
+    updateActiveTender({
+      savedAt: getBritishDateTimeNow(),
+    });
+    showToast(`Saved tender dates, ${getSelectedItemsForTender(activeTender).length} selected items & company selections for ${activeTender.tenderFileNo}!`);
+  };
+
+  const handleConfirmSaveAndLock = () => {
+    if (!activeTender) return;
+    const dateCheck = validateTenderDates(
+      activeTender.tenderPeriodFrom,
+      activeTender.tenderPeriodTo,
+      activeTender.tenderOpeningDate
+    );
+    if (!dateCheck.valid) {
+      alert(dateCheck.error);
+      setTaLockModalOpen(false);
+      return;
+    }
+    const selItems = getSelectedItemsForTender(activeTender);
+    if (selItems.length < 2) {
+      alert('Validation Error: Please select at least 2 items before locking the tender.');
+      setTaLockModalOpen(false);
+      return;
+    }
+
+    const nowStr = getBritishDateTimeNow();
+    updateActiveTender((t) => {
+      const updatedDispatches = { ...(t.companyDispatches || {}) };
+      (t.selectedCompanyIds || []).forEach((cid) => {
+        if (updatedDispatches[cid]) {
+          updatedDispatches[cid] = { ...updatedDispatches[cid], previousStatus: updatedDispatches[cid].status, status: 'Locked' };
+        }
+      });
+      return {
+        ...t,
+        isLocked: true,
+        lockedAt: nowStr,
+        lockedBy: loginEmail || 'Tender Assistant',
+        companyDispatches: updatedDispatches,
+        lockHistory: [
+          ...(t.lockHistory || []),
+          { action: 'LOCKED', timestamp: nowStr, by: loginEmail || 'Tender Assistant', reason: 'Tender details & selected items locked' },
+        ],
+      };
+    });
+
+    setEmailLogs((prev) => [
+      {
+        id: `e-lock-${Date.now()}`,
+        sentAt: nowStr,
+        event: 'TENDER_LOCKED',
+        to: 'viruthachalamgh@gmail.com',
+        tenderNo: activeTender.tenderFileNo,
+        refNo: getOfficialRefNo(activeTender),
+        subject: `[GHVDM Audit] Tender Locked by ${loginEmail || 'Tender Assistant'} (${selItems.length} items)`,
+        status: 'Locked',
+      },
+      ...prev,
+    ]);
+    setTaLockModalOpen(false);
+    showToast(`Tender ${activeTender.tenderFileNo} saved and locked!`);
+  };
+
+  const handleConfirmAuthorisedUnlock = () => {
+    if (!activeTender) return;
+    if (!taUnlockReason.trim()) {
+      alert('Please enter an authorisation reason to unlock this tender.');
+      return;
+    }
+    const nowStr = getBritishDateTimeNow();
+    updateActiveTender((t) => {
+      const updatedDispatches = { ...(t.companyDispatches || {}) };
+      Object.keys(updatedDispatches).forEach((cid) => {
+        if (updatedDispatches[cid]?.status === 'Locked') {
+          updatedDispatches[cid] = {
+            ...updatedDispatches[cid],
+            status: updatedDispatches[cid].previousStatus || 'Sent',
+          };
+        }
+      });
+      return {
+        ...t,
+        isLocked: false,
+        companyDispatches: updatedDispatches,
+        lockHistory: [
+          ...(t.lockHistory || []),
+          { action: 'UNLOCKED', timestamp: nowStr, by: loginEmail || 'Higher Official / JAO', reason: taUnlockReason.trim() },
+        ],
+      };
+    });
+
+    setEmailLogs((prev) => [
+      {
+        id: `e-unlock-${Date.now()}`,
+        sentAt: nowStr,
+        event: 'TENDER_AUTHORISED_UNLOCK',
+        to: 'viruthachalamgh@gmail.com',
+        tenderNo: activeTender.tenderFileNo,
+        refNo: getOfficialRefNo(activeTender),
+        subject: `[GHVDM Audit] Authorised Unlock – Reason: ${taUnlockReason.trim()}`,
+        status: 'Sent',
+      },
+      ...prev,
+    ]);
+    setTaUnlockReason('');
+    setTaUnlockModalOpen(false);
+    showToast(`Tender ${activeTender.tenderFileNo} unlocked with audit trail recorded!`);
+  };
+
+  const handleConfirmDeleteAction = () => {
+    if (!activeTender) return;
+    if (activeTender.isLocked) {
+      alert('Cannot delete items or records while the tender is locked.');
+      setTaDeleteModalOpen(false);
+      return;
+    }
+    if (!taDeleteReason.trim()) {
+      alert('Please enter a reason for deletion (recorded in audit history).');
+      return;
+    }
+    const nowStr = getBritishDateTimeNow();
+
+    if (taDeleteMode === 'SELECTED_ITEMS') {
+      const selIds = activeTender.selectedItemIds || [];
+      if (selIds.length === 0) {
+        alert('No items are selected for deletion.');
+        return;
+      }
+      if (selIds.length === activeTender.items.length) {
+        alert('Cannot delete all items from a tender. Keep at least 1 item or use Soft-Delete Tender Record.');
+        return;
+      }
+      const deletedNames = activeTender.items
+        .filter((it) => selIds.includes(it.id))
+        .map((it) => it.itemName)
+        .join(', ');
+      const remainingItems = activeTender.items.filter((it) => !selIds.includes(it.id));
+      updateActiveTender({
+        items: remainingItems,
+        selectedItemIds: remainingItems.map((it) => it.id),
+      });
+      setEmailLogs((prev) => [
+        {
+          id: `e-del-item-${Date.now()}`,
+          sentAt: nowStr,
+          event: 'ITEM_DELETED',
+          to: 'viruthachalamgh@gmail.com',
+          tenderNo: activeTender.tenderFileNo,
+          refNo: getOfficialRefNo(activeTender),
+          subject: `[Audit] Deleted Items (${deletedNames}) – Reason: ${taDeleteReason.trim()}`,
+          status: 'Recorded',
+        },
+        ...prev,
+      ]);
+      showToast(`Deleted selected item(s) from ${activeTender.tenderFileNo}. Audit history preserved.`);
+    } else {
+      // Soft-delete tender record so historical email dispatch and audit logs remain intact
+      const remainingTenders = tenders.filter((t) => t.id !== activeTender.id && !t.isDeleted);
+      setTenders((prev) =>
+        prev.map((t) =>
+          t.id === activeTender.id
+            ? { ...t, isDeleted: true, deletedAt: nowStr, deletedReason: taDeleteReason.trim() }
+            : t
+        )
+      );
+      if (remainingTenders.length > 0) {
+        setSelectedTenderId(remainingTenders[0].id);
+      }
+      setEmailLogs((prev) => [
+        {
+          id: `e-del-tnd-${Date.now()}`,
+          sentAt: nowStr,
+          event: 'TENDER_SOFT_DELETED',
+          to: 'viruthachalamgh@gmail.com',
+          tenderNo: activeTender.tenderFileNo,
+          refNo: getOfficialRefNo(activeTender),
+          subject: `[Audit] Tender Soft-Deleted – Reason: ${taDeleteReason.trim()}`,
+          status: 'Archived',
+        },
+        ...prev,
+      ]);
+      showToast(`Tender ${activeTender.tenderFileNo} archived (soft-deleted). Historical logs preserved.`);
+    }
+
+    setTaDeleteReason('');
+    setTaDeleteModalOpen(false);
+  };
+
+  // ── OFFICIAL QUOTATION LETTER & TENDER OPENING LETTER GENERATOR (SECTIONS 2, 3, 4, 7, 8, 9, 10) ──
+  const getQuotationLetterData = (tender, companyObj) => {
+    const refNo = getOfficialRefNo(tender);
+    const letterDate = getBritishDateNow();
+    const periodFrom = toDashFormat(tender?.tenderPeriodFrom || '20/10/2026');
+    const periodTo = toDashFormat(tender?.tenderPeriodTo || '27/10/2026');
+    const openingDate = toDashFormat(tender?.tenderOpeningDate || '28/10/2026');
+    const selectedItems = getSelectedItemsForTender(tender);
+    const firstItem = selectedItems[0]?.itemName || '[First Selected Item]';
+    const secondItem = selectedItems[1]?.itemName || '[Second Selected Item]';
+    const templateType = tender?.letterTemplateType || 'MEDICINE';
+
+    const comp = companyObj || companies[0] || {
+      name: 'Registered Vendor',
+      address: '',
+      cityStatePin: '',
+      email: '',
+      gstin: '',
+    };
+
+    if (templateType === 'TENDER_OPENING') {
+      return {
+        templateType: 'TENDER_OPENING',
+        badgeLabel: 'TENDER OPENING LETTER',
+        accentBorder: '#0b3558',
+        subBoxBg: '#eff6ff',
+        subBoxBorder: '#1e3a8a',
+        refNo,
+        letterDate,
+        periodFrom,
+        periodTo,
+        openingDate,
+        company: comp,
+        selectedItems,
+        isValidSelection: selectedItems.length >= 1,
+        validationMessage:
+          selectedItems.length < 1 ? 'Please select at least 1 item for the Tender Opening Letter.' : '',
+        subject: `Government Hospital, Virudhachalam – Tender Opening Notice & OTP Verification for Tender File ${tender?.tenderFileNo || ''} (${firstItem}${selectedItems.length > 1 ? ` and ${secondItem}` : ''}) – Reg.`,
+        bodyParagraphs: [
+          `With reference to the quotation call under ${refNo} for Government Hospital, Virudhachalam, this is to inform that the sealed / electronic quotations received during the tender period from ${periodFrom} to ${periodTo} will be opened on the scheduled Tender Opening Date: ${openingDate}.`,
+          `All participating registered companies / vendors are requested to keep their registered Gmail ID (${comp.email || 'registered email'}) active to receive and verify the Opening Day OTP for unlocking their submitted quotation rates in the presence of the Hospital Tender Committee.`,
+        ],
+        tableThirdColHeader: 'Unit',
+        tableFourthColHeader: 'Required Quantity',
+        terms: [
+          `Tender Opening Date is scheduled on ${openingDate} at Government Hospital, Virudhachalam.`,
+          `Only quotations submitted within the validity period (${periodFrom} to ${periodTo}) and verified via Opening Day OTP will be eligible for Comparative Statement (L1) evaluation.`,
+          `Incomplete, unverified, or late quotations will be excluded from L1 calculation as per hospital procurement rules.`,
+          `The Chief Civil Surgeon Medical Officer reserves the right to postpone or cancel the tender opening with recorded administrative reasons.`,
+        ],
+        enclosureText: 'List of Tender Items & Participating Registered Vendors.',
+      };
+    }
+
+    if (templateType === 'MEDICAL_EQUIPMENT') {
+      return {
+        templateType: 'MEDICAL_EQUIPMENT',
+        badgeLabel: 'Letter 2 – Medical Equipment Supply Quotation',
+        accentBorder: '#15803d',
+        subBoxBg: '#f0fdf4',
+        subBoxBorder: '#16a34a',
+        refNo,
+        letterDate,
+        periodFrom,
+        periodTo,
+        openingDate,
+        company: comp,
+        selectedItems,
+        isValidSelection: selectedItems.length >= 2,
+        validationMessage:
+          selectedItems.length < 2
+            ? 'Validation Required: Please select at least two (2) items in the Comparative Statement table to generate the Quotation Request Letter.'
+            : '',
+        subject: `Government Hospital, Virudhachalam – Calling for Quotation for Supply of Medical Equipment – ${firstItem} and ${secondItem} – Reg.`,
+        bodyParagraphs: [
+          `Quotations are invited from eligible and authorized firms for the supply of the following medical equipment required for Government Hospital, Virudhachalam. The quotation should be submitted in a sealed cover so as to reach this office on or before the last date mentioned. The rates should be quoted as per the technical specifications, warranty requirements and quantities given below.`,
+        ],
+        tableThirdColHeader: 'Unit',
+        tableFourthColHeader: 'Required Quantity',
+        terms: [
+          `Rates should be inclusive of all taxes, packing, installation and delivery charges at Government Hospital, Virudhachalam.`,
+          `The brand name, make, model, technical specifications, warranty period, AMC details and after-sales service details should be clearly mentioned.`,
+          `The quotation should be valid for the period mentioned above (From ${periodFrom} to ${periodTo}).`,
+          `The medical equipment should be supplied and installed as per the requirement and within the stipulated time.`,
+          `The undersigned reserves the right to accept or reject any or all the quotations without assigning any reason.`,
+          `The sealed quotation should be superscribed as "Quotation for Supply of Medical Equipment".`,
+          `Any other relevant technical catalogue or certification, if any, may also be furnished.`,
+        ],
+        enclosureText: 'List of Medical Equipment required.',
+      };
+    }
+
+    if (templateType === 'REPAIR_RECTIFICATION') {
+      return {
+        templateType: 'REPAIR_RECTIFICATION',
+        badgeLabel: 'Letter 3 – Repair and Rectification Quotation',
+        accentBorder: '#c2410c',
+        subBoxBg: '#fff7ed',
+        subBoxBorder: '#ea580c',
+        refNo,
+        letterDate,
+        periodFrom,
+        periodTo,
+        openingDate,
+        company: comp,
+        selectedItems,
+        isValidSelection: selectedItems.length >= 2,
+        validationMessage:
+          selectedItems.length < 2
+            ? 'Validation Required: Please select at least two (2) items in the Comparative Statement table to generate the Quotation Request Letter.'
+            : '',
+        subject: `Government Hospital, Virudhachalam – Calling for Quotation for Repair / Rectification of ${firstItem} and ${secondItem} – Reg.`,
+        bodyParagraphs: [
+          `Quotations are invited from authorized service providers for the repair and rectification works of the following equipment / installations in Government Hospital, Virudhachalam. The quotation should be submitted in a sealed cover so as to reach this office on or before the last date mentioned. The rates should be quoted for the specific repair / rectification works detailed below.`,
+        ],
+        tableThirdColHeader: 'Unit',
+        tableFourthColHeader: 'Work Details',
+        terms: [
+          `Rates should be inclusive of all taxes, labour charges, spares and service charges at Government Hospital, Virudhachalam.`,
+          `Detailed estimate, spare parts cost, service conditions and warranty period for the repaired items should be clearly mentioned.`,
+          `The quotation should be valid for the period mentioned above (From ${periodFrom} to ${periodTo}).`,
+          `The repair / rectification works should be completed as per the requirement and within the stipulated time.`,
+          `The undersigned reserves the right to accept or reject any or all the quotations without assigning any reason.`,
+          `The sealed quotation should be superscribed as "Quotation for Repair & Rectification Works".`,
+          `Any other relevant service certification or information, if any, may also be furnished.`,
+        ],
+        enclosureText: 'List of Equipment / Works for Repair & Rectification.',
+      };
+    }
+
+    // Default: Letter 1 – Medicine Procurement Quotation
+    return {
+      templateType: 'MEDICINE',
+      badgeLabel: 'Letter 1 – Medicine Procurement Quotation',
+      accentBorder: '#1d4ed8',
+      subBoxBg: '#eff6ff',
+      subBoxBorder: '#2563eb',
+      refNo,
+      letterDate,
+      periodFrom,
+      periodTo,
+      openingDate,
+      company: comp,
+      selectedItems,
+      isValidSelection: selectedItems.length >= 2,
+      validationMessage:
+        selectedItems.length < 2
+          ? 'Validation Required: Please select at least two (2) items in the Comparative Statement table to generate the Quotation Request Letter.'
+          : '',
+      subject: `Government Hospital, Virudhachalam – Calling for Quotation for Supply of Medicines – ${firstItem} and ${secondItem} – Reg.`,
+      bodyParagraphs: [
+        `Quotations are invited from eligible and authorized suppliers for the supply of the following medicines required for Government Hospital, Virudhachalam. The quotation should be submitted in a sealed cover so as to reach this office on or before the last date mentioned. The rates should be quoted as per the specifications and quantities given below.`,
+      ],
+      tableThirdColHeader: 'Unit',
+      tableFourthColHeader: 'Required Quantity',
+      terms: [
+        `Rates should be inclusive of all taxes, packing, forwarding and delivery charges at Government Hospital, Virudhachalam.`,
+        `The brand name, manufacturer, expiry period and packing details should be clearly mentioned.`,
+        `The quotation should be valid for the period mentioned above (From ${periodFrom} to ${periodTo}).`,
+        `The medicines should be supplied as per the requirement and within the stipulated time.`,
+        `The undersigned reserves the right to accept or reject any or all the quotations without assigning any reason.`,
+        `The sealed quotation should be superscribed as "Quotation for Supply of Medicines".`,
+        `Any other relevant information, if any, may also be furnished.`,
+      ],
+      enclosureText: 'List of Medicines required.',
+    };
+  };
+
+  // ── SEND QUOTATION EMAILS (SEPARATELY TO EACH SELECTED ELIGIBLE COMPANY WITH AUDIT LOG) ──
+  const handleInitiateSendQuotationEmails = () => {
+    if (!activeTender) {
+      alert('Please select a Tender File first.');
+      return;
+    }
+    if (activeTender.isLocked) {
+      alert('This tender is locked. Unlock with authorisation before sending quotation emails.');
+      return;
+    }
+    const selItems = getSelectedItemsForTender(activeTender);
+    if (selItems.length < 2) {
+      alert('Validation Error: At least two (2) items must be selected in the Comparative Statement table before sending Quotation Emails.');
+      return;
+    }
+    const dateCheck = validateTenderDates(
+      activeTender.tenderPeriodFrom,
+      activeTender.tenderPeriodTo,
+      activeTender.tenderOpeningDate
+    );
+    if (!dateCheck.valid) {
+      alert(dateCheck.error);
+      return;
+    }
+    const selCompIds = Array.isArray(activeTender.selectedCompanyIds)
+      ? activeTender.selectedCompanyIds
+      : companies.filter((c) => c.status === 'Active').map((c) => c.id);
+    const eligibleSelectedCompanies = companies.filter(
+      (c) => selCompIds.includes(c.id) && c.status === 'Active' && c.email && c.email.includes('@')
+    );
+    if (eligibleSelectedCompanies.length === 0) {
+      alert('Validation Error: Please select at least one active company with a valid registered Gmail ID.');
+      return;
+    }
+    setTaEmailConfirmModalOpen(true);
+  };
+
+  const handleConfirmSendQuotationEmails = () => {
+    if (!activeTender) return;
+    const selItems = getSelectedItemsForTender(activeTender);
+    const selCompIds = Array.isArray(activeTender.selectedCompanyIds)
+      ? activeTender.selectedCompanyIds
+      : companies.filter((c) => c.status === 'Active').map((c) => c.id);
+    const eligibleCompanies = companies.filter(
+      (c) => selCompIds.includes(c.id) && c.status === 'Active' && c.email && c.email.includes('@')
+    );
+
+    const dateNow = getBritishDateNow();
+    const timeNow = new Date().toTimeString().slice(0, 8);
+    const fullTimestamp = `${dateNow} ${timeNow}`;
+    const refNo = getOfficialRefNo(activeTender);
+
+    const newAuditEntries = [];
+    const updatedDispatches = { ...(activeTender.companyDispatches || {}) };
+    let sentCount = 0;
+    let skippedDuplicateCount = 0;
+
+    eligibleCompanies.forEach((comp) => {
+      const existing = updatedDispatches[comp.id];
+      // Prevent accidental duplicate send if already Sent/Quotation Received/Locked
+      if (existing && ['Sent', 'Quotation Received', 'Locked'].includes(existing.status)) {
+        skippedDuplicateCount += 1;
+        return;
+      }
+
+      const letterInfo = getQuotationLetterData(activeTender, comp);
+      updatedDispatches[comp.id] = {
+        tenderId: activeTender.id,
+        companyId: comp.id,
+        companyName: comp.name,
+        email: comp.email,
+        selectedItemIds: selItems.map((it) => it.id),
+        refNumber: refNo,
+        status: 'Sent',
+        deliveryStatus: 'Submitted to Email Service (Delivered)',
+        sentDate: dateNow,
+        sentTime: timeNow,
+        errorDetails: null,
+        initiatedBy: loginEmail || 'Tender Assistant',
+        resendHistory: existing?.resendHistory || [],
+      };
+      sentCount += 1;
+
+      newAuditEntries.push({
+        id: `e-q-${Date.now()}-${comp.id}`,
+        sentAt: fullTimestamp,
+        event: 'QUOTATION_REQUEST',
+        to: `${comp.name} <${comp.email}>`,
+        tenderNo: activeTender.tenderFileNo,
+        refNo,
+        subject: letterInfo.subject,
+        status: 'Sent',
+        initiatedBy: loginEmail || 'Tender Assistant',
+      });
+    });
+
+    // Ensure any newly selected companies also exist in activeTender.quotations for Comparative Statement
+    const existingQuoteCompIds = (activeTender.quotations || []).map((q) => q.companyId);
+    const additionalQuotations = eligibleCompanies
+      .filter((c) => !existingQuoteCompIds.includes(c.id))
+      .map((c) => ({
+        companyId: c.id,
+        companyName: c.name,
+        email: c.email,
+        quotationNo: '',
+        gstPercent: 18,
+        isSubmitted: false,
+        participationStatus: 'INVITED',
+        otpCode: '123456',
+        rates: {},
+      }));
+
+    updateActiveTender({
+      status: activeTender.status === 'PENDING_CMO' ? 'QUOTATION_CALL' : activeTender.status,
+      dateQuotationCall: new Date().toISOString(),
+      companyDispatches: updatedDispatches,
+      quotations: [...(activeTender.quotations || []), ...additionalQuotations],
+    });
+
+    if (newAuditEntries.length > 0) {
+      setEmailLogs((prev) => [...newAuditEntries, ...prev]);
+    }
+    setTaEmailConfirmModalOpen(false);
+    showToast(
+      `Dispatched Quotation Request to ${sentCount} company(s)${
+        skippedDuplicateCount > 0 ? ` (${skippedDuplicateCount} already sent skipped — use Authorised Resend if needed)` : ''
+      }!`
+    );
+  };
+
+  const handleConfirmAuthorisedResend = () => {
+    if (!activeTender || !taResendModalCompany) return;
+    if (!taResendReason.trim()) {
+      alert('Please enter an authorisation reason for resending the quotation request.');
+      return;
+    }
+    const selItems = getSelectedItemsForTender(activeTender);
+    if (selItems.length < 2) {
+      alert('At least 2 items must be selected to resend a quotation request.');
+      return;
+    }
+
+    const comp = taResendModalCompany;
+    const dateNow = getBritishDateNow();
+    const timeNow = new Date().toTimeString().slice(0, 8);
+    const fullTimestamp = `${dateNow} ${timeNow}`;
+    const refNo = getOfficialRefNo(activeTender);
+    const letterInfo = getQuotationLetterData(activeTender, comp);
+
+    updateActiveTender((t) => {
+      const existing = t.companyDispatches?.[comp.id] || {};
+      const nextHistory = [
+        ...(existing.resendHistory || []),
+        {
+          resentAt: fullTimestamp,
+          reason: taResendReason.trim(),
+          initiatedBy: loginEmail || 'Tender Assistant',
+          status: 'Sent',
+        },
+      ];
+      return {
+        ...t,
+        companyDispatches: {
+          ...(t.companyDispatches || {}),
+          [comp.id]: {
+            ...existing,
+            tenderId: t.id,
+            companyId: comp.id,
+            companyName: comp.name,
+            email: comp.email,
+            selectedItemIds: selItems.map((it) => it.id),
+            refNumber: refNo,
+            status: 'Sent',
+            deliveryStatus: 'Re-submitted to Email Service (Authorised Resend)',
+            sentDate: dateNow,
+            sentTime: timeNow,
+            errorDetails: null,
+            initiatedBy: loginEmail || 'Tender Assistant',
+            resendHistory: nextHistory,
+          },
+        },
+      };
+    });
+
+    setEmailLogs((prev) => [
+      {
+        id: `e-resend-${Date.now()}-${comp.id}`,
+        sentAt: fullTimestamp,
+        event: 'AUTHORISED_RESEND',
+        to: `${comp.name} <${comp.email}>`,
+        tenderNo: activeTender.tenderFileNo,
+        refNo,
+        subject: `[RESEND: ${taResendReason.trim()}] ${letterInfo.subject}`,
+        status: 'Sent',
+      },
+      ...prev,
+    ]);
+    setTaResendReason('');
+    setTaResendModalCompany(null);
+    showToast(`Authorised Resend completed for ${comp.name} (${comp.email})!`);
+  };
+
+  // ── OPENING DAY OTP WORKFLOW (SECTION 15) ──
+  const handleDispatchOpeningOtpEmails = () => {
+    if (!activeTender) return;
+    const dateCheck = validateTenderDates(
+      activeTender.tenderPeriodFrom,
+      activeTender.tenderPeriodTo,
+      activeTender.tenderOpeningDate
+    );
+    if (!dateCheck.valid) {
+      alert(dateCheck.error);
+      return;
+    }
+    const selCompIds = Array.isArray(activeTender.selectedCompanyIds)
+      ? activeTender.selectedCompanyIds
+      : companies.filter((c) => c.status === 'Active').map((c) => c.id);
+    const eligibleCompanies = companies.filter((c) => selCompIds.includes(c.id) && c.status === 'Active');
+    const fullTimestamp = getBritishDateTimeNow();
+    const refNo = getOfficialRefNo(activeTender);
+    const expiresAt = new Date(Date.now() + 30 * 60 * 1000).toLocaleTimeString();
+
+    updateActiveTender((t) => ({
+      ...t,
+      status: 'OPENING_OTP_STAGE',
+      otpDispatchedAt: fullTimestamp,
+      otpExpiresAt: expiresAt,
+      quotations: (t.quotations || []).map((q) =>
+        selCompIds.includes(q.companyId)
+          ? { ...q, otpSentAt: fullTimestamp, otpExpiresAt: expiresAt, otpRetries: q.otpRetries || 0 }
+          : q
+      ),
+    }));
+
+    const otpAuditLogs = eligibleCompanies.map((comp) => ({
+      id: `e-otp-${Date.now()}-${comp.id}`,
+      sentAt: fullTimestamp,
+      event: 'OPENING_DAY_OTP',
+      to: `${comp.name} <${comp.email}>`,
+      tenderNo: activeTender.tenderFileNo,
+      refNo,
+      subject: `[GHVDM Opening Day OTP] Verification Token Dispatched (Opening Date: ${toDashFormat(activeTender.tenderOpeningDate)})`,
+      status: 'Sent',
+    }));
+
+    setEmailLogs((prev) => [...otpAuditLogs, ...prev]);
+    showToast(`Opening Day OTP dispatched securely to ${eligibleCompanies.length} participating companies!`);
+  };
+
+  // ── DOWNLOAD PDF, IMAGE & EXCEL (SECTIONS 16, 17, 18) ──
+  const handleDownloadLetterPdf = async () => {
+    if (!activeTender) return;
+    const previewComp = companies.find((c) => c.id === taPreviewCompanyId) || companies[0];
+    const letterData = getQuotationLetterData(activeTender, previewComp);
+    if (!letterData.isValidSelection) {
+      alert(letterData.validationMessage);
+      return;
+    }
+    const dateCheck = validateTenderDates(
+      activeTender.tenderPeriodFrom,
+      activeTender.tenderPeriodTo,
+      activeTender.tenderOpeningDate
+    );
+    if (!dateCheck.valid) {
+      alert(dateCheck.error);
+      return;
+    }
+    if (!taLetterPreviewRef.current) return;
+
+    try {
+      setTaDownloadingPdf(true);
+      const canvas = await html2canvas(taLetterPreviewRef.current, {
+        scale: 2,
+        useCORS: true,
+        backgroundColor: '#ffffff',
+      });
+      const imgData = canvas.toDataURL('image/png');
+      const pdf = new jsPDF('p', 'mm', 'a4');
+      const pageWidth = pdf.internal.pageSize.getWidth();
+      const pageHeight = pdf.internal.pageSize.getHeight();
+      const margin = 8;
+      const usableWidth = pageWidth - margin * 2;
+      const imgHeight = (canvas.height * usableWidth) / canvas.width;
+
+      let heightLeft = imgHeight;
+      let position = margin;
+
+      pdf.addImage(imgData, 'PNG', margin, position, usableWidth, imgHeight);
+      heightLeft -= pageHeight - margin * 2;
+
+      while (heightLeft > 5) {
+        position = heightLeft - imgHeight + margin;
+        pdf.addPage();
+        pdf.addImage(imgData, 'PNG', margin, position, usableWidth, imgHeight);
+        heightLeft -= pageHeight - margin * 2;
+      }
+
+      const safeComp = (previewComp?.name || 'Company').replace(/[^a-zA-Z0-9_-]/g, '_');
+      const safeRef = (activeTender.refCode || '126').replace(/[^a-zA-Z0-9_-]/g, '_');
+      pdf.save(`GHVDM_${letterData.templateType}_RNo_${safeRef}_${safeComp}.pdf`);
+      showToast(`Downloaded high-quality A4 PDF for ${previewComp?.name}!`);
+    } catch (err) {
+      console.error('PDF generation error:', err);
+      alert('Failed to generate PDF. Please try again.');
+    } finally {
+      setTaDownloadingPdf(false);
+    }
+  };
+
+  const handleDownloadLetterImage = async () => {
+    if (!activeTender) return;
+    const previewComp = companies.find((c) => c.id === taPreviewCompanyId) || companies[0];
+    const letterData = getQuotationLetterData(activeTender, previewComp);
+    if (!letterData.isValidSelection) {
+      alert(letterData.validationMessage);
+      return;
+    }
+    const dateCheck = validateTenderDates(
+      activeTender.tenderPeriodFrom,
+      activeTender.tenderPeriodTo,
+      activeTender.tenderOpeningDate
+    );
+    if (!dateCheck.valid) {
+      alert(dateCheck.error);
+      return;
+    }
+    if (!taLetterPreviewRef.current) return;
+
+    try {
+      setTaDownloadingImg(true);
+      const canvas = await html2canvas(taLetterPreviewRef.current, {
+        scale: 2,
+        useCORS: true,
+        backgroundColor: '#ffffff',
+      });
+      const dataUrl = canvas.toDataURL('image/png');
+      const link = document.createElement('a');
+      const safeComp = (previewComp?.name || 'Company').replace(/[^a-zA-Z0-9_-]/g, '_');
+      const safeRef = (activeTender.refCode || '126').replace(/[^a-zA-Z0-9_-]/g, '_');
+      link.download = `GHVDM_${letterData.templateType}_RNo_${safeRef}_${safeComp}.png`;
+      link.href = dataUrl;
+      link.click();
+      showToast(`Downloaded high-resolution PNG image for ${previewComp?.name}!`);
+    } catch (err) {
+      console.error('Image generation error:', err);
+      alert('Failed to generate Image.');
+    } finally {
+      setTaDownloadingImg(false);
+    }
+  };
+
+  const handleDownloadSelectedItemsExcel = () => {
+    if (!activeTender) return;
+    const selectedItems = getSelectedItemsForTender(activeTender);
+    if (selectedItems.length === 0) {
+      alert('Please select at least 1 item in the Comparative Statement table to export to Excel.');
+      return;
+    }
+
+    // Section 18: Exactly 4 columns: 1. Sl. No., 2. Item Name, 3. Unit, 4. Required Quantity
+    const worksheetRows = selectedItems.map((item, idx) => ({
+      'Sl. No.': idx + 1,
+      'Item Name': item.itemName,
+      Unit: item.unit,
+      'Required Quantity': Number(item.requiredQty),
+    }));
+
+    const ws = XLSX.utils.json_to_sheet(worksheetRows, {
+      header: ['Sl. No.', 'Item Name', 'Unit', 'Required Quantity'],
+    });
+    ws['!cols'] = [{ wch: 10 }, { wch: 45 }, { wch: 14 }, { wch: 20 }];
+
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Selected Tender Items');
+    const safeRef = (activeTender.refCode || '126').replace(/[^a-zA-Z0-9_-]/g, '_');
+    XLSX.writeFile(wb, `GHVDM_Tender_Selected_Items_RNo_${safeRef}.xlsx`);
+    showToast(`Downloaded Excel workbook with ${selectedItems.length} selected item(s)!`);
   };
 
   // 10 Workflow Steps matching Bottom Bar of Image 2
@@ -1558,6 +2622,49 @@ export default function ETenderSystemPage() {
                           setCompEmail(e.target.value);
                           setCompUsername(e.target.value);
                         }}
+                        style={{
+                          width: '100%',
+                          padding: '0.5rem 0.65rem',
+                          borderRadius: '7px',
+                          border: '1px solid #cbd5e1',
+                          fontSize: '0.82rem',
+                          boxSizing: 'border-box',
+                        }}
+                      />
+                    </div>
+                  </div>
+
+                  {/* Company Full Address & City, State, PIN Code */}
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem', marginBottom: '0.75rem' }}>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: '700', color: '#1e293b', marginBottom: '0.25rem' }}>
+                        Company Full Address
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="Street / Building / Industrial Estate"
+                        value={compAddress}
+                        onChange={(e) => setCompAddress(e.target.value)}
+                        style={{
+                          width: '100%',
+                          padding: '0.5rem 0.65rem',
+                          borderRadius: '7px',
+                          border: '1px solid #cbd5e1',
+                          fontSize: '0.82rem',
+                          boxSizing: 'border-box',
+                        }}
+                      />
+                    </div>
+
+                    <div>
+                      <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: '700', color: '#1e293b', marginBottom: '0.25rem' }}>
+                        City, State, PIN Code
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="e.g. Cuddalore, Tamil Nadu – 607001"
+                        value={compCityStatePin}
+                        onChange={(e) => setCompCityStatePin(e.target.value)}
                         style={{
                           width: '100%',
                           padding: '0.5rem 0.65rem',
@@ -2913,8 +4020,1968 @@ export default function ETenderSystemPage() {
               </div>
             )}
 
-            {/* 4. SHARED TENDER WORKFLOW & COMPARATIVE STATEMENT TABLE FOR OFFICIAL ROLES */}
-            {['CCSMO', 'PHARMACIST', 'TENDER_ASST', 'SUPERINTENDENT', 'JAO', 'HIGHER_OFFICIAL', 'DIRECT_HUB'].includes(activeView) && activeTender && (
+            {/* 4. TENDER ASSISTANT DASHBOARD (04–06) – FULL SPECIFICATION IMPLEMENTATION */}
+            {activeView === 'TENDER_ASST' && activeTender && (() => {
+              const selectedItems = getSelectedItemsForTender(activeTender);
+              const allItemIds = activeTender.items.map((it) => it.id);
+              const currentSelectedItemIds = Array.isArray(activeTender.selectedItemIds)
+                ? activeTender.selectedItemIds
+                : allItemIds;
+              const isAllItemsSelected =
+                allItemIds.length > 0 && allItemIds.every((id) => currentSelectedItemIds.includes(id));
+
+              const activeCompanies = companies.filter((c) => c.status === 'Active');
+              const currentSelectedCompIds = Array.isArray(activeTender.selectedCompanyIds)
+                ? activeTender.selectedCompanyIds
+                : activeCompanies.map((c) => c.id);
+              const isAllCompaniesSelected =
+                activeCompanies.length > 0 &&
+                activeCompanies.every((c) => currentSelectedCompIds.includes(c.id));
+
+              const previewCompany =
+                companies.find((c) => c.id === taPreviewCompanyId) ||
+                companies.find((c) => currentSelectedCompIds.includes(c.id)) ||
+                companies[0];
+
+              const letterData = getQuotationLetterData(activeTender, previewCompany);
+              const dateValidation = validateTenderDates(
+                activeTender.tenderPeriodFrom,
+                activeTender.tenderPeriodTo,
+                activeTender.tenderOpeningDate
+              );
+
+              // Dynamic columns for Comparative Statement: all active/participating companies from Master
+              const dynamicCompanyColumns = companies.map((comp) => {
+                const quoteObj = (activeTender.quotations || []).find((q) => q.companyId === comp.id);
+                return {
+                  company: comp,
+                  quote: quoteObj || {
+                    companyId: comp.id,
+                    companyName: comp.name,
+                    email: comp.email,
+                    isSubmitted: false,
+                    participationStatus: 'INVITED',
+                    rates: {},
+                  },
+                };
+              });
+
+              return (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '1.35rem' }}>
+                  {/* ── SECTION 1: TENDER SELECTION AND TENDER DATES ROW ── */}
+                  <div
+                    style={{
+                      backgroundColor: '#f8fafc',
+                      border: '1px solid #cbd5e1',
+                      borderRadius: '12px',
+                      padding: '1.1rem 1.25rem',
+                      boxShadow: '0 2px 6px rgba(0,0,0,0.03)',
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        flexWrap: 'wrap',
+                        gap: '0.75rem',
+                        marginBottom: '0.85rem',
+                        paddingBottom: '0.6rem',
+                        borderBottom: '1px solid #e2e8f0',
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+                        <span
+                          style={{
+                            backgroundColor: '#0b3558',
+                            color: '#ffffff',
+                            padding: '0.3rem 0.85rem',
+                            borderRadius: '6px',
+                            fontSize: '0.8rem',
+                            fontWeight: '800',
+                            letterSpacing: '0.02em',
+                          }}
+                        >
+                          {getOfficialRefNo(activeTender)}
+                        </span>
+                        <span
+                          style={{
+                            backgroundColor: '#eff6ff',
+                            color: '#1e3a8a',
+                            border: '1px solid #bfdbfe',
+                            padding: '0.28rem 0.75rem',
+                            borderRadius: '6px',
+                            fontSize: '0.78rem',
+                            fontWeight: '700',
+                          }}
+                        >
+                          Dated: {getBritishDateNow()}
+                        </span>
+                        {activeTender.isLocked ? (
+                          <span
+                            style={{
+                              backgroundColor: '#fef2f2',
+                              color: '#b91c1c',
+                              border: '1px solid #fecaca',
+                              padding: '0.28rem 0.85rem',
+                              borderRadius: '6px',
+                              fontSize: '0.78rem',
+                              fontWeight: '800',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '4px',
+                            }}
+                          >
+                            <Lock size={14} /> LOCKED ({activeTender.lockedAt || 'Locked'})
+                          </span>
+                        ) : (
+                          <span
+                            style={{
+                              backgroundColor: '#f0fdf4',
+                              color: '#15803d',
+                              border: '1px solid #bbf7d0',
+                              padding: '0.28rem 0.85rem',
+                              borderRadius: '6px',
+                              fontSize: '0.78rem',
+                              fontWeight: '800',
+                            }}
+                          >
+                            ● Active / Editable
+                          </span>
+                        )}
+                      </div>
+
+                      <div style={{ fontSize: '0.78rem', fontWeight: '700', color: '#475569' }}>
+                        Workflow Status: <strong style={{ color: '#0b3558' }}>{activeTender.status}</strong>
+                      </div>
+                    </div>
+
+                    <div
+                      style={{
+                        display: 'grid',
+                        gridTemplateColumns: 'repeat(auto-fit, minmax(215px, 1fr))',
+                        gap: '1rem',
+                        alignItems: 'end',
+                      }}
+                    >
+                      {/* 1. Select Tender File */}
+                      <div>
+                        <label style={{ fontSize: '0.78rem', fontWeight: '800', color: '#0f172a', display: 'block', marginBottom: '4px' }}>
+                          1. Select Tender File
+                        </label>
+                        <select
+                          value={activeTender.id}
+                          onChange={(e) => setSelectedTenderId(e.target.value)}
+                          style={{
+                            width: '100%',
+                            padding: '0.55rem 0.75rem',
+                            borderRadius: '8px',
+                            border: '1px solid #94a3b8',
+                            fontWeight: '800',
+                            fontSize: '0.84rem',
+                            backgroundColor: '#ffffff',
+                            color: '#0f172a',
+                          }}
+                        >
+                          {activeTendersList.map((t) => (
+                            <option key={t.id} value={t.id}>
+                              {t.tenderFileNo} – {t.title} [{t.status}]
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      {/* 2. Tender Period From (DD/MM/YYYY) */}
+                      <div>
+                        <label style={{ fontSize: '0.78rem', fontWeight: '800', color: '#0f172a', display: 'block', marginBottom: '4px' }}>
+                          2. Tender Period From <span style={{ color: '#64748b', fontWeight: '600' }}>(DD/MM/YYYY)</span>
+                        </label>
+                        <div style={{ display: 'flex', gap: '4px', alignItems: 'center' }}>
+                          <input
+                            type="text"
+                            disabled={activeTender.isLocked}
+                            placeholder="DD/MM/YYYY"
+                            value={activeTender.tenderPeriodFrom || ''}
+                            onChange={(e) => updateActiveTender({ tenderPeriodFrom: e.target.value })}
+                            style={{
+                              flex: 1,
+                              padding: '0.52rem 0.65rem',
+                              borderRadius: '8px',
+                              border: '1px solid #cbd5e1',
+                              fontWeight: '700',
+                              fontSize: '0.84rem',
+                              backgroundColor: activeTender.isLocked ? '#f1f5f9' : '#ffffff',
+                            }}
+                          />
+                          <input
+                            type="date"
+                            disabled={activeTender.isLocked}
+                            value={toIsoDateFormat(activeTender.tenderPeriodFrom)}
+                            onChange={(e) => {
+                              if (e.target.value) {
+                                updateActiveTender({ tenderPeriodFrom: toSlashFormat(e.target.value) });
+                              }
+                            }}
+                            title="Pick date from calendar"
+                            style={{
+                              width: '38px',
+                              height: '36px',
+                              padding: '2px',
+                              borderRadius: '8px',
+                              border: '1px solid #cbd5e1',
+                              cursor: activeTender.isLocked ? 'not-allowed' : 'pointer',
+                              backgroundColor: '#ffffff',
+                            }}
+                          />
+                        </div>
+                      </div>
+
+                      {/* 3. Tender Period To (DD/MM/YYYY) */}
+                      <div>
+                        <label style={{ fontSize: '0.78rem', fontWeight: '800', color: '#0f172a', display: 'block', marginBottom: '4px' }}>
+                          3. Tender Period To <span style={{ color: '#64748b', fontWeight: '600' }}>(DD/MM/YYYY)</span>
+                        </label>
+                        <div style={{ display: 'flex', gap: '4px', alignItems: 'center' }}>
+                          <input
+                            type="text"
+                            disabled={activeTender.isLocked}
+                            placeholder="DD/MM/YYYY"
+                            value={activeTender.tenderPeriodTo || ''}
+                            onChange={(e) => updateActiveTender({ tenderPeriodTo: e.target.value })}
+                            style={{
+                              flex: 1,
+                              padding: '0.52rem 0.65rem',
+                              borderRadius: '8px',
+                              border: '1px solid #cbd5e1',
+                              fontWeight: '700',
+                              fontSize: '0.84rem',
+                              backgroundColor: activeTender.isLocked ? '#f1f5f9' : '#ffffff',
+                            }}
+                          />
+                          <input
+                            type="date"
+                            disabled={activeTender.isLocked}
+                            value={toIsoDateFormat(activeTender.tenderPeriodTo)}
+                            onChange={(e) => {
+                              if (e.target.value) {
+                                updateActiveTender({ tenderPeriodTo: toSlashFormat(e.target.value) });
+                              }
+                            }}
+                            title="Pick date from calendar"
+                            style={{
+                              width: '38px',
+                              height: '36px',
+                              padding: '2px',
+                              borderRadius: '8px',
+                              border: '1px solid #cbd5e1',
+                              cursor: activeTender.isLocked ? 'not-allowed' : 'pointer',
+                              backgroundColor: '#ffffff',
+                            }}
+                          />
+                        </div>
+                      </div>
+
+                      {/* 4. Tender Opening Date (DD/MM/YYYY) */}
+                      <div>
+                        <label style={{ fontSize: '0.78rem', fontWeight: '800', color: '#b91c1c', display: 'block', marginBottom: '4px' }}>
+                          4. Tender Opening Date <span style={{ color: '#64748b', fontWeight: '600' }}>(DD/MM/YYYY)</span>
+                        </label>
+                        <div style={{ display: 'flex', gap: '4px', alignItems: 'center' }}>
+                          <input
+                            type="text"
+                            disabled={activeTender.isLocked}
+                            placeholder="DD/MM/YYYY"
+                            value={activeTender.tenderOpeningDate || ''}
+                            onChange={(e) => updateActiveTender({ tenderOpeningDate: e.target.value })}
+                            style={{
+                              flex: 1,
+                              padding: '0.52rem 0.65rem',
+                              borderRadius: '8px',
+                              border: '1px solid #fca5a5',
+                              fontWeight: '800',
+                              fontSize: '0.84rem',
+                              color: '#991b1b',
+                              backgroundColor: activeTender.isLocked ? '#f1f5f9' : '#fff1f2',
+                            }}
+                          />
+                          <input
+                            type="date"
+                            disabled={activeTender.isLocked}
+                            value={toIsoDateFormat(activeTender.tenderOpeningDate)}
+                            onChange={(e) => {
+                              if (e.target.value) {
+                                updateActiveTender({ tenderOpeningDate: toSlashFormat(e.target.value) });
+                              }
+                            }}
+                            title="Pick opening date from calendar"
+                            style={{
+                              width: '38px',
+                              height: '36px',
+                              padding: '2px',
+                              borderRadius: '8px',
+                              border: '1px solid #fca5a5',
+                              cursor: activeTender.isLocked ? 'not-allowed' : 'pointer',
+                              backgroundColor: '#ffffff',
+                            }}
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    {!dateValidation.valid && (
+                      <div
+                        style={{
+                          marginTop: '0.75rem',
+                          backgroundColor: '#fef2f2',
+                          border: '1px solid #fecaca',
+                          color: '#b91c1c',
+                          padding: '0.5rem 0.85rem',
+                          borderRadius: '8px',
+                          fontSize: '0.8rem',
+                          fontWeight: '700',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '0.5rem',
+                        }}
+                      >
+                        <AlertCircle size={16} />
+                        <span>{dateValidation.error}</span>
+                      </div>
+                    )}
+
+                    {/* ── SECTION 2: ACTION ROW (NO PRINT PDF BUTTON) ── */}
+                    <div
+                      style={{
+                        display: 'flex',
+                        flexWrap: 'wrap',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: '0.65rem',
+                        marginTop: '1rem',
+                        paddingTop: '0.85rem',
+                        borderTop: '1px solid #e2e8f0',
+                      }}
+                    >
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.55rem' }}>
+                        <button
+                          type="button"
+                          disabled={activeTender.isLocked}
+                          onClick={handleInitiateSendQuotationEmails}
+                          style={{
+                            backgroundColor: activeTender.isLocked ? '#94a3b8' : '#1d4ed8',
+                            color: '#ffffff',
+                            border: 'none',
+                            borderRadius: '8px',
+                            padding: '0.58rem 1.05rem',
+                            fontSize: '0.82rem',
+                            fontWeight: '800',
+                            cursor: activeTender.isLocked ? 'not-allowed' : 'pointer',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '0.4rem',
+                            boxShadow: '0 2px 5px rgba(29,78,216,0.25)',
+                          }}
+                        >
+                          <Send size={15} /> Send Quotation Emails ({currentSelectedCompIds.length})
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => setTaOtpModalOpen(true)}
+                          style={{
+                            backgroundColor: '#7c3aed',
+                            color: '#ffffff',
+                            border: 'none',
+                            borderRadius: '8px',
+                            padding: '0.58rem 1.05rem',
+                            fontSize: '0.82rem',
+                            fontWeight: '800',
+                            cursor: 'pointer',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '0.4rem',
+                            boxShadow: '0 2px 5px rgba(124,58,237,0.25)',
+                          }}
+                        >
+                          <KeyRound size={15} /> Send Opening Day OTP
+                        </button>
+
+                        <button
+                          type="button"
+                          disabled={activeTender.isLocked}
+                          onClick={() => handleCalculateComparative(activeTender.id)}
+                          style={{
+                            backgroundColor: activeTender.isLocked ? '#94a3b8' : '#059669',
+                            color: '#ffffff',
+                            border: 'none',
+                            borderRadius: '8px',
+                            padding: '0.58rem 1.05rem',
+                            fontSize: '0.82rem',
+                            fontWeight: '800',
+                            cursor: activeTender.isLocked ? 'not-allowed' : 'pointer',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '0.4rem',
+                            boxShadow: '0 2px 5px rgba(5,150,105,0.25)',
+                          }}
+                        >
+                          <BarChart3 size={15} /> Generate Comparative Statement
+                        </button>
+                      </div>
+
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.55rem' }}>
+                        <button
+                          type="button"
+                          disabled={activeTender.isLocked}
+                          onClick={handleSaveTenderDetails}
+                          style={{
+                            backgroundColor: activeTender.isLocked ? '#cbd5e1' : '#0284c7',
+                            color: '#ffffff',
+                            border: 'none',
+                            borderRadius: '8px',
+                            padding: '0.58rem 1.1rem',
+                            fontSize: '0.82rem',
+                            fontWeight: '800',
+                            cursor: activeTender.isLocked ? 'not-allowed' : 'pointer',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '0.35rem',
+                          }}
+                        >
+                          <Save size={15} /> Save
+                        </button>
+
+                        {!activeTender.isLocked ? (
+                          <button
+                            type="button"
+                            onClick={() => setTaLockModalOpen(true)}
+                            style={{
+                              backgroundColor: '#d97706',
+                              color: '#ffffff',
+                              border: 'none',
+                              borderRadius: '8px',
+                              padding: '0.58rem 1.1rem',
+                              fontSize: '0.82rem',
+                              fontWeight: '800',
+                              cursor: 'pointer',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '0.35rem',
+                            }}
+                          >
+                            <Lock size={15} /> Save & Lock
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setTaUnlockModalOpen(true)}
+                            style={{
+                              backgroundColor: '#4f46e5',
+                              color: '#ffffff',
+                              border: 'none',
+                              borderRadius: '8px',
+                              padding: '0.58rem 1.1rem',
+                              fontSize: '0.82rem',
+                              fontWeight: '800',
+                              cursor: 'pointer',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '0.35rem',
+                            }}
+                          >
+                            <Unlock size={15} /> Authorised Unlock
+                          </button>
+                        )}
+
+                        <button
+                          type="button"
+                          disabled={activeTender.isLocked}
+                          onClick={() => setTaDeleteModalOpen(true)}
+                          style={{
+                            backgroundColor: activeTender.isLocked ? '#cbd5e1' : '#dc2626',
+                            color: '#ffffff',
+                            border: 'none',
+                            borderRadius: '8px',
+                            padding: '0.58rem 1.05rem',
+                            fontSize: '0.82rem',
+                            fontWeight: '800',
+                            cursor: activeTender.isLocked ? 'not-allowed' : 'pointer',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '0.35rem',
+                          }}
+                        >
+                          <Trash2 size={15} /> Delete
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* ── SECTION 3: COMPARATIVE STATEMENT WITH ITEM CHECKBOXES ── */}
+                  <div style={{ border: '1px solid #cbd5e1', borderRadius: '12px', overflow: 'hidden', backgroundColor: '#ffffff' }}>
+                    <div
+                      style={{
+                        backgroundColor: '#0b3558',
+                        color: '#ffffff',
+                        padding: '0.7rem 1rem',
+                        fontWeight: '800',
+                        fontSize: '0.88rem',
+                        display: 'flex',
+                        flexWrap: 'wrap',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        gap: '0.75rem',
+                      }}
+                    >
+                      <span>
+                        Comparative Statement – {activeTender.tenderFileNo} ({activeTender.title})
+                      </span>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', fontSize: '0.78rem' }}>
+                        <span style={{ backgroundColor: 'rgba(255,255,255,0.15)', padding: '3px 10px', borderRadius: '999px' }}>
+                          Selected Items: {selectedItems.length} / {activeTender.items.length}
+                        </span>
+                        <span>
+                          Period: {activeTender.tenderPeriodFrom} – {activeTender.tenderPeriodTo}
+                        </span>
+                        <span style={{ color: '#fde047' }}>
+                          Opening Date: {activeTender.tenderOpeningDate}
+                        </span>
+                        <span>Status: {activeTender.status}</span>
+                      </div>
+                    </div>
+
+                    <div style={{ overflowX: 'auto' }}>
+                      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.79rem' }}>
+                        <thead>
+                          <tr style={{ backgroundColor: '#f1f5f9', color: '#0f172a' }}>
+                            {/* 1. Select – Checkbox + Select All */}
+                            <th style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'center', minWidth: '72px' }}>
+                              <label style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '2px', cursor: activeTender.isLocked ? 'not-allowed' : 'pointer' }}>
+                                <input
+                                  type="checkbox"
+                                  disabled={activeTender.isLocked}
+                                  checked={isAllItemsSelected}
+                                  onChange={handleToggleAllItemsCheckbox}
+                                  style={{ width: '16px', height: '16px', cursor: activeTender.isLocked ? 'not-allowed' : 'pointer' }}
+                                />
+                                <span style={{ fontSize: '0.66rem', fontWeight: '800', color: '#1e3a8a' }}>Select All</span>
+                              </label>
+                            </th>
+                            {/* 2. Sl. No. */}
+                            <th style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'center', width: '50px' }}>Sl. No.</th>
+                            {/* 3. Item Name */}
+                            <th style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'left', minWidth: '210px' }}>Item Name</th>
+                            {/* 4. Unit */}
+                            <th style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'center', width: '70px' }}>Unit</th>
+                            {/* 5. Available Stock */}
+                            <th style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'right', width: '85px' }}>Available Stock</th>
+                            {/* 6. Required Qty */}
+                            <th style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'right', width: '90px' }}>Required Qty</th>
+                            {/* 7. TNMSC Rate (₹) */}
+                            <th style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'right', width: '95px' }}>TNMSC Rate (₹)</th>
+                            {/* 8. Dynamic Company Quotation Columns */}
+                            {dynamicCompanyColumns.map(({ company, quote }) => {
+                              const isVerified = quote.participationStatus === 'OTP_VERIFIED' && quote.isSubmitted;
+                              const isDisqualified = quote.participationStatus === 'DISQUALIFIED_NO_OTP';
+                              return (
+                                <th
+                                  key={company.id}
+                                  style={{
+                                    padding: '8px',
+                                    border: '1px solid #cbd5e1',
+                                    backgroundColor: isVerified ? '#eff6ff' : isDisqualified ? '#fef2f2' : '#f8fafc',
+                                    minWidth: '105px',
+                                  }}
+                                >
+                                  <div style={{ fontWeight: '800', color: '#0f172a' }}>{company.name}</div>
+                                  <span
+                                    style={{
+                                      fontSize: '0.64rem',
+                                      fontWeight: '700',
+                                      color: isVerified ? '#15803d' : isDisqualified ? '#dc2626' : '#64748b',
+                                    }}
+                                  >
+                                    {isVerified
+                                      ? '✓ OTP Verified'
+                                      : isDisqualified
+                                      ? '✗ No OTP / Ineligible'
+                                      : '⏳ Pending Quote'}
+                                  </span>
+                                </th>
+                              );
+                            })}
+                            {/* 9. Lowest Rate (L1) */}
+                            <th style={{ padding: '8px', border: '1px solid #cbd5e1', backgroundColor: '#dcfce7', color: '#166534', minWidth: '95px' }}>
+                              Lowest Rate (L1)
+                            </th>
+                            {/* 10. Lowest Company */}
+                            <th style={{ padding: '8px', border: '1px solid #cbd5e1', backgroundColor: '#dcfce7', color: '#166534', minWidth: '120px' }}>
+                              Lowest Company
+                            </th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {activeTender.items.map((item, idx) => {
+                            const isChecked = currentSelectedItemIds.includes(item.id);
+                            return (
+                              <tr
+                                key={item.id}
+                                style={{
+                                  backgroundColor: isChecked ? '#ffffff' : '#f8fafc',
+                                  opacity: isChecked ? 1 : 0.62,
+                                }}
+                              >
+                                <td style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'center' }}>
+                                  <input
+                                    type="checkbox"
+                                    disabled={activeTender.isLocked}
+                                    checked={isChecked}
+                                    onChange={() => handleToggleItemCheckbox(item.id)}
+                                    style={{ width: '16px', height: '16px', cursor: activeTender.isLocked ? 'not-allowed' : 'pointer' }}
+                                  />
+                                </td>
+                                <td style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800' }}>
+                                  {idx + 1}
+                                </td>
+                                <td style={{ padding: '8px', border: '1px solid #cbd5e1' }}>
+                                  <div style={{ fontWeight: '800', color: '#0f172a' }}>{item.itemName}</div>
+                                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginTop: '3px', alignItems: 'center' }}>
+                                    {(item.batchNo || item.itemCode) && (
+                                      <span style={{ fontSize: '0.68rem', fontWeight: '700', color: '#b91c1c', backgroundColor: '#fef2f2', padding: '1px 6px', borderRadius: '4px', border: '1px solid #fecaca' }}>
+                                        {item.batchNo || item.itemCode}
+                                      </span>
+                                    )}
+                                    {!isChecked && (
+                                      <span style={{ fontSize: '0.66rem', fontWeight: '700', color: '#64748b', backgroundColor: '#e2e8f0', padding: '1px 6px', borderRadius: '4px' }}>
+                                        Unselected (Excluded from Quotation)
+                                      </span>
+                                    )}
+                                  </div>
+                                  {activeTender.letterTemplateType === 'REPAIR_RECTIFICATION' && (
+                                    <div style={{ marginTop: '5px' }}>
+                                      <input
+                                        type="text"
+                                        disabled={activeTender.isLocked}
+                                        placeholder="Enter actual repair / rectification work details..."
+                                        value={item.workDetails || ''}
+                                        onChange={(e) => {
+                                          const val = e.target.value;
+                                          updateActiveTender((t) => ({
+                                            ...t,
+                                            items: t.items.map((it) => (it.id === item.id ? { ...it, workDetails: val } : it)),
+                                          }));
+                                        }}
+                                        style={{
+                                          width: '100%',
+                                          padding: '3px 6px',
+                                          fontSize: '0.73rem',
+                                          borderRadius: '4px',
+                                          border: '1px solid #fdba74',
+                                          backgroundColor: '#fff7ed',
+                                          boxSizing: 'border-box',
+                                        }}
+                                      />
+                                    </div>
+                                  )}
+                                </td>
+                                <td style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '600' }}>
+                                  {item.unit}
+                                </td>
+                                <td style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'right' }}>
+                                  {item.availableStock}
+                                </td>
+                                <td style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'right', fontWeight: '800', color: '#0f172a' }}>
+                                  {item.requiredQty}
+                                </td>
+                                <td style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'right' }}>
+                                  ₹{Number(item.tnmscRate || 0).toFixed(2)}
+                                </td>
+                                {dynamicCompanyColumns.map(({ company, quote }) => {
+                                  const rawRate = quote.rates?.[item.id];
+                                  const hasValidNumber =
+                                    rawRate !== undefined && rawRate !== null && String(rawRate).trim() !== '' && Number(rawRate) > 0;
+                                  const isVerified = quote.participationStatus === 'OTP_VERIFIED' && quote.isSubmitted;
+                                  const isL1 =
+                                    isVerified &&
+                                    hasValidNumber &&
+                                    item.lowestRate !== null &&
+                                    Number(rawRate) === Number(item.lowestRate);
+
+                                  return (
+                                    <td
+                                      key={company.id}
+                                      style={{
+                                        padding: '8px',
+                                        border: '1px solid #cbd5e1',
+                                        textAlign: 'right',
+                                        fontWeight: isL1 ? '900' : '600',
+                                        backgroundColor: isL1
+                                          ? '#bbf7d0'
+                                          : hasValidNumber && !isVerified
+                                          ? '#fff1f2'
+                                          : '#ffffff',
+                                        color: hasValidNumber && !isVerified ? '#94a3b8' : isL1 ? '#14532d' : '#0f172a',
+                                      }}
+                                    >
+                                      {!hasValidNumber ? (
+                                        <span style={{ color: '#94a3b8', fontSize: '0.72rem' }}>— (Not Quoted)</span>
+                                      ) : !isVerified ? (
+                                        <div>
+                                          <span style={{ textDecoration: 'line-through' }}>₹{Number(rawRate).toFixed(2)}</span>
+                                          <div style={{ fontSize: '0.62rem', color: '#dc2626', fontWeight: '700' }}>Ineligible</div>
+                                        </div>
+                                      ) : (
+                                        <div>
+                                          <span>₹{Number(rawRate).toFixed(2)}</span>
+                                          {isL1 && (
+                                            <span
+                                              style={{
+                                                marginLeft: '4px',
+                                                backgroundColor: '#15803d',
+                                                color: '#fff',
+                                                fontSize: '0.6rem',
+                                                padding: '1px 4px',
+                                                borderRadius: '3px',
+                                              }}
+                                            >
+                                              L1
+                                            </span>
+                                          )}
+                                        </div>
+                                      )}
+                                    </td>
+                                  );
+                                })}
+                                <td
+                                  style={{
+                                    padding: '8px',
+                                    border: '1px solid #cbd5e1',
+                                    textAlign: 'right',
+                                    fontWeight: '900',
+                                    backgroundColor: '#f0fdf4',
+                                    color: '#15803d',
+                                  }}
+                                >
+                                  {item.lowestRate !== null && item.lowestRate !== undefined && Number(item.lowestRate) > 0
+                                    ? `₹${Number(item.lowestRate).toFixed(2)}`
+                                    : '—'}
+                                </td>
+                                <td
+                                  style={{
+                                    padding: '8px',
+                                    border: '1px solid #cbd5e1',
+                                    fontWeight: '800',
+                                    backgroundColor: '#f0fdf4',
+                                    color: '#166534',
+                                  }}
+                                >
+                                  {item.lowestCompany || 'Pending'}
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+
+                    {/* Quick Add Item Row (When Unlocked) so Tenders with 1 Item can easily have >= 2 Items */}
+                    {!activeTender.isLocked && (
+                      <div
+                        style={{
+                          padding: '0.75rem 1rem',
+                          backgroundColor: '#f8fafc',
+                          borderTop: '1px solid #e2e8f0',
+                          display: 'flex',
+                          flexWrap: 'wrap',
+                          alignItems: 'center',
+                          gap: '0.5rem',
+                        }}
+                      >
+                        <span style={{ fontSize: '0.76rem', fontWeight: '800', color: '#334155' }}>+ Add Item to Tender:</span>
+                        <input
+                          type="text"
+                          placeholder="Item Name (e.g. Amoxicillin Capsules IP 500mg)"
+                          value={taNewItemName}
+                          onChange={(e) => setTaNewItemName(e.target.value)}
+                          style={{ padding: '0.4rem 0.6rem', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.78rem', minWidth: '220px' }}
+                        />
+                        <input
+                          type="text"
+                          placeholder="Unit"
+                          value={taNewItemUnit}
+                          onChange={(e) => setTaNewItemUnit(e.target.value)}
+                          style={{ padding: '0.4rem 0.5rem', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.78rem', width: '65px' }}
+                        />
+                        <input
+                          type="number"
+                          placeholder="Stock"
+                          value={taNewItemStock}
+                          onChange={(e) => setTaNewItemStock(e.target.value)}
+                          style={{ padding: '0.4rem 0.5rem', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.78rem', width: '75px' }}
+                        />
+                        <input
+                          type="number"
+                          placeholder="Req Qty"
+                          value={taNewItemQty}
+                          onChange={(e) => setTaNewItemQty(e.target.value)}
+                          style={{ padding: '0.4rem 0.5rem', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.78rem', width: '80px' }}
+                        />
+                        <input
+                          type="number"
+                          step="0.01"
+                          placeholder="TNMSC ₹"
+                          value={taNewItemRate}
+                          onChange={(e) => setTaNewItemRate(e.target.value)}
+                          style={{ padding: '0.4rem 0.5rem', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.78rem', width: '85px' }}
+                        />
+                        <input
+                          type="text"
+                          placeholder="Work Details (for Repair)"
+                          value={taNewItemWorkDetails}
+                          onChange={(e) => setTaNewItemWorkDetails(e.target.value)}
+                          style={{ padding: '0.4rem 0.6rem', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.78rem', minWidth: '150px' }}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (!taNewItemName.trim()) {
+                              alert('Please enter an Item Name.');
+                              return;
+                            }
+                            const nextIdx = activeTender.items.length + 1;
+                            const newItemObj = {
+                              id: `ti-${Date.now()}`,
+                              batchNo: `B-${activeTender.refCode || 126}-${String(nextIdx).padStart(2, '0')}`,
+                              itemName: taNewItemName.trim(),
+                              unit: taNewItemUnit.trim() || 'Nos',
+                              availableStock: Number(taNewItemStock || 0),
+                              requiredQty: Number(taNewItemQty || 1),
+                              tnmscRate: Number(taNewItemRate || 0),
+                              workDetails: taNewItemWorkDetails.trim() || 'As per specification',
+                              lowestRate: null,
+                              lowestCompany: null,
+                              isTie: false,
+                            };
+                            updateActiveTender((t) => ({
+                              ...t,
+                              items: [...t.items, newItemObj],
+                              selectedItemIds: [...(t.selectedItemIds || t.items.map((i) => i.id)), newItemObj.id],
+                            }));
+                            setTaNewItemName('');
+                            setTaNewItemWorkDetails('');
+                            showToast(`Added "${newItemObj.itemName}" to ${activeTender.tenderFileNo}!`);
+                          }}
+                          style={{
+                            backgroundColor: '#1d4ed8',
+                            color: '#ffffff',
+                            border: 'none',
+                            borderRadius: '6px',
+                            padding: '0.42rem 0.85rem',
+                            fontSize: '0.78rem',
+                            fontWeight: '800',
+                            cursor: 'pointer',
+                          }}
+                        >
+                          + Add Item
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* ── SECTION 4: DYNAMIC COMPANY SELECTION AND EMAIL STATUS (UNLIMITED COMPANIES FROM MASTER) ── */}
+                  <div
+                    style={{
+                      backgroundColor: '#ffffff',
+                      border: '1px solid #cbd5e1',
+                      borderRadius: '12px',
+                      overflow: 'hidden',
+                    }}
+                  >
+                    <div
+                      style={{
+                        backgroundColor: '#f1f5f9',
+                        padding: '0.75rem 1rem',
+                        borderBottom: '1px solid #cbd5e1',
+                        display: 'flex',
+                        flexWrap: 'wrap',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        gap: '0.75rem',
+                      }}
+                    >
+                      <div>
+                        <h3 style={{ margin: 0, fontSize: '0.92rem', fontWeight: '900', color: '#0f172a' }}>
+                          Dynamic Company / Vendor Master Selection & Quotation Dispatch Status ({companies.length} Registered Companies)
+                        </h3>
+                        <p style={{ margin: '2px 0 0', fontSize: '0.75rem', color: '#475569' }}>
+                          Select eligible companies for quotation dispatch. Click any company to preview its personalised official letter below.
+                        </p>
+                      </div>
+
+                      {/* Company List Box (Quick Selector for Letter Recipient) */}
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                        <label style={{ fontSize: '0.78rem', fontWeight: '800', color: '#1e3a8a' }}>
+                          Company List Box (Letter Recipient):
+                        </label>
+                        <select
+                          value={previewCompany?.id || ''}
+                          onChange={(e) => setTaPreviewCompanyId(e.target.value)}
+                          style={{
+                            padding: '0.45rem 0.75rem',
+                            borderRadius: '8px',
+                            border: '2px solid #1d4ed8',
+                            fontWeight: '800',
+                            fontSize: '0.8rem',
+                            backgroundColor: '#eff6ff',
+                            color: '#1e3a8a',
+                          }}
+                        >
+                          {companies.map((c) => (
+                            <option key={c.id} value={c.id}>
+                              {c.name} – {c.email} ({c.status})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+
+                    <div style={{ overflowX: 'auto' }}>
+                      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem' }}>
+                        <thead>
+                          <tr style={{ backgroundColor: '#f8fafc', textAlign: 'left', color: '#0f172a' }}>
+                            <th style={{ padding: '8px 10px', borderBottom: '1px solid #cbd5e1', width: '75px', textAlign: 'center' }}>
+                              <label style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '2px', cursor: activeTender.isLocked ? 'not-allowed' : 'pointer' }}>
+                                <input
+                                  type="checkbox"
+                                  disabled={activeTender.isLocked}
+                                  checked={isAllCompaniesSelected}
+                                  onChange={handleToggleAllCompaniesCheckbox}
+                                  style={{ width: '15px', height: '15px' }}
+                                />
+                                <span style={{ fontSize: '0.65rem', fontWeight: '800' }}>Select All</span>
+                              </label>
+                            </th>
+                            <th style={{ padding: '8px 10px', borderBottom: '1px solid #cbd5e1' }}>Company Name & Address</th>
+                            <th style={{ padding: '8px 10px', borderBottom: '1px solid #cbd5e1' }}>Gmail ID</th>
+                            <th style={{ padding: '8px 10px', borderBottom: '1px solid #cbd5e1' }}>GST No.</th>
+                            <th style={{ padding: '8px 10px', borderBottom: '1px solid #cbd5e1' }}>Status</th>
+                            <th style={{ padding: '8px 10px', borderBottom: '1px solid #cbd5e1' }}>Dispatch / Resend Action</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {companies.map((comp) => {
+                            const isSelected = currentSelectedCompIds.includes(comp.id);
+                            const dispatchRec = activeTender.companyDispatches?.[comp.id];
+                            const quoteRec = (activeTender.quotations || []).find((q) => q.companyId === comp.id);
+                            const currentStatus = activeTender.isLocked && dispatchRec
+                              ? 'Locked'
+                              : quoteRec?.isSubmitted
+                              ? 'Quotation Received'
+                              : dispatchRec?.status || 'Ready';
+
+                            const isAlreadySent = ['Sent', 'Quotation Received', 'Locked'].includes(currentStatus);
+                            const isPreviewActive = previewCompany?.id === comp.id;
+
+                            const statusBadgeStyles = {
+                              Ready: { bg: '#f1f5f9', color: '#334155', border: '#cbd5e1' },
+                              Sending: { bg: '#fef3c7', color: '#92400e', border: '#fcd34d' },
+                              Sent: { bg: '#dcfce7', color: '#166534', border: '#86efac' },
+                              Failed: { bg: '#fef2f2', color: '#b91c1c', border: '#fecaca' },
+                              Opened: { bg: '#e0f2fe', color: '#0369a1', border: '#7dd3fc' },
+                              'Quotation Received': { bg: '#f3e8ff', color: '#6b21a8', border: '#d8b4fe' },
+                              Locked: { bg: '#fee2e2', color: '#991b1b', border: '#fca5a5' },
+                            }[currentStatus] || { bg: '#f1f5f9', color: '#334155', border: '#cbd5e1' };
+
+                            return (
+                              <tr
+                                key={comp.id}
+                                style={{
+                                  backgroundColor: isPreviewActive ? '#eff6ff' : isSelected ? '#ffffff' : '#f8fafc',
+                                  borderBottom: '1px solid #e2e8f0',
+                                }}
+                              >
+                                <td style={{ padding: '8px 10px', textAlign: 'center' }}>
+                                  <input
+                                    type="checkbox"
+                                    disabled={activeTender.isLocked || comp.status !== 'Active'}
+                                    checked={isSelected}
+                                    onChange={() => handleToggleCompanyCheckbox(comp.id)}
+                                    style={{ width: '15px', height: '15px', cursor: activeTender.isLocked ? 'not-allowed' : 'pointer' }}
+                                  />
+                                </td>
+                                <td style={{ padding: '8px 10px' }}>
+                                  <div style={{ fontWeight: '800', color: '#0f172a' }}>M/s. {comp.name}</div>
+                                  <div style={{ fontSize: '0.72rem', color: '#475569' }}>
+                                    {[comp.address, comp.cityStatePin].filter(Boolean).join(', ') || 'Registered Vendor'}
+                                  </div>
+                                </td>
+                                <td style={{ padding: '8px 10px', fontWeight: '700', color: '#1d4ed8' }}>{comp.email}</td>
+                                <td style={{ padding: '8px 10px', fontSize: '0.75rem', fontWeight: '700', color: '#334155' }}>
+                                  {comp.gstin || '—'}
+                                </td>
+                                <td style={{ padding: '8px 10px' }}>
+                                  <span
+                                    style={{
+                                      display: 'inline-block',
+                                      backgroundColor: statusBadgeStyles.bg,
+                                      color: statusBadgeStyles.color,
+                                      border: `1px solid ${statusBadgeStyles.border}`,
+                                      padding: '2px 10px',
+                                      borderRadius: '999px',
+                                      fontSize: '0.72rem',
+                                      fontWeight: '800',
+                                    }}
+                                  >
+                                    {currentStatus}
+                                  </span>
+                                  {dispatchRec && (
+                                    <div style={{ fontSize: '0.68rem', color: '#475569', marginTop: '3px' }}>
+                                      Sent: {dispatchRec.sentDate} {dispatchRec.sentTime}
+                                      {dispatchRec.resendHistory?.length > 0 && (
+                                        <span style={{ color: '#b45309', fontWeight: '700', marginLeft: '6px' }}>
+                                          (Resent {dispatchRec.resendHistory.length}×)
+                                        </span>
+                                      )}
+                                    </div>
+                                  )}
+                                </td>
+                                <td style={{ padding: '8px 10px' }}>
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+                                    <button
+                                      type="button"
+                                      onClick={() => setTaPreviewCompanyId(comp.id)}
+                                      style={{
+                                        backgroundColor: isPreviewActive ? '#1d4ed8' : '#ffffff',
+                                        color: isPreviewActive ? '#ffffff' : '#1d4ed8',
+                                        border: '1px solid #93c5fd',
+                                        borderRadius: '6px',
+                                        padding: '4px 9px',
+                                        fontSize: '0.73rem',
+                                        fontWeight: '800',
+                                        cursor: 'pointer',
+                                      }}
+                                    >
+                                      {isPreviewActive ? '✓ Previewing Letter' : 'Preview Letter'}
+                                    </button>
+
+                                    {isAlreadySent ? (
+                                      <>
+                                        <span
+                                          style={{
+                                            backgroundColor: '#e2e8f0',
+                                            color: '#64748b',
+                                            padding: '4px 8px',
+                                            borderRadius: '6px',
+                                            fontSize: '0.71rem',
+                                            fontWeight: '700',
+                                          }}
+                                          title="Initial send completed and locked to prevent duplicate dispatch"
+                                        >
+                                          🔒 Send Locked
+                                        </span>
+                                        {!activeTender.isLocked && (
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              setTaResendModalCompany(comp);
+                                              setTaResendReason('');
+                                            }}
+                                            style={{
+                                              backgroundColor: '#fffbeb',
+                                              color: '#b45309',
+                                              border: '1px solid #fcd34d',
+                                              borderRadius: '6px',
+                                              padding: '4px 8px',
+                                              fontSize: '0.72rem',
+                                              fontWeight: '800',
+                                              cursor: 'pointer',
+                                              display: 'inline-flex',
+                                              alignItems: 'center',
+                                              gap: '3px',
+                                            }}
+                                          >
+                                            <RotateCcw size={12} /> Authorised Resend
+                                          </button>
+                                        )}
+                                      </>
+                                    ) : (
+                                      <span style={{ fontSize: '0.72rem', color: '#15803d', fontWeight: '700' }}>
+                                        Ready for Dispatch
+                                      </span>
+                                    )}
+                                  </div>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+
+                  {/* ── SECTION 5: THREE LETTER TEMPLATES + TENDER OPENING LETTER & DOWNLOAD ROW (PDF, IMAGE, EXCEL) ── */}
+                  <div
+                    style={{
+                      backgroundColor: '#ffffff',
+                      border: '1px solid #cbd5e1',
+                      borderRadius: '12px',
+                      padding: '1.25rem',
+                    }}
+                  >
+                    {/* Top Bar: 3 Quotation Letter Templates + Tender Opening Letter & Download Row */}
+                    <div
+                      style={{
+                        display: 'flex',
+                        flexWrap: 'wrap',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        gap: '1rem',
+                        paddingBottom: '1rem',
+                        marginBottom: '1rem',
+                        borderBottom: '1px solid #e2e8f0',
+                      }}
+                    >
+                      {/* Letter Type Selector Buttons */}
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
+                        {[
+                          { id: 'MEDICINE', label: 'Letter 1: Medicine Procurement', color: '#1d4ed8', bg: '#eff6ff' },
+                          { id: 'MEDICAL_EQUIPMENT', label: 'Letter 2: Medical Equipment Supply', color: '#15803d', bg: '#f0fdf4' },
+                          { id: 'REPAIR_RECTIFICATION', label: 'Letter 3: Repair & Rectification', color: '#c2410c', bg: '#fff7ed' },
+                          { id: 'TENDER_OPENING', label: 'Tender Opening Letter', color: '#0b3558', bg: '#f1f5f9' },
+                        ].map((tpl) => {
+                          const isCurrent = (activeTender.letterTemplateType || 'MEDICINE') === tpl.id;
+                          return (
+                            <button
+                              key={tpl.id}
+                              type="button"
+                              onClick={() => updateActiveTender({ letterTemplateType: tpl.id })}
+                              style={{
+                                backgroundColor: isCurrent ? tpl.color : tpl.bg,
+                                color: isCurrent ? '#ffffff' : tpl.color,
+                                border: `1.5px solid ${tpl.color}`,
+                                borderRadius: '8px',
+                                padding: '0.5rem 0.9rem',
+                                fontSize: '0.79rem',
+                                fontWeight: '800',
+                                cursor: 'pointer',
+                              }}
+                            >
+                              {tpl.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {/* DOWNLOAD ROW: Download PDF, Download Image, Download Excel */}
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.55rem' }}>
+                        <button
+                          type="button"
+                          disabled={taDownloadingPdf || !letterData.isValidSelection}
+                          onClick={handleDownloadLetterPdf}
+                          style={{
+                            backgroundColor: !letterData.isValidSelection ? '#94a3b8' : '#1e3a8a',
+                            color: '#ffffff',
+                            border: 'none',
+                            borderRadius: '8px',
+                            padding: '0.55rem 1.05rem',
+                            fontSize: '0.82rem',
+                            fontWeight: '800',
+                            cursor: !letterData.isValidSelection ? 'not-allowed' : 'pointer',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '0.4rem',
+                            boxShadow: '0 2px 5px rgba(30,58,138,0.25)',
+                          }}
+                        >
+                          <Download size={15} /> {taDownloadingPdf ? 'Generating PDF...' : 'Download PDF'}
+                        </button>
+
+                        <button
+                          type="button"
+                          disabled={taDownloadingImg || !letterData.isValidSelection}
+                          onClick={handleDownloadLetterImage}
+                          style={{
+                            backgroundColor: !letterData.isValidSelection ? '#94a3b8' : '#7c3aed',
+                            color: '#ffffff',
+                            border: 'none',
+                            borderRadius: '8px',
+                            padding: '0.55rem 1.05rem',
+                            fontSize: '0.82rem',
+                            fontWeight: '800',
+                            cursor: !letterData.isValidSelection ? 'not-allowed' : 'pointer',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '0.4rem',
+                            boxShadow: '0 2px 5px rgba(124,58,237,0.25)',
+                          }}
+                        >
+                          <ImageIcon size={15} /> {taDownloadingImg ? 'Generating Image...' : 'Download Image'}
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={handleDownloadSelectedItemsExcel}
+                          style={{
+                            backgroundColor: '#15803d',
+                            color: '#ffffff',
+                            border: 'none',
+                            borderRadius: '8px',
+                            padding: '0.55rem 1.05rem',
+                            fontSize: '0.82rem',
+                            fontWeight: '800',
+                            cursor: 'pointer',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '0.4rem',
+                            boxShadow: '0 2px 5px rgba(21,128,61,0.25)',
+                          }}
+                        >
+                          <FileSpreadsheet size={15} /> Download Excel
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Validation Message if fewer than 2 items are selected */}
+                    {!letterData.isValidSelection ? (
+                      <div
+                        style={{
+                          backgroundColor: '#fef2f2',
+                          border: '2px solid #f87171',
+                          borderRadius: '10px',
+                          padding: '1.25rem',
+                          color: '#991b1b',
+                          fontWeight: '800',
+                          fontSize: '0.88rem',
+                          textAlign: 'center',
+                        }}
+                      >
+                        <AlertCircle size={22} style={{ verticalAlign: 'middle', marginRight: '8px' }} />
+                        {letterData.validationMessage}
+                      </div>
+                    ) : (
+                      /* OFFICIAL A4 PORTRAIT HOSPITAL LETTER PREVIEW (NO LOGO / EMBLEM) */
+                      <div
+                        ref={taLetterPreviewRef}
+                        style={{
+                          maxWidth: '794px',
+                          margin: '0 auto',
+                          backgroundColor: '#ffffff',
+                          border: `2.5px solid ${letterData.accentBorder}`,
+                          borderRadius: '4px',
+                          padding: '2.2rem 2.5rem',
+                          boxSizing: 'border-box',
+                          color: '#0f172a',
+                          fontFamily: "'Times New Roman', Georgia, serif",
+                          lineHeight: 1.5,
+                          boxShadow: '0 4px 16px rgba(0,0,0,0.06)',
+                        }}
+                      >
+                        {/* 1. Mandatory Official Hospital Letterhead (NO Emblem or Government Logo) */}
+                        <div
+                          style={{
+                            textAlign: 'center',
+                            borderBottom: `2px solid ${letterData.accentBorder}`,
+                            paddingBottom: '0.65rem',
+                            marginBottom: '0.85rem',
+                          }}
+                        >
+                          <div
+                            style={{
+                              fontSize: '1.35rem',
+                              fontWeight: '900',
+                              color: '#0b3558',
+                              letterSpacing: '0.03em',
+                            }}
+                          >
+                            GOVERNMENT HOSPITAL, VIRUDHACHALAM
+                          </div>
+                          <div
+                            style={{
+                              fontSize: '1rem',
+                              fontWeight: '800',
+                              color: '#1e3a8a',
+                              letterSpacing: '0.04em',
+                              marginTop: '2px',
+                            }}
+                          >
+                            CUDDALORE DISTRICT – 606001
+                          </div>
+                        </div>
+
+                        {/* 2. Reference Number & Date Row (DD-MM-YYYY) */}
+                        <div
+                          style={{
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'flex-start',
+                            fontSize: '0.92rem',
+                            fontWeight: '800',
+                            color: '#0b3558',
+                            marginBottom: '0.85rem',
+                          }}
+                        >
+                          <div>{letterData.refNo}</div>
+                          <div>Dated: {letterData.letterDate}</div>
+                        </div>
+
+                        {/* 3. Official Sender (From) & Dynamic Company Recipient (To) */}
+                        <div
+                          style={{
+                            display: 'grid',
+                            gridTemplateColumns: '1fr 1fr',
+                            gap: '1.5rem',
+                            fontSize: '0.9rem',
+                            marginBottom: '0.9rem',
+                          }}
+                        >
+                          <div>
+                            <div style={{ fontWeight: '800', color: '#0b3558', marginBottom: '2px' }}>From</div>
+                            <div style={{ fontWeight: '700' }}>The Chief Civil Surgeon Medical Officer,</div>
+                            <div>Government Hospital,</div>
+                            <div>Virudhachalam – 606001,</div>
+                            <div>Cuddalore District.</div>
+                          </div>
+
+                          <div>
+                            <div style={{ fontWeight: '800', color: '#0b3558', marginBottom: '2px' }}>To</div>
+                            <div style={{ fontWeight: '800' }}>M/s. {letterData.company.name}</div>
+                            {letterData.company.address && <div>{letterData.company.address}</div>}
+                            {letterData.company.cityStatePin && <div>{letterData.company.cityStatePin}</div>}
+                            <div>
+                              <strong>Email ID:</strong> {letterData.company.email}
+                            </div>
+                            {letterData.company.gstin && (
+                              <div>
+                                <strong>GST No.:</strong> {letterData.company.gstin}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+
+                        {/* 4. Salutation */}
+                        <div style={{ fontSize: '0.92rem', fontWeight: '700', marginBottom: '0.55rem' }}>Sir,</div>
+
+                        {/* 5. Bordered Subject Box with First Two Selected Items */}
+                        <div
+                          style={{
+                            backgroundColor: letterData.subBoxBg,
+                            border: `1.5px solid ${letterData.subBoxBorder}`,
+                            borderRadius: '6px',
+                            padding: '0.6rem 0.9rem',
+                            marginBottom: '0.85rem',
+                            fontSize: '0.9rem',
+                            fontWeight: '800',
+                            color: '#0f172a',
+                          }}
+                        >
+                          <span style={{ color: '#0b3558', marginRight: '6px' }}>Sub:</span>
+                          {letterData.subject}
+                        </div>
+
+                        {/* 6. Body Paragraphs */}
+                        {letterData.bodyParagraphs.map((para, pIdx) => (
+                          <p
+                            key={pIdx}
+                            style={{
+                              textIndent: '2rem',
+                              margin: '0 0 0.75rem 0',
+                              fontSize: '0.88rem',
+                              textAlign: 'justify',
+                            }}
+                          >
+                            {para}
+                          </p>
+                        ))}
+
+                        {/* 7. Bordered Quotation Validity Period Section (DD-MM-YYYY) */}
+                        <div
+                          style={{
+                            backgroundColor: letterData.subBoxBg,
+                            border: `1.5px solid ${letterData.subBoxBorder}`,
+                            borderRadius: '6px',
+                            padding: '0.5rem 0.9rem',
+                            marginBottom: '0.9rem',
+                            textAlign: 'center',
+                            fontWeight: '800',
+                            fontSize: '0.9rem',
+                            color: '#0b3558',
+                          }}
+                        >
+                          Quotation Period: From {letterData.periodFrom} to {letterData.periodTo}
+                          {letterData.templateType === 'TENDER_OPENING' && (
+                            <span style={{ marginLeft: '1.25rem', color: '#b91c1c' }}>
+                              | Tender Opening Date: {letterData.openingDate}
+                            </span>
+                          )}
+                        </div>
+
+                        {/* 8. Selected Items Table (Strictly 4 Columns: Sl. No. | Name of the Items | Unit | Required Quantity or Work Details) */}
+                        <table
+                          style={{
+                            width: '100%',
+                            borderCollapse: 'collapse',
+                            fontSize: '0.86rem',
+                            marginBottom: '1rem',
+                          }}
+                        >
+                          <thead>
+                            <tr style={{ backgroundColor: '#dbeafe', color: '#0b3558' }}>
+                              <th style={{ border: '1px solid #1e3a8a', padding: '6px 8px', width: '60px', textAlign: 'center' }}>
+                                Sl. No.
+                              </th>
+                              <th style={{ border: '1px solid #1e3a8a', padding: '6px 10px', textAlign: 'left' }}>
+                                Name of the Items
+                              </th>
+                              <th style={{ border: '1px solid #1e3a8a', padding: '6px 8px', width: '90px', textAlign: 'center' }}>
+                                {letterData.tableThirdColHeader}
+                              </th>
+                              <th style={{ border: '1px solid #1e3a8a', padding: '6px 10px', width: '165px', textAlign: 'center' }}>
+                                {letterData.tableFourthColHeader}
+                              </th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {letterData.selectedItems.map((it, sIdx) => (
+                              <tr key={it.id}>
+                                <td style={{ border: '1px solid #475569', padding: '6px 8px', textAlign: 'center', fontWeight: '700' }}>
+                                  {sIdx + 1}
+                                </td>
+                                <td style={{ border: '1px solid #475569', padding: '6px 10px', fontWeight: '700' }}>
+                                  {it.itemName}
+                                </td>
+                                <td style={{ border: '1px solid #475569', padding: '6px 8px', textAlign: 'center' }}>
+                                  {it.unit}
+                                </td>
+                                <td style={{ border: '1px solid #475569', padding: '6px 10px', textAlign: 'center', fontWeight: '700' }}>
+                                  {letterData.templateType === 'REPAIR_RECTIFICATION'
+                                    ? it.workDetails || 'Repair / Service as required'
+                                    : it.requiredQty}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+
+                        {/* 9. Terms and Conditions */}
+                        <div style={{ marginBottom: '1.1rem', fontSize: '0.84rem' }}>
+                          <div
+                            style={{
+                              fontWeight: '800',
+                              textDecoration: 'underline',
+                              color: '#0b3558',
+                              marginBottom: '4px',
+                            }}
+                          >
+                            Terms and Conditions:
+                          </div>
+                          <ol style={{ margin: 0, paddingLeft: '1.25rem', lineHeight: 1.45 }}>
+                            {letterData.terms.map((term, tIdx) => (
+                              <li key={tIdx} style={{ marginBottom: '3px' }}>
+                                {term}
+                              </li>
+                            ))}
+                          </ol>
+                        </div>
+
+                        {/* 10. Signature Block, Enclosures & Copy To */}
+                        <div
+                          style={{
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'flex-end',
+                            marginTop: '1.25rem',
+                            fontSize: '0.86rem',
+                          }}
+                        >
+                          <div>
+                            <div style={{ marginBottom: '6px' }}>
+                              <strong>Encl:</strong> {letterData.enclosureText}
+                            </div>
+                            <div style={{ fontWeight: '800', color: '#0b3558' }}>Copy to:</div>
+                            <div>1. The Store Officer, Government Hospital, Virudhachalam.</div>
+                            <div>2. Office Copy.</div>
+                          </div>
+
+                          <div style={{ textAlign: 'center', minWidth: '250px' }}>
+                            <div style={{ marginBottom: '4px' }}>Thanking you,</div>
+                            <div style={{ marginBottom: '1.8rem' }}>Yours faithfully,</div>
+                            <div style={{ fontWeight: '900', color: '#0b3558' }}>
+                              Chief Civil Surgeon Medical Officer,
+                            </div>
+                            <div>Government Hospital,</div>
+                            <div>Virudhachalam – 606001.</div>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* ── SECTION 6: AUTOMATED EMAIL DISPATCH AUDIT LOG ── */}
+                  <div style={{ border: '1px solid #cbd5e1', borderRadius: '12px', overflow: 'hidden', backgroundColor: '#ffffff' }}>
+                    <div
+                      style={{
+                        backgroundColor: '#0b3558',
+                        color: '#ffffff',
+                        padding: '0.65rem 1rem',
+                        fontWeight: '800',
+                        fontSize: '0.86rem',
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                      }}
+                    >
+                      <span>Automated Email Dispatch Audit Log (Preserved Historical Trail)</span>
+                      <span style={{ fontSize: '0.75rem', color: '#bfdbfe' }}>Total Entries: {emailLogs.length}</span>
+                    </div>
+                    <div style={{ overflowX: 'auto' }}>
+                      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.78rem' }}>
+                        <thead>
+                          <tr style={{ backgroundColor: '#f8fafc', textAlign: 'left', color: '#0f172a' }}>
+                            <th style={{ padding: '8px 10px', borderBottom: '1px solid #cbd5e1' }}>Timestamp</th>
+                            <th style={{ padding: '8px 10px', borderBottom: '1px solid #cbd5e1' }}>Event</th>
+                            <th style={{ padding: '8px 10px', borderBottom: '1px solid #cbd5e1' }}>Recipient</th>
+                            <th style={{ padding: '8px 10px', borderBottom: '1px solid #cbd5e1' }}>Tender Number</th>
+                            <th style={{ padding: '8px 10px', borderBottom: '1px solid #cbd5e1' }}>Reference Number</th>
+                            <th style={{ padding: '8px 10px', borderBottom: '1px solid #cbd5e1' }}>Email Status</th>
+                            <th style={{ padding: '8px 10px', borderBottom: '1px solid #cbd5e1' }}>Subject / Audit Details</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {emailLogs.map((log) => (
+                            <tr key={log.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                              <td style={{ padding: '6px 10px', whiteSpace: 'nowrap', fontWeight: '600' }}>{log.sentAt}</td>
+                              <td style={{ padding: '6px 10px', fontWeight: '800', color: '#1d4ed8' }}>{log.event}</td>
+                              <td style={{ padding: '6px 10px' }}>{log.to}</td>
+                              <td style={{ padding: '6px 10px', fontWeight: '700' }}>
+                                {log.tenderNo || activeTender.tenderFileNo}
+                              </td>
+                              <td style={{ padding: '6px 10px', fontWeight: '700', color: '#0b3558' }}>
+                                {log.refNo || getOfficialRefNo(activeTender)}
+                              </td>
+                              <td style={{ padding: '6px 10px', color: '#15803d', fontWeight: '800' }}>{log.status}</td>
+                              <td style={{ padding: '6px 10px', color: '#334155' }}>{log.subject}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+
+                  {/* ── CONFIRMATION & WORKFLOW MODALS FOR TENDER ASSISTANT ── */}
+                  {/* 1. Send Quotation Emails Authorisation Modal */}
+                  {taEmailConfirmModalOpen && (
+                    <div
+                      style={{
+                        position: 'fixed',
+                        inset: 0,
+                        backgroundColor: 'rgba(15,23,42,0.55)',
+                        zIndex: 1000,
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        padding: '1rem',
+                      }}
+                    >
+                      <div
+                        style={{
+                          backgroundColor: '#ffffff',
+                          borderRadius: '12px',
+                          maxWidth: '520px',
+                          width: '100%',
+                          padding: '1.35rem',
+                          boxShadow: '0 12px 32px rgba(0,0,0,0.25)',
+                        }}
+                      >
+                        <h3 style={{ margin: '0 0 0.5rem', color: '#0b3558', fontSize: '1.05rem', fontWeight: '900' }}>
+                          Authorise Quotation Email Dispatch
+                        </h3>
+                        <p style={{ margin: '0 0 0.75rem', fontSize: '0.82rem', color: '#334155' }}>
+                          Please confirm dispatching the official quotation request letter (<strong>{letterData.badgeLabel}</strong>) for <strong>{activeTender.tenderFileNo}</strong> ({getOfficialRefNo(activeTender)}).
+                        </p>
+                        <div style={{ backgroundColor: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: '8px', padding: '0.75rem', fontSize: '0.79rem', marginBottom: '1rem' }}>
+                          <div><strong>Selected Items:</strong> {selectedItems.length} item(s) ({selectedItems[0]?.itemName}, {selectedItems[1]?.itemName}{selectedItems.length > 2 ? '...' : ''})</div>
+                          <div style={{ marginTop: '4px' }}><strong>Quotation Validity Period:</strong> From {letterData.periodFrom} to {letterData.periodTo}</div>
+                          <div style={{ marginTop: '4px' }}><strong>Selected Active Companies:</strong> {currentSelectedCompIds.length} company(s)</div>
+                        </div>
+                        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.6rem' }}>
+                          <button
+                            type="button"
+                            onClick={() => setTaEmailConfirmModalOpen(false)}
+                            style={{ padding: '0.5rem 1rem', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#fff', fontWeight: '700', cursor: 'pointer' }}
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleConfirmSendQuotationEmails}
+                            style={{ padding: '0.5rem 1.2rem', borderRadius: '8px', border: 'none', background: '#1d4ed8', color: '#fff', fontWeight: '800', cursor: 'pointer' }}
+                          >
+                            ✓ Authorise & Send Quotation Emails
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* 2. Authorised Resend Modal */}
+                  {taResendModalCompany && (
+                    <div
+                      style={{
+                        position: 'fixed',
+                        inset: 0,
+                        backgroundColor: 'rgba(15,23,42,0.55)',
+                        zIndex: 1000,
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        padding: '1rem',
+                      }}
+                    >
+                      <div
+                        style={{
+                          backgroundColor: '#ffffff',
+                          borderRadius: '12px',
+                          maxWidth: '480px',
+                          width: '100%',
+                          padding: '1.35rem',
+                          boxShadow: '0 12px 32px rgba(0,0,0,0.25)',
+                        }}
+                      >
+                        <h3 style={{ margin: '0 0 0.5rem', color: '#b45309', fontSize: '1rem', fontWeight: '900' }}>
+                          Authorised Resend – {taResendModalCompany.name}
+                        </h3>
+                        <p style={{ margin: '0 0 0.75rem', fontSize: '0.8rem', color: '#475569' }}>
+                          Recipient: <strong>{taResendModalCompany.email}</strong>. Enter an authorisation reason to record in the dispatch audit history:
+                        </p>
+                        <input
+                          type="text"
+                          placeholder="Reason for resend (e.g. Revised validity dates / Vendor request)"
+                          value={taResendReason}
+                          onChange={(e) => setTaResendReason(e.target.value)}
+                          style={{ width: '100%', padding: '0.55rem', borderRadius: '8px', border: '1px solid #cbd5e1', marginBottom: '1rem', boxSizing: 'border-box' }}
+                        />
+                        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.6rem' }}>
+                          <button
+                            type="button"
+                            onClick={() => setTaResendModalCompany(null)}
+                            style={{ padding: '0.5rem 1rem', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#fff', fontWeight: '700', cursor: 'pointer' }}
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleConfirmAuthorisedResend}
+                            style={{ padding: '0.5rem 1.2rem', borderRadius: '8px', border: 'none', background: '#d97706', color: '#fff', fontWeight: '800', cursor: 'pointer' }}
+                          >
+                            Confirm Authorised Resend
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* 3. Opening Day OTP Modal */}
+                  {taOtpModalOpen && (
+                    <div
+                      style={{
+                        position: 'fixed',
+                        inset: 0,
+                        backgroundColor: 'rgba(15,23,42,0.55)',
+                        zIndex: 1000,
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        padding: '1rem',
+                      }}
+                    >
+                      <div
+                        style={{
+                          backgroundColor: '#ffffff',
+                          borderRadius: '12px',
+                          maxWidth: '620px',
+                          width: '100%',
+                          padding: '1.35rem',
+                          boxShadow: '0 12px 32px rgba(0,0,0,0.25)',
+                          maxHeight: '85vh',
+                          overflowY: 'auto',
+                        }}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
+                          <h3 style={{ margin: 0, color: '#4c1d95', fontSize: '1.05rem', fontWeight: '900' }}>
+                            Opening Day OTP Management – {activeTender.tenderFileNo}
+                          </h3>
+                          <button
+                            type="button"
+                            onClick={() => setTaOtpModalOpen(false)}
+                            style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#64748b' }}
+                          >
+                            <X size={18} />
+                          </button>
+                        </div>
+                        <p style={{ margin: '0 0 0.85rem', fontSize: '0.8rem', color: '#475569' }}>
+                          Scheduled Tender Opening Date: <strong>{toDashFormat(activeTender.tenderOpeningDate)}</strong>. OTP tokens are dispatched via secure email service and never exposed in plain text.
+                        </p>
+                        <div style={{ marginBottom: '1rem' }}>
+                          <button
+                            type="button"
+                            onClick={handleDispatchOpeningOtpEmails}
+                            style={{ backgroundColor: '#7c3aed', color: '#fff', border: 'none', borderRadius: '8px', padding: '0.55rem 1.1rem', fontWeight: '800', fontSize: '0.82rem', cursor: 'pointer' }}
+                          >
+                            <Send size={14} style={{ verticalAlign: 'middle', marginRight: '5px' }} />
+                            Dispatch Opening Day OTP to Selected Companies
+                          </button>
+                        </div>
+                        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.78rem' }}>
+                          <thead>
+                            <tr style={{ backgroundColor: '#f1f5f9', textAlign: 'left' }}>
+                              <th style={{ padding: '6px 8px', border: '1px solid #cbd5e1' }}>Company</th>
+                              <th style={{ padding: '6px 8px', border: '1px solid #cbd5e1' }}>Gmail ID</th>
+                              <th style={{ padding: '6px 8px', border: '1px solid #cbd5e1' }}>OTP Verification Status</th>
+                              <th style={{ padding: '6px 8px', border: '1px solid #cbd5e1' }}>Committee Action</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {companies.map((comp) => {
+                              const qObj = (activeTender.quotations || []).find((q) => q.companyId === comp.id);
+                              const status = qObj?.participationStatus || 'INVITED';
+                              return (
+                                <tr key={comp.id}>
+                                  <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', fontWeight: '700' }}>{comp.name}</td>
+                                  <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1' }}>{comp.email}</td>
+                                  <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', fontWeight: '800', color: status === 'OTP_VERIFIED' ? '#15803d' : '#dc2626' }}>
+                                    {status}
+                                  </td>
+                                  <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1' }}>
+                                    <div style={{ display: 'flex', gap: '4px' }}>
+                                      <button
+                                        type="button"
+                                        disabled={activeTender.isLocked}
+                                        onClick={() => {
+                                          updateActiveTender((t) => ({
+                                            ...t,
+                                            quotations: (t.quotations || []).map((q) =>
+                                              q.companyId === comp.id ? { ...q, participationStatus: 'OTP_VERIFIED' } : q
+                                            ),
+                                          }));
+                                          showToast(`Marked ${comp.name} as OTP_VERIFIED.`);
+                                        }}
+                                        style={{ backgroundColor: '#dcfce7', color: '#166534', border: '1px solid #86efac', borderRadius: '4px', padding: '3px 7px', fontSize: '0.7rem', fontWeight: '700', cursor: 'pointer' }}
+                                      >
+                                        ✓ Verify OTP
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={activeTender.isLocked}
+                                        onClick={() => {
+                                          updateActiveTender((t) => ({
+                                            ...t,
+                                            quotations: (t.quotations || []).map((q) =>
+                                              q.companyId === comp.id ? { ...q, participationStatus: 'DISQUALIFIED_NO_OTP' } : q
+                                            ),
+                                          }));
+                                          showToast(`Marked ${comp.name} as Ineligible (No OTP).`);
+                                        }}
+                                        style={{ backgroundColor: '#fef2f2', color: '#b91c1c', border: '1px solid #fecaca', borderRadius: '4px', padding: '3px 7px', fontSize: '0.7rem', fontWeight: '700', cursor: 'pointer' }}
+                                      >
+                                        ✗ Disqualify
+                                      </button>
+                                    </div>
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* 4. Save & Lock Confirmation Modal */}
+                  {taLockModalOpen && (
+                    <div
+                      style={{
+                        position: 'fixed',
+                        inset: 0,
+                        backgroundColor: 'rgba(15,23,42,0.55)',
+                        zIndex: 1000,
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        padding: '1rem',
+                      }}
+                    >
+                      <div
+                        style={{
+                          backgroundColor: '#ffffff',
+                          borderRadius: '12px',
+                          maxWidth: '460px',
+                          width: '100%',
+                          padding: '1.35rem',
+                          boxShadow: '0 12px 32px rgba(0,0,0,0.25)',
+                        }}
+                      >
+                        <h3 style={{ margin: '0 0 0.5rem', color: '#b45309', fontSize: '1.02rem', fontWeight: '900' }}>
+                          Confirm Save & Lock Tender
+                        </h3>
+                        <p style={{ margin: '0 0 1rem', fontSize: '0.82rem', color: '#334155' }}>
+                          Are you sure you want to lock <strong>{activeTender.tenderFileNo}</strong> with {selectedItems.length} selected item(s)? Once locked, dates, item selections, and company selections cannot be modified without an Authorised Unlock.
+                        </p>
+                        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.6rem' }}>
+                          <button
+                            type="button"
+                            onClick={() => setTaLockModalOpen(false)}
+                            style={{ padding: '0.5rem 1rem', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#fff', fontWeight: '700', cursor: 'pointer' }}
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleConfirmSaveAndLock}
+                            style={{ padding: '0.5rem 1.2rem', borderRadius: '8px', border: 'none', background: '#d97706', color: '#fff', fontWeight: '800', cursor: 'pointer' }}
+                          >
+                            🔒 Confirm Save & Lock
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* 5. Authorised Unlock Modal */}
+                  {taUnlockModalOpen && (
+                    <div
+                      style={{
+                        position: 'fixed',
+                        inset: 0,
+                        backgroundColor: 'rgba(15,23,42,0.55)',
+                        zIndex: 1000,
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        padding: '1rem',
+                      }}
+                    >
+                      <div
+                        style={{
+                          backgroundColor: '#ffffff',
+                          borderRadius: '12px',
+                          maxWidth: '460px',
+                          width: '100%',
+                          padding: '1.35rem',
+                          boxShadow: '0 12px 32px rgba(0,0,0,0.25)',
+                        }}
+                      >
+                        <h3 style={{ margin: '0 0 0.5rem', color: '#4f46e5', fontSize: '1.02rem', fontWeight: '900' }}>
+                          Authorised Unlock – Audit Trail Required
+                        </h3>
+                        <p style={{ margin: '0 0 0.75rem', fontSize: '0.8rem', color: '#475569' }}>
+                          Enter the official authorisation reason to unlock <strong>{activeTender.tenderFileNo}</strong>:
+                        </p>
+                        <input
+                          type="text"
+                          placeholder="Enter authorisation reason (e.g. Approved by CCSMO / JAO for date extension)"
+                          value={taUnlockReason}
+                          onChange={(e) => setTaUnlockReason(e.target.value)}
+                          style={{ width: '100%', padding: '0.55rem', borderRadius: '8px', border: '1px solid #cbd5e1', marginBottom: '1rem', boxSizing: 'border-box' }}
+                        />
+                        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.6rem' }}>
+                          <button
+                            type="button"
+                            onClick={() => setTaUnlockModalOpen(false)}
+                            style={{ padding: '0.5rem 1rem', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#fff', fontWeight: '700', cursor: 'pointer' }}
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleConfirmAuthorisedUnlock}
+                            style={{ padding: '0.5rem 1.2rem', borderRadius: '8px', border: 'none', background: '#4f46e5', color: '#fff', fontWeight: '800', cursor: 'pointer' }}
+                          >
+                            ✓ Authorise Unlock
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* 6. Delete Confirmation Modal */}
+                  {taDeleteModalOpen && (
+                    <div
+                      style={{
+                        position: 'fixed',
+                        inset: 0,
+                        backgroundColor: 'rgba(15,23,42,0.55)',
+                        zIndex: 1000,
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        padding: '1rem',
+                      }}
+                    >
+                      <div
+                        style={{
+                          backgroundColor: '#ffffff',
+                          borderRadius: '12px',
+                          maxWidth: '480px',
+                          width: '100%',
+                          padding: '1.35rem',
+                          boxShadow: '0 12px 32px rgba(0,0,0,0.25)',
+                        }}
+                      >
+                        <h3 style={{ margin: '0 0 0.5rem', color: '#dc2626', fontSize: '1.02rem', fontWeight: '900' }}>
+                          Confirm Deletion (Audit History Preserved)
+                        </h3>
+                        <div style={{ marginBottom: '0.75rem', fontSize: '0.8rem' }}>
+                          <label style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '6px', fontWeight: '700', cursor: 'pointer' }}>
+                            <input
+                              type="radio"
+                              name="taDeleteMode"
+                              checked={taDeleteMode === 'SELECTED_ITEMS'}
+                              onChange={() => setTaDeleteMode('SELECTED_ITEMS')}
+                            />
+                            Delete only explicitly selected item(s) ({selectedItems.length} selected)
+                          </label>
+                          <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontWeight: '700', cursor: 'pointer' }}>
+                            <input
+                              type="radio"
+                              name="taDeleteMode"
+                              checked={taDeleteMode === 'TENDER_RECORD'}
+                              onChange={() => setTaDeleteMode('TENDER_RECORD')}
+                            />
+                            Soft-Delete / Archive current tender record ({activeTender.tenderFileNo})
+                          </label>
+                        </div>
+                        <input
+                          type="text"
+                          placeholder="Mandatory reason for deletion (recorded in audit trail)"
+                          value={taDeleteReason}
+                          onChange={(e) => setTaDeleteReason(e.target.value)}
+                          style={{ width: '100%', padding: '0.55rem', borderRadius: '8px', border: '1px solid #cbd5e1', marginBottom: '1rem', boxSizing: 'border-box' }}
+                        />
+                        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.6rem' }}>
+                          <button
+                            type="button"
+                            onClick={() => setTaDeleteModalOpen(false)}
+                            style={{ padding: '0.5rem 1rem', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#fff', fontWeight: '700', cursor: 'pointer' }}
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleConfirmDeleteAction}
+                            style={{ padding: '0.5rem 1.2rem', borderRadius: '8px', border: 'none', background: '#dc2626', color: '#fff', fontWeight: '800', cursor: 'pointer' }}
+                          >
+                            Confirm Delete
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
+
+            {/* 5. SHARED TENDER WORKFLOW & COMPARATIVE STATEMENT TABLE FOR OTHER OFFICIAL ROLES */}
+            {['CCSMO', 'PHARMACIST', 'SUPERINTENDENT', 'JAO', 'HIGHER_OFFICIAL', 'DIRECT_HUB'].includes(activeView) && activeTender && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
                 {/* Tender Selector & Action Bar */}
                 <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '1rem', backgroundColor: '#f8fafc', padding: '1rem', borderRadius: '12px', border: '1px solid #cbd5e1' }}>
@@ -2925,7 +5992,7 @@ export default function ETenderSystemPage() {
                       onChange={(e) => setSelectedTenderId(e.target.value)}
                       style={{ padding: '0.45rem 0.75rem', borderRadius: '8px', border: '1px solid #cbd5e1', fontWeight: '800', fontSize: '0.88rem' }}
                     >
-                      {tenders.map((t) => (
+                      {activeTendersList.map((t) => (
                         <option key={t.id} value={t.id}>
                           {t.tenderFileNo} – {t.title} [{t.status}]
                         </option>
@@ -2959,29 +6026,6 @@ export default function ETenderSystemPage() {
                       >
                         ✓ Verify Stock & Forward to Tender Assistant
                       </button>
-                    )}
-
-                    {activeView === 'TENDER_ASST' && (
-                      <>
-                        <button
-                          onClick={() => updateTenderStatus(activeTender.id, 'QUOTATION_CALL', 'Quotation requests sent to 7 companies', 'QUOTATION_REQUEST', 'company1@gmail.com ... company7@gmail.com')}
-                          style={{ backgroundColor: '#1d4ed8', color: '#fff', border: 'none', borderRadius: '8px', padding: '0.55rem 1rem', fontWeight: '700', cursor: 'pointer' }}
-                        >
-                          1. Send Quotation Emails (7 Companies)
-                        </button>
-                        <button
-                          onClick={() => updateTenderStatus(activeTender.id, 'OPENING_OTP_STAGE', 'Opening OTP dispatched to 7 companies', 'OPENING_OTP', 'company1@gmail.com ... company7@gmail.com')}
-                          style={{ backgroundColor: '#7c3aed', color: '#fff', border: 'none', borderRadius: '8px', padding: '0.55rem 1rem', fontWeight: '700', cursor: 'pointer' }}
-                        >
-                          2. Send Opening Day OTP
-                        </button>
-                        <button
-                          onClick={() => handleCalculateComparative(activeTender.id)}
-                          style={{ backgroundColor: '#059669', color: '#fff', border: 'none', borderRadius: '8px', padding: '0.55rem 1rem', fontWeight: '800', cursor: 'pointer' }}
-                        >
-                          3. Generate Comparative Statement & Forward
-                        </button>
-                      </>
                     )}
 
                     {activeView === 'SUPERINTENDENT' && (
