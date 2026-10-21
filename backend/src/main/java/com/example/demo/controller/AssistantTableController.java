@@ -140,53 +140,65 @@ public class AssistantTableController {
         try {
             org.springframework.data.domain.Pageable pageable = org.springframework.data.domain.PageRequest.of(page, size);
             if ("A1".equalsIgnoreCase(assistantType)) {
-                List<A1> activeA1 = a1Repository.findAllByOrderByIdDesc().stream()
-                    .filter(b -> {
-                        String st = b.getStatus();
-                        if (st == null) return true;
-                        st = st.toUpperCase();
-                        if (st.contains("DISTRIBUTE") || st.contains("OS") || st.contains("SUPERINTENDENT") || st.contains("JAO") || st.equals("PAID_CLOSED") || "Paid".equalsIgnoreCase(b.getPendingPaid())) {
-                            return false;
+                java.util.Map<String, A1> uniqueA1 = new java.util.LinkedHashMap<>();
+                for (A1 b : a1Repository.findAllByOrderByIdDesc()) {
+                    String st = b.getStatus();
+                    if (st != null) {
+                        String upper = st.toUpperCase();
+                        if (upper.contains("DISTRIBUTE") || upper.contains("OS") || upper.contains("SUPERINTENDENT") || upper.contains("JAO") || upper.equals("PAID_CLOSED") || "Paid".equalsIgnoreCase(b.getPendingPaid())) {
+                            continue;
                         }
-                        return true;
-                    }).toList();
-                return ResponseEntity.ok(activeA1);
+                    }
+                    b.setAssistantTypeSource("A1");
+                    String key = (b.getBillRegisterNo() != null && !b.getBillRegisterNo().isBlank()) ? b.getBillRegisterNo().trim().toUpperCase() : "ID_" + b.getId();
+                    uniqueA1.putIfAbsent(key, b);
+                }
+                return ResponseEntity.ok(new java.util.ArrayList<>(uniqueA1.values()));
             } else if ("A2".equalsIgnoreCase(assistantType)) {
-                List<A2> activeA2 = a2Repository.findAllByOrderByIdDesc().stream()
-                    .filter(b -> {
-                        String st = b.getStatus();
-                        if (st == null) return true;
-                        st = st.toUpperCase();
-                        if (st.contains("DISTRIBUTE") || st.contains("OS") || st.contains("SUPERINTENDENT") || st.contains("JAO") || st.equals("PAID_CLOSED") || "Paid".equalsIgnoreCase(b.getPendingPaid())) {
-                            return false;
+                java.util.Map<String, A2> uniqueA2 = new java.util.LinkedHashMap<>();
+                for (A2 b : a2Repository.findAllByOrderByIdDesc()) {
+                    String st = b.getStatus();
+                    if (st != null) {
+                        String upper = st.toUpperCase();
+                        if (upper.contains("DISTRIBUTE") || upper.contains("OS") || upper.contains("SUPERINTENDENT") || upper.contains("JAO") || upper.equals("PAID_CLOSED") || "Paid".equalsIgnoreCase(b.getPendingPaid())) {
+                            continue;
                         }
-                        return true;
-                    }).toList();
-                return ResponseEntity.ok(activeA2);
+                    }
+                    b.setAssistantTypeSource("A2");
+                    String key = (b.getBillRegisterNo() != null && !b.getBillRegisterNo().isBlank()) ? b.getBillRegisterNo().trim().toUpperCase() : "ID_" + b.getId();
+                    uniqueA2.putIfAbsent(key, b);
+                }
+                return ResponseEntity.ok(new java.util.ArrayList<>(uniqueA2.values()));
             } else if ("A3".equalsIgnoreCase(assistantType)) {
-                List<A3> activeA3 = a3Repository.findAllByOrderByIdDesc().stream()
-                    .filter(b -> {
-                        String st = b.getStatus();
-                        if (st == null) return true;
-                        st = st.toUpperCase();
-                        if (st.contains("DISTRIBUTE") || st.contains("OS") || st.contains("SUPERINTENDENT") || st.contains("JAO") || st.equals("PAID_CLOSED") || "Paid".equalsIgnoreCase(b.getPendingPaid())) {
-                            return false;
+                java.util.Map<String, A3> uniqueA3 = new java.util.LinkedHashMap<>();
+                for (A3 b : a3Repository.findAllByOrderByIdDesc()) {
+                    String st = b.getStatus();
+                    if (st != null) {
+                        String upper = st.toUpperCase();
+                        if (upper.contains("DISTRIBUTE") || upper.contains("OS") || upper.contains("SUPERINTENDENT") || upper.contains("JAO") || upper.equals("PAID_CLOSED") || "Paid".equalsIgnoreCase(b.getPendingPaid())) {
+                            continue;
                         }
-                        return true;
-                    }).toList();
-                return ResponseEntity.ok(activeA3);
+                    }
+                    b.setAssistantTypeSource("A3");
+                    String key = (b.getBillRegisterNo() != null && !b.getBillRegisterNo().isBlank()) ? b.getBillRegisterNo().trim().toUpperCase() : "ID_" + b.getId();
+                    uniqueA3.putIfAbsent(key, b);
+                }
+                return ResponseEntity.ok(new java.util.ArrayList<>(uniqueA3.values()));
             } else if ("A4".equalsIgnoreCase(assistantType) || "CMCHIS".equalsIgnoreCase(assistantType)) {
-                List<A4> activeA4 = a4Repository.findAllByOrderByIdDesc().stream()
-                    .filter(b -> {
-                        String st = b.getStatus();
-                        if (st == null) return true;
-                        st = st.toUpperCase();
-                        if (st.contains("DISTRIBUTE") || st.contains("OS") || st.contains("SUPERINTENDENT") || st.contains("JAO") || st.equals("PAID_CLOSED") || "Paid".equalsIgnoreCase(b.getPendingPaid())) {
-                            return false;
+                java.util.Map<String, A4> uniqueA4 = new java.util.LinkedHashMap<>();
+                for (A4 b : a4Repository.findAllByOrderByIdDesc()) {
+                    String st = b.getStatus();
+                    if (st != null) {
+                        String upper = st.toUpperCase();
+                        if (upper.contains("DISTRIBUTE") || upper.contains("OS") || upper.contains("SUPERINTENDENT") || upper.contains("JAO") || upper.equals("PAID_CLOSED") || "Paid".equalsIgnoreCase(b.getPendingPaid())) {
+                            continue;
                         }
-                        return true;
-                    }).toList();
-                return ResponseEntity.ok(activeA4);
+                    }
+                    b.setAssistantTypeSource("A4");
+                    String key = (b.getBillRegisterNo() != null && !b.getBillRegisterNo().isBlank()) ? b.getBillRegisterNo().trim().toUpperCase() : "ID_" + b.getId();
+                    uniqueA4.putIfAbsent(key, b);
+                }
+                return ResponseEntity.ok(new java.util.ArrayList<>(uniqueA4.values()));
             } else if ("RC".equalsIgnoreCase(assistantType) || "ASST".equalsIgnoreCase(assistantType)) {
                 List<AssistantBill> allRc = assistantBillRepository.findAllByOrderByIdDesc().stream()
                     .filter(b -> (b.getCompanyNameAndAddress() != null && !b.getCompanyNameAndAddress().isBlank()) || (b.getInvoiceNo() != null && !b.getInvoiceNo().isBlank()) || (b.getAmount() != null && b.getAmount() > 0))
@@ -1039,12 +1051,111 @@ public class AssistantTableController {
         }
     }
 
+    private String normalizeTargetAssistantCode(String raw) {
+        if (raw == null || raw.isBlank()) return "A1";
+        String t = raw.trim().toUpperCase();
+        if ("B1".equals(t) || "A1".equals(t) || "ASSISTANT_1".equals(t) || "ASSISTANT-1".equals(t)) return "A1";
+        if ("B2".equals(t) || "A2".equals(t) || "ASSISTANT_2".equals(t) || "ASSISTANT-2".equals(t)) return "A2";
+        if ("B3".equals(t) || "A3".equals(t) || "ASSISTANT_3".equals(t) || "ASSISTANT-3".equals(t)) return "A3";
+        if ("B4".equals(t) || "A4".equals(t) || "CMCHIS".equals(t) || "ASSISTANT_4".equals(t) || "ASSISTANT-4".equals(t)) return "CMCHIS";
+        return "A1";
+    }
+
+    /**
+     * Strictly routes an RC bill ONLY to the single selected Assistant section (A1, A2, A3, or CMCHIS/A4),
+     * removing any stray/duplicate copies from all other Assistant tables and preventing duplicate inserts.
+     */
+    private void routeBillExclusivelyToAssistant(AssistantBill bill, String targetAssistant) {
+        String normalizedTarget = normalizeTargetAssistantCode(targetAssistant);
+        String regNo = bill.getBillRegisterNo() != null ? bill.getBillRegisterNo().trim() : null;
+        LocalDateTime now = LocalDateTime.now();
+
+        bill.setStatus("FORWARDED_TO_" + normalizedTarget);
+        bill.setTargetAssistant(normalizedTarget);
+        assistantBillRepository.save(bill);
+
+        // 1. Remove any stray records for the same BillRegisterNo from ALL OTHER Assistant tables
+        if (regNo != null && !regNo.isEmpty()) {
+            if (!"A1".equals(normalizedTarget)) {
+                List<A1> strayA1 = a1Repository.findAll().stream()
+                    .filter(x -> x.getBillRegisterNo() != null && regNo.equalsIgnoreCase(x.getBillRegisterNo().trim()))
+                    .toList();
+                if (!strayA1.isEmpty()) a1Repository.deleteAll(strayA1);
+            }
+            if (!"A2".equals(normalizedTarget)) {
+                List<A2> strayA2 = a2Repository.findAll().stream()
+                    .filter(x -> x.getBillRegisterNo() != null && regNo.equalsIgnoreCase(x.getBillRegisterNo().trim()))
+                    .toList();
+                if (!strayA2.isEmpty()) a2Repository.deleteAll(strayA2);
+            }
+            if (!"A3".equals(normalizedTarget)) {
+                List<A3> strayA3 = a3Repository.findAll().stream()
+                    .filter(x -> x.getBillRegisterNo() != null && regNo.equalsIgnoreCase(x.getBillRegisterNo().trim()))
+                    .toList();
+                if (!strayA3.isEmpty()) a3Repository.deleteAll(strayA3);
+            }
+            if (!"CMCHIS".equals(normalizedTarget) && !"A4".equals(normalizedTarget)) {
+                List<A4> strayA4 = a4Repository.findAll().stream()
+                    .filter(x -> x.getBillRegisterNo() != null && regNo.equalsIgnoreCase(x.getBillRegisterNo().trim()))
+                    .toList();
+                if (!strayA4.isEmpty()) a4Repository.deleteAll(strayA4);
+            }
+        }
+
+        // 2. Upsert into ONLY the chosen target Assistant table (preventing duplicate rows)
+        if ("A1".equals(normalizedTarget)) {
+            A1 a1 = (regNo != null && !regNo.isEmpty())
+                ? a1Repository.findAll().stream().filter(x -> x.getBillRegisterNo() != null && regNo.equalsIgnoreCase(x.getBillRegisterNo().trim())).findFirst().orElseGet(A1::new)
+                : new A1();
+            copyBaseFields(bill, a1);
+            a1.setB1ReceivedAt(now);
+            a1.setB2ReceivedAt(null);
+            a1.setB3ReceivedAt(null);
+            a1.setCmchisReceivedAt(null);
+            a1.setAssistantTypeSource("A1");
+            a1Repository.save(a1);
+        } else if ("A2".equals(normalizedTarget)) {
+            A2 a2 = (regNo != null && !regNo.isEmpty())
+                ? a2Repository.findAll().stream().filter(x -> x.getBillRegisterNo() != null && regNo.equalsIgnoreCase(x.getBillRegisterNo().trim())).findFirst().orElseGet(A2::new)
+                : new A2();
+            copyBaseFields(bill, a2);
+            a2.setB1ReceivedAt(null);
+            a2.setB2ReceivedAt(now);
+            a2.setB3ReceivedAt(null);
+            a2.setCmchisReceivedAt(null);
+            a2.setAssistantTypeSource("A2");
+            a2Repository.save(a2);
+        } else if ("A3".equals(normalizedTarget)) {
+            A3 a3 = (regNo != null && !regNo.isEmpty())
+                ? a3Repository.findAll().stream().filter(x -> x.getBillRegisterNo() != null && regNo.equalsIgnoreCase(x.getBillRegisterNo().trim())).findFirst().orElseGet(A3::new)
+                : new A3();
+            copyBaseFields(bill, a3);
+            a3.setB1ReceivedAt(null);
+            a3.setB2ReceivedAt(null);
+            a3.setB3ReceivedAt(now);
+            a3.setCmchisReceivedAt(null);
+            a3.setAssistantTypeSource("A3");
+            a3Repository.save(a3);
+        } else if ("A4".equals(normalizedTarget) || "CMCHIS".equals(normalizedTarget)) {
+            A4 a4 = (regNo != null && !regNo.isEmpty())
+                ? a4Repository.findAll().stream().filter(x -> x.getBillRegisterNo() != null && regNo.equalsIgnoreCase(x.getBillRegisterNo().trim())).findFirst().orElseGet(A4::new)
+                : new A4();
+            copyBaseFields(bill, a4);
+            a4.setB1ReceivedAt(null);
+            a4.setB2ReceivedAt(null);
+            a4.setB3ReceivedAt(null);
+            a4.setCmchisReceivedAt(now);
+            a4.setAssistantTypeSource("A4");
+            a4Repository.save(a4);
+        }
+
+        syncNewBillDetailStatus(bill.getBillRegisterNo(), "FORWARDED_TO_" + normalizedTarget);
+    }
+
     @PostMapping("/RC/{id}/forward-to-assistant")
     public ResponseEntity<?> forwardRcToAssistant(@PathVariable Long id, @RequestBody Map<String, String> payload) {
         try {
-            String targetAssistant = payload.get("targetAssistant");
-            if (targetAssistant == null || targetAssistant.isBlank()) targetAssistant = "A1";
-            targetAssistant = targetAssistant.trim().toUpperCase();
+            String targetAssistant = normalizeTargetAssistantCode(payload.get("targetAssistant"));
 
             Optional<AssistantBill> opt = assistantBillRepository.findById(id);
             if (!opt.isPresent()) {
@@ -1055,34 +1166,9 @@ public class AssistantTableController {
             }
 
             AssistantBill bill = opt.get();
-            bill.setStatus("FORWARDED_TO_" + targetAssistant);
-            assistantBillRepository.save(bill);
+            routeBillExclusivelyToAssistant(bill, targetAssistant);
 
-            LocalDateTime now = LocalDateTime.now();
-            if ("A1".equals(targetAssistant)) {
-                A1 a1 = new A1();
-                copyBaseFields(bill, a1);
-                a1.setB1ReceivedAt(now);
-                a1Repository.save(a1);
-            } else if ("A2".equals(targetAssistant)) {
-                A2 a2 = new A2();
-                copyBaseFields(bill, a2);
-                a2.setB2ReceivedAt(now);
-                a2Repository.save(a2);
-            } else if ("A3".equals(targetAssistant)) {
-                A3 a3 = new A3();
-                copyBaseFields(bill, a3);
-                a3.setB3ReceivedAt(now);
-                a3Repository.save(a3);
-            } else if ("A4".equals(targetAssistant) || "CMCHIS".equals(targetAssistant)) {
-                A4 a4 = new A4();
-                copyBaseFields(bill, a4);
-                a4.setCmchisReceivedAt(now);
-                a4Repository.save(a4);
-            }
-
-            syncNewBillDetailStatus(bill.getBillRegisterNo(), "FORWARDED_TO_" + targetAssistant);
-            return ResponseEntity.ok(Map.of("success", true, "message", "Bill forwarded to " + targetAssistant + " successfully"));
+            return ResponseEntity.ok(Map.of("success", true, "message", "Bill forwarded exclusively to " + targetAssistant + " successfully"));
         } catch (Exception e) {
             e.printStackTrace();
             return ResponseEntity.status(500).body(Map.of("error", e.getMessage()));
@@ -1093,9 +1179,7 @@ public class AssistantTableController {
     @SuppressWarnings("unchecked")
     public ResponseEntity<?> bulkForwardRcToAssistant(@RequestBody Map<String, Object> payload) {
         try {
-            String targetAssistant = (String) payload.get("targetAssistant");
-            if (targetAssistant == null || targetAssistant.isBlank()) targetAssistant = "A1";
-            targetAssistant = targetAssistant.trim().toUpperCase();
+            String targetAssistant = normalizeTargetAssistantCode((String) payload.get("targetAssistant"));
 
             List<Integer> idsRaw = (List<Integer>) payload.get("ids");
             if (idsRaw == null || idsRaw.isEmpty()) {
@@ -1110,36 +1194,11 @@ public class AssistantTableController {
                     opt = assistantBillRepository.findAll().stream().filter(b -> id.equals(b.getId())).findFirst();
                 }
                 if (opt.isPresent()) {
-                    AssistantBill bill = opt.get();
-                    bill.setStatus("FORWARDED_TO_" + targetAssistant);
-                    assistantBillRepository.save(bill);
-
-                    if ("A1".equals(targetAssistant)) {
-                        A1 a1 = new A1();
-                        copyBaseFields(bill, a1);
-                        a1.setB1ReceivedAt(LocalDateTime.now());
-                        a1Repository.save(a1);
-                    } else if ("A2".equals(targetAssistant)) {
-                        A2 a2 = new A2();
-                        copyBaseFields(bill, a2);
-                        a2.setB2ReceivedAt(LocalDateTime.now());
-                        a2Repository.save(a2);
-                    } else if ("A3".equals(targetAssistant)) {
-                        A3 a3 = new A3();
-                        copyBaseFields(bill, a3);
-                        a3.setB3ReceivedAt(LocalDateTime.now());
-                        a3Repository.save(a3);
-                    } else if ("A4".equals(targetAssistant) || "CMCHIS".equals(targetAssistant)) {
-                        A4 a4 = new A4();
-                        copyBaseFields(bill, a4);
-                        a4.setCmchisReceivedAt(LocalDateTime.now());
-                        a4Repository.save(a4);
-                    }
-                    syncNewBillDetailStatus(bill.getBillRegisterNo(), "FORWARDED_TO_" + targetAssistant);
+                    routeBillExclusivelyToAssistant(opt.get(), targetAssistant);
                     count++;
                 }
             }
-            return ResponseEntity.ok(Map.of("success", true, "message", count + " bill(s) forwarded to " + targetAssistant + " successfully"));
+            return ResponseEntity.ok(Map.of("success", true, "message", count + " bill(s) forwarded exclusively to " + targetAssistant + " successfully"));
         } catch (Exception e) {
             e.printStackTrace();
             return ResponseEntity.status(500).body(Map.of("error", e.getMessage()));
@@ -1217,19 +1276,36 @@ public class AssistantTableController {
     }
 
     private void syncNewBillDetailStatus(String billRegisterNo, String status) {
-        Optional<NewBillDetail> opt = newBillDetailRepository.findByBillRegisterNo(billRegisterNo);
+        if (billRegisterNo == null || billRegisterNo.isBlank()) return;
+        Optional<NewBillDetail> opt = newBillDetailRepository.findByBillRegisterNo(billRegisterNo.trim());
         if (opt.isPresent()) {
             NewBillDetail nb = opt.get();
             nb.setBillStatus(status);
             LocalDateTime now = LocalDateTime.now();
-            if (status.contains("FORWARDED_TO_A1") && nb.getB1ReceivedAt() == null) {
-                nb.setB1ReceivedAt(now);
-            } else if (status.contains("FORWARDED_TO_A2") && nb.getB2ReceivedAt() == null) {
-                nb.setB2ReceivedAt(now);
-            } else if (status.contains("FORWARDED_TO_A3") && nb.getB3ReceivedAt() == null) {
-                nb.setB3ReceivedAt(now);
-            } else if ((status.contains("FORWARDED_TO_A4") || status.contains("FORWARDED_TO_CMCHIS")) && nb.getCmchisReceivedAt() == null) {
-                nb.setCmchisReceivedAt(now);
+            if (status.contains("FORWARDED_TO_A1")) {
+                nb.setCurrentStage("A1");
+                if (nb.getB1ReceivedAt() == null) nb.setB1ReceivedAt(now);
+                nb.setB2ReceivedAt(null);
+                nb.setB3ReceivedAt(null);
+                nb.setCmchisReceivedAt(null);
+            } else if (status.contains("FORWARDED_TO_A2")) {
+                nb.setCurrentStage("A2");
+                nb.setB1ReceivedAt(null);
+                if (nb.getB2ReceivedAt() == null) nb.setB2ReceivedAt(now);
+                nb.setB3ReceivedAt(null);
+                nb.setCmchisReceivedAt(null);
+            } else if (status.contains("FORWARDED_TO_A3")) {
+                nb.setCurrentStage("A3");
+                nb.setB1ReceivedAt(null);
+                nb.setB2ReceivedAt(null);
+                if (nb.getB3ReceivedAt() == null) nb.setB3ReceivedAt(now);
+                nb.setCmchisReceivedAt(null);
+            } else if (status.contains("FORWARDED_TO_A4") || status.contains("FORWARDED_TO_CMCHIS")) {
+                nb.setCurrentStage("CMCHIS");
+                nb.setB1ReceivedAt(null);
+                nb.setB2ReceivedAt(null);
+                nb.setB3ReceivedAt(null);
+                if (nb.getCmchisReceivedAt() == null) nb.setCmchisReceivedAt(now);
             }
             newBillDetailRepository.save(nb);
         }

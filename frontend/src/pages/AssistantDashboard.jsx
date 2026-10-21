@@ -12,7 +12,7 @@ import BillingDbBackupView from '../components/BillingDbBackupView';
 import { downloadSqlBackup, downloadJsonBackup, downloadExcelBackup } from '../utils/billingBackupExport';
 import { RobotoRegular } from '../assets/Roboto-Regular';
 import ReceivedBillsSection, { getDashboardReceivedDate, formatDateDisplay } from '../components/dashboard/ReceivedBillsSection';
-import { exportStandardBillsToExcel, exportStandardBillsToPDF, formatCompanyName, calculateNoOfDays } from '../utils/billExportUtils';
+import { exportStandardBillsToExcel, exportStandardBillsToPDF, formatCompanyName, calculateNoOfDays, analyzeDuplicateBills, deduplicateBillsList } from '../utils/billExportUtils';
 import JaoSectionDashboard from '../components/dashboard/JaoSectionDashboard';
 import SuperintendentSectionDashboard from '../components/dashboard/SuperintendentSectionDashboard';
 import './StockDashboard.css';
@@ -716,37 +716,10 @@ const getDetailHead = (bill) => {
 };
 
 const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
-  const [bills, setBills] = useState(() => {
-    try {
-      const cached = localStorage.getItem('ghvdm_cached_bills');
-      if (cached) {
-        const arr = JSON.parse(cached);
-        if (Array.isArray(arr) && arr.length > 0) return arr;
-      }
-    } catch (e) {}
-    return [];
-  });
-  const [paidBills, setPaidBills] = useState(() => {
-    try {
-      const cached = localStorage.getItem('ghvdm_cached_paid_bills');
-      if (cached) {
-        const arr = JSON.parse(cached);
-        if (Array.isArray(arr) && arr.length > 0) return arr;
-      }
-    } catch (e) {}
-    return [];
-  });
+  const [bills, setBills] = useState([]);
+  const [paidBills, setPaidBills] = useState([]);
   const [forwardedBills, setForwardedBills] = useState([]);
-  const [allBills, setAllBills] = useState(() => {
-    try {
-      const cached = localStorage.getItem('ghvdm_cached_all_bills');
-      if (cached) {
-        const arr = JSON.parse(cached);
-        if (Array.isArray(arr) && arr.length > 0) return arr;
-      }
-    } catch (e) {}
-    return [];
-  });
+  const [allBills, setAllBills] = useState([]);
   const [activeTab, setActiveTab] = useState('tasks');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -758,6 +731,9 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
   const [selectedGrossSectionFilter, setSelectedGrossSectionFilter] = useState('ALL');
   const [appliedGrossSectionFilter, setAppliedGrossSectionFilter] = useState('ALL');
   const [receivedFilteredBills, setReceivedFilteredBills] = useState(null);
+  const [showDuplicateCheckModal, setShowDuplicateCheckModal] = useState(false);
+  const [showDuplicatesOnlyFilter, setShowDuplicatesOnlyFilter] = useState(false);
+  const [isCleaningDuplicates, setIsCleaningDuplicates] = useState(false);
 
   // Dynamic Real-time Calculation for Selected Bills Net Amount
   const selectedBillsSummary = useMemo(() => {
@@ -2077,10 +2053,25 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
   };
 
   useEffect(() => {
+    // Purge legacy unscoped bill caches that caused cross-assistant bill bleed (e.g. A1 bills showing in A3)
+    try {
+      localStorage.removeItem('ghvdm_cached_bills');
+      localStorage.removeItem('ghvdm_cached_paid_bills');
+      localStorage.removeItem('ghvdm_cached_all_bills');
+    } catch (e) {}
+
     if (!resolvedType) {
       navigate('/');
       return;
     }
+    // Reset section state on role/section change so previous section bills never bleed over
+    setBills([]);
+    setAllBills([]);
+    setPaidBills([]);
+    setForwardedBills([]);
+    setSelectedBills(new Set());
+    setShowDuplicatesOnlyFilter(false);
+
     document.title = dashInfo.docTitle;
     fetchBills();
     if (['JAO', 'JAO_APPROVER'].includes(assistantType)) {
@@ -2190,6 +2181,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
       const headers = token ? { 'Authorization': `Bearer ${token}` } : {};
 
       let cleanData = [];
+      let fetchSucceeded = false;
 
       if (isJaoFetch) {
         try {
@@ -2206,6 +2198,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
 
           const parseRes = async (p, src) => {
             if (p.status !== 'fulfilled' || !p.value.ok) return [];
+            fetchSucceeded = true;
             try {
               const d = await p.value.json();
               const arr = Array.isArray(d) ? d : (d.content || d._embedded?.newBillDetails || d.data || []);
@@ -2261,52 +2254,31 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
           console.error("Error fetching combined JAO bills:", e);
         }
       } else {
-        const response = await fetch(`${API_BASE_URL}/api/assistant-tables/${typeToFetch}`, { headers });
+        const apiTableEndpoint = (typeToFetch === 'CMCHIS' || typeToFetch === 'B4') ? 'A4' : typeToFetch;
+        const response = await fetch(`${API_BASE_URL}/api/assistant-tables/${apiTableEndpoint}`, { headers });
         if (response.ok) {
+          fetchSucceeded = true;
           const rawData = await response.json();
           cleanData = (Array.isArray(rawData) ? rawData : (rawData.content || [])).map(b => ({
             ...b,
             _isDirectSectionBill: true,
+            currentStageTable: typeToFetch,
             assistantTypeSource: b.assistantTypeSource || typeToFetch,
             targetAssistant: b.targetAssistant || typeToFetch
           }));
-
-          // RC fallback if cleanData is empty
-          if ((typeToFetch === 'RC' || isRc) && cleanData.length === 0) {
-            try {
-              const fallbackRes = await fetch(`${API_BASE_URL}/api/assistant-bills`);
-              if (fallbackRes.ok) {
-                const fbData = await fallbackRes.json();
-                if (Array.isArray(fbData)) {
-                  cleanData = fbData.filter(b => !b.targetAssistant || b.targetAssistant === 'RC' || b.status === 'FORWARDED_TO_RECORD_CLERK');
-                }
-              }
-            } catch (e) {}
-          }
         }
       }
 
-      if (cleanData.length === 0) {
-        try {
-          const cached = localStorage.getItem('ghvdm_cached_all_bills');
-          if (cached) {
-            const arr = JSON.parse(cached);
-            if (Array.isArray(arr) && arr.length > 0) {
-              cleanData = arr;
-            }
-          }
-        } catch (e) {}
-      }
-
-      if (cleanData.length > 0 || isJaoFetch) {
+      // NEVER fall back to unscoped localStorage cache (ghvdm_cached_all_bills),
+      // because an empty Assistant section (e.g. A3 with 0 bills) must strictly stay 0 bills!
+      if (fetchSucceeded || cleanData.length > 0 || isJaoFetch) {
         const dedupMap = new Map();
         cleanData.forEach(b => {
           if (!b) return;
-          const key = b.billRegisterNo ? String(b.billRegisterNo).trim() : String(b.id);
+          const key = b.billRegisterNo ? String(b.billRegisterNo).trim().toUpperCase() : String(b.id);
           if (!dedupMap.has(key)) {
             dedupMap.set(key, b);
           } else {
-            const existing = dedupMap.get(key);
             if (b.status && b.status.startsWith('FORWARDED_TO_')) {
               dedupMap.set(key, b);
             }
@@ -2420,8 +2392,14 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
           const bRegStr = b.billRegisterNo ? String(b.billRegisterNo).trim() : '';
           if (forwardedMap[bIdStr] || (bRegStr && forwardedMap[bRegStr])) {
             const saved = forwardedMap[bIdStr] || forwardedMap[bRegStr];
-            // Only merge workflow tracking fields, NEVER overwrite official DB company or amount
-            if (saved.status !== 'FORWARDED_TO_RECORD_CLERK') {
+            const savedTarget = String(saved.targetAssistant || saved.forwardedSection || '').toUpperCase();
+            const isAsstSection = ['A1', 'A2', 'A3', 'A4', 'CMCHIS'].includes(typeToFetch);
+            const normalizedCurrentSection = (typeToFetch === 'A4' || typeToFetch === 'CMCHIS') ? 'CMCHIS' : typeToFetch;
+            const normalizedSavedTarget = (savedTarget === 'A4' || savedTarget === 'CMCHIS' || savedTarget === 'B4') ? 'CMCHIS' : (savedTarget === 'B1' ? 'A1' : savedTarget === 'B2' ? 'A2' : savedTarget === 'B3' ? 'A3' : savedTarget);
+
+            // Only merge workflow tracking fields if NOT bleeding from another Assistant section
+            const allowMerge = !isAsstSection || !normalizedSavedTarget || normalizedSavedTarget === normalizedCurrentSection;
+            if (allowMerge && saved.status !== 'FORWARDED_TO_RECORD_CLERK') {
               if (saved.status) merged.status = saved.status;
               if (saved.batchNo) merged.batchNo = saved.batchNo;
               if (saved.forwardedSection) merged.forwardedSection = saved.forwardedSection;
@@ -2522,26 +2500,58 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
             return isAtRc && !isForwardedAwayFromRc;
           } else if (['A1', 'A2', 'A3', 'A4', 'CMCHIS'].includes(typeToFetch)) {
             const st = String(b.status || '').toUpperCase();
+            const src = String(b.assistantTypeSource || b.sourceAssistant || '').toUpperCase();
+            const tgt = String(b.targetAssistant || '').toUpperCase();
+            const tbl = String(b.currentStageTable || '').toUpperCase();
+            const batchStr = String(b.batchNo || '').toUpperCase();
+
             // Once batched and forwarded to OS/Superintendent or JAO or Closed, MUST NOT appear in Assistant pending list
             if (st.includes('DISTRIBUTE') || st.includes('OS') || st.includes('SUPERINTENDENT') || st.includes('JAO') || st === 'PAID_CLOSED' || isJaoForwarded) {
               return false;
             }
+
+            // STRICT SINGLE-ASSISTANT ISOLATION RULE:
+            // A bill forwarded from RC to A1 must ONLY appear in A1 and NEVER in A2, A3, or CMCHIS (and vice versa).
             if (typeToFetch === 'A1') {
-              const isTarget = b._isDirectSectionBill || b.status === 'ACTIVE' || b.status === 'FORWARDED_TO_A1' || b.targetAssistant === 'A1' || b.assistantTypeSource === 'A1';
-              const isOther = st.includes('A2') || st.includes('A3') || st.includes('CMCHIS') || st.includes('A4');
-              return isTarget && !isOther;
+              const belongsToOther =
+                ['A2', 'B2', 'A3', 'B3', 'A4', 'B4', 'CMCHIS', 'RC'].includes(src) ||
+                ['A2', 'B2', 'A3', 'B3', 'A4', 'B4', 'CMCHIS', 'RC'].includes(tgt) ||
+                ['A2', 'A3', 'A4', 'CMCHIS', 'RC'].includes(tbl) ||
+                st.includes('A2') || st.includes('A3') || st.includes('CMCHIS') || st.includes('A4') ||
+                batchStr.endsWith('-A2') || batchStr.endsWith('-A3') || batchStr.endsWith('-CMCHIS') ||
+                (!b.b1ReceivedAt && !!(b.b2ReceivedAt || b.b3ReceivedAt || b.cmchisReceivedAt));
+              const isTarget = src === 'A1' || src === 'B1' || tgt === 'A1' || tgt === 'B1' || tbl === 'A1' || st === 'FORWARDED_TO_A1' || !!b.b1ReceivedAt;
+              return isTarget && !belongsToOther;
             } else if (typeToFetch === 'A2') {
-              const isTarget = b._isDirectSectionBill || b.status === 'ACTIVE' || b.status === 'FORWARDED_TO_A2' || b.targetAssistant === 'A2' || b.assistantTypeSource === 'A2';
-              const isOther = st.includes('A1') || st.includes('A3') || st.includes('CMCHIS') || st.includes('A4');
-              return isTarget && !isOther;
+              const belongsToOther =
+                ['A1', 'B1', 'A3', 'B3', 'A4', 'B4', 'CMCHIS', 'RC'].includes(src) ||
+                ['A1', 'B1', 'A3', 'B3', 'A4', 'B4', 'CMCHIS', 'RC'].includes(tgt) ||
+                ['A1', 'A3', 'A4', 'CMCHIS', 'RC'].includes(tbl) ||
+                st.includes('A1') || st.includes('A3') || st.includes('CMCHIS') || st.includes('A4') ||
+                batchStr.endsWith('-A1') || batchStr.endsWith('-A3') || batchStr.endsWith('-CMCHIS') ||
+                (!b.b2ReceivedAt && !!(b.b1ReceivedAt || b.b3ReceivedAt || b.cmchisReceivedAt));
+              const isTarget = src === 'A2' || src === 'B2' || tgt === 'A2' || tgt === 'B2' || tbl === 'A2' || st === 'FORWARDED_TO_A2' || !!b.b2ReceivedAt;
+              return isTarget && !belongsToOther;
             } else if (typeToFetch === 'A3') {
-              const isTarget = b._isDirectSectionBill || b.status === 'ACTIVE' || b.status === 'FORWARDED_TO_A3' || b.targetAssistant === 'A3' || b.assistantTypeSource === 'A3';
-              const isOther = st.includes('A1') || st.includes('A2') || st.includes('CMCHIS') || st.includes('A4');
-              return isTarget && !isOther;
+              const belongsToOther =
+                ['A1', 'B1', 'A2', 'B2', 'A4', 'B4', 'CMCHIS', 'RC'].includes(src) ||
+                ['A1', 'B1', 'A2', 'B2', 'A4', 'B4', 'CMCHIS', 'RC'].includes(tgt) ||
+                ['A1', 'A2', 'A4', 'CMCHIS', 'RC'].includes(tbl) ||
+                st.includes('A1') || st.includes('A2') || st.includes('CMCHIS') || st.includes('A4') ||
+                batchStr.endsWith('-A1') || batchStr.endsWith('-A2') || batchStr.endsWith('-CMCHIS') ||
+                (!b.b3ReceivedAt && !!(b.b1ReceivedAt || b.b2ReceivedAt || b.cmchisReceivedAt));
+              const isTarget = src === 'A3' || src === 'B3' || tgt === 'A3' || tgt === 'B3' || tbl === 'A3' || st === 'FORWARDED_TO_A3' || !!b.b3ReceivedAt;
+              return isTarget && !belongsToOther;
             } else {
-              const isTarget = b._isDirectSectionBill || b.status === 'ACTIVE' || b.status === 'FORWARDED_TO_CMCHIS' || b.status === 'FORWARDED_TO_A4' || b.targetAssistant === 'CMCHIS' || b.targetAssistant === 'A4' || b.assistantTypeSource === 'CMCHIS' || b.assistantTypeSource === 'A4';
-              const isOther = st.includes('A1') || st.includes('A2') || st.includes('A3');
-              return isTarget && !isOther;
+              const belongsToOther =
+                ['A1', 'B1', 'A2', 'B2', 'A3', 'B3', 'RC'].includes(src) ||
+                ['A1', 'B1', 'A2', 'B2', 'A3', 'B3', 'RC'].includes(tgt) ||
+                ['A1', 'A2', 'A3', 'RC'].includes(tbl) ||
+                st.includes('A1') || st.includes('A2') || st.includes('A3') ||
+                batchStr.endsWith('-A1') || batchStr.endsWith('-A2') || batchStr.endsWith('-A3') ||
+                (!b.cmchisReceivedAt && !!(b.b1ReceivedAt || b.b2ReceivedAt || b.b3ReceivedAt));
+              const isTarget = ['A4', 'B4', 'CMCHIS'].includes(src) || ['A4', 'B4', 'CMCHIS'].includes(tgt) || ['A4', 'CMCHIS'].includes(tbl) || st === 'FORWARDED_TO_CMCHIS' || st === 'FORWARDED_TO_A4' || !!b.cmchisReceivedAt;
+              return isTarget && !belongsToOther;
             }
           } else if (['OS', 'OS_VERIFIER', 'SD', 'DO', 'SUPERINTENDENT'].includes(typeToFetch)) {
             const st = String(b.status || '').toUpperCase();
@@ -2619,16 +2629,6 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         setPaidBills(paidOnly.sort((a, b) => (b.id || 0) - (a.id || 0)));
         setForwardedBills(forwardedOnly.sort((a, b) => (b.id || 0) - (a.id || 0)));
         setAllBills(cleanData.sort((a, b) => (b.id || 0) - (a.id || 0)));
-
-        if (cleanData.length > 0) {
-          try {
-            localStorage.setItem('ghvdm_cached_all_bills', JSON.stringify(cleanData));
-            localStorage.setItem('ghvdm_cached_bills', JSON.stringify(pendingToSet));
-            if (paidOnly.length > 0) {
-              localStorage.setItem('ghvdm_cached_paid_bills', JSON.stringify(paidOnly));
-            }
-          } catch (e) {}
-        }
       } else {
         setError('Failed to load assigned tasks.');
       }
@@ -2640,7 +2640,16 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
   };
 
   const handleLogout = () => {
-    ['jwtToken', 'assistantToken', 'assistantRole', 'assistantType', 'assistantName'].forEach(k => {
+    [
+      'jwtToken',
+      'assistantToken',
+      'assistantRole',
+      'assistantType',
+      'assistantName',
+      'ghvdm_cached_bills',
+      'ghvdm_cached_paid_bills',
+      'ghvdm_cached_all_bills'
+    ].forEach(k => {
       localStorage.removeItem(k);
     });
     sessionStorage.clear();
@@ -2793,8 +2802,9 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     });
   };
 
-  const exportAssistantBillsPDF = (aBills, label, code, tnLogoImg, hospitalLogoImg) => {
+  const exportAssistantBillsPDF = (rawABills, label, code, tnLogoImg, hospitalLogoImg) => {
     try {
+      const aBills = deduplicateBillsList(rawABills || []);
       if (!aBills || aBills.length === 0) {
         alert("No bills available to export.");
         return;
@@ -3767,9 +3777,25 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     });
   });
 
+  // Duplicate Entry Rule Check & Verification Engine for current bills
+  const duplicateReport = useMemo(() => {
+    return analyzeDuplicateBills(bills || []);
+  }, [bills]);
+
+  const displayedFilteredBills = useMemo(() => {
+    if (!showDuplicatesOnlyFilter) return filteredBills;
+    const dupIds = new Set();
+    (duplicateReport.duplicateGroups || []).forEach(g => {
+      (g.bills || []).forEach(b => {
+        if (b && b.id != null) dupIds.add(b.id);
+      });
+    });
+    return filteredBills.filter(b => b && dupIds.has(b.id));
+  }, [filteredBills, showDuplicatesOnlyFilter, duplicateReport]);
+
   const billsWithStats = useMemo(() => {
     let sum = 0;
-    return filteredBills.map(b => {
+    return displayedFilteredBills.map(b => {
       sum += (parseFloat(b.amount) || 0);
       const baseDateStr = b.invoiceDate || b.receivedDate;
       let baseDate = null;
@@ -3797,7 +3823,56 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         daysPending
       };
     });
-  }, [filteredBills]);
+  }, [displayedFilteredBills]);
+
+  const handleDeleteDuplicateBill = async (dupBill) => {
+    if (!dupBill || dupBill.id == null) return;
+    const regLabel = dupBill.billRegisterNo || `ID ${dupBill.id}`;
+    if (!window.confirm(`Permanently remove duplicate bill ${regLabel} (Invoice: ${dupBill.invoiceNo || '—'}, Amount: ₹${dupBill.amount || 0})?`)) return;
+
+    const tableEndpoint = (assistantType === 'CMCHIS' || assistantType === 'B4') ? 'A4' : assistantType;
+    setBills(prev => prev.filter(b => b.id !== dupBill.id));
+    setAllBills(prev => prev.filter(b => b.id !== dupBill.id));
+    try {
+      await fetch(`${API_BASE_URL}/api/assistant-tables/${tableEndpoint}/${dupBill.id}`, {
+        method: 'DELETE'
+      });
+      setSuccessModal({ isOpen: true, message: `Duplicate bill ${regLabel} removed successfully!` });
+      fetchBills(true);
+    } catch (e) {
+      setError('Error removing duplicate bill');
+    }
+  };
+
+  const handleAutoCleanAllDuplicates = async () => {
+    const dupBillsToDelete = [];
+    (duplicateReport.duplicateGroups || []).forEach(g => {
+      (g.duplicateBills || []).forEach(db => {
+        if (db && db.id != null) dupBillsToDelete.push(db);
+      });
+    });
+    if (dupBillsToDelete.length === 0) return;
+    if (!window.confirm(`Remove ${dupBillsToDelete.length} duplicate entry/entries while keeping 1 original record per group?`)) return;
+
+    setIsCleaningDuplicates(true);
+    const tableEndpoint = (assistantType === 'CMCHIS' || assistantType === 'B4') ? 'A4' : assistantType;
+    const idsToRemove = new Set(dupBillsToDelete.map(b => b.id));
+    setBills(prev => prev.filter(b => !idsToRemove.has(b.id)));
+    setAllBills(prev => prev.filter(b => !idsToRemove.has(b.id)));
+    try {
+      await Promise.all(
+        dupBillsToDelete.map(b =>
+          fetch(`${API_BASE_URL}/api/assistant-tables/${tableEndpoint}/${b.id}`, { method: 'DELETE' }).catch(() => {})
+        )
+      );
+      setSuccessModal({ isOpen: true, message: `${dupBillsToDelete.length} duplicate bill(s) cleaned up successfully!` });
+      fetchBills(true);
+    } catch (e) {
+      setError('Error cleaning duplicate bills');
+    } finally {
+      setIsCleaningDuplicates(false);
+    }
+  };
 
   const filteredDeletedBills = useMemo(() => {
     if (!deletedBills || !Array.isArray(deletedBills)) return [];
@@ -3839,15 +3914,23 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
 
   const handleStageForward = async (bill, skipConfirm = false) => {
     if (assistantType === 'RC') {
-      const targetAssistant = rowTargetAssistants[bill.id] || 'A1';
+      const rawTarget = String(rowTargetAssistants[bill.id] || 'A1').trim().toUpperCase();
+      const targetAssistant = (rawTarget === 'B1' || rawTarget === 'A1') ? 'A1'
+        : (rawTarget === 'B2' || rawTarget === 'A2') ? 'A2'
+        : (rawTarget === 'B3' || rawTarget === 'A3') ? 'A3'
+        : (rawTarget === 'B4' || rawTarget === 'A4' || rawTarget === 'CMCHIS') ? 'CMCHIS'
+        : 'A1';
       const targetName = targetAssistant === 'A1' ? 'Bill Section-1 (A1)' : targetAssistant === 'A2' ? 'Bill Section-2 (A2)' : targetAssistant === 'A3' ? 'Bill Section-3 (A3)' : 'CMCHIS (A4)';
 
-      if (!skipConfirm && !window.confirm(`Forward bill ${bill.billRegisterNo || bill.id} to ${targetName}?`)) return;
+      if (!skipConfirm && !window.confirm(`Forward bill ${bill.billRegisterNo || bill.id} ONLY to ${targetName}?`)) return;
 
       // ⚡ INSTANT OPTIMISTIC REMOVAL (< 10ms)
       setBills(prev => prev.filter(b => b.id !== bill.id));
+      setAllBills(prev => prev.filter(b => b.id !== bill.id));
       setSelectedBills(prev => { const n = new Set(prev); n.delete(bill.id); return n; });
       try {
+        localStorage.removeItem('ghvdm_cached_bills');
+        localStorage.removeItem('ghvdm_cached_all_bills');
         const bc = new BroadcastChannel('hospital_sync_channel');
         bc.postMessage({ type: 'BILL_FORWARDED', id: bill.id, targetAssistant });
       } catch (e) {}
@@ -3856,7 +3939,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         const res = await fetch(`${API_BASE_URL}/api/assistant-tables/RC/${bill.id}/forward-to-assistant`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ targetAssistant: targetAssistant === 'A4' ? 'CMCHIS' : targetAssistant })
+          body: JSON.stringify({ targetAssistant })
         });
         const data = await res.json();
         if (res.ok && data.success) {
@@ -4031,18 +4114,27 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     if (selectedBills.size === 0) return;
 
     if (assistantType === 'RC') {
-      const targetName = bulkTargetAssistant === 'A1' ? 'Bill Section-1 (A1)' : bulkTargetAssistant === 'A2' ? 'Bill Section-2 (A2)' : bulkTargetAssistant === 'A3' ? 'Bill Section-3 (A3)' : 'CMCHIS (A4)';
+      const rawBulkTarget = String(bulkTargetAssistant || 'A1').trim().toUpperCase();
+      const normalizedBulkTarget = (rawBulkTarget === 'B1' || rawBulkTarget === 'A1') ? 'A1'
+        : (rawBulkTarget === 'B2' || rawBulkTarget === 'A2') ? 'A2'
+        : (rawBulkTarget === 'B3' || rawBulkTarget === 'A3') ? 'A3'
+        : (rawBulkTarget === 'B4' || rawBulkTarget === 'A4' || rawBulkTarget === 'CMCHIS') ? 'CMCHIS'
+        : 'A1';
+      const targetName = normalizedBulkTarget === 'A1' ? 'Bill Section-1 (A1)' : normalizedBulkTarget === 'A2' ? 'Bill Section-2 (A2)' : normalizedBulkTarget === 'A3' ? 'Bill Section-3 (A3)' : 'CMCHIS (A4)';
 
-      if (!skipConfirm && !window.confirm(`Forward ${selectedBills.size} selected bill(s) to ${targetName}?`)) return;
+      if (!skipConfirm && !window.confirm(`Forward ${selectedBills.size} selected bill(s) ONLY to ${targetName}?`)) return;
 
       const forwardedIds = new Set(Array.from(selectedBills));
       // ⚡ INSTANT OPTIMISTIC REMOVAL (< 10ms)
       setBills(prev => prev.filter(b => !forwardedIds.has(b.id)));
+      setAllBills(prev => prev.filter(b => !forwardedIds.has(b.id)));
       setIsBulkEditing(false);
       setSelectedBills(new Set());
       try {
+        localStorage.removeItem('ghvdm_cached_bills');
+        localStorage.removeItem('ghvdm_cached_all_bills');
         const bc = new BroadcastChannel('hospital_sync_channel');
-        bc.postMessage({ type: 'BILL_FORWARDED', ids: Array.from(forwardedIds), targetAssistant: bulkTargetAssistant });
+        bc.postMessage({ type: 'BILL_FORWARDED', ids: Array.from(forwardedIds), targetAssistant: normalizedBulkTarget });
       } catch (e) {}
 
       setIsForwardingBulk(true);
@@ -4050,7 +4142,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         const response = await fetch(`${API_BASE_URL}/api/assistant-tables/RC/bulk-forward-to-assistant`, {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ ids: Array.from(forwardedIds), targetAssistant: bulkTargetAssistant === 'A4' ? 'CMCHIS' : bulkTargetAssistant })
+          body: JSON.stringify({ ids: Array.from(forwardedIds), targetAssistant: normalizedBulkTarget })
         });
         const data = await response.json();
         if (response.ok && data.success) {
@@ -5277,6 +5369,37 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
             )}
 
 
+
+            <button
+              onClick={() => setShowDuplicateCheckModal(true)}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.4rem',
+                padding: '0.5rem 0.95rem',
+                borderRadius: '0.4rem',
+                border: duplicateReport.duplicateGroups.length > 0 ? '2px solid #dc2626' : '1.5px solid #0284c7',
+                backgroundColor: duplicateReport.duplicateGroups.length > 0 ? '#fef2f2' : '#f0f9ff',
+                color: duplicateReport.duplicateGroups.length > 0 ? '#b91c1c' : '#0369a1',
+                cursor: 'pointer',
+                fontWeight: '700',
+                fontSize: '0.88rem'
+              }}
+              title="Duplicate Entry Rule Check & Verification (நகல் சரிபார்ப்பு)"
+            >
+              <ShieldCheck size={16} />
+              <span>Duplicate Check</span>
+              <span style={{
+                backgroundColor: duplicateReport.duplicateGroups.length > 0 ? '#dc2626' : '#0284c7',
+                color: '#ffffff',
+                fontSize: '0.72rem',
+                padding: '0.1rem 0.45rem',
+                borderRadius: '9999px',
+                fontWeight: '800'
+              }}>
+                {duplicateReport.duplicateGroups.length}
+              </span>
+            </button>
 
             <button
               onClick={() => setShowPendingReportModal(true)}
@@ -8946,6 +9069,225 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                   Cancel
                 </button>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Duplicate Entry Rule Check & Verification Modal */}
+      {showDuplicateCheckModal && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            backgroundColor: 'rgba(15, 23, 42, 0.65)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 9999,
+            padding: '1rem'
+          }}
+          onClick={() => setShowDuplicateCheckModal(false)}
+        >
+          <div
+            style={{
+              backgroundColor: '#ffffff',
+              borderRadius: '14px',
+              width: '100%',
+              maxWidth: '1050px',
+              maxHeight: '88vh',
+              display: 'flex',
+              flexDirection: 'column',
+              boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.35)',
+              overflow: 'hidden'
+            }}
+            onClick={e => e.stopPropagation()}
+          >
+            <div style={{
+              padding: '1.1rem 1.5rem',
+              background: 'linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%)',
+              color: '#ffffff',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center'
+            }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                <ShieldCheck size={24} color="#38bdf8" />
+                <div>
+                  <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: '800' }}>
+                    Duplicate Entry Rule Check & Verification (நகல் பட்டியல் சரிபார்ப்பு)
+                  </h3>
+                  <div style={{ fontSize: '0.8rem', color: '#cbd5e1', marginTop: '0.15rem' }}>
+                    Section: {dashInfo.dashboardTitle} • Strict Single-Assistant Routing & Duplicate Entry Rules Active
+                  </div>
+                </div>
+              </div>
+              <button
+                onClick={() => setShowDuplicateCheckModal(false)}
+                style={{ background: 'rgba(255,255,255,0.15)', border: 'none', color: '#fff', borderRadius: '8px', padding: '0.4rem 0.6rem', cursor: 'pointer' }}
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div style={{ padding: '1.25rem 1.5rem', overflowY: 'auto', flex: 1 }}>
+              {/* Summary KPI Row */}
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.85rem', marginBottom: '1rem' }}>
+                <div style={{ backgroundColor: '#f8fafc', border: '1.5px solid #cbd5e1', borderRadius: '10px', padding: '0.8rem 1rem' }}>
+                  <div style={{ fontSize: '0.75rem', fontWeight: '700', color: '#475569' }}>TOTAL BILLS VERIFIED</div>
+                  <div style={{ fontSize: '1.5rem', fontWeight: '900', color: '#0f172a' }}>{duplicateReport.totalChecked}</div>
+                </div>
+                <div style={{
+                  backgroundColor: duplicateReport.duplicateGroups.length === 0 ? '#f0fdf4' : '#fef2f2',
+                  border: duplicateReport.duplicateGroups.length === 0 ? '1.5px solid #86efac' : '1.5px solid #fecaca',
+                  borderRadius: '10px',
+                  padding: '0.8rem 1rem'
+                }}>
+                  <div style={{ fontSize: '0.75rem', fontWeight: '700', color: duplicateReport.duplicateGroups.length === 0 ? '#166534' : '#991b1b' }}>
+                    DUPLICATE GROUPS FOUND
+                  </div>
+                  <div style={{ fontSize: '1.5rem', fontWeight: '900', color: duplicateReport.duplicateGroups.length === 0 ? '#16a34a' : '#dc2626' }}>
+                    {duplicateReport.duplicateGroups.length} ({duplicateReport.duplicateCount} extra row{duplicateReport.duplicateCount === 1 ? '' : 's'})
+                  </div>
+                </div>
+                <div style={{ backgroundColor: '#eff6ff', border: '1.5px solid #bfdbfe', borderRadius: '10px', padding: '0.8rem 1rem' }}>
+                  <div style={{ fontSize: '0.75rem', fontWeight: '700', color: '#1e40af' }}>ACTIVE PROTECTION RULES</div>
+                  <div style={{ fontSize: '0.82rem', fontWeight: '700', color: '#1e3a8a', marginTop: '0.2rem' }}>
+                    ✓ Bill Reg No Uniqueness<br />
+                    ✓ Company + Invoice + Date + Amt<br />
+                    ✓ Single-Assistant Routing Only
+                  </div>
+                </div>
+              </div>
+
+              {duplicateReport.duplicateGroups.length === 0 ? (
+                <div style={{
+                  backgroundColor: '#f0fdf4',
+                  border: '1.5px solid #bbf7d0',
+                  borderRadius: '12px',
+                  padding: '2rem',
+                  textAlign: 'center',
+                  color: '#166534'
+                }}>
+                  <CheckCircle size={40} color="#16a34a" style={{ marginBottom: '0.5rem' }} />
+                  <div style={{ fontSize: '1.05rem', fontWeight: '800' }}>
+                    No Duplicate Bills Found in {dashInfo.dashboardTitle}! (நகல் பில்கள் எதுவும் இல்லை)
+                  </div>
+                  <div style={{ fontSize: '0.85rem', color: '#15803d', marginTop: '0.3rem' }}>
+                    All {duplicateReport.totalChecked} bill(s) in this section have unique Bill Register Numbers and unique Company + Invoice + Date + Amount combinations.
+                  </div>
+                </div>
+              ) : (
+                <>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.85rem', flexWrap: 'wrap', gap: '0.5rem' }}>
+                    <div style={{ fontSize: '0.9rem', fontWeight: '700', color: '#991b1b' }}>
+                      ⚠️ {duplicateReport.duplicateGroups.length} duplicate group(s) detected. Review below and remove duplicate entries:
+                    </div>
+                    <div style={{ display: 'flex', gap: '0.5rem' }}>
+                      <button
+                        onClick={() => {
+                          setShowDuplicatesOnlyFilter(prev => !prev);
+                          setShowDuplicateCheckModal(false);
+                        }}
+                        style={{
+                          padding: '0.45rem 0.9rem',
+                          borderRadius: '8px',
+                          border: '1.5px solid #2563eb',
+                          backgroundColor: showDuplicatesOnlyFilter ? '#2563eb' : '#eff6ff',
+                          color: showDuplicatesOnlyFilter ? '#ffffff' : '#1d4ed8',
+                          fontWeight: '700',
+                          fontSize: '0.82rem',
+                          cursor: 'pointer'
+                        }}
+                      >
+                        {showDuplicatesOnlyFilter ? 'Show All Bills in Table' : 'Filter Duplicates in Table'}
+                      </button>
+                      <button
+                        onClick={handleAutoCleanAllDuplicates}
+                        disabled={isCleaningDuplicates}
+                        style={{
+                          padding: '0.45rem 0.95rem',
+                          borderRadius: '8px',
+                          border: 'none',
+                          backgroundColor: '#dc2626',
+                          color: '#ffffff',
+                          fontWeight: '800',
+                          fontSize: '0.82rem',
+                          cursor: isCleaningDuplicates ? 'not-allowed' : 'pointer'
+                        }}
+                      >
+                        {isCleaningDuplicates ? 'Cleaning...' : `Auto-Clean ${duplicateReport.duplicateCount} Duplicate(s)`}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+                    {duplicateReport.duplicateGroups.map((group, gIdx) => (
+                      <div key={gIdx} style={{ border: '1.5px solid #fecaca', borderRadius: '10px', overflow: 'hidden', backgroundColor: '#fff' }}>
+                        <div style={{ backgroundColor: '#fef2f2', padding: '0.55rem 0.9rem', fontWeight: '800', fontSize: '0.85rem', color: '#991b1b', display: 'flex', justifyContent: 'space-between' }}>
+                          <span>Group #{gIdx + 1}: {group.ruleLabel}</span>
+                          <span>{group.count} Matching Entries</span>
+                        </div>
+                        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem' }}>
+                          <thead>
+                            <tr style={{ backgroundColor: '#f8fafc', borderBottom: '1px solid #e2e8f0', textAlign: 'left' }}>
+                              <th style={{ padding: '0.5rem 0.75rem' }}>Status</th>
+                              <th style={{ padding: '0.5rem 0.75rem' }}>Bill Register No</th>
+                              <th style={{ padding: '0.5rem 0.75rem' }}>Received Date</th>
+                              <th style={{ padding: '0.5rem 0.75rem' }}>Company Name</th>
+                              <th style={{ padding: '0.5rem 0.75rem' }}>Invoice No</th>
+                              <th style={{ padding: '0.5rem 0.75rem' }}>Invoice Date</th>
+                              <th style={{ padding: '0.5rem 0.75rem' }}>Amount (₹)</th>
+                              <th style={{ padding: '0.5rem 0.75rem' }}>Action</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {group.bills.map((b, bIdx) => (
+                              <tr key={b.id || bIdx} style={{ borderBottom: '1px solid #f1f5f9', backgroundColor: bIdx === 0 ? '#f0fdf4' : '#fff5f5' }}>
+                                <td style={{ padding: '0.5rem 0.75rem', fontWeight: '700', color: bIdx === 0 ? '#166534' : '#dc2626' }}>
+                                  {bIdx === 0 ? '✓ Original (Keep)' : '⚠️ Duplicate'}
+                                </td>
+                                <td style={{ padding: '0.5rem 0.75rem', fontWeight: '700' }}>{b.billRegisterNo || '—'}</td>
+                                <td style={{ padding: '0.5rem 0.75rem' }}>{b.receivedDate || '—'}</td>
+                                <td style={{ padding: '0.5rem 0.75rem' }}>{b.companyNameAndAddress || b.companyName || '—'}</td>
+                                <td style={{ padding: '0.5rem 0.75rem', fontWeight: '700' }}>{b.invoiceNo || '—'}</td>
+                                <td style={{ padding: '0.5rem 0.75rem' }}>{b.invoiceDate || '—'}</td>
+                                <td style={{ padding: '0.5rem 0.75rem', fontWeight: '700' }}>₹{Number(b.amount || 0).toLocaleString('en-IN')}</td>
+                                <td style={{ padding: '0.5rem 0.75rem' }}>
+                                  <button
+                                    onClick={() => handleDeleteDuplicateBill(b)}
+                                    style={{
+                                      padding: '0.3rem 0.65rem',
+                                      borderRadius: '6px',
+                                      border: '1px solid #dc2626',
+                                      backgroundColor: bIdx === 0 ? '#ffffff' : '#dc2626',
+                                      color: bIdx === 0 ? '#dc2626' : '#ffffff',
+                                      fontWeight: '700',
+                                      fontSize: '0.75rem',
+                                      cursor: 'pointer'
+                                    }}
+                                  >
+                                    Delete
+                                  </button>
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              )}
+            </div>
+
+            <div style={{ padding: '0.85rem 1.5rem', backgroundColor: '#f8fafc', borderTop: '1px solid #e2e8f0', display: 'flex', justifyContent: 'flex-end' }}>
+              <button
+                onClick={() => setShowDuplicateCheckModal(false)}
+                style={{ padding: '0.5rem 1.25rem', borderRadius: '8px', border: '1px solid #cbd5e1', backgroundColor: '#fff', fontWeight: '700', cursor: 'pointer' }}
+              >
+                Close
+              </button>
             </div>
           </div>
         </div>

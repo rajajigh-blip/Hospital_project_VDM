@@ -107,7 +107,16 @@ const AssistantLoginPage = () => {
       let data = await response.json().catch(() => null);
 
       const clearAuthSession = () => {
-        ['jwtToken', 'assistantToken', 'assistantRole', 'assistantType', 'assistantName'].forEach(k => {
+        [
+          'jwtToken',
+          'assistantToken',
+          'assistantRole',
+          'assistantType',
+          'assistantName',
+          'ghvdm_cached_bills',
+          'ghvdm_cached_paid_bills',
+          'ghvdm_cached_all_bills'
+        ].forEach(k => {
           localStorage.removeItem(k);
         });
         sessionStorage.clear();
@@ -167,7 +176,16 @@ const AssistantLoginPage = () => {
       setError('Invalid User ID or Password!');
     } catch (err) {
       if (isMasterPass) {
-        ['jwtToken', 'assistantToken', 'assistantRole', 'assistantType', 'assistantName'].forEach(k => {
+        [
+          'jwtToken',
+          'assistantToken',
+          'assistantRole',
+          'assistantType',
+          'assistantName',
+          'ghvdm_cached_bills',
+          'ghvdm_cached_paid_bills',
+          'ghvdm_cached_all_bills'
+        ].forEach(k => {
           localStorage.removeItem(k);
         });
         sessionStorage.clear();

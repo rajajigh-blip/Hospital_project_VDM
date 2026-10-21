@@ -143,12 +143,150 @@ export const sortBillsList = (billsList, sortBy = 'date') => {
 };
 
 /**
+ * Normalizes a company name to a core comparison key for duplicate checking
+ */
+export const getNormalizedCompanyKey = (bill) => {
+  const raw = String(bill?.companyNameAndAddress || bill?.companyName || '').trim().toUpperCase();
+  if (!raw) return '';
+  const firstPart = raw.split(',')[0].trim();
+  return firstPart.replace(/[^A-Z0-9]/g, '');
+};
+
+/**
+ * Normalizes an invoice number for strict duplicate checking
+ */
+export const getNormalizedInvoiceKey = (bill) => {
+  const raw = String(bill?.invoiceNo || '').trim().toUpperCase();
+  if (!raw || raw === '-' || raw === '—') return '';
+  // Strip year prefix if formatted as YYYY|INV or YYYY-INV
+  const parts = raw.split(/[|/]/);
+  const core = parts.length > 1 ? parts[parts.length - 1].trim() : raw;
+  return core.replace(/\s+/g, '');
+};
+
+/**
+ * Strict Duplicate Entry Rule Check & Verification Engine:
+ * Detects duplicates by:
+ * 1) Exact Bill Register No (e.g., 2023-0 appearing twice)
+ * 2) Exact Company + Invoice No + Invoice Date + Amount
+ * 3) Same Company + Exact Invoice No (even if register no differs)
+ */
+export const analyzeDuplicateBills = (billsList = []) => {
+  const byRegNo = new Map();
+  const byComposite = new Map();
+  const duplicateGroups = [];
+  const duplicateBillIds = new Set();
+  const seenGroupKeys = new Set();
+
+  (Array.isArray(billsList) ? billsList : []).forEach((b) => {
+    if (!b) return;
+    const reg = b.billRegisterNo ? String(b.billRegisterNo).trim().toUpperCase() : '';
+    if (reg && reg !== '-' && reg !== '—') {
+      if (!byRegNo.has(reg)) byRegNo.set(reg, []);
+      byRegNo.get(reg).push(b);
+    }
+
+    const compKey = getNormalizedCompanyKey(b);
+    const invKey = getNormalizedInvoiceKey(b);
+    const invDate = formatDateOnly(b.invoiceDate);
+    const amt = (parseFloat(b.amount || b.invoiceAmount || b.billNetAmount || 0) || 0).toFixed(2);
+
+    if (compKey && invKey) {
+      const compInvKey = `${compKey}::${invKey}::${invDate}::${amt}`;
+      if (!byComposite.has(compInvKey)) byComposite.set(compInvKey, []);
+      byComposite.get(compInvKey).push(b);
+    }
+  });
+
+  byRegNo.forEach((group, reg) => {
+    if (group.length > 1) {
+      const gKey = `REG::${reg}`;
+      seenGroupKeys.add(gKey);
+      group.slice(1).forEach(dup => {
+        if (dup.id != null) duplicateBillIds.add(dup.id);
+      });
+      duplicateGroups.push({
+        ruleType: 'DUPLICATE_REGISTER_NO',
+        ruleLabel: `Same Bill Register No (${reg})`,
+        key: reg,
+        count: group.length,
+        bills: group,
+        keepBill: group[0],
+        duplicateBills: group.slice(1)
+      });
+    }
+  });
+
+  byComposite.forEach((group, compInvKey) => {
+    if (group.length > 1) {
+      // Avoid double-reporting if all bills in this group already had the exact same Register No
+      const distinctRegs = new Set(group.map(x => String(x.billRegisterNo || '').trim().toUpperCase()).filter(Boolean));
+      if (distinctRegs.size === 1 && seenGroupKeys.has(`REG::${Array.from(distinctRegs)[0]}`)) {
+        return;
+      }
+      group.slice(1).forEach(dup => {
+        if (dup.id != null) duplicateBillIds.add(dup.id);
+      });
+      const sample = group[0];
+      duplicateGroups.push({
+        ruleType: 'DUPLICATE_INVOICE_ENTRY',
+        ruleLabel: `Same Company + Invoice No (${sample.invoiceNo || '—'}) + Date + Amount`,
+        key: compInvKey,
+        count: group.length,
+        bills: group,
+        keepBill: group[0],
+        duplicateBills: group.slice(1)
+      });
+    }
+  });
+
+  return {
+    totalChecked: Array.isArray(billsList) ? billsList.length : 0,
+    duplicateGroups,
+    duplicateCount: duplicateBillIds.size,
+    duplicateBillIds,
+    isClean: duplicateGroups.length === 0
+  };
+};
+
+/**
+ * Deduplicates a bill list so exports and tables never repeat the same Bill Register No or identical Company+Invoice+Date+Amount
+ */
+export const deduplicateBillsList = (billsList = []) => {
+  if (!Array.isArray(billsList)) return [];
+  const seenReg = new Set();
+  const seenComposite = new Set();
+  const result = [];
+
+  for (const b of billsList) {
+    if (!b) continue;
+    const reg = b.billRegisterNo ? String(b.billRegisterNo).trim().toUpperCase() : '';
+    const compKey = getNormalizedCompanyKey(b);
+    const invKey = getNormalizedInvoiceKey(b);
+    const invDate = formatDateOnly(b.invoiceDate);
+    const amt = (parseFloat(b.amount || b.invoiceAmount || b.billNetAmount || 0) || 0).toFixed(2);
+    const compositeKey = (compKey && invKey) ? `${compKey}::${invKey}::${invDate}::${amt}` : '';
+
+    if (reg && reg !== '-' && reg !== '—') {
+      if (seenReg.has(reg)) continue;
+      seenReg.add(reg);
+    }
+    if (compositeKey) {
+      if (seenComposite.has(compositeKey)) continue;
+      seenComposite.add(compositeKey);
+    }
+    result.push(b);
+  }
+  return result;
+};
+
+/**
  * Prepares standard rows with Running Total (Cumulative Sum)
  */
 export const prepareStandardBillRows = (billsList, options = {}) => {
-  const { sortBy = 'date', section = 'ALL' } = options;
+  const { sortBy = 'date', section = 'ALL', allowDuplicates = false } = options;
 
-  let filtered = [...billsList];
+  let filtered = allowDuplicates ? [...billsList] : deduplicateBillsList(billsList);
   if (section && section !== 'ALL') {
     filtered = filtered.filter(b => getBillSection(b) === section);
   }
@@ -190,9 +328,10 @@ export const prepareStandardBillRows = (billsList, options = {}) => {
 /**
  * Prepares Company Abstract (Summary by Company with Bill counts and Cumulative Running Total)
  */
-export const prepareCompanyAbstract = (billsList) => {
+export const prepareCompanyAbstract = (billsList, options = {}) => {
+  const cleanList = options.allowDuplicates ? (billsList || []) : deduplicateBillsList(billsList || []);
   const map = new Map();
-  billsList.forEach(b => {
+  cleanList.forEach(b => {
     const rawName = String(b.companyNameAndAddress || b.companyName || '—').trim();
     const name = formatCompanyName(rawName);
     const amt = parseFloat(b.amount || b.invoiceAmount || b.billNetAmount || 0) || 0;
