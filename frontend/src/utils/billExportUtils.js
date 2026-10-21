@@ -591,3 +591,505 @@ export const exportStandardBillsToPDF = (billsList, title = 'Bills Report', file
   const outName = filename.endsWith('.pdf') ? filename : filename + '.pdf';
   doc.save(outName);
 };
+
+
+// ============================================================================
+// NUMBER TO INDIAN CURRENCY WORDS CONVERTER
+// ============================================================================
+export const numberToIndianWords = (amount) => {
+  const num = Math.round(Number(amount) || 0);
+  if (num === 0) return 'Zero';
+
+  const ones = [
+    '', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine',
+    'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen',
+    'Seventeen', 'Eighteen', 'Nineteen'
+  ];
+  const tens = [
+    '', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety'
+  ];
+
+  const twoDigits = (n) => {
+    if (n < 20) return ones[n];
+    return tens[Math.floor(n / 10)] + (n % 10 !== 0 ? ' ' + ones[n % 10] : '');
+  };
+
+  const threeDigits = (n) => {
+    if (n < 100) return twoDigits(n);
+    return ones[Math.floor(n / 100)] + ' Hundred' + (n % 100 !== 0 ? ' and ' + twoDigits(n % 100) : '');
+  };
+
+  let remainder = num;
+  const parts = [];
+
+  const crore = Math.floor(remainder / 10000000);
+  remainder %= 10000000;
+  if (crore > 0) parts.push(threeDigits(crore) + ' Crore');
+
+  const lakh = Math.floor(remainder / 100000);
+  remainder %= 100000;
+  if (lakh > 0) parts.push(twoDigits(lakh) + ' Lakh');
+
+  const thousand = Math.floor(remainder / 1000);
+  remainder %= 1000;
+  if (thousand > 0) parts.push(twoDigits(thousand) + ' Thousand');
+
+  if (remainder > 0) {
+    if (parts.length > 0 && remainder < 100) {
+      parts.push('and ' + twoDigits(remainder));
+    } else {
+      parts.push(threeDigits(remainder));
+    }
+  }
+
+  return parts.join(' ').replace(/\s+/g, ' ').trim();
+};
+
+// ============================================================================
+// PROCEEDINGS PDF GENERATOR (MATCHING HOSPITAL REFERENCE TEMPLATE)
+// ============================================================================
+export const generateProceedingsPDF = (billsList, options = {}) => {
+  const bills = Array.isArray(billsList) ? billsList : [];
+  if (bills.length === 0) return null;
+
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  registerRobotoFont(doc);
+  doc.setFont('Roboto', 'normal');
+
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const marginX = 16;
+  const contentWidth = pageWidth - marginX * 2;
+
+  // Derive dynamic fields from actual database records and options
+  const firstBill = bills[0] || {};
+  const batchNo = options.batchNo || firstBill.batchNo || firstBill.batch_no || firstBill.paymentBatchNo || '';
+  const assistantCode = String(options.assistantType || firstBill.section || firstBill.assistantSection || 'B1').toUpperCase();
+  const sectionCode = assistantCode === 'A1' ? 'B1'
+    : assistantCode === 'A2' ? 'B2'
+    : assistantCode === 'A3' ? 'B3'
+    : (assistantCode === 'A4' || assistantCode === 'CMCHIS') ? 'B4'
+    : assistantCode;
+
+  const now = new Date();
+  const dd = String(now.getDate()).padStart(2, '0');
+  const mm = String(now.getMonth() + 1).padStart(2, '0');
+  const yyyy = now.getFullYear();
+  const formattedToday = `${dd}.${mm}.${yyyy}`;
+
+  const rawDate = options.proceedingDate || firstBill.paidDate || firstBill.voucherDate || firstBill.approvalDate || null;
+  let proceedingDateStr = formattedToday;
+  if (rawDate) {
+    const dmy = formatExportDateDMY(rawDate);
+    if (dmy && dmy !== '—') proceedingDateStr = dmy.replace(/\//g, '.');
+  }
+
+  const refNo = options.kDisNo || firstBill.ecsProceedingNo || firstBill.proceedingNo || (batchNo ? `${batchNo}/${sectionCode}/${yyyy}` : `____/${sectionCode}/${yyyy}`);
+
+  // Collect actual supplier rows and total amount from database bill records
+  let totalAmount = 0;
+  const subHeadsSet = new Set();
+  const detailHeadsSet = new Set();
+  const stockBooksSet = new Set();
+
+  const supplierRows = bills.map((bill, idx) => {
+    const supplierName = formatCompanyName(bill.companyName || bill.supplierName || bill.vendorName || bill.company || '—');
+    const billRegNo = String(bill.billRegisterNo || bill.billNo || bill.id || '—').trim();
+    const invoiceNo = String(bill.invoiceNo || bill.billInvoiceNo || '—').trim();
+    const invDateRaw = formatExportDateDMY(bill.invoiceDate || bill.billDate || bill.receivedDate);
+    const invDate = invDateRaw && invDateRaw !== '—' ? invDateRaw.replace(/\//g, '.') : '—';
+    const amt = parseFloat(bill.invoiceAmount ?? bill.amount ?? bill.totalAmount ?? 0) || 0;
+    totalAmount += amt;
+
+    if (bill.subHead && String(bill.subHead).trim() && bill.subHead !== '—') subHeadsSet.add(String(bill.subHead).trim());
+    if (bill.detailHead && String(bill.detailHead).trim() && bill.detailHead !== '—') detailHeadsSet.add(String(bill.detailHead).trim());
+    if (bill.stockBookName && String(bill.stockBookName).trim() && bill.stockBookName !== '—') stockBooksSet.add(String(bill.stockBookName).trim());
+
+    return {
+      slNo: idx + 1,
+      supplierName,
+      billRegNo,
+      invoiceNo,
+      invDate,
+      amount: amt,
+      amountFormatted: Math.round(amt).toLocaleString('en-IN')
+    };
+  });
+
+  const roundedTotal = Math.round(totalAmount);
+  const totalFormatted = roundedTotal.toLocaleString('en-IN');
+  const amountInWords = numberToIndianWords(roundedTotal);
+
+  const subHeadText = subHeadsSet.size > 0
+    ? Array.from(subHeadsSet).join(', ')
+    : (options.subHead || '01 – Medical Stores and Equipment');
+  const detailHeadText = detailHeadsSet.size > 0
+    ? Array.from(detailHeadsSet).join(', ')
+    : (options.detailHead || '21 – Supplies and Materials');
+
+  let curY = 18;
+
+  // 1. Heading & Hospital Name
+  doc.setFont('Roboto', 'bold');
+  doc.setFontSize(12.5);
+  doc.setTextColor(15, 23, 42);
+  doc.text('PROCEEDINGS OF THE CHIEF CIVIL SURGEON', pageWidth / 2, curY, { align: 'center' });
+  curY += 6;
+  doc.text('MEDICAL OFFICER,', pageWidth / 2, curY, { align: 'center' });
+  curY += 6;
+  doc.text('GOVERNMENT HOSPITAL, VRIDDHACHALAM.', pageWidth / 2, curY, { align: 'center' });
+  curY += 7;
+
+  // 2. Presenting Authority
+  doc.setFont('Roboto', 'bold');
+  doc.setFontSize(10.5);
+  doc.text('Present: Dr. P. Saminathan, M.B.B.S., D.C.H.,', pageWidth / 2, curY, { align: 'center' });
+  curY += 5;
+
+  // Horizontal divider line
+  doc.setDrawColor(30, 41, 59);
+  doc.setLineWidth(0.5);
+  doc.line(marginX, curY, pageWidth - marginX, curY);
+  curY += 7;
+
+  // 3. K.Dis.No. and Date
+  doc.setFont('Roboto', 'bold');
+  doc.setFontSize(10);
+  doc.text(`K.Dis. No.: ${refNo}`, marginX, curY);
+  doc.text(`Dated : ${proceedingDateStr}`, pageWidth - marginX, curY, { align: 'right' });
+  curY += 8;
+
+  // 4. Subject and References
+  const labelWidth = 14;
+  const bodyX = marginX + labelWidth;
+  const bodyW = contentWidth - labelWidth;
+
+  doc.setFont('Roboto', 'bold');
+  doc.text('Sub :', marginX, curY);
+  doc.setFont('Roboto', 'normal');
+  const subjectText = options.subject ||
+    'Medical Department – Government Hospital, Vriddhachalam – Purchase of Medicines / Surgical / Lab & Hospital Consumables – Settlement of Bills – Sanction accorded – Orders issued.';
+  const subLines = doc.splitTextToSize(subjectText, bodyW);
+  doc.text(subLines, bodyX, curY);
+  curY += subLines.length * 5 + 3;
+
+  doc.setFont('Roboto', 'bold');
+  doc.text('Ref :', marginX, curY);
+  doc.setFont('Roboto', 'normal');
+  const refLine1 = '1. G.O.Ms.No.150 & 151, Health and Family Welfare Department, Dated: 30.01.1996.';
+  const refLine2 = `2. Invoices and Bills received from the respective Suppliers (${bills.length} Bill${bills.length > 1 ? 's' : ''}) verified and entered in Hospital Stock Register${batchNo ? ` [Batch: ${batchNo}]` : ''}.`;
+  const refLines1 = doc.splitTextToSize(refLine1, bodyW);
+  doc.text(refLines1, bodyX, curY);
+  curY += refLines1.length * 4.8;
+  const refLines2 = doc.splitTextToSize(refLine2, bodyW);
+  doc.text(refLines2, bodyX, curY);
+  curY += refLines2.length * 4.8 + 3;
+
+  // Divider line before ORDERS
+  doc.setLineWidth(0.35);
+  doc.line(marginX, curY, pageWidth - marginX, curY);
+  curY += 7;
+
+  // 5. ORDERS Heading
+  doc.setFont('Roboto', 'bold');
+  doc.setFontSize(11);
+  doc.text('ORDERS', pageWidth / 2, curY, { align: 'center' });
+  // Underline ORDERS
+  const ordersWidth = doc.getTextWidth('ORDERS');
+  doc.line((pageWidth - ordersWidth) / 2, curY + 1, (pageWidth + ordersWidth) / 2, curY + 1);
+  curY += 7;
+
+  // 6. Total Sanctioned Amount in Figures and Words
+  doc.setFont('Roboto', 'normal');
+  doc.setFontSize(10);
+  const orderPara = `Sanction is hereby accorded for the payment of a sum of Rs.${totalFormatted}/- (Rupees ${amountInWords} Only) towards the settlement of bills for the supply of medicines, surgical items and hospital necessities to the Government Hospital, Vriddhachalam, to the following suppliers as detailed below:`;
+  const orderLines = doc.splitTextToSize(orderPara, contentWidth);
+  doc.text(orderLines, marginX, curY);
+  curY += orderLines.length * 5 + 3;
+
+  // 7. Supplier-wise Bill Details Table
+  const tableHead = [['Sl. No.', 'Name of the Supplier', 'Bill Register No.', 'Invoice No.', 'Invoice Date', 'Amount (₹)']];
+  const tableBody = supplierRows.map(r => [
+    r.slNo,
+    r.supplierName,
+    r.billRegNo,
+    r.invoiceNo,
+    r.invDate,
+    r.amountFormatted
+  ]);
+
+  // Total Amount Row
+  tableBody.push([
+    '',
+    'TOTAL',
+    '',
+    '',
+    '',
+    totalFormatted
+  ]);
+
+  autoTable(doc, {
+    startY: curY,
+    margin: { left: marginX, right: marginX },
+    head: tableHead,
+    body: tableBody,
+    theme: 'grid',
+    headStyles: {
+      fillColor: [241, 245, 249],
+      textColor: [15, 23, 42],
+      fontStyle: 'bold',
+      fontSize: 9,
+      lineColor: [51, 65, 85],
+      lineWidth: 0.3
+    },
+    styles: {
+      font: 'Roboto',
+      fontSize: 9,
+      cellPadding: 2.2,
+      textColor: [15, 23, 42],
+      lineColor: [71, 85, 105],
+      lineWidth: 0.25
+    },
+    columnStyles: {
+      0: { cellWidth: 15, halign: 'center' },
+      1: { cellWidth: 67, halign: 'left' },
+      2: { cellWidth: 26, halign: 'center' },
+      3: { cellWidth: 26, halign: 'center' },
+      4: { cellWidth: 23, halign: 'center' },
+      5: { cellWidth: 21, halign: 'right' }
+    },
+    didParseCell: function (data) {
+      if (data.section === 'head') {
+        data.cell.styles.halign = data.column.index === 5 ? 'right' : (data.column.index === 1 ? 'left' : 'center');
+      }
+      if (data.section === 'body' && data.row.index === tableBody.length - 1) {
+        data.cell.styles.fontStyle = 'bold';
+        data.cell.styles.fillColor = [248, 250, 252];
+        if (data.column.index === 1) {
+          data.cell.styles.halign = 'right';
+        }
+      }
+    }
+  });
+
+  curY = (doc.lastAutoTable?.finalY || curY + 30) + 6;
+
+  // Check if page break needed for footer section
+  if (curY > 235) {
+    doc.addPage();
+    curY = 20;
+  }
+
+  // 8. Amount in Words
+  doc.setFont('Roboto', 'bold');
+  doc.setFontSize(10);
+  const wordsLine = `Total Amount (in words) : Rupees ${amountInWords} Only.`;
+  const wordsSplit = doc.splitTextToSize(wordsLine, contentWidth);
+  doc.text(wordsSplit, marginX, curY);
+  curY += wordsSplit.length * 5 + 3;
+
+  // Certified & Payment Clause
+  doc.setFont('Roboto', 'normal');
+  doc.setFontSize(9.5);
+  const certText = 'The items have been received in good condition, taken into stock in the respective Hospital Stock Registers, and the prices charged are reasonable and in accordance with the approved rate contract / rules in force. The expenditure is debitable under the following Head of Account:';
+  const certLines = doc.splitTextToSize(certText, contentWidth);
+  doc.text(certLines, marginX, curY);
+  curY += certLines.length * 4.8 + 4;
+
+  // 9. Applicable Expenditure Head Details
+  doc.setFont('Roboto', 'bold');
+  doc.setFontSize(9.5);
+  doc.text('Head of Account :', marginX, curY);
+  curY += 5;
+
+  doc.setFont('Roboto', 'normal');
+  const headLines = [
+    '2210 – Medical and Public Health',
+    '01 – Urban Health Services – Allopathy – Direction and Administration',
+    '110 – Hospitals and Dispensaries – Government Hospitals',
+    `Sub-Head : ${subHeadText}`,
+    `Detailed Head : ${detailHeadText}`
+  ];
+  headLines.forEach((hl) => {
+    doc.text(hl, marginX + 6, curY);
+    curY += 4.8;
+  });
+
+  curY += 14;
+  if (curY > 265) {
+    doc.addPage();
+    curY = 30;
+  }
+
+  // 10. Authorised Officer Designation and Signature Area
+  const sigX = pageWidth - marginX - 42;
+  doc.setFont('Roboto', 'bold');
+  doc.setFontSize(10);
+  doc.text('CHIEF CIVIL SURGEON MEDICAL OFFICER,', sigX, curY, { align: 'center' });
+  curY += 5;
+  doc.setFont('Roboto', 'normal');
+  doc.text('Government Hospital, Vriddhachalam.', sigX, curY, { align: 'center' });
+
+  const safeBatch = batchNo ? String(batchNo).replace(/[^a-zA-Z0-9_-]/g, '_') : `${sectionCode}_${dd}${mm}${yyyy}`;
+  const outFileName = options.filename || `Proceedings_${safeBatch}.pdf`;
+  if (options.autoDownload !== false) {
+    doc.save(outFileName.endsWith('.pdf') ? outFileName : `${outFileName}.pdf`);
+  }
+  return {
+    fileName: outFileName,
+    totalAmount: roundedTotal,
+    amountInWords,
+    billCount: bills.length,
+    doc
+  };
+};
+
+// ============================================================================
+// BATCH / DASHBOARD LIST EXCEL EXPORT (ALL 16 DISPLAYED COLUMNS + SELECTION + DASHBOARD)
+// ============================================================================
+export const exportBatchListToExcel = (billsList, options = {}) => {
+  const bills = Array.isArray(billsList) ? billsList : [];
+  const selectedIdsSet = new Set(
+    Array.isArray(options.selectedBillIds)
+      ? options.selectedBillIds.map(id => String(id))
+      : []
+  );
+  const dashboardName = options.dashboardName || 'Assistant Dashboard';
+  const filename = options.filename || `Batch_Bills_${dashboardName.replace(/\s+/g, '_')}.xlsx`;
+
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+
+  let runningTotal = 0;
+
+  const headers = [
+    'Sl.No',
+    'Selected Status',
+    'Dashboard Name',
+    'Bill Register No',
+    'Status/Batch No',
+    'Received Date',
+    'Company Name',
+    'Address',
+    'Invoice No',
+    'Invoice Date',
+    'Invoice Amount',
+    'Running Total',
+    'No. of Days Pending',
+    'Supply Order No',
+    'Supply Order Date',
+    'Sub Head',
+    'Detail Head',
+    'Stock Book'
+  ];
+
+  const dataRows = bills.map((bill, idx) => {
+    const billIdStr = String(bill.id ?? bill.billRegisterNo ?? idx);
+    const isSelected = selectedIdsSet.has(billIdStr) || Boolean(bill._isSelected);
+    const amount = Number(parseFloat(bill.invoiceAmount ?? bill.amount ?? 0).toFixed(2)) || 0;
+    runningTotal = Number((runningTotal + amount).toFixed(2));
+
+    const recDateFormatted = formatExportDateDMY(bill.receivedDate || bill.receiptDate || bill.dateOfReceipt);
+    const invDateFormatted = formatExportDateDMY(bill.invoiceDate || bill.billDate);
+    const soDateFormatted = formatExportDateDMY(bill.supplyOrderDate || bill.soDate);
+
+    // Calculate No. of Days Pending
+    let pendingDays = '';
+    const statusUpper = String(bill.workflowState || bill.status || '').toUpperCase();
+    const isPaid = statusUpper === 'PAID' || statusUpper === 'PAID_CLOSED' || Boolean(bill.paidDate);
+    if (!isPaid) {
+      const parsedRec = parseBillExportDate(bill.receivedDate || bill.invoiceDate);
+      if (parsedRec) {
+        parsedRec.setHours(0, 0, 0, 0);
+        const diff = Math.floor((today.getTime() - parsedRec.getTime()) / (1000 * 60 * 60 * 24));
+        pendingDays = diff >= 0 ? diff : 0;
+      }
+    } else {
+      pendingDays = 0;
+    }
+
+    const statusOrBatch = bill.batchNo || bill.batch_no || bill.workflowState || bill.status || 'Pending';
+    const stockBookCombined = [bill.stockBookName, bill.stockBookPageNo ? `Pg: ${bill.stockBookPageNo}` : '']
+      .filter(Boolean)
+      .join(' / ') || '—';
+
+    return [
+      idx + 1,
+      isSelected ? 'Selected' : 'Not Selected',
+      bill.dashboardName || dashboardName,
+      String(bill.billRegisterNo || bill.billNo || '—'),
+      String(statusOrBatch),
+      recDateFormatted,
+      formatCompanyName(bill.companyName || bill.supplierName || '—'),
+      String(bill.companyAddress || bill.address || '—'),
+      String(bill.invoiceNo || '—'),
+      invDateFormatted,
+      amount,
+      runningTotal,
+      pendingDays,
+      String(bill.supplyOrderNo || bill.soNo || '—'),
+      soDateFormatted,
+      String(bill.subHead || '—'),
+      String(bill.detailHead || '—'),
+      stockBookCombined
+    ];
+  });
+
+  // Total Footer Row
+  const selectedTotal = bills.reduce((sum, b, idx) => {
+    const idStr = String(b.id ?? b.billRegisterNo ?? idx);
+    if (selectedIdsSet.has(idStr) || b._isSelected) {
+      return sum + (parseFloat(b.invoiceAmount ?? b.amount ?? 0) || 0);
+    }
+    return sum;
+  }, 0);
+
+  const footerRow = [
+    '',
+    `Selected: ${selectedIdsSet.size}`,
+    dashboardName,
+    `Total Bills: ${bills.length}`,
+    '',
+    '',
+    'TOTAL AMOUNT',
+    '',
+    '',
+    '',
+    Number(runningTotal.toFixed(2)),
+    Number(runningTotal.toFixed(2)),
+    '',
+    selectedIdsSet.size > 0 ? `Selected Total: ${Number(selectedTotal.toFixed(2))}` : '',
+    '',
+    '',
+    '',
+    ''
+  ];
+
+  const wsData = [headers, ...dataRows, footerRow];
+  const ws = XLSX.utils.aoa_to_sheet(wsData);
+
+  ws['!cols'] = [
+    { wch: 8 },  // Sl.No
+    { wch: 16 }, // Selected Status
+    { wch: 28 }, // Dashboard Name
+    { wch: 18 }, // Bill Register No
+    { wch: 22 }, // Status/Batch No
+    { wch: 14 }, // Received Date
+    { wch: 34 }, // Company Name
+    { wch: 30 }, // Address
+    { wch: 18 }, // Invoice No
+    { wch: 14 }, // Invoice Date
+    { wch: 16 }, // Invoice Amount
+    { wch: 18 }, // Running Total
+    { wch: 18 }, // No. of Days Pending
+    { wch: 18 }, // Supply Order No
+    { wch: 16 }, // Supply Order Date
+    { wch: 22 }, // Sub Head
+    { wch: 22 }, // Detail Head
+    { wch: 24 }  // Stock Book
+  ];
+
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Batch Bill List');
+  const outName = filename.endsWith('.xlsx') ? filename : `${filename}.xlsx`;
+  XLSX.writeFile(wb, outName);
+};

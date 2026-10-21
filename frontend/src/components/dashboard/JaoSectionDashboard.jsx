@@ -31,7 +31,7 @@ import {
 } from 'lucide-react';
 import BillingDbBackupView from '../BillingDbBackupView';
 import MasterBillsView from '../../pages/MasterBillsView';
-import { exportStandardBillsToExcel, exportStandardBillsToPDF, formatCompanyName, prepareStandardBillRows, getBillSection, prepareCompanyAbstract } from '../../utils/billExportUtils';
+import { exportStandardBillsToExcel, exportStandardBillsToPDF, formatCompanyName, prepareStandardBillRows, getBillSection, prepareCompanyAbstract, generateProceedingsPDF } from '../../utils/billExportUtils';
 
 const RecycleBinSvg = ({ size = 28, color = '#7c3aed' }) => (
   <svg width={size} height={size} viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -1514,6 +1514,40 @@ export default function JaoSectionDashboard({
                     <Download size={14} /> Download Excel
                   </button>
 
+                  {/* Download Proceedings PDF */}
+                  <button
+                    onClick={() => {
+                      const enriched = (selectedBatch.bills || []).map(b => ({
+                        ...b,
+                        companyName: formatCompanyName(b.companyNameAndAddress || b.companyName || '—'),
+                        billRegisterNo: formatBillRegisterNo(b.billRegisterNo, b.receivedDate, b.invoiceDate, b.id),
+                        invoiceNo: b.invoiceNo || '—',
+                        invoiceDate: b.invoiceDate || b.receivedDate || '',
+                        invoiceAmount: getAmt(b)
+                      }));
+                      generateProceedingsPDF(enriched, {
+                        batchNo: selectedBatch.batchNo,
+                        assistantType: selectedBatch.sectionLabel || 'B1',
+                        autoDownload: true
+                      });
+                    }}
+                    style={{
+                      padding: '0.45rem 0.85rem',
+                      backgroundColor: '#eef2ff',
+                      color: '#3730a3',
+                      border: '1.5px solid #818cf8',
+                      borderRadius: '6px',
+                      fontWeight: '800',
+                      fontSize: '0.82rem',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '0.35rem'
+                    }}
+                  >
+                    <FileDown size={14} /> DOWNLOAD PROCEEDING
+                  </button>
+
                   {/* Return / Push Back to Assistant */}
                   <button
                     onClick={() => {
@@ -1543,7 +1577,20 @@ export default function JaoSectionDashboard({
                   <button
                     onClick={() => {
                       if (window.confirm(`Approve Batch "${selectedBatch.batchNo}" (${selectedBatch.bills.length} bills - ${formatCurrency(selectedBatch.totalAmount)}) and mark as Paid / Completed?`)) {
-                        setBatchActionMsg(`Batch "${selectedBatch.batchNo}" approved and marked as Paid / Completed.`);
+                        const enriched = (selectedBatch.bills || []).map(b => ({
+                          ...b,
+                          companyName: formatCompanyName(b.companyNameAndAddress || b.companyName || '—'),
+                          billRegisterNo: formatBillRegisterNo(b.billRegisterNo, b.receivedDate, b.invoiceDate, b.id),
+                          invoiceNo: b.invoiceNo || '—',
+                          invoiceDate: b.invoiceDate || b.receivedDate || '',
+                          invoiceAmount: getAmt(b)
+                        }));
+                        generateProceedingsPDF(enriched, {
+                          batchNo: selectedBatch.batchNo,
+                          assistantType: selectedBatch.sectionLabel || 'B1',
+                          autoDownload: true
+                        });
+                        setBatchActionMsg(`Batch "${selectedBatch.batchNo}" approved, marked as Paid / Completed, and Proceedings PDF downloaded.`);
                         setSelectedBatch(null);
                       }
                     }}
