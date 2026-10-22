@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import * as XLSX from 'xlsx';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
-import { Filter, Users, ArrowRight, ArrowLeft, Trash2, Check, Download, AlertCircle, RefreshCw, RotateCcw, X, Eye, FileText, CheckCircle2, CheckCircle, ChevronRight, Search, FileDown, Plus, CreditCard, Sparkles, CheckSquare, List, Building, Building2, ShieldAlert, ShieldCheck, ClipboardList, ClipboardCheck, Clipboard, UserCheck, LogOut, Clock, IndianRupee, Layers, FilePlus, User, Upload, FileUp, BookOpen, Edit2, Edit, Database } from 'lucide-react';
+import { Filter, Users, ArrowRight, ArrowLeft, Trash2, Check, Download, AlertCircle, RefreshCw, RotateCcw, X, Eye, FileText, FileSpreadsheet, CheckCircle2, CheckCircle, ChevronRight, Search, FileDown, Plus, CreditCard, Sparkles, CheckSquare, List, Building, Building2, ShieldAlert, ShieldCheck, ClipboardList, ClipboardCheck, Clipboard, UserCheck, LogOut, Clock, IndianRupee, Layers, FilePlus, User, Upload, FileUp, BookOpen, Edit2, Edit, Database } from 'lucide-react';
 import { SuccessModal, ConfirmModal } from '../components/UIComponents';
 import { LiveReportModal } from '../components/LiveReportModal';
 import { ClearAllStepModal } from '../components/ClearAllStepModal';
@@ -1383,6 +1383,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
   const [batchInvoiceYear, setBatchInvoiceYear] = useState(() => String(new Date().getFullYear()));
   const [batchInvoiceQuery, setBatchInvoiceQuery] = useState('');
   const [batchEntryBillIds, setBatchEntryBillIds] = useState(new Set());
+  const [batchEntryAddedBills, setBatchEntryAddedBills] = useState([]);
   const [showBatchEntryOnly, setShowBatchEntryOnly] = useState(false);
   const [isVerifyingInvoice, setIsVerifyingInvoice] = useState(false);
   const [invoiceVerifyModal, setInvoiceVerifyModal] = useState({
@@ -2646,10 +2647,9 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
             const tbl = String(b.currentStageTable || '').toUpperCase();
             const batchStr = String(b.batchNo || '').toUpperCase();
 
-            // Once Batch Completed, Proceeding Generated, or Forwarded to OS/Superintendent/JAO/Closed, MUST NOT appear in Assistant Pending / Unbatched list
+            // Once Forwarded to OS/Superintendent/JAO/Closed, MUST NOT appear in Assistant Pending / Unbatched list.
+            // Note: Bills remain in Pending list if Forward has not succeeded yet.
             if (
-              st.includes('BATCH_COMPLETED') ||
-              st.includes('PROCEEDING_GENERATED') ||
               st.includes('DISTRIBUTE') ||
               st.includes('OS') ||
               st.includes('SUPERINTENDENT') ||
@@ -3953,7 +3953,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
 
   const batchEntryBillsList = useMemo(() => {
     const idSet = new Set(Array.from(batchEntryBillIds).map(String));
-    const pool = [...(bills || []), ...(allBills || [])];
+    const pool = [...(batchEntryAddedBills || []), ...(bills || []), ...(allBills || []), ...(paidBills || []), ...(forwardedBills || [])];
     const seen = new Set();
     const res = [];
     pool.forEach(b => {
@@ -3963,7 +3963,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
       }
     });
     return res;
-  }, [bills, allBills, batchEntryBillIds]);
+  }, [batchEntryAddedBills, bills, allBills, paidBills, forwardedBills, batchEntryBillIds]);
 
   const displayedFilteredBills = useMemo(() => {
     let base = filteredBills;
@@ -4548,20 +4548,29 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     const stUpper = String(b.status || '').toUpperCase();
     const isForwarded = stUpper.includes('DISTRIBUTE') || stUpper.includes('OS') || stUpper.includes('JAO');
     const isAlreadyBatched = stUpper.includes('BATCH_COMPLETED') || stUpper.includes('PROCEEDING_GENERATED');
-    let statusDisplay = 'Pending';
-    if (isPaid) statusDisplay = 'Paid / Completed';
-    else if (isAlreadyBatched) statusDisplay = `Batch Completed (${formatBatchNumber(b.batchNo)})`;
-    else if (b.batchNo && String(b.batchNo).trim() && String(b.batchNo).trim() !== '-') statusDisplay = `Batched (${formatBatchNumber(b.batchNo)})`;
-    else if (isForwarded) statusDisplay = b.status;
-
     const matchedLocalBill = (bills || []).find(curB => String(curB.id) === String(b.id) || (curB.billRegisterNo && b.billRegisterNo && String(curB.billRegisterNo).trim() === String(b.billRegisterNo).trim())) || b;
+    const rawOldBatch = b.batchNo || matchedLocalBill?.batchNo || b.oldBatchNo || '';
+    const cleanedOldBatchNo = (rawOldBatch && String(rawOldBatch).trim() !== '-' && String(rawOldBatch).trim() !== '—')
+      ? cleanBatchNumberValue(formatBatchNumber(rawOldBatch) || rawOldBatch)
+      : '';
+    let statusDisplay = 'Pending';
+    if (isPaid) {
+      statusDisplay = cleanedOldBatchNo ? `Paid / Completed (Old Batch No.: ${cleanedOldBatchNo})` : 'Paid / Completed';
+    } else if (isAlreadyBatched) {
+      statusDisplay = cleanedOldBatchNo ? `Batch Completed (Old Batch No.: ${cleanedOldBatchNo})` : 'Batch Completed';
+    } else if (cleanedOldBatchNo) {
+      statusDisplay = `Batched (Old Batch No.: ${cleanedOldBatchNo})`;
+    } else if (isForwarded) {
+      statusDisplay = b.status;
+    }
+
     const invSplit = splitYearAndNumber(b.invoiceNo, b.invoiceDate || b.receivedDate);
 
     return {
       id: matchedLocalBill.id ?? b.id,
-      billRegisterNo: formatBillRegisterNo(b.billRegisterNo, b.receivedDate, b.invoiceDate, b.id),
+      billRegisterNo: normalizeInvoiceNumberFormat(formatBillRegisterNo(b.billRegisterNo, b.receivedDate, b.invoiceDate, b.id)),
       rawBillRegisterNo: b.billRegisterNo || '',
-      invoiceNo: b.invoiceNo || '—',
+      invoiceNo: normalizeInvoiceNumberFormat(b.invoiceNo || '—'),
       invoiceYear: invSplit.year,
       invoiceNumberOnly: invSplit.no,
       invoiceDate: formatDateDisplay(b.invoiceDate) || b.invoiceDate || '—',
@@ -4571,12 +4580,13 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
       receivedDate: getDashboardReceivedDate(b, dashNorm) || formatDateDisplay(b.receivedDate) || b.receivedDate || '—',
       status: b.status || 'PENDING',
       statusDisplay,
-      batchNo: b.batchNo || '',
+      batchNo: cleanedOldBatchNo,
+      oldBatchNo: cleanedOldBatchNo,
       dashboardCode: dashNorm,
       dashboardName: getDashboardDisplayName(dashNorm),
-      isSameDashboard,
+      isSameDashboard: dashNorm === curDashNorm || Boolean((bills || []).find(curB => String(curB.id) === String(b.id))),
       isPaid,
-      isEligibleForBatch: isSameDashboard && !isPaid && !isForwarded && !isAlreadyBatched,
+      isEligibleForBatch: (dashNorm === curDashNorm || Boolean((bills || []).find(curB => String(curB.id) === String(b.id)))) && !isForwarded,
       rawBill: matchedLocalBill
     };
   };
@@ -4653,14 +4663,21 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
           );
           const curDashNorm = (assistantType === 'CMCHIS' || assistantType === 'B4' || assistantType === 'A4') ? 'CMCHIS' : String(assistantType || 'A1').toUpperCase();
           const mDashNorm = (m.dashboardCode === 'A4' || m.dashboardCode === 'B4' || m.dashboardCode === 'CMCHIS') ? 'CMCHIS' : String(m.dashboardCode || '').toUpperCase();
-          const isSame = Boolean(localMatch) || Boolean(m.isSameDashboard && mDashNorm === curDashNorm);
+          const isSame = Boolean(localMatch) || Boolean(m.isSameDashboard && mDashNorm === curDashNorm) || (mDashNorm === curDashNorm);
           const isPaid = String(m.pendingPaid || '').toLowerCase() === 'paid' || m.status === 'PAID_CLOSED';
           const invSplit = splitYearAndNumber(m.invoiceNo, m.invoiceDate || m.receivedDate);
+          const rawOldBatch = m.batchNo || localMatch?.batchNo || m.oldBatchNo || '';
+          const cleanedOldBatchNo = (rawOldBatch && String(rawOldBatch).trim() !== '-' && String(rawOldBatch).trim() !== '—')
+            ? cleanBatchNumberValue(formatBatchNumber(rawOldBatch) || rawOldBatch)
+            : '';
+          const cleanStatusDisplay = isPaid
+            ? (cleanedOldBatchNo ? `Paid / Completed (Old Batch No.: ${cleanedOldBatchNo})` : 'Paid / Completed')
+            : (cleanedOldBatchNo ? `Batched (Old Batch No.: ${cleanedOldBatchNo})` : (m.statusDisplay || 'Pending'));
           addMatchCandidate({
             id: localMatch ? localMatch.id : m.id,
-            billRegisterNo: formatBillRegisterNo(m.billRegisterNo, m.receivedDate, m.invoiceDate, m.id),
+            billRegisterNo: normalizeInvoiceNumberFormat(formatBillRegisterNo(m.billRegisterNo, m.receivedDate, m.invoiceDate, m.id)),
             rawBillRegisterNo: m.billRegisterNo || '',
-            invoiceNo: m.invoiceNo || '—',
+            invoiceNo: normalizeInvoiceNumberFormat(m.invoiceNo || '—'),
             invoiceYear: m.invoiceYear || invSplit.year,
             invoiceNumberOnly: m.invoiceNumberOnly || invSplit.no,
             invoiceDate: formatDateDisplay(m.invoiceDate) || m.invoiceDate || '—',
@@ -4669,13 +4686,14 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
             companyAddress: m.companyAddress || '—',
             receivedDate: formatDateDisplay(m.receivedDate) || m.receivedDate || '—',
             status: m.status || 'PENDING',
-            statusDisplay: m.statusDisplay || (isPaid ? 'Paid / Completed' : 'Pending'),
-            batchNo: m.batchNo || '',
+            statusDisplay: cleanStatusDisplay,
+            batchNo: cleanedOldBatchNo,
+            oldBatchNo: cleanedOldBatchNo,
             dashboardCode: mDashNorm || m.dashboardCode,
             dashboardName: m.dashboardName || getDashboardDisplayName(mDashNorm),
             isSameDashboard: isSame,
             isPaid,
-            isEligibleForBatch: isSame && !isPaid && m.isEligibleForBatch !== false,
+            isEligibleForBatch: isSame,
             rawBill: localMatch || m
           });
         });
@@ -4716,8 +4734,8 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     }
   };
 
-  const handleConfirmAddVerifiedBill = () => {
-    const currentMatch = invoiceVerifyModal.matches[invoiceVerifyModal.selectedIndex];
+  const handleConfirmAddVerifiedBill = useCallback(() => {
+    const currentMatch = invoiceVerifyModal.matches[invoiceVerifyModal.selectedIndex] || invoiceVerifyModal.matches[0];
     if (!currentMatch) {
       setInvoiceVerifyModal({ isOpen: false, query: '', year: batchInvoiceYear, matches: [], selectedIndex: 0 });
       focusBatchInvoiceInput();
@@ -4730,22 +4748,35 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
       return;
     }
 
-    if (currentMatch.isPaid) {
-      alert('This bill is already marked as Paid / Completed and cannot be added to a new batch.');
-      focusBatchInvoiceInput();
-      return;
-    }
-
     const targetBillId = currentMatch.rawBill?.id ?? currentMatch.id;
     const alreadyInBatch = batchEntryBillIds.has(targetBillId) && selectedBills.has(targetBillId);
     if (alreadyInBatch) {
-      alert(`Invoice No "${currentMatch.invoiceNo}" (Bill Reg No: ${currentMatch.billRegisterNo}) is already added to this batch. Duplicate bill selection is not permitted.`);
+      alert(`Invoice No "${normalizeInvoiceNumberFormat(currentMatch.invoiceNo)}" (Bill Reg No: ${currentMatch.billRegisterNo}) is already added to this batch. Duplicate bill selection is not permitted.`);
       setInvoiceVerifyModal({ isOpen: false, query: '', year: batchInvoiceYear, matches: [], selectedIndex: 0 });
       setBatchInvoiceQuery('');
       focusBatchInvoiceInput();
       return;
     }
 
+    const resolvedOldBatchNo = currentMatch.oldBatchNo || cleanBatchNumberValue(currentMatch.batchNo || currentMatch.rawBill?.batchNo || '');
+    const billObjToAdd = {
+      ...(currentMatch.rawBill || {}),
+      id: targetBillId,
+      billRegisterNo: currentMatch.rawBillRegisterNo || currentMatch.billRegisterNo,
+      invoiceNo: normalizeInvoiceNumberFormat(currentMatch.invoiceNo),
+      invoiceDate: currentMatch.rawBill?.invoiceDate || currentMatch.invoiceDate,
+      receivedDate: currentMatch.rawBill?.receivedDate || currentMatch.receivedDate,
+      amount: currentMatch.invoiceAmount ?? currentMatch.rawBill?.amount ?? 0,
+      invoiceAmount: currentMatch.invoiceAmount ?? currentMatch.rawBill?.amount ?? 0,
+      companyName: currentMatch.companyName,
+      companyNameAndAddress: currentMatch.rawBill?.companyNameAndAddress || `${currentMatch.companyName}${currentMatch.companyAddress && currentMatch.companyAddress !== '—' ? ', ' + currentMatch.companyAddress : ''}`,
+      oldBatchNo: resolvedOldBatchNo || undefined
+    };
+
+    setBatchEntryAddedBills(prev => {
+      const filtered = (prev || []).filter(b => String(b.id) !== String(targetBillId));
+      return [...filtered, billObjToAdd];
+    });
     setBatchEntryBillIds(prev => {
       const next = new Set(prev);
       next.add(targetBillId);
@@ -4759,15 +4790,29 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
 
     recordBatchAuditLog(
       'Invoice Added to Batch',
-      `Added Invoice ${currentMatch.invoiceNo} (Reg: ${currentMatch.billRegisterNo}, Supplier: ${currentMatch.companyName}, Amount: ${formatCurrency(currentMatch.invoiceAmount)})`,
-      activeCompletedBatch?.batchNo || 'Draft Batch',
+      `Added Invoice ${normalizeInvoiceNumberFormat(currentMatch.invoiceNo)} (Reg: ${currentMatch.billRegisterNo}, Supplier: ${currentMatch.companyName}, Amount: ${formatCurrency(currentMatch.invoiceAmount)}${resolvedOldBatchNo ? `, Old Batch No.: ${resolvedOldBatchNo}` : ''})`,
+      activeCompletedBatch?.batchNo || bulkPaymentForm.batchNo || 'Draft Batch',
       'Ready for Validation'
     );
 
     setInvoiceVerifyModal({ isOpen: false, query: '', year: batchInvoiceYear, matches: [], selectedIndex: 0 });
     setBatchInvoiceQuery('');
     focusBatchInvoiceInput();
-  };
+  }, [invoiceVerifyModal, batchInvoiceYear, batchEntryBillIds, selectedBills, activeCompletedBatch, bulkPaymentForm.batchNo]);
+
+  // Keyboard shortcut: When Invoice Verification Modal is open, pressing Enter triggers ADD immediately (no mouse required)
+  useEffect(() => {
+    if (!invoiceVerifyModal.isOpen || invoiceVerifyModal.matches.length === 0) return;
+    const onKeyDown = (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        e.stopPropagation();
+        handleConfirmAddVerifiedBill();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [invoiceVerifyModal.isOpen, invoiceVerifyModal.matches, handleConfirmAddVerifiedBill]);
 
   const handleSkipVerifiedBill = () => {
     setInvoiceVerifyModal({ isOpen: false, query: '', year: batchInvoiceYear, matches: [], selectedIndex: 0 });
@@ -4776,7 +4821,8 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
   };
 
   const handleRemoveBillFromBatchEntry = (billId) => {
-    const removedBill = (bills || []).find(b => String(b.id) === String(billId));
+    const removedBill = [...(batchEntryAddedBills || []), ...(bills || [])].find(b => String(b.id) === String(billId));
+    setBatchEntryAddedBills(prev => (prev || []).filter(b => String(b.id) !== String(billId)));
     setBatchEntryBillIds(prev => {
       const next = new Set(prev);
       next.delete(billId);
@@ -5039,7 +5085,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         return;
       }
       seenKeys.add(key);
-      if (b.pendingPaid === 'Paid' || b.pendingPaid === 'paid' || b.status === 'PAID_CLOSED') {
+      if ((b.pendingPaid === 'Paid' || b.pendingPaid === 'paid' || b.status === 'PAID_CLOSED') && !b.oldBatchNo && !batchEntryBillIds.has(b.id)) {
         alert(`Bill ${key} is already marked as Paid and cannot be included in a new batch.`);
         return;
       }
@@ -5707,55 +5753,141 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
       : (bulkPaymentForm.billCategory || 'Medicine');
 
     setIsCreatingBatch(true);
+    setIsForwardingBulk(true);
 
-    const finalBatchNo = targetBatchNo || computedDefaultBatchNo;
+    const finalBatchNo = cleanBatchNumberValue(targetBatchNo || computedDefaultBatchNo);
     const asstEndpoint = (assistantType === 'CMCHIS' || assistantType === 'B4') ? 'A4' : (assistantType || 'A1');
     const targetIdsSet = new Set(selectedIds.map(String));
     const targetRegsSet = new Set(selectedList.map(b => b.billRegisterNo ? String(b.billRegisterNo).trim() : '').filter(Boolean));
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const forwardedDateStr = new Date().toLocaleDateString('en-IN');
+    const forwardedByStr = `${asstPrefix} (${getDashboardDisplayName(assistantType).replace(' Dashboard', '')})`;
 
-    const finalizeCreatedBatchState = (savedBatchNo = finalBatchNo) => {
+    try {
+      // 1. SAVE BATCH TO DATABASE
+      const saveRes = await fetch(`${API_BASE_URL}/api/assistant-tables/${asstEndpoint}/create-batch`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ids: selectedIds,
+          batchNo: finalBatchNo,
+          paymentMode: effectivePaymentMode,
+          subHead: effectiveSubHead,
+          billCategory: effectiveBillCategory,
+          billDescription: effectiveBillDescription,
+          grossAmount: effectiveGross,
+          operatingDate: bulkPaymentForm.operatingDate || todayIso,
+          paymentRef: bulkPaymentForm.paymentRef || '',
+          chequeNo: bulkPaymentForm.chequeNo || '',
+          chequeDate: bulkPaymentForm.chequeDate || '',
+          ifscCode: bulkPaymentForm.ifscCode || '',
+          tokenNo: bulkPaymentForm.tokenNo || '',
+          supportingDocName: attachedDocName,
+          proceedingFileName: attachedDocName
+        })
+      });
+
+      if (!saveRes.ok) {
+        const errData = await saveRes.json().catch(() => ({}));
+        alert(errData.message || 'Validation failed while saving the batch. Bills remain in Pending list.');
+        return;
+      }
+
+      const saveData = await saveRes.json().catch(() => ({}));
+      const savedBatchNo = cleanBatchNumberValue(saveData.batchNo ? formatBatchNumber(saveData.batchNo) : finalBatchNo);
+
+      // 2. AUTO-FORWARD BATCH TO SUPERINTENDENT DASHBOARD
+      const fwdRes = await fetch(`${API_BASE_URL}/api/assistant-tables/${asstEndpoint}/forward-batch`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ids: selectedIds,
+          batchNo: savedBatchNo
+        })
+      });
+
+      if (!fwdRes.ok) {
+        const errJson = await fwdRes.json().catch(() => ({}));
+        alert(errJson.message || `Batch "${savedBatchNo}" could not be forwarded to Superintendent. Bills have NOT been removed from Pending list.`);
+        return;
+      }
+
+      // Also notify workflow endpoint so all workflow stages stay synchronized
+      await Promise.allSettled(
+        selectedIds.map(id =>
+          fetch(`${API_BASE_URL}/api/bills/workflow/forward`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              id,
+              targetStage: 'OS_VERIFIER',
+              batchNo: savedBatchNo,
+              status: 'FORWARDED_TO_DISTRIBUTE',
+              operatingDate: bulkPaymentForm.operatingDate || todayIso,
+              paymentMode: effectivePaymentMode,
+              subHead: effectiveSubHead,
+              grossAmount: effectiveGross,
+              paymentRef: bulkPaymentForm.paymentRef || `PROC-${savedBatchNo}`,
+              proceedingFileName: attachedDocName || `Final_Proceeding_${savedBatchNo}.pdf`
+            })
+          })
+        )
+      );
+
+      // 3. BOTH SAVE & AUTO-FORWARD SUCCEEDED -> Remove ONLY forwarded batch bills from Pending List & Persist
+      try {
+        const existingCompletedIds = JSON.parse(localStorage.getItem('hospital_completed_batch_bill_ids') || '[]');
+        const nextSet = new Set(Array.isArray(existingCompletedIds) ? existingCompletedIds.map(String) : []);
+        selectedIds.forEach(id => nextSet.add(String(id)));
+        targetRegsSet.forEach(reg => nextSet.add(reg));
+        localStorage.setItem('hospital_completed_batch_bill_ids', JSON.stringify(Array.from(nextSet)));
+      } catch (e) {}
+
       const completedBillsSnapshot = selectedList.map(b => ({
         ...b,
         batchNo: savedBatchNo,
-        status: 'BATCH_CREATED',
+        status: 'FORWARDED_TO_DISTRIBUTE',
+        sourceAssistant: asstEndpoint,
+        assistantTypeSource: asstEndpoint,
+        forwardedBy: forwardedByStr,
         paymentMode: effectivePaymentMode,
         subHead: effectiveSubHead,
         billCategory: effectiveBillCategory,
         billDescription: effectiveBillDescription,
         grossAmount: effectiveGross,
         billNetAmount: totalNet,
-        operatingDate: bulkPaymentForm.operatingDate || new Date().toISOString().slice(0, 10),
-        paymentRef: bulkPaymentForm.paymentRef || '',
+        operatingDate: bulkPaymentForm.operatingDate || todayIso,
+        paymentRef: bulkPaymentForm.paymentRef || `PROC-${savedBatchNo}`,
         chequeNo: bulkPaymentForm.chequeNo || '',
         chequeDate: bulkPaymentForm.chequeDate || '',
         ifscCode: bulkPaymentForm.ifscCode || '',
         tokenNo: bulkPaymentForm.tokenNo || '',
         supportingDocName: attachedDocName,
-        proceedingFileName: attachedDocName
+        proceedingFileName: attachedDocName || `Final_Proceeding_${savedBatchNo}.pdf`,
+        proceedingStatus: 'Proceeding Generated — Under Superintendent Review',
+        forwardedAt: new Date().toISOString()
       }));
 
-      // CRITICAL REQUIREMENT 7: Keep bills in Pending list until Forward to Superintendent succeeds!
-      // Update their batch metadata in-place so the dashboard reflects their assigned batchNo
-      setBills(prev => (prev || []).map(b => {
-        if (targetIdsSet.has(String(b.id)) || (b.billRegisterNo && targetRegsSet.has(String(b.billRegisterNo).trim()))) {
-          return {
-            ...b,
-            batchNo: savedBatchNo,
-            paymentMode: effectivePaymentMode,
-            subHead: effectiveSubHead,
-            billCategory: effectiveBillCategory,
-            billDescription: effectiveBillDescription,
-            grossAmount: effectiveGross
-          };
-        }
-        return b;
-      }));
+      // Save to localStorage forwarded map so Superintendent Dashboard picks it up immediately
+      try {
+        const forwardedKey = 'hospital_forwarded_bills_map';
+        const existingMap = JSON.parse(localStorage.getItem(forwardedKey) || '{}');
+        completedBillsSnapshot.forEach(updatedBill => {
+          if (!updatedBill) return;
+          if (updatedBill.id != null) existingMap[String(updatedBill.id)] = updatedBill;
+          if (updatedBill.billRegisterNo) existingMap[String(updatedBill.billRegisterNo).trim()] = updatedBill;
+        });
+        localStorage.setItem(forwardedKey, JSON.stringify(existingMap));
+      } catch (e) {}
 
+      // Remove ONLY the forwarded batch bills from the Assistant Dashboard's Pending list (unbatched bills remain)
+      setBills(prev => (prev || []).filter(b => !targetIdsSet.has(String(b.id)) && (!b.billRegisterNo || !targetRegsSet.has(String(b.billRegisterNo).trim()))));
       setAllBills(prev => (prev || []).map(b => {
         if (targetIdsSet.has(String(b.id)) || (b.billRegisterNo && targetRegsSet.has(String(b.billRegisterNo).trim()))) {
           return {
             ...b,
             batchNo: savedBatchNo,
+            status: 'FORWARDED_TO_DISTRIBUTE',
             paymentMode: effectivePaymentMode,
             subHead: effectiveSubHead,
             billCategory: effectiveBillCategory,
@@ -5769,16 +5901,17 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
       const batchRecord = {
         batchNo: savedBatchNo,
         assistantType: asstEndpoint,
-        forwardedBy: `${asstPrefix} (${getDashboardDisplayName(assistantType).replace(' Dashboard', '')})`,
-        batchStatus: 'Batch Created',
-        proceedingStatus: 'Ready for Download & Forward',
-        isForwarded: false,
+        forwardedBy: forwardedByStr,
+        forwardedDate: forwardedDateStr,
+        batchStatus: 'Forwarded to Superintendent',
+        proceedingStatus: 'Under Superintendent Review',
+        isForwarded: true,
         count: selectedIds.length,
         billCount: selectedIds.length,
         netAmount: totalNet,
         totalAmount: totalNet,
         grossAmount: effectiveGross,
-        operatingDate: bulkPaymentForm.operatingDate || new Date().toISOString().slice(0, 10),
+        operatingDate: bulkPaymentForm.operatingDate || todayIso,
         paymentMode: effectivePaymentMode,
         subHead: effectiveSubHead,
         billCategory: effectiveBillCategory,
@@ -5799,7 +5932,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
       setLastCompletedProceedingsBills(completedBillsSnapshot);
       setLastCompletedBatchMeta({
         batchNo: savedBatchNo,
-        operatingDate: bulkPaymentForm.operatingDate || new Date().toISOString().slice(0, 10),
+        operatingDate: bulkPaymentForm.operatingDate || todayIso,
         subHead: effectiveSubHead,
         paymentMode: effectivePaymentMode,
         billCategory: effectiveBillCategory,
@@ -5815,61 +5948,38 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         return updated;
       });
 
-      // Close all 3 step windows ONLY after save succeeds, and open BATCH SUCCESSFULLY CREATED window
+      // Clear batch selection states
+      setSelectedBills(new Set());
+      setBatchEntryBillIds(new Set());
+      setBatchEntryAddedBills([]);
+
+      // Broadcast across tabs so Superintendent Dashboard updates live
+      try {
+        const bc = new BroadcastChannel('hospital_sync_channel');
+        bc.postMessage({ type: 'BATCH_FORWARDED', batchNo: savedBatchNo, ids: Array.from(targetIdsSet) });
+      } catch (e) {}
+
+      // Close Step 1, 2, 3 modals and open Summary Modal with BATCH SAVED & FORWARDED SUCCESSFULLY
       setShowInitialPaymentModal(false);
       setShowBatchEntryModal(false);
       setShowBulkPaymentModal(false);
       setShowBatchSummaryModal(true);
 
       recordBatchAuditLog(
-        'Step 4: Batch Successfully Created',
-        `Batch ${savedBatchNo} created (${selectedIds.length} bills, Gross: ${formatCurrency(effectiveGross)}, Net: ${formatCurrency(totalNet)}, Category: ${effectiveBillCategory}). Ready for Proceeding PDF & Excel download and Superintendent Forward.`,
+        'BATCH SAVED & FORWARDED SUCCESSFULLY',
+        `Batch ${savedBatchNo} saved and auto-forwarded to Superintendent (${selectedIds.length} bills, Gross: ${formatCurrency(effectiveGross)}, Net: ${formatCurrency(totalNet)}, Category: ${effectiveBillCategory}). Forwarded bills removed from ${asstPrefix} Pending list.`,
         savedBatchNo,
-        'Batch Created'
+        'Forwarded to Superintendent'
       );
-    };
 
-    try {
-      const res = await fetch(`${API_BASE_URL}/api/assistant-tables/${asstEndpoint}/create-batch`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          ids: selectedIds,
-          batchNo: finalBatchNo,
-          paymentMode: effectivePaymentMode,
-          subHead: effectiveSubHead,
-          billCategory: effectiveBillCategory,
-          billDescription: effectiveBillDescription,
-          grossAmount: effectiveGross,
-          operatingDate: bulkPaymentForm.operatingDate || new Date().toISOString().slice(0, 10),
-          paymentRef: bulkPaymentForm.paymentRef || '',
-          chequeNo: bulkPaymentForm.chequeNo || '',
-          chequeDate: bulkPaymentForm.chequeDate || '',
-          ifscCode: bulkPaymentForm.ifscCode || '',
-          tokenNo: bulkPaymentForm.tokenNo || '',
-          supportingDocName: attachedDocName,
-          proceedingFileName: attachedDocName
-        })
-      });
-
-      if (res.status === 400 || res.status === 403) {
-        const errData = await res.json().catch(() => ({}));
-        alert(errData.message || 'Validation failed while saving the batch. Please check payment details.');
-        setIsCreatingBatch(false);
-        return;
-      }
-
-      if (res.ok) {
-        const data = await res.json();
-        finalizeCreatedBatchState(data.batchNo ? formatBatchNumber(data.batchNo) : finalBatchNo);
-        return;
-      }
-      finalizeCreatedBatchState(finalBatchNo);
+      fetchBills();
+      fetchAssistantBatchHistory();
     } catch (err) {
-      console.warn("Backend create-batch network fallback, saving batch locally:", err);
-      finalizeCreatedBatchState(finalBatchNo);
+      console.error('Save & Auto-Forward batch error:', err);
+      alert(`Failed to Save & Forward Batch "${finalBatchNo}" to Superintendent: ${err?.message || 'Network or server error'}. Bills have NOT been removed from Pending list.`);
     } finally {
       setIsCreatingBatch(false);
+      setIsForwardingBulk(false);
     }
   };
 
@@ -10538,7 +10648,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                   }}
                 >
                   <Check size={18} />
-                  {isForwardingBulk ? 'FORWARDING...' : isCreatingBatch ? 'SAVING BATCH...' : isSuperintendent ? 'Forward to Approval (JAO)' : 'SAVE & CONTINUE'}
+                  {(isForwardingBulk || isCreatingBatch) ? 'SAVING & FORWARDING...' : isSuperintendent ? 'Forward to Approval (JAO)' : 'SAVE & AUTO-FORWARD TO SUPERINTENDENT'}
                 </button>
               </div>
             </form>
@@ -10546,7 +10656,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         </div>
       )}
 
-      {/* STEP 4, 5 & 6 — BATCH SUCCESSFULLY CREATED, PROCEEDING & EXCEL DOWNLOAD & FORWARD TO SUPERINTENDENT */}
+      {/* STEP 4, 5 & 6 — BATCH SAVED & FORWARDED SUCCESSFULLY + PROCEEDING & EXCEL DOWNLOAD */}
       {showBatchSummaryModal && generatedBatchInfo && (
         <div style={{
           position: 'fixed',
@@ -10580,10 +10690,10 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
               <div>
                 <h3 style={{ margin: 0, fontSize: '1.22rem', fontWeight: '900', display: 'flex', alignItems: 'center', gap: '0.5rem', letterSpacing: '0.4px' }}>
                   <CheckCircle2 size={24} color="#dcfce7" />
-                  BATCH SUCCESSFULLY CREATED
+                  BATCH SAVED &amp; FORWARDED SUCCESSFULLY
                 </h3>
                 <p style={{ margin: '0.2rem 0 0', fontSize: '0.82rem', color: '#dcfce7', fontWeight: '600' }}>
-                  Download Proceeding PDF & Excel below, then Forward to Superintendent
+                  Batch saved, auto-forwarded to Superintendent Dashboard, and removed from Pending Bills List
                 </p>
               </div>
               <button 
@@ -10604,8 +10714,8 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                 padding: '1rem 1.15rem',
                 marginBottom: '1.15rem'
               }}>
-                <div style={{ fontSize: '0.85rem', fontWeight: '900', color: '#166534', textTransform: 'uppercase', marginBottom: '0.6rem', letterSpacing: '0.4px' }}>
-                  ✓ BATCH SUCCESSFULLY CREATED
+                <div style={{ fontSize: '0.9rem', fontWeight: '900', color: '#166534', textTransform: 'uppercase', marginBottom: '0.6rem', letterSpacing: '0.4px' }}>
+                  ✓ BATCH SAVED &amp; FORWARDED SUCCESSFULLY
                 </div>
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.65rem', fontSize: '0.92rem', color: '#1e293b' }}>
                   <div style={{ backgroundColor: '#FFFFFF', padding: '0.55rem 0.75rem', borderRadius: '0.4rem', border: '1px solid #bbf7d0' }}>
@@ -10630,7 +10740,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
               {/* 5. PROCEEDING & EXCEL DOWNLOAD BUTTONS */}
               <div style={{ marginBottom: '1.15rem' }}>
                 <div style={{ fontSize: '0.76rem', fontWeight: '900', color: '#334155', textTransform: 'uppercase', marginBottom: '0.45rem', letterSpacing: '0.4px' }}>
-                  STEP 5 — DOWNLOAD PROCEEDING PDF & EXCEL
+                  DOWNLOAD PROCEEDING PDF &amp; EXCEL
                 </div>
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
                   <button
@@ -10681,7 +10791,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                 </div>
               </div>
 
-              {/* 6. FORWARD TO SUPERINTENDENT QUESTION BOX */}
+              {/* 6. AUTO-FORWARD STATUS CONFIRMATION BOX */}
               <div style={{
                 backgroundColor: '#E8EEF5',
                 border: '2px solid #547A9D',
@@ -10689,53 +10799,56 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                 padding: '1rem 1.15rem',
                 textAlign: 'center'
               }}>
-                <div style={{ fontSize: '1rem', fontWeight: '900', color: '#1E3A8A', marginBottom: '0.25rem' }}>
-                  “இந்த Batch-ஐ Superintendent-க்கு Forward செய்ய வேண்டுமா?”
+                <div style={{ fontSize: '0.96rem', fontWeight: '900', color: '#15803d', marginBottom: '0.25rem' }}>
+                  ✓ Auto-Forwarded to Superintendent Dashboard ({generatedBatchInfo.forwardedDate || new Date().toLocaleDateString('en-IN')})
                 </div>
                 <div style={{ fontSize: '0.8rem', fontWeight: '700', color: '#475569', marginBottom: '0.85rem' }}>
-                  Do you want to forward this Batch to Superintendent? (Bills will be removed from Pending list only after Forward completes)
+                  Forwarded batch bills have been automatically removed from the Pending Bills List.
                 </div>
 
                 <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'center' }}>
-                  <button
-                    type="button"
-                    onClick={handleConfirmForwardBatch}
-                    disabled={isForwardingBulk}
-                    style={{
-                      flex: 1,
-                      padding: '0.75rem 1.25rem',
-                      backgroundColor: '#547A9D',
-                      color: 'white',
-                      border: 'none',
-                      borderRadius: '0.45rem',
-                      fontWeight: '900',
-                      fontSize: '0.95rem',
-                      cursor: isForwardingBulk ? 'not-allowed' : 'pointer',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      gap: '0.45rem',
-                      boxShadow: '0 4px 6px -1px rgba(84, 122, 157, 0.3)'
-                    }}
-                  >
-                    <ArrowRight size={18} />
-                    {isForwardingBulk ? 'FORWARDING...' : 'FORWARD'}
-                  </button>
+                  {!generatedBatchInfo.isForwarded && (
+                    <button
+                      type="button"
+                      onClick={handleConfirmForwardBatch}
+                      disabled={isForwardingBulk}
+                      style={{
+                        flex: 1,
+                        padding: '0.75rem 1.25rem',
+                        backgroundColor: '#547A9D',
+                        color: 'white',
+                        border: 'none',
+                        borderRadius: '0.45rem',
+                        fontWeight: '900',
+                        fontSize: '0.95rem',
+                        cursor: isForwardingBulk ? 'not-allowed' : 'pointer',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: '0.45rem',
+                        boxShadow: '0 4px 6px -1px rgba(84, 122, 157, 0.3)'
+                      }}
+                    >
+                      <ArrowRight size={18} />
+                      {isForwardingBulk ? 'FORWARDING...' : 'FORWARD'}
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => setShowBatchSummaryModal(false)}
                     style={{
+                      flex: 1,
                       padding: '0.75rem 1.35rem',
-                      backgroundColor: '#E5E7EB',
-                      color: '#334155',
-                      border: '1.5px solid #D1D5DB',
+                      backgroundColor: '#15803d',
+                      color: '#FFFFFF',
+                      border: 'none',
                       borderRadius: '0.45rem',
-                      fontWeight: '800',
-                      fontSize: '0.92rem',
+                      fontWeight: '900',
+                      fontSize: '0.95rem',
                       cursor: 'pointer'
                     }}
                   >
-                    CANCEL
+                    OK / CLOSE
                   </button>
                 </div>
               </div>
@@ -11527,7 +11640,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                   </div>
                 ) : (
                   /* Main Split View: Left = Step 2 Invoice Search & Selection Table, Right = Live Proceeding Preview */
-                  <div style={{ display: 'grid', gridTemplateColumns: showLiveProceedingPreview ? 'repeat(auto-fit, minmax(460px, 1fr))' : '1fr', gap: '1rem', alignItems: 'start' }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: showLiveProceedingPreview ? 'minmax(440px, 0.95fr) minmax(540px, 1.15fr)' : '1fr', gap: '1.15rem', alignItems: 'start' }}>
                     {/* LEFT COLUMN: STEP 2 INVOICE SEARCH & SELECTION TABLE */}
                     <div style={{ backgroundColor: '#E8EEF5', border: '1.5px solid #D1D5DB', borderRadius: '0.55rem', padding: '0.85rem', boxShadow: '0 2px 8px rgba(0,0,0,0.04)' }}>
                       {/* Invoice Search Bar (Editable Invoice Year + Invoice Number + Search / ADD / SKIP) */}
@@ -11952,25 +12065,27 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                       return (
                         <div style={{ backgroundColor: '#FFFFFF', border: '1.5px solid #D1D5DB', borderRadius: '0.55rem', padding: '0.85rem', boxShadow: '0 2px 10px rgba(15, 23, 42, 0.06)', maxHeight: '72vh', overflowY: 'auto' }}>
                           {/* Top Preview Toolbar */}
-                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1.5px solid #D1D5DB', paddingBottom: '0.5rem', marginBottom: '0.65rem', flexWrap: 'wrap', gap: '0.4rem' }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '2px solid #94a3b8', paddingBottom: '0.65rem', marginBottom: '0.75rem', flexWrap: 'wrap', gap: '0.5rem' }}>
                             <div>
                               <span style={{
                                 backgroundColor: isPreviewTestMode ? '#FFF1D6' : '#E5F3E8',
-                                color: '#334155',
-                                border: '1px solid #D1D5DB',
-                                padding: '0.15rem 0.55rem',
-                                borderRadius: '4px',
+                                color: '#1e293b',
+                                border: '1.5px solid #94a3b8',
+                                padding: '0.4rem 0.9rem',
+                                borderRadius: '6px',
                                 fontWeight: '900',
-                                fontSize: '0.74rem'
+                                fontSize: '0.92rem',
+                                display: 'inline-block',
+                                letterSpacing: '0.3px'
                               }}>
                                 {isPreviewTestMode ? 'DRAFT / TEST ONLY – TEST PROCEEDING PREVIEW' : 'FINAL PROCEEDING PREVIEW'}
                               </span>
                             </div>
-                            <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
+                            <div style={{ display: 'flex', gap: '0.45rem', flexWrap: 'wrap' }}>
                               <button
                                 type="button"
                                 onClick={() => handleDownloadTestProceedingPDF()}
-                                style={{ padding: '0.3rem 0.6rem', backgroundColor: '#E5E7EB', color: '#334155', border: '1px solid #D1D5DB', borderRadius: '4px', fontWeight: '800', fontSize: '0.72rem', cursor: 'pointer' }}
+                                style={{ padding: '0.45rem 0.95rem', backgroundColor: '#547A9D', color: '#FFFFFF', border: '1.5px solid #3b5998', borderRadius: '6px', fontWeight: '900', fontSize: '0.9rem', cursor: 'pointer', boxShadow: '0 2px 5px rgba(84,122,157,0.25)' }}
                               >
                                 Download Test Proceeding PDF
                               </button>
@@ -12177,6 +12292,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                 (() => {
                   const selectedMatch = invoiceVerifyModal.matches[invoiceVerifyModal.selectedIndex] || invoiceVerifyModal.matches[0];
                   const isAlreadySelected = batchEntryBillIds.has(selectedMatch.rawBill?.id ?? selectedMatch.id) && selectedBills.has(selectedMatch.rawBill?.id ?? selectedMatch.id);
+                  const resolvedOldBatch = selectedMatch.oldBatchNo || cleanBatchNumberValue(selectedMatch.batchNo || selectedMatch.rawBill?.batchNo || '');
                   return (
                     <div>
                       {/* Multiple Matches Selector if > 1 */}
@@ -12207,7 +12323,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                                 }}
                               >
                                 <span>
-                                  #{idx + 1} • Reg: <strong>{m.billRegisterNo}</strong> • {m.companyName} ({formatCurrency(m.invoiceAmount)})
+                                  #{idx + 1} • Reg: <strong>{normalizeInvoiceNumberFormat(m.billRegisterNo)}</strong> • {m.companyName} ({formatCurrency(m.invoiceAmount)})
                                 </span>
                                 <span style={{
                                   fontSize: '0.72rem',
@@ -12240,11 +12356,16 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                         </div>
                       )}
 
-                      {/* Already Paid Alert */}
-                      {selectedMatch.isSameDashboard && selectedMatch.isPaid && (
+                      {/* Already Paid / Old Batch Alert */}
+                      {selectedMatch.isSameDashboard && (selectedMatch.isPaid || resolvedOldBatch) && (
                         <div style={{ backgroundColor: '#FFF1D6', border: '1.5px solid #D1D5DB', borderRadius: '0.6rem', padding: '0.85rem 1rem', marginBottom: '1rem', color: '#334155' }}>
                           <div style={{ fontWeight: '900', fontSize: '0.92rem' }}>
-                            This Bill is Already Marked as Paid / Completed ({selectedMatch.statusDisplay})
+                            {selectedMatch.isPaid
+                              ? `This Bill is Marked as Paid / Completed${resolvedOldBatch ? ` — Old Batch No.: ${resolvedOldBatch}` : ''}`
+                              : `Previously Assigned Old Batch No.: ${resolvedOldBatch}`}
+                          </div>
+                          <div style={{ fontSize: '0.8rem', fontWeight: '700', marginTop: '0.2rem', color: '#475569' }}>
+                            Can be added to the current batch with mention of <strong>Old Batch No.: {resolvedOldBatch || '—'}</strong>
                           </div>
                         </div>
                       )}
@@ -12260,7 +12381,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                             <tr style={{ borderBottom: '1px solid #D1D5DB', backgroundColor: '#E8F0FA' }}>
                               <td style={{ padding: '0.55rem 0.85rem', fontWeight: '800' }}>Invoice No.</td>
                               <td style={{ padding: '0.55rem 0.85rem', fontWeight: '900', fontSize: '0.98rem' }}>
-                                {selectedMatch.invoiceNo}
+                                {normalizeInvoiceNumberFormat(selectedMatch.invoiceNo)}
                               </td>
                             </tr>
                             <tr style={{ borderBottom: '1px solid #D1D5DB' }}>
@@ -12273,8 +12394,14 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                             </tr>
                             <tr style={{ borderBottom: '1px solid #D1D5DB' }}>
                               <td style={{ padding: '0.55rem 0.85rem', fontWeight: '800' }}>Bill Register No</td>
-                              <td style={{ padding: '0.55rem 0.85rem', fontWeight: '900', color: '#1e3a8a' }}>{selectedMatch.billRegisterNo}</td>
+                              <td style={{ padding: '0.55rem 0.85rem', fontWeight: '900', color: '#1e3a8a' }}>{normalizeInvoiceNumberFormat(selectedMatch.billRegisterNo)}</td>
                             </tr>
+                            {resolvedOldBatch && (
+                              <tr style={{ borderBottom: '1px solid #D1D5DB', backgroundColor: '#FFF1D6' }}>
+                                <td style={{ padding: '0.55rem 0.85rem', fontWeight: '800' }}>Old Batch No.</td>
+                                <td style={{ padding: '0.55rem 0.85rem', fontWeight: '900', color: '#b45309' }}>{resolvedOldBatch}</td>
+                              </tr>
+                            )}
                             <tr style={{ borderBottom: '1px solid #D1D5DB', backgroundColor: '#F1F5F9' }}>
                               <td style={{ padding: '0.55rem 0.85rem', fontWeight: '800' }}>Status</td>
                               <td style={{ padding: '0.55rem 0.85rem', fontWeight: '800' }}>{selectedMatch.statusDisplay}</td>
@@ -12284,10 +12411,10 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                       </div>
 
                       {/* Confirmation Question Box */}
-                      {selectedMatch.isSameDashboard && !selectedMatch.isPaid ? (
+                      {selectedMatch.isSameDashboard ? (
                         <div style={{ backgroundColor: '#E5F3E8', border: '1.5px solid #D1D5DB', borderRadius: '0.6rem', padding: '0.85rem 1rem', textAlign: 'center', marginBottom: '1rem' }}>
                           <div style={{ fontWeight: '900', fontSize: '0.96rem', color: '#334155' }}>
-                            Do you want to ADD this Bill to the Batch or SKIP it?
+                            Do you want to ADD this Bill to the Batch (Press Enter) or SKIP it?
                           </div>
                           {isAlreadySelected && (
                             <div style={{ marginTop: '0.35rem', fontSize: '0.8rem', fontWeight: '800', color: '#dc2626' }}>
@@ -12299,9 +12426,10 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
 
                       {/* ADD / SKIP Action Buttons */}
                       <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem' }}>
-                        {selectedMatch.isSameDashboard && !selectedMatch.isPaid && (
+                        {selectedMatch.isSameDashboard && (
                           <button
                             type="button"
+                            autoFocus
                             onClick={handleConfirmAddVerifiedBill}
                             style={{
                               padding: '0.65rem 1.5rem',
@@ -12317,7 +12445,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                               gap: '0.4rem'
                             }}
                           >
-                            <Check size={18} /> ADD
+                            <Check size={18} /> {resolvedOldBatch ? `ADD (Old Batch No.: ${resolvedOldBatch}) [Enter]` : 'ADD (Enter)'}
                           </button>
                         )}
                         <button

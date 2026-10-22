@@ -14,7 +14,7 @@ import {
   AlertTriangle,
   FileText
 } from 'lucide-react';
-import { exportStandardBillsToExcel, formatCompanyName, generateProceedingsPDF } from '../../utils/billExportUtils';
+import { exportStandardBillsToExcel, formatCompanyName, generateProceedingsPDF, cleanBatchNumberValue, normalizeInvoiceNumberFormat } from '../../utils/billExportUtils';
 
 export default function SuperintendentSectionDashboard({
   allBills: initialAllBills = [],
@@ -121,7 +121,21 @@ export default function SuperintendentSectionDashboard({
   useEffect(() => {
     fetchAllHospitalTables();
     const timer = setInterval(fetchAllHospitalTables, 15000);
-    return () => clearInterval(timer);
+    let bc = null;
+    try {
+      bc = new BroadcastChannel('hospital_sync_channel');
+      bc.onmessage = (ev) => {
+        if (ev?.data?.type === 'BATCH_FORWARDED') {
+          fetchAllHospitalTables();
+        }
+      };
+    } catch (e) {}
+    return () => {
+      clearInterval(timer);
+      if (bc) {
+        try { bc.close(); } catch (e) {}
+      }
+    };
   }, [fetchAllHospitalTables]);
 
   // Master Bills pool
@@ -153,7 +167,12 @@ export default function SuperintendentSectionDashboard({
               batchNo: existing.batchNo || b.batchNo,
               forwardedBy: existing.forwardedBy || b.forwardedBy,
               forwardedDate: existing.forwardedDate || b.forwardedDate,
-              proceedingStatus: existing.proceedingStatus || b.proceedingStatus
+              proceedingStatus: existing.proceedingStatus || b.proceedingStatus,
+              billCategory: existing.billCategory || b.billCategory,
+              billDescription: existing.billDescription || b.billDescription,
+              subHead: existing.subHead || b.subHead,
+              paymentMode: existing.paymentMode || b.paymentMode,
+              grossAmount: existing.grossAmount || b.grossAmount
             });
           }
         }
@@ -186,7 +205,7 @@ export default function SuperintendentSectionDashboard({
       const upper = rawBNo.toUpperCase();
       if (upper.includes('MASTER') || upper.includes('RC') || upper.includes('RECORD') || upper.includes('SO')) return;
 
-      const formatted = formatBatchNumber(rawBNo) || rawBNo;
+      const formatted = cleanBatchNumberValue(formatBatchNumber(rawBNo) || rawBNo);
       if (!formatted) return;
 
       if (!map.has(formatted)) {
@@ -200,6 +219,9 @@ export default function SuperintendentSectionDashboard({
           forwardedDate: b.forwardedDate || b.operatingDate || b.receivedDate || new Date().toISOString().split('T')[0],
           proceedingStatus: b.proceedingStatus || 'Proceeding Generated — Under Superintendent Review',
           subHead: b.subHead || 'General',
+          billCategory: b.billCategory || 'Medicine',
+          billDescription: b.billDescription || '',
+          paymentMode: b.paymentMode || 'IFHRMS',
           operatingDate: b.operatingDate || b.receivedDate || '—',
           bills: [],
           totalAmount: 0
@@ -779,8 +801,11 @@ export default function SuperintendentSectionDashboard({
                     onClick={async () => {
                       await generateProceedingsPDF(selectedBatch.bills, {
                         isTest: false,
-                        batchNo: selectedBatch.batchNo,
+                        batchNo: cleanBatchNumberValue(selectedBatch.batchNo),
                         subHead: selectedBatch.subHead || 'General',
+                        billCategory: selectedBatch.billCategory || selectedBatch.bills?.[0]?.billCategory || 'Medicine',
+                        billDescription: selectedBatch.billDescription || selectedBatch.bills?.[0]?.billDescription || '',
+                        paymentMode: selectedBatch.paymentMode || selectedBatch.bills?.[0]?.paymentMode || 'IFHRMS',
                         assistantSection: selectedBatch.sectionCode || 'A1'
                       });
                     }}
