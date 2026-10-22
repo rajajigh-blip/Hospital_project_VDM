@@ -4586,7 +4586,8 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
       dashboardName: getDashboardDisplayName(dashNorm),
       isSameDashboard: dashNorm === curDashNorm || Boolean((bills || []).find(curB => String(curB.id) === String(b.id))),
       isPaid,
-      isEligibleForBatch: (dashNorm === curDashNorm || Boolean((bills || []).find(curB => String(curB.id) === String(b.id)))) && !isForwarded,
+      hasOldBatch: Boolean(cleanedOldBatchNo),
+      isEligibleForBatch: (dashNorm === curDashNorm || Boolean((bills || []).find(curB => String(curB.id) === String(b.id)))) && !isPaid && !isForwarded && !isAlreadyBatched && !cleanedOldBatchNo,
       rawBill: matchedLocalBill
     };
   };
@@ -4693,7 +4694,8 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
             dashboardName: m.dashboardName || getDashboardDisplayName(mDashNorm),
             isSameDashboard: isSame,
             isPaid,
-            isEligibleForBatch: isSame,
+            hasOldBatch: Boolean(cleanedOldBatchNo),
+            isEligibleForBatch: isSame && !isPaid && !cleanedOldBatchNo && m.isEligibleForBatch !== false,
             rawBill: localMatch || m
           });
         });
@@ -4734,17 +4736,29 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     }
   };
 
+  const handleSkipVerifiedBill = useCallback(() => {
+    setInvoiceVerifyModal({ isOpen: false, query: '', year: batchInvoiceYear, matches: [], selectedIndex: 0 });
+    setBatchInvoiceQuery('');
+    focusBatchInvoiceInput();
+  }, [batchInvoiceYear]);
+
   const handleConfirmAddVerifiedBill = useCallback(() => {
     const currentMatch = invoiceVerifyModal.matches[invoiceVerifyModal.selectedIndex] || invoiceVerifyModal.matches[0];
     if (!currentMatch) {
-      setInvoiceVerifyModal({ isOpen: false, query: '', year: batchInvoiceYear, matches: [], selectedIndex: 0 });
-      focusBatchInvoiceInput();
+      handleSkipVerifiedBill();
       return;
     }
 
     if (!currentMatch.isSameDashboard) {
       alert(`This bill belongs to "${currentMatch.dashboardName}" (Status: ${currentMatch.statusDisplay}) and cannot be added to this batch.`);
-      focusBatchInvoiceInput();
+      handleSkipVerifiedBill();
+      return;
+    }
+
+    const resolvedOldBatchNo = currentMatch.oldBatchNo || cleanBatchNumberValue(currentMatch.batchNo || currentMatch.rawBill?.batchNo || '');
+    if (currentMatch.isPaid || currentMatch.hasOldBatch || resolvedOldBatchNo) {
+      alert(`Compulsorily Rejected: This bill already belongs to Old Batch No.: "${resolvedOldBatchNo || 'Paid / Completed'}" and cannot be added to a new batch. Skipping bill.`);
+      handleSkipVerifiedBill();
       return;
     }
 
@@ -4752,13 +4766,10 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     const alreadyInBatch = batchEntryBillIds.has(targetBillId) && selectedBills.has(targetBillId);
     if (alreadyInBatch) {
       alert(`Invoice No "${normalizeInvoiceNumberFormat(currentMatch.invoiceNo)}" (Bill Reg No: ${currentMatch.billRegisterNo}) is already added to this batch. Duplicate bill selection is not permitted.`);
-      setInvoiceVerifyModal({ isOpen: false, query: '', year: batchInvoiceYear, matches: [], selectedIndex: 0 });
-      setBatchInvoiceQuery('');
-      focusBatchInvoiceInput();
+      handleSkipVerifiedBill();
       return;
     }
 
-    const resolvedOldBatchNo = currentMatch.oldBatchNo || cleanBatchNumberValue(currentMatch.batchNo || currentMatch.rawBill?.batchNo || '');
     const billObjToAdd = {
       ...(currentMatch.rawBill || {}),
       id: targetBillId,
@@ -4769,8 +4780,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
       amount: currentMatch.invoiceAmount ?? currentMatch.rawBill?.amount ?? 0,
       invoiceAmount: currentMatch.invoiceAmount ?? currentMatch.rawBill?.amount ?? 0,
       companyName: currentMatch.companyName,
-      companyNameAndAddress: currentMatch.rawBill?.companyNameAndAddress || `${currentMatch.companyName}${currentMatch.companyAddress && currentMatch.companyAddress !== '—' ? ', ' + currentMatch.companyAddress : ''}`,
-      oldBatchNo: resolvedOldBatchNo || undefined
+      companyNameAndAddress: currentMatch.rawBill?.companyNameAndAddress || `${currentMatch.companyName}${currentMatch.companyAddress && currentMatch.companyAddress !== '—' ? ', ' + currentMatch.companyAddress : ''}`
     };
 
     setBatchEntryAddedBills(prev => {
@@ -4790,7 +4800,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
 
     recordBatchAuditLog(
       'Invoice Added to Batch',
-      `Added Invoice ${normalizeInvoiceNumberFormat(currentMatch.invoiceNo)} (Reg: ${currentMatch.billRegisterNo}, Supplier: ${currentMatch.companyName}, Amount: ${formatCurrency(currentMatch.invoiceAmount)}${resolvedOldBatchNo ? `, Old Batch No.: ${resolvedOldBatchNo}` : ''})`,
+      `Added Invoice ${normalizeInvoiceNumberFormat(currentMatch.invoiceNo)} (Reg: ${currentMatch.billRegisterNo}, Supplier: ${currentMatch.companyName}, Amount: ${formatCurrency(currentMatch.invoiceAmount)})`,
       activeCompletedBatch?.batchNo || bulkPaymentForm.batchNo || 'Draft Batch',
       'Ready for Validation'
     );
@@ -4798,27 +4808,28 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     setInvoiceVerifyModal({ isOpen: false, query: '', year: batchInvoiceYear, matches: [], selectedIndex: 0 });
     setBatchInvoiceQuery('');
     focusBatchInvoiceInput();
-  }, [invoiceVerifyModal, batchInvoiceYear, batchEntryBillIds, selectedBills, activeCompletedBatch, bulkPaymentForm.batchNo]);
+  }, [invoiceVerifyModal, batchInvoiceYear, batchEntryBillIds, selectedBills, activeCompletedBatch, bulkPaymentForm.batchNo, handleSkipVerifiedBill]);
 
-  // Keyboard shortcut: When Invoice Verification Modal is open, pressing Enter triggers ADD immediately (no mouse required)
+  // Keyboard shortcut: When Invoice Verification Modal is open, pressing Enter triggers ADD only for eligible unbatched bills; Old Batch bills are compulsorily rejected/skipped
   useEffect(() => {
     if (!invoiceVerifyModal.isOpen || invoiceVerifyModal.matches.length === 0) return;
+    const currentMatch = invoiceVerifyModal.matches[invoiceVerifyModal.selectedIndex] || invoiceVerifyModal.matches[0];
+    const resolvedOldBatchNo = currentMatch?.oldBatchNo || cleanBatchNumberValue(currentMatch?.batchNo || currentMatch?.rawBill?.batchNo || '');
+    const isRejectedOldBatch = Boolean(!currentMatch?.isSameDashboard || currentMatch?.isPaid || currentMatch?.hasOldBatch || resolvedOldBatchNo);
     const onKeyDown = (e) => {
       if (e.key === 'Enter') {
         e.preventDefault();
         e.stopPropagation();
-        handleConfirmAddVerifiedBill();
+        if (isRejectedOldBatch) {
+          handleSkipVerifiedBill();
+        } else {
+          handleConfirmAddVerifiedBill();
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [invoiceVerifyModal.isOpen, invoiceVerifyModal.matches, handleConfirmAddVerifiedBill]);
-
-  const handleSkipVerifiedBill = () => {
-    setInvoiceVerifyModal({ isOpen: false, query: '', year: batchInvoiceYear, matches: [], selectedIndex: 0 });
-    setBatchInvoiceQuery('');
-    focusBatchInvoiceInput();
-  };
+  }, [invoiceVerifyModal.isOpen, invoiceVerifyModal.matches, invoiceVerifyModal.selectedIndex, handleConfirmAddVerifiedBill, handleSkipVerifiedBill]);
 
   const handleRemoveBillFromBatchEntry = (billId) => {
     const removedBill = [...(batchEntryAddedBills || []), ...(bills || [])].find(b => String(b.id) === String(billId));
@@ -5085,8 +5096,9 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         return;
       }
       seenKeys.add(key);
-      if ((b.pendingPaid === 'Paid' || b.pendingPaid === 'paid' || b.status === 'PAID_CLOSED') && !b.oldBatchNo && !batchEntryBillIds.has(b.id)) {
-        alert(`Bill ${key} is already marked as Paid and cannot be included in a new batch.`);
+      const rawExistingBatch = b.batchNo && String(b.batchNo).trim() !== '-' && String(b.batchNo).trim() !== '—' ? cleanBatchNumberValue(b.batchNo) : '';
+      if (b.pendingPaid === 'Paid' || b.pendingPaid === 'paid' || b.status === 'PAID_CLOSED' || rawExistingBatch) {
+        alert(`Compulsorily Rejected: Bill ${key} already belongs to Old Batch "${rawExistingBatch || 'Paid / Completed'}" and cannot be included in a new batch. Please remove/skip it.`);
         return;
       }
       totalAmt += parseFloat(b.amount ?? b.invoiceAmount ?? b.billNetAmount ?? 0) || 0;
@@ -12356,16 +12368,17 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                         </div>
                       )}
 
-                      {/* Already Paid / Old Batch Alert */}
-                      {selectedMatch.isSameDashboard && (selectedMatch.isPaid || resolvedOldBatch) && (
-                        <div style={{ backgroundColor: '#FFF1D6', border: '1.5px solid #D1D5DB', borderRadius: '0.6rem', padding: '0.85rem 1rem', marginBottom: '1rem', color: '#334155' }}>
-                          <div style={{ fontWeight: '900', fontSize: '0.92rem' }}>
-                            {selectedMatch.isPaid
-                              ? `This Bill is Marked as Paid / Completed${resolvedOldBatch ? ` — Old Batch No.: ${resolvedOldBatch}` : ''}`
-                              : `Previously Assigned Old Batch No.: ${resolvedOldBatch}`}
+                      {/* Already Paid / Old Batch Compulsory Reject Alert */}
+                      {selectedMatch.isSameDashboard && (selectedMatch.isPaid || selectedMatch.hasOldBatch || resolvedOldBatch) && (
+                        <div style={{ backgroundColor: '#FEE2E2', border: '2px solid #DC2626', borderRadius: '0.6rem', padding: '0.85rem 1rem', marginBottom: '1rem', color: '#991B1B' }}>
+                          <div style={{ fontWeight: '900', fontSize: '0.96rem', color: '#991B1B' }}>
+                            ⚠️ OLD BATCH BILL — COMPULSORILY REJECTED (MUST SKIP)
                           </div>
-                          <div style={{ fontSize: '0.8rem', fontWeight: '700', marginTop: '0.2rem', color: '#475569' }}>
-                            Can be added to the current batch with mention of <strong>Old Batch No.: {resolvedOldBatch || '—'}</strong>
+                          <div style={{ fontSize: '0.88rem', fontWeight: '800', marginTop: '0.25rem', color: '#7F1D1D' }}>
+                            Old Batch No.: <strong style={{ fontSize: '0.96rem', textDecoration: 'underline' }}>{resolvedOldBatch || selectedMatch.statusDisplay || 'Already Batched / Paid'}</strong>
+                          </div>
+                          <div style={{ fontSize: '0.8rem', fontWeight: '700', marginTop: '0.2rem', color: '#991B1B' }}>
+                            This bill already belongs to an Old Batch / Completed status and cannot be added to a new batch. Please click <strong>REJECT / SKIP</strong>.
                           </div>
                         </div>
                       )}
@@ -12396,10 +12409,12 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                               <td style={{ padding: '0.55rem 0.85rem', fontWeight: '800' }}>Bill Register No</td>
                               <td style={{ padding: '0.55rem 0.85rem', fontWeight: '900', color: '#1e3a8a' }}>{normalizeInvoiceNumberFormat(selectedMatch.billRegisterNo)}</td>
                             </tr>
-                            {resolvedOldBatch && (
-                              <tr style={{ borderBottom: '1px solid #D1D5DB', backgroundColor: '#FFF1D6' }}>
-                                <td style={{ padding: '0.55rem 0.85rem', fontWeight: '800' }}>Old Batch No.</td>
-                                <td style={{ padding: '0.55rem 0.85rem', fontWeight: '900', color: '#b45309' }}>{resolvedOldBatch}</td>
+                            {(resolvedOldBatch || selectedMatch.isPaid) && (
+                              <tr style={{ borderBottom: '1px solid #D1D5DB', backgroundColor: '#FEE2E2' }}>
+                                <td style={{ padding: '0.55rem 0.85rem', fontWeight: '900', color: '#991B1B' }}>Old Batch No.</td>
+                                <td style={{ padding: '0.55rem 0.85rem', fontWeight: '900', color: '#DC2626', fontSize: '0.96rem' }}>
+                                  {resolvedOldBatch || 'Already Paid / Completed'} (Compulsorily Rejected)
+                                </td>
                               </tr>
                             )}
                             <tr style={{ borderBottom: '1px solid #D1D5DB', backgroundColor: '#F1F5F9' }}>
@@ -12411,7 +12426,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                       </div>
 
                       {/* Confirmation Question Box */}
-                      {selectedMatch.isSameDashboard ? (
+                      {selectedMatch.isSameDashboard && !selectedMatch.isPaid && !selectedMatch.hasOldBatch && !resolvedOldBatch ? (
                         <div style={{ backgroundColor: '#E5F3E8', border: '1.5px solid #D1D5DB', borderRadius: '0.6rem', padding: '0.85rem 1rem', textAlign: 'center', marginBottom: '1rem' }}>
                           <div style={{ fontWeight: '900', fontSize: '0.96rem', color: '#334155' }}>
                             Do you want to ADD this Bill to the Batch (Press Enter) or SKIP it?
@@ -12426,7 +12441,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
 
                       {/* ADD / SKIP Action Buttons */}
                       <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem' }}>
-                        {selectedMatch.isSameDashboard && (
+                        {selectedMatch.isSameDashboard && !selectedMatch.isPaid && !selectedMatch.hasOldBatch && !resolvedOldBatch && (
                           <button
                             type="button"
                             autoFocus
@@ -12445,7 +12460,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                               gap: '0.4rem'
                             }}
                           >
-                            <Check size={18} /> {resolvedOldBatch ? `ADD (Old Batch No.: ${resolvedOldBatch}) [Enter]` : 'ADD (Enter)'}
+                            <Check size={18} /> ADD (Enter)
                           </button>
                         )}
                         <button
@@ -12453,11 +12468,11 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                           onClick={handleSkipVerifiedBill}
                           style={{
                             padding: '0.65rem 1.4rem',
-                            backgroundColor: '#E5E7EB',
-                            color: '#334155',
+                            backgroundColor: (selectedMatch.isPaid || selectedMatch.hasOldBatch || resolvedOldBatch || !selectedMatch.isSameDashboard) ? '#DC2626' : '#E5E7EB',
+                            color: (selectedMatch.isPaid || selectedMatch.hasOldBatch || resolvedOldBatch || !selectedMatch.isSameDashboard) ? '#FFFFFF' : '#334155',
                             border: '1px solid #D1D5DB',
                             borderRadius: '0.45rem',
-                            fontWeight: '800',
+                            fontWeight: '900',
                             fontSize: '0.9rem',
                             cursor: 'pointer',
                             display: 'flex',
@@ -12465,7 +12480,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                             gap: '0.35rem'
                           }}
                         >
-                          <X size={17} /> SKIP
+                          <X size={17} /> {(selectedMatch.isPaid || selectedMatch.hasOldBatch || resolvedOldBatch) ? 'REJECT / SKIP (Old Batch)' : 'SKIP'}
                         </button>
                       </div>
                     </div>
