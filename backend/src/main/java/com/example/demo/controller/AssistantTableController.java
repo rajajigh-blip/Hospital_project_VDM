@@ -147,28 +147,93 @@ public class AssistantTableController {
         return c + " Dashboard";
     }
 
-    private boolean matchesInvoiceQuery(String billInvoiceNo, String query) {
-        if (billInvoiceNo == null || query == null) return false;
-        String bInv = billInvoiceNo.trim();
+    private String[] extractBillYearAndNumber(AssistantBaseTable bill) {
+        String rawInv = bill != null && bill.getInvoiceNo() != null ? bill.getInvoiceNo().trim() : "";
+        String fallbackYear = String.valueOf(LocalDate.now().getYear());
+        if (bill != null) {
+            if (bill.getInvoiceDate() != null) {
+                fallbackYear = String.valueOf(bill.getInvoiceDate().getYear());
+            } else if (bill.getBillRegisterNo() != null && bill.getBillRegisterNo().trim().matches("^((?:19|20)\\d{2})[|/\\-].*")) {
+                fallbackYear = bill.getBillRegisterNo().trim().substring(0, 4);
+            } else if (bill.getReceivedDate() != null) {
+                fallbackYear = String.valueOf(bill.getReceivedDate().getYear());
+            }
+        }
+        if (rawInv.isEmpty()) {
+            return new String[]{fallbackYear, ""};
+        }
+        java.util.regex.Matcher mPrefix = java.util.regex.Pattern.compile("^((?:19|20)\\d{2})\\s*[|/\\-]\\s*(.+)$").matcher(rawInv);
+        if (mPrefix.matches()) {
+            return new String[]{mPrefix.group(1).trim(), mPrefix.group(2).trim()};
+        }
+        java.util.regex.Matcher mSuffix = java.util.regex.Pattern.compile("^(.+?)\\s*[|/\\-]\\s*((?:19|20)\\d{2})$").matcher(rawInv);
+        if (mSuffix.matches()) {
+            return new String[]{mSuffix.group(2).trim(), mSuffix.group(1).trim()};
+        }
+        return new String[]{fallbackYear, rawInv};
+    }
+
+    private boolean matchesInvoiceWithYear(AssistantBaseTable bill, String query, String invoiceYear) {
+        if (bill == null || bill.getInvoiceNo() == null || query == null) return false;
+        String bInv = bill.getInvoiceNo().trim();
         String q = query.trim();
         if (bInv.isEmpty() || q.isEmpty()) return false;
-        if (bInv.equalsIgnoreCase(q)) return true;
+
+        String[] billParts = extractBillYearAndNumber(bill);
+        String billYear = billParts[0];
+        String billNum = billParts[1];
+
+        String targetYear = invoiceYear != null ? invoiceYear.trim() : "";
+        String targetNum = q;
+
+        java.util.regex.Matcher qPrefix = java.util.regex.Pattern.compile("^((?:19|20)\\d{2})\\s*[|/\\-]\\s*(.+)$").matcher(q);
+        if (qPrefix.matches()) {
+            if (targetYear.isEmpty()) targetYear = qPrefix.group(1).trim();
+            targetNum = qPrefix.group(2).trim();
+        } else {
+            java.util.regex.Matcher qSuffix = java.util.regex.Pattern.compile("^(.+?)\\s*[|/\\-]\\s*((?:19|20)\\d{2})$").matcher(q);
+            if (qSuffix.matches()) {
+                targetNum = qSuffix.group(1).trim();
+                if (targetYear.isEmpty()) targetYear = qSuffix.group(2).trim();
+            }
+        }
+
+        // Strict year check if targetYear is provided
+        if (!targetYear.isEmpty()) {
+            if (!billYear.equalsIgnoreCase(targetYear)) {
+                return false;
+            }
+        }
+
+        String billNumClean = billNum.replaceAll("\\s+", "");
+        String targetNumClean = targetNum.replaceAll("\\s+", "");
+        if (billNumClean.equalsIgnoreCase(targetNumClean)) {
+            return true;
+        }
         String bClean = bInv.replaceAll("\\s+", "");
         String qClean = q.replaceAll("\\s+", "");
-        if (bClean.equalsIgnoreCase(qClean)) return true;
-        String[] parts = bClean.split("[|/\\-]");
-        if (parts.length > 1) {
-            String lastPart = parts[parts.length - 1].trim();
-            if (lastPart.equalsIgnoreCase(qClean)) return true;
+        if (targetYear.isEmpty() && bClean.equalsIgnoreCase(qClean)) {
+            return true;
+        }
+        if (!targetYear.isEmpty()) {
+            String combinedPipe = (targetYear + "|" + targetNumClean).replaceAll("\\s+", "");
+            String combinedSlash = (targetYear + "/" + targetNumClean).replaceAll("\\s+", "");
+            String combinedDash = (targetYear + "-" + targetNumClean).replaceAll("\\s+", "");
+            if (bClean.equalsIgnoreCase(combinedPipe) || bClean.equalsIgnoreCase(combinedSlash) || bClean.equalsIgnoreCase(combinedDash)) {
+                return true;
+            }
         }
         return false;
     }
 
     private Map<String, Object> buildVerifyBillMap(AssistantBaseTable b, String ownerCode, String requestedCode) {
         java.util.Map<String, Object> m = new java.util.LinkedHashMap<>();
+        String[] yrAndNo = extractBillYearAndNumber(b);
         m.put("id", b.getId());
         m.put("billRegisterNo", b.getBillRegisterNo() != null ? b.getBillRegisterNo() : "");
         m.put("invoiceNo", b.getInvoiceNo() != null ? b.getInvoiceNo() : "");
+        m.put("invoiceYear", yrAndNo[0]);
+        m.put("invoiceNumberOnly", yrAndNo[1]);
         m.put("invoiceDate", b.getInvoiceDate() != null ? b.getInvoiceDate().toString() : "");
         m.put("amount", b.getAmount() != null ? b.getAmount() : 0.0);
         m.put("receivedDate", b.getReceivedDate() != null ? b.getReceivedDate().toString() : "");
@@ -189,6 +254,8 @@ public class AssistantTableController {
 
         String effectiveCode = ownerCode;
         String upperSt = rawStatus.toUpperCase();
+        boolean isBatchCompletedAlready = upperSt.contains("BATCH_COMPLETED") || upperSt.contains("PROCEEDING_GENERATED")
+            || upperSt.contains("DISTRIBUTE") || upperSt.contains("OS") || upperSt.contains("SUPERINTENDENT") || upperSt.contains("JAO");
         if ("PAID_CLOSED".equals(upperSt) || "PAID".equalsIgnoreCase(b.getPendingPaid())) {
             effectiveCode = ownerCode;
             m.put("statusDisplay", "Paid / Completed (" + (b.getBatchNo() != null && !b.getBatchNo().isBlank() ? b.getBatchNo() : "PAID") + ")");
@@ -197,7 +264,9 @@ public class AssistantTableController {
             m.put("statusDisplay", "Pending with JAO (Approver)");
         } else if (upperSt.contains("DISTRIBUTE") || upperSt.contains("OS") || upperSt.contains("SUPERINTENDENT")) {
             effectiveCode = "OS";
-            m.put("statusDisplay", "Forwarded to Office Superintendent (Verifier)");
+            m.put("statusDisplay", "Forwarded to Office Superintendent (" + (b.getBatchNo() != null && !b.getBatchNo().isBlank() ? b.getBatchNo() : "Under Review") + ")");
+        } else if (upperSt.contains("BATCH_COMPLETED") || upperSt.contains("PROCEEDING_GENERATED")) {
+            m.put("statusDisplay", "Batch Completed (" + (b.getBatchNo() != null && !b.getBatchNo().isBlank() ? b.getBatchNo() : "Ready to Forward") + ")");
         } else {
             m.put("statusDisplay", b.getBatchNo() != null && !b.getBatchNo().isBlank() ? "In Batch (" + b.getBatchNo() + ")" : "Pending in " + getDashboardLabelForCode(ownerCode));
         }
@@ -210,13 +279,14 @@ public class AssistantTableController {
              ("A4".equalsIgnoreCase(requestedCode) || "CMCHIS".equalsIgnoreCase(requestedCode)));
         boolean isPaid = "PAID_CLOSED".equals(upperSt) || "PAID".equalsIgnoreCase(b.getPendingPaid());
         m.put("isSameDashboard", sameDashboard);
-        m.put("isEligibleForBatch", sameDashboard && !isPaid);
+        m.put("isEligibleForBatch", sameDashboard && !isPaid && !isBatchCompletedAlready);
         return m;
     }
 
     @GetMapping("/verify-invoice")
     public ResponseEntity<?> verifyInvoiceAcrossDashboards(
             @RequestParam("invoiceNo") String invoiceNo,
+            @RequestParam(value = "invoiceYear", required = false) String invoiceYear,
             @RequestParam(value = "assistantType", defaultValue = "A1") String assistantType) {
         try {
             String reqCode = normalizeTargetAssistantCode(assistantType);
@@ -225,7 +295,7 @@ public class AssistantTableController {
 
             java.util.function.BiConsumer<AssistantBaseTable, String> collectIfMatch = (bill, code) -> {
                 if (bill == null) return;
-                if (matchesInvoiceQuery(bill.getInvoiceNo(), invoiceNo)) {
+                if (matchesInvoiceWithYear(bill, invoiceNo, invoiceYear)) {
                     String regKey = (bill.getBillRegisterNo() != null && !bill.getBillRegisterNo().isBlank())
                         ? bill.getBillRegisterNo().trim().toUpperCase() + "|" + (bill.getInvoiceNo() != null ? bill.getInvoiceNo().trim().toUpperCase() : "")
                         : code + "|" + bill.getId();
@@ -264,6 +334,7 @@ public class AssistantTableController {
             return ResponseEntity.ok(Map.of(
                 "success", true,
                 "query", invoiceNo,
+                "invoiceYear", invoiceYear != null ? invoiceYear : "",
                 "requestedDashboard", reqCode,
                 "requestedDashboardName", getDashboardLabelForCode(reqCode),
                 "count", matches.size(),
@@ -288,7 +359,7 @@ public class AssistantTableController {
                     String st = b.getStatus();
                     if (st != null) {
                         String upper = st.toUpperCase();
-                        if (upper.contains("DISTRIBUTE") || upper.contains("OS") || upper.contains("SUPERINTENDENT") || upper.contains("JAO") || upper.equals("PAID_CLOSED") || "Paid".equalsIgnoreCase(b.getPendingPaid())) {
+                        if (upper.contains("BATCH_COMPLETED") || upper.contains("PROCEEDING_GENERATED") || upper.contains("DISTRIBUTE") || upper.contains("OS") || upper.contains("SUPERINTENDENT") || upper.contains("JAO") || upper.equals("PAID_CLOSED") || "Paid".equalsIgnoreCase(b.getPendingPaid())) {
                             continue;
                         }
                     }
@@ -303,7 +374,7 @@ public class AssistantTableController {
                     String st = b.getStatus();
                     if (st != null) {
                         String upper = st.toUpperCase();
-                        if (upper.contains("DISTRIBUTE") || upper.contains("OS") || upper.contains("SUPERINTENDENT") || upper.contains("JAO") || upper.equals("PAID_CLOSED") || "Paid".equalsIgnoreCase(b.getPendingPaid())) {
+                        if (upper.contains("BATCH_COMPLETED") || upper.contains("PROCEEDING_GENERATED") || upper.contains("DISTRIBUTE") || upper.contains("OS") || upper.contains("SUPERINTENDENT") || upper.contains("JAO") || upper.equals("PAID_CLOSED") || "Paid".equalsIgnoreCase(b.getPendingPaid())) {
                             continue;
                         }
                     }
@@ -318,7 +389,7 @@ public class AssistantTableController {
                     String st = b.getStatus();
                     if (st != null) {
                         String upper = st.toUpperCase();
-                        if (upper.contains("DISTRIBUTE") || upper.contains("OS") || upper.contains("SUPERINTENDENT") || upper.contains("JAO") || upper.equals("PAID_CLOSED") || "Paid".equalsIgnoreCase(b.getPendingPaid())) {
+                        if (upper.contains("BATCH_COMPLETED") || upper.contains("PROCEEDING_GENERATED") || upper.contains("DISTRIBUTE") || upper.contains("OS") || upper.contains("SUPERINTENDENT") || upper.contains("JAO") || upper.equals("PAID_CLOSED") || "Paid".equalsIgnoreCase(b.getPendingPaid())) {
                             continue;
                         }
                     }
@@ -333,7 +404,7 @@ public class AssistantTableController {
                     String st = b.getStatus();
                     if (st != null) {
                         String upper = st.toUpperCase();
-                        if (upper.contains("DISTRIBUTE") || upper.contains("OS") || upper.contains("SUPERINTENDENT") || upper.contains("JAO") || upper.equals("PAID_CLOSED") || "Paid".equalsIgnoreCase(b.getPendingPaid())) {
+                        if (upper.contains("BATCH_COMPLETED") || upper.contains("PROCEEDING_GENERATED") || upper.contains("DISTRIBUTE") || upper.contains("OS") || upper.contains("SUPERINTENDENT") || upper.contains("JAO") || upper.equals("PAID_CLOSED") || "Paid".equalsIgnoreCase(b.getPendingPaid())) {
                             continue;
                         }
                     }
@@ -1454,7 +1525,7 @@ public class AssistantTableController {
         }
     }
 
-    private void syncToApprovalBill(AssistantBaseTable bill) {
+    private void syncToApprovalBill(AssistantBaseTable bill, String sourceAssistant) {
         if (bill == null || bill.getBillRegisterNo() == null) return;
         Optional<ApprovalBill> existingOpt = approvalBillRepository.findAll().stream()
             .filter(b -> bill.getBillRegisterNo().equals(b.getBillRegisterNo()))
@@ -1462,6 +1533,18 @@ public class AssistantTableController {
         ApprovalBill appBill = existingOpt.orElse(new ApprovalBill());
         copyBaseFields(bill, appBill);
         if (bill.getBatchNo() != null) appBill.setBatchNo(bill.getBatchNo());
+        if (bill.getSubHead() != null) appBill.setSubHead(bill.getSubHead());
+        if (bill.getGrossAmount() != null) appBill.setGrossAmount(bill.getGrossAmount());
+        if (bill.getOperatingDate() != null) appBill.setOperatingDate(bill.getOperatingDate());
+        if (bill.getPaymentRef() != null) appBill.setPaymentRef(bill.getPaymentRef());
+        if (sourceAssistant != null && !sourceAssistant.isBlank()) {
+            appBill.setSourceAssistant(sourceAssistant.toUpperCase());
+        } else if (appBill.getSourceAssistant() == null) {
+            appBill.setSourceAssistant("A1");
+        }
+        LocalDateTime now = LocalDateTime.now();
+        appBill.setForwardedAt(now);
+        appBill.setBillSectionOfficerReceivedAt(now);
         appBill.setStatus("FORWARDED_TO_DISTRIBUTE");
         approvalBillRepository.save(appBill);
     }
@@ -1479,7 +1562,7 @@ public class AssistantTableController {
             }
 
             String paymentMode = payload.get("paymentMode") != null ? payload.get("paymentMode").toString() : "IFHRMS";
-            String subHead = payload.get("subHead") != null ? payload.get("subHead").toString() : "General";
+            String subHead = payload.get("subHead") != null ? payload.get("subHead").toString() : "01 – Medical Stores and Equipment";
             String paymentRef = payload.get("paymentRef") != null ? payload.get("paymentRef").toString() : "";
             
             Double grossAmount = null;
@@ -1551,10 +1634,10 @@ public class AssistantTableController {
             // Generate Batch Number: Batch No:<seq>/<year>-<section> (e.g. Batch No:1/2026-A1)
             String rawType = assistantType != null ? assistantType.toUpperCase().trim() : "A1";
             String normalizedType = rawType;
-            if (rawType.equals("ASSISTANT_1") || rawType.equals("A1")) normalizedType = "A1";
-            else if (rawType.equals("ASSISTANT_2") || rawType.equals("A2")) normalizedType = "A2";
-            else if (rawType.equals("ASSISTANT_3") || rawType.equals("A3")) normalizedType = "A3";
-            else if (rawType.equals("ASSISTANT_4") || rawType.equals("A4") || rawType.equals("CMCHIS")) normalizedType = "CMCHIS";
+            if (rawType.equals("ASSISTANT_1") || rawType.equals("A1") || rawType.equals("B1")) normalizedType = "A1";
+            else if (rawType.equals("ASSISTANT_2") || rawType.equals("A2") || rawType.equals("B2")) normalizedType = "A2";
+            else if (rawType.equals("ASSISTANT_3") || rawType.equals("A3") || rawType.equals("B3")) normalizedType = "A3";
+            else if (rawType.equals("ASSISTANT_4") || rawType.equals("A4") || rawType.equals("CMCHIS") || rawType.equals("B4")) normalizedType = "CMCHIS";
             else if (rawType.equals("OS") || rawType.equals("SUPERINTENDENT")) normalizedType = "OS";
 
             String batchNo = payload.get("batchNo") != null && !payload.get("batchNo").toString().isBlank()
@@ -1566,7 +1649,9 @@ public class AssistantTableController {
                 batchNo = String.format("Batch No:%d/%d-%s", nextSeq, year, normalizedType);
             }
 
-            // Update all bills with batch metadata
+            List<Map<String, Object>> confirmedBillMaps = new java.util.ArrayList<>();
+            // Update all bills with batch metadata and mark status as BATCH_COMPLETED
+            // (Removes from Pending/Unbatched list while preserving in Database linked to Batch)
             for (AssistantBaseTable bill : targetBills) {
                 bill.setBatchNo(batchNo);
                 bill.setPaymentMode(paymentMode);
@@ -1576,6 +1661,7 @@ public class AssistantTableController {
                 bill.setPaymentRef(paymentRef);
                 bill.setBillNetAmount(totalNetAmount);
                 bill.setPendingPaid("Process");
+                bill.setStatus("BATCH_COMPLETED");
 
                 if (bill instanceof A1) a1Repository.save((A1) bill);
                 else if (bill instanceof A2) a2Repository.save((A2) bill);
@@ -1586,24 +1672,225 @@ public class AssistantTableController {
 
                 if (bill.getBillRegisterNo() != null) {
                     syncNewBillDetailPaymentFields(bill);
+                    syncNewBillDetailStatus(bill.getBillRegisterNo(), "BATCH_COMPLETED");
                 }
+                confirmedBillMaps.add(buildVerifyBillMap(bill, normalizedType, normalizedType));
+            }
+
+            java.util.Map<String, Object> resp = new java.util.LinkedHashMap<>();
+            resp.put("success", true);
+            resp.put("batchNo", batchNo);
+            resp.put("batchStatus", "Batch Completed");
+            resp.put("count", targetBills.size());
+            resp.put("netAmount", totalNetAmount);
+            resp.put("grossAmount", grossAmount != null ? grossAmount : totalNetAmount);
+            resp.put("operatingDate", operatingDate.toString());
+            resp.put("paymentMode", paymentMode);
+            resp.put("subHead", subHead);
+            resp.put("paymentRef", paymentRef);
+            resp.put("bills", confirmedBillMaps);
+            resp.put("message", "Batch Number " + batchNo + " completed successfully.");
+            return ResponseEntity.ok(resp);
+        } catch (Exception e) {
+            e.printStackTrace();
+            return ResponseEntity.status(500).body(Map.of("success", false, "message", "Failed to create batch: " + e.getMessage()));
+        }
+    }
+
+    @PostMapping("/{assistantType}/mark-proceeding-generated")
+    public ResponseEntity<?> markProceedingGenerated(@PathVariable String assistantType,
+                                                     @RequestBody Map<String, Object> payload) {
+        try {
+            String batchNo = payload.get("batchNo") != null ? payload.get("batchNo").toString().trim() : "";
+            if (batchNo.isEmpty()) {
+                return ResponseEntity.badRequest().body(Map.of("success", false, "message", "Batch Number is required"));
+            }
+            int updatedCount = 0;
+            String reqCode = normalizeTargetAssistantCode(assistantType);
+            if ("A1".equalsIgnoreCase(reqCode)) {
+                for (A1 b : a1Repository.findAll()) {
+                    if (batchNo.equalsIgnoreCase(b.getBatchNo() != null ? b.getBatchNo().trim() : "")) {
+                        String st = b.getStatus() != null ? b.getStatus().toUpperCase() : "";
+                        if (!st.contains("DISTRIBUTE") && !st.contains("OS") && !st.contains("SUPERINTENDENT") && !st.contains("JAO") && !st.equals("PAID_CLOSED")) {
+                            b.setStatus("PROCEEDING_GENERATED");
+                            a1Repository.save(b);
+                            syncNewBillDetailStatus(b.getBillRegisterNo(), "PROCEEDING_GENERATED");
+                            updatedCount++;
+                        }
+                    }
+                }
+            } else if ("A2".equalsIgnoreCase(reqCode)) {
+                for (A2 b : a2Repository.findAll()) {
+                    if (batchNo.equalsIgnoreCase(b.getBatchNo() != null ? b.getBatchNo().trim() : "")) {
+                        String st = b.getStatus() != null ? b.getStatus().toUpperCase() : "";
+                        if (!st.contains("DISTRIBUTE") && !st.contains("OS") && !st.contains("SUPERINTENDENT") && !st.contains("JAO") && !st.equals("PAID_CLOSED")) {
+                            b.setStatus("PROCEEDING_GENERATED");
+                            a2Repository.save(b);
+                            syncNewBillDetailStatus(b.getBillRegisterNo(), "PROCEEDING_GENERATED");
+                            updatedCount++;
+                        }
+                    }
+                }
+            } else if ("A3".equalsIgnoreCase(reqCode)) {
+                for (A3 b : a3Repository.findAll()) {
+                    if (batchNo.equalsIgnoreCase(b.getBatchNo() != null ? b.getBatchNo().trim() : "")) {
+                        String st = b.getStatus() != null ? b.getStatus().toUpperCase() : "";
+                        if (!st.contains("DISTRIBUTE") && !st.contains("OS") && !st.contains("SUPERINTENDENT") && !st.contains("JAO") && !st.equals("PAID_CLOSED")) {
+                            b.setStatus("PROCEEDING_GENERATED");
+                            a3Repository.save(b);
+                            syncNewBillDetailStatus(b.getBillRegisterNo(), "PROCEEDING_GENERATED");
+                            updatedCount++;
+                        }
+                    }
+                }
+            } else {
+                for (A4 b : a4Repository.findAll()) {
+                    if (batchNo.equalsIgnoreCase(b.getBatchNo() != null ? b.getBatchNo().trim() : "")) {
+                        String st = b.getStatus() != null ? b.getStatus().toUpperCase() : "";
+                        if (!st.contains("DISTRIBUTE") && !st.contains("OS") && !st.contains("SUPERINTENDENT") && !st.contains("JAO") && !st.equals("PAID_CLOSED")) {
+                            b.setStatus("PROCEEDING_GENERATED");
+                            a4Repository.save(b);
+                            syncNewBillDetailStatus(b.getBillRegisterNo(), "PROCEEDING_GENERATED");
+                            updatedCount++;
+                        }
+                    }
+                }
+            }
+            return ResponseEntity.ok(Map.of(
+                "success", true,
+                "batchNo", batchNo,
+                "batchStatus", "Proceeding Generated",
+                "updatedCount", updatedCount
+            ));
+        } catch (Exception e) {
+            return ResponseEntity.status(500).body(Map.of("success", false, "message", e.getMessage()));
+        }
+    }
+
+    @GetMapping("/{assistantType}/batch-history")
+    public ResponseEntity<?> getBatchHistoryForAssistant(@PathVariable String assistantType) {
+        try {
+            String reqCode = normalizeTargetAssistantCode(assistantType);
+            List<AssistantBaseTable> allBills = new java.util.ArrayList<>();
+            if ("A1".equalsIgnoreCase(reqCode)) {
+                allBills.addAll(a1Repository.findAllByOrderByIdDesc());
+            } else if ("A2".equalsIgnoreCase(reqCode)) {
+                allBills.addAll(a2Repository.findAllByOrderByIdDesc());
+            } else if ("A3".equalsIgnoreCase(reqCode)) {
+                allBills.addAll(a3Repository.findAllByOrderByIdDesc());
+            } else {
+                allBills.addAll(a4Repository.findAllByOrderByIdDesc());
+            }
+
+            java.util.Map<String, List<AssistantBaseTable>> batchMap = new java.util.LinkedHashMap<>();
+            for (AssistantBaseTable b : allBills) {
+                String bNo = b.getBatchNo() != null ? b.getBatchNo().trim() : "";
+                if (bNo.isEmpty() || "-".equals(bNo) || "—".equals(bNo) || "null".equalsIgnoreCase(bNo)) {
+                    continue;
+                }
+                String st = b.getStatus() != null ? b.getStatus().toUpperCase() : "";
+                // Include bills that are Batch Completed, Proceeding Generated, Forwarded to Superintendent/OS, JAO, or Paid
+                if (st.contains("BATCH_COMPLETED") || st.contains("PROCEEDING_GENERATED")
+                        || st.contains("DISTRIBUTE") || st.contains("OS") || st.contains("SUPERINTENDENT")
+                        || st.contains("JAO") || st.equals("PAID_CLOSED") || "Paid".equalsIgnoreCase(b.getPendingPaid())) {
+                    batchMap.computeIfAbsent(bNo, k -> new java.util.ArrayList<>()).add(b);
+                }
+            }
+
+            List<Map<String, Object>> batches = new java.util.ArrayList<>();
+            String forwardedByLabel = "A1".equalsIgnoreCase(reqCode) ? "B1 (Assistant-1)"
+                : "A2".equalsIgnoreCase(reqCode) ? "B2 (Assistant-2)"
+                : "A3".equalsIgnoreCase(reqCode) ? "B3 (Assistant-3)"
+                : "B4 (Assistant-4 CMCHIS)";
+
+            for (Map.Entry<String, List<AssistantBaseTable>> entry : batchMap.entrySet()) {
+                String bNo = entry.getKey();
+                List<AssistantBaseTable> bList = entry.getValue();
+                if (bList.isEmpty()) continue;
+
+                // Deduplicate by billRegisterNo within the batch
+                java.util.Map<String, AssistantBaseTable> uniq = new java.util.LinkedHashMap<>();
+                for (AssistantBaseTable item : bList) {
+                    String k = (item.getBillRegisterNo() != null && !item.getBillRegisterNo().isBlank())
+                        ? item.getBillRegisterNo().trim().toUpperCase()
+                        : "ID_" + item.getId();
+                    uniq.putIfAbsent(k, item);
+                }
+                List<AssistantBaseTable> deduped = new java.util.ArrayList<>(uniq.values());
+
+                AssistantBaseTable first = deduped.get(0);
+                double totalAmt = 0.0;
+                boolean anyForwarded = false;
+                boolean anyJao = false;
+                boolean anyPaid = false;
+                boolean anyProceedingGen = false;
+                List<Map<String, Object>> billMaps = new java.util.ArrayList<>();
+                List<Long> billIds = new java.util.ArrayList<>();
+
+                for (AssistantBaseTable item : deduped) {
+                    double amt = item.getAmount() != null ? item.getAmount() : (item.getBillNetAmount() != null ? item.getBillNetAmount() : 0.0);
+                    totalAmt += amt;
+                    billIds.add(item.getId());
+                    String st = item.getStatus() != null ? item.getStatus().toUpperCase() : "";
+                    if ("PAID_CLOSED".equals(st) || "Paid".equalsIgnoreCase(item.getPendingPaid())) anyPaid = true;
+                    else if (st.contains("JAO")) anyJao = true;
+                    else if (st.contains("DISTRIBUTE") || st.contains("OS") || st.contains("SUPERINTENDENT") || st.contains("FORWARD")) anyForwarded = true;
+                    else if (st.contains("PROCEEDING_GENERATED")) anyProceedingGen = true;
+                    billMaps.add(buildVerifyBillMap(item, reqCode, reqCode));
+                }
+
+                String batchStatusLabel = "Batch Completed";
+                String proceedingStatusLabel = "Proceeding Generated";
+                if (anyPaid) {
+                    batchStatusLabel = "Paid / Closed";
+                    proceedingStatusLabel = "Final Proceeding Approved & Paid";
+                } else if (anyJao) {
+                    batchStatusLabel = "Forwarded to JAO";
+                    proceedingStatusLabel = "Verified by Superintendent — With JAO";
+                } else if (anyForwarded) {
+                    batchStatusLabel = "Forwarded to Superintendent";
+                    proceedingStatusLabel = "Under Superintendent Review";
+                } else if (anyProceedingGen) {
+                    batchStatusLabel = "Proceeding Generated";
+                    proceedingStatusLabel = "Final Proceeding Ready — Pending Forward";
+                } else {
+                    batchStatusLabel = "Batch Completed";
+                    proceedingStatusLabel = "Ready for Final Proceeding & Forward";
+                }
+
+                String opDateStr = first.getOperatingDate() != null ? first.getOperatingDate().toString() : LocalDate.now().toString();
+                String fwdDateStr = first.getBillSectionOfficerReceivedAt() != null
+                    ? first.getBillSectionOfficerReceivedAt().toLocalDate().toString()
+                    : (anyForwarded ? opDateStr : "");
+
+                java.util.Map<String, Object> bm = new java.util.LinkedHashMap<>();
+                bm.put("batchNo", bNo);
+                bm.put("assistantType", reqCode);
+                bm.put("forwardedBy", forwardedByLabel);
+                bm.put("batchStatus", batchStatusLabel);
+                bm.put("proceedingStatus", proceedingStatusLabel);
+                bm.put("isForwarded", anyForwarded || anyJao || anyPaid);
+                bm.put("operatingDate", opDateStr);
+                bm.put("forwardedDate", fwdDateStr);
+                bm.put("paymentMode", first.getPaymentMode() != null ? first.getPaymentMode() : "IFHRMS");
+                bm.put("subHead", first.getSubHead() != null ? first.getSubHead() : "01 – Medical Stores and Equipment");
+                bm.put("paymentRef", first.getPaymentRef() != null ? first.getPaymentRef() : "");
+                bm.put("billCount", deduped.size());
+                bm.put("totalAmount", totalAmt);
+                bm.put("ids", billIds);
+                bm.put("bills", billMaps);
+                batches.add(bm);
             }
 
             return ResponseEntity.ok(Map.of(
                 "success", true,
-                "batchNo", batchNo,
-                "count", targetBills.size(),
-                "netAmount", totalNetAmount,
-                "grossAmount", grossAmount != null ? grossAmount : totalNetAmount,
-                "operatingDate", operatingDate.toString(),
-                "paymentMode", paymentMode,
-                "subHead", subHead,
-                "paymentRef", paymentRef,
-                "message", "Batch Number " + batchNo + " created successfully."
+                "assistantType", reqCode,
+                "count", batches.size(),
+                "batches", batches
             ));
         } catch (Exception e) {
             e.printStackTrace();
-            return ResponseEntity.status(500).body(Map.of("success", false, "message", "Failed to create batch: " + e.getMessage()));
+            return ResponseEntity.status(500).body(Map.of("success", false, "message", e.getMessage()));
         }
     }
 
@@ -1613,46 +1900,77 @@ public class AssistantTableController {
                                                @RequestBody Map<String, Object> payload) {
         try {
             List<?> rawIds = (List<?>) payload.get("ids");
-            String batchNo = payload.get("batchNo") != null ? payload.get("batchNo").toString() : null;
+            String batchNo = payload.get("batchNo") != null ? payload.get("batchNo").toString().trim() : null;
 
             if (rawIds == null || rawIds.isEmpty()) {
-                return ResponseEntity.badRequest().body(Map.of("success", false, "message", "No bills provided"));
+                return ResponseEntity.badRequest().body(Map.of("success", false, "message", "No bills provided for forwarding"));
             }
 
             boolean isOsForward = "OS".equalsIgnoreCase(assistantType) || "SUPERINTENDENT".equalsIgnoreCase(assistantType) || "OS_VERIFIER".equalsIgnoreCase(assistantType);
+            if (!isOsForward && (batchNo == null || batchNo.isBlank())) {
+                return ResponseEntity.badRequest().body(Map.of("success", false, "message", "Batch Number is required. Please complete the batch before forwarding to Superintendent."));
+            }
+
             String targetStatus = isOsForward ? "FORWARDED_TO_JAO" : "FORWARDED_TO_DISTRIBUTE";
+            String normAsst = normalizeTargetAssistantCode(assistantType);
+            LocalDateTime now = LocalDateTime.now();
 
             int count = 0;
+            int alreadyForwardedCount = 0;
             for (Object objId : rawIds) {
                 Long id = Long.valueOf(objId.toString().trim());
                 AssistantBaseTable bill = null;
 
-                if ("A1".equalsIgnoreCase(assistantType)) {
+                if ("A1".equalsIgnoreCase(assistantType) || "B1".equalsIgnoreCase(assistantType)) {
                     Optional<A1> opt = a1Repository.findById(id);
                     if (opt.isPresent()) {
+                        String curSt = opt.get().getStatus() != null ? opt.get().getStatus().toUpperCase() : "";
+                        if (!isOsForward && (curSt.contains("DISTRIBUTE") || curSt.contains("SUPERINTENDENT") || curSt.contains("JAO") || curSt.equals("PAID_CLOSED"))) {
+                            alreadyForwardedCount++;
+                            continue;
+                        }
                         bill = opt.get();
                         opt.get().setStatus(targetStatus);
+                        opt.get().setBillSectionOfficerReceivedAt(now);
                         a1Repository.save(opt.get());
                     }
-                } else if ("A2".equalsIgnoreCase(assistantType)) {
+                } else if ("A2".equalsIgnoreCase(assistantType) || "B2".equalsIgnoreCase(assistantType)) {
                     Optional<A2> opt = a2Repository.findById(id);
                     if (opt.isPresent()) {
+                        String curSt = opt.get().getStatus() != null ? opt.get().getStatus().toUpperCase() : "";
+                        if (!isOsForward && (curSt.contains("DISTRIBUTE") || curSt.contains("SUPERINTENDENT") || curSt.contains("JAO") || curSt.equals("PAID_CLOSED"))) {
+                            alreadyForwardedCount++;
+                            continue;
+                        }
                         bill = opt.get();
                         opt.get().setStatus(targetStatus);
+                        opt.get().setBillSectionOfficerReceivedAt(now);
                         a2Repository.save(opt.get());
                     }
-                } else if ("A3".equalsIgnoreCase(assistantType)) {
+                } else if ("A3".equalsIgnoreCase(assistantType) || "B3".equalsIgnoreCase(assistantType)) {
                     Optional<A3> opt = a3Repository.findById(id);
                     if (opt.isPresent()) {
+                        String curSt = opt.get().getStatus() != null ? opt.get().getStatus().toUpperCase() : "";
+                        if (!isOsForward && (curSt.contains("DISTRIBUTE") || curSt.contains("SUPERINTENDENT") || curSt.contains("JAO") || curSt.equals("PAID_CLOSED"))) {
+                            alreadyForwardedCount++;
+                            continue;
+                        }
                         bill = opt.get();
                         opt.get().setStatus(targetStatus);
+                        opt.get().setBillSectionOfficerReceivedAt(now);
                         a3Repository.save(opt.get());
                     }
-                } else if ("A4".equalsIgnoreCase(assistantType) || "CMCHIS".equalsIgnoreCase(assistantType)) {
+                } else if ("A4".equalsIgnoreCase(assistantType) || "CMCHIS".equalsIgnoreCase(assistantType) || "B4".equalsIgnoreCase(assistantType)) {
                     Optional<A4> opt = a4Repository.findById(id);
                     if (opt.isPresent()) {
+                        String curSt = opt.get().getStatus() != null ? opt.get().getStatus().toUpperCase() : "";
+                        if (!isOsForward && (curSt.contains("DISTRIBUTE") || curSt.contains("SUPERINTENDENT") || curSt.contains("JAO") || curSt.equals("PAID_CLOSED"))) {
+                            alreadyForwardedCount++;
+                            continue;
+                        }
                         bill = opt.get();
                         opt.get().setStatus(targetStatus);
+                        opt.get().setBillSectionOfficerReceivedAt(now);
                         a4Repository.save(opt.get());
                     }
                 } else if ("RC".equalsIgnoreCase(assistantType) || "ASST".equalsIgnoreCase(assistantType)) {
@@ -1660,6 +1978,7 @@ public class AssistantTableController {
                     if (opt.isPresent()) {
                         bill = opt.get();
                         opt.get().setStatus(targetStatus);
+                        opt.get().setBillSectionOfficerReceivedAt(now);
                         assistantBillRepository.save(opt.get());
                     }
                 } else if (isOsForward) {
@@ -1692,8 +2011,8 @@ public class AssistantTableController {
                 }
 
                 if (bill != null) {
-                    if (batchNo != null) bill.setBatchNo(batchNo);
-                    syncToApprovalBill(bill);
+                    if (batchNo != null && !batchNo.isBlank()) bill.setBatchNo(batchNo);
+                    syncToApprovalBill(bill, normAsst);
                     if (bill.getBillRegisterNo() != null) {
                         String reg = bill.getBillRegisterNo().trim();
                         syncNewBillDetailStatus(reg, targetStatus);
@@ -1701,7 +2020,7 @@ public class AssistantTableController {
                         final String finalBatch = batchNo;
                         assistantBillRepository.findByBillRegisterNo(reg).forEach(rc -> {
                             rc.setStatus(targetStatus);
-                            if (finalBatch != null) rc.setBatchNo(finalBatch);
+                            if (finalBatch != null && !finalBatch.isBlank()) rc.setBatchNo(finalBatch);
                             assistantBillRepository.save(rc);
                         });
                         if (isOsForward) {
@@ -1715,11 +2034,21 @@ public class AssistantTableController {
                 }
             }
 
-            String targetName = isOsForward ? "JAO" : "Verifier / Superintendent";
+            if (count == 0 && alreadyForwardedCount > 0) {
+                return ResponseEntity.badRequest().body(Map.of(
+                    "success", false,
+                    "alreadyForwarded", true,
+                    "message", "Batch " + (batchNo != null ? batchNo : "") + " has already been forwarded to Superintendent. Duplicate forwarding is not allowed."
+                ));
+            }
+
+            String targetName = isOsForward ? "JAO" : "Superintendent";
             return ResponseEntity.ok(Map.of(
                 "success", true,
                 "forwardedCount", count,
                 "batchNo", batchNo != null ? batchNo : "",
+                "batchStatus", isOsForward ? "Forwarded to JAO" : "Forwarded to Superintendent",
+                "forwardedDate", LocalDate.now().toString(),
                 "message", "Successfully forwarded " + count + " bill(s) in batch " + (batchNo != null ? batchNo : "") + " to " + targetName + "."
             ));
         } catch (Exception e) {

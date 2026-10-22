@@ -652,13 +652,35 @@ export const generateProceedingsPDF = (billsList, options = {}) => {
   const bills = Array.isArray(billsList) ? billsList : [];
   if (bills.length === 0) return null;
 
+  const isTest = Boolean(options.isTest);
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
   registerRobotoFont(doc);
   doc.setFont('Roboto', 'normal');
 
   const pageWidth = doc.internal.pageSize.getWidth();
+  const pageHeight = doc.internal.pageSize.getHeight();
   const marginX = 16;
   const contentWidth = pageWidth - marginX * 2;
+
+  const drawDraftWatermarkAndBanner = () => {
+    if (!isTest) return;
+    // Top banner for TEST / DRAFT
+    doc.setFillColor(254, 243, 199);
+    doc.setDrawColor(217, 119, 6);
+    doc.setLineWidth(0.4);
+    doc.roundedRect(marginX, 6, contentWidth, 7, 1.5, 1.5, 'FD');
+    doc.setFont('Roboto', 'bold');
+    doc.setFontSize(8.5);
+    doc.setTextColor(180, 83, 9);
+    doc.text('DRAFT / TEST PROCEEDING ONLY — NOT FOR OFFICIAL DISBURSEMENT', pageWidth / 2, 10.7, { align: 'center' });
+
+    // Subtle center watermark text
+    doc.setFont('Roboto', 'bold');
+    doc.setFontSize(34);
+    doc.setTextColor(226, 232, 240);
+    doc.text('DRAFT / TEST ONLY', pageWidth / 2, pageHeight / 2, { align: 'center', angle: 35 });
+    doc.setTextColor(15, 23, 42);
+  };
 
   // Derive dynamic fields from actual database records and options
   const firstBill = bills[0] || {};
@@ -676,14 +698,15 @@ export const generateProceedingsPDF = (billsList, options = {}) => {
   const yyyy = now.getFullYear();
   const formattedToday = `${dd}.${mm}.${yyyy}`;
 
-  const rawDate = options.proceedingDate || firstBill.paidDate || firstBill.voucherDate || firstBill.approvalDate || null;
+  const rawDate = options.proceedingDate || firstBill.operatingDate || firstBill.paidDate || firstBill.voucherDate || firstBill.approvalDate || null;
   let proceedingDateStr = formattedToday;
   if (rawDate) {
     const dmy = formatExportDateDMY(rawDate);
     if (dmy && dmy !== '—') proceedingDateStr = dmy.replace(/\//g, '.');
   }
 
-  const refNo = options.kDisNo || firstBill.ecsProceedingNo || firstBill.proceedingNo || (batchNo ? `${batchNo}/${sectionCode}/${yyyy}` : `____/${sectionCode}/${yyyy}`);
+  const baseRefNo = options.kDisNo || firstBill.ecsProceedingNo || firstBill.proceedingNo || (batchNo ? `${batchNo}/${sectionCode}/${yyyy}` : `____/${sectionCode}/${yyyy}`);
+  const refNo = isTest && !String(baseRefNo).includes('DRAFT') ? `${baseRefNo} (DRAFT / TEST ONLY)` : baseRefNo;
 
   // Collect actual supplier rows and total amount from database bill records
   let totalAmount = 0;
@@ -692,12 +715,13 @@ export const generateProceedingsPDF = (billsList, options = {}) => {
   const stockBooksSet = new Set();
 
   const supplierRows = bills.map((bill, idx) => {
-    const supplierName = formatCompanyName(bill.companyName || bill.supplierName || bill.vendorName || bill.company || '—');
+    const rawComp = bill.companyName || (bill.companyNameAndAddress ? String(bill.companyNameAndAddress).split(',')[0].trim() : '') || bill.supplierName || bill.vendorName || bill.company || '—';
+    const supplierName = formatCompanyName(rawComp);
     const billRegNo = String(bill.billRegisterNo || bill.billNo || bill.id || '—').trim();
     const invoiceNo = String(bill.invoiceNo || bill.billInvoiceNo || '—').trim();
     const invDateRaw = formatExportDateDMY(bill.invoiceDate || bill.billDate || bill.receivedDate);
     const invDate = invDateRaw && invDateRaw !== '—' ? invDateRaw.replace(/\//g, '.') : '—';
-    const amt = parseFloat(bill.invoiceAmount ?? bill.amount ?? bill.totalAmount ?? 0) || 0;
+    const amt = parseFloat(bill.invoiceAmount ?? bill.amount ?? bill.paidInvoiceAmount ?? bill.billNetAmount ?? bill.totalAmount ?? 0) || 0;
     totalAmount += amt;
 
     if (bill.subHead && String(bill.subHead).trim() && bill.subHead !== '—') subHeadsSet.add(String(bill.subHead).trim());
@@ -726,9 +750,11 @@ export const generateProceedingsPDF = (billsList, options = {}) => {
     ? Array.from(detailHeadsSet).join(', ')
     : (options.detailHead || '21 – Supplies and Materials');
 
-  let curY = 18;
+  drawDraftWatermarkAndBanner();
 
-  // 1. Heading & Hospital Name
+  let curY = isTest ? 20 : 18;
+
+  // 1. Heading & Hospital Name (Strictly NO Tamil Nadu Emblem / Logo)
   doc.setFont('Roboto', 'bold');
   doc.setFontSize(12.5);
   doc.setTextColor(15, 23, 42);
@@ -874,9 +900,10 @@ export const generateProceedingsPDF = (billsList, options = {}) => {
   curY = (doc.lastAutoTable?.finalY || curY + 30) + 6;
 
   // Check if page break needed for footer section
-  if (curY > 235) {
+  if (curY > 215) {
     doc.addPage();
-    curY = 20;
+    drawDraftWatermarkAndBanner();
+    curY = isTest ? 22 : 20;
   }
 
   // 8. Amount in Words
@@ -914,13 +941,15 @@ export const generateProceedingsPDF = (billsList, options = {}) => {
     curY += 4.8;
   });
 
-  curY += 14;
-  if (curY > 265) {
+  // Leave clean blank space for physical signature (Strictly NO fake/model signature)
+  curY += 18;
+  if (curY > 250) {
     doc.addPage();
-    curY = 30;
+    drawDraftWatermarkAndBanner();
+    curY = 32;
   }
 
-  // 10. Authorised Officer Designation and Signature Area
+  // 10. Authorised Officer Designation (Blank physical signature space above)
   const sigX = pageWidth - marginX - 42;
   doc.setFont('Roboto', 'bold');
   doc.setFontSize(10);
@@ -928,9 +957,33 @@ export const generateProceedingsPDF = (billsList, options = {}) => {
   curY += 5;
   doc.setFont('Roboto', 'normal');
   doc.text('Government Hospital, Vriddhachalam.', sigX, curY, { align: 'center' });
+  curY += 8;
+
+  // 11. Official Copy To Section
+  if (curY > 265) {
+    doc.addPage();
+    drawDraftWatermarkAndBanner();
+    curY = 22;
+  }
+  doc.setFont('Roboto', 'bold');
+  doc.setFontSize(9.5);
+  doc.text('Copy to :', marginX, curY);
+  curY += 4.8;
+  doc.setFont('Roboto', 'normal');
+  doc.setFontSize(9);
+  const copyToLines = [
+    '1. The Sub-Treasury Officer, Sub-Treasury, Vriddhachalam.',
+    `2. Bill File / Stock File (${sectionCode} Section), Government Hospital, Vriddhachalam.`,
+    '3. Spare Copy.'
+  ];
+  copyToLines.forEach((cl) => {
+    doc.text(cl, marginX + 4, curY);
+    curY += 4.5;
+  });
 
   const safeBatch = batchNo ? String(batchNo).replace(/[^a-zA-Z0-9_-]/g, '_') : `${sectionCode}_${dd}${mm}${yyyy}`;
-  const outFileName = options.filename || `Proceedings_${safeBatch}.pdf`;
+  const defaultPrefix = isTest ? 'Test_Proceeding' : 'Final_Proceeding';
+  const outFileName = options.filename || `${defaultPrefix}_${safeBatch}.pdf`;
   if (options.autoDownload !== false) {
     doc.save(outFileName.endsWith('.pdf') ? outFileName : `${outFileName}.pdf`);
   }
@@ -939,6 +992,7 @@ export const generateProceedingsPDF = (billsList, options = {}) => {
     totalAmount: roundedTotal,
     amountInWords,
     billCount: bills.length,
+    isTest,
     doc
   };
 };

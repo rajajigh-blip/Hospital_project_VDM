@@ -14,7 +14,7 @@ import {
   AlertTriangle,
   FileText
 } from 'lucide-react';
-import { exportStandardBillsToExcel, formatCompanyName } from '../../utils/billExportUtils';
+import { exportStandardBillsToExcel, formatCompanyName, generateProceedingsPDF } from '../../utils/billExportUtils';
 
 export default function SuperintendentSectionDashboard({
   allBills: initialAllBills = [],
@@ -135,6 +135,30 @@ export default function SuperintendentSectionDashboard({
         : (b.id != null ? `ID_${b.id}` : '');
       if (k && !dedup.has(k)) dedup.set(k, b);
     });
+    // Also merge any locally forwarded batch bills from hospital_forwarded_bills_map
+    try {
+      const fwdMap = JSON.parse(localStorage.getItem('hospital_forwarded_bills_map') || '{}');
+      Object.values(fwdMap).forEach(b => {
+        if (!b || !b.batchNo) return;
+        const k = b.billRegisterNo && String(b.billRegisterNo).trim() !== ''
+          ? String(b.billRegisterNo).trim()
+          : (b.id != null ? `ID_${b.id}` : '');
+        if (k) {
+          if (!dedup.has(k)) {
+            dedup.set(k, b);
+          } else {
+            const existing = dedup.get(k);
+            dedup.set(k, {
+              ...existing,
+              batchNo: existing.batchNo || b.batchNo,
+              forwardedBy: existing.forwardedBy || b.forwardedBy,
+              forwardedDate: existing.forwardedDate || b.forwardedDate,
+              proceedingStatus: existing.proceedingStatus || b.proceedingStatus
+            });
+          }
+        }
+      });
+    } catch (e) {}
     return Array.from(dedup.values());
   }, [liveBills, initialAllBills, initialBills]);
 
@@ -167,11 +191,14 @@ export default function SuperintendentSectionDashboard({
 
       if (!map.has(formatted)) {
         const secCode = getBatchSection(formatted, b);
-        const secLabel = secCode === 'A1' ? 'A1 (Assistant-1)' : (secCode === 'A2' ? 'A2 (Assistant-2)' : (secCode === 'A3' ? 'A3 (Assistant-3)' : 'CMCHIS (Assistant-4)'));
+        const secLabel = secCode === 'A1' ? 'B1 (Assistant-1)' : (secCode === 'A2' ? 'B2 (Assistant-2)' : (secCode === 'A3' ? 'B3 (Assistant-3)' : 'CMCHIS (Assistant-4)'));
         map.set(formatted, {
           batchNo: formatted,
           sectionCode: secCode,
           sectionLabel: secLabel,
+          forwardedBy: b.forwardedBy || secLabel,
+          forwardedDate: b.forwardedDate || b.operatingDate || b.receivedDate || new Date().toISOString().split('T')[0],
+          proceedingStatus: b.proceedingStatus || 'Proceeding Generated — Under Superintendent Review',
           subHead: b.subHead || 'General',
           operatingDate: b.operatingDate || b.receivedDate || '—',
           bills: [],
@@ -729,8 +756,11 @@ export default function SuperintendentSectionDashboard({
                   <span style={{ backgroundColor: '#581c87', color: '#ffffff', padding: '0.3rem 0.8rem', borderRadius: '6px', fontWeight: '900', fontSize: '1rem', letterSpacing: '0.5px' }}>
                     🏷️ {selectedBatch.batchNo}
                   </span>
-                  <span style={{ backgroundColor: '#ffffff', color: '#7c3aed', padding: '0.3rem 0.75rem', borderRadius: '6px', fontWeight: '800', border: '1px solid #d8b4fe', fontSize: '0.85rem' }}>
-                    Section: {selectedBatch.sectionLabel}
+                  <span style={{ backgroundColor: '#ffffff', color: '#7c3aed', padding: '0.3rem 0.75rem', borderRadius: '6px', fontWeight: '800', border: '1px solid #d8b4fe', fontSize: '0.82rem' }}>
+                    Forwarded By: {selectedBatch.forwardedBy || selectedBatch.sectionLabel}
+                  </span>
+                  <span style={{ backgroundColor: '#fef9c3', color: '#854d0e', padding: '0.3rem 0.75rem', borderRadius: '6px', fontWeight: '800', border: '1px solid #fde047', fontSize: '0.82rem' }}>
+                    📅 Forwarded Date: {selectedBatch.forwardedDate || selectedBatch.operatingDate}
                   </span>
                   <span style={{ backgroundColor: '#dbeafe', color: '#1e40af', padding: '0.3rem 0.75rem', borderRadius: '6px', fontWeight: '800', fontSize: '0.85rem' }}>
                     📋 {selectedBatch.bills.length} Bills
@@ -738,9 +768,39 @@ export default function SuperintendentSectionDashboard({
                   <span style={{ backgroundColor: '#f0fdf4', color: '#166534', padding: '0.3rem 0.75rem', borderRadius: '6px', fontWeight: '900', border: '1px solid #bbf7d0', fontSize: '0.9rem' }}>
                     💰 Total: {formatCurrency(selectedBatch.totalAmount)}
                   </span>
+                  <span style={{ backgroundColor: '#dcfce7', color: '#166534', padding: '0.3rem 0.75rem', borderRadius: '6px', fontWeight: '800', border: '1px solid #86efac', fontSize: '0.8rem' }}>
+                    ✓ {selectedBatch.proceedingStatus || 'Proceeding Generated — Under Superintendent Review'}
+                  </span>
                 </div>
 
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                  {/* Download Proceeding PDF */}
+                  <button
+                    onClick={async () => {
+                      await generateProceedingsPDF(selectedBatch.bills, {
+                        isTest: false,
+                        batchNo: selectedBatch.batchNo,
+                        subHead: selectedBatch.subHead || 'General',
+                        assistantSection: selectedBatch.sectionCode || 'A1'
+                      });
+                    }}
+                    style={{
+                      padding: '0.45rem 0.85rem',
+                      backgroundColor: '#1e3a8a',
+                      color: '#ffffff',
+                      border: 'none',
+                      borderRadius: '6px',
+                      fontWeight: '800',
+                      fontSize: '0.82rem',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '0.35rem'
+                    }}
+                  >
+                    <FileText size={14} /> Download Proceeding PDF
+                  </button>
+
                   {/* Download Batch Excel */}
                   <button
                     onClick={() => {
@@ -912,13 +972,24 @@ export default function SuperintendentSectionDashboard({
                     </span>
                   </div>
 
-                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.45rem', fontSize: '0.88rem' }}>
-                    <span style={{ color: '#64748b', fontWeight: '600' }}>Bills Count:</span>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.35rem', fontSize: '0.84rem' }}>
+                    <span style={{ color: '#64748b', fontWeight: '600' }}>Forwarded By:</span>
+                    <span style={{ fontWeight: '800', color: '#581c87' }}>{grp.forwardedBy || grp.sectionLabel}</span>
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.35rem', fontSize: '0.84rem' }}>
+                    <span style={{ color: '#64748b', fontWeight: '600' }}>Forwarded Date:</span>
+                    <span style={{ fontWeight: '700', color: '#334155' }}>{grp.forwardedDate || grp.operatingDate}</span>
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.35rem', fontSize: '0.86rem' }}>
+                    <span style={{ color: '#64748b', fontWeight: '600' }}>Bill Count:</span>
                     <span style={{ fontWeight: '800', color: '#0f172a' }}>{grp.bills.length} Bills</span>
                   </div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '1rem', fontSize: '0.88rem' }}>
-                    <span style={{ color: '#64748b', fontWeight: '600' }}>Total Batch Amount:</span>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.55rem', fontSize: '0.88rem' }}>
+                    <span style={{ color: '#64748b', fontWeight: '600' }}>Total Amount:</span>
                     <span style={{ fontWeight: '900', color: '#15803d', fontSize: '1rem' }}>{formatCurrency(grp.totalAmount)}</span>
+                  </div>
+                  <div style={{ marginBottom: '0.85rem', padding: '0.3rem 0.55rem', backgroundColor: '#dcfce7', borderRadius: '6px', border: '1px solid #86efac', fontSize: '0.74rem', fontWeight: '800', color: '#166534', textAlign: 'center' }}>
+                    ✓ {grp.proceedingStatus || 'Proceeding Generated — Under Superintendent Review'}
                   </div>
 
                   {/* Explicit Select & View Button */}
