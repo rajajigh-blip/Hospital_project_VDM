@@ -719,44 +719,36 @@ export const cleanBatchNumberValue = (rawBatchNo) => {
   return cleaned;
 };
 
-// Map selected Bill Category & Sub Code / Sub Head to verified Head of Account (Sub-Head & Detailed Head)
-export const resolveHeadOfAccountForCategory = (billCategory = '', subHead = '', detailHead = '') => {
-  const cat = String(billCategory || '').trim().toLowerCase();
-  const rawSub = String(subHead || '').trim();
-  const rawDetail = String(detailHead || '').trim();
+// Map Head of Account conditionally based on Payment Mode:
+// - If Payment Mode is IFHRMS -> use the exact Standard IFHRMS Head of Account (Medical Stores and Equipment (Medicines), Detailed Head: General)
+// - Otherwise (Non-IFHRMS) -> use the exact user-selected '3. Sub Code / Sub Head' input value without any modification or generic replacement
+export const resolveHeadOfAccountForCategory = (billCategory = '', subHead = '', detailHead = '', paymentMode = '') => {
+  const modeUpper = String(paymentMode || '').trim().toUpperCase();
+  const isIfhrms = modeUpper === 'IFHRMS';
+  const exactSubHead = String(subHead ?? '').trim();
 
-  let verifiedSubHead = '01 – Medical Stores and Equipment';
-  let verifiedDetailHead = '21 – Supplies and Materials';
-
-  if (cat === 'medicine' || cat.includes('medicine')) {
-    verifiedSubHead = '01 – Medical Stores and Equipment (Medicines)';
-    verifiedDetailHead = '21 – Supplies and Materials – Medicines & Drugs';
-  } else if (cat === 'surgical' || cat.includes('surgical')) {
-    verifiedSubHead = '01 – Medical Stores and Equipment (Surgical Items)';
-    verifiedDetailHead = '21 – Supplies and Materials – Surgical Consumables & Appliances';
-  } else if (cat === 'consumables' || cat.includes('consumable')) {
-    verifiedSubHead = '01 – Medical Stores and Equipment (Hospital Consumables)';
-    verifiedDetailHead = '21 – Supplies and Materials – Lab & Hospital Consumables';
-  } else if (cat === 'general' || cat.includes('general') || cat.includes('office')) {
-    verifiedSubHead = '05 – Office Expenses & General Hospital Requirements';
-    verifiedDetailHead = '19 – Machinery & Equipment / 05 – Office & General Expenses';
-  } else if (cat) {
-    verifiedSubHead = `01 – Medical Stores and Equipment (${billCategory})`;
-    verifiedDetailHead = `21 – Supplies and Materials (${billCategory})`;
-  }
-
-  // Append scheme / sub-code tag if selected in Batch Details (e.g., CMC, Thai, SNCU, CMCHIS, etc.)
-  const isGenericSub = !rawSub || rawSub === '—' || rawSub.toLowerCase() === 'general' || rawSub.startsWith('01 –') || rawSub.startsWith('05 –');
-  if (!isGenericSub) {
-    verifiedSubHead = `${verifiedSubHead} [Scheme / Sub-Code: ${rawSub}]`;
-  }
-  if (rawDetail && rawDetail !== '—' && !rawDetail.startsWith('21 –')) {
-    verifiedDetailHead = rawDetail;
+  if (isIfhrms) {
+    const subHeadText = '01 – Medical Stores and Equipment (Medicines)';
+    const detailHeadText = 'General';
+    return {
+      isIfhrms: true,
+      subHeadText,
+      detailHeadText,
+      lines: [
+        '2210 – Medical and Public Health',
+        '01 – Urban Health Services – Allopathy – Direction and Administration',
+        '110 – Hospitals and Dispensaries – Government Hospitals',
+        `Sub-Head : ${subHeadText}`,
+        `Detailed Head : ${detailHeadText}`
+      ]
+    };
   }
 
   return {
-    subHeadText: verifiedSubHead,
-    detailHeadText: verifiedDetailHead
+    isIfhrms: false,
+    subHeadText: exactSubHead,
+    detailHeadText: String(detailHead ?? '').trim(),
+    lines: exactSubHead ? [exactSubHead] : []
   };
 };
 
@@ -961,26 +953,25 @@ export const generateProceedingsPDF = (billsList, options = {}) => {
 
   const billCategory = options.billCategory || firstBill.billCategory || 'Medicine';
   const billDescription = options.billDescription || firstBill.billDescription || '';
-  const selectedSubHead = options.subHead || (subHeadsSet.size > 0 ? Array.from(subHeadsSet).join(', ') : '');
+  const paymentMode = options.paymentMode !== undefined ? options.paymentMode : (firstBill.paymentMode || '');
+  const selectedSubHead = options.subHead !== undefined ? String(options.subHead).trim() : (subHeadsSet.size > 0 ? Array.from(subHeadsSet).join(', ') : '');
   const selectedDetailHead = options.detailHead || (detailHeadsSet.size > 0 ? Array.from(detailHeadsSet).join(', ') : '');
 
-  // Item 7: Verify Head of Account matches the selected Bill Category & Sub Code / Sub Head
-  const { subHeadText, detailHeadText } = resolveHeadOfAccountForCategory(billCategory, selectedSubHead, selectedDetailHead);
+  // Head of Account conditional on Payment Mode (IFHRMS -> Standard IFHRMS Head of Account; otherwise -> exact selected Sub Code / Sub Head)
+  const headOfAccountInfo = resolveHeadOfAccountForCategory(billCategory, selectedSubHead, selectedDetailHead, paymentMode);
 
   drawDraftWatermarkAndBanner();
 
   let curY = isTest ? 19 : 16;
 
-  // 1. Heading & Hospital Name (Strictly NO Tamil Nadu Emblem / Logo)
+  // 1. Heading & Hospital Name (ALL CAPS, BOLD, MAXIMUM 2 LINES, CENTERED)
   doc.setFont('Roboto', 'bold');
   doc.setFontSize(12);
   doc.setTextColor(15, 23, 42);
-  doc.text('PROCEEDINGS OF THE CHIEF CIVIL SURGEON', pageWidth / 2, curY, { align: 'center' });
-  curY += 5.5;
-  doc.text('MEDICAL OFFICER,', pageWidth / 2, curY, { align: 'center' });
-  curY += 5.5;
+  doc.text('PROCEEDINGS OF THE CHIEF CIVIL SURGEON MEDICAL OFFICER,', pageWidth / 2, curY, { align: 'center' });
+  curY += 5.8;
   doc.text('GOVERNMENT HOSPITAL, VRIDHACHALAM.', pageWidth / 2, curY, { align: 'center' });
-  curY += 6.5;
+  curY += 6.2;
 
   // 2. Presenting Authority
   doc.setFont('Roboto', 'bold');
@@ -1143,20 +1134,14 @@ export const generateProceedingsPDF = (billsList, options = {}) => {
   doc.text(certLines, marginX, curY);
   curY += certLines.length * 4.6 + 3.5;
 
-  // 9. Applicable Expenditure Head (Verified against selected Bill Category & Sub-Head)
+  // 9. Applicable Expenditure Head (Conditional on Payment Mode: IFHRMS vs exact selected Sub Code / Sub Head)
   doc.setFont('Roboto', 'bold');
   doc.setFontSize(9.5);
   doc.text('Head of Account :', marginX, curY);
   curY += 4.8;
 
   doc.setFont('Roboto', 'normal');
-  const headLines = [
-    '2210 – Medical and Public Health',
-    '01 – Urban Health Services – Allopathy – Direction and Administration',
-    '110 – Hospitals and Dispensaries – Government Hospitals',
-    `Sub-Head : ${subHeadText}`,
-    `Detailed Head : ${detailHeadText}`
-  ];
+  const headLines = headOfAccountInfo.lines || [];
   headLines.forEach((hl) => {
     doc.text(hl, marginX + 6, curY);
     curY += 4.6;

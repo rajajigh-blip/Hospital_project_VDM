@@ -218,10 +218,10 @@ export default function SuperintendentSectionDashboard({
           forwardedBy: b.forwardedBy || secLabel,
           forwardedDate: b.forwardedDate || b.operatingDate || b.receivedDate || new Date().toISOString().split('T')[0],
           proceedingStatus: b.proceedingStatus || 'Proceeding Generated — Under Superintendent Review',
-          subHead: b.subHead || 'General',
+          subHead: b.subHead || '',
           billCategory: b.billCategory || 'Medicine',
           billDescription: b.billDescription || '',
-          paymentMode: b.paymentMode || 'IFHRMS',
+          paymentMode: b.paymentMode || '',
           operatingDate: b.operatingDate || b.receivedDate || '—',
           bills: [],
           totalAmount: 0
@@ -802,10 +802,10 @@ export default function SuperintendentSectionDashboard({
                       await generateProceedingsPDF(selectedBatch.bills, {
                         isTest: false,
                         batchNo: cleanBatchNumberValue(selectedBatch.batchNo),
-                        subHead: selectedBatch.subHead || 'General',
+                        subHead: selectedBatch.subHead || selectedBatch.bills?.[0]?.subHead || '',
                         billCategory: selectedBatch.billCategory || selectedBatch.bills?.[0]?.billCategory || 'Medicine',
                         billDescription: selectedBatch.billDescription || selectedBatch.bills?.[0]?.billDescription || '',
-                        paymentMode: selectedBatch.paymentMode || selectedBatch.bills?.[0]?.paymentMode || 'IFHRMS',
+                        paymentMode: selectedBatch.paymentMode || selectedBatch.bills?.[0]?.paymentMode || '',
                         assistantSection: selectedBatch.sectionCode || 'A1'
                       });
                     }}

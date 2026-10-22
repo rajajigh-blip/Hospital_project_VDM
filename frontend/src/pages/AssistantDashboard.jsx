@@ -5191,6 +5191,13 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
       return;
     }
 
+    const effectivePaymentMode = (bulkPaymentForm.paymentMode === 'Other' || bulkPaymentForm.paymentMode === 'Other / Specific')
+      ? (bulkPaymentForm.customPaymentMode.trim() || 'Other')
+      : (bulkPaymentForm.paymentMode || '');
+    const effectiveSubHead = (bulkPaymentForm.subHead === 'Other' || bulkPaymentForm.subHead === 'Other / Specific')
+      ? (bulkPaymentForm.customSubHead.trim() || '')
+      : (bulkPaymentForm.subHead || '');
+
     try {
       const enrichedProceedingsBills = targetBills.map(b => {
         const parts = b.companyNameAndAddress ? String(b.companyNameAndAddress).split(', ') : [''];
@@ -5202,7 +5209,8 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
           invoiceNo: normalizeInvoiceNumberFormat(b.invoiceNo || '—'),
           invoiceDate: b.invoiceDate || b.receivedDate || '',
           invoiceAmount: parseFloat(b.amount ?? b.invoiceAmount ?? 0) || 0,
-          subHead: bulkPaymentForm.subHead || b.subHead || getSubHead(b),
+          paymentMode: effectivePaymentMode || b.paymentMode || '',
+          subHead: effectiveSubHead || b.subHead || getSubHead(b),
           detailHead: b.detailHead || getDetailHead(b),
           billCategory: bulkPaymentForm.billCategory === 'Other' ? (bulkPaymentForm.customBillCategory || 'Other') : (bulkPaymentForm.billCategory || 'Medicine'),
           billDescription: effectiveDesc
@@ -5219,8 +5227,8 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         batchNo: draftBatchNo,
         assistantType: assistantType || 'A1',
         proceedingDate: new Date().toISOString().slice(0, 10),
-        paymentMode: bulkPaymentForm.paymentMode || 'IFHRMS',
-        subHead: bulkPaymentForm.subHead || enrichedProceedingsBills[0]?.subHead,
+        paymentMode: effectivePaymentMode,
+        subHead: effectiveSubHead,
         detailHead: enrichedProceedingsBills[0]?.detailHead,
         billCategory: bulkPaymentForm.billCategory === 'Other' ? (bulkPaymentForm.customBillCategory || 'Other') : (bulkPaymentForm.billCategory || 'Medicine'),
         billDescription: effectiveDesc,
@@ -5281,6 +5289,14 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
 
     const effectiveBillDescription = targetBatch?.billDescription || lastCompletedBatchMeta?.billDescription || bulkPaymentForm.billDescription || billDescriptionSearch || targetBills[0]?.billDescription || '';
     const effectiveBillCategory = targetBatch?.billCategory || lastCompletedBatchMeta?.billCategory || (bulkPaymentForm.billCategory === 'Other' ? bulkPaymentForm.customBillCategory : bulkPaymentForm.billCategory) || targetBills[0]?.billCategory || 'Medicine';
+    const formPaymentMode = (bulkPaymentForm.paymentMode === 'Other' || bulkPaymentForm.paymentMode === 'Other / Specific')
+      ? (bulkPaymentForm.customPaymentMode.trim() || 'Other')
+      : (bulkPaymentForm.paymentMode || '');
+    const formSubHead = (bulkPaymentForm.subHead === 'Other' || bulkPaymentForm.subHead === 'Other / Specific')
+      ? (bulkPaymentForm.customSubHead.trim() || '')
+      : (bulkPaymentForm.subHead || '');
+    const effectivePaymentMode = targetBatch?.paymentMode || lastCompletedBatchMeta?.paymentMode || formPaymentMode || targetBills[0]?.paymentMode || '';
+    const effectiveSubHead = targetBatch?.subHead || lastCompletedBatchMeta?.subHead || formSubHead || targetBills[0]?.subHead || '';
 
     try {
       const enrichedProceedingsBills = targetBills.map(b => {
@@ -5293,7 +5309,8 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
           invoiceNo: normalizeInvoiceNumberFormat(b.invoiceNo || '—'),
           invoiceDate: b.invoiceDate || b.receivedDate || '',
           invoiceAmount: parseFloat(b.amount ?? b.invoiceAmount ?? 0) || 0,
-          subHead: targetBatch?.subHead || b.subHead || getSubHead(b),
+          paymentMode: effectivePaymentMode,
+          subHead: effectiveSubHead,
           detailHead: b.detailHead || getDetailHead(b),
           billCategory: effectiveBillCategory,
           billDescription: effectiveBillDescription
@@ -5310,8 +5327,8 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         batchNo: finalBatchNo,
         assistantType: assistantType || 'A1',
         proceedingDate: targetBatch?.operatingDate || lastCompletedBatchMeta?.operatingDate || new Date().toISOString().slice(0, 10),
-        paymentMode: targetBatch?.paymentMode || lastCompletedBatchMeta?.paymentMode || bulkPaymentForm.paymentMode || 'IFHRMS',
-        subHead: targetBatch?.subHead || lastCompletedBatchMeta?.subHead || enrichedProceedingsBills[0]?.subHead,
+        paymentMode: effectivePaymentMode,
+        subHead: effectiveSubHead,
         detailHead: enrichedProceedingsBills[0]?.detailHead,
         billCategory: effectiveBillCategory,
         billDescription: effectiveBillDescription,
@@ -5388,6 +5405,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
       handleDownloadFinalProceedingPDF({
         batchNo: customMeta?.batchNo || activeCompletedBatch?.batchNo || lastCompletedBatchMeta?.batchNo,
         operatingDate: customMeta?.operatingDate || activeCompletedBatch?.operatingDate || lastCompletedBatchMeta?.operatingDate,
+        paymentMode: customMeta?.paymentMode || activeCompletedBatch?.paymentMode || lastCompletedBatchMeta?.paymentMode || bulkPaymentForm.paymentMode,
         subHead: customMeta?.subHead || activeCompletedBatch?.subHead || lastCompletedBatchMeta?.subHead,
         billCategory: customMeta?.billCategory || activeCompletedBatch?.billCategory || lastCompletedBatchMeta?.billCategory || bulkPaymentForm.billCategory,
         billDescription: customMeta?.billDescription || activeCompletedBatch?.billDescription || lastCompletedBatchMeta?.billDescription || bulkPaymentForm.billDescription,
@@ -12058,9 +12076,12 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                         : (formatBatchNumber(bulkPaymentForm.batchNo || '') || bulkPaymentForm.batchNo || `1/${new Date().getFullYear()}-${normalizeSectionTag(assistantType || 'A1')}`);
                       const cleanPreviewBatchNo = cleanBatchNumberValue(rawPreviewBatchNo);
                       const firstPreviewBill = previewBills[0] || {};
+                      const previewPaymentMode = bulkPaymentForm.paymentMode === 'Other' || bulkPaymentForm.paymentMode === 'Other / Specific'
+                        ? (bulkPaymentForm.customPaymentMode || 'Other')
+                        : (bulkPaymentForm.paymentMode || activeCompletedBatch?.paymentMode || firstPreviewBill.paymentMode || '');
                       const previewSubHead = bulkPaymentForm.subHead === 'Other' || bulkPaymentForm.subHead === 'Other / Specific'
-                        ? (bulkPaymentForm.customSubHead || 'Other')
-                        : (bulkPaymentForm.subHead || firstPreviewBill.subHead || getSubHead(firstPreviewBill) || 'General');
+                        ? (bulkPaymentForm.customSubHead || '')
+                        : (bulkPaymentForm.subHead || activeCompletedBatch?.subHead || firstPreviewBill.subHead || getSubHead(firstPreviewBill) || '');
                       const previewBillCategory = bulkPaymentForm.billCategory === 'Other'
                         ? (bulkPaymentForm.customBillCategory || 'Other')
                         : (bulkPaymentForm.billCategory || activeCompletedBatch?.billCategory || 'Medicine');
@@ -12071,7 +12092,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                         totalFormatted: formatCurrency(previewTotal),
                         amountInWords: previewWords
                       });
-                      const previewHeadOfAccount = resolveHeadOfAccountForCategory(previewBillCategory, previewSubHead);
+                      const previewHeadOfAccount = resolveHeadOfAccountForCategory(previewBillCategory, previewSubHead, '', previewPaymentMode);
                       const nowD = new Date();
                       const previewDateDMY = `${String(nowD.getDate()).padStart(2, '0')}/${String(nowD.getMonth() + 1).padStart(2, '0')}/${nowD.getFullYear()}`;
                       return (
@@ -12112,11 +12133,9 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                               </div>
                             )}
 
-                            <div style={{ textAlign: 'center', fontWeight: '900', fontSize: '0.86rem' }}>
-                              PROCEEDINGS OF THE CHIEF CIVIL SURGEON MEDICAL OFFICER,
-                            </div>
-                            <div style={{ textAlign: 'center', fontWeight: '900', fontSize: '0.84rem', textDecoration: 'underline' }}>
-                              GOVERNMENT HOSPITAL, VRIDHACHALAM.
+                            <div style={{ textAlign: 'center', fontWeight: '900', fontSize: '0.94rem', textTransform: 'uppercase', lineHeight: 1.35, color: '#0f172a' }}>
+                              <div>PROCEEDINGS OF THE CHIEF CIVIL SURGEON MEDICAL OFFICER,</div>
+                              <div>GOVERNMENT HOSPITAL, VRIDHACHALAM.</div>
                             </div>
                             <div style={{ textAlign: 'center', fontWeight: '800', fontSize: '0.78rem', marginTop: '0.2rem', marginBottom: '0.55rem' }}>
                               Present: Dr. P. Saminathan, M.B.B.S., D.C.H.,
@@ -12191,8 +12210,16 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                             <div style={{ fontWeight: '800', fontSize: '0.76rem', marginBottom: '0.35rem' }}>
                               Total Amount (in words): <strong>Rupees {previewWords} Only.</strong>
                             </div>
-                            <div style={{ fontSize: '0.75rem', marginBottom: '0.6rem' }}>
-                              <strong>Head of Account:</strong> 2210 – Medical and Public Health – 01 Urban Health Services – Allopathy – 110 Hospitals and Dispensaries – Sub-Head: {previewHeadOfAccount.subHeadText} – Detailed Head: {previewHeadOfAccount.detailHeadText}.
+                            <div style={{ fontSize: '0.75rem', marginBottom: '0.4rem', textAlign: 'justify' }}>
+                              The items have been received in good condition, taken into stock in the respective Hospital Stock Registers, and the prices charged are reasonable and in accordance with the approved rate contract / rules in force. The expenditure is debitable under the following Head of Account:
+                            </div>
+                            <div style={{ fontSize: '0.76rem', marginBottom: '0.6rem' }}>
+                              <strong>Head of Account :</strong>
+                              <div style={{ paddingLeft: '1rem', marginTop: '0.2rem', lineHeight: 1.5 }}>
+                                {(previewHeadOfAccount.lines || []).map((line, lIdx) => (
+                                  <div key={`hoa_line_${lIdx}`}>{line}</div>
+                                ))}
+                              </div>
                             </div>
 
                             {/* Blank Space for Physical Signature + Officer Designation Only */}
