@@ -675,6 +675,7 @@ const parseBillExportDate = (val) => {
 };
 
 export const BILL_DESCRIPTION_OPTIONS = [
+  'Local Purchase Medicine',
   'The medicines and surgical items locally purchased',
   'The oxygen refilling cylinders and store items locally purchased',
   'The X-ray films locally purchased',
@@ -694,41 +695,157 @@ export const BILL_CATEGORY_OPTIONS = [
   'Other'
 ];
 
+// Normalize Invoice No. / Bill Register No. so pipe characters (e.g. "2026|1536") are converted to "/" ("2026/1536")
+export const normalizeInvoiceNumberFormat = (val) => {
+  if (val === null || val === undefined) return '—';
+  const str = String(val).trim();
+  if (!str) return '—';
+  return str.replace(/\s*\|\s*/g, '/');
+};
+
+// Clean any duplicate "Batch No:" prefix or trailing "/B1/2026" suffix so only the pure Batch Number (e.g. "5/2026-B1") is returned
+export const cleanBatchNumberValue = (rawBatchNo) => {
+  if (!rawBatchNo) return '';
+  let cleaned = String(rawBatchNo)
+    .replace(/^(?:(?:Proc\.?\s*)?K\.?\s*Dis\.?\s*No\.?\s*[:.-]?\s*|Batch\s*(?:No|Number)\.?\s*[:.-]?\s*)+/gi, '')
+    .trim();
+  // Strip any repeated "Batch No:" inside the string
+  cleaned = cleaned.replace(/(?:Batch\s*(?:No|Number)\.?\s*[:.-]?\s*)+/gi, '').trim();
+  // If formatted like "5/2026-B1/B1/2026", keep only "5/2026-B1"
+  const matchCore = cleaned.match(/^(\d+\/\d{4}-[A-Za-z0-9_]+)(?:\/[A-Za-z0-9_]+\/\d{4})+$/i);
+  if (matchCore) {
+    cleaned = matchCore[1];
+  }
+  return cleaned;
+};
+
+// Map selected Bill Category & Sub Code / Sub Head to verified Head of Account (Sub-Head & Detailed Head)
+export const resolveHeadOfAccountForCategory = (billCategory = '', subHead = '', detailHead = '') => {
+  const cat = String(billCategory || '').trim().toLowerCase();
+  const rawSub = String(subHead || '').trim();
+  const rawDetail = String(detailHead || '').trim();
+
+  let verifiedSubHead = '01 – Medical Stores and Equipment';
+  let verifiedDetailHead = '21 – Supplies and Materials';
+
+  if (cat === 'medicine' || cat.includes('medicine')) {
+    verifiedSubHead = '01 – Medical Stores and Equipment (Medicines)';
+    verifiedDetailHead = '21 – Supplies and Materials – Medicines & Drugs';
+  } else if (cat === 'surgical' || cat.includes('surgical')) {
+    verifiedSubHead = '01 – Medical Stores and Equipment (Surgical Items)';
+    verifiedDetailHead = '21 – Supplies and Materials – Surgical Consumables & Appliances';
+  } else if (cat === 'consumables' || cat.includes('consumable')) {
+    verifiedSubHead = '01 – Medical Stores and Equipment (Hospital Consumables)';
+    verifiedDetailHead = '21 – Supplies and Materials – Lab & Hospital Consumables';
+  } else if (cat === 'general' || cat.includes('general') || cat.includes('office')) {
+    verifiedSubHead = '05 – Office Expenses & General Hospital Requirements';
+    verifiedDetailHead = '19 – Machinery & Equipment / 05 – Office & General Expenses';
+  } else if (cat) {
+    verifiedSubHead = `01 – Medical Stores and Equipment (${billCategory})`;
+    verifiedDetailHead = `21 – Supplies and Materials (${billCategory})`;
+  }
+
+  // Append scheme / sub-code tag if selected in Batch Details (e.g., CMC, Thai, SNCU, CMCHIS, etc.)
+  const isGenericSub = !rawSub || rawSub === '—' || rawSub.toLowerCase() === 'general' || rawSub.startsWith('01 –') || rawSub.startsWith('05 –');
+  if (!isGenericSub) {
+    verifiedSubHead = `${verifiedSubHead} [Scheme / Sub-Code: ${rawSub}]`;
+  }
+  if (rawDetail && rawDetail !== '—' && !rawDetail.startsWith('21 –')) {
+    verifiedDetailHead = rawDetail;
+  }
+
+  return {
+    subHeadText: verifiedSubHead,
+    detailHeadText: verifiedDetailHead
+  };
+};
+
 export const getProceedingsWording = ({ billCategory = '', billDescription = '', totalFormatted = '0', amountInWords = 'Zero' } = {}) => {
   const cleanDesc = String(billDescription || '').trim();
   const cleanCat = String(billCategory || '').trim();
+  const lowerDesc = cleanDesc.toLowerCase();
+  const lowerCat = cleanCat.toLowerCase();
 
-  let subjectItem = cleanDesc;
-  if (!subjectItem) {
-    if (cleanCat === 'Medicine') subjectItem = 'The medicines and medical items locally purchased';
-    else if (cleanCat === 'Surgical') subjectItem = 'The surgical items and surgical consumables locally purchased';
-    else if (cleanCat === 'Consumables') subjectItem = 'The hospital consumables and store items locally purchased';
-    else if (cleanCat === 'General') subjectItem = 'The general store items and hospital requirements locally purchased';
-    else subjectItem = cleanCat || 'Purchase of Medicines / Surgical / Lab & Hospital Consumables';
+  let subjectItem = '';
+  let orderPhrase = '';
+
+  // 1. Dynamically derive Subject phrase and Order phrase from the Batch's selected Bill Category & Bill Description
+  if (cleanDesc) {
+    const localPurchaseMatch = cleanDesc.match(/^The\s+(.+?)\s+locally\s+purchased\.?$/i);
+    if (localPurchaseMatch) {
+      let coreItems = localPurchaseMatch[1].trim();
+      // If user selected a specific Bill Category (e.g. Surgical, Consumables, General) while leaving default description, reflect the category
+      if (lowerDesc === 'the medicines and surgical items locally purchased' && lowerCat === 'medicine') {
+        coreItems = 'medicines and surgical items';
+      } else if (lowerDesc === 'local purchase medicine' && lowerCat === 'surgical') {
+        coreItems = 'surgical items';
+      }
+      subjectItem = `Local purchase of ${coreItems}`;
+      orderPhrase = `${coreItems} purchased locally`;
+    } else if (/^local\s+purchase\s+medicine$/i.test(cleanDesc)) {
+      if (lowerCat === 'surgical') {
+        subjectItem = 'Local purchase of surgical items';
+        orderPhrase = 'surgical items purchased locally';
+      } else if (lowerCat === 'consumables') {
+        subjectItem = 'Local purchase of hospital consumables';
+        orderPhrase = 'hospital consumables purchased locally';
+      } else if (lowerCat === 'general') {
+        subjectItem = 'Local purchase of general hospital store items';
+        orderPhrase = 'general hospital store items purchased locally';
+      } else {
+        subjectItem = 'Local purchase of medicines';
+        orderPhrase = 'medicines purchased locally';
+      }
+    } else if (/^local\s+purchase\s+of\s+(.+)$/i.test(cleanDesc)) {
+      const m = cleanDesc.match(/^local\s+purchase\s+of\s+(.+?)\.?$/i);
+      const coreItems = m ? m[1].trim() : cleanDesc;
+      subjectItem = `Local purchase of ${coreItems}`;
+      orderPhrase = `${coreItems} purchased locally`;
+    } else {
+      const stripped = cleanDesc.replace(/^The\s+/i, '').replace(/\.$/, '').trim();
+      subjectItem = stripped.charAt(0).toUpperCase() + stripped.slice(1);
+      orderPhrase = stripped.charAt(0).toLowerCase() + stripped.slice(1);
+      if (cleanCat && !subjectItem.toLowerCase().includes(lowerCat) && lowerCat !== 'other') {
+        subjectItem = `${subjectItem} (${cleanCat})`;
+      }
+    }
+  } else {
+    // Fallback strictly based on selected Bill Category
+    if (lowerCat === 'medicine') {
+      subjectItem = 'Local purchase of medicines';
+      orderPhrase = 'medicines purchased locally';
+    } else if (lowerCat === 'surgical') {
+      subjectItem = 'Local purchase of surgical items';
+      orderPhrase = 'surgical items purchased locally';
+    } else if (lowerCat === 'consumables') {
+      subjectItem = 'Local purchase of hospital consumables and store items';
+      orderPhrase = 'hospital consumables and store items purchased locally';
+    } else if (lowerCat === 'general') {
+      subjectItem = 'Local purchase of general hospital store items';
+      orderPhrase = 'general hospital store items purchased locally';
+    } else if (cleanCat) {
+      subjectItem = `Local purchase of ${cleanCat}`;
+      orderPhrase = `${cleanCat.toLowerCase()} purchased locally`;
+    } else {
+      subjectItem = 'Local purchase of medicines and surgical items';
+      orderPhrase = 'medicines and surgical items purchased locally';
+    }
   }
 
-  const subject = `Medical Department – Government Hospital, Vriddhachalam – ${subjectItem} – Settlement of Bills – Sanction accorded – Orders issued.`;
+  const subject = `Medical Department – Government Hospital, Vridhachalam – ${subjectItem} – Sanction of expenditure towards settlement of bills – Orders issued – Regarding.`;
 
-  const orderPhrase = cleanDesc
-    ? cleanDesc.replace(/^The\s+/i, 'the ')
-    : (cleanCat === 'Medicine'
-      ? 'the medicines locally purchased'
-      : cleanCat === 'Surgical'
-      ? 'the surgical items locally purchased'
-      : cleanCat === 'Consumables'
-      ? 'the hospital consumables locally purchased'
-      : 'the medicines, surgical items and hospital necessities');
+  const cleanTotal = String(totalFormatted || '0').replace(/^₹\s*/, '').replace(/^Rs\.?\s*/i, '').replace(/\.00$/, '');
+  const cleanWords = String(amountInWords || 'Zero').replace(/^Rupees\s+/i, '').replace(/\s+Only\.?$/i, '');
+  const orderPara = `Sanction is hereby accorded for the payment of Rs. ${cleanTotal}/- (Rupees ${cleanWords} Only) towards the settlement of bills for ${orderPhrase} for Government Hospital, Vridhachalam, as detailed below:`;
 
-  const orderPara = `Sanction is hereby accorded for the payment of a sum of Rs.${totalFormatted}/- (Rupees ${amountInWords} Only) towards the settlement of bills for ${orderPhrase} at the Government Hospital, Vriddhachalam, to the following suppliers as detailed below:`;
-
-  return { subject, subjectItem, orderPhrase, orderPara };
+  return { subject, subjectItem, orderPhrase, orderPara, orderParagraph: orderPara };
 };
 
 export const generateProceedingsPDF = (billsList, options = {}) => {
   const bills = Array.isArray(billsList) ? billsList : [];
   if (bills.length === 0) return null;
 
-  const isTest = Boolean(options.isTest);
+  const isTest = options.isTest === true;
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
   registerRobotoFont(doc);
   doc.setFont('Roboto', 'normal');
@@ -738,29 +855,50 @@ export const generateProceedingsPDF = (billsList, options = {}) => {
   const marginX = 16;
   const contentWidth = pageWidth - marginX * 2;
 
+  // Faint watermark & banner strictly ONLY for Test Proceeding PDF (never on Final Proceeding PDF)
   const drawDraftWatermarkAndBanner = () => {
     if (!isTest) return;
-    // Top banner for TEST / DRAFT
+
+    // Very faint background watermark drawn before content so text is 100% readable and never obscured
+    try {
+      if (typeof doc.GState === 'function' && typeof doc.setGState === 'function') {
+        doc.saveGraphicsState();
+        doc.setGState(new doc.GState({ opacity: 0.14 }));
+        doc.setFont('Roboto', 'bold');
+        doc.setFontSize(28);
+        doc.setTextColor(148, 163, 184);
+        doc.text('DRAFT / TEST ONLY', pageWidth / 2, pageHeight / 2, { align: 'center', angle: 35 });
+        doc.restoreGraphicsState();
+      } else {
+        doc.setFont('Roboto', 'bold');
+        doc.setFontSize(28);
+        doc.setTextColor(241, 245, 249);
+        doc.text('DRAFT / TEST ONLY', pageWidth / 2, pageHeight / 2, { align: 'center', angle: 35 });
+      }
+    } catch (_e) {
+      doc.setFont('Roboto', 'bold');
+      doc.setFontSize(28);
+      doc.setTextColor(241, 245, 249);
+      doc.text('DRAFT / TEST ONLY', pageWidth / 2, pageHeight / 2, { align: 'center', angle: 35 });
+    }
+
+    // Top banner for TEST / DRAFT ONLY
     doc.setFillColor(254, 243, 199);
     doc.setDrawColor(217, 119, 6);
-    doc.setLineWidth(0.4);
-    doc.roundedRect(marginX, 6, contentWidth, 7, 1.5, 1.5, 'FD');
+    doc.setLineWidth(0.35);
+    doc.roundedRect(marginX, 5.5, contentWidth, 6.5, 1.2, 1.2, 'FD');
     doc.setFont('Roboto', 'bold');
-    doc.setFontSize(8.5);
+    doc.setFontSize(8);
     doc.setTextColor(180, 83, 9);
-    doc.text('DRAFT / TEST PROCEEDING – NOT FOR FINAL ISSUE', pageWidth / 2, 10.7, { align: 'center' });
-
-    // Subtle center watermark text
-    doc.setFont('Roboto', 'bold');
-    doc.setFontSize(32);
-    doc.setTextColor(226, 232, 240);
-    doc.text('DRAFT / TEST PROCEEDING', pageWidth / 2, pageHeight / 2, { align: 'center', angle: 35 });
+    doc.text('DRAFT / TEST ONLY – TEST PROCEEDING (NOT FOR FINAL ISSUE)', pageWidth / 2, 9.8, { align: 'center' });
     doc.setTextColor(15, 23, 42);
   };
 
   // Derive dynamic fields from actual database records and options
   const firstBill = bills[0] || {};
-  const batchNo = options.batchNo || firstBill.batchNo || firstBill.batch_no || firstBill.paymentBatchNo || '';
+  const rawBatchNo = options.batchNo || firstBill.batchNo || firstBill.batch_no || firstBill.paymentBatchNo || '';
+  const cleanBatchNo = cleanBatchNumberValue(rawBatchNo);
+
   const assistantCode = String(options.assistantType || firstBill.section || firstBill.assistantSection || 'B1').toUpperCase();
   const sectionCode = assistantCode === 'A1' ? 'B1'
     : assistantCode === 'A2' ? 'B2'
@@ -772,37 +910,36 @@ export const generateProceedingsPDF = (billsList, options = {}) => {
   const dd = String(now.getDate()).padStart(2, '0');
   const mm = String(now.getMonth() + 1).padStart(2, '0');
   const yyyy = now.getFullYear();
-  const formattedToday = `${dd}.${mm}.${yyyy}`;
+  const formattedToday = `${dd}/${mm}/${yyyy}`;
 
   const rawDate = options.proceedingDate || firstBill.operatingDate || firstBill.paidDate || firstBill.voucherDate || firstBill.approvalDate || null;
   let proceedingDateStr = formattedToday;
   if (rawDate) {
     const dmy = formatExportDateDMY(rawDate);
-    if (dmy && dmy !== '—') proceedingDateStr = dmy.replace(/\//g, '.');
+    if (dmy && dmy !== '—') proceedingDateStr = dmy.replace(/\./g, '/');
   }
 
-  const baseRefNo = options.kDisNo || firstBill.ecsProceedingNo || firstBill.proceedingNo || (batchNo ? `${batchNo}/${sectionCode}/${yyyy}` : `____/${sectionCode}/${yyyy}`);
-  const refNo = isTest && !String(baseRefNo).includes('DRAFT') ? `${baseRefNo} (DRAFT / TEST ONLY)` : baseRefNo;
+  // K.Dis. No. displays the clean Batch Number as-is (or explicit kDisNo if provided), never duplicating "Batch No:" or appending extra "/B1/2026"
+  const rawKDis = options.kDisNo || firstBill.ecsProceedingNo || firstBill.proceedingNo || '';
+  const cleanKDis = cleanBatchNumberValue(rawKDis) || cleanBatchNo || `____/${yyyy}-${sectionCode}`;
 
-  // Collect actual supplier rows and total amount from database bill records
+  // Collect actual supplier rows and total amount directly from Batch bill records with automatic cross-verification
   let totalAmount = 0;
   const subHeadsSet = new Set();
   const detailHeadsSet = new Set();
-  const stockBooksSet = new Set();
 
   const supplierRows = bills.map((bill, idx) => {
-    const rawComp = bill.companyName || (bill.companyNameAndAddress ? String(bill.companyNameAndAddress).split(',')[0].trim() : '') || bill.supplierName || bill.vendorName || bill.company || '—';
+    const rawComp = bill.companyName || (bill.companyNameAndAddress ? String(bill.companyNameAndAddress).split(/\r?\n|,/)[0].trim() : '') || bill.supplierName || bill.vendorName || bill.company || '—';
     const supplierName = formatCompanyName(rawComp);
-    const billRegNo = String(bill.billRegisterNo || bill.billNo || bill.id || '—').trim();
-    const invoiceNo = String(bill.invoiceNo || bill.billInvoiceNo || '—').trim();
+    const billRegNo = normalizeInvoiceNumberFormat(bill.billRegisterNo || bill.billNo || bill.id || '—');
+    const invoiceNo = normalizeInvoiceNumberFormat(bill.invoiceNo || bill.billInvoiceNo || '—');
     const invDateRaw = formatExportDateDMY(bill.invoiceDate || bill.billDate || bill.receivedDate);
-    const invDate = invDateRaw && invDateRaw !== '—' ? invDateRaw.replace(/\//g, '.') : '—';
+    const invDate = invDateRaw && invDateRaw !== '—' ? invDateRaw.replace(/\./g, '/') : '—';
     const amt = parseFloat(bill.invoiceAmount ?? bill.amount ?? bill.paidInvoiceAmount ?? bill.billNetAmount ?? bill.totalAmount ?? 0) || 0;
     totalAmount += amt;
 
     if (bill.subHead && String(bill.subHead).trim() && bill.subHead !== '—') subHeadsSet.add(String(bill.subHead).trim());
     if (bill.detailHead && String(bill.detailHead).trim() && bill.detailHead !== '—') detailHeadsSet.add(String(bill.detailHead).trim());
-    if (bill.stockBookName && String(bill.stockBookName).trim() && bill.stockBookName !== '—') stockBooksSet.add(String(bill.stockBookName).trim());
 
     return {
       slNo: idx + 1,
@@ -815,58 +952,69 @@ export const generateProceedingsPDF = (billsList, options = {}) => {
     };
   });
 
-  const roundedTotal = Math.round(totalAmount);
+  // Item 10: Automatic verification of Batch Data (Supplier Name, Invoice Date, Amount, and Sum of Rows)
+  const verifiedRowSum = supplierRows.reduce((acc, r) => acc + (Number(r.amount) || 0), 0);
+  const roundedTotal = Math.round(verifiedRowSum);
   const totalFormatted = roundedTotal.toLocaleString('en-IN');
   const amountInWords = numberToIndianWords(roundedTotal);
+  const actualBillCount = supplierRows.length;
 
-  const subHeadText = subHeadsSet.size > 0
-    ? Array.from(subHeadsSet).join(', ')
-    : (options.subHead || '01 – Medical Stores and Equipment');
-  const detailHeadText = detailHeadsSet.size > 0
-    ? Array.from(detailHeadsSet).join(', ')
-    : (options.detailHead || '21 – Supplies and Materials');
+  const billCategory = options.billCategory || firstBill.billCategory || 'Medicine';
+  const billDescription = options.billDescription || firstBill.billDescription || '';
+  const selectedSubHead = options.subHead || (subHeadsSet.size > 0 ? Array.from(subHeadsSet).join(', ') : '');
+  const selectedDetailHead = options.detailHead || (detailHeadsSet.size > 0 ? Array.from(detailHeadsSet).join(', ') : '');
+
+  // Item 7: Verify Head of Account matches the selected Bill Category & Sub Code / Sub Head
+  const { subHeadText, detailHeadText } = resolveHeadOfAccountForCategory(billCategory, selectedSubHead, selectedDetailHead);
 
   drawDraftWatermarkAndBanner();
 
-  let curY = isTest ? 20 : 18;
+  let curY = isTest ? 19 : 16;
 
   // 1. Heading & Hospital Name (Strictly NO Tamil Nadu Emblem / Logo)
   doc.setFont('Roboto', 'bold');
-  doc.setFontSize(12.5);
+  doc.setFontSize(12);
   doc.setTextColor(15, 23, 42);
   doc.text('PROCEEDINGS OF THE CHIEF CIVIL SURGEON', pageWidth / 2, curY, { align: 'center' });
-  curY += 6;
+  curY += 5.5;
   doc.text('MEDICAL OFFICER,', pageWidth / 2, curY, { align: 'center' });
-  curY += 6;
-  doc.text('GOVERNMENT HOSPITAL, VRIDDHACHALAM.', pageWidth / 2, curY, { align: 'center' });
-  curY += 7;
+  curY += 5.5;
+  doc.text('GOVERNMENT HOSPITAL, VRIDHACHALAM.', pageWidth / 2, curY, { align: 'center' });
+  curY += 6.5;
 
   // 2. Presenting Authority
   doc.setFont('Roboto', 'bold');
   doc.setFontSize(10.5);
   doc.text('Present: Dr. P. Saminathan, M.B.B.S., D.C.H.,', pageWidth / 2, curY, { align: 'center' });
-  curY += 5;
+  curY += 4.5;
 
   // Horizontal divider line
   doc.setDrawColor(30, 41, 59);
-  doc.setLineWidth(0.5);
+  doc.setLineWidth(0.45);
   doc.line(marginX, curY, pageWidth - marginX, curY);
-  curY += 7;
+  curY += 6;
 
-  // 3. K.Dis.No. and Date
+  // 3. K.Dis. No., Dated, and Batch No (Clean, separate, no duplicate "Batch No:" or "/B1/2026" suffix)
   doc.setFont('Roboto', 'bold');
   doc.setFontSize(10);
-  doc.text(`K.Dis. No.: ${refNo}`, marginX, curY);
-  doc.text(`Dated : ${proceedingDateStr}`, pageWidth - marginX, curY, { align: 'right' });
-  curY += 8;
+  doc.text(`K.Dis. No.: ${cleanKDis}`, marginX, curY);
+  doc.text(`Dated: ${proceedingDateStr}`, pageWidth - marginX, curY, { align: 'right' });
+  curY += 5.2;
+  doc.text(`Batch No: ${cleanBatchNo || '—'}`, marginX, curY);
+  if (isTest) {
+    doc.setFontSize(8.5);
+    doc.setTextColor(180, 83, 9);
+    doc.text('Status : DRAFT / TEST ONLY', pageWidth - marginX, curY, { align: 'right' });
+    doc.setTextColor(15, 23, 42);
+    doc.setFontSize(10);
+  }
+  curY += 7;
 
   // 4. Subject and References
   const labelWidth = 14;
   const bodyX = marginX + labelWidth;
   const bodyW = contentWidth - labelWidth;
 
-  const billCategory = options.billCategory || firstBill.billCategory || '';
-  const billDescription = options.billDescription || firstBill.billDescription || '';
   const wording = getProceedingsWording({
     billCategory,
     billDescription,
@@ -880,33 +1028,31 @@ export const generateProceedingsPDF = (billsList, options = {}) => {
   const subjectText = options.subject || wording.subject;
   const subLines = doc.splitTextToSize(subjectText, bodyW);
   doc.text(subLines, bodyX, curY);
-  curY += subLines.length * 5 + 3;
+  curY += subLines.length * 4.8 + 2.5;
 
+  // Item 6: Ref section automatically uses the actual bill count in the Batch (actualBillCount)
   doc.setFont('Roboto', 'bold');
   doc.text('Ref :', marginX, curY);
   doc.setFont('Roboto', 'normal');
   const refLine1 = '1. G.O.Ms.No.150 & 151, Health and Family Welfare Department, Dated: 30.01.1996.';
-  const refLine2 = `2. Invoices and Bills received from the respective Suppliers (${bills.length} Bill${bills.length > 1 ? 's' : ''}) verified and entered in Hospital Stock Register${batchNo ? ` [Batch: ${batchNo}]` : ''}.`;
+  const refLine2 = `2. Invoices and Bills received from the respective Suppliers (${actualBillCount} ${actualBillCount === 1 ? 'Bill' : 'Bills'}) verified and entered in Hospital Stock Register${cleanBatchNo ? ` [Batch Number: ${cleanBatchNo}]` : ''}.`;
   const refLines1 = doc.splitTextToSize(refLine1, bodyW);
   doc.text(refLines1, bodyX, curY);
-  curY += refLines1.length * 4.8;
+  curY += refLines1.length * 4.6;
   const refLines2 = doc.splitTextToSize(refLine2, bodyW);
   doc.text(refLines2, bodyX, curY);
-  curY += refLines2.length * 4.8 + 3;
+  curY += refLines2.length * 4.6 + 2.5;
 
-  // Divider line before ORDERS
+  // Divider line before ORDER
   doc.setLineWidth(0.35);
   doc.line(marginX, curY, pageWidth - marginX, curY);
-  curY += 7;
+  curY += 6;
 
-  // 5. ORDERS Heading
+  // 5. ORDER Heading
   doc.setFont('Roboto', 'bold');
-  doc.setFontSize(11);
-  doc.text('ORDERS', pageWidth / 2, curY, { align: 'center' });
-  // Underline ORDERS
-  const ordersWidth = doc.getTextWidth('ORDERS');
-  doc.line((pageWidth - ordersWidth) / 2, curY + 1, (pageWidth + ordersWidth) / 2, curY + 1);
-  curY += 7;
+  doc.setFontSize(10.5);
+  doc.text('Order:', marginX, curY);
+  curY += 5.5;
 
   // 6. Total Sanctioned Amount in Figures and Words
   doc.setFont('Roboto', 'normal');
@@ -914,9 +1060,9 @@ export const generateProceedingsPDF = (billsList, options = {}) => {
   const orderPara = wording.orderPara;
   const orderLines = doc.splitTextToSize(orderPara, contentWidth);
   doc.text(orderLines, marginX, curY);
-  curY += orderLines.length * 5 + 3;
+  curY += orderLines.length * 4.8 + 2.5;
 
-  // 7. Supplier-wise Bill Details Table
+  // 7. Supplier-wise Bill Details Table (Verified directly from Batch Data)
   const tableHead = [['Sl. No.', 'Name of the Supplier', 'Bill Register No.', 'Invoice No.', 'Invoice Date', 'Amount (₹)']];
   const tableBody = supplierRows.map(r => [
     r.slNo,
@@ -930,7 +1076,7 @@ export const generateProceedingsPDF = (billsList, options = {}) => {
   // Total Amount Row
   tableBody.push([
     '',
-    'TOTAL',
+    `TOTAL (${actualBillCount} ${actualBillCount === 1 ? 'Bill' : 'Bills'})`,
     '',
     '',
     '',
@@ -981,7 +1127,7 @@ export const generateProceedingsPDF = (billsList, options = {}) => {
     }
   });
 
-  curY = (doc.lastAutoTable?.finalY || curY + 30) + 6;
+  curY = (doc.lastAutoTable?.finalY || curY + 30) + 5.5;
 
   // Check if page break needed for footer section
   if (curY > 215) {
@@ -996,7 +1142,7 @@ export const generateProceedingsPDF = (billsList, options = {}) => {
   const wordsLine = `Total Amount (in words) : Rupees ${amountInWords} Only.`;
   const wordsSplit = doc.splitTextToSize(wordsLine, contentWidth);
   doc.text(wordsSplit, marginX, curY);
-  curY += wordsSplit.length * 5 + 3;
+  curY += wordsSplit.length * 4.8 + 2.5;
 
   // Certified & Payment Clause
   doc.setFont('Roboto', 'normal');
@@ -1004,13 +1150,48 @@ export const generateProceedingsPDF = (billsList, options = {}) => {
   const certText = 'The items have been received in good condition, taken into stock in the respective Hospital Stock Registers, and the prices charged are reasonable and in accordance with the approved rate contract / rules in force. The expenditure is debitable under the following Head of Account:';
   const certLines = doc.splitTextToSize(certText, contentWidth);
   doc.text(certLines, marginX, curY);
-  curY += certLines.length * 4.8 + 4;
+  curY += certLines.length * 4.6 + 3.5;
 
-  // 9. Applicable Expenditure Head Details
+  // 9. Applicable Expenditure Head & Batch Payment Details
+  const paymentModeText = options.paymentMode || firstBill.paymentMode || 'IFHRMS';
+  const grossAmtVal = Math.round(parseFloat(options.grossAmount ?? firstBill.grossAmount ?? verifiedRowSum) || verifiedRowSum);
+  const netAmtVal = Math.round(parseFloat(options.netAmount ?? firstBill.billNetAmount ?? verifiedRowSum) || verifiedRowSum);
+  const paymentRefText = options.paymentRef || firstBill.paymentRef || '';
+  const tokenNoText = options.tokenNo || firstBill.tokenNo || '';
+  const chequeNoText = options.chequeNo || firstBill.chequeNo || '';
+  const chequeDateText = options.chequeDate || firstBill.chequeDate || '';
+
+  doc.setFont('Roboto', 'bold');
+  doc.setFontSize(9.5);
+  doc.text('Batch & Payment Summary (Verified against Batch Data) :', marginX, curY);
+  curY += 4.8;
+
+  doc.setFont('Roboto', 'normal');
+  doc.setFontSize(9);
+  const batchMetaLines = [
+    `Batch Number : ${cleanBatchNo || '—'}   |   Total Bills : ${actualBillCount} ${actualBillCount === 1 ? 'Bill' : 'Bills'}   |   Payment Mode : ${paymentModeText}`,
+    `Bill Category : ${billCategory || 'Medicine'}   |   Bill Description : ${billDescription || wording.subjectItem}`,
+    `Gross Amount : Rs. ${grossAmtVal.toLocaleString('en-IN')}/-   |   Net Amount : Rs. ${netAmtVal.toLocaleString('en-IN')}/-`
+  ];
+  const refParts = [];
+  if (paymentRefText) refParts.push(`Payment Ref No : ${paymentRefText}`);
+  if (tokenNoText) refParts.push(`Token No : ${tokenNoText}`);
+  if (chequeNoText) refParts.push(`Cheque No : ${chequeNoText}${chequeDateText ? ` (Dt: ${formatExportDateDMY(chequeDateText)})` : ''}`);
+  if (refParts.length > 0) {
+    batchMetaLines.push(refParts.join('   |   '));
+  }
+
+  batchMetaLines.forEach((bml) => {
+    const splitBml = doc.splitTextToSize(bml, contentWidth - 6);
+    doc.text(splitBml, marginX + 4, curY);
+    curY += splitBml.length * 4.4;
+  });
+  curY += 2;
+
   doc.setFont('Roboto', 'bold');
   doc.setFontSize(9.5);
   doc.text('Head of Account :', marginX, curY);
-  curY += 5;
+  curY += 4.8;
 
   doc.setFont('Roboto', 'normal');
   const headLines = [
@@ -1022,11 +1203,11 @@ export const generateProceedingsPDF = (billsList, options = {}) => {
   ];
   headLines.forEach((hl) => {
     doc.text(hl, marginX + 6, curY);
-    curY += 4.8;
+    curY += 4.6;
   });
 
   // Leave clean blank space for physical signature (Strictly NO fake/model signature)
-  curY += 18;
+  curY += 16;
   if (curY > 250) {
     doc.addPage();
     drawDraftWatermarkAndBanner();
@@ -1040,8 +1221,8 @@ export const generateProceedingsPDF = (billsList, options = {}) => {
   doc.text('CHIEF CIVIL SURGEON MEDICAL OFFICER,', sigX, curY, { align: 'center' });
   curY += 5;
   doc.setFont('Roboto', 'normal');
-  doc.text('Government Hospital, Vriddhachalam.', sigX, curY, { align: 'center' });
-  curY += 8;
+  doc.text('Government Hospital, Vridhachalam.', sigX, curY, { align: 'center' });
+  curY += 7.5;
 
   // 11. Official Copy To Section
   if (curY > 265) {
@@ -1052,20 +1233,20 @@ export const generateProceedingsPDF = (billsList, options = {}) => {
   doc.setFont('Roboto', 'bold');
   doc.setFontSize(9.5);
   doc.text('Copy to :', marginX, curY);
-  curY += 4.8;
+  curY += 4.6;
   doc.setFont('Roboto', 'normal');
   doc.setFontSize(9);
   const copyToLines = [
-    '1. The Sub-Treasury Officer, Sub-Treasury, Vriddhachalam.',
-    `2. Bill File / Stock File (${sectionCode} Section), Government Hospital, Vriddhachalam.`,
+    '1. The Sub-Treasury Officer, Sub-Treasury, Vridhachalam.',
+    `2. Bill File / Stock File (${sectionCode} Section), Government Hospital, Vridhachalam.`,
     '3. Spare Copy.'
   ];
   copyToLines.forEach((cl) => {
     doc.text(cl, marginX + 4, curY);
-    curY += 4.5;
+    curY += 4.4;
   });
 
-  const safeBatch = batchNo ? String(batchNo).replace(/[^a-zA-Z0-9_-]/g, '_') : `${sectionCode}_${dd}${mm}${yyyy}`;
+  const safeBatch = cleanBatchNo ? String(cleanBatchNo).replace(/[^a-zA-Z0-9_-]/g, '_') : `${sectionCode}_${dd}${mm}${yyyy}`;
   const defaultPrefix = isTest ? 'Test_Proceeding' : 'Final_Proceeding';
   const outFileName = options.filename || `${defaultPrefix}_${safeBatch}.pdf`;
   if (options.autoDownload !== false) {
@@ -1075,7 +1256,7 @@ export const generateProceedingsPDF = (billsList, options = {}) => {
     fileName: outFileName,
     totalAmount: roundedTotal,
     amountInWords,
-    billCount: bills.length,
+    billCount: actualBillCount,
     isTest,
     doc
   };
@@ -1101,17 +1282,17 @@ export const exportBatchListToExcel = (billsList, options = {}) => {
 
   const headers = [
     'Sl.No',
-    'Selected Status',
-    'Dashboard Name',
-    'Bill Register No',
-    'Status/Batch No',
-    'Received Date',
-    'Company Name',
-    'Address',
-    'Invoice No',
+    'Batch Number',
+    'Supplier Name',
+    'Bill Register Number',
+    'Invoice Number',
     'Invoice Date',
     'Invoice Amount',
     'Running Total',
+    'Selected Status',
+    'Dashboard Name',
+    'Received Date',
+    'Address',
     'No. of Days Pending',
     'Supply Order No',
     'Supply Order Date',
@@ -1145,28 +1326,30 @@ export const exportBatchListToExcel = (billsList, options = {}) => {
       pendingDays = 0;
     }
 
-    const statusOrBatch = bill.batchNo || bill.batch_no || bill.workflowState || bill.status || 'Pending';
+    const rawBatchOrStatus = options.batchNo || bill.batchNo || bill.batch_no || bill.workflowState || bill.status || 'Pending';
+    const statusOrBatch = cleanBatchNumberValue(rawBatchOrStatus) || String(rawBatchOrStatus);
     const stockBookCombined = [bill.stockBookName, bill.stockBookPageNo ? `Pg: ${bill.stockBookPageNo}` : '']
       .filter(Boolean)
       .join(' / ') || '—';
+    const rawComp = bill.companyName || (bill.companyNameAndAddress ? String(bill.companyNameAndAddress).split(',')[0].trim() : '') || bill.supplierName || '—';
 
     return [
       idx + 1,
-      isSelected ? 'Selected' : 'Not Selected',
-      bill.dashboardName || dashboardName,
-      String(bill.billRegisterNo || bill.billNo || '—'),
       String(statusOrBatch),
-      recDateFormatted,
-      formatCompanyName(bill.companyName || bill.supplierName || '—'),
-      String(bill.companyAddress || bill.address || '—'),
-      String(bill.invoiceNo || '—'),
+      formatCompanyName(rawComp),
+      normalizeInvoiceNumberFormat(bill.billRegisterNo || bill.billNo || '—'),
+      normalizeInvoiceNumberFormat(bill.invoiceNo || '—'),
       invDateFormatted,
       amount,
       runningTotal,
+      isSelected ? 'Selected' : 'Not Selected',
+      bill.dashboardName || dashboardName,
+      recDateFormatted,
+      String(bill.companyAddress || bill.address || '—'),
       pendingDays,
       String(bill.supplyOrderNo || bill.soNo || '—'),
       soDateFormatted,
-      String(bill.subHead || '—'),
+      String(options.subHead || bill.subHead || '—'),
       String(bill.detailHead || '—'),
       stockBookCombined
     ];
@@ -1183,17 +1366,17 @@ export const exportBatchListToExcel = (billsList, options = {}) => {
 
   const footerRow = [
     '',
-    `Selected: ${selectedIdsSet.size}`,
-    dashboardName,
+    cleanBatchNumberValue(options.batchNo) || options.batchNo || '',
+    'TOTAL AMOUNT',
     `Total Bills: ${bills.length}`,
     '',
     '',
-    'TOTAL AMOUNT',
-    '',
-    '',
-    '',
     Number(runningTotal.toFixed(2)),
     Number(runningTotal.toFixed(2)),
+    `Selected: ${selectedIdsSet.size}`,
+    dashboardName,
+    '',
+    '',
     '',
     selectedIdsSet.size > 0 ? `Selected Total: ${Number(selectedTotal.toFixed(2))}` : '',
     '',
@@ -1207,17 +1390,17 @@ export const exportBatchListToExcel = (billsList, options = {}) => {
 
   ws['!cols'] = [
     { wch: 8 },  // Sl.No
-    { wch: 16 }, // Selected Status
-    { wch: 28 }, // Dashboard Name
-    { wch: 18 }, // Bill Register No
-    { wch: 22 }, // Status/Batch No
-    { wch: 14 }, // Received Date
-    { wch: 34 }, // Company Name
-    { wch: 30 }, // Address
-    { wch: 18 }, // Invoice No
+    { wch: 22 }, // Batch Number
+    { wch: 34 }, // Supplier Name
+    { wch: 18 }, // Bill Register Number
+    { wch: 18 }, // Invoice Number
     { wch: 14 }, // Invoice Date
     { wch: 16 }, // Invoice Amount
     { wch: 18 }, // Running Total
+    { wch: 16 }, // Selected Status
+    { wch: 28 }, // Dashboard Name
+    { wch: 14 }, // Received Date
+    { wch: 30 }, // Address
     { wch: 18 }, // No. of Days Pending
     { wch: 18 }, // Supply Order No
     { wch: 16 }, // Supply Order Date

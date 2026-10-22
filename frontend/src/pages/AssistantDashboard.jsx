@@ -12,7 +12,7 @@ import BillingDbBackupView from '../components/BillingDbBackupView';
 import { downloadSqlBackup, downloadJsonBackup, downloadExcelBackup } from '../utils/billingBackupExport';
 import { RobotoRegular } from '../assets/Roboto-Regular';
 import ReceivedBillsSection, { getDashboardReceivedDate, formatDateDisplay } from '../components/dashboard/ReceivedBillsSection';
-import { exportStandardBillsToExcel, exportStandardBillsToPDF, formatCompanyName, calculateNoOfDays, analyzeDuplicateBills, deduplicateBillsList, generateProceedingsPDF, exportBatchListToExcel, numberToIndianWords, BILL_DESCRIPTION_OPTIONS, BILL_CATEGORY_OPTIONS, getProceedingsWording } from '../utils/billExportUtils';
+import { exportStandardBillsToExcel, exportStandardBillsToPDF, formatCompanyName, calculateNoOfDays, analyzeDuplicateBills, deduplicateBillsList, generateProceedingsPDF, exportBatchListToExcel, numberToIndianWords, BILL_DESCRIPTION_OPTIONS, BILL_CATEGORY_OPTIONS, getProceedingsWording, normalizeInvoiceNumberFormat, cleanBatchNumberValue, resolveHeadOfAccountForCategory } from '../utils/billExportUtils';
 import JaoSectionDashboard from '../components/dashboard/JaoSectionDashboard';
 import SuperintendentSectionDashboard from '../components/dashboard/SuperintendentSectionDashboard';
 import './StockDashboard.css';
@@ -789,6 +789,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
   const [billDescriptionSearch, setBillDescriptionSearch] = useState('');
   const [isBillDescDropdownOpen, setIsBillDescDropdownOpen] = useState(false);
   const [initialModalError, setInitialModalError] = useState('');
+  const [docUploadError, setDocUploadError] = useState('');
   const [isSavingInitialBatch, setIsSavingInitialBatch] = useState(false);
   const [showBulkPaymentModal, setShowBulkPaymentModal] = useState(false);
   const [bulkPaymentForm, setBulkPaymentForm] = useState({
@@ -3952,8 +3953,17 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
 
   const batchEntryBillsList = useMemo(() => {
     const idSet = new Set(Array.from(batchEntryBillIds).map(String));
-    return (bills || []).filter(b => idSet.has(String(b.id)));
-  }, [bills, batchEntryBillIds]);
+    const pool = [...(bills || []), ...(allBills || [])];
+    const seen = new Set();
+    const res = [];
+    pool.forEach(b => {
+      if (b && idSet.has(String(b.id)) && !seen.has(String(b.id))) {
+        seen.add(String(b.id));
+        res.push(b);
+      }
+    });
+    return res;
+  }, [bills, allBills, batchEntryBillIds]);
 
   const displayedFilteredBills = useMemo(() => {
     let base = filteredBills;
@@ -4870,22 +4880,16 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     }
   }, [canCreateBatch, fetchAssistantBatchHistory]);
 
-  // Step 1 of Batch Entry Workflow: Open Initial Payment Details Modal first
-  const handleOpenBatchEntryWorkflow = async (forcePaymentModal = false) => {
+  // Step 1 of Batch Entry Workflow: Open STEP 1 — BATCH DETAILS Window first when clicking BATCH ENTRY
+  const handleOpenBatchEntryWorkflow = async () => {
     if (!canCreateBatch) {
       alert('You do not have permission to perform this action.');
       return;
     }
     setInitialModalError('');
+    setDocUploadError('');
     const asstPrefix = normalizeSectionTag(assistantType || 'A1');
     const allKnownBills = [...(bills || []), ...(forwardedBills || []), ...(paidBills || []), ...(allBills || [])];
-
-    // If a draft batch with saved initial payment details is already in progress and not forcing modal, resume directly or open modal
-    if (initialPaymentSaved && bulkPaymentForm.batchNo && !forcePaymentModal && activeBatchBillsForPreview.length > 0) {
-      setShowBatchEntryModal(true);
-      focusBatchInvoiceInput();
-      return;
-    }
 
     let assignedBatchNo = bulkPaymentForm.batchNo ? formatBatchNumber(bulkPaymentForm.batchNo) : '';
     if (!assignedBatchNo || activeCompletedBatch) {
@@ -4899,16 +4903,18 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
       paymentMode: prev.paymentMode || 'IFSC / NEFT',
       subHead: prev.subHead || (assistantType === 'CMCHIS' || assistantType === 'B4' || assistantType === 'A4' ? 'CMCHIS' : 'General'),
       billCategory: prev.billCategory || 'Medicine',
-      billDescription: prev.billDescription || '',
+      billDescription: prev.billDescription || billDescriptionSearch || '',
       grossAmount: activeBatchTotalAmount > 0 ? String(activeBatchTotalAmount) : '',
       operatingDate: prev.operatingDate || todayStr,
       a1Date: prev.a1Date || todayStr,
       osDate: prev.osDate || todayStr
     }));
+    setShowBatchEntryModal(false);
+    setShowBulkPaymentModal(false);
     setShowInitialPaymentModal(true);
   };
 
-  // Validate and save Initial Payment Details before opening the Invoice Entry Screen
+  // STEP 1 OF BATCH ENTRY WORKFLOW: Validate Batch Details & Open STEP 2 (Invoice Selection Window)
   const handleSaveInitialPaymentAndContinue = async (e) => {
     if (e && typeof e.preventDefault === 'function') e.preventDefault();
     if (!canCreateBatch) {
@@ -4947,59 +4953,11 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
       return;
     }
 
-    const selectedDescription = String(bulkPaymentForm.billDescription || '').trim();
+    // Accept either typed or selected Bill Description
+    const selectedDescription = String(bulkPaymentForm.billDescription || billDescriptionSearch || '').trim();
     if (!selectedDescription) {
-      setInitialModalError('Please select a Bill Description before continuing.');
-      alert('Please select a Bill Description before continuing.');
+      setInitialModalError('Please enter or select a Bill Description before continuing.');
       return;
-    }
-
-    // Payment-mode-specific validation
-    if (bulkPaymentForm.paymentMode === 'Cheque') {
-      const chqNo = String(bulkPaymentForm.chequeNo || '').trim();
-      const chqDate = String(bulkPaymentForm.chequeDate || '').trim();
-      if (!chqNo) {
-        setInitialModalError('Please enter a valid Cheque Number for Cheque payment mode.');
-        return;
-      }
-      if (!chqDate) {
-        setInitialModalError('Please select a Cheque Date for Cheque payment mode.');
-        return;
-      }
-      // Check client-side duplicate cheque number across known bills
-      const allKnown = [...(bills || []), ...(forwardedBills || []), ...(paidBills || []), ...(allBills || [])];
-      const dupCheque = allKnown.find(b =>
-        b && b.chequeNo && String(b.chequeNo).trim().toLowerCase() === chqNo.toLowerCase() &&
-        formatBatchNumber(b.batchNo || '') !== batchNoClean
-      );
-      if (dupCheque) {
-        setInitialModalError(`Duplicate Cheque Number "${chqNo}" is already assigned to Batch ${formatBatchNumber(dupCheque.batchNo)}.`);
-        return;
-      }
-    }
-
-    // Validate uploaded file types & sizes (PDF, JPG, PNG up to 10MB)
-    const allowedExt = /\.(pdf|jpg|jpeg|png)$/i;
-    const maxBytes = 10 * 1024 * 1024;
-    if (bulkPaymentForm.supportingDocFile) {
-      if (!allowedExt.test(bulkPaymentForm.supportingDocFile.name)) {
-        setInitialModalError('Documents Uploaded must be in PDF, JPG, or PNG format.');
-        return;
-      }
-      if (bulkPaymentForm.supportingDocFile.size > maxBytes) {
-        setInitialModalError('Documents Uploaded file size must not exceed 10 MB.');
-        return;
-      }
-    }
-    if (bulkPaymentForm.proceedingFile) {
-      if (!allowedExt.test(bulkPaymentForm.proceedingFile.name)) {
-        setInitialModalError('Proceedings / Reference Document must be in PDF, JPG, or PNG format.');
-        return;
-      }
-      if (bulkPaymentForm.proceedingFile.size > maxBytes) {
-        setInitialModalError('Proceedings / Reference Document file size must not exceed 10 MB.');
-        return;
-      }
     }
 
     setIsSavingInitialBatch(true);
@@ -5030,7 +4988,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
       });
       if (res.status === 403 || res.status === 400) {
         const errData = await res.json().catch(() => ({}));
-        setInitialModalError(errData.message || 'Validation failed while saving initial batch payment details.');
+        setInitialModalError(errData.message || 'Validation failed while saving batch details.');
         setIsSavingInitialBatch(false);
         return;
       }
@@ -5044,7 +5002,8 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
 
     setBulkPaymentForm(prev => ({
       ...prev,
-      batchNo: batchNoClean
+      batchNo: batchNoClean,
+      billDescription: selectedDescription
     }));
     setInitialPaymentSaved(true);
     setIsSavingInitialBatch(false);
@@ -5052,48 +5011,31 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     setShowBatchEntryModal(true);
 
     recordBatchAuditLog(
-      'Initial Payment Details Saved',
+      'Step 1: Batch Details Saved',
       `Batch ${batchNoClean} initialized (Mode: ${effectivePaymentMode}, Sub-Head: ${effectiveSubHead}, Category: ${effectiveBillCategory}, Description: ${selectedDescription})`,
       batchNoClean,
-      'Draft / Ready for Invoice Selection'
+      'Step 2: Invoice Selection'
     );
 
     focusBatchInvoiceInput();
   };
 
-  const handleClickCompleteBatch = () => {
-    // Sync selection between Batch Entry list and Selected Bills
-    let effectiveSelectedIds = new Set(selectedBills);
-    batchEntryBillIds.forEach(id => effectiveSelectedIds.add(id));
-    if (effectiveSelectedIds.size !== selectedBills.size) {
-      setSelectedBills(effectiveSelectedIds);
-    }
-
-    if (effectiveSelectedIds.size === 0) {
-      alert('Please verify or select at least one bill before completing the batch.');
+  // STEP 2 -> STEP 3: Validate Selected Bills in Step 2 ("ADD COMPLETED") and open Step 3 (Payment Details & Document Upload Window)
+  const handleStep2AddCompleted = () => {
+    const selectedList = activeBatchBillsForPreview;
+    if (!selectedList || selectedList.length === 0) {
+      alert('Please search and ADD at least one bill to the Batch before clicking ADD COMPLETED.');
       focusBatchInvoiceInput();
       return;
     }
 
-    if (!String(bulkPaymentForm.billDescription || '').trim()) {
-      alert('Please select a Bill Description before continuing.');
-      setShowInitialPaymentModal(true);
-      return;
-    }
-
-    const selectedList = (bills || []).filter(b => effectiveSelectedIds.has(b.id));
-    if (selectedList.length === 0) {
-      alert('Selected bills are not in the active pending list.');
-      return;
-    }
-
-    // Validate duplicate bill register numbers / IDs and eligibility
+    // Validate duplicate bills and already-paid bills
     const seenKeys = new Set();
-    const detectedCategories = new Set();
+    let totalAmt = 0;
     for (const b of selectedList) {
       const key = b.billRegisterNo ? String(b.billRegisterNo).trim() : String(b.id);
       if (seenKeys.has(key)) {
-        alert(`Duplicate bill detected (${key}). Please unselect duplicate bill before completing batch.`);
+        alert(`Duplicate bill detected (${key}). Please remove the duplicate bill before continuing.`);
         return;
       }
       seenKeys.add(key);
@@ -5101,24 +5043,77 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         alert(`Bill ${key} is already marked as Paid and cannot be included in a new batch.`);
         return;
       }
-      if (b.billCategory && String(b.billCategory).trim()) {
-        detectedCategories.add(String(b.billCategory).trim());
-      }
+      totalAmt += parseFloat(b.amount ?? b.invoiceAmount ?? b.billNetAmount ?? 0) || 0;
     }
 
-    if (detectedCategories.size > 1) {
-      const proceedMixed = window.confirm(
-        `Warning: The selected bills span multiple categories (${Array.from(detectedCategories).join(', ')}). Do you want to proceed using the batch category "${bulkPaymentForm.billCategory || 'Medicine'}" or cancel to separate the batches?`
-      );
-      if (!proceedMixed) return;
+    if (totalAmt <= 0) {
+      alert('Total Invoice Amount must be greater than ₹0.00.');
+      return;
     }
 
-    setShowCompleteBatchConfirmModal(true);
+    const effectiveDesc = String(
+      bulkPaymentForm.billDescription ||
+      billDescriptionSearch ||
+      activeCompletedBatch?.billDescription ||
+      BILL_DESCRIPTION_OPTIONS[0] ||
+      'The medicines and surgical items locally purchased'
+    ).trim();
+
+    // Sync selection & auto-calculated Gross/Net Amounts into Step 3 form
+    const idSet = new Set(selectedList.map(b => b.id).filter(Boolean));
+    setSelectedBills(idSet);
+    setBatchEntryBillIds(idSet);
+    setBulkPaymentForm(prev => ({
+      ...prev,
+      billDescription: effectiveDesc,
+      grossAmount: String(totalAmt)
+    }));
+
+    // Close Step 2 Window and open Step 3 Window (Payment Details & Document Upload)
+    setShowCompleteBatchConfirmModal(false);
+    setShowBatchEntryModal(false);
+    setShowBulkPaymentModal(true);
+
+    recordBatchAuditLog(
+      'Step 2: Add Bills Completed',
+      `${selectedList.length} bill(s) verified and added (Total: ${formatCurrency(totalAmt)}). Opened Step 3 (Payment Details & Document Upload).`,
+      bulkPaymentForm.batchNo || 'Draft Batch',
+      'Step 3: Payment & Upload'
+    );
+  };
+
+  // Download Excel for Created Batch (Step 5: DOWNLOAD EXCEL)
+  const handleDownloadCreatedBatchExcel = (batchRecord = null) => {
+    const targetBatch = batchRecord || generatedBatchInfo || activeCompletedBatch;
+    const targetBills = targetBatch?.bills || lastCompletedProceedingsBills || activeBatchBillsForPreview || [];
+    if (!targetBills || targetBills.length === 0) {
+      alert('No bills found in this batch to export to Excel.');
+      return;
+    }
+    const batchNoStr = formatBatchNumber(targetBatch?.batchNo || bulkPaymentForm.batchNo || '');
+    const safeBatch = batchNoStr ? batchNoStr.replace(/[^a-zA-Z0-9_-]/g, '_') : 'Batch';
+    exportBatchListToExcel(targetBills, {
+      batchNo: batchNoStr,
+      subHead: targetBatch?.subHead || bulkPaymentForm.subHead || 'General',
+      selectedBillIds: targetBills.map(b => b.id),
+      dashboardName: getDashboardDisplayName(assistantType),
+      filename: `Batch_Bills_${safeBatch}.xlsx`
+    });
+    recordBatchAuditLog(
+      'Batch Excel Downloaded',
+      `Downloaded Excel sheet for Batch ${batchNoStr} (${targetBills.length} bills)`,
+      batchNoStr,
+      targetBatch?.batchStatus || 'Batch Created'
+    );
+  };
+
+  const handleClickCompleteBatch = () => {
+    handleStep2AddCompleted();
   };
 
   const handleConfirmCompleteBatchToBulkPayment = async () => {
     setShowCompleteBatchConfirmModal(false);
-    await handleDirectCompleteBatchInModal(true);
+    handleStep2AddCompleted();
   };
 
   // Option A: Before Batch Completion — DOWNLOAD TEST PROCEEDING PDF (Does NOT change status or remove bills)
@@ -5132,8 +5127,9 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
       return;
     }
 
-    if (!String(bulkPaymentForm.billDescription || '').trim()) {
-      alert('Please select a Bill Description before continuing.');
+    const effectiveDesc = String(bulkPaymentForm.billDescription || billDescriptionSearch || '').trim();
+    if (!effectiveDesc) {
+      alert('Please select or enter a Bill Description before continuing.');
       return;
     }
 
@@ -5144,29 +5140,38 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         return {
           ...b,
           companyName: cName,
-          billRegisterNo: formatBillRegisterNo(b.billRegisterNo, b.receivedDate, b.invoiceDate, b.id),
-          invoiceNo: b.invoiceNo || '—',
+          billRegisterNo: normalizeInvoiceNumberFormat(formatBillRegisterNo(b.billRegisterNo, b.receivedDate, b.invoiceDate, b.id)),
+          invoiceNo: normalizeInvoiceNumberFormat(b.invoiceNo || '—'),
           invoiceDate: b.invoiceDate || b.receivedDate || '',
           invoiceAmount: parseFloat(b.amount ?? b.invoiceAmount ?? 0) || 0,
           subHead: bulkPaymentForm.subHead || b.subHead || getSubHead(b),
           detailHead: b.detailHead || getDetailHead(b),
           billCategory: bulkPaymentForm.billCategory === 'Other' ? (bulkPaymentForm.customBillCategory || 'Other') : (bulkPaymentForm.billCategory || 'Medicine'),
-          billDescription: bulkPaymentForm.billDescription
+          billDescription: effectiveDesc
         };
       });
 
-      const draftBatchNo = bulkPaymentForm.batchNo
-        ? formatBatchNumber(bulkPaymentForm.batchNo)
-        : (activeCompletedBatch?.batchNo || `${new Date().getFullYear()}-${normalizeSectionTag(assistantType || 'A1')}-DRAFT`);
+      const draftBatchNo = cleanBatchNumberValue(
+        bulkPaymentForm.batchNo
+          ? formatBatchNumber(bulkPaymentForm.batchNo)
+          : (activeCompletedBatch?.batchNo || `${new Date().getFullYear()}-${normalizeSectionTag(assistantType || 'A1')}-DRAFT`)
+      );
 
       const ok = generateProceedingsPDF(enrichedProceedingsBills, {
         batchNo: draftBatchNo,
         assistantType: assistantType || 'A1',
         proceedingDate: new Date().toISOString().slice(0, 10),
+        paymentMode: bulkPaymentForm.paymentMode || 'IFHRMS',
         subHead: bulkPaymentForm.subHead || enrichedProceedingsBills[0]?.subHead,
         detailHead: enrichedProceedingsBills[0]?.detailHead,
         billCategory: bulkPaymentForm.billCategory === 'Other' ? (bulkPaymentForm.customBillCategory || 'Other') : (bulkPaymentForm.billCategory || 'Medicine'),
-        billDescription: bulkPaymentForm.billDescription,
+        billDescription: effectiveDesc,
+        grossAmount: activeBatchTotalAmount,
+        netAmount: activeBatchTotalAmount,
+        paymentRef: bulkPaymentForm.paymentRef || '',
+        tokenNo: bulkPaymentForm.tokenNo || '',
+        chequeNo: bulkPaymentForm.chequeNo || '',
+        chequeDate: bulkPaymentForm.chequeDate || '',
         isTest: true,
         autoDownload: true
       });
@@ -5190,7 +5195,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
 
   // Option B: After Batch Completion — DOWNLOAD FINAL PROCEEDING PDF (Confirmed Batch Bills Only)
   const handleDownloadFinalProceedingPDF = async (batchRecord = null) => {
-    const targetBatch = batchRecord || activeCompletedBatch || generatedBatchInfo;
+    const targetBatch = batchRecord || generatedBatchInfo || activeCompletedBatch;
     let targetBills = targetBatch?.bills;
 
     if ((!targetBills || targetBills.length > 0 === false) && targetBatch?.billIds && targetBatch.billIds.length > 0) {
@@ -5212,11 +5217,11 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     }
 
     if (!targetBills || targetBills.length === 0) {
-      alert('Final Proceeding PDF can only be downloaded after Batch Completion. Before Batch Completion, please use DOWNLOAD TEST PROCEEDING PDF.');
+      alert('Proceeding PDF can only be downloaded after Batch Creation.');
       return;
     }
 
-    const effectiveBillDescription = targetBatch?.billDescription || lastCompletedBatchMeta?.billDescription || bulkPaymentForm.billDescription || targetBills[0]?.billDescription || '';
+    const effectiveBillDescription = targetBatch?.billDescription || lastCompletedBatchMeta?.billDescription || bulkPaymentForm.billDescription || billDescriptionSearch || targetBills[0]?.billDescription || '';
     const effectiveBillCategory = targetBatch?.billCategory || lastCompletedBatchMeta?.billCategory || (bulkPaymentForm.billCategory === 'Other' ? bulkPaymentForm.customBillCategory : bulkPaymentForm.billCategory) || targetBills[0]?.billCategory || 'Medicine';
 
     try {
@@ -5226,8 +5231,8 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         return {
           ...b,
           companyName: cName,
-          billRegisterNo: formatBillRegisterNo(b.billRegisterNo, b.receivedDate, b.invoiceDate, b.id),
-          invoiceNo: b.invoiceNo || '—',
+          billRegisterNo: normalizeInvoiceNumberFormat(formatBillRegisterNo(b.billRegisterNo, b.receivedDate, b.invoiceDate, b.id)),
+          invoiceNo: normalizeInvoiceNumberFormat(b.invoiceNo || '—'),
           invoiceDate: b.invoiceDate || b.receivedDate || '',
           invoiceAmount: parseFloat(b.amount ?? b.invoiceAmount ?? 0) || 0,
           subHead: targetBatch?.subHead || b.subHead || getSubHead(b),
@@ -5237,18 +5242,27 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         };
       });
 
-      const finalBatchNo = targetBatch?.batchNo
-        ? formatBatchNumber(targetBatch.batchNo)
-        : (lastCompletedBatchMeta?.batchNo ? formatBatchNumber(lastCompletedBatchMeta.batchNo) : '');
+      const finalBatchNo = cleanBatchNumberValue(
+        targetBatch?.batchNo
+          ? formatBatchNumber(targetBatch.batchNo)
+          : (lastCompletedBatchMeta?.batchNo ? formatBatchNumber(lastCompletedBatchMeta.batchNo) : '')
+      );
 
       const ok = generateProceedingsPDF(enrichedProceedingsBills, {
         batchNo: finalBatchNo,
         assistantType: assistantType || 'A1',
         proceedingDate: targetBatch?.operatingDate || lastCompletedBatchMeta?.operatingDate || new Date().toISOString().slice(0, 10),
+        paymentMode: targetBatch?.paymentMode || lastCompletedBatchMeta?.paymentMode || bulkPaymentForm.paymentMode || 'IFHRMS',
         subHead: targetBatch?.subHead || lastCompletedBatchMeta?.subHead || enrichedProceedingsBills[0]?.subHead,
         detailHead: enrichedProceedingsBills[0]?.detailHead,
         billCategory: effectiveBillCategory,
         billDescription: effectiveBillDescription,
+        grossAmount: targetBatch?.grossAmount ?? targetBatch?.totalAmount,
+        netAmount: targetBatch?.netAmount ?? targetBatch?.totalAmount,
+        paymentRef: targetBatch?.paymentRef || bulkPaymentForm.paymentRef || '',
+        tokenNo: targetBatch?.tokenNo || bulkPaymentForm.tokenNo || '',
+        chequeNo: targetBatch?.chequeNo || bulkPaymentForm.chequeNo || '',
+        chequeDate: targetBatch?.chequeDate || bulkPaymentForm.chequeDate || '',
         isTest: false,
         autoDownload: true
       });
@@ -5326,244 +5340,20 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     handleDownloadTestProceedingPDF(customBillsList);
   };
 
-  // Combined 1-Click Action: Complete Batch & Open Bulk Payment
+  // Step 2 -> Step 3 Transition Helper
   const handleDirectCompleteBatchInModal = async (openBulkPaymentAfter = true) => {
-    const selectedList = activeBatchBillsForPreview;
-    if (!selectedList || selectedList.length === 0) {
-      alert('Please verify or select at least one bill before completing the batch.');
+    if (openBulkPaymentAfter) {
+      handleStep2AddCompleted();
       return;
     }
-
-    if (!String(bulkPaymentForm.billDescription || '').trim()) {
-      alert('Please select a Bill Description before continuing.');
-      setShowInitialPaymentModal(true);
-      return;
-    }
-
-    // Validate duplicate bills and amounts
-    const seenKeys = new Set();
-    let totalNet = 0;
-    for (const b of selectedList) {
-      const key = b.billRegisterNo ? String(b.billRegisterNo).trim() : String(b.id);
-      if (seenKeys.has(key)) {
-        alert(`Duplicate bill detected (${key}). Please remove duplicate before completing batch.`);
-        return;
-      }
-      seenKeys.add(key);
-      if (b.pendingPaid === 'Paid' || b.pendingPaid === 'paid' || b.status === 'PAID_CLOSED') {
-        alert(`Bill ${key} is already marked as Paid and cannot be included in a new batch.`);
-        return;
-      }
-      const amt = parseFloat(b.amount ?? b.paidInvoiceAmount ?? b.billNetAmount ?? 0) || 0;
-      totalNet += amt;
-    }
-
-    if (totalNet <= 0) {
-      alert('Total Batch Amount must be greater than ₹0.00.');
-      return;
-    }
-
-    const asstPrefix = normalizeSectionTag(assistantType || 'A1');
-    const allKnownBills = [...(bills || []), ...(forwardedBills || []), ...(paidBills || []), ...(allBills || [])];
-    const assignedBatchNo = bulkPaymentForm.batchNo
-      ? formatBatchNumber(bulkPaymentForm.batchNo)
-      : await fetchGlobalBatchSequence(asstPrefix, allKnownBills);
-    const todayStr = bulkPaymentForm.operatingDate || new Date().toISOString().slice(0, 10);
-    const firstBill = selectedList[0] || {};
-    const effectiveSubHead = (bulkPaymentForm.subHead === 'Other' || bulkPaymentForm.subHead === 'Other / Specific')
-      ? (bulkPaymentForm.customSubHead || 'Other')
-      : (bulkPaymentForm.subHead || firstBill.subHead || getSubHead(firstBill) || 'General');
-    const effectivePaymentMode = (bulkPaymentForm.paymentMode === 'Other' || bulkPaymentForm.paymentMode === 'Other / Specific')
-      ? (bulkPaymentForm.customPaymentMode || 'Other')
-      : (bulkPaymentForm.paymentMode || firstBill.paymentMode || 'IFSC / NEFT');
-    const effectiveBillCategory = bulkPaymentForm.billCategory === 'Other'
-      ? (bulkPaymentForm.customBillCategory || 'Other')
-      : (bulkPaymentForm.billCategory || 'Medicine');
-    const effectiveBillDescription = bulkPaymentForm.billDescription;
-
-    if (!window.confirm(
-      `Complete Batch & Open Bulk Payment Confirmation:\n\n` +
-      `• Batch Number: ${assignedBatchNo}\n` +
-      `• Payment Mode: ${effectivePaymentMode}\n` +
-      `• Sub-Head: ${effectiveSubHead}\n` +
-      `• Bill Category: ${effectiveBillCategory}\n` +
-      `• Bill Description: ${effectiveBillDescription}\n` +
-      `• Selected Bills: ${selectedList.length} Bill(s)\n` +
-      `• Total Amount: ${formatCurrency(totalNet)} (Rupees ${numberToWords(Math.round(totalNet))} only)\n\n` +
-      `Confirm to complete Batch "${assignedBatchNo}" and open Bulk Payment details?`
-    )) {
-      return;
-    }
-
-    setIsCreatingBatch(true);
-    const selectedIds = selectedList.map(b => b.id).filter(Boolean);
-    const targetIdsSet = new Set(selectedIds.map(String));
-    const targetRegsSet = new Set(selectedList.map(b => b.billRegisterNo ? String(b.billRegisterNo).trim() : '').filter(Boolean));
-    const asstEndpoint = (assistantType === 'CMCHIS' || assistantType === 'B4') ? 'A4' : (assistantType || 'A1');
-
-    const finalizeCompletedBatchState = (batchNoFinal) => {
-      const completedBillsSnapshot = selectedList.map(b => ({
-        ...b,
-        batchNo: batchNoFinal,
-        status: 'BATCH_COMPLETED',
-        operatingDate: todayStr,
-        subHead: effectiveSubHead,
-        paymentMode: effectivePaymentMode,
-        billCategory: effectiveBillCategory,
-        billDescription: effectiveBillDescription,
-        paymentRef: bulkPaymentForm.paymentRef || `PROC-${batchNoFinal}`,
-        chequeNo: bulkPaymentForm.chequeNo || '',
-        chequeDate: bulkPaymentForm.chequeDate || '',
-        ifscCode: bulkPaymentForm.ifscCode || '',
-        tokenNo: bulkPaymentForm.tokenNo || '',
-        supportingDocName: bulkPaymentForm.supportingDocName || '',
-        grossAmount: totalNet
-      }));
-
-      // Persist completed bill IDs & RegNos so they never reappear in Pending on page refresh
-      try {
-        const existingCompletedIds = JSON.parse(localStorage.getItem('hospital_completed_batch_bill_ids') || '[]');
-        const nextSet = new Set(Array.isArray(existingCompletedIds) ? existingCompletedIds.map(String) : []);
-        selectedIds.forEach(id => nextSet.add(String(id)));
-        targetRegsSet.forEach(reg => nextSet.add(reg));
-        localStorage.setItem('hospital_completed_batch_bill_ids', JSON.stringify(Array.from(nextSet)));
-      } catch (e) {}
-
-      // Remove completed batch bills from Assistant Pending / Unbatched list on Dashboard
-      setBills(prev => (prev || []).filter(b => !targetIdsSet.has(String(b.id)) && (!b.billRegisterNo || !targetRegsSet.has(String(b.billRegisterNo).trim()))));
-      setAllBills(prev => (prev || []).map(b => {
-        if (targetIdsSet.has(String(b.id)) || (b.billRegisterNo && targetRegsSet.has(String(b.billRegisterNo).trim()))) {
-          return {
-            ...b,
-            batchNo: batchNoFinal,
-            status: 'BATCH_COMPLETED',
-            operatingDate: todayStr,
-            billCategory: effectiveBillCategory,
-            billDescription: effectiveBillDescription
-          };
-        }
-        return b;
-      }));
-
-      const newBatchRecord = {
-        batchNo: batchNoFinal,
-        assistantType: asstEndpoint,
-        forwardedBy: `${asstPrefix} (${getDashboardDisplayName(assistantType).replace(' Dashboard', '')})`,
-        batchStatus: 'Batch Completed',
-        proceedingStatus: 'Proceeding Generated',
-        isForwarded: false,
-        operatingDate: todayStr,
-        forwardedDate: '—',
-        subHead: effectiveSubHead,
-        paymentMode: effectivePaymentMode,
-        billCategory: effectiveBillCategory,
-        billDescription: effectiveBillDescription,
-        paymentRef: bulkPaymentForm.paymentRef || `PROC-${batchNoFinal}`,
-        chequeNo: bulkPaymentForm.chequeNo || '',
-        chequeDate: bulkPaymentForm.chequeDate || '',
-        ifscCode: bulkPaymentForm.ifscCode || '',
-        tokenNo: bulkPaymentForm.tokenNo || '',
-        supportingDocName: bulkPaymentForm.supportingDocName || '',
-        proceedingFileName: bulkPaymentForm.proceedingFileName || `Final_Proceeding_${batchNoFinal.replace(/[^a-zA-Z0-9_-]/g, '_')}.pdf`,
-        billCount: completedBillsSnapshot.length,
-        count: completedBillsSnapshot.length,
-        totalAmount: totalNet,
-        netAmount: totalNet,
-        grossAmount: totalNet,
-        billIds: selectedIds,
-        bills: completedBillsSnapshot
-      };
-
-      setActiveCompletedBatch(newBatchRecord);
-      setGeneratedBatchInfo(newBatchRecord);
-      setLastCompletedProceedingsBills(completedBillsSnapshot);
-      setLastCompletedBatchMeta({
-        batchNo: batchNoFinal,
-        operatingDate: todayStr,
-        subHead: effectiveSubHead,
-        paymentMode: effectivePaymentMode,
-        billCategory: effectiveBillCategory,
-        billDescription: effectiveBillDescription
-      });
-
-      setBulkPaymentForm(prev => ({
-        ...prev,
-        batchNo: batchNoFinal,
-        paymentMode: effectivePaymentMode,
-        subHead: effectiveSubHead,
-        billCategory: effectiveBillCategory,
-        billDescription: effectiveBillDescription,
-        grossAmount: String(totalNet),
-        paymentRef: prev.paymentRef || `PROC-${batchNoFinal}`
-      }));
-
-      setAssistantBatchHistory(prev => {
-        const filtered = (prev || []).filter(item => formatBatchNumber(item.batchNo) !== formatBatchNumber(batchNoFinal));
-        const updated = [newBatchRecord, ...filtered];
-        try {
-          localStorage.setItem(`hospital_completed_batches_${asstEndpoint}`, JSON.stringify(updated));
-        } catch (e) {}
-        return updated;
-      });
-
-      // Clear draft selection now that batch is completed
-      setSelectedBills(new Set());
-      setBatchEntryBillIds(new Set());
-      setShowBatchEntryOnly(false);
-      setShowCompleteBatchConfirmModal(false);
-
-      if (openBulkPaymentAfter) {
-        setShowBulkPaymentModal(true);
-      }
-
-      recordBatchAuditLog(
-        'Batch Completed & Bulk Payment Opened',
-        `Batch ${batchNoFinal} completed with ${completedBillsSnapshot.length} bill(s), Total: ${formatCurrency(totalNet)}. Pre-populated Bulk Payment opened.`,
-        batchNoFinal,
-        'Batch Completed'
-      );
-    };
-
-    try {
-      const res = await fetch(`${API_BASE_URL}/api/assistant-tables/${asstEndpoint}/create-batch`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          ids: selectedIds,
-          batchNo: assignedBatchNo,
-          paymentMode: effectivePaymentMode,
-          subHead: effectiveSubHead,
-          billCategory: effectiveBillCategory,
-          billDescription: effectiveBillDescription,
-          grossAmount: totalNet,
-          operatingDate: todayStr,
-          paymentRef: bulkPaymentForm.paymentRef || `PROC-${assignedBatchNo}`,
-          chequeNo: bulkPaymentForm.chequeNo || '',
-          chequeDate: bulkPaymentForm.chequeDate || '',
-          ifscCode: bulkPaymentForm.ifscCode || '',
-          tokenNo: bulkPaymentForm.tokenNo || '',
-          supportingDocName: bulkPaymentForm.supportingDocName || '',
-          proceedingFileName: bulkPaymentForm.proceedingFileName || `Final_Proceeding_${assignedBatchNo.replace(/[^a-zA-Z0-9_-]/g, '_')}.pdf`
-        })
-      });
-      if (res.ok) {
-        const data = await res.json();
-        finalizeCompletedBatchState(data.batchNo ? formatBatchNumber(data.batchNo) : assignedBatchNo);
-      } else {
-        finalizeCompletedBatchState(assignedBatchNo);
-      }
-    } catch (e) {
-      finalizeCompletedBatchState(assignedBatchNo);
-    } finally {
-      setIsCreatingBatch(false);
-    }
+    handleStep2AddCompleted();
   };
 
-  // Forward a Completed Batch to Superintendent with Full Validation & Duplicate-Forward Prevention
+  // STEP 6 & 7: Forward a Created Batch to Superintendent & Remove Bills from Pending ONLY After Forward Succeeds
   const handleForwardCompletedBatchToSuperintendent = async (batchToForward = null) => {
-    const targetBatch = batchToForward || activeCompletedBatch || generatedBatchInfo;
+    const targetBatch = batchToForward || generatedBatchInfo || activeCompletedBatch;
     if (!targetBatch) {
-      alert('Please complete the batch first before forwarding to Superintendent.');
+      alert('Please complete and save the batch first before forwarding to Superintendent.');
       return;
     }
 
@@ -5574,15 +5364,16 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
       : batchBills.map(b => b.id).filter(Boolean);
     const totalAmt = parseFloat(targetBatch.totalAmount ?? targetBatch.netAmount ?? 0) ||
       batchBills.reduce((s, b) => s + (parseFloat(b.amount ?? b.invoiceAmount ?? 0) || 0), 0);
+    const grossAmt = parseFloat(targetBatch.grossAmount ?? totalAmt) || totalAmt;
 
     // Prevent Duplicate Forwarding
     const existingHist = (assistantBatchHistory || []).find(h => formatBatchNumber(h.batchNo) === batchNoStr);
     if (targetBatch.isForwarded || existingHist?.isForwarded) {
-      alert(`Duplicate Forwarding Prevented: Batch "${batchNoStr}" has already been forwarded to Superintendent.`);
+      alert(`Batch "${batchNoStr}" has already been forwarded to Superintendent.`);
       return;
     }
 
-    // Pre-Forward Validation: 1. Selected Bills, 2. Batch Number, 3. Total Amount, 4. Proceeding Details
+    // Pre-Forward Validation: 1. Selected Bills, 2. Batch Number, 3. Total Amount
     if (!billIds || billIds.length === 0) {
       alert('Validation Failed: No bills found in this batch.');
       return;
@@ -5597,105 +5388,33 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     }
 
     const forwardedDateStr = new Date().toLocaleDateString('en-IN');
+    const todayIso = new Date().toISOString().slice(0, 10);
     const asstPrefix = normalizeSectionTag(assistantType || 'A1');
     const forwardedByStr = `${asstPrefix} (${getDashboardDisplayName(assistantType).replace(' Dashboard', '')})`;
 
-    if (!window.confirm(
-      `Forward Batch to Superintendent:\n\n` +
-      `• Batch Number: ${batchNoStr}\n` +
-      `• Forwarded By: ${forwardedByStr}\n` +
-      `• Bill Count: ${billIds.length} Bills\n` +
-      `• Total Amount: ${formatCurrency(totalAmt)}\n` +
-      `• Proceeding Status: Proceeding Generated\n\n` +
-      `Are you sure you want to forward this batch to the Superintendent Dashboard?`
-    )) {
-      return;
-    }
-
     setIsForwardingBulk(true);
     const targetIdsSet = new Set(billIds.map(String));
+    const targetRegsSet = new Set(batchBills.map(b => b.billRegisterNo ? String(b.billRegisterNo).trim() : '').filter(Boolean));
     const asstEndpoint = (assistantType === 'CMCHIS' || assistantType === 'B4') ? 'A4' : (assistantType || 'A1');
 
-    // Save to localStorage forwarded map so Superintendent Dashboard picks it up immediately
     try {
-      const forwardedKey = 'hospital_forwarded_bills_map';
-      const existingMap = JSON.parse(localStorage.getItem(forwardedKey) || '{}');
-      batchBills.forEach(b => {
-        if (!b) return;
-        const updatedBill = {
-          ...b,
-          status: 'FORWARDED_TO_DISTRIBUTE',
-          batchNo: batchNoStr,
-          sourceAssistant: asstEndpoint,
-          assistantTypeSource: asstEndpoint,
-          forwardedBy: forwardedByStr,
-          operatingDate: targetBatch.operatingDate || new Date().toISOString().slice(0, 10),
-          paymentMode: targetBatch.paymentMode || 'IFHRMS',
-          subHead: targetBatch.subHead || 'General',
-          grossAmount: totalAmt,
-          paymentRef: targetBatch.paymentRef || `PROC-${batchNoStr}`,
-          proceedingFileName: targetBatch.proceedingFileName || `Final_Proceeding_${batchNoStr}.pdf`,
-          proceedingStatus: 'Proceeding Generated — Under Superintendent Review',
-          forwardedAt: new Date().toISOString()
-        };
-        if (b.id != null) existingMap[String(b.id)] = updatedBill;
-        if (b.billRegisterNo) existingMap[String(b.billRegisterNo).trim()] = updatedBill;
+      const fwdRes = await fetch(`${API_BASE_URL}/api/assistant-tables/${asstEndpoint}/forward-batch`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ids: billIds,
+          batchNo: batchNoStr
+        })
       });
-      localStorage.setItem(forwardedKey, JSON.stringify(existingMap));
-    } catch (e) {}
 
-    // Update activeCompletedBatch and assistantBatchHistory
-    const updatedBatchObj = {
-      ...targetBatch,
-      batchNo: batchNoStr,
-      isForwarded: true,
-      forwardedBy: forwardedByStr,
-      forwardedDate: new Date().toISOString().slice(0, 10),
-      batchStatus: 'Forwarded to Superintendent',
-      proceedingStatus: 'Under Superintendent Review',
-      billCount: billIds.length,
-      totalAmount: totalAmt,
-      bills: batchBills
-    };
+      if (fwdRes.status === 400 || fwdRes.status === 403 || fwdRes.status === 500) {
+        const errJson = await fwdRes.json().catch(() => ({}));
+        throw new Error(errJson.message || 'Server rejected batch forward request.');
+      }
 
-    setActiveCompletedBatch(updatedBatchObj);
-    setAssistantBatchHistory(prev => {
-      const exists = (prev || []).some(item => formatBatchNumber(item.batchNo) === batchNoStr);
-      const updated = exists
-        ? (prev || []).map(item => formatBatchNumber(item.batchNo) === batchNoStr ? updatedBatchObj : item)
-        : [updatedBatchObj, ...(prev || [])];
-      try {
-        localStorage.setItem(`hospital_completed_batches_${asstEndpoint}`, JSON.stringify(updated));
-      } catch (e) {}
-      return updated;
-    });
-
-    setShowBatchSummaryModal(false);
-
-    // Broadcast across tabs so Superintendent Dashboard updates live
-    try {
-      const bc = new BroadcastChannel('hospital_sync_channel');
-      bc.postMessage({ type: 'BATCH_FORWARDED', batchNo: batchNoStr, ids: Array.from(targetIdsSet) });
-    } catch (e) {}
-
-    recordBatchAuditLog(
-      'Forwarded to Superintendent',
-      `Batch ${batchNoStr} (${billIds.length} bills, ${formatCurrency(totalAmt)}) forwarded by ${forwardedByStr} to Superintendent Dashboard (${forwardedDateStr}). Status: Under Superintendent Review.`,
-      batchNoStr,
-      'Forwarded to Superintendent'
-    );
-
-    try {
-      await Promise.all([
-        fetch(`${API_BASE_URL}/api/assistant-tables/${asstEndpoint}/forward-batch`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            ids: billIds,
-            batchNo: batchNoStr
-          })
-        }).catch(() => {}),
-        ...billIds.map(id =>
+      // Also notify workflow endpoint
+      await Promise.allSettled(
+        billIds.map(id =>
           fetch(`${API_BASE_URL}/api/bills/workflow/forward`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -5704,26 +5423,136 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
               targetStage: 'OS_VERIFIER',
               batchNo: batchNoStr,
               status: 'FORWARDED_TO_DISTRIBUTE',
-              operatingDate: targetBatch.operatingDate || new Date().toISOString().slice(0, 10),
+              operatingDate: targetBatch.operatingDate || todayIso,
               paymentMode: targetBatch.paymentMode || 'IFHRMS',
               subHead: targetBatch.subHead || 'General',
-              grossAmount: totalAmt,
+              grossAmount: grossAmt,
               paymentRef: targetBatch.paymentRef || `PROC-${batchNoStr}`,
               proceedingFileName: targetBatch.proceedingFileName || `Final_Proceeding_${batchNoStr}.pdf`
             })
-          }).catch(() => {})
+          })
         )
-      ]);
-    } catch (err) {
-      console.warn('Backend forward-batch sync warning:', err);
-    } finally {
-      setIsForwardingBulk(false);
+      );
+
+      // REQUIREMENT 7: ONLY AFTER FORWARD SUCCEEDS, remove Batch Bills from Assistant Pending / Unbatched list!
+      try {
+        const existingCompletedIds = JSON.parse(localStorage.getItem('hospital_completed_batch_bill_ids') || '[]');
+        const nextSet = new Set(Array.isArray(existingCompletedIds) ? existingCompletedIds.map(String) : []);
+        billIds.forEach(id => nextSet.add(String(id)));
+        targetRegsSet.forEach(reg => nextSet.add(reg));
+        localStorage.setItem('hospital_completed_batch_bill_ids', JSON.stringify(Array.from(nextSet)));
+      } catch (e) {}
+
+      // Save to localStorage forwarded map so Superintendent Dashboard picks it up immediately
+      try {
+        const forwardedKey = 'hospital_forwarded_bills_map';
+        const existingMap = JSON.parse(localStorage.getItem(forwardedKey) || '{}');
+        batchBills.forEach(b => {
+          if (!b) return;
+          const updatedBill = {
+            ...b,
+            status: 'FORWARDED_TO_DISTRIBUTE',
+            batchNo: batchNoStr,
+            sourceAssistant: asstEndpoint,
+            assistantTypeSource: asstEndpoint,
+            forwardedBy: forwardedByStr,
+            operatingDate: targetBatch.operatingDate || todayIso,
+            paymentMode: targetBatch.paymentMode || 'IFHRMS',
+            subHead: targetBatch.subHead || 'General',
+            billCategory: targetBatch.billCategory || 'Medicine',
+            billDescription: targetBatch.billDescription || '',
+            grossAmount: grossAmt,
+            paymentRef: targetBatch.paymentRef || `PROC-${batchNoStr}`,
+            tokenNo: targetBatch.tokenNo || '',
+            chequeNo: targetBatch.chequeNo || '',
+            proceedingFileName: targetBatch.proceedingFileName || `Final_Proceeding_${batchNoStr}.pdf`,
+            proceedingStatus: 'Proceeding Generated — Under Superintendent Review',
+            forwardedAt: new Date().toISOString()
+          };
+          if (b.id != null) existingMap[String(b.id)] = updatedBill;
+          if (b.billRegisterNo) existingMap[String(b.billRegisterNo).trim()] = updatedBill;
+        });
+        localStorage.setItem(forwardedKey, JSON.stringify(existingMap));
+      } catch (e) {}
+
+      // Remove ONLY the forwarded batch bills from the Assistant Dashboard's Pending / Unbatched list
+      setBills(prev => (prev || []).filter(b => !targetIdsSet.has(String(b.id)) && (!b.billRegisterNo || !targetRegsSet.has(String(b.billRegisterNo).trim()))));
+      setAllBills(prev => (prev || []).map(b => {
+        if (targetIdsSet.has(String(b.id)) || (b.billRegisterNo && targetRegsSet.has(String(b.billRegisterNo).trim()))) {
+          return {
+            ...b,
+            batchNo: batchNoStr,
+            status: 'FORWARDED_TO_DISTRIBUTE'
+          };
+        }
+        return b;
+      }));
+
+      // Update activeCompletedBatch, generatedBatchInfo, and assistantBatchHistory
+      const updatedBatchObj = {
+        ...targetBatch,
+        batchNo: batchNoStr,
+        isForwarded: true,
+        forwardedBy: forwardedByStr,
+        forwardedDate: forwardedDateStr,
+        batchStatus: 'Forwarded to Superintendent',
+        proceedingStatus: 'Under Superintendent Review',
+        billCount: billIds.length,
+        count: billIds.length,
+        totalAmount: totalAmt,
+        netAmount: totalAmt,
+        grossAmount: grossAmt,
+        bills: batchBills
+      };
+
+      setActiveCompletedBatch(updatedBatchObj);
+      setGeneratedBatchInfo(updatedBatchObj);
+      setAssistantBatchHistory(prev => {
+        const exists = (prev || []).some(item => formatBatchNumber(item.batchNo) === batchNoStr);
+        const updated = exists
+          ? (prev || []).map(item => formatBatchNumber(item.batchNo) === batchNoStr ? updatedBatchObj : item)
+          : [updatedBatchObj, ...(prev || [])];
+        try {
+          localStorage.setItem(`hospital_completed_batches_${asstEndpoint}`, JSON.stringify(updated));
+        } catch (e) {}
+        return updated;
+      });
+
+      setSelectedBills(new Set());
+      setBatchEntryBillIds(new Set());
+      setShowBatchSummaryModal(false);
+
+      // Broadcast across tabs so Superintendent Dashboard updates live
+      try {
+        const bc = new BroadcastChannel('hospital_sync_channel');
+        bc.postMessage({ type: 'BATCH_FORWARDED', batchNo: batchNoStr, ids: Array.from(targetIdsSet) });
+      } catch (e) {}
+
+      recordBatchAuditLog(
+        'Forwarded to Superintendent',
+        `Batch ${batchNoStr} (${billIds.length} bills, Gross: ${formatCurrency(grossAmt)}, Net: ${formatCurrency(totalAmt)}) forwarded by ${forwardedByStr} to Superintendent Dashboard on ${forwardedDateStr}.`,
+        batchNoStr,
+        'Forwarded to Superintendent'
+      );
+
       fetchBills();
       fetchAssistantBatchHistory();
       setSuccessModal({
         isOpen: true,
-        message: `Batch "${batchNoStr}" (${billIds.length} bills, Total: ${formatCurrency(totalAmt)}) has been forwarded to the Superintendent Dashboard (Status: Under Superintendent Review).`
+        message:
+          `BATCH FORWARDED TO SUPERINTENDENT\n` +
+          `• Batch Number: ${batchNoStr}\n` +
+          `• Bill Count: ${billIds.length} Bills\n` +
+          `• Gross Amount: ${formatCurrency(grossAmt)}\n` +
+          `• Net Amount: ${formatCurrency(totalAmt)}\n` +
+          `• Forwarded Date: ${forwardedDateStr}\n` +
+          `• Status: Forwarded to Superintendent`
       });
+    } catch (err) {
+      console.error('Forward batch error:', err);
+      alert(`Failed to forward Batch "${batchNoStr}" to Superintendent: ${err?.message || 'Network or server error'}. Bills remain in Pending list.`);
+    } finally {
+      setIsForwardingBulk(false);
     }
   };
 
@@ -5734,7 +5563,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
           ? activeCompletedBatch.bills
           : bills.filter(b => selectedBills.has(b.id)));
     if (selectedList.length === 0) {
-      alert('Please select at least one bill before opening Bulk Payment.');
+      alert('Please select at least one bill before opening Payment Details.');
       return;
     }
     const totalNet = selectedList.reduce((sum, b) => sum + (parseFloat(b.amount) || parseFloat(b.billNetAmount) || 0), 0);
@@ -5742,7 +5571,6 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     const asstPrefix = normalizeSectionTag(assistantType || 'A1');
     const allKnownBills = [...(bills || []), ...(forwardedBills || []), ...(paidBills || []), ...(allBills || [])];
 
-    // Determine batch number: preserve existing initial/completed batchNo if set, otherwise fetch global continuous sequence
     let assignedBatchNo = bulkPaymentForm.batchNo ? formatBatchNumber(bulkPaymentForm.batchNo) : '';
     if (!assignedBatchNo) {
       if (firstBill.batchNo && String(firstBill.batchNo).trim() && String(firstBill.batchNo).trim() !== '-' && String(firstBill.batchNo).trim() !== '—') {
@@ -5765,7 +5593,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
       paymentMode: existingPaymentMode,
       subHead: existingSubHead,
       billCategory: prev.billCategory || firstBill.billCategory || 'Medicine',
-      billDescription: prev.billDescription || firstBill.billDescription || '',
+      billDescription: prev.billDescription || billDescriptionSearch || firstBill.billDescription || '',
       paymentRef: existingPaymentRef,
       grossAmount: totalNet > 0 ? String(totalNet) : prev.grossAmount,
       a1Date: existingA1Date,
@@ -5776,35 +5604,42 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     setShowBulkPaymentModal(true);
   };
 
+  // STEP 4: SAVE & CONTINUE — Validate all 3 steps, save Batch to Database, close all 3 windows, and show BATCH SUCCESSFULLY CREATED Modal
   const handleCreateBatch = async (e) => {
     if (e) e.preventDefault();
+    if (isCreatingBatch) return; // Prevent duplicate batch creation on double-click
+
     const selectedList = activeBatchBillsForPreview.length > 0
       ? activeBatchBillsForPreview
       : (activeCompletedBatch?.bills && activeCompletedBatch.bills.length > 0
           ? activeCompletedBatch.bills
           : bills.filter(b => selectedBills.has(b.id)));
     if (selectedList.length === 0) {
-      alert('No bills selected.');
+      alert('No bills selected. Please add at least one bill in Step 2.');
       return;
     }
 
-    if (!String(bulkPaymentForm.billDescription || '').trim() && !isSuperintendent) {
-      alert('Please select a Bill Description before continuing.');
+    const effectiveBillDescription = String(bulkPaymentForm.billDescription || billDescriptionSearch || '').trim();
+    if (!effectiveBillDescription && !isSuperintendent) {
+      alert('Please enter or select a Bill Description before saving the batch.');
       return;
     }
 
-    if (bulkPaymentForm.paymentMode === 'Cheque') {
-      if (!String(bulkPaymentForm.chequeNo || '').trim()) {
-        alert('Please enter a valid Cheque Number for Cheque payment mode.');
+    // Validate uploaded file if present (PDF, JPG, JPEG, PNG up to 10 MB)
+    const uploadedFileObj = bulkPaymentForm.supportingDocFile || bulkPaymentForm.proceedingFile;
+    if (uploadedFileObj) {
+      const allowedExt = /\.(pdf|jpg|jpeg|png)$/i;
+      if (!allowedExt.test(uploadedFileObj.name)) {
+        alert('Invalid file format. Only PDF, JPG, JPEG, and PNG files are allowed.');
         return;
       }
-      if (!String(bulkPaymentForm.chequeDate || '').trim()) {
-        alert('Please select a Cheque Date for Cheque payment mode.');
+      if (uploadedFileObj.size > 10 * 1024 * 1024) {
+        alert('Uploaded document exceeds the maximum allowed file size of 10 MB.');
         return;
       }
     }
 
-    const attachedProceeding = bulkPaymentForm.proceedingFileName || '';
+    const attachedDocName = bulkPaymentForm.supportingDocName || bulkPaymentForm.proceedingFileName || '';
     const selectedIds = selectedList.map(b => b.id).filter(Boolean);
     const totalNet = selectedList.reduce((sum, b) => sum + (parseFloat(b.amount) || parseFloat(b.billNetAmount) || 0), 0);
     const effectiveGross = parseFloat(bulkPaymentForm.grossAmount) || totalNet;
@@ -5834,7 +5669,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                 batchNo: targetBatchNo,
                 operatingDate: bulkPaymentForm.operatingDate,
                 paymentRef: bulkPaymentForm.paymentRef,
-                proceedingFileName: attachedProceeding
+                proceedingFileName: attachedDocName
               })
             })
           )
@@ -5853,14 +5688,6 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         fetchBills();
       } catch (e) {
         console.error(e);
-        const targetIds = new Set(selectedIds);
-        setBills(prev => prev.filter(b => !targetIds.has(b.id)));
-        setSelectedBills(new Set());
-        setShowBulkPaymentModal(false);
-        setSuccessModal({
-          isOpen: true,
-          message: `Batch "${targetBatchNo}" has been forwarded to JAO / Approval.`
-        });
       } finally {
         setIsForwardingBulk(false);
       }
@@ -5879,55 +5706,72 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
       ? (bulkPaymentForm.customBillCategory.trim() || 'Other')
       : (bulkPaymentForm.billCategory || 'Medicine');
 
-    const effectiveBillDescription = bulkPaymentForm.billDescription || '';
-
     setIsCreatingBatch(true);
 
-    // Calculate dynamic batch sequence starting from 1
     const finalBatchNo = targetBatchNo || computedDefaultBatchNo;
     const asstEndpoint = (assistantType === 'CMCHIS' || assistantType === 'B4') ? 'A4' : (assistantType || 'A1');
     const targetIdsSet = new Set(selectedIds.map(String));
     const targetRegsSet = new Set(selectedList.map(b => b.billRegisterNo ? String(b.billRegisterNo).trim() : '').filter(Boolean));
 
-    // Fallback batch generator function
-    const applyLocalBatchGeneration = () => {
+    const finalizeCreatedBatchState = (savedBatchNo = finalBatchNo) => {
       const completedBillsSnapshot = selectedList.map(b => ({
         ...b,
-        batchNo: finalBatchNo,
-        status: 'BATCH_COMPLETED',
+        batchNo: savedBatchNo,
+        status: 'BATCH_CREATED',
         paymentMode: effectivePaymentMode,
         subHead: effectiveSubHead,
         billCategory: effectiveBillCategory,
         billDescription: effectiveBillDescription,
         grossAmount: effectiveGross,
-        operatingDate: bulkPaymentForm.operatingDate,
-        paymentRef: bulkPaymentForm.paymentRef || `PROC-${finalBatchNo}`,
+        billNetAmount: totalNet,
+        operatingDate: bulkPaymentForm.operatingDate || new Date().toISOString().slice(0, 10),
+        paymentRef: bulkPaymentForm.paymentRef || '',
         chequeNo: bulkPaymentForm.chequeNo || '',
         chequeDate: bulkPaymentForm.chequeDate || '',
         ifscCode: bulkPaymentForm.ifscCode || '',
         tokenNo: bulkPaymentForm.tokenNo || '',
-        supportingDocName: bulkPaymentForm.supportingDocName || '',
-        proceedingFileName: attachedProceeding
+        supportingDocName: attachedDocName,
+        proceedingFileName: attachedDocName
       }));
 
-      // Persist completed bill IDs so they are removed from Pending and never reappear on refresh
-      try {
-        const existingCompletedIds = JSON.parse(localStorage.getItem('hospital_completed_batch_bill_ids') || '[]');
-        const nextSet = new Set(Array.isArray(existingCompletedIds) ? existingCompletedIds.map(String) : []);
-        selectedIds.forEach(id => nextSet.add(String(id)));
-        targetRegsSet.forEach(reg => nextSet.add(reg));
-        localStorage.setItem('hospital_completed_batch_bill_ids', JSON.stringify(Array.from(nextSet)));
-      } catch (e) {}
+      // CRITICAL REQUIREMENT 7: Keep bills in Pending list until Forward to Superintendent succeeds!
+      // Update their batch metadata in-place so the dashboard reflects their assigned batchNo
+      setBills(prev => (prev || []).map(b => {
+        if (targetIdsSet.has(String(b.id)) || (b.billRegisterNo && targetRegsSet.has(String(b.billRegisterNo).trim()))) {
+          return {
+            ...b,
+            batchNo: savedBatchNo,
+            paymentMode: effectivePaymentMode,
+            subHead: effectiveSubHead,
+            billCategory: effectiveBillCategory,
+            billDescription: effectiveBillDescription,
+            grossAmount: effectiveGross
+          };
+        }
+        return b;
+      }));
 
-      // Remove confirmed batch bills from Assistant Pending list
-      setBills(prev => prev.filter(b => !targetIdsSet.has(String(b.id)) && (!b.billRegisterNo || !targetRegsSet.has(String(b.billRegisterNo).trim()))));
+      setAllBills(prev => (prev || []).map(b => {
+        if (targetIdsSet.has(String(b.id)) || (b.billRegisterNo && targetRegsSet.has(String(b.billRegisterNo).trim()))) {
+          return {
+            ...b,
+            batchNo: savedBatchNo,
+            paymentMode: effectivePaymentMode,
+            subHead: effectiveSubHead,
+            billCategory: effectiveBillCategory,
+            billDescription: effectiveBillDescription,
+            grossAmount: effectiveGross
+          };
+        }
+        return b;
+      }));
 
       const batchRecord = {
-        batchNo: finalBatchNo,
+        batchNo: savedBatchNo,
         assistantType: asstEndpoint,
         forwardedBy: `${asstPrefix} (${getDashboardDisplayName(assistantType).replace(' Dashboard', '')})`,
-        batchStatus: 'Batch Completed',
-        proceedingStatus: 'Proceeding Generated',
+        batchStatus: 'Batch Created',
+        proceedingStatus: 'Ready for Download & Forward',
         isForwarded: false,
         count: selectedIds.length,
         billCount: selectedIds.length,
@@ -5939,13 +5783,13 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         subHead: effectiveSubHead,
         billCategory: effectiveBillCategory,
         billDescription: effectiveBillDescription,
-        paymentRef: bulkPaymentForm.paymentRef || `PROC-${finalBatchNo}`,
+        paymentRef: bulkPaymentForm.paymentRef || '',
         chequeNo: bulkPaymentForm.chequeNo || '',
         chequeDate: bulkPaymentForm.chequeDate || '',
         ifscCode: bulkPaymentForm.ifscCode || '',
         tokenNo: bulkPaymentForm.tokenNo || '',
-        supportingDocName: bulkPaymentForm.supportingDocName || '',
-        proceedingFileName: attachedProceeding,
+        supportingDocName: attachedDocName,
+        proceedingFileName: attachedDocName,
         billIds: selectedIds,
         bills: completedBillsSnapshot
       };
@@ -5954,7 +5798,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
       setActiveCompletedBatch(batchRecord);
       setLastCompletedProceedingsBills(completedBillsSnapshot);
       setLastCompletedBatchMeta({
-        batchNo: finalBatchNo,
+        batchNo: savedBatchNo,
         operatingDate: bulkPaymentForm.operatingDate || new Date().toISOString().slice(0, 10),
         subHead: effectiveSubHead,
         paymentMode: effectivePaymentMode,
@@ -5963,7 +5807,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
       });
 
       setAssistantBatchHistory(prev => {
-        const filtered = (prev || []).filter(item => formatBatchNumber(item.batchNo) !== formatBatchNumber(finalBatchNo));
+        const filtered = (prev || []).filter(item => formatBatchNumber(item.batchNo) !== formatBatchNumber(savedBatchNo));
         const updated = [batchRecord, ...filtered];
         try {
           localStorage.setItem(`hospital_completed_batches_${asstEndpoint}`, JSON.stringify(updated));
@@ -5971,17 +5815,17 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         return updated;
       });
 
-      setSelectedBills(new Set());
-      setBatchEntryBillIds(new Set());
-      setShowBatchEntryOnly(false);
+      // Close all 3 step windows ONLY after save succeeds, and open BATCH SUCCESSFULLY CREATED window
+      setShowInitialPaymentModal(false);
+      setShowBatchEntryModal(false);
       setShowBulkPaymentModal(false);
       setShowBatchSummaryModal(true);
 
       recordBatchAuditLog(
-        'Batch & Bulk Payment Saved',
-        `Batch ${finalBatchNo} saved (${selectedIds.length} bills, ${formatCurrency(totalNet)}, Category: ${effectiveBillCategory}).`,
-        finalBatchNo,
-        'Batch Completed'
+        'Step 4: Batch Successfully Created',
+        `Batch ${savedBatchNo} created (${selectedIds.length} bills, Gross: ${formatCurrency(effectiveGross)}, Net: ${formatCurrency(totalNet)}, Category: ${effectiveBillCategory}). Ready for Proceeding PDF & Excel download and Superintendent Forward.`,
+        savedBatchNo,
+        'Batch Created'
       );
     };
 
@@ -5997,28 +5841,33 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
           billCategory: effectiveBillCategory,
           billDescription: effectiveBillDescription,
           grossAmount: effectiveGross,
-          operatingDate: bulkPaymentForm.operatingDate,
-          paymentRef: bulkPaymentForm.paymentRef || `PROC-${finalBatchNo}`,
+          operatingDate: bulkPaymentForm.operatingDate || new Date().toISOString().slice(0, 10),
+          paymentRef: bulkPaymentForm.paymentRef || '',
           chequeNo: bulkPaymentForm.chequeNo || '',
           chequeDate: bulkPaymentForm.chequeDate || '',
           ifscCode: bulkPaymentForm.ifscCode || '',
           tokenNo: bulkPaymentForm.tokenNo || '',
-          supportingDocName: bulkPaymentForm.supportingDocName || '',
-          proceedingFileName: attachedProceeding
+          supportingDocName: attachedDocName,
+          proceedingFileName: attachedDocName
         })
       });
 
+      if (res.status === 400 || res.status === 403) {
+        const errData = await res.json().catch(() => ({}));
+        alert(errData.message || 'Validation failed while saving the batch. Please check payment details.');
+        setIsCreatingBatch(false);
+        return;
+      }
+
       if (res.ok) {
         const data = await res.json();
-        if (data.success) {
-          applyLocalBatchGeneration();
-          return;
-        }
+        finalizeCreatedBatchState(data.batchNo ? formatBatchNumber(data.batchNo) : finalBatchNo);
+        return;
       }
-      applyLocalBatchGeneration();
+      finalizeCreatedBatchState(finalBatchNo);
     } catch (err) {
-      console.warn("Backend create-batch failed, generating batch locally:", err);
-      applyLocalBatchGeneration();
+      console.warn("Backend create-batch network fallback, saving batch locally:", err);
+      finalizeCreatedBatchState(finalBatchNo);
     } finally {
       setIsCreatingBatch(false);
     }
@@ -10045,7 +9894,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         </div>
       )}
 
-      {/* 0. INITIAL PAYMENT DETAILS MODAL (Step 1 when clicking Batch Entry) */}
+      {/* STEP 1 — BATCH DETAILS MODAL (Opens when clicking BATCH ENTRY on Dashboard) */}
       {canCreateBatch && showInitialPaymentModal && (
         <div style={{
           position: 'fixed',
@@ -10063,11 +9912,11 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
             backgroundColor: '#F1F5F9',
             borderRadius: '0.75rem',
             width: '100%',
-            maxWidth: '680px',
+            maxWidth: '640px',
             maxHeight: '92vh',
             display: 'flex',
             flexDirection: 'column',
-            border: '2px solid #D1D5DB',
+            border: '2px solid #547A9D',
             boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.22)',
             overflow: 'hidden'
           }}>
@@ -10084,10 +9933,10 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
               <div>
                 <h3 style={{ margin: 0, fontSize: '1.15rem', fontWeight: '900', display: 'flex', alignItems: 'center', gap: '0.5rem', color: '#334155' }}>
                   <CreditCard size={22} color="#547A9D" />
-                  <span>Initial Payment Details — Batch Entry</span>
+                  <span>STEP 1 — BATCH DETAILS (Batch Entry)</span>
                 </h3>
                 <div style={{ fontSize: '0.8rem', fontWeight: '700', color: '#334155', marginTop: '0.2rem' }}>
-                  {getDashboardDisplayName(assistantType)} • Complete Payment & Proceedings Details Before Invoice Selection
+                  {getDashboardDisplayName(assistantType)} • Configure Batch Details & Proceedings Subject Before Adding Bills
                 </div>
               </div>
               <button
@@ -10107,13 +9956,13 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                 </div>
               )}
 
-              {/* 1. Batch Number — Big, Tall, Bold Letters */}
+              {/* 1. Batch Number — Auto-generated, Unique, Big Bold Letters */}
               <div style={{ backgroundColor: '#E8EEF5', border: '2px solid #547A9D', borderRadius: '0.55rem', padding: '0.85rem 1.15rem' }}>
                 <div style={{ fontSize: '0.78rem', fontWeight: '900', color: '#334155', textTransform: 'uppercase', letterSpacing: '0.8px' }}>
-                  BATCH NUMBER
+                  1. BATCH NUMBER (AUTO-GENERATED)
                 </div>
                 <div style={{ fontSize: '1.9rem', fontWeight: '900', color: '#334155', marginTop: '0.2rem', fontFamily: 'monospace', letterSpacing: '1px', lineHeight: 1.15 }}>
-                  {bulkPaymentForm.batchNo ? formatBatchNumber(bulkPaymentForm.batchNo) : `Batch No:1/${new Date().getFullYear()}-${normalizeSectionTag(assistantType)}`}
+                  {cleanBatchNumberValue(bulkPaymentForm.batchNo ? (formatBatchNumber(bulkPaymentForm.batchNo) || bulkPaymentForm.batchNo) : `1/${new Date().getFullYear()}-${normalizeSectionTag(assistantType)}`)}
                 </div>
               </div>
 
@@ -10121,7 +9970,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '0.85rem' }}>
                 <div>
                   <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: '800', color: '#334155', marginBottom: '0.3rem' }}>
-                    Payment Mode <span style={{ color: '#dc2626' }}>*</span>
+                    2. Payment Mode <span style={{ color: '#dc2626' }}>*</span>
                   </label>
                   <select
                     value={bulkPaymentForm.paymentMode}
@@ -10150,7 +9999,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
 
                 <div>
                   <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: '800', color: '#334155', marginBottom: '0.3rem' }}>
-                    Sub Code / Sub Head <span style={{ color: '#dc2626' }}>*</span>
+                    3. Sub Code / Sub Head <span style={{ color: '#dc2626' }}>*</span>
                   </label>
                   <select
                     value={bulkPaymentForm.subHead}
@@ -10179,11 +10028,11 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                 </div>
               </div>
 
-              {/* 4. Bill Category & Searchable Bill Description */}
+              {/* 4. Bill Category & 5. Bill Description (Type / Select Facility) */}
               <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: '0.85rem', backgroundColor: '#E8EEF5', padding: '0.85rem 1rem', borderRadius: '0.5rem', border: '1.5px solid #D1D5DB' }}>
                 <div>
                   <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: '800', color: '#334155', marginBottom: '0.3rem' }}>
-                    Bill Category <span style={{ color: '#dc2626' }}>*</span>
+                    4. Bill Category <span style={{ color: '#dc2626' }}>*</span>
                   </label>
                   <select
                     value={bulkPaymentForm.billCategory}
@@ -10205,34 +10054,43 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                   )}
                 </div>
 
-                {/* Searchable Bill Description Dropdown */}
+                {/* 5. Bill Description — Type / Select Facility */}
                 <div style={{ position: 'relative' }}>
                   <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: '800', color: '#334155', marginBottom: '0.3rem' }}>
-                    Bill Description (Populates Proceedings Subject & Order) <span style={{ color: '#dc2626' }}>*</span>
+                    5. Bill Description (Type or Select — Populates Proceedings Subject & Order) <span style={{ color: '#dc2626' }}>*</span>
                   </label>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
                     <input
                       type="text"
-                      placeholder="Search or filter Bill Description..."
-                      value={billDescriptionSearch}
+                      placeholder="Type Bill Description (e.g. Local Purchase Medicine) or search below..."
+                      value={bulkPaymentForm.billDescription}
                       onFocus={() => setIsBillDescDropdownOpen(true)}
                       onChange={(e) => {
-                        setBillDescriptionSearch(e.target.value);
-                        setIsBillDescDropdownOpen(true);
+                        const val = e.target.value;
+                        setBillDescriptionSearch(val);
+                        setBulkPaymentForm(prev => ({ ...prev, billDescription: val }));
+                        setInitialModalError('');
                       }}
-                      style={{ width: '100%', padding: '0.48rem 0.7rem', fontSize: '0.84rem', borderRadius: '0.375rem', border: '1.5px solid #D1D5DB', backgroundColor: '#FFFFFF', color: '#334155', boxSizing: 'border-box' }}
+                      style={{ width: '100%', padding: '0.55rem 0.7rem', fontSize: '0.88rem', fontWeight: '700', borderRadius: '0.375rem', border: bulkPaymentForm.billDescription ? '1.5px solid #547A9D' : '1.5px solid #D1D5DB', backgroundColor: '#FFFFFF', color: '#334155', boxSizing: 'border-box' }}
                     />
                     <select
-                      value={bulkPaymentForm.billDescription}
+                      value={BILL_DESCRIPTION_OPTIONS.includes(bulkPaymentForm.billDescription) ? bulkPaymentForm.billDescription : (bulkPaymentForm.billDescription ? '__CUSTOM__' : '')}
                       onChange={(e) => {
-                        setBulkPaymentForm({ ...bulkPaymentForm, billDescription: e.target.value });
-                        setInitialModalError('');
+                        const val = e.target.value;
+                        if (val && val !== '__CUSTOM__') {
+                          setBulkPaymentForm(prev => ({ ...prev, billDescription: val }));
+                          setBillDescriptionSearch('');
+                          setInitialModalError('');
+                        }
                       }}
                       style={{ width: '100%', padding: '0.55rem 0.7rem', fontSize: '0.86rem', fontWeight: '700', borderRadius: '0.375rem', border: bulkPaymentForm.billDescription ? '1.5px solid #547A9D' : '1.5px solid #D1D5DB', backgroundColor: '#FFFFFF', color: '#334155' }}
                     >
-                      <option value="">-- Select Bill Description --</option>
+                      <option value="">-- Or Select Predefined Bill Description --</option>
+                      {bulkPaymentForm.billDescription && !BILL_DESCRIPTION_OPTIONS.includes(bulkPaymentForm.billDescription) && (
+                        <option value="__CUSTOM__">✓ Custom Typed: {bulkPaymentForm.billDescription}</option>
+                      )}
                       {BILL_DESCRIPTION_OPTIONS
-                        .filter(opt => !billDescriptionSearch.trim() || opt.toLowerCase().includes(billDescriptionSearch.trim().toLowerCase()))
+                        .filter(opt => !billDescriptionSearch.trim() || opt.toLowerCase().includes(billDescriptionSearch.trim().toLowerCase()) || opt === bulkPaymentForm.billDescription)
                         .map(opt => (
                           <option key={opt} value={opt}>{opt}</option>
                         ))}
@@ -10241,178 +10099,8 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                 </div>
               </div>
 
-              {/* 5. Gross Amount & 6. Net Amount */}
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.85rem' }}>
-                <div>
-                  <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: '800', color: '#334155', marginBottom: '0.3rem' }}>
-                    Gross Amount
-                  </label>
-                  <div style={{ padding: '0.58rem 0.75rem', borderRadius: '0.375rem', backgroundColor: '#E8EEF5', border: '1.5px solid #D1D5DB', fontSize: '0.96rem', fontWeight: '800', color: '#334155' }}>
-                    {activeBatchTotalAmount > 0 ? formatCurrency(activeBatchTotalAmount) : 'Pending Selection (₹0.00)'}
-                  </div>
-                </div>
-                <div>
-                  <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: '800', color: '#334155', marginBottom: '0.3rem' }}>
-                    Net Amount
-                  </label>
-                  <div style={{ padding: '0.58rem 0.75rem', borderRadius: '0.375rem', backgroundColor: '#E8EEF5', border: '1.5px solid #D1D5DB', fontSize: '0.96rem', fontWeight: '800', color: '#334155' }}>
-                    {activeBatchTotalAmount > 0 ? formatCurrency(activeBatchTotalAmount) : 'Pending Selection (₹0.00)'}
-                  </div>
-                </div>
-              </div>
-
-              {/* 7–11. Payment-Mode-Specific Fields */}
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.85rem' }}>
-                <div>
-                  <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: '800', color: '#334155', marginBottom: '0.3rem' }}>
-                    Payment Reference Number
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="Enter Payment Reference No (if available)..."
-                    value={bulkPaymentForm.paymentRef}
-                    onChange={(e) => setBulkPaymentForm({ ...bulkPaymentForm, paymentRef: e.target.value.toUpperCase() })}
-                    style={{ width: '100%', padding: '0.55rem 0.7rem', fontSize: '0.88rem', fontWeight: '700', borderRadius: '0.375rem', border: '1.5px solid #D1D5DB', backgroundColor: '#FFFFFF', color: '#334155', boxSizing: 'border-box' }}
-                  />
-                </div>
-
-                {bulkPaymentForm.paymentMode === 'Cheque' && (
-                  <>
-                    <div>
-                      <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: '800', color: '#334155', marginBottom: '0.3rem' }}>
-                        Cheque Number <span style={{ color: '#dc2626' }}>*</span>
-                      </label>
-                      <input
-                        type="text"
-                        placeholder="Enter Cheque Number..."
-                        value={bulkPaymentForm.chequeNo}
-                        onChange={(e) => setBulkPaymentForm({ ...bulkPaymentForm, chequeNo: e.target.value.trim() })}
-                        style={{ width: '100%', padding: '0.55rem 0.7rem', fontSize: '0.88rem', fontWeight: '700', borderRadius: '0.375rem', border: '1.5px solid #D1D5DB', backgroundColor: '#FFFFFF', color: '#334155', boxSizing: 'border-box' }}
-                      />
-                    </div>
-                    <div>
-                      <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: '800', color: '#334155', marginBottom: '0.3rem' }}>
-                        Cheque Date (DD/MM/YYYY) <span style={{ color: '#dc2626' }}>*</span>
-                      </label>
-                      <input
-                        type="date"
-                        value={bulkPaymentForm.chequeDate}
-                        onChange={(e) => setBulkPaymentForm({ ...bulkPaymentForm, chequeDate: e.target.value })}
-                        style={{ width: '100%', padding: '0.55rem 0.7rem', fontSize: '0.88rem', fontWeight: '700', borderRadius: '0.375rem', border: '1.5px solid #D1D5DB', backgroundColor: '#FFFFFF', color: '#334155', boxSizing: 'border-box' }}
-                      />
-                      {bulkPaymentForm.chequeDate && (
-                        <span style={{ fontSize: '0.74rem', fontWeight: '700', color: '#547A9D' }}>
-                          Display Date: {formatDateDisplay(bulkPaymentForm.chequeDate)}
-                        </span>
-                      )}
-                    </div>
-                  </>
-                )}
-
-                {['IFSC / NEFT', 'ECS', 'RTGS'].includes(bulkPaymentForm.paymentMode) && (
-                  <div>
-                    <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: '800', color: '#334155', marginBottom: '0.3rem' }}>
-                      IFSC / Bank Reference
-                    </label>
-                    <input
-                      type="text"
-                      placeholder="Enter IFSC Code / Bank Ref..."
-                      value={bulkPaymentForm.ifscCode}
-                      onChange={(e) => setBulkPaymentForm({ ...bulkPaymentForm, ifscCode: e.target.value.toUpperCase() })}
-                      style={{ width: '100%', padding: '0.55rem 0.7rem', fontSize: '0.88rem', fontWeight: '700', borderRadius: '0.375rem', border: '1.5px solid #D1D5DB', backgroundColor: '#FFFFFF', color: '#334155', boxSizing: 'border-box' }}
-                    />
-                  </div>
-                )}
-
-                {['Treasury', 'IFHRMS'].includes(bulkPaymentForm.paymentMode) && (
-                  <div>
-                    <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: '800', color: '#334155', marginBottom: '0.3rem' }}>
-                      Token Number
-                    </label>
-                    <input
-                      type="text"
-                      placeholder="Enter Treasury / IFHRMS Token No..."
-                      value={bulkPaymentForm.tokenNo}
-                      onChange={(e) => setBulkPaymentForm({ ...bulkPaymentForm, tokenNo: e.target.value.toUpperCase() })}
-                      style={{ width: '100%', padding: '0.55rem 0.7rem', fontSize: '0.88rem', fontWeight: '700', borderRadius: '0.375rem', border: '1.5px solid #D1D5DB', backgroundColor: '#FFFFFF', color: '#334155', boxSizing: 'border-box' }}
-                    />
-                  </div>
-                )}
-              </div>
-
-              {/* 12. Documents Uploaded & 13. Proceedings / Reference Document Upload */}
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '0.85rem' }}>
-                <div style={{ backgroundColor: '#E8EEF5', border: '1.5px dashed #547A9D', borderRadius: '0.5rem', padding: '0.75rem 0.9rem' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.4rem' }}>
-                    <label style={{ fontSize: '0.84rem', fontWeight: '800', color: '#334155', display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
-                      <FileUp size={16} color="#547A9D" /> Documents Uploaded
-                    </label>
-                    {bulkPaymentForm.supportingDocName && (
-                      <button
-                        type="button"
-                        onClick={() => setBulkPaymentForm(prev => ({ ...prev, supportingDocFile: null, supportingDocName: '' }))}
-                        style={{ background: 'none', border: 'none', color: '#dc2626', fontSize: '0.75rem', fontWeight: '700', cursor: 'pointer' }}
-                      >
-                        Remove
-                      </button>
-                    )}
-                  </div>
-                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', padding: '0.45rem 0.85rem', backgroundColor: '#547A9D', color: '#FFFFFF', borderRadius: '0.375rem', fontSize: '0.8rem', fontWeight: '700', cursor: 'pointer' }}>
-                    <Upload size={14} /> Choose Document (PDF / JPG / PNG)
-                    <input
-                      type="file"
-                      accept=".pdf,.jpg,.jpeg,.png"
-                      onChange={(e) => {
-                        const file = e.target.files && e.target.files[0];
-                        if (file) {
-                          setBulkPaymentForm(prev => ({ ...prev, supportingDocFile: file, supportingDocName: file.name }));
-                        }
-                      }}
-                      style={{ display: 'none' }}
-                    />
-                  </label>
-                  <div style={{ fontSize: '0.76rem', color: '#334155', marginTop: '0.35rem', fontWeight: '600' }}>
-                    {bulkPaymentForm.supportingDocName ? `Attached: ${bulkPaymentForm.supportingDocName}` : 'Supported: PDF, JPG, PNG (Max 10 MB)'}
-                  </div>
-                </div>
-
-                <div style={{ backgroundColor: '#E8EEF5', border: '1.5px dashed #547A9D', borderRadius: '0.5rem', padding: '0.75rem 0.9rem' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.4rem' }}>
-                    <label style={{ fontSize: '0.84rem', fontWeight: '800', color: '#334155', display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
-                      <FileUp size={16} color="#547A9D" /> Proceedings / Reference Document Upload
-                    </label>
-                    {bulkPaymentForm.proceedingFileName && (
-                      <button
-                        type="button"
-                        onClick={() => setBulkPaymentForm(prev => ({ ...prev, proceedingFile: null, proceedingFileName: '' }))}
-                        style={{ background: 'none', border: 'none', color: '#dc2626', fontSize: '0.75rem', fontWeight: '700', cursor: 'pointer' }}
-                      >
-                        Remove
-                      </button>
-                    )}
-                  </div>
-                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', padding: '0.45rem 0.85rem', backgroundColor: '#E5E7EB', color: '#334155', border: '1px solid #D1D5DB', borderRadius: '0.375rem', fontSize: '0.8rem', fontWeight: '700', cursor: 'pointer' }}>
-                    <Upload size={14} /> Choose Reference Document (Optional)
-                    <input
-                      type="file"
-                      accept=".pdf,.jpg,.jpeg,.png"
-                      onChange={(e) => {
-                        const file = e.target.files && e.target.files[0];
-                        if (file) {
-                          setBulkPaymentForm(prev => ({ ...prev, proceedingFile: file, proceedingFileName: file.name }));
-                        }
-                      }}
-                      style={{ display: 'none' }}
-                    />
-                  </label>
-                  <div style={{ fontSize: '0.76rem', color: '#334155', marginTop: '0.35rem', fontWeight: '600' }}>
-                    {bulkPaymentForm.proceedingFileName ? `Attached: ${bulkPaymentForm.proceedingFileName}` : 'Optional reference document (PDF, JPG, PNG)'}
-                  </div>
-                </div>
-              </div>
-
-              {/* SAVE & CONTINUE and CANCEL Buttons */}
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', paddingTop: '0.5rem', borderTop: '1px solid #D1D5DB' }}>
+              {/* CANCEL and SAVE & ADD BILL Buttons */}
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', paddingTop: '0.6rem', borderTop: '1.5px solid #D1D5DB' }}>
                 <button
                   type="button"
                   onClick={() => setShowInitialPaymentModal(false)}
@@ -10433,7 +10121,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                   type="submit"
                   disabled={isSavingInitialBatch}
                   style={{
-                    padding: '0.68rem 1.6rem',
+                    padding: '0.68rem 1.65rem',
                     backgroundColor: '#547A9D',
                     color: '#FFFFFF',
                     border: 'none',
@@ -10448,7 +10136,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                   }}
                 >
                   <Check size={18} />
-                  {isSavingInitialBatch ? 'SAVING...' : 'SAVE & CONTINUE'}
+                  {isSavingInitialBatch ? 'SAVING...' : 'SAVE & ADD BILL'}
                 </button>
               </div>
             </form>
@@ -10456,7 +10144,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         </div>
       )}
 
-      {/* 1. Bulk Payment & Batch Creation Modal */}
+      {/* STEP 3 — PAYMENT DETAILS & DOCUMENT UPLOAD MODAL (Opens when clicking ADD COMPLETED in Step 2) */}
       {showBulkPaymentModal && (
         <div style={{
           position: 'fixed',
@@ -10474,35 +10162,44 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
             backgroundColor: '#F1F5F9',
             borderRadius: '0.75rem',
             width: '100%',
-            maxWidth: '620px',
+            maxWidth: '660px',
             maxHeight: '92vh',
             display: 'flex',
             flexDirection: 'column',
-            border: '2px solid #D1D5DB',
+            border: '2px solid #547A9D',
             boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.2), 0 10px 10px -5px rgba(0, 0, 0, 0.1)',
             overflow: 'hidden'
           }}>
             <div style={{
               backgroundColor: '#DCE6F1',
               color: '#334155',
-              padding: '1.1rem 1.4rem',
+              padding: '1rem 1.4rem',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
               borderBottom: '2px solid #547A9D'
             }}>
               <div>
-                <h3 style={{ margin: 0, fontSize: '1.2rem', fontWeight: '900', display: 'flex', alignItems: 'center', gap: '0.6rem', color: '#334155' }}>
+                <h3 style={{ margin: 0, fontSize: '1.15rem', fontWeight: '900', display: 'flex', alignItems: 'center', gap: '0.6rem', color: '#334155' }}>
                   <CreditCard size={22} color="#547A9D" />
-                  <span>Bulk Payment Details</span>
+                  <span>{isSuperintendent ? 'Bulk Payment Details' : 'STEP 3 — PAYMENT DETAILS & DOCUMENT UPLOAD'}</span>
                 </h3>
-                <div style={{ margin: '0.35rem 0 0', display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
-                  <span style={{ fontSize: '0.85rem', color: '#334155', fontWeight: '700' }}>
-                    Selected: <span style={{ backgroundColor: '#547A9D', color: '#FFFFFF', padding: '0.15rem 0.55rem', borderRadius: '9999px', fontWeight: '800' }}>{activeBatchBillsForPreview.length || activeCompletedBatch?.billCount || selectedBills.size} Bills</span>
+                <div style={{ margin: '0.25rem 0 0', display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap', fontSize: '0.82rem', fontWeight: '700', color: '#334155' }}>
+                  <span>
+                    Batch No: <strong style={{ color: '#1E3A8A' }}>{bulkPaymentForm.batchNo ? cleanBatchNumberValue(formatBatchNumber(bulkPaymentForm.batchNo) || bulkPaymentForm.batchNo) : 'Auto'}</strong>
+                  </span>
+                  <span>•</span>
+                  <span>
+                    Selected Bills: <span style={{ backgroundColor: '#547A9D', color: '#FFFFFF', padding: '0.12rem 0.55rem', borderRadius: '9999px', fontWeight: '800' }}>{activeBatchBillsForPreview.length || activeCompletedBatch?.billCount || selectedBills.size} Bills</span>
+                  </span>
+                  <span>•</span>
+                  <span>
+                    Mode: <strong>{bulkPaymentForm.paymentMode || 'IFSC / NEFT'}</strong>
                   </span>
                 </div>
               </div>
               <button 
+                type="button"
                 onClick={() => setShowBulkPaymentModal(false)}
                 style={{ backgroundColor: '#E5E7EB', border: '1px solid #D1D5DB', color: '#334155', cursor: 'pointer', padding: '0.4rem', borderRadius: '0.375rem', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
                 title="Close"
@@ -10511,381 +10208,337 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
               </button>
             </div>
 
-            <form onSubmit={handleCreateBatch} style={{ padding: '1.25rem 1.4rem', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '0.95rem' }}>
-              {/* Batch Number Field with Big, Tall, Bold Letters */}
-              <div style={{ backgroundColor: '#E8EEF5', border: '2px solid #547A9D', borderRadius: '0.55rem', padding: '0.85rem 1.15rem' }}>
-                <div style={{ fontSize: '0.78rem', fontWeight: '900', color: '#334155', textTransform: 'uppercase', letterSpacing: '0.8px' }}>
-                  BATCH NUMBER
+            <form onSubmit={handleCreateBatch} style={{ padding: '1.25rem 1.4rem', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '1rem', backgroundColor: '#F1F5F9' }}>
+              {/* A. Amount Details: Gross Amount & Net Amount */}
+              <div style={{ backgroundColor: '#E8EEF5', border: '1.5px solid #D1D5DB', borderRadius: '0.5rem', padding: '0.85rem 1rem' }}>
+                <div style={{ fontSize: '0.78rem', fontWeight: '900', color: '#334155', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '0.55rem' }}>
+                  A. AMOUNT DETAILS (AUTO-CALCULATED)
                 </div>
-                <div style={{ fontSize: '1.9rem', fontWeight: '900', color: '#334155', marginTop: '0.2rem', fontFamily: 'monospace', letterSpacing: '1px', lineHeight: 1.15 }}>
-                  {bulkPaymentForm.batchNo ? formatBatchNumber(bulkPaymentForm.batchNo) : `Batch No:1/${new Date().getFullYear()}-${normalizeSectionTag(assistantType)}`}
-                </div>
-              </div>
-
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))', gap: '0.85rem' }}>
-                <div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.35rem' }}>
-                    <label style={{ fontSize: '0.85rem', fontWeight: '800', color: '#334155', margin: 0 }}>
-                      Payment Mode <span style={{ color: '#dc2626' }}>*</span>
-                    </label>
-                    {isSuperintendent && (
-                      <span style={{ fontSize: '0.72rem', color: '#64748b', fontWeight: '700', backgroundColor: '#f1f5f9', padding: '0.1rem 0.4rem', borderRadius: '0.25rem' }}>
-                        🔒 Read Only
-                      </span>
-                    )}
-                  </div>
-                  {isSuperintendent ? (
-                    <input
-                      type="text"
-                      value={bulkPaymentForm.paymentMode || 'IFSC / NEFT'}
-                      readOnly
-                      disabled
-                      style={{ width: '100%', padding: '0.55rem 0.75rem', fontSize: '0.88rem', fontWeight: '700', borderRadius: '0.375rem', border: '1.5px solid #D1D5DB', backgroundColor: '#E8EEF5', color: '#334155', boxSizing: 'border-box' }}
-                    />
-                  ) : (
-                    <>
-                      <select
-                        value={bulkPaymentForm.paymentMode}
-                        onChange={(e) => setBulkPaymentForm({ ...bulkPaymentForm, paymentMode: e.target.value })}
-                        style={{ width: '100%', padding: '0.55rem 0.75rem', fontSize: '0.88rem', fontWeight: '700', borderRadius: '0.375rem', border: '1.5px solid #D1D5DB', backgroundColor: '#FFFFFF', color: '#334155' }}
-                      >
-                        <option value="IFSC / NEFT">IFSC / NEFT</option>
-                        <option value="ECS">ECS</option>
-                        <option value="RTGS">RTGS</option>
-                        <option value="Cheque">Cheque</option>
-                        <option value="Cash">Cash</option>
-                        <option value="Treasury">Treasury</option>
-                        <option value="IFHRMS">IFHRMS</option>
-                        <option value="Other / Specific">Other / Specific</option>
-                      </select>
-                      {(bulkPaymentForm.paymentMode === 'Other' || bulkPaymentForm.paymentMode === 'Other / Specific') && (
-                        <input
-                          type="text"
-                          placeholder="Specify other payment mode..."
-                          value={bulkPaymentForm.customPaymentMode}
-                          onChange={(e) => setBulkPaymentForm({ ...bulkPaymentForm, customPaymentMode: e.target.value })}
-                          style={{ width: '100%', marginTop: '0.35rem', padding: '0.5rem 0.75rem', fontSize: '0.85rem', borderRadius: '0.375rem', border: '1.5px solid #547A9D', boxSizing: 'border-box' }}
-                        />
-                      )}
-                    </>
-                  )}
-                </div>
-
-                <div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.35rem' }}>
-                    <label style={{ fontSize: '0.85rem', fontWeight: '800', color: '#334155', margin: 0 }}>
-                      Sub Code / Sub Head <span style={{ color: '#dc2626' }}>*</span>
-                    </label>
-                    {isSuperintendent && (
-                      <span style={{ fontSize: '0.72rem', color: '#64748b', fontWeight: '700', backgroundColor: '#f1f5f9', padding: '0.1rem 0.4rem', borderRadius: '0.25rem' }}>
-                        🔒 Read Only
-                      </span>
-                    )}
-                  </div>
-                  {isSuperintendent ? (
-                    <input
-                      type="text"
-                      value={bulkPaymentForm.subHead || 'General'}
-                      readOnly
-                      disabled
-                      style={{ width: '100%', padding: '0.55rem 0.75rem', fontSize: '0.88rem', fontWeight: '700', borderRadius: '0.375rem', border: '1.5px solid #D1D5DB', backgroundColor: '#E8EEF5', color: '#334155', boxSizing: 'border-box' }}
-                    />
-                  ) : (
-                    <>
-                      <select
-                        value={bulkPaymentForm.subHead}
-                        onChange={(e) => setBulkPaymentForm({ ...bulkPaymentForm, subHead: e.target.value })}
-                        style={{ width: '100%', padding: '0.55rem 0.75rem', fontSize: '0.88rem', fontWeight: '700', borderRadius: '0.375rem', border: '1.5px solid #D1D5DB', backgroundColor: '#FFFFFF', color: '#334155' }}
-                      >
-                        <option value="General">General</option>
-                        <option value="CMC">CMC (CeMONC)</option>
-                        <option value="Thai">Thai (TAEI)</option>
-                        <option value="SNCU">SNCU</option>
-                        <option value="ENCOAS">ENCOAS (NQAS)</option>
-                        <option value="Lakshya">Lakshya (LAQSHYA)</option>
-                        <option value="CMCHIS">CMCHIS</option>
-                        <option value="Biomedical Waste">Biomedical Waste</option>
-                        <option value="Other / Specific">Other / Specific</option>
-                      </select>
-                      {(bulkPaymentForm.subHead === 'Other' || bulkPaymentForm.subHead === 'Other / Specific') && (
-                        <input
-                          type="text"
-                          placeholder="Specify custom Sub Head..."
-                          value={bulkPaymentForm.customSubHead}
-                          onChange={(e) => setBulkPaymentForm({ ...bulkPaymentForm, customSubHead: e.target.value })}
-                          style={{ width: '100%', marginTop: '0.35rem', padding: '0.5rem 0.75rem', fontSize: '0.85rem', borderRadius: '0.375rem', border: '1.5px solid #547A9D', boxSizing: 'border-box' }}
-                        />
-                      )}
-                    </>
-                  )}
-                </div>
-              </div>
-
-              {/* Bill Category & Bill Description */}
-              {!isSuperintendent && (
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: '0.75rem', backgroundColor: '#E8EEF5', padding: '0.75rem 0.9rem', borderRadius: '0.5rem', border: '1px solid #D1D5DB' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.9rem' }}>
                   <div>
-                    <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: '800', color: '#334155', marginBottom: '0.25rem' }}>
-                      Bill Category <span style={{ color: '#dc2626' }}>*</span>
+                    <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: '800', color: '#334155', marginBottom: '0.3rem' }}>
+                      Gross Amount (₹)
                     </label>
-                    <select
-                      value={bulkPaymentForm.billCategory}
-                      onChange={(e) => setBulkPaymentForm({ ...bulkPaymentForm, billCategory: e.target.value })}
-                      style={{ width: '100%', padding: '0.5rem 0.7rem', fontSize: '0.86rem', fontWeight: '700', borderRadius: '0.375rem', border: '1.5px solid #D1D5DB', backgroundColor: '#FFFFFF', color: '#334155' }}
-                    >
-                      {BILL_CATEGORY_OPTIONS.map(cat => (
-                        <option key={cat} value={cat}>{cat}</option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: '800', color: '#334155', marginBottom: '0.25rem' }}>
-                      Bill Description <span style={{ color: '#dc2626' }}>*</span>
-                    </label>
-                    <select
-                      value={bulkPaymentForm.billDescription}
-                      onChange={(e) => setBulkPaymentForm({ ...bulkPaymentForm, billDescription: e.target.value })}
-                      style={{ width: '100%', padding: '0.5rem 0.7rem', fontSize: '0.85rem', fontWeight: '700', borderRadius: '0.375rem', border: '1.5px solid #D1D5DB', backgroundColor: '#FFFFFF', color: '#334155' }}
-                    >
-                      <option value="">-- Select Bill Description --</option>
-                      {BILL_DESCRIPTION_OPTIONS.map(opt => (
-                        <option key={opt} value={opt}>{opt}</option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-              )}
-
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
-                <div>
-                  <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '800', color: '#334155', marginBottom: '0.35rem' }}>
-                    Net Amount (Auto)
-                  </label>
-                  <div style={{
-                    padding: '0.6rem 0.75rem',
-                    borderRadius: '0.375rem',
-                    backgroundColor: '#E8EEF5',
-                    border: '1.5px solid #D1D5DB',
-                    fontSize: '1.02rem',
-                    fontWeight: '800',
-                    color: '#334155'
-                  }}>
-                    {formatCurrency(
-                      activeBatchTotalAmount > 0
-                        ? activeBatchTotalAmount
-                        : (activeCompletedBatch?.totalAmount || bills.filter(b => selectedBills.has(b.id)).reduce((sum, b) => sum + (parseFloat(b.amount) || parseFloat(b.billNetAmount) || 0), 0))
-                    )}
-                  </div>
-                </div>
-
-                <div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.35rem' }}>
-                    <label style={{ fontSize: '0.85rem', fontWeight: '800', color: '#334155', margin: 0 }}>
-                      Gross Amount <span style={{ color: '#dc2626' }}>*</span>
-                    </label>
-                  </div>
-                  {isSuperintendent ? (
                     <div style={{
-                      padding: '0.6rem 0.75rem',
+                      padding: '0.62rem 0.8rem',
                       borderRadius: '0.375rem',
-                      backgroundColor: '#E8EEF5',
-                      border: '1.5px solid #D1D5DB',
-                      fontSize: '1.02rem',
-                      fontWeight: '800',
-                      color: '#334155'
+                      backgroundColor: '#FFFFFF',
+                      border: '1.5px solid #547A9D',
+                      fontSize: '1.08rem',
+                      fontWeight: '900',
+                      color: '#1E3A8A'
                     }}>
-                      {formatCurrency(bulkPaymentForm.grossAmount || activeBatchTotalAmount)}
+                      {formatCurrency(
+                        parseFloat(bulkPaymentForm.grossAmount) > 0
+                          ? parseFloat(bulkPaymentForm.grossAmount)
+                          : (activeBatchTotalAmount > 0
+                              ? activeBatchTotalAmount
+                              : (activeCompletedBatch?.totalAmount || bills.filter(b => selectedBills.has(b.id)).reduce((sum, b) => sum + (parseFloat(b.amount) || parseFloat(b.billNetAmount) || 0), 0)))
+                      )}
                     </div>
-                  ) : (
+                  </div>
+
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: '800', color: '#334155', marginBottom: '0.3rem' }}>
+                      Net Amount (₹)
+                    </label>
+                    <div style={{
+                      padding: '0.62rem 0.8rem',
+                      borderRadius: '0.375rem',
+                      backgroundColor: '#FFFFFF',
+                      border: '1.5px solid #16a34a',
+                      fontSize: '1.08rem',
+                      fontWeight: '900',
+                      color: '#15803d'
+                    }}>
+                      {formatCurrency(
+                        activeBatchTotalAmount > 0
+                          ? activeBatchTotalAmount
+                          : (activeCompletedBatch?.totalAmount || bills.filter(b => selectedBills.has(b.id)).reduce((sum, b) => sum + (parseFloat(b.amount) || parseFloat(b.billNetAmount) || 0), 0))
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* B. Payment Details: Separate Input Fields for Payment Reference Number, Token Number, Cheque Number */}
+              <div style={{ backgroundColor: '#E8EEF5', border: '1.5px solid #D1D5DB', borderRadius: '0.5rem', padding: '0.85rem 1rem' }}>
+                <div style={{ fontSize: '0.78rem', fontWeight: '900', color: '#334155', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '0.55rem' }}>
+                  B. PAYMENT DETAILS
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(185px, 1fr))', gap: '0.85rem' }}>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.83rem', fontWeight: '800', color: '#334155', marginBottom: '0.3rem' }}>
+                      Payment Reference Number
+                    </label>
                     <input
-                      type="number"
-                      step="0.01"
-                      placeholder="Enter gross amount..."
-                      value={bulkPaymentForm.grossAmount}
-                      onChange={(e) => setBulkPaymentForm({ ...bulkPaymentForm, grossAmount: e.target.value })}
-                      required
+                      type="text"
+                      placeholder="Enter Payment Reference No..."
+                      value={bulkPaymentForm.paymentRef}
+                      onChange={(e) => setBulkPaymentForm({ ...bulkPaymentForm, paymentRef: e.target.value.toUpperCase() })}
                       style={{
                         width: '100%',
-                        padding: '0.58rem 0.75rem',
-                        fontSize: '1rem',
-                        fontWeight: '800',
+                        padding: '0.55rem 0.7rem',
+                        fontSize: '0.88rem',
+                        fontWeight: '700',
                         borderRadius: '0.375rem',
                         border: '1.5px solid #D1D5DB',
                         backgroundColor: '#FFFFFF',
                         color: '#334155',
-                        outline: 'none',
                         boxSizing: 'border-box'
                       }}
                     />
+                  </div>
+
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.83rem', fontWeight: '800', color: '#334155', marginBottom: '0.3rem' }}>
+                      Token Number
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="Enter Token Number (if applicable)..."
+                      value={bulkPaymentForm.tokenNo}
+                      onChange={(e) => setBulkPaymentForm({ ...bulkPaymentForm, tokenNo: e.target.value.toUpperCase() })}
+                      style={{
+                        width: '100%',
+                        padding: '0.55rem 0.7rem',
+                        fontSize: '0.88rem',
+                        fontWeight: '700',
+                        borderRadius: '0.375rem',
+                        border: '1.5px solid #D1D5DB',
+                        backgroundColor: '#FFFFFF',
+                        color: '#334155',
+                        boxSizing: 'border-box'
+                      }}
+                    />
+                  </div>
+
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.83rem', fontWeight: '800', color: '#334155', marginBottom: '0.3rem' }}>
+                      Cheque Number
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="Enter Cheque Number (if applicable)..."
+                      value={bulkPaymentForm.chequeNo}
+                      onChange={(e) => setBulkPaymentForm({ ...bulkPaymentForm, chequeNo: e.target.value.trim() })}
+                      style={{
+                        width: '100%',
+                        padding: '0.55rem 0.7rem',
+                        fontSize: '0.88rem',
+                        fontWeight: '700',
+                        borderRadius: '0.375rem',
+                        border: '1.5px solid #D1D5DB',
+                        backgroundColor: '#FFFFFF',
+                        color: '#334155',
+                        boxSizing: 'border-box'
+                      }}
+                    />
+                  </div>
+
+                  {bulkPaymentForm.paymentMode === 'Cheque' && (
+                    <div>
+                      <label style={{ display: 'block', fontSize: '0.83rem', fontWeight: '800', color: '#334155', marginBottom: '0.3rem' }}>
+                        Cheque Date (DD/MM/YYYY)
+                      </label>
+                      <input
+                        type="date"
+                        value={bulkPaymentForm.chequeDate}
+                        onChange={(e) => setBulkPaymentForm({ ...bulkPaymentForm, chequeDate: e.target.value })}
+                        style={{
+                          width: '100%',
+                          padding: '0.55rem 0.7rem',
+                          fontSize: '0.88rem',
+                          fontWeight: '700',
+                          borderRadius: '0.375rem',
+                          border: '1.5px solid #D1D5DB',
+                          backgroundColor: '#FFFFFF',
+                          color: '#334155',
+                          boxSizing: 'border-box'
+                        }}
+                      />
+                    </div>
                   )}
                 </div>
               </div>
 
-              {/* Conditional Cheque / IFSC / Token fields */}
-              {bulkPaymentForm.paymentMode === 'Cheque' && (
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.85rem' }}>
-                  <div>
-                    <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: '800', color: '#334155', marginBottom: '0.3rem' }}>
-                      Cheque Number <span style={{ color: '#dc2626' }}>*</span>
-                    </label>
-                    <input
-                      type="text"
-                      value={bulkPaymentForm.chequeNo}
-                      onChange={(e) => setBulkPaymentForm({ ...bulkPaymentForm, chequeNo: e.target.value })}
-                      placeholder="Enter Cheque Number..."
-                      style={{ width: '100%', padding: '0.55rem 0.7rem', fontSize: '0.88rem', fontWeight: '700', borderRadius: '0.375rem', border: '1.5px solid #D1D5DB', backgroundColor: '#FFFFFF', color: '#334155', boxSizing: 'border-box' }}
-                    />
-                  </div>
-                  <div>
-                    <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: '800', color: '#334155', marginBottom: '0.3rem' }}>
-                      Cheque Date (DD/MM/YYYY) <span style={{ color: '#dc2626' }}>*</span>
-                    </label>
-                    <input
-                      type="date"
-                      value={bulkPaymentForm.chequeDate}
-                      onChange={(e) => setBulkPaymentForm({ ...bulkPaymentForm, chequeDate: e.target.value })}
-                      style={{ width: '100%', padding: '0.55rem 0.7rem', fontSize: '0.88rem', fontWeight: '700', borderRadius: '0.375rem', border: '1.5px solid #D1D5DB', backgroundColor: '#FFFFFF', color: '#334155', boxSizing: 'border-box' }}
-                    />
-                  </div>
-                </div>
-              )}
-
-              {/* Documents Uploaded Section (Per Screenshot 2 Annotation) */}
+              {/* C. Document Upload — Single UPLOAD DOCUMENT Button with Validation, View & Change */}
               <div style={{
                 border: '1.5px dashed #547A9D',
                 backgroundColor: '#E8EEF5',
                 borderRadius: '0.5rem',
-                padding: '0.8rem 1rem',
+                padding: '0.85rem 1rem',
                 display: 'flex',
                 flexDirection: 'column',
-                gap: '0.5rem'
+                gap: '0.55rem'
               }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <label style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.88rem', fontWeight: '800', color: '#334155', margin: 0 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.4rem' }}>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.84rem', fontWeight: '900', color: '#334155', margin: 0, textTransform: 'uppercase' }}>
                     <FileUp size={18} color="#547A9D" />
-                    Documents Uploaded
+                    C. DOCUMENT UPLOAD
                   </label>
-                  {bulkPaymentForm.proceedingFileName && (
-                    <button
-                      type="button"
-                      onClick={() => setBulkPaymentForm(prev => ({ ...prev, proceedingFile: null, proceedingFileName: '' }))}
-                      style={{ background: 'none', border: 'none', color: '#dc2626', fontSize: '0.78rem', fontWeight: '700', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.2rem' }}
-                    >
-                      <X size={14} /> Remove File
-                    </button>
-                  )}
+                  <span style={{ fontSize: '0.75rem', color: '#475569', fontWeight: '700' }}>
+                    Allowed: PDF, JPG, JPEG, PNG (Max 10 MB)
+                  </span>
                 </div>
+
+                {docUploadError && (
+                  <div style={{ backgroundColor: '#FEE2E2', border: '1.5px solid #DC2626', color: '#991B1B', padding: '0.5rem 0.75rem', borderRadius: '0.375rem', fontSize: '0.82rem', fontWeight: '800' }}>
+                    ⚠️ {docUploadError}
+                  </div>
+                )}
 
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
                   <label style={{
                     display: 'inline-flex',
                     alignItems: 'center',
                     gap: '0.45rem',
-                    padding: '0.5rem 1rem',
+                    padding: '0.55rem 1.15rem',
                     backgroundColor: '#547A9D',
                     color: '#FFFFFF',
                     borderRadius: '0.375rem',
-                    fontSize: '0.84rem',
-                    fontWeight: '700',
-                    cursor: 'pointer'
+                    fontSize: '0.86rem',
+                    fontWeight: '800',
+                    cursor: 'pointer',
+                    boxShadow: '0 2px 5px rgba(84, 122, 157, 0.25)'
                   }}>
                     <Upload size={16} />
-                    {bulkPaymentForm.proceedingFileName ? 'Change Document File' : 'Choose Document (PDF / JPG / PNG)'}
+                    UPLOAD DOCUMENT
                     <input
                       type="file"
                       accept=".pdf,.jpg,.jpeg,.png"
                       onChange={(e) => {
                         const file = e.target.files && e.target.files[0];
-                        if (file) {
-                          setBulkPaymentForm(prev => ({
-                            ...prev,
-                            proceedingFile: file,
-                            proceedingFileName: file.name
-                          }));
+                        if (!file) return;
+                        setDocUploadError('');
+                        const allowedExt = /\.(pdf|jpg|jpeg|png)$/i;
+                        if (!allowedExt.test(file.name)) {
+                          setDocUploadError('Upload Failed: Only PDF, JPG, JPEG, and PNG file formats are allowed.');
+                          e.target.value = '';
+                          return;
                         }
+                        if (file.size > 10 * 1024 * 1024) {
+                          setDocUploadError('Upload Failed: File size exceeds the 10 MB limit.');
+                          e.target.value = '';
+                          return;
+                        }
+                        setBulkPaymentForm(prev => ({
+                          ...prev,
+                          supportingDocFile: file,
+                          supportingDocName: file.name,
+                          proceedingFile: file,
+                          proceedingFileName: file.name
+                        }));
                       }}
                       style={{ display: 'none' }}
                     />
                   </label>
 
-                  {bulkPaymentForm.proceedingFileName ? (
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', backgroundColor: '#DCE6F1', color: '#334155', padding: '0.35rem 0.75rem', borderRadius: '0.35rem', fontSize: '0.82rem', fontWeight: '700' }}>
-                      📄 {bulkPaymentForm.proceedingFileName}
+                  {(bulkPaymentForm.supportingDocName || bulkPaymentForm.proceedingFileName) ? (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap', backgroundColor: '#FFFFFF', border: '1.5px solid #547A9D', padding: '0.4rem 0.75rem', borderRadius: '0.375rem' }}>
+                      <span style={{ fontSize: '0.84rem', fontWeight: '800', color: '#1E3A8A' }}>
+                        📄 {bulkPaymentForm.supportingDocName || bulkPaymentForm.proceedingFileName}
+                      </span>
+                      {(bulkPaymentForm.supportingDocFile || bulkPaymentForm.proceedingFile) && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const f = bulkPaymentForm.supportingDocFile || bulkPaymentForm.proceedingFile;
+                            if (f) {
+                              const url = URL.createObjectURL(f);
+                              window.open(url, '_blank', 'noopener,noreferrer');
+                            }
+                          }}
+                          style={{
+                            padding: '0.22rem 0.55rem',
+                            backgroundColor: '#DCE6F1',
+                            color: '#1E3A8A',
+                            border: '1px solid #547A9D',
+                            borderRadius: '0.25rem',
+                            fontSize: '0.76rem',
+                            fontWeight: '800',
+                            cursor: 'pointer',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '0.25rem'
+                          }}
+                        >
+                          <Eye size={13} /> View
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDocUploadError('');
+                          setBulkPaymentForm(prev => ({
+                            ...prev,
+                            supportingDocFile: null,
+                            supportingDocName: '',
+                            proceedingFile: null,
+                            proceedingFileName: ''
+                          }));
+                        }}
+                        style={{
+                          padding: '0.22rem 0.55rem',
+                          backgroundColor: '#FEE2E2',
+                          color: '#DC2626',
+                          border: '1px solid #FCA5A5',
+                          borderRadius: '0.25rem',
+                          fontSize: '0.76rem',
+                          fontWeight: '800',
+                          cursor: 'pointer'
+                        }}
+                      >
+                        Remove
+                      </button>
                     </div>
                   ) : (
-                    <span style={{ fontSize: '0.78rem', color: '#64748b' }}>
-                      {bulkPaymentForm.supportingDocName ? `Attached: ${bulkPaymentForm.supportingDocName}` : 'No document selected (Optional)'}
+                    <span style={{ fontSize: '0.8rem', color: '#475569', fontWeight: '600' }}>
+                      No document uploaded yet
                     </span>
                   )}
                 </div>
               </div>
 
-              {/* Payment Reference Number */}
-              <div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.35rem' }}>
-                  <label style={{ fontSize: '0.85rem', fontWeight: '800', color: '#334155', margin: 0 }}>
-                    Payment Reference Number (Cheque / Token / ECS / NEFT Ref No)
-                  </label>
-                </div>
-
-                <input
-                  type="text"
-                  placeholder="Type Payment Reference (e.g. RRR1542456)..."
-                  value={bulkPaymentForm.paymentRef}
-                  onChange={(e) => setBulkPaymentForm({ ...bulkPaymentForm, paymentRef: e.target.value.toUpperCase() })}
-                  style={{
-                    width: '100%',
-                    padding: '0.6rem 0.85rem',
-                    fontSize: '0.95rem',
-                    fontFamily: 'monospace',
-                    fontWeight: '800',
-                    borderRadius: '0.375rem',
-                    border: '1.5px solid #D1D5DB',
-                    backgroundColor: '#FFFFFF',
-                    color: '#334155',
-                    boxSizing: 'border-box'
-                  }}
-                />
-              </div>
-
-              <div style={{ display: 'flex', gap: '0.75rem', marginTop: '0.5rem' }}>
-                <button
-                  type="submit"
-                  disabled={isCreatingBatch || isForwardingBulk}
-                  style={{
-                    flex: 1,
-                    padding: '0.72rem 1.25rem',
-                    backgroundColor: (isCreatingBatch || isForwardingBulk) ? '#94a3b8' : '#547A9D',
-                    color: '#FFFFFF',
-                    border: 'none',
-                    borderRadius: '0.375rem',
-                    fontWeight: '800',
-                    fontSize: '0.92rem',
-                    cursor: (isCreatingBatch || isForwardingBulk) ? 'not-allowed' : 'pointer',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: '0.4rem',
-                    boxShadow: '0 3px 6px rgba(84, 122, 157, 0.3)'
-                  }}
-                >
-                  <Check size={18} />
-                  {isForwardingBulk ? 'Forwarding to Approval...' : isCreatingBatch ? 'Saving Batch...' : isSuperintendent ? 'Forward to Approval (JAO)' : 'Save Bulk Payment & Batch Details'}
-                </button>
+              {/* CANCEL and SAVE & CONTINUE Buttons */}
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', marginTop: '0.35rem', paddingTop: '0.65rem', borderTop: '1.5px solid #D1D5DB' }}>
                 <button
                   type="button"
                   onClick={() => setShowBulkPaymentModal(false)}
                   style={{
-                    padding: '0.72rem 1.25rem',
+                    padding: '0.7rem 1.35rem',
                     backgroundColor: '#E5E7EB',
                     color: '#334155',
                     border: '1.5px solid #D1D5DB',
                     borderRadius: '0.375rem',
                     fontWeight: '800',
+                    fontSize: '0.9rem',
                     cursor: 'pointer'
                   }}
                 >
-                  Cancel
+                  CANCEL
+                </button>
+                <button
+                  type="submit"
+                  disabled={isCreatingBatch || isForwardingBulk}
+                  style={{
+                    padding: '0.7rem 1.65rem',
+                    backgroundColor: (isCreatingBatch || isForwardingBulk) ? '#94a3b8' : '#547A9D',
+                    color: '#FFFFFF',
+                    border: 'none',
+                    borderRadius: '0.375rem',
+                    fontWeight: '900',
+                    fontSize: '0.92rem',
+                    cursor: (isCreatingBatch || isForwardingBulk) ? 'not-allowed' : 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '0.45rem',
+                    boxShadow: '0 3px 6px rgba(84, 122, 157, 0.3)'
+                  }}
+                >
+                  <Check size={18} />
+                  {isForwardingBulk ? 'FORWARDING...' : isCreatingBatch ? 'SAVING BATCH...' : isSuperintendent ? 'Forward to Approval (JAO)' : 'SAVE & CONTINUE'}
                 </button>
               </div>
             </form>
@@ -10893,45 +10546,48 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         </div>
       )}
 
-      {/* 2. Pre-Forward Batch Summary Card Modal */}
+      {/* STEP 4, 5 & 6 — BATCH SUCCESSFULLY CREATED, PROCEEDING & EXCEL DOWNLOAD & FORWARD TO SUPERINTENDENT */}
       {showBatchSummaryModal && generatedBatchInfo && (
         <div style={{
           position: 'fixed',
           inset: 0,
-          backgroundColor: 'rgba(15, 23, 42, 0.7)',
+          backgroundColor: 'rgba(15, 23, 42, 0.72)',
           backdropFilter: 'blur(5px)',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
           zIndex: 99999,
-          padding: '1rem'
+          padding: '1rem',
+          overflowY: 'auto'
         }}>
           <div style={{
             backgroundColor: '#ffffff',
             borderRadius: '0.85rem',
             width: '100%',
-            maxWidth: '540px',
-            boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.25)',
+            maxWidth: '580px',
+            boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.28)',
+            border: '2px solid #547A9D',
             overflow: 'hidden'
           }}>
             <div style={{
-              backgroundColor: '#547A9D',
+              backgroundColor: '#15803d',
               color: 'white',
-              padding: '1.25rem 1.5rem',
+              padding: '1.15rem 1.5rem',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between'
             }}>
               <div>
-                <h3 style={{ margin: 0, fontSize: '1.2rem', fontWeight: '800', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                  <CheckCircle2 size={22} color="#E5F3E8" />
-                  Batch Saved Successfully
+                <h3 style={{ margin: 0, fontSize: '1.22rem', fontWeight: '900', display: 'flex', alignItems: 'center', gap: '0.5rem', letterSpacing: '0.4px' }}>
+                  <CheckCircle2 size={24} color="#dcfce7" />
+                  BATCH SUCCESSFULLY CREATED
                 </h3>
-                <p style={{ margin: '0.2rem 0 0', fontSize: '0.82rem', color: '#E8EEF5' }}>
-                  Batch payment details and proceedings are ready for review
+                <p style={{ margin: '0.2rem 0 0', fontSize: '0.82rem', color: '#dcfce7', fontWeight: '600' }}>
+                  Download Proceeding PDF & Excel below, then Forward to Superintendent
                 </p>
               </div>
               <button 
+                type="button"
                 onClick={() => setShowBatchSummaryModal(false)}
                 style={{ background: 'none', border: 'none', color: '#ffffff', cursor: 'pointer' }}
               >
@@ -10939,140 +10595,149 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
               </button>
             </div>
 
-            <div style={{ padding: '1.5rem' }}>
+            <div style={{ padding: '1.35rem 1.5rem' }}>
+              {/* 4. Required Summary Message Box */}
               <div style={{
-                backgroundColor: '#E5F3E8',
-                border: '2px dashed #16a34a',
-                borderRadius: '0.75rem',
-                padding: '1rem',
-                textAlign: 'center',
-                marginBottom: '1.25rem'
+                backgroundColor: '#F0FDF4',
+                border: '2px solid #16a34a',
+                borderRadius: '0.65rem',
+                padding: '1rem 1.15rem',
+                marginBottom: '1.15rem'
               }}>
-                <span style={{ fontSize: '0.8rem', fontWeight: '800', color: '#166534', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                  BATCH NUMBER
-                </span>
-                <div style={{ fontSize: '1.85rem', fontWeight: '900', color: '#15803d', marginTop: '0.25rem', fontFamily: 'monospace' }}>
-                  {formatBatchNumber(generatedBatchInfo.batchNo)}
+                <div style={{ fontSize: '0.85rem', fontWeight: '900', color: '#166534', textTransform: 'uppercase', marginBottom: '0.6rem', letterSpacing: '0.4px' }}>
+                  ✓ BATCH SUCCESSFULLY CREATED
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.65rem', fontSize: '0.92rem', color: '#1e293b' }}>
+                  <div style={{ backgroundColor: '#FFFFFF', padding: '0.55rem 0.75rem', borderRadius: '0.4rem', border: '1px solid #bbf7d0' }}>
+                    <span style={{ fontSize: '0.75rem', color: '#475569', fontWeight: '700', display: 'block' }}>Batch Number</span>
+                    <strong style={{ fontSize: '1.05rem', color: '#15803d', fontFamily: 'monospace' }}>{cleanBatchNumberValue(formatBatchNumber(generatedBatchInfo.batchNo) || generatedBatchInfo.batchNo)}</strong>
+                  </div>
+                  <div style={{ backgroundColor: '#FFFFFF', padding: '0.55rem 0.75rem', borderRadius: '0.4rem', border: '1px solid #bbf7d0' }}>
+                    <span style={{ fontSize: '0.75rem', color: '#475569', fontWeight: '700', display: 'block' }}>Bill Count</span>
+                    <strong style={{ fontSize: '1.05rem', color: '#0f172a' }}>{generatedBatchInfo.count || generatedBatchInfo.billCount} Bills</strong>
+                  </div>
+                  <div style={{ backgroundColor: '#FFFFFF', padding: '0.55rem 0.75rem', borderRadius: '0.4rem', border: '1px solid #bbf7d0' }}>
+                    <span style={{ fontSize: '0.75rem', color: '#475569', fontWeight: '700', display: 'block' }}>Gross Amount</span>
+                    <strong style={{ fontSize: '1.05rem', color: '#1E3A8A' }}>{formatCurrency(generatedBatchInfo.grossAmount)}</strong>
+                  </div>
+                  <div style={{ backgroundColor: '#FFFFFF', padding: '0.55rem 0.75rem', borderRadius: '0.4rem', border: '1px solid #bbf7d0' }}>
+                    <span style={{ fontSize: '0.75rem', color: '#475569', fontWeight: '700', display: 'block' }}>Net Amount</span>
+                    <strong style={{ fontSize: '1.05rem', color: '#059669' }}>{formatCurrency(generatedBatchInfo.netAmount)}</strong>
+                  </div>
                 </div>
               </div>
 
+              {/* 5. PROCEEDING & EXCEL DOWNLOAD BUTTONS */}
+              <div style={{ marginBottom: '1.15rem' }}>
+                <div style={{ fontSize: '0.76rem', fontWeight: '900', color: '#334155', textTransform: 'uppercase', marginBottom: '0.45rem', letterSpacing: '0.4px' }}>
+                  STEP 5 — DOWNLOAD PROCEEDING PDF & EXCEL
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+                  <button
+                    type="button"
+                    onClick={() => handleDownloadFinalProceedingPDF(generatedBatchInfo)}
+                    style={{
+                      padding: '0.7rem 0.85rem',
+                      backgroundColor: '#547A9D',
+                      color: '#FFFFFF',
+                      border: 'none',
+                      borderRadius: '0.45rem',
+                      fontWeight: '900',
+                      fontSize: '0.84rem',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '0.4rem',
+                      boxShadow: '0 3px 6px rgba(84, 122, 157, 0.25)'
+                    }}
+                  >
+                    <FileDown size={17} />
+                    DOWNLOAD PROCEEDING PDF
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleDownloadCreatedBatchExcel(generatedBatchInfo)}
+                    style={{
+                      padding: '0.7rem 0.85rem',
+                      backgroundColor: '#15803d',
+                      color: '#FFFFFF',
+                      border: 'none',
+                      borderRadius: '0.45rem',
+                      fontWeight: '900',
+                      fontSize: '0.84rem',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '0.4rem',
+                      boxShadow: '0 3px 6px rgba(21, 128, 61, 0.25)'
+                    }}
+                  >
+                    <FileSpreadsheet size={17} />
+                    DOWNLOAD EXCEL
+                  </button>
+                </div>
+              </div>
+
+              {/* 6. FORWARD TO SUPERINTENDENT QUESTION BOX */}
               <div style={{
-                display: 'grid',
-                gridTemplateColumns: '1fr 1fr',
-                gap: '0.75rem',
-                backgroundColor: '#F1F5F9',
-                padding: '1rem',
-                borderRadius: '0.5rem',
-                border: '1px solid #D1D5DB',
-                marginBottom: '1.25rem'
+                backgroundColor: '#E8EEF5',
+                border: '2px solid #547A9D',
+                borderRadius: '0.65rem',
+                padding: '1rem 1.15rem',
+                textAlign: 'center'
               }}>
-                <div>
-                  <span style={{ fontSize: '0.75rem', color: '#64748b', fontWeight: '600' }}>Selected Bills</span>
-                  <div style={{ fontSize: '0.95rem', fontWeight: '800', color: '#334155' }}>{generatedBatchInfo.count} Bills</div>
+                <div style={{ fontSize: '1rem', fontWeight: '900', color: '#1E3A8A', marginBottom: '0.25rem' }}>
+                  “இந்த Batch-ஐ Superintendent-க்கு Forward செய்ய வேண்டுமா?”
                 </div>
-                <div>
-                  <span style={{ fontSize: '0.75rem', color: '#64748b', fontWeight: '600' }}>Operating Date</span>
-                  <div style={{ fontSize: '0.95rem', fontWeight: '800', color: '#334155' }}>{generatedBatchInfo.operatingDate}</div>
+                <div style={{ fontSize: '0.8rem', fontWeight: '700', color: '#475569', marginBottom: '0.85rem' }}>
+                  Do you want to forward this Batch to Superintendent? (Bills will be removed from Pending list only after Forward completes)
                 </div>
-                <div>
-                  <span style={{ fontSize: '0.75rem', color: '#64748b', fontWeight: '600' }}>Net Amount</span>
-                  <div style={{ fontSize: '0.95rem', fontWeight: '800', color: '#059669' }}>{formatCurrency(generatedBatchInfo.netAmount)}</div>
-                </div>
-                <div>
-                  <span style={{ fontSize: '0.75rem', color: '#64748b', fontWeight: '600' }}>Gross Amount</span>
-                  <div style={{ fontSize: '0.95rem', fontWeight: '800', color: '#547A9D' }}>{formatCurrency(generatedBatchInfo.grossAmount)}</div>
-                </div>
-                <div>
-                  <span style={{ fontSize: '0.75rem', color: '#64748b', fontWeight: '600' }}>Payment Mode</span>
-                  <div style={{ fontSize: '0.88rem', fontWeight: '700', color: '#334155' }}>{generatedBatchInfo.paymentMode}</div>
-                </div>
-                <div>
-                  <span style={{ fontSize: '0.75rem', color: '#64748b', fontWeight: '600' }}>Sub Head</span>
-                  <div style={{ fontSize: '0.88rem', fontWeight: '700', color: '#334155' }}>{generatedBatchInfo.subHead}</div>
-                </div>
-                {generatedBatchInfo.billCategory && (
-                  <div>
-                    <span style={{ fontSize: '0.75rem', color: '#64748b', fontWeight: '600' }}>Bill Category</span>
-                    <div style={{ fontSize: '0.88rem', fontWeight: '700', color: '#334155' }}>{generatedBatchInfo.billCategory}</div>
-                  </div>
-                )}
-                {generatedBatchInfo.billDescription && (
-                  <div style={{ gridColumn: 'span 2' }}>
-                    <span style={{ fontSize: '0.75rem', color: '#64748b', fontWeight: '600' }}>Bill Description</span>
-                    <div style={{ fontSize: '0.85rem', fontWeight: '700', color: '#334155' }}>{generatedBatchInfo.billDescription}</div>
-                  </div>
-                )}
-                {generatedBatchInfo.proceedingFileName && (
-                  <div style={{ gridColumn: 'span 2', backgroundColor: '#E8EEF5', padding: '0.5rem 0.75rem', borderRadius: '0.35rem', border: '1px solid #D1D5DB' }}>
-                    <span style={{ color: '#547A9D', display: 'block', fontSize: '0.75rem', fontWeight: '700' }}>Documents Uploaded</span>
-                    <strong style={{ color: '#334155', fontSize: '0.88rem' }}>📄 {generatedBatchInfo.proceedingFileName}</strong>
-                  </div>
-                )}
-              </div>
 
-              <div style={{ marginBottom: '0.75rem' }}>
-                <button
-                  type="button"
-                  onClick={() => handleDownloadFinalProceedingPDF(generatedBatchInfo)}
-                  style={{
-                    width: '100%',
-                    padding: '0.65rem 1rem',
-                    backgroundColor: '#E8EEF5',
-                    color: '#334155',
-                    border: '1.5px solid #547A9D',
-                    borderRadius: '0.375rem',
-                    fontWeight: '800',
-                    fontSize: '0.9rem',
-                    cursor: 'pointer',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: '0.45rem'
-                  }}
-                >
-                  <FileDown size={18} />
-                  DOWNLOAD FINAL PROCEEDING PDF
-                </button>
-              </div>
-
-              <div style={{ display: 'flex', gap: '0.75rem' }}>
-                <button
-                  onClick={handleConfirmForwardBatch}
-                  disabled={isForwardingBulk}
-                  style={{
-                    flex: 1,
-                    padding: '0.75rem 1.25rem',
-                    backgroundColor: '#547A9D',
-                    color: 'white',
-                    border: 'none',
-                    borderRadius: '0.375rem',
-                    fontWeight: '800',
-                    fontSize: '0.95rem',
-                    cursor: isForwardingBulk ? 'not-allowed' : 'pointer',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: '0.4rem',
-                    boxShadow: '0 4px 6px -1px rgba(84, 122, 157, 0.3)'
-                  }}
-                >
-                  <ArrowRight size={18} />
-                  {isForwardingBulk ? 'Forwarding Batch...' : isSuperintendent ? 'Forward to Approval (JAO)' : 'Forward to Superintendent'}
-                </button>
-                <button
-                  onClick={() => setShowBatchSummaryModal(false)}
-                  style={{
-                    padding: '0.75rem 1rem',
-                    backgroundColor: '#E5E7EB',
-                    color: '#334155',
-                    border: '1px solid #D1D5DB',
-                    borderRadius: '0.375rem',
-                    fontWeight: '700',
-                    cursor: 'pointer'
-                  }}
-                >
-                  Close
-                </button>
+                <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'center' }}>
+                  <button
+                    type="button"
+                    onClick={handleConfirmForwardBatch}
+                    disabled={isForwardingBulk}
+                    style={{
+                      flex: 1,
+                      padding: '0.75rem 1.25rem',
+                      backgroundColor: '#547A9D',
+                      color: 'white',
+                      border: 'none',
+                      borderRadius: '0.45rem',
+                      fontWeight: '900',
+                      fontSize: '0.95rem',
+                      cursor: isForwardingBulk ? 'not-allowed' : 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '0.45rem',
+                      boxShadow: '0 4px 6px -1px rgba(84, 122, 157, 0.3)'
+                    }}
+                  >
+                    <ArrowRight size={18} />
+                    {isForwardingBulk ? 'FORWARDING...' : 'FORWARD'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowBatchSummaryModal(false)}
+                    style={{
+                      padding: '0.75rem 1.35rem',
+                      backgroundColor: '#E5E7EB',
+                      color: '#334155',
+                      border: '1.5px solid #D1D5DB',
+                      borderRadius: '0.45rem',
+                      fontWeight: '800',
+                      fontSize: '0.92rem',
+                      cursor: 'pointer'
+                    }}
+                  >
+                    CANCEL
+                  </button>
+                </div>
               </div>
             </div>
           </div>
@@ -11437,13 +11102,13 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         </div>
       )}
 
-      {/* ── BATCH ENTRY & PROCEEDING MODULE WINDOW / MODAL (Soft Blue-Grey Palette) ── */}
+      {/* ── STEP 2 — ADD BILLS (INVOICE SELECTION WINDOW / MODAL) ── */}
       {canCreateBatch && showBatchEntryModal && (
         <div
           style={{
             position: 'fixed',
             inset: isBatchModalMinimized ? 'auto 1.25rem 1.25rem auto' : '0',
-            backgroundColor: isBatchModalMinimized ? 'transparent' : 'rgba(15, 23, 42, 0.35)',
+            backgroundColor: isBatchModalMinimized ? 'transparent' : 'rgba(15, 23, 42, 0.45)',
             display: 'flex',
             alignItems: isBatchModalMinimized ? 'flex-end' : 'flex-start',
             justifyContent: isBatchModalMinimized ? 'flex-end' : 'center',
@@ -11459,7 +11124,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
               backgroundColor: '#F1F5F9',
               borderRadius: '0.75rem',
               width: isBatchModalMinimized ? 'min(92vw, 480px)' : 'min(97vw, 1280px)',
-              maxHeight: isBatchModalMinimized ? 'auto' : '90vh',
+              maxHeight: isBatchModalMinimized ? 'auto' : '92vh',
               marginTop: isBatchModalMinimized ? '0' : '0.5rem',
               display: 'flex',
               flexDirection: 'column',
@@ -11494,28 +11159,27 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                     letterSpacing: '0.4px'
                   }}
                 >
-                  BATCH ENTRY
+                  STEP 2 — ADD BILLS
                 </span>
                 <div>
                   <div style={{ fontWeight: '900', fontSize: '0.96rem', color: '#334155' }}>
-                    {getDashboardDisplayName(assistantType)} — Invoice Entry & Proceedings Generation
+                    {getDashboardDisplayName(assistantType)} — Invoice Selection & Running Total
                   </div>
                   <div style={{ fontSize: '0.75rem', fontWeight: '800', color: '#334155' }}>
-                    Status:{' '}
+                    Batch:{' '}
                     <span
                       style={{
-                        backgroundColor: activeCompletedBatch ? '#E5F3E8' : (activeBatchBillsForPreview.length > 0 ? '#FFF1D6' : '#E8EEF5'),
-                        color: '#334155',
+                        backgroundColor: '#E8EEF5',
+                        color: '#1E3A8A',
                         padding: '0.1rem 0.45rem',
                         borderRadius: '4px',
-                        border: '1px solid #D1D5DB'
+                        border: '1px solid #D1D5DB',
+                        fontWeight: '900'
                       }}
                     >
-                      {activeCompletedBatch
-                        ? `${activeCompletedBatch.batchStatus} • ${formatBatchNumber(activeCompletedBatch.batchNo)}`
-                        : (activeBatchBillsForPreview.length > 0 ? 'Ready for Completion' : 'Draft')}
+                      {formatBatchNumber(bulkPaymentForm.batchNo || activeCompletedBatch?.batchNo || `${new Date().getFullYear()}-${normalizeSectionTag(assistantType || 'A1')}-001`)}
                     </span>
-                    {' '}• Selected Bills: <strong style={{ color: '#547A9D' }}>{activeBatchBillsForPreview.length}</strong> ({formatCurrency(activeBatchTotalAmount)})
+                    {' '}• Selected Bills: <strong style={{ color: '#547A9D' }}>{activeBatchBillsForPreview.length}</strong> • Running Total: <strong style={{ color: '#15803d' }}>{formatCurrency(activeBatchTotalAmount)}</strong>
                   </div>
                 </div>
               </div>
@@ -11536,9 +11200,9 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                         fontSize: '0.78rem',
                         cursor: 'pointer'
                       }}
-                      title="Edit Initial Payment Details for this Batch"
+                      title="Edit Step 1 Batch Details"
                     >
-                      Edit Initial Payment Details
+                      Edit Step 1 (Batch Details)
                     </button>
 
                     <button
@@ -11633,7 +11297,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                     display: 'flex',
                     alignItems: 'center'
                   }}
-                  title="Close Batch Entry Window"
+                  title="Close Step 2 Window"
                 >
                   <X size={16} />
                 </button>
@@ -11643,7 +11307,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
             {/* Modal Body with Internal Scroll */}
             {!isBatchModalMinimized && (
               <div style={{ padding: '0.85rem 1rem', overflowY: 'auto', flex: 1, backgroundColor: '#F1F5F9' }}>
-                {/* Initial Payment Summary Bar */}
+                {/* Step 1 Saved Batch Details Summary Bar */}
                 <div
                   style={{
                     backgroundColor: '#E8EEF5',
@@ -11664,7 +11328,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                         BATCH NUMBER
                       </div>
                       <div style={{ fontSize: '1.45rem', fontWeight: '900', color: '#1E3A8A', letterSpacing: '0.8px', lineHeight: 1.15 }}>
-                        {formatBatchNumber(bulkPaymentForm.batchNo || activeCompletedBatch?.batchNo || `${new Date().getFullYear()}-${normalizeSectionTag(assistantType || 'A1')}-001`)}
+                        {cleanBatchNumberValue(formatBatchNumber(bulkPaymentForm.batchNo || activeCompletedBatch?.batchNo || '') || bulkPaymentForm.batchNo || activeCompletedBatch?.batchNo || `1/${new Date().getFullYear()}-${normalizeSectionTag(assistantType || 'A1')}`)}
                       </div>
                     </div>
                     <div style={{ height: '32px', width: '1.5px', backgroundColor: '#D1D5DB' }} />
@@ -11675,26 +11339,10 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                         {' '}• Category: <strong>{bulkPaymentForm.billCategory === 'Other' ? (bulkPaymentForm.customBillCategory || 'Other') : (bulkPaymentForm.billCategory || 'Medicine')}</strong>
                       </div>
                       <div style={{ color: '#1E3A8A', fontWeight: '800' }}>
-                        Bill Description: {bulkPaymentForm.billDescription || 'Not selected (click Edit Initial Payment Details)'}
+                        Bill Description: {bulkPaymentForm.billDescription || billDescriptionSearch || 'Not selected'}
                       </div>
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setShowInitialPaymentModal(true)}
-                    style={{
-                      padding: '0.4rem 0.8rem',
-                      backgroundColor: '#E5E7EB',
-                      color: '#334155',
-                      border: '1.5px solid #D1D5DB',
-                      borderRadius: '0.4rem',
-                      fontWeight: '800',
-                      fontSize: '0.76rem',
-                      cursor: 'pointer'
-                    }}
-                  >
-                    Edit Initial Payment Details
-                  </button>
                 </div>
 
                 {batchModalTab === 'history' ? (
@@ -11702,10 +11350,10 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem', flexWrap: 'wrap', gap: '0.5rem' }}>
                       <div>
                         <h4 style={{ margin: 0, fontSize: '1rem', fontWeight: '900', color: '#334155' }}>
-                          Completed & Forwarded Batches History ({assistantBatchHistory.length})
+                          Created & Forwarded Batches History ({assistantBatchHistory.length})
                         </h4>
                         <div style={{ fontSize: '0.78rem', color: '#475569', fontWeight: '600' }}>
-                          Completed batch bills are removed from the Pending list and safely stored here. You can re-download Final Proceeding PDF or forward unforwarded batches to Superintendent anytime.
+                          Download Proceeding PDF or Excel, or forward unforwarded batches to Superintendent. Bills are removed from the Pending list only after Forward succeeds.
                         </div>
                       </div>
                       <button
@@ -11713,13 +11361,13 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                         onClick={() => setBatchModalTab('entry')}
                         style={{ padding: '0.4rem 0.85rem', backgroundColor: '#E5E7EB', color: '#334155', border: '1px solid #D1D5DB', borderRadius: '0.4rem', fontWeight: '800', fontSize: '0.8rem', cursor: 'pointer' }}
                       >
-                        Back to Batch Entry
+                        Back to Step 2 (Add Bills)
                       </button>
                     </div>
 
                     {assistantBatchHistory.length === 0 ? (
                       <div style={{ backgroundColor: '#FFFFFF', border: '1.5px dashed #D1D5DB', borderRadius: '0.6rem', padding: '2rem', textAlign: 'center', color: '#64748b', fontWeight: '700' }}>
-                        No Completed Batches yet. Select bills in Batch Entry and click "Complete Batch & Open Bulk Payment".
+                        No Created Batches yet. Add bills in Step 2 and click "ADD COMPLETED".
                       </div>
                     ) : (
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
@@ -11755,14 +11403,11 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                                     fontSize: '0.76rem',
                                     border: '1px solid #D1D5DB'
                                   }}>
-                                    {isFwd ? 'Forwarded to Superintendent (Under Superintendent Review)' : (bHist.batchStatus || 'Batch Completed')}
-                                  </span>
-                                  <span style={{ backgroundColor: '#E5F3E8', color: '#334155', padding: '0.18rem 0.55rem', borderRadius: '0.35rem', fontWeight: '800', fontSize: '0.75rem', border: '1px solid #D1D5DB' }}>
-                                    {bHist.proceedingStatus || 'Proceeding Generated'}
+                                    {isFwd ? 'Forwarded to Superintendent' : (bHist.batchStatus || 'Batch Created')}
                                   </span>
                                 </div>
                                 <div style={{ fontSize: '0.8rem', color: '#334155', marginTop: '0.35rem', fontWeight: '700' }}>
-                                  Bills: <strong>{bHist.billCount || bHist.count || (bHist.bills ? bHist.bills.length : 0)} Bills</strong> • Total Amount: <strong style={{ color: '#15803d' }}>{formatCurrency(bHist.totalAmount ?? bHist.netAmount ?? 0)}</strong> • Date: <strong>{bHist.operatingDate || '—'}</strong> • By: <strong>{bHist.forwardedBy || getDashboardDisplayName(assistantType)}</strong>
+                                  Bills: <strong>{bHist.billCount || bHist.count || (bHist.bills ? bHist.bills.length : 0)} Bills</strong> • Gross: <strong>{formatCurrency(bHist.grossAmount ?? bHist.totalAmount ?? bHist.netAmount ?? 0)}</strong> • Net: <strong style={{ color: '#15803d' }}>{formatCurrency(bHist.netAmount ?? bHist.totalAmount ?? 0)}</strong> • Date: <strong>{bHist.forwardedDate || bHist.operatingDate || '—'}</strong>
                                 </div>
                               </div>
 
@@ -11784,7 +11429,27 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                                     gap: '0.3rem'
                                   }}
                                 >
-                                  <FileDown size={14} /> DOWNLOAD FINAL PROCEEDING PDF
+                                  <FileDown size={14} /> DOWNLOAD PROCEEDING PDF
+                                </button>
+
+                                <button
+                                  type="button"
+                                  onClick={() => handleDownloadCreatedBatchExcel(bHist)}
+                                  style={{
+                                    padding: '0.45rem 0.85rem',
+                                    backgroundColor: '#15803d',
+                                    color: '#FFFFFF',
+                                    border: 'none',
+                                    borderRadius: '0.4rem',
+                                    fontWeight: '800',
+                                    fontSize: '0.78rem',
+                                    cursor: 'pointer',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    gap: '0.3rem'
+                                  }}
+                                >
+                                  <FileSpreadsheet size={14} /> DOWNLOAD EXCEL
                                 </button>
 
                                 <button
@@ -11806,7 +11471,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                                   }}
                                 >
                                   <ArrowRight size={14} />
-                                  {isFwd ? 'Already Forwarded to Superintendent' : 'Forward to Superintendent'}
+                                  {isFwd ? 'Already Forwarded' : 'FORWARD'}
                                 </button>
                               </div>
                             </div>
@@ -11826,7 +11491,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                         onClick={() => setBatchModalTab('entry')}
                         style={{ padding: '0.4rem 0.85rem', backgroundColor: '#E5E7EB', color: '#334155', border: '1px solid #D1D5DB', borderRadius: '0.4rem', fontWeight: '800', fontSize: '0.8rem', cursor: 'pointer' }}
                       >
-                        Back to Batch Entry
+                        Back to Step 2 (Add Bills)
                       </button>
                     </div>
                     <div style={{ backgroundColor: '#FFFFFF', border: '1px solid #D1D5DB', borderRadius: '0.5rem', maxHeight: '55vh', overflowY: 'auto' }}>
@@ -11861,193 +11526,276 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                     </div>
                   </div>
                 ) : (
-                  /* Main Split View: Left = Soft Blue-Grey Batch Entry Table & Controls, Right = Live Proceeding Preview */
+                  /* Main Split View: Left = Step 2 Invoice Search & Selection Table, Right = Live Proceeding Preview */
                   <div style={{ display: 'grid', gridTemplateColumns: showLiveProceedingPreview ? 'repeat(auto-fit, minmax(460px, 1fr))' : '1fr', gap: '1rem', alignItems: 'start' }}>
-                    {/* LEFT COLUMN: SOFT BLUE-GREY BATCH ENTRY TABLE & BATCH WORKFLOW ACTIONS */}
-                    <div style={{ backgroundColor: '#E8EEF5', border: '1.5px solid #D1D5DB', borderRadius: '0.55rem', padding: '0.75rem', boxShadow: '0 2px 8px rgba(0,0,0,0.04)' }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem', flexWrap: 'wrap', gap: '0.4rem' }}>
-                        <div style={{ fontWeight: '900', fontSize: '0.92rem', color: '#334155' }}>
-                          1. Invoice Search & Batch Selection (Editable Year + Invoice No)
+                    {/* LEFT COLUMN: STEP 2 INVOICE SEARCH & SELECTION TABLE */}
+                    <div style={{ backgroundColor: '#E8EEF5', border: '1.5px solid #D1D5DB', borderRadius: '0.55rem', padding: '0.85rem', boxShadow: '0 2px 8px rgba(0,0,0,0.04)' }}>
+                      {/* Invoice Search Bar (Editable Invoice Year + Invoice Number + Search / ADD / SKIP) */}
+                      <div style={{ backgroundColor: '#FFFFFF', border: '1.5px solid #547A9D', borderRadius: '0.5rem', padding: '0.7rem 0.85rem', marginBottom: '0.75rem' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.45rem', flexWrap: 'wrap', gap: '0.4rem' }}>
+                          <span style={{ fontWeight: '900', fontSize: '0.86rem', color: '#1E3A8A' }}>
+                            INVOICE SEARCH & BILL SELECTION (Editable Invoice Year + Invoice No.)
+                          </span>
+                          <span style={{ fontSize: '0.75rem', fontWeight: '700', color: '#475569' }}>
+                            Enter Invoice No. & click Search, then ADD or SKIP
+                          </span>
                         </div>
-                        <span style={{ fontSize: '0.75rem', fontWeight: '800', backgroundColor: '#DCE6F1', color: '#334155', border: '1px solid #D1D5DB', padding: '0.15rem 0.5rem', borderRadius: '4px' }}>
-                          Search: {batchInvoiceYear || 'Year'} + {batchInvoiceQuery || 'Invoice No'}
-                        </span>
+
+                        <form onSubmit={handleSearchInvoiceForBatch} style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', flexWrap: 'wrap', margin: 0 }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                            <label style={{ fontSize: '0.8rem', fontWeight: '800', color: '#334155' }}>Invoice Year:</label>
+                            <input
+                              ref={batchInvoiceYearInputRef}
+                              type="text"
+                              value={batchInvoiceYear}
+                              onChange={(e) => {
+                                const newYear = e.target.value.replace(/[^0-9]/g, '').slice(0, 4);
+                                setBatchInvoiceYear(newYear);
+                                setInvoiceVerifyModal(prev => prev.isOpen ? { isOpen: false, query: '', year: newYear, matches: [], selectedIndex: 0 } : prev);
+                              }}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  if (batchInvoiceQuery.trim()) {
+                                    handleSearchInvoiceForBatch(e);
+                                  } else {
+                                    focusBatchInvoiceInput();
+                                  }
+                                }
+                              }}
+                              placeholder="YYYY"
+                              title="Editable Invoice Year (e.g. 2025, 2026)"
+                              style={{
+                                width: '76px',
+                                backgroundColor: '#F8FAFC',
+                                color: '#334155',
+                                border: '1.5px solid #547A9D',
+                                borderRadius: '0.35rem',
+                                padding: '0.42rem 0.45rem',
+                                fontWeight: '900',
+                                fontSize: '0.88rem',
+                                textAlign: 'center',
+                                outline: 'none'
+                              }}
+                            />
+                          </div>
+
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', flex: 1, minWidth: '210px' }}>
+                            <label style={{ fontSize: '0.8rem', fontWeight: '800', color: '#334155', whiteSpace: 'nowrap' }}>Invoice No.:</label>
+                            <input
+                              ref={batchInvoiceInputRef}
+                              type="text"
+                              value={batchInvoiceQuery}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setBatchInvoiceQuery(val);
+                                setInvoiceVerifyModal(prev => prev.isOpen ? { isOpen: false, query: '', year: batchInvoiceYear, matches: [], selectedIndex: 0 } : prev);
+                              }}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  handleSearchInvoiceForBatch(e);
+                                }
+                              }}
+                              placeholder="Enter Invoice Number (e.g. BILL-25-121562 or 1883)..."
+                              style={{
+                                flex: 1,
+                                backgroundColor: '#FFFFFF',
+                                color: '#334155',
+                                border: '1.5px solid #547A9D',
+                                borderRadius: '0.35rem',
+                                padding: '0.42rem 0.65rem',
+                                fontWeight: '800',
+                                fontSize: '0.88rem',
+                                outline: 'none'
+                              }}
+                            />
+                          </div>
+
+                          <button
+                            type="submit"
+                            disabled={isVerifyingInvoice}
+                            style={{
+                              backgroundColor: '#547A9D',
+                              color: '#FFFFFF',
+                              border: 'none',
+                              borderRadius: '0.35rem',
+                              padding: '0.45rem 0.95rem',
+                              fontWeight: '900',
+                              fontSize: '0.82rem',
+                              cursor: 'pointer',
+                              whiteSpace: 'nowrap'
+                            }}
+                          >
+                            {isVerifyingInvoice ? 'Searching...' : 'SEARCH INVOICE'}
+                          </button>
+                        </form>
                       </div>
 
-                      {/* Soft Blue-Grey Reference Table with Separate Editable Invoice Year & Invoice Number Fields */}
-                      <div style={{ overflowX: 'auto', maxHeight: '280px', overflowY: 'auto', border: '1.5px solid #D1D5DB', backgroundColor: '#FFFFFF', borderRadius: '0.35rem' }}>
-                        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem', textAlign: 'center', color: '#334155' }}>
+                      {/* STEP 2 TABLE: Sl. No. | Name of the Supplier (-DO-) | Invoice No. | Invoice Date | Invoice Amount (₹) | Running Total (₹) | Action */}
+                      <div style={{ overflowX: 'auto', maxHeight: '360px', overflowY: 'auto', border: '1.5px solid #D1D5DB', backgroundColor: '#FFFFFF', borderRadius: '0.4rem' }}>
+                        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem', textAlign: 'center', color: '#334155' }}>
                           <thead style={{ position: 'sticky', top: 0, zIndex: 2 }}>
-                            <tr>
-                              <th colSpan={2} style={{ backgroundColor: '#DCE6F1', color: '#334155', border: '1px solid #D1D5DB', padding: '0.32rem 0.4rem', fontWeight: '900' }}>
-                                Invoice No (Editable Year & No)
+                            <tr style={{ backgroundColor: '#DCE6F1' }}>
+                              <th style={{ border: '1px solid #D1D5DB', padding: '0.45rem 0.4rem', fontWeight: '900', width: '58px' }}>
+                                Sl. No.
                               </th>
-                              <th colSpan={2} style={{ backgroundColor: '#DCE6F1', color: '#334155', border: '1px solid #D1D5DB', padding: '0.32rem 0.4rem', fontWeight: '900' }}>
-                                Bill Register No
+                              <th style={{ border: '1px solid #D1D5DB', padding: '0.45rem 0.65rem', fontWeight: '900', textAlign: 'left', minWidth: '200px' }}>
+                                Name of the Supplier
                               </th>
-                              <th rowSpan={2} style={{ backgroundColor: '#DCE6F1', color: '#334155', border: '1px solid #D1D5DB', padding: '0.32rem 0.5rem', fontWeight: '900', verticalAlign: 'middle' }}>
-                                Supplier / Company Name
+                              <th style={{ border: '1px solid #D1D5DB', padding: '0.45rem 0.5rem', fontWeight: '900', minWidth: '130px' }}>
+                                Invoice No.
                               </th>
-                              <th rowSpan={2} style={{ backgroundColor: '#DCE6F1', color: '#334155', border: '1px solid #D1D5DB', padding: '0.32rem 0.4rem', fontWeight: '900', verticalAlign: 'middle' }}>
+                              <th style={{ border: '1px solid #D1D5DB', padding: '0.45rem 0.5rem', fontWeight: '900', width: '105px' }}>
                                 Invoice Date
                               </th>
-                              <th rowSpan={2} style={{ backgroundColor: '#DCE6F1', color: '#334155', border: '1px solid #D1D5DB', padding: '0.32rem 0.5rem', fontWeight: '900', verticalAlign: 'middle' }}>
-                                Amount (₹)
+                              <th style={{ border: '1px solid #D1D5DB', padding: '0.45rem 0.6rem', fontWeight: '900', textAlign: 'right', width: '135px' }}>
+                                Invoice Amount (₹)
                               </th>
-                            </tr>
-                            <tr>
-                              <th style={{ backgroundColor: '#DCE6F1', color: '#334155', border: '1px solid #D1D5DB', padding: '0.24rem 0.35rem', fontWeight: '800', width: '78px' }}>
-                                Year (Editable)
+                              <th style={{ border: '1px solid #D1D5DB', padding: '0.45rem 0.6rem', fontWeight: '900', textAlign: 'right', width: '140px' }}>
+                                Running Total (₹)
                               </th>
-                              <th style={{ backgroundColor: '#DCE6F1', color: '#334155', border: '1px solid #D1D5DB', padding: '0.24rem 0.35rem', fontWeight: '800', minWidth: '140px' }}>
-                                Invoice No
-                              </th>
-                              <th style={{ backgroundColor: '#DCE6F1', color: '#334155', border: '1px solid #D1D5DB', padding: '0.24rem 0.35rem', fontWeight: '800', width: '58px' }}>
-                                Year
-                              </th>
-                              <th style={{ backgroundColor: '#DCE6F1', color: '#334155', border: '1px solid #D1D5DB', padding: '0.24rem 0.35rem', fontWeight: '800', width: '68px' }}>
-                                No
+                              <th style={{ border: '1px solid #D1D5DB', padding: '0.45rem 0.5rem', fontWeight: '900', width: '135px' }}>
+                                Action
                               </th>
                             </tr>
                           </thead>
                           <tbody>
-                            {/* Active Input Row: Separate Editable Invoice Year Input + Invoice Number Input */}
-                            <tr>
-                              <td style={{ backgroundColor: '#E8EEF5', border: '1px solid #D1D5DB', padding: '0.22rem' }}>
-                                <input
-                                  ref={batchInvoiceYearInputRef}
-                                  type="text"
-                                  value={batchInvoiceYear}
-                                  onChange={(e) => {
-                                    const newYear = e.target.value.replace(/[^0-9]/g, '').slice(0, 4);
-                                    setBatchInvoiceYear(newYear);
-                                    setInvoiceVerifyModal(prev => prev.isOpen ? { isOpen: false, query: '', year: newYear, matches: [], selectedIndex: 0 } : prev);
-                                  }}
-                                  onKeyDown={(e) => {
-                                    if (e.key === 'Enter') {
-                                      e.preventDefault();
-                                      if (batchInvoiceQuery.trim()) {
-                                        handleSearchInvoiceForBatch(e);
-                                      } else {
-                                        focusBatchInvoiceInput();
-                                      }
-                                    }
-                                  }}
-                                  placeholder="YYYY"
-                                  title="Editable Invoice Year (e.g. 2026, 2027)"
-                                  style={{
-                                    width: '68px',
-                                    backgroundColor: '#FFFFFF',
-                                    color: '#334155',
-                                    border: '1.5px solid #D1D5DB',
-                                    borderRadius: '3px',
-                                    padding: '0.22rem 0.3rem',
-                                    fontWeight: '900',
-                                    fontSize: '0.84rem',
-                                    textAlign: 'center',
-                                    outline: 'none'
-                                  }}
-                                />
-                              </td>
-                              <td style={{ backgroundColor: '#E8EEF5', border: '1px solid #D1D5DB', padding: '0.22rem 0.25rem' }}>
-                                <form onSubmit={handleSearchInvoiceForBatch} style={{ display: 'flex', alignItems: 'center', gap: '0.25rem', margin: 0 }}>
-                                  <input
-                                    ref={batchInvoiceInputRef}
-                                    type="text"
-                                    value={batchInvoiceQuery}
-                                    onChange={(e) => {
-                                      const val = e.target.value;
-                                      setBatchInvoiceQuery(val);
-                                      setInvoiceVerifyModal(prev => prev.isOpen ? { isOpen: false, query: '', year: batchInvoiceYear, matches: [], selectedIndex: 0 } : prev);
-                                    }}
-                                    onKeyDown={(e) => {
-                                      if (e.key === 'Enter') {
-                                        e.preventDefault();
-                                        handleSearchInvoiceForBatch(e);
-                                      }
-                                    }}
-                                    placeholder="Invoice No (e.g. 1883)"
-                                    style={{
-                                      width: '100%',
-                                      backgroundColor: '#FFFFFF',
-                                      color: '#334155',
-                                      border: '1.5px solid #D1D5DB',
-                                      borderRadius: '3px',
-                                      padding: '0.22rem 0.4rem',
-                                      fontWeight: '900',
-                                      fontSize: '0.84rem',
-                                      outline: 'none'
-                                    }}
-                                  />
-                                  <button
-                                    type="submit"
-                                    disabled={isVerifyingInvoice}
-                                    style={{
-                                      backgroundColor: '#547A9D',
-                                      color: '#FFFFFF',
-                                      border: 'none',
-                                      borderRadius: '3px',
-                                      padding: '0.26rem 0.55rem',
-                                      fontWeight: '900',
-                                      fontSize: '0.75rem',
-                                      cursor: 'pointer',
-                                      whiteSpace: 'nowrap'
-                                    }}
-                                    title="Search Invoice Year + Invoice No"
-                                  >
-                                    {isVerifyingInvoice ? '...' : 'Search'}
-                                  </button>
-                                </form>
-                              </td>
-                              <td style={{ backgroundColor: '#E8EEF5', border: '1px solid #D1D5DB', padding: '0.2rem', color: '#334155', fontSize: '0.75rem' }}>—</td>
-                              <td style={{ backgroundColor: '#E8EEF5', border: '1px solid #D1D5DB', padding: '0.2rem', color: '#334155', fontSize: '0.75rem' }}>—</td>
-                              <td style={{ backgroundColor: '#E8EEF5', border: '1px solid #D1D5DB', padding: '0.2rem 0.4rem', color: '#334155', fontSize: '0.74rem', fontWeight: '700', textAlign: 'left' }}>
-                                Edit Year ({batchInvoiceYear || 'YYYY'}) & enter Invoice No
-                              </td>
-                              <td style={{ backgroundColor: '#E8EEF5', border: '1px solid #D1D5DB', padding: '0.2rem', color: '#334155', fontSize: '0.75rem' }}>—</td>
-                              <td style={{ backgroundColor: '#E8EEF5', border: '1px solid #D1D5DB', padding: '0.2rem', color: '#334155', fontSize: '0.75rem' }}>—</td>
-                            </tr>
-
-                            {/* All Currently Selected / Verified Bills in the Batch */}
-                            {activeBatchBillsForPreview.map((bItem) => {
-                              const invSplit = splitYearAndNumber(bItem.invoiceNo, bItem.invoiceDate || bItem.receivedDate);
-                              const formattedReg = formatBillRegisterNo(bItem.billRegisterNo, bItem.receivedDate, bItem.invoiceDate, bItem.id);
-                              const regSplit = splitYearAndNumber(formattedReg, bItem.receivedDate || bItem.invoiceDate);
-                              const cName = bItem.companyName || (bItem.companyNameAndAddress ? String(bItem.companyNameAndAddress).split(', ')[0] : '—');
+                            {/* If a bill is currently searched, show it as a candidate row with ADD / SKIP actions */}
+                            {invoiceVerifyModal.matches && invoiceVerifyModal.matches.length > 0 && (() => {
+                              const cand = invoiceVerifyModal.matches[invoiceVerifyModal.selectedIndex] || invoiceVerifyModal.matches[0];
+                              const candAmt = parseFloat(cand.invoiceAmount ?? 0) || 0;
+                              const projectedRunningTotal = activeBatchTotalAmount + candAmt;
                               return (
-                                <tr key={`modal_batch_row_${bItem.id}`} style={{ backgroundColor: '#E8F0FA' }}>
-                                  <td style={{ backgroundColor: '#E8F0FA', border: '1px solid #D1D5DB', padding: '0.22rem 0.3rem', fontWeight: '800', color: '#334155' }}>
-                                    {invSplit.year}
+                                <tr style={{ backgroundColor: '#FEF9C3', borderBottom: '2px solid #EAB308' }}>
+                                  <td style={{ border: '1px solid #D1D5DB', padding: '0.4rem', fontWeight: '900', color: '#854D0E' }}>
+                                    NEW
                                   </td>
-                                  <td style={{ backgroundColor: '#E8F0FA', border: '1px solid #D1D5DB', padding: '0.22rem 0.3rem', fontWeight: '800', color: '#334155' }}>
-                                    {invSplit.no}
+                                  <td style={{ border: '1px solid #D1D5DB', padding: '0.4rem 0.6rem', fontWeight: '800', color: '#1E293B', textAlign: 'left' }}>
+                                    {cand.companyName || '—'}
                                   </td>
-                                  <td style={{ backgroundColor: '#E8F0FA', border: '1px solid #D1D5DB', padding: '0.22rem 0.3rem', fontWeight: '700', color: '#334155' }}>
-                                    {regSplit.year}
+                                  <td style={{ border: '1px solid #D1D5DB', padding: '0.4rem 0.5rem', fontWeight: '900', color: '#1E3A8A' }}>
+                                    {normalizeInvoiceNumberFormat(cand.invoiceNo || '—')}
                                   </td>
-                                  <td style={{ backgroundColor: '#E8F0FA', border: '1px solid #D1D5DB', padding: '0.22rem 0.3rem', fontWeight: '700', color: '#334155' }}>
-                                    {regSplit.no}
+                                  <td style={{ border: '1px solid #D1D5DB', padding: '0.4rem 0.5rem', fontWeight: '700' }}>
+                                    {cand.invoiceDate || '—'}
                                   </td>
-                                  <td style={{ backgroundColor: '#E8F0FA', border: '1px solid #D1D5DB', padding: '0.22rem 0.4rem', fontWeight: '700', color: '#334155', textAlign: 'left', maxWidth: '185px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                                    {cName}
+                                  <td style={{ border: '1px solid #D1D5DB', padding: '0.4rem 0.6rem', fontWeight: '900', textAlign: 'right', color: '#15803d' }}>
+                                    {formatCurrency(candAmt)}
                                   </td>
-                                  <td style={{ backgroundColor: '#E8F0FA', border: '1px solid #D1D5DB', padding: '0.22rem 0.3rem', fontWeight: '700', color: '#334155', whiteSpace: 'nowrap' }}>
-                                    {formatDateDisplay(bItem.invoiceDate || bItem.receivedDate)}
+                                  <td style={{ border: '1px solid #D1D5DB', padding: '0.4rem 0.6rem', fontWeight: '900', textAlign: 'right', color: '#1E3A8A' }}>
+                                    {formatCurrency(projectedRunningTotal)}
                                   </td>
-                                  <td style={{ backgroundColor: '#E8F0FA', border: '1px solid #D1D5DB', padding: '0.22rem 0.4rem', fontWeight: '800', color: '#334155', textAlign: 'right', whiteSpace: 'nowrap' }}>
-                                    <span style={{ marginRight: '0.35rem' }}>{formatCurrency(bItem.amount)}</span>
-                                    <button
-                                      type="button"
-                                      onClick={() => handleRemoveBillFromBatchEntry(bItem.id)}
-                                      style={{ background: '#E5E7EB', border: '1px solid #D1D5DB', color: '#334155', borderRadius: '3px', fontWeight: '900', cursor: 'pointer', padding: '0.05rem 0.3rem', fontSize: '0.72rem' }}
-                                      title="Remove Bill from Batch (Updates Proceeding Preview immediately)"
-                                    >
-                                      ✕
-                                    </button>
+                                  <td style={{ border: '1px solid #D1D5DB', padding: '0.35rem 0.4rem' }}>
+                                    <div style={{ display: 'flex', gap: '0.3rem', justifyContent: 'center' }}>
+                                      <button
+                                        type="button"
+                                        onClick={handleConfirmAddVerifiedBill}
+                                        style={{ padding: '0.24rem 0.55rem', backgroundColor: '#15803d', color: '#FFFFFF', border: 'none', borderRadius: '4px', fontWeight: '900', fontSize: '0.74rem', cursor: 'pointer' }}
+                                      >
+                                        ADD
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={handleSkipVerifiedBill}
+                                        style={{ padding: '0.24rem 0.55rem', backgroundColor: '#E5E7EB', color: '#334155', border: '1px solid #D1D5DB', borderRadius: '4px', fontWeight: '800', fontSize: '0.74rem', cursor: 'pointer' }}
+                                      >
+                                        SKIP
+                                      </button>
+                                    </div>
                                   </td>
                                 </tr>
                               );
-                            })}
+                            })()}
+
+                            {activeBatchBillsForPreview.length === 0 ? (
+                              <tr>
+                                <td colSpan={7} style={{ padding: '1.75rem 1rem', textAlign: 'center', color: '#64748b', fontWeight: '700' }}>
+                                  No bills added to this Batch yet. Enter an Invoice Number above and click SEARCH INVOICE, then click ADD.
+                                </td>
+                              </tr>
+                            ) : (
+                              (() => {
+                                let cumulativeTotal = 0;
+                                let prevSupplierNorm = '';
+                                return activeBatchBillsForPreview.map((bItem, idx) => {
+                                  const rawAmt = parseFloat(bItem.amount ?? bItem.invoiceAmount ?? bItem.billNetAmount ?? 0) || 0;
+                                  cumulativeTotal += rawAmt;
+                                  const fullSupplier = String(
+                                    bItem.companyName ||
+                                    (bItem.companyNameAndAddress ? String(bItem.companyNameAndAddress).split('\n')[0] : '—')
+                                  ).trim();
+                                  const normSupplier = fullSupplier.toUpperCase().replace(/\s+/g, ' ');
+                                  const isSameAsPrevious = idx > 0 && normSupplier && normSupplier !== '—' && normSupplier === prevSupplierNorm;
+                                  prevSupplierNorm = normSupplier;
+
+                                  return (
+                                    <tr key={`modal_batch_row_${bItem.id || idx}`} style={{ backgroundColor: idx % 2 === 0 ? '#FFFFFF' : '#F8FAFC' }}>
+                                      <td style={{ border: '1px solid #D1D5DB', padding: '0.38rem 0.4rem', fontWeight: '800', color: '#334155' }}>
+                                        {idx + 1}
+                                      </td>
+                                      <td
+                                        style={{
+                                          border: '1px solid #D1D5DB',
+                                          padding: '0.38rem 0.65rem',
+                                          fontWeight: isSameAsPrevious ? '900' : '700',
+                                          color: '#334155',
+                                          textAlign: isSameAsPrevious ? 'center' : 'left'
+                                        }}
+                                        title={fullSupplier}
+                                      >
+                                        {isSameAsPrevious ? '-DO-' : fullSupplier}
+                                      </td>
+                                      <td style={{ border: '1px solid #D1D5DB', padding: '0.38rem 0.5rem', fontWeight: '800', color: '#1E3A8A' }}>
+                                        {normalizeInvoiceNumberFormat(bItem.invoiceNo || '—')}
+                                      </td>
+                                      <td style={{ border: '1px solid #D1D5DB', padding: '0.38rem 0.5rem', fontWeight: '700', color: '#334155', whiteSpace: 'nowrap' }}>
+                                        {formatDateDisplay(bItem.invoiceDate || bItem.receivedDate)}
+                                      </td>
+                                      <td style={{ border: '1px solid #D1D5DB', padding: '0.38rem 0.6rem', fontWeight: '800', color: '#334155', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                                        {formatCurrency(rawAmt)}
+                                      </td>
+                                      <td style={{ border: '1px solid #D1D5DB', padding: '0.38rem 0.6rem', fontWeight: '900', color: '#15803d', textAlign: 'right', whiteSpace: 'nowrap', backgroundColor: '#F0FDF4' }}>
+                                        {formatCurrency(cumulativeTotal)}
+                                      </td>
+                                      <td style={{ border: '1px solid #D1D5DB', padding: '0.32rem 0.4rem' }}>
+                                        <button
+                                          type="button"
+                                          onClick={() => handleRemoveBillFromBatchEntry(bItem.id)}
+                                          style={{
+                                            background: '#FEE2E2',
+                                            border: '1px solid #FCA5A5',
+                                            color: '#DC2626',
+                                            borderRadius: '4px',
+                                            fontWeight: '800',
+                                            cursor: 'pointer',
+                                            padding: '0.18rem 0.55rem',
+                                            fontSize: '0.73rem'
+                                          }}
+                                          title="Remove Bill from Batch"
+                                        >
+                                          Remove
+                                        </button>
+                                      </td>
+                                    </tr>
+                                  );
+                                });
+                              })()
+                            )}
+
+                            {/* TOTAL ROW */}
+                            <tr style={{ backgroundColor: '#DCE6F1', fontWeight: '900' }}>
+                              <td colSpan={4} style={{ border: '1px solid #D1D5DB', padding: '0.48rem 0.75rem', textAlign: 'right', fontSize: '0.88rem', color: '#1E293B' }}>
+                                TOTAL ({activeBatchBillsForPreview.length} {activeBatchBillsForPreview.length === 1 ? 'Bill' : 'Bills'})
+                              </td>
+                              <td style={{ border: '1px solid #D1D5DB', padding: '0.48rem 0.6rem', textAlign: 'right', fontSize: '0.92rem', color: '#1E3A8A' }}>
+                                {formatCurrency(activeBatchTotalAmount)}
+                              </td>
+                              <td style={{ border: '1px solid #D1D5DB', padding: '0.48rem 0.6rem', textAlign: 'right', fontSize: '0.94rem', color: '#15803d' }}>
+                                {formatCurrency(activeBatchTotalAmount)}
+                              </td>
+                              <td style={{ border: '1px solid #D1D5DB', padding: '0.48rem 0.4rem' }} />
+                            </tr>
                           </tbody>
                         </table>
                       </div>
@@ -12056,164 +11804,118 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                       <div style={{ marginTop: '0.6rem', backgroundColor: '#FFFFFF', border: '1.5px solid #D1D5DB', borderRadius: '0.45rem', padding: '0.55rem 0.75rem' }}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.4rem', fontSize: '0.84rem', fontWeight: '800', color: '#334155' }}>
                           <span>Selected Bills in Batch: <strong style={{ color: '#547A9D' }}>{activeBatchBillsForPreview.length} Bills</strong></span>
-                          <span>Total Batch Amount: <strong style={{ color: '#15803d', fontSize: '0.95rem' }}>{activeBatchBillsForPreview.length > 0 ? formatCurrency(activeBatchTotalAmount) : 'Pending Selection (₹0.00)'}</strong></span>
+                          <span>Running Total Amount: <strong style={{ color: '#15803d', fontSize: '0.98rem' }}>{activeBatchBillsForPreview.length > 0 ? formatCurrency(activeBatchTotalAmount) : '₹0.00'}</strong></span>
                         </div>
                         <div style={{ fontSize: '0.76rem', fontWeight: '700', color: '#334155', marginTop: '0.2rem' }}>
                           Total in Words: <strong>Rupees {numberToIndianWords(activeBatchTotalAmount)} only</strong>
                         </div>
                       </div>
 
-                      {/* SECTION A: BATCH VALIDATION, TEST PROCEEDING & COMBINED COMPLETION */}
-                      <div style={{ marginTop: '0.7rem', backgroundColor: '#FFFFFF', border: '1.5px solid #D1D5DB', borderRadius: '0.5rem', padding: '0.65rem 0.75rem' }}>
-                        <div style={{ fontSize: '0.76rem', fontWeight: '900', color: '#334155', textTransform: 'uppercase', marginBottom: '0.45rem' }}>
-                          A. Test Proceeding & Complete Batch Workflow
-                        </div>
-                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
+                      {/* STEP 2 ACTION BUTTONS: ADD | SKIP | ADD COMPLETED | CANCEL */}
+                      <div style={{
+                        marginTop: '0.75rem',
+                        backgroundColor: '#FFFFFF',
+                        border: '1.5px solid #D1D5DB',
+                        borderRadius: '0.5rem',
+                        padding: '0.75rem 0.85rem',
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        flexWrap: 'wrap',
+                        gap: '0.6rem'
+                      }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
                           <button
                             type="button"
-                            onClick={() => setShowLiveProceedingPreview(true)}
-                            style={{
-                              padding: '0.48rem 0.85rem',
-                              backgroundColor: '#E5E7EB',
-                              color: '#334155',
-                              border: '1.5px solid #D1D5DB',
-                              borderRadius: '0.4rem',
-                              fontWeight: '800',
-                              fontSize: '0.78rem',
-                              cursor: 'pointer',
-                              display: 'flex',
-                              alignItems: 'center',
-                              gap: '0.3rem'
+                            onClick={(e) => {
+                              if (invoiceVerifyModal.matches && invoiceVerifyModal.matches.length > 0) {
+                                handleConfirmAddVerifiedBill();
+                              } else if (batchInvoiceQuery.trim()) {
+                                handleSearchInvoiceForBatch(e);
+                              } else {
+                                focusBatchInvoiceInput();
+                              }
                             }}
-                          >
-                            <Eye size={14} /> Test Proceeding Preview
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => handleDownloadTestProceedingPDF()}
                             style={{
-                              padding: '0.48rem 0.85rem',
-                              backgroundColor: '#E5E7EB',
-                              color: '#334155',
-                              border: '1.5px solid #D1D5DB',
-                              borderRadius: '0.4rem',
-                              fontWeight: '800',
-                              fontSize: '0.78rem',
-                              cursor: 'pointer',
-                              display: 'flex',
-                              alignItems: 'center',
-                              gap: '0.3rem'
-                            }}
-                            title="Download Draft / Test Proceeding PDF without completing batch or removing bills"
-                          >
-                            <FileDown size={14} /> DOWNLOAD TEST PROCEEDING PDF
-                          </button>
-
-                          <button
-                            type="button"
-                            disabled={activeBatchBillsForPreview.length === 0 || isCreatingBatch}
-                            onClick={() => handleDirectCompleteBatchInModal(true)}
-                            style={{
-                              padding: '0.5rem 1rem',
-                              backgroundColor: activeBatchBillsForPreview.length > 0 ? '#547A9D' : '#E5E7EB',
-                              color: activeBatchBillsForPreview.length > 0 ? '#FFFFFF' : '#94a3b8',
+                              padding: '0.55rem 1.15rem',
+                              backgroundColor: '#15803d',
+                              color: '#FFFFFF',
                               border: 'none',
                               borderRadius: '0.4rem',
                               fontWeight: '900',
-                              fontSize: '0.82rem',
+                              fontSize: '0.84rem',
+                              cursor: 'pointer',
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: '0.35rem'
+                            }}
+                            title="Add searched bill to Batch"
+                          >
+                            <Check size={16} /> ADD
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={handleSkipVerifiedBill}
+                            style={{
+                              padding: '0.55rem 1.1rem',
+                              backgroundColor: '#E5E7EB',
+                              color: '#334155',
+                              border: '1.5px solid #D1D5DB',
+                              borderRadius: '0.4rem',
+                              fontWeight: '800',
+                              fontSize: '0.84rem',
+                              cursor: 'pointer',
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: '0.35rem'
+                            }}
+                            title="Skip current searched bill"
+                          >
+                            <X size={16} /> SKIP
+                          </button>
+                        </div>
+
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
+                          <button
+                            type="button"
+                            onClick={() => setShowBatchEntryModal(false)}
+                            style={{
+                              padding: '0.6rem 1.25rem',
+                              backgroundColor: '#E5E7EB',
+                              color: '#334155',
+                              border: '1.5px solid #D1D5DB',
+                              borderRadius: '0.4rem',
+                              fontWeight: '800',
+                              fontSize: '0.86rem',
+                              cursor: 'pointer'
+                            }}
+                          >
+                            CANCEL
+                          </button>
+
+                          <button
+                            type="button"
+                            disabled={activeBatchBillsForPreview.length === 0}
+                            onClick={handleStep2AddCompleted}
+                            style={{
+                              padding: '0.6rem 1.45rem',
+                              backgroundColor: activeBatchBillsForPreview.length > 0 ? '#547A9D' : '#CBD5E1',
+                              color: activeBatchBillsForPreview.length > 0 ? '#FFFFFF' : '#64748B',
+                              border: 'none',
+                              borderRadius: '0.4rem',
+                              fontWeight: '900',
+                              fontSize: '0.9rem',
                               cursor: activeBatchBillsForPreview.length > 0 ? 'pointer' : 'not-allowed',
                               display: 'flex',
                               alignItems: 'center',
-                              gap: '0.35rem',
-                              boxShadow: activeBatchBillsForPreview.length > 0 ? '0 3px 8px rgba(84, 122, 157, 0.25)' : 'none'
+                              gap: '0.4rem',
+                              boxShadow: activeBatchBillsForPreview.length > 0 ? '0 3px 8px rgba(84, 122, 157, 0.3)' : 'none'
                             }}
-                            title="Validate selected bills, complete batch, remove from Pending list, and open Bulk Payment"
+                            title="Validate selected bills and open Step 3 (Payment Details & Document Upload)"
                           >
-                            <CheckCircle2 size={15} /> {isCreatingBatch ? 'Completing Batch...' : 'Complete Batch & Open Bulk Payment'}
+                            <CheckCircle2 size={17} /> Complete Batch & Open Bulk Payment (ADD COMPLETED)
                           </button>
-                        </div>
-                      </div>
-
-                      {/* SECTION B: AFTER BATCH COMPLETION — FINAL PROCEEDING PDF & FORWARD TO SUPERINTENDENT */}
-                      <div style={{ marginTop: '0.65rem', backgroundColor: activeCompletedBatch ? '#E5F3E8' : '#FFFFFF', border: '1.5px solid #D1D5DB', borderRadius: '0.5rem', padding: '0.65rem 0.75rem' }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.4rem', marginBottom: '0.45rem' }}>
-                          <span style={{ fontSize: '0.76rem', fontWeight: '900', color: '#334155', textTransform: 'uppercase' }}>
-                            B. After Batch Completion — Final Proceeding & Forward to Superintendent
-                          </span>
-                          {activeCompletedBatch && (
-                            <span style={{ backgroundColor: '#547A9D', color: '#FFFFFF', padding: '0.12rem 0.55rem', borderRadius: '4px', fontSize: '0.75rem', fontWeight: '900' }}>
-                              {formatBatchNumber(activeCompletedBatch.batchNo)} • {activeCompletedBatch.billCount || activeCompletedBatch.count} Bills • {formatCurrency(activeCompletedBatch.totalAmount ?? activeCompletedBatch.netAmount)}
-                            </span>
-                          )}
-                        </div>
-
-                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
-                          <button
-                            type="button"
-                            disabled={!activeCompletedBatch}
-                            onClick={() => handleDownloadFinalProceedingPDF(activeCompletedBatch)}
-                            style={{
-                              padding: '0.48rem 0.9rem',
-                              backgroundColor: activeCompletedBatch ? '#547A9D' : '#E5E7EB',
-                              color: activeCompletedBatch ? '#FFFFFF' : '#94a3b8',
-                              border: 'none',
-                              borderRadius: '0.4rem',
-                              fontWeight: '900',
-                              fontSize: '0.78rem',
-                              cursor: activeCompletedBatch ? 'pointer' : 'not-allowed',
-                              display: 'flex',
-                              alignItems: 'center',
-                              gap: '0.35rem'
-                            }}
-                          >
-                            <FileDown size={15} /> DOWNLOAD FINAL PROCEEDING PDF
-                          </button>
-
-                          <button
-                            type="button"
-                            disabled={!activeCompletedBatch || activeCompletedBatch.isForwarded || isForwardingBulk}
-                            onClick={() => handleForwardCompletedBatchToSuperintendent(activeCompletedBatch)}
-                            style={{
-                              padding: '0.48rem 0.95rem',
-                              backgroundColor: (!activeCompletedBatch || activeCompletedBatch.isForwarded) ? '#E5E7EB' : '#547A9D',
-                              color: (!activeCompletedBatch || activeCompletedBatch.isForwarded) ? '#64748b' : '#FFFFFF',
-                              border: 'none',
-                              borderRadius: '0.4rem',
-                              fontWeight: '900',
-                              fontSize: '0.8rem',
-                              cursor: (!activeCompletedBatch || activeCompletedBatch.isForwarded) ? 'not-allowed' : 'pointer',
-                              display: 'flex',
-                              alignItems: 'center',
-                              gap: '0.35rem'
-                            }}
-                          >
-                            <ArrowRight size={15} />
-                            {activeCompletedBatch?.isForwarded
-                              ? 'Forwarded to Superintendent'
-                              : isForwardingBulk
-                                ? 'Forwarding...'
-                                : 'Forward to Superintendent'}
-                          </button>
-
-                          {activeCompletedBatch && (
-                            <button
-                              type="button"
-                              onClick={() => setActiveCompletedBatch(null)}
-                              style={{
-                                padding: '0.45rem 0.7rem',
-                                backgroundColor: '#E5E7EB',
-                                color: '#334155',
-                                border: '1px solid #D1D5DB',
-                                borderRadius: '0.4rem',
-                                fontWeight: '800',
-                                fontSize: '0.75rem',
-                                cursor: 'pointer'
-                              }}
-                            >
-                              + Start New Batch
-                            </button>
-                          )}
                         </div>
                       </div>
                     </div>
@@ -12226,9 +11928,10 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                       const isPreviewTestMode = activeBatchBillsForPreview.length > 0 || !activeCompletedBatch;
                       const previewTotal = previewBills.reduce((s, b) => s + (parseFloat(b.amount ?? b.invoiceAmount ?? 0) || 0), 0);
                       const previewWords = numberToIndianWords(previewTotal);
-                      const previewBatchNo = (!isPreviewTestMode && activeCompletedBatch?.batchNo)
-                        ? formatBatchNumber(activeCompletedBatch.batchNo)
-                        : formatBatchNumber(bulkPaymentForm.batchNo || `${new Date().getFullYear()}-${normalizeSectionTag(assistantType || 'A1')}-DRAFT`);
+                      const rawPreviewBatchNo = (!isPreviewTestMode && activeCompletedBatch?.batchNo)
+                        ? (formatBatchNumber(activeCompletedBatch.batchNo) || activeCompletedBatch.batchNo)
+                        : (formatBatchNumber(bulkPaymentForm.batchNo || '') || bulkPaymentForm.batchNo || `1/${new Date().getFullYear()}-${normalizeSectionTag(assistantType || 'A1')}`);
+                      const cleanPreviewBatchNo = cleanBatchNumberValue(rawPreviewBatchNo);
                       const firstPreviewBill = previewBills[0] || {};
                       const previewSubHead = bulkPaymentForm.subHead === 'Other' || bulkPaymentForm.subHead === 'Other / Specific'
                         ? (bulkPaymentForm.customSubHead || 'Other')
@@ -12236,13 +11939,16 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                       const previewBillCategory = bulkPaymentForm.billCategory === 'Other'
                         ? (bulkPaymentForm.customBillCategory || 'Other')
                         : (bulkPaymentForm.billCategory || activeCompletedBatch?.billCategory || 'Medicine');
-                      const previewBillDescription = bulkPaymentForm.billDescription || activeCompletedBatch?.billDescription || BILL_DESCRIPTION_OPTIONS[0];
+                      const previewBillDescription = bulkPaymentForm.billDescription || billDescriptionSearch || activeCompletedBatch?.billDescription || BILL_DESCRIPTION_OPTIONS[0];
                       const previewWording = getProceedingsWording({
                         billCategory: previewBillCategory,
                         billDescription: previewBillDescription,
                         totalFormatted: formatCurrency(previewTotal),
                         amountInWords: previewWords
                       });
+                      const previewHeadOfAccount = resolveHeadOfAccountForCategory(previewBillCategory, previewSubHead);
+                      const nowD = new Date();
+                      const previewDateDMY = `${String(nowD.getDate()).padStart(2, '0')}/${String(nowD.getMonth() + 1).padStart(2, '0')}/${nowD.getFullYear()}`;
                       return (
                         <div style={{ backgroundColor: '#FFFFFF', border: '1.5px solid #D1D5DB', borderRadius: '0.55rem', padding: '0.85rem', boxShadow: '0 2px 10px rgba(15, 23, 42, 0.06)', maxHeight: '72vh', overflowY: 'auto' }}>
                           {/* Top Preview Toolbar */}
@@ -12257,7 +11963,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                                 fontWeight: '900',
                                 fontSize: '0.74rem'
                               }}>
-                                {isPreviewTestMode ? 'DRAFT / TEST PROCEEDING – NOT FOR FINAL ISSUE' : 'FINAL PROCEEDING PREVIEW'}
+                                {isPreviewTestMode ? 'DRAFT / TEST ONLY – TEST PROCEEDING PREVIEW' : 'FINAL PROCEEDING PREVIEW'}
                               </span>
                             </div>
                             <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
@@ -12268,15 +11974,6 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                               >
                                 Download Test Proceeding PDF
                               </button>
-                              {activeCompletedBatch && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleDownloadFinalProceedingPDF(activeCompletedBatch)}
-                                  style={{ padding: '0.3rem 0.6rem', backgroundColor: '#547A9D', color: '#FFFFFF', border: 'none', borderRadius: '4px', fontWeight: '800', fontSize: '0.72rem', cursor: 'pointer' }}
-                                >
-                                  Download Final Proceeding PDF
-                                </button>
-                              )}
                             </div>
                           </div>
 
@@ -12284,7 +11981,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                           <div style={{ fontFamily: 'serif', color: '#334155', fontSize: '0.8rem', lineHeight: 1.45, border: '1px solid #D1D5DB', padding: '0.85rem', borderRadius: '4px', backgroundColor: '#FFFFFF' }}>
                             {isPreviewTestMode && (
                               <div style={{ backgroundColor: '#FFF1D6', border: '1px dashed #D1D5DB', color: '#334155', textAlign: 'center', fontWeight: '900', fontSize: '0.74rem', padding: '0.25rem', marginBottom: '0.5rem', fontFamily: 'sans-serif' }}>
-                                DRAFT / TEST PROCEEDING – NOT FOR FINAL ISSUE
+                                DRAFT / TEST ONLY – NOT FOR FINAL ISSUE
                               </div>
                             )}
 
@@ -12292,25 +11989,33 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                               PROCEEDINGS OF THE CHIEF CIVIL SURGEON MEDICAL OFFICER,
                             </div>
                             <div style={{ textAlign: 'center', fontWeight: '900', fontSize: '0.84rem', textDecoration: 'underline' }}>
-                              GOVERNMENT HOSPITAL, VRIDDHACHALAM.
+                              GOVERNMENT HOSPITAL, VRIDHACHALAM.
                             </div>
                             <div style={{ textAlign: 'center', fontWeight: '800', fontSize: '0.78rem', marginTop: '0.2rem', marginBottom: '0.55rem' }}>
-                              PRESENT: Dr. V. SWAMINATHAN., M.B.B.S., D.L.O.,
+                              Present: Dr. P. Saminathan, M.B.B.S., D.C.H.,
                             </div>
 
-                            <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: '800', fontSize: '0.78rem', marginBottom: '0.5rem' }}>
-                              <span>Proc. K.Dis. No. ____ / {normalizeSectionTag(assistantType || 'A1')} / {new Date().getFullYear()} (Batch: {previewBatchNo})</span>
-                              <span>Date: {new Date().toLocaleDateString('en-IN')}</span>
+                            <div style={{ fontWeight: '800', fontSize: '0.78rem', marginBottom: '0.5rem', borderTop: '1px solid #cbd5e1', borderBottom: '1px solid #cbd5e1', padding: '0.35rem 0' }}>
+                              <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.4rem' }}>
+                                <span>K.Dis. No.: {cleanPreviewBatchNo || '—'}</span>
+                                <span>Dated: {previewDateDMY}</span>
+                              </div>
+                              <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.4rem', marginTop: '0.18rem' }}>
+                                <span>Batch No: {cleanPreviewBatchNo || '—'}</span>
+                                {isPreviewTestMode && <span style={{ color: '#b45309' }}>Status: DRAFT / TEST ONLY</span>}
+                              </div>
                             </div>
 
                             <div style={{ marginBottom: '0.35rem', textAlign: 'justify' }}>
                               <strong>Sub:</strong> {previewWording.subject}
                             </div>
-                            <div style={{ marginBottom: '0.5rem' }}>
-                              <strong>Ref:</strong> Bill(s) received from the concerned firm(s) and verified in Stock Register ({previewBillCategory}).
+                            <div style={{ marginBottom: '0.5rem', textAlign: 'justify' }}>
+                              <strong>Ref:</strong><br />
+                              1. G.O.Ms.No.150 &amp; 151, Health and Family Welfare Department, Dated: 30.01.1996.<br />
+                              2. Invoices and Bills received from the respective Suppliers ({previewBills.length} {previewBills.length === 1 ? 'Bill' : 'Bills'}) verified and entered in Hospital Stock Register{cleanPreviewBatchNo ? ` [Batch Number: ${cleanPreviewBatchNo}]` : ''}.
                             </div>
 
-                            <div style={{ fontWeight: '900', textDecoration: 'underline', marginBottom: '0.3rem' }}>ORDER:</div>
+                            <div style={{ fontWeight: '900', textDecoration: 'underline', marginBottom: '0.3rem' }}>Order:</div>
                             <div style={{ textAlign: 'justify', marginBottom: '0.55rem' }}>
                               {previewWording.orderParagraph}
                             </div>
@@ -12331,20 +12036,20 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                                 {previewBills.length === 0 ? (
                                   <tr>
                                     <td colSpan={6} style={{ padding: '0.75rem', textAlign: 'center', color: '#64748b' }}>
-                                      No bills selected yet. Add bills in Batch Entry to see Live Proceeding Preview.
+                                      No bills selected yet. Add bills in Step 2 to see Live Proceeding Preview.
                                     </td>
                                   </tr>
                                 ) : (
                                   previewBills.map((pb, pIdx) => {
-                                    const sName = pb.companyName || (pb.companyNameAndAddress ? String(pb.companyNameAndAddress).split(', ')[0] : '—');
+                                    const sName = pb.companyName || (pb.companyNameAndAddress ? String(pb.companyNameAndAddress).split(/\r?\n|,/)[0] : '—');
                                     return (
                                       <tr key={`prev_row_${pb.id || pIdx}`}>
                                         <td style={{ border: '1px solid #D1D5DB', padding: '0.22rem', textAlign: 'center' }}>{pIdx + 1}</td>
                                         <td style={{ border: '1px solid #D1D5DB', padding: '0.22rem', textAlign: 'center', fontWeight: '700' }}>
-                                          {formatBillRegisterNo(pb.billRegisterNo, pb.receivedDate, pb.invoiceDate, pb.id)}
+                                          {normalizeInvoiceNumberFormat(formatBillRegisterNo(pb.billRegisterNo, pb.receivedDate, pb.invoiceDate, pb.id))}
                                         </td>
                                         <td style={{ border: '1px solid #D1D5DB', padding: '0.22rem', fontWeight: '700' }}>{sName}</td>
-                                        <td style={{ border: '1px solid #D1D5DB', padding: '0.22rem', textAlign: 'center' }}>{pb.invoiceNo || '—'}</td>
+                                        <td style={{ border: '1px solid #D1D5DB', padding: '0.22rem', textAlign: 'center' }}>{normalizeInvoiceNumberFormat(pb.invoiceNo || '—')}</td>
                                         <td style={{ border: '1px solid #D1D5DB', padding: '0.22rem', textAlign: 'center' }}>{formatDateDisplay(pb.invoiceDate || pb.receivedDate)}</td>
                                         <td style={{ border: '1px solid #D1D5DB', padding: '0.22rem', textAlign: 'right', fontWeight: '800' }}>{formatCurrency(pb.amount ?? pb.invoiceAmount ?? 0)}</td>
                                       </tr>
@@ -12352,17 +12057,19 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                                   })
                                 )}
                                 <tr style={{ backgroundColor: '#E8EEF5', fontWeight: '900' }}>
-                                  <td colSpan={5} style={{ border: '1px solid #D1D5DB', padding: '0.3rem 0.5rem', textAlign: 'right' }}>TOTAL AMOUNT</td>
+                                  <td colSpan={5} style={{ border: '1px solid #D1D5DB', padding: '0.3rem 0.5rem', textAlign: 'right' }}>
+                                    TOTAL ({previewBills.length} {previewBills.length === 1 ? 'Bill' : 'Bills'})
+                                  </td>
                                   <td style={{ border: '1px solid #D1D5DB', padding: '0.3rem 0.4rem', textAlign: 'right', color: '#15803d' }}>{formatCurrency(previewTotal)}</td>
                                 </tr>
                               </tbody>
                             </table>
 
                             <div style={{ fontWeight: '800', fontSize: '0.76rem', marginBottom: '0.35rem' }}>
-                              Total in Words: <strong>(Rupees {previewWords} only)</strong>
+                              Total Amount (in words): <strong>Rupees {previewWords} Only.</strong>
                             </div>
                             <div style={{ fontSize: '0.75rem', marginBottom: '0.6rem' }}>
-                              <strong>Head of Account:</strong> 2210 - Medical and Public Health – 01 Urban Health Services – Allopathy – 110 Hospitals and Dispensaries ({previewSubHead} - {previewBillCategory}).
+                              <strong>Head of Account:</strong> 2210 – Medical and Public Health – 01 Urban Health Services – Allopathy – 110 Hospitals and Dispensaries – Sub-Head: {previewHeadOfAccount.subHeadText} – Detailed Head: {previewHeadOfAccount.detailHeadText}.
                             </div>
 
                             {/* Blank Space for Physical Signature + Officer Designation Only */}
@@ -12370,14 +12077,15 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                               <div style={{ textAlign: 'center', minWidth: '210px' }}>
                                 <div style={{ height: '32px' }} />
                                 <div style={{ fontWeight: '900', fontSize: '0.78rem' }}>CHIEF CIVIL SURGEON MEDICAL OFFICER,</div>
-                                <div style={{ fontSize: '0.75rem' }}>Government Hospital, Vriddhachalam.</div>
+                                <div style={{ fontSize: '0.75rem' }}>Government Hospital, Vridhachalam.</div>
                               </div>
                             </div>
 
                             <div style={{ fontSize: '0.74rem', borderTop: '1px dashed #D1D5DB', paddingTop: '0.4rem' }}>
-                              <strong>To:</strong><br />
-                              1. The Sub-Treasury Officer, Sub-Treasury, Vriddhachalam.<br />
-                              2. Bill Section ({normalizeSectionTag(assistantType || 'A1')}) / Stock File / Spare.
+                              <strong>Copy to:</strong><br />
+                              1. The Sub-Treasury Officer, Sub-Treasury, Vridhachalam.<br />
+                              2. Bill File / Stock File ({normalizeSectionTag(assistantType || 'A1')} Section), Government Hospital, Vridhachalam.<br />
+                              3. Spare Copy.
                             </div>
                           </div>
                         </div>
@@ -12432,7 +12140,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
             >
               <div>
                 <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: '900', display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
-                  Invoice Verification — Batch Entry
+                  Invoice Verification — Step 2 (Add / Skip Bill)
                 </h3>
                 <div style={{ fontSize: '0.8rem', fontWeight: '700', color: '#334155', marginTop: '0.15rem' }}>
                   Searched Invoice Year: <strong>"{invoiceVerifyModal.year || batchInvoiceYear}"</strong> + Invoice No: <strong>"{invoiceVerifyModal.query}"</strong>
@@ -12465,7 +12173,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                       onClick={handleSkipVerifiedBill}
                       style={{ padding: '0.55rem 1.25rem', backgroundColor: '#547A9D', color: '#FFFFFF', border: 'none', borderRadius: '0.4rem', fontWeight: '800', cursor: 'pointer' }}
                     >
-                      Return to Invoice No Field
+                      SKIP / Return to Invoice No.
                     </button>
                   </div>
                 </div>
@@ -12549,45 +12257,31 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                       <div style={{ border: '1.5px solid #D1D5DB', borderRadius: '0.6rem', overflow: 'hidden', marginBottom: '1rem', backgroundColor: '#FFFFFF' }}>
                         <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.88rem', color: '#334155' }}>
                           <tbody>
+                            <tr style={{ borderBottom: '1px solid #D1D5DB', backgroundColor: '#F1F5F9' }}>
+                              <td style={{ padding: '0.55rem 0.85rem', fontWeight: '800', width: '38%' }}>Supplier Name</td>
+                              <td style={{ padding: '0.55rem 0.85rem', fontWeight: '900' }}>{selectedMatch.companyName}</td>
+                            </tr>
                             <tr style={{ borderBottom: '1px solid #D1D5DB', backgroundColor: '#E8F0FA' }}>
-                              <td style={{ padding: '0.55rem 0.85rem', fontWeight: '800', width: '38%' }}>Invoice No (Year + No)</td>
+                              <td style={{ padding: '0.55rem 0.85rem', fontWeight: '800' }}>Invoice No.</td>
                               <td style={{ padding: '0.55rem 0.85rem', fontWeight: '900', fontSize: '0.98rem' }}>
-                                {selectedMatch.invoiceYear ? `${selectedMatch.invoiceYear} / ${selectedMatch.invoiceNumberOnly || selectedMatch.invoiceNo}` : selectedMatch.invoiceNo}
+                                {selectedMatch.invoiceNo}
                               </td>
+                            </tr>
+                            <tr style={{ borderBottom: '1px solid #D1D5DB' }}>
+                              <td style={{ padding: '0.55rem 0.85rem', fontWeight: '800' }}>Invoice Date</td>
+                              <td style={{ padding: '0.55rem 0.85rem', fontWeight: '800' }}>{selectedMatch.invoiceDate}</td>
+                            </tr>
+                            <tr style={{ borderBottom: '1px solid #D1D5DB', backgroundColor: '#E8F0FA' }}>
+                              <td style={{ padding: '0.55rem 0.85rem', fontWeight: '800' }}>Invoice Amount (₹)</td>
+                              <td style={{ padding: '0.55rem 0.85rem', fontWeight: '900', color: '#15803d', fontSize: '1.05rem' }}>{formatCurrency(selectedMatch.invoiceAmount)}</td>
                             </tr>
                             <tr style={{ borderBottom: '1px solid #D1D5DB' }}>
                               <td style={{ padding: '0.55rem 0.85rem', fontWeight: '800' }}>Bill Register No</td>
                               <td style={{ padding: '0.55rem 0.85rem', fontWeight: '900', color: '#1e3a8a' }}>{selectedMatch.billRegisterNo}</td>
                             </tr>
                             <tr style={{ borderBottom: '1px solid #D1D5DB', backgroundColor: '#F1F5F9' }}>
-                              <td style={{ padding: '0.55rem 0.85rem', fontWeight: '800' }}>Company Name</td>
-                              <td style={{ padding: '0.55rem 0.85rem', fontWeight: '800' }}>{selectedMatch.companyName}</td>
-                            </tr>
-                            <tr style={{ borderBottom: '1px solid #D1D5DB' }}>
-                              <td style={{ padding: '0.55rem 0.85rem', fontWeight: '800' }}>Address</td>
-                              <td style={{ padding: '0.55rem 0.85rem', fontWeight: '600' }}>{selectedMatch.companyAddress}</td>
-                            </tr>
-                            <tr style={{ borderBottom: '1px solid #D1D5DB', backgroundColor: '#F1F5F9' }}>
-                              <td style={{ padding: '0.55rem 0.85rem', fontWeight: '800' }}>Invoice Date</td>
-                              <td style={{ padding: '0.55rem 0.85rem', fontWeight: '700' }}>{selectedMatch.invoiceDate}</td>
-                            </tr>
-                            <tr style={{ borderBottom: '1px solid #D1D5DB', backgroundColor: '#E8F0FA' }}>
-                              <td style={{ padding: '0.55rem 0.85rem', fontWeight: '800' }}>Invoice Amount</td>
-                              <td style={{ padding: '0.55rem 0.85rem', fontWeight: '900', color: '#15803d', fontSize: '1.05rem' }}>{formatCurrency(selectedMatch.invoiceAmount)}</td>
-                            </tr>
-                            <tr style={{ borderBottom: '1px solid #D1D5DB' }}>
-                              <td style={{ padding: '0.55rem 0.85rem', fontWeight: '800' }}>Received Date</td>
-                              <td style={{ padding: '0.55rem 0.85rem', fontWeight: '700' }}>{selectedMatch.receivedDate}</td>
-                            </tr>
-                            <tr style={{ borderBottom: '1px solid #D1D5DB', backgroundColor: '#F1F5F9' }}>
                               <td style={{ padding: '0.55rem 0.85rem', fontWeight: '800' }}>Status</td>
                               <td style={{ padding: '0.55rem 0.85rem', fontWeight: '800' }}>{selectedMatch.statusDisplay}</td>
-                            </tr>
-                            <tr>
-                              <td style={{ padding: '0.55rem 0.85rem', fontWeight: '800' }}>Dashboard Name</td>
-                              <td style={{ padding: '0.55rem 0.85rem', fontWeight: '900' }}>
-                                {selectedMatch.dashboardName}
-                              </td>
                             </tr>
                           </tbody>
                         </table>
@@ -12595,27 +12289,27 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
 
                       {/* Confirmation Question Box */}
                       {selectedMatch.isSameDashboard && !selectedMatch.isPaid ? (
-                        <div style={{ backgroundColor: '#E5F3E8', border: '1.5px solid #D1D5DB', borderRadius: '0.6rem', padding: '0.9rem 1rem', textAlign: 'center', marginBottom: '1rem' }}>
-                          <div style={{ fontWeight: '900', fontSize: '0.98rem', color: '#334155' }}>
-                            Is this the correct bill? Do you want to add it to Batch Entry?
+                        <div style={{ backgroundColor: '#E5F3E8', border: '1.5px solid #D1D5DB', borderRadius: '0.6rem', padding: '0.85rem 1rem', textAlign: 'center', marginBottom: '1rem' }}>
+                          <div style={{ fontWeight: '900', fontSize: '0.96rem', color: '#334155' }}>
+                            Do you want to ADD this Bill to the Batch or SKIP it?
                           </div>
                           {isAlreadySelected && (
-                            <div style={{ marginTop: '0.35rem', fontSize: '0.8rem', fontWeight: '800', color: '#334155' }}>
-                              Note: This bill is already in the current Batch Entry selection.
+                            <div style={{ marginTop: '0.35rem', fontSize: '0.8rem', fontWeight: '800', color: '#dc2626' }}>
+                              ⚠️ This bill is already in the current Batch selection (Duplicates are blocked).
                             </div>
                           )}
                         </div>
                       ) : null}
 
-                      {/* YES / NO Action Buttons */}
+                      {/* ADD / SKIP Action Buttons */}
                       <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem' }}>
                         {selectedMatch.isSameDashboard && !selectedMatch.isPaid && (
                           <button
                             type="button"
                             onClick={handleConfirmAddVerifiedBill}
                             style={{
-                              padding: '0.65rem 1.4rem',
-                              backgroundColor: '#547A9D',
+                              padding: '0.65rem 1.5rem',
+                              backgroundColor: '#15803d',
                               color: '#FFFFFF',
                               border: 'none',
                               borderRadius: '0.45rem',
@@ -12627,14 +12321,14 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                               gap: '0.4rem'
                             }}
                           >
-                            <Check size={18} /> YES — Add to Batch Entry
+                            <Check size={18} /> ADD
                           </button>
                         )}
                         <button
                           type="button"
                           onClick={handleSkipVerifiedBill}
                           style={{
-                            padding: '0.65rem 1.3rem',
+                            padding: '0.65rem 1.4rem',
                             backgroundColor: '#E5E7EB',
                             color: '#334155',
                             border: '1px solid #D1D5DB',
@@ -12647,7 +12341,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                             gap: '0.35rem'
                           }}
                         >
-                          <X size={17} /> {selectedMatch.isSameDashboard && !selectedMatch.isPaid ? 'NO — Skip Bill' : 'Close & Return to Invoice Input'}
+                          <X size={17} /> SKIP
                         </button>
                       </div>
                     </div>

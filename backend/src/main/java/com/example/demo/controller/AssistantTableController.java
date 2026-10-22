@@ -398,7 +398,7 @@ public class AssistantTableController {
                     String st = b.getStatus();
                     if (st != null) {
                         String upper = st.toUpperCase();
-                        if (upper.contains("BATCH_COMPLETED") || upper.contains("PROCEEDING_GENERATED") || upper.contains("DISTRIBUTE") || upper.contains("OS") || upper.contains("SUPERINTENDENT") || upper.contains("JAO") || upper.equals("PAID_CLOSED") || "Paid".equalsIgnoreCase(b.getPendingPaid())) {
+                        if (upper.contains("DISTRIBUTE") || upper.contains("OS") || upper.contains("SUPERINTENDENT") || upper.contains("JAO") || upper.equals("PAID_CLOSED") || "Paid".equalsIgnoreCase(b.getPendingPaid())) {
                             continue;
                         }
                     }
@@ -413,7 +413,7 @@ public class AssistantTableController {
                     String st = b.getStatus();
                     if (st != null) {
                         String upper = st.toUpperCase();
-                        if (upper.contains("BATCH_COMPLETED") || upper.contains("PROCEEDING_GENERATED") || upper.contains("DISTRIBUTE") || upper.contains("OS") || upper.contains("SUPERINTENDENT") || upper.contains("JAO") || upper.equals("PAID_CLOSED") || "Paid".equalsIgnoreCase(b.getPendingPaid())) {
+                        if (upper.contains("DISTRIBUTE") || upper.contains("OS") || upper.contains("SUPERINTENDENT") || upper.contains("JAO") || upper.equals("PAID_CLOSED") || "Paid".equalsIgnoreCase(b.getPendingPaid())) {
                             continue;
                         }
                     }
@@ -428,7 +428,7 @@ public class AssistantTableController {
                     String st = b.getStatus();
                     if (st != null) {
                         String upper = st.toUpperCase();
-                        if (upper.contains("BATCH_COMPLETED") || upper.contains("PROCEEDING_GENERATED") || upper.contains("DISTRIBUTE") || upper.contains("OS") || upper.contains("SUPERINTENDENT") || upper.contains("JAO") || upper.equals("PAID_CLOSED") || "Paid".equalsIgnoreCase(b.getPendingPaid())) {
+                        if (upper.contains("DISTRIBUTE") || upper.contains("OS") || upper.contains("SUPERINTENDENT") || upper.contains("JAO") || upper.equals("PAID_CLOSED") || "Paid".equalsIgnoreCase(b.getPendingPaid())) {
                             continue;
                         }
                     }
@@ -443,7 +443,7 @@ public class AssistantTableController {
                     String st = b.getStatus();
                     if (st != null) {
                         String upper = st.toUpperCase();
-                        if (upper.contains("BATCH_COMPLETED") || upper.contains("PROCEEDING_GENERATED") || upper.contains("DISTRIBUTE") || upper.contains("OS") || upper.contains("SUPERINTENDENT") || upper.contains("JAO") || upper.equals("PAID_CLOSED") || "Paid".equalsIgnoreCase(b.getPendingPaid())) {
+                        if (upper.contains("DISTRIBUTE") || upper.contains("OS") || upper.contains("SUPERINTENDENT") || upper.contains("JAO") || upper.equals("PAID_CLOSED") || "Paid".equalsIgnoreCase(b.getPendingPaid())) {
                             continue;
                         }
                     }
@@ -1659,17 +1659,8 @@ public class AssistantTableController {
             if (billDescription.isEmpty()) {
                 return ResponseEntity.badRequest().body(Map.of(
                     "success", false,
-                    "message", "Please select a Bill Description before continuing."
+                    "message", "Please select or enter a Bill Description before continuing."
                 ));
-            }
-
-            if ("CHEQUE".equalsIgnoreCase(paymentMode)) {
-                if (chequeNo.isEmpty() || chequeDate.isEmpty()) {
-                    return ResponseEntity.badRequest().body(Map.of(
-                        "success", false,
-                        "message", "Cheque Number and Cheque Date are required when Payment Mode is Cheque."
-                    ));
-                }
             }
 
             String batchNo = payload.get("batchNo") != null && !payload.get("batchNo").toString().isBlank()
