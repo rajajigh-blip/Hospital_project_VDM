@@ -77,6 +77,30 @@ public class AssistantBaseTable {
     @Column(name = "payment_ref")
     private String paymentRef;
 
+    @Column(name = "bill_category")
+    private String billCategory;
+
+    @Column(name = "bill_description", length = 500)
+    private String billDescription;
+
+    @Column(name = "cheque_no")
+    private String chequeNo;
+
+    @Column(name = "cheque_date")
+    private LocalDate chequeDate;
+
+    @Column(name = "ifsc_code")
+    private String ifscCode;
+
+    @Column(name = "token_no")
+    private String tokenNo;
+
+    @Column(name = "supporting_doc_name")
+    private String supportingDocName;
+
+    @Column(name = "proceeding_file_name")
+    private String proceedingFileName;
+
     @Column(name = "status")
     private String status = "PENDING";
 
@@ -252,6 +276,30 @@ public class AssistantBaseTable {
 
     public String getPaymentRef() { return paymentRef; }
     public void setPaymentRef(String paymentRef) { this.paymentRef = paymentRef; }
+
+    public String getBillCategory() { return billCategory; }
+    public void setBillCategory(String billCategory) { this.billCategory = billCategory; }
+
+    public String getBillDescription() { return billDescription; }
+    public void setBillDescription(String billDescription) { this.billDescription = billDescription; }
+
+    public String getChequeNo() { return chequeNo; }
+    public void setChequeNo(String chequeNo) { this.chequeNo = chequeNo; }
+
+    public LocalDate getChequeDate() { return chequeDate; }
+    public void setChequeDate(LocalDate chequeDate) { this.chequeDate = chequeDate; }
+
+    public String getIfscCode() { return ifscCode; }
+    public void setIfscCode(String ifscCode) { this.ifscCode = ifscCode; }
+
+    public String getTokenNo() { return tokenNo; }
+    public void setTokenNo(String tokenNo) { this.tokenNo = tokenNo; }
+
+    public String getSupportingDocName() { return supportingDocName; }
+    public void setSupportingDocName(String supportingDocName) { this.supportingDocName = supportingDocName; }
+
+    public String getProceedingFileName() { return proceedingFileName; }
+    public void setProceedingFileName(String proceedingFileName) { this.proceedingFileName = proceedingFileName; }
 
     public byte[] getAttachedSupplyOrderData() { return attachedSupplyOrderData; }
     public void setAttachedSupplyOrderData(byte[] attachedSupplyOrderData) { this.attachedSupplyOrderData = attachedSupplyOrderData; }

@@ -105,20 +105,43 @@ public class AssistantTableController {
         if (assistantBillRepository != null) assistantBillRepository.findAll().forEach(b -> check.accept(b.getBatchNo()));
         if (approvalBillRepository != null) approvalBillRepository.findAll().forEach(b -> check.accept(b.getBatchNo()));
         if (paidBillRepository != null) paidBillRepository.findAll().forEach(b -> check.accept(b.getGrossBatchNo()));
+        initialBatchMetadataStore.values().forEach(meta -> {
+            if (meta != null && meta.get("batchNo") != null) {
+                check.accept(meta.get("batchNo").toString());
+            }
+        });
 
         return maxHolder[0];
     }
 
+    private static final java.util.concurrent.ConcurrentHashMap<String, java.util.Map<String, Object>> initialBatchMetadataStore = new java.util.concurrent.ConcurrentHashMap<>();
+
+    private boolean isBatchAllowedForDashboard(String assistantType) {
+        if (assistantType == null || assistantType.isBlank()) return false;
+        String c = assistantType.trim().toUpperCase();
+        return "A1".equals(c) || "B1".equals(c) || "ASSISTANT_1".equals(c) || "ASSISTANT-1".equals(c) || "ASSISTANT1".equals(c)
+            || "A2".equals(c) || "B2".equals(c) || "ASSISTANT_2".equals(c) || "ASSISTANT-2".equals(c) || "ASSISTANT2".equals(c)
+            || "A3".equals(c) || "B3".equals(c) || "ASSISTANT_3".equals(c) || "ASSISTANT-3".equals(c) || "ASSISTANT3".equals(c)
+            || "A4".equals(c) || "B4".equals(c) || "CMCHIS".equals(c) || "ASSISTANT_4".equals(c) || "ASSISTANT-4".equals(c) || "ASSISTANT4".equals(c)
+            || "IEA".equals(c) || "IEA_DASHBOARD".equals(c) || "IEA-DASHBOARD".equals(c);
+    }
+
     @GetMapping("/next-batch-no")
     public ResponseEntity<?> getNextBatchNo(@RequestParam(value = "section", defaultValue = "A1") String section) {
+        if (!isBatchAllowedForDashboard(section)) {
+            return ResponseEntity.status(403).body(Map.of(
+                "success", false,
+                "message", "You do not have permission to perform this action."
+            ));
+        }
         int currentYear = LocalDate.now().getYear();
         String raw = (section != null) ? section.toUpperCase().trim() : "A1";
         String normalizedSection = raw;
-        if (raw.equals("ASSISTANT_1") || raw.equals("A1")) normalizedSection = "A1";
-        else if (raw.equals("ASSISTANT_2") || raw.equals("A2")) normalizedSection = "A2";
-        else if (raw.equals("ASSISTANT_3") || raw.equals("A3")) normalizedSection = "A3";
-        else if (raw.equals("ASSISTANT_4") || raw.equals("A4") || raw.equals("CMCHIS")) normalizedSection = "CMCHIS";
-        else if (raw.equals("OS") || raw.equals("SUPERINTENDENT")) normalizedSection = "OS";
+        if (raw.equals("ASSISTANT_1") || raw.equals("A1") || raw.equals("B1")) normalizedSection = "A1";
+        else if (raw.equals("ASSISTANT_2") || raw.equals("A2") || raw.equals("B2")) normalizedSection = "A2";
+        else if (raw.equals("ASSISTANT_3") || raw.equals("A3") || raw.equals("B3")) normalizedSection = "A3";
+        else if (raw.equals("ASSISTANT_4") || raw.equals("A4") || raw.equals("B4") || raw.equals("CMCHIS")) normalizedSection = "CMCHIS";
+        else if (raw.equals("IEA") || raw.equals("IEA_DASHBOARD") || raw.equals("IEA-DASHBOARD")) normalizedSection = "IEA";
 
         int maxSeq = findMaxBatchSequence(currentYear);
         int nextSeq = maxSeq + 1;
@@ -139,6 +162,7 @@ public class AssistantTableController {
         if ("A2".equals(c) || "B2".equals(c) || "ASSISTANT_2".equals(c)) return "B2 (Assistant-2) Dashboard";
         if ("A3".equals(c) || "B3".equals(c) || "ASSISTANT_3".equals(c)) return "B3 (Assistant-3) Dashboard";
         if ("A4".equals(c) || "B4".equals(c) || "CMCHIS".equals(c) || "ASSISTANT_4".equals(c)) return "B4 (Assistant-4 CMCHIS) Dashboard";
+        if ("IEA".equals(c) || "IEA_DASHBOARD".equals(c)) return "IEA Dashboard";
         if ("RC".equals(c) || "RECORD_CLERK".equals(c)) return "Record Clerk (RC) Dashboard";
         if ("OS".equals(c) || "OS_VERIFIER".equals(c) || "SUPERINTENDENT".equals(c)) return "Office Superintendent (OS) Dashboard";
         if ("JAO".equals(c) || "JAO_APPROVER".equals(c)) return "JAO (Approver) Dashboard";
@@ -249,6 +273,14 @@ public class AssistantTableController {
         m.put("supplyOrderNo", b.getSupplyOrderNo() != null ? b.getSupplyOrderNo() : "");
         m.put("supplyOrderDate", b.getSupplyOrderDate() != null ? b.getSupplyOrderDate().toString() : "");
         m.put("subHead", b.getSubHead() != null ? b.getSubHead() : "");
+        m.put("billCategory", b.getBillCategory() != null ? b.getBillCategory() : "");
+        m.put("billDescription", b.getBillDescription() != null ? b.getBillDescription() : "");
+        m.put("chequeNo", b.getChequeNo() != null ? b.getChequeNo() : "");
+        m.put("chequeDate", b.getChequeDate() != null ? b.getChequeDate().toString() : "");
+        m.put("ifscCode", b.getIfscCode() != null ? b.getIfscCode() : "");
+        m.put("tokenNo", b.getTokenNo() != null ? b.getTokenNo() : "");
+        m.put("supportingDocName", b.getSupportingDocName() != null ? b.getSupportingDocName() : "");
+        m.put("proceedingFileName", b.getProceedingFileName() != null ? b.getProceedingFileName() : "");
         m.put("stockBookName", b.getStockBookName() != null ? b.getStockBookName() : "");
         m.put("stockBookPageNo", b.getStockBookPageNo() != null ? b.getStockBookPageNo() : "");
 
@@ -276,7 +308,8 @@ public class AssistantTableController {
         m.put("dashboardName", getDashboardLabelForCode(effectiveCode));
         boolean sameDashboard = effectiveCode.equalsIgnoreCase(requestedCode) ||
             (("A4".equalsIgnoreCase(effectiveCode) || "CMCHIS".equalsIgnoreCase(effectiveCode)) &&
-             ("A4".equalsIgnoreCase(requestedCode) || "CMCHIS".equalsIgnoreCase(requestedCode)));
+             ("A4".equalsIgnoreCase(requestedCode) || "CMCHIS".equalsIgnoreCase(requestedCode))) ||
+            ("IEA".equalsIgnoreCase(requestedCode) && ("A1".equalsIgnoreCase(effectiveCode) || "IEA".equalsIgnoreCase(effectiveCode)));
         boolean isPaid = "PAID_CLOSED".equals(upperSt) || "PAID".equalsIgnoreCase(b.getPendingPaid());
         m.put("isSameDashboard", sameDashboard);
         m.put("isEligibleForBatch", sameDashboard && !isPaid && !isBatchCompletedAlready);
@@ -289,6 +322,12 @@ public class AssistantTableController {
             @RequestParam(value = "invoiceYear", required = false) String invoiceYear,
             @RequestParam(value = "assistantType", defaultValue = "A1") String assistantType) {
         try {
+            if (!isBatchAllowedForDashboard(assistantType)) {
+                return ResponseEntity.status(403).body(Map.of(
+                    "success", false,
+                    "message", "You do not have permission to perform this action."
+                ));
+            }
             String reqCode = normalizeTargetAssistantCode(assistantType);
             java.util.List<Map<String, Object>> matches = new java.util.ArrayList<>();
             java.util.Set<String> seenKeys = new java.util.HashSet<>();
@@ -1272,6 +1311,7 @@ public class AssistantTableController {
         if ("B2".equals(t) || "A2".equals(t) || "ASSISTANT_2".equals(t) || "ASSISTANT-2".equals(t)) return "A2";
         if ("B3".equals(t) || "A3".equals(t) || "ASSISTANT_3".equals(t) || "ASSISTANT-3".equals(t)) return "A3";
         if ("B4".equals(t) || "A4".equals(t) || "CMCHIS".equals(t) || "ASSISTANT_4".equals(t) || "ASSISTANT-4".equals(t)) return "CMCHIS";
+        if ("IEA".equals(t) || "IEA_DASHBOARD".equals(t) || "IEA-DASHBOARD".equals(t)) return "IEA";
         return "A1";
     }
 
@@ -1454,6 +1494,14 @@ public class AssistantTableController {
         target.setB3ReceivedAt(source.getB3ReceivedAt());
         target.setCmchisReceivedAt(source.getCmchisReceivedAt());
         target.setBillSectionOfficerReceivedAt(source.getBillSectionOfficerReceivedAt());
+        if (source.getBillCategory() != null) target.setBillCategory(source.getBillCategory());
+        if (source.getBillDescription() != null) target.setBillDescription(source.getBillDescription());
+        if (source.getChequeNo() != null) target.setChequeNo(source.getChequeNo());
+        if (source.getChequeDate() != null) target.setChequeDate(source.getChequeDate());
+        if (source.getIfscCode() != null) target.setIfscCode(source.getIfscCode());
+        if (source.getTokenNo() != null) target.setTokenNo(source.getTokenNo());
+        if (source.getSupportingDocName() != null) target.setSupportingDocName(source.getSupportingDocName());
+        if (source.getProceedingFileName() != null) target.setProceedingFileName(source.getProceedingFileName());
         target.setStatus("ACTIVE");
     }
 
@@ -1551,11 +1599,157 @@ public class AssistantTableController {
 
     private static final java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicInteger> batchSeqMap = new java.util.concurrent.ConcurrentHashMap<>();
 
+    private boolean isDuplicateChequeNumber(String chequeNo, String currentBatchNo) {
+        if (chequeNo == null || chequeNo.isBlank()) return false;
+        String cleanCheque = chequeNo.trim().toUpperCase();
+        String curBatch = currentBatchNo != null ? currentBatchNo.trim().toUpperCase() : "";
+        java.util.function.Predicate<AssistantBaseTable> matchesCheque = b -> {
+            if (b == null) return false;
+            String bBatch = b.getBatchNo() != null ? b.getBatchNo().trim().toUpperCase() : "";
+            if (!curBatch.isEmpty() && curBatch.equals(bBatch)) return false;
+            String c1 = b.getChequeNo() != null ? b.getChequeNo().trim().toUpperCase() : "";
+            String c2 = b.getPaymentChequeTokenNo() != null ? b.getPaymentChequeTokenNo().trim().toUpperCase() : "";
+            return cleanCheque.equals(c1) || cleanCheque.equals(c2);
+        };
+        if (a1Repository != null && a1Repository.findAll().stream().anyMatch(matchesCheque)) return true;
+        if (a2Repository != null && a2Repository.findAll().stream().anyMatch(matchesCheque)) return true;
+        if (a3Repository != null && a3Repository.findAll().stream().anyMatch(matchesCheque)) return true;
+        if (a4Repository != null && a4Repository.findAll().stream().anyMatch(matchesCheque)) return true;
+        if (approvalBillRepository != null && approvalBillRepository.findAll().stream().anyMatch(matchesCheque)) return true;
+        for (Map<String, Object> meta : initialBatchMetadataStore.values()) {
+            if (meta == null) continue;
+            String mBatch = meta.get("batchNo") != null ? meta.get("batchNo").toString().trim().toUpperCase() : "";
+            if (!curBatch.isEmpty() && curBatch.equals(mBatch)) continue;
+            String mCheque = meta.get("chequeNo") != null ? meta.get("chequeNo").toString().trim().toUpperCase() : "";
+            if (cleanCheque.equals(mCheque)) return true;
+        }
+        return false;
+    }
+
+    @PostMapping("/{assistantType}/save-initial-batch")
+    public ResponseEntity<?> saveInitialBatchDetails(@PathVariable String assistantType,
+                                                     @RequestBody Map<String, Object> payload) {
+        try {
+            if (!isBatchAllowedForDashboard(assistantType)) {
+                return ResponseEntity.status(403).body(Map.of(
+                    "success", false,
+                    "message", "You do not have permission to perform this action."
+                ));
+            }
+            String reqCode = normalizeTargetAssistantCode(assistantType);
+            String paymentMode = payload.get("paymentMode") != null ? payload.get("paymentMode").toString().trim() : "";
+            String subHead = payload.get("subHead") != null ? payload.get("subHead").toString().trim() : "";
+            String billCategory = payload.get("billCategory") != null ? payload.get("billCategory").toString().trim() : "";
+            String billDescription = payload.get("billDescription") != null ? payload.get("billDescription").toString().trim() : "";
+            String paymentRef = payload.get("paymentRef") != null ? payload.get("paymentRef").toString().trim() : "";
+            String chequeNo = payload.get("chequeNo") != null ? payload.get("chequeNo").toString().trim() : "";
+            String chequeDate = payload.get("chequeDate") != null ? payload.get("chequeDate").toString().trim() : "";
+            String ifscCode = payload.get("ifscCode") != null ? payload.get("ifscCode").toString().trim() : "";
+            String tokenNo = payload.get("tokenNo") != null ? payload.get("tokenNo").toString().trim() : "";
+            String supportingDocName = payload.get("supportingDocName") != null ? payload.get("supportingDocName").toString().trim() : "";
+            String proceedingFileName = payload.get("proceedingFileName") != null ? payload.get("proceedingFileName").toString().trim() : "";
+            String operatingDate = payload.get("operatingDate") != null ? payload.get("operatingDate").toString().trim() : LocalDate.now().toString();
+
+            if (paymentMode.isEmpty() || subHead.isEmpty() || billCategory.isEmpty()) {
+                return ResponseEntity.badRequest().body(Map.of(
+                    "success", false,
+                    "message", "Please complete all required payment details before continuing."
+                ));
+            }
+            if (billDescription.isEmpty()) {
+                return ResponseEntity.badRequest().body(Map.of(
+                    "success", false,
+                    "message", "Please select a Bill Description before continuing."
+                ));
+            }
+
+            if ("CHEQUE".equalsIgnoreCase(paymentMode)) {
+                if (chequeNo.isEmpty() || chequeDate.isEmpty()) {
+                    return ResponseEntity.badRequest().body(Map.of(
+                        "success", false,
+                        "message", "Cheque Number and Cheque Date are required when Payment Mode is Cheque."
+                    ));
+                }
+            }
+
+            String batchNo = payload.get("batchNo") != null && !payload.get("batchNo").toString().isBlank()
+                ? payload.get("batchNo").toString().trim()
+                : null;
+            if (batchNo == null) {
+                int year = LocalDate.now().getYear();
+                int nextSeq = findMaxBatchSequence(year) + 1;
+                batchNo = String.format("Batch No:%d/%d-%s", nextSeq, year, reqCode);
+            }
+
+            if (!chequeNo.isEmpty() && isDuplicateChequeNumber(chequeNo, batchNo)) {
+                return ResponseEntity.badRequest().body(Map.of(
+                    "success", false,
+                    "message", "Duplicate Cheque Number detected (" + chequeNo + "). This cheque number is already assigned."
+                ));
+            }
+
+            java.util.Map<String, Object> meta = new java.util.LinkedHashMap<>();
+            meta.put("batchNo", batchNo);
+            meta.put("assistantType", reqCode);
+            meta.put("paymentMode", paymentMode);
+            meta.put("subHead", subHead);
+            meta.put("billCategory", billCategory);
+            meta.put("billDescription", billDescription);
+            meta.put("paymentRef", paymentRef);
+            meta.put("chequeNo", chequeNo);
+            meta.put("chequeDate", chequeDate);
+            meta.put("ifscCode", ifscCode);
+            meta.put("tokenNo", tokenNo);
+            meta.put("supportingDocName", supportingDocName);
+            meta.put("proceedingFileName", proceedingFileName);
+            meta.put("operatingDate", operatingDate);
+            meta.put("savedAt", LocalDateTime.now().toString());
+
+            initialBatchMetadataStore.put(batchNo, meta);
+            initialBatchMetadataStore.put("LATEST_" + reqCode, meta);
+
+            return ResponseEntity.ok(Map.of(
+                "success", true,
+                "batchNo", batchNo,
+                "metadata", meta,
+                "message", "Initial payment details saved successfully."
+            ));
+        } catch (Exception e) {
+            e.printStackTrace();
+            return ResponseEntity.status(500).body(Map.of("success", false, "message", e.getMessage()));
+        }
+    }
+
+    @GetMapping("/{assistantType}/initial-batch")
+    public ResponseEntity<?> getInitialBatchDetails(@PathVariable String assistantType,
+                                                    @RequestParam(value = "batchNo", required = false) String batchNo) {
+        if (!isBatchAllowedForDashboard(assistantType)) {
+            return ResponseEntity.status(403).body(Map.of(
+                "success", false,
+                "message", "You do not have permission to perform this action."
+            ));
+        }
+        String reqCode = normalizeTargetAssistantCode(assistantType);
+        Map<String, Object> meta = (batchNo != null && !batchNo.isBlank())
+            ? initialBatchMetadataStore.get(batchNo.trim())
+            : initialBatchMetadataStore.get("LATEST_" + reqCode);
+        return ResponseEntity.ok(Map.of(
+            "success", true,
+            "metadata", meta != null ? meta : Map.of()
+        ));
+    }
+
     @PostMapping("/{assistantType}/create-batch")
     @SuppressWarnings("unchecked")
     public ResponseEntity<?> createBatchForBills(@PathVariable String assistantType,
                                                  @RequestBody Map<String, Object> payload) {
         try {
+            if (!isBatchAllowedForDashboard(assistantType)) {
+                return ResponseEntity.status(403).body(Map.of(
+                    "success", false,
+                    "message", "You do not have permission to perform this action."
+                ));
+            }
             List<?> rawIds = (List<?>) payload.get("ids");
             if (rawIds == null || rawIds.isEmpty()) {
                 return ResponseEntity.badRequest().body(Map.of("success", false, "message", "No bills selected for batch"));
@@ -1564,6 +1758,21 @@ public class AssistantTableController {
             String paymentMode = payload.get("paymentMode") != null ? payload.get("paymentMode").toString() : "IFHRMS";
             String subHead = payload.get("subHead") != null ? payload.get("subHead").toString() : "01 – Medical Stores and Equipment";
             String paymentRef = payload.get("paymentRef") != null ? payload.get("paymentRef").toString() : "";
+            String billCategory = payload.get("billCategory") != null ? payload.get("billCategory").toString().trim() : "";
+            String billDescription = payload.get("billDescription") != null ? payload.get("billDescription").toString().trim() : "";
+            String chequeNo = payload.get("chequeNo") != null ? payload.get("chequeNo").toString().trim() : "";
+            String chequeDateStr = payload.get("chequeDate") != null ? payload.get("chequeDate").toString().trim() : "";
+            String ifscCode = payload.get("ifscCode") != null ? payload.get("ifscCode").toString().trim() : "";
+            String tokenNo = payload.get("tokenNo") != null ? payload.get("tokenNo").toString().trim() : "";
+            String supportingDocName = payload.get("supportingDocName") != null ? payload.get("supportingDocName").toString().trim() : "";
+            String proceedingFileName = payload.get("proceedingFileName") != null ? payload.get("proceedingFileName").toString().trim() : "";
+
+            LocalDate chequeDate = null;
+            if (!chequeDateStr.isEmpty()) {
+                try {
+                    chequeDate = LocalDate.parse(chequeDateStr);
+                } catch (Exception ignored) {}
+            }
             
             Double grossAmount = null;
             if (payload.get("grossAmount") != null) {
@@ -1592,7 +1801,7 @@ public class AssistantTableController {
                 seenIds.add(id);
 
                 AssistantBaseTable bill = null;
-                if ("A1".equalsIgnoreCase(assistantType) || "B1".equalsIgnoreCase(assistantType)) {
+                if ("A1".equalsIgnoreCase(assistantType) || "B1".equalsIgnoreCase(assistantType) || "IEA".equalsIgnoreCase(assistantType)) {
                     Optional<A1> opt = a1Repository.findById(id);
                     if (opt.isPresent()) bill = opt.get();
                 } else if ("A2".equalsIgnoreCase(assistantType) || "B2".equalsIgnoreCase(assistantType)) {
@@ -1638,6 +1847,7 @@ public class AssistantTableController {
             else if (rawType.equals("ASSISTANT_2") || rawType.equals("A2") || rawType.equals("B2")) normalizedType = "A2";
             else if (rawType.equals("ASSISTANT_3") || rawType.equals("A3") || rawType.equals("B3")) normalizedType = "A3";
             else if (rawType.equals("ASSISTANT_4") || rawType.equals("A4") || rawType.equals("CMCHIS") || rawType.equals("B4")) normalizedType = "CMCHIS";
+            else if (rawType.equals("IEA") || rawType.equals("IEA_DASHBOARD") || rawType.equals("IEA-DASHBOARD")) normalizedType = "IEA";
             else if (rawType.equals("OS") || rawType.equals("SUPERINTENDENT")) normalizedType = "OS";
 
             String batchNo = payload.get("batchNo") != null && !payload.get("batchNo").toString().isBlank()
@@ -1649,9 +1859,16 @@ public class AssistantTableController {
                 batchNo = String.format("Batch No:%d/%d-%s", nextSeq, year, normalizedType);
             }
 
+            if (!chequeNo.isEmpty() && isDuplicateChequeNumber(chequeNo, batchNo)) {
+                return ResponseEntity.badRequest().body(Map.of(
+                    "success", false,
+                    "message", "Duplicate Cheque Number detected (" + chequeNo + "). This cheque number is already assigned."
+                ));
+            }
+
             List<Map<String, Object>> confirmedBillMaps = new java.util.ArrayList<>();
             // Update all bills with batch metadata and mark status as BATCH_COMPLETED
-            // (Removes from Pending/Unbatched list while preserving in Database linked to Batch)
+            // (Removes from Pending/Unbatched list while preserving in Database linked to Batch; NEVER marks as Paid)
             for (AssistantBaseTable bill : targetBills) {
                 bill.setBatchNo(batchNo);
                 bill.setPaymentMode(paymentMode);
@@ -1659,6 +1876,20 @@ public class AssistantTableController {
                 bill.setGrossAmount(grossAmount != null ? grossAmount : totalNetAmount);
                 bill.setOperatingDate(operatingDate);
                 bill.setPaymentRef(paymentRef);
+                if (!billCategory.isEmpty()) bill.setBillCategory(billCategory);
+                if (!billDescription.isEmpty()) bill.setBillDescription(billDescription);
+                if (!chequeNo.isEmpty()) {
+                    bill.setChequeNo(chequeNo);
+                    bill.setPaymentChequeTokenNo(chequeNo);
+                }
+                if (chequeDate != null) bill.setChequeDate(chequeDate);
+                if (!ifscCode.isEmpty()) bill.setIfscCode(ifscCode);
+                if (!tokenNo.isEmpty()) {
+                    bill.setTokenNo(tokenNo);
+                    if (chequeNo.isEmpty()) bill.setPaymentChequeTokenNo(tokenNo);
+                }
+                if (!supportingDocName.isEmpty()) bill.setSupportingDocName(supportingDocName);
+                if (!proceedingFileName.isEmpty()) bill.setProceedingFileName(proceedingFileName);
                 bill.setBillNetAmount(totalNetAmount);
                 bill.setPendingPaid("Process");
                 bill.setStatus("BATCH_COMPLETED");
@@ -1687,6 +1918,14 @@ public class AssistantTableController {
             resp.put("operatingDate", operatingDate.toString());
             resp.put("paymentMode", paymentMode);
             resp.put("subHead", subHead);
+            resp.put("billCategory", billCategory);
+            resp.put("billDescription", billDescription);
+            resp.put("chequeNo", chequeNo);
+            resp.put("chequeDate", chequeDateStr);
+            resp.put("ifscCode", ifscCode);
+            resp.put("tokenNo", tokenNo);
+            resp.put("supportingDocName", supportingDocName);
+            resp.put("proceedingFileName", proceedingFileName);
             resp.put("paymentRef", paymentRef);
             resp.put("bills", confirmedBillMaps);
             resp.put("message", "Batch Number " + batchNo + " completed successfully.");
@@ -1701,13 +1940,19 @@ public class AssistantTableController {
     public ResponseEntity<?> markProceedingGenerated(@PathVariable String assistantType,
                                                      @RequestBody Map<String, Object> payload) {
         try {
+            if (!isBatchAllowedForDashboard(assistantType)) {
+                return ResponseEntity.status(403).body(Map.of(
+                    "success", false,
+                    "message", "You do not have permission to perform this action."
+                ));
+            }
             String batchNo = payload.get("batchNo") != null ? payload.get("batchNo").toString().trim() : "";
             if (batchNo.isEmpty()) {
                 return ResponseEntity.badRequest().body(Map.of("success", false, "message", "Batch Number is required"));
             }
             int updatedCount = 0;
             String reqCode = normalizeTargetAssistantCode(assistantType);
-            if ("A1".equalsIgnoreCase(reqCode)) {
+            if ("A1".equalsIgnoreCase(reqCode) || "IEA".equalsIgnoreCase(reqCode)) {
                 for (A1 b : a1Repository.findAll()) {
                     if (batchNo.equalsIgnoreCase(b.getBatchNo() != null ? b.getBatchNo().trim() : "")) {
                         String st = b.getStatus() != null ? b.getStatus().toUpperCase() : "";
@@ -1770,9 +2015,15 @@ public class AssistantTableController {
     @GetMapping("/{assistantType}/batch-history")
     public ResponseEntity<?> getBatchHistoryForAssistant(@PathVariable String assistantType) {
         try {
+            if (!isBatchAllowedForDashboard(assistantType)) {
+                return ResponseEntity.status(403).body(Map.of(
+                    "success", false,
+                    "message", "You do not have permission to perform this action."
+                ));
+            }
             String reqCode = normalizeTargetAssistantCode(assistantType);
             List<AssistantBaseTable> allBills = new java.util.ArrayList<>();
-            if ("A1".equalsIgnoreCase(reqCode)) {
+            if ("A1".equalsIgnoreCase(reqCode) || "IEA".equalsIgnoreCase(reqCode)) {
                 allBills.addAll(a1Repository.findAllByOrderByIdDesc());
             } else if ("A2".equalsIgnoreCase(reqCode)) {
                 allBills.addAll(a2Repository.findAllByOrderByIdDesc());
@@ -1801,6 +2052,7 @@ public class AssistantTableController {
             String forwardedByLabel = "A1".equalsIgnoreCase(reqCode) ? "B1 (Assistant-1)"
                 : "A2".equalsIgnoreCase(reqCode) ? "B2 (Assistant-2)"
                 : "A3".equalsIgnoreCase(reqCode) ? "B3 (Assistant-3)"
+                : "IEA".equalsIgnoreCase(reqCode) ? "IEA Dashboard"
                 : "B4 (Assistant-4 CMCHIS)";
 
             for (Map.Entry<String, List<AssistantBaseTable>> entry : batchMap.entrySet()) {
@@ -1874,6 +2126,14 @@ public class AssistantTableController {
                 bm.put("forwardedDate", fwdDateStr);
                 bm.put("paymentMode", first.getPaymentMode() != null ? first.getPaymentMode() : "IFHRMS");
                 bm.put("subHead", first.getSubHead() != null ? first.getSubHead() : "01 – Medical Stores and Equipment");
+                bm.put("billCategory", first.getBillCategory() != null ? first.getBillCategory() : "");
+                bm.put("billDescription", first.getBillDescription() != null ? first.getBillDescription() : "");
+                bm.put("chequeNo", first.getChequeNo() != null ? first.getChequeNo() : "");
+                bm.put("chequeDate", first.getChequeDate() != null ? first.getChequeDate().toString() : "");
+                bm.put("ifscCode", first.getIfscCode() != null ? first.getIfscCode() : "");
+                bm.put("tokenNo", first.getTokenNo() != null ? first.getTokenNo() : "");
+                bm.put("supportingDocName", first.getSupportingDocName() != null ? first.getSupportingDocName() : "");
+                bm.put("proceedingFileName", first.getProceedingFileName() != null ? first.getProceedingFileName() : "");
                 bm.put("paymentRef", first.getPaymentRef() != null ? first.getPaymentRef() : "");
                 bm.put("billCount", deduped.size());
                 bm.put("totalAmount", totalAmt);

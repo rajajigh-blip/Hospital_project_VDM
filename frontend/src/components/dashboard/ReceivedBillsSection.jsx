@@ -309,7 +309,7 @@ export default function ReceivedBillsSection({
         <body>
           <div class="header-box">
             <div class="title-main">GOVERNMENT HOSPITAL, VIRUDHACHALAM</div>
-            <div class="title-sub">BILLING REGISTER – RECEIVED BILL REPORT (பெறப்பட்ட பில்கள் அறிக்கை)</div>
+            <div class="title-sub">BILLING REGISTER – RECEIVED BILL REPORT</div>
             <div class="title-ta">DASHBOARD: ${dashboardTitle.toUpperCase()}</div>
           </div>
 
@@ -417,9 +417,6 @@ export default function ReceivedBillsSection({
           <span style={{ fontSize: '0.88rem', fontWeight: '800', color: '#1e3a8a', letterSpacing: '0.3px' }}>
             RECEIVED BILLS
           </span>
-          <span style={{ fontSize: '0.78rem', fontWeight: '700', color: '#2563eb' }}>
-            (பெறப்பட்ட பில்கள்)
-          </span>
           <span
             style={{
               backgroundColor: '#dbeafe',
@@ -489,7 +486,7 @@ export default function ReceivedBillsSection({
               backgroundColor: '#ffffff'
             }}
           >
-            <option value="">All Companies (அனைத்தும்)</option>
+            <option value="">All Companies</option>
             {companyOptions.map((c, i) => (
               <option key={i} value={c}>
                 {c}

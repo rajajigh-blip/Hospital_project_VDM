@@ -674,6 +674,56 @@ const parseBillExportDate = (val) => {
   return d && !isNaN(d.getTime()) ? d : null;
 };
 
+export const BILL_DESCRIPTION_OPTIONS = [
+  'The medicines and surgical items locally purchased',
+  'The oxygen refilling cylinders and store items locally purchased',
+  'The X-ray films locally purchased',
+  'The ECG paper rolls locally purchased',
+  'The machinery equipment and surgical equipment locally purchased',
+  'The stationery and A4 sheets locally purchased',
+  'The repair and rectification service bill for machinery and surgical equipment',
+  'The service stamp requirement',
+  'The cloth purchased through Co-optex'
+];
+
+export const BILL_CATEGORY_OPTIONS = [
+  'Medicine',
+  'Surgical',
+  'Consumables',
+  'General',
+  'Other'
+];
+
+export const getProceedingsWording = ({ billCategory = '', billDescription = '', totalFormatted = '0', amountInWords = 'Zero' } = {}) => {
+  const cleanDesc = String(billDescription || '').trim();
+  const cleanCat = String(billCategory || '').trim();
+
+  let subjectItem = cleanDesc;
+  if (!subjectItem) {
+    if (cleanCat === 'Medicine') subjectItem = 'The medicines and medical items locally purchased';
+    else if (cleanCat === 'Surgical') subjectItem = 'The surgical items and surgical consumables locally purchased';
+    else if (cleanCat === 'Consumables') subjectItem = 'The hospital consumables and store items locally purchased';
+    else if (cleanCat === 'General') subjectItem = 'The general store items and hospital requirements locally purchased';
+    else subjectItem = cleanCat || 'Purchase of Medicines / Surgical / Lab & Hospital Consumables';
+  }
+
+  const subject = `Medical Department – Government Hospital, Vriddhachalam – ${subjectItem} – Settlement of Bills – Sanction accorded – Orders issued.`;
+
+  const orderPhrase = cleanDesc
+    ? cleanDesc.replace(/^The\s+/i, 'the ')
+    : (cleanCat === 'Medicine'
+      ? 'the medicines locally purchased'
+      : cleanCat === 'Surgical'
+      ? 'the surgical items locally purchased'
+      : cleanCat === 'Consumables'
+      ? 'the hospital consumables locally purchased'
+      : 'the medicines, surgical items and hospital necessities');
+
+  const orderPara = `Sanction is hereby accorded for the payment of a sum of Rs.${totalFormatted}/- (Rupees ${amountInWords} Only) towards the settlement of bills for ${orderPhrase} at the Government Hospital, Vriddhachalam, to the following suppliers as detailed below:`;
+
+  return { subject, subjectItem, orderPhrase, orderPara };
+};
+
 export const generateProceedingsPDF = (billsList, options = {}) => {
   const bills = Array.isArray(billsList) ? billsList : [];
   if (bills.length === 0) return null;
@@ -698,13 +748,13 @@ export const generateProceedingsPDF = (billsList, options = {}) => {
     doc.setFont('Roboto', 'bold');
     doc.setFontSize(8.5);
     doc.setTextColor(180, 83, 9);
-    doc.text('DRAFT / TEST PROCEEDING ONLY — NOT FOR OFFICIAL DISBURSEMENT', pageWidth / 2, 10.7, { align: 'center' });
+    doc.text('DRAFT / TEST PROCEEDING – NOT FOR FINAL ISSUE', pageWidth / 2, 10.7, { align: 'center' });
 
     // Subtle center watermark text
     doc.setFont('Roboto', 'bold');
-    doc.setFontSize(34);
+    doc.setFontSize(32);
     doc.setTextColor(226, 232, 240);
-    doc.text('DRAFT / TEST ONLY', pageWidth / 2, pageHeight / 2, { align: 'center', angle: 35 });
+    doc.text('DRAFT / TEST PROCEEDING', pageWidth / 2, pageHeight / 2, { align: 'center', angle: 35 });
     doc.setTextColor(15, 23, 42);
   };
 
@@ -815,11 +865,19 @@ export const generateProceedingsPDF = (billsList, options = {}) => {
   const bodyX = marginX + labelWidth;
   const bodyW = contentWidth - labelWidth;
 
+  const billCategory = options.billCategory || firstBill.billCategory || '';
+  const billDescription = options.billDescription || firstBill.billDescription || '';
+  const wording = getProceedingsWording({
+    billCategory,
+    billDescription,
+    totalFormatted,
+    amountInWords
+  });
+
   doc.setFont('Roboto', 'bold');
   doc.text('Sub :', marginX, curY);
   doc.setFont('Roboto', 'normal');
-  const subjectText = options.subject ||
-    'Medical Department – Government Hospital, Vriddhachalam – Purchase of Medicines / Surgical / Lab & Hospital Consumables – Settlement of Bills – Sanction accorded – Orders issued.';
+  const subjectText = options.subject || wording.subject;
   const subLines = doc.splitTextToSize(subjectText, bodyW);
   doc.text(subLines, bodyX, curY);
   curY += subLines.length * 5 + 3;
@@ -853,7 +911,7 @@ export const generateProceedingsPDF = (billsList, options = {}) => {
   // 6. Total Sanctioned Amount in Figures and Words
   doc.setFont('Roboto', 'normal');
   doc.setFontSize(10);
-  const orderPara = `Sanction is hereby accorded for the payment of a sum of Rs.${totalFormatted}/- (Rupees ${amountInWords} Only) towards the settlement of bills for the supply of medicines, surgical items and hospital necessities to the Government Hospital, Vriddhachalam, to the following suppliers as detailed below:`;
+  const orderPara = wording.orderPara;
   const orderLines = doc.splitTextToSize(orderPara, contentWidth);
   doc.text(orderLines, marginX, curY);
   curY += orderLines.length * 5 + 3;
