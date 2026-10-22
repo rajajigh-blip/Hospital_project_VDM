@@ -12000,10 +12000,6 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                                 <span>K.Dis. No.: {cleanPreviewBatchNo || '—'}</span>
                                 <span>Dated: {previewDateDMY}</span>
                               </div>
-                              <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.4rem', marginTop: '0.18rem' }}>
-                                <span>Batch No: {cleanPreviewBatchNo || '—'}</span>
-                                {isPreviewTestMode && <span style={{ color: '#b45309' }}>Status: DRAFT / TEST ONLY</span>}
-                              </div>
                             </div>
 
                             <div style={{ marginBottom: '0.35rem', textAlign: 'justify' }}>
@@ -12012,7 +12008,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                             <div style={{ marginBottom: '0.5rem', textAlign: 'justify' }}>
                               <strong>Ref:</strong><br />
                               1. G.O.Ms.No.150 &amp; 151, Health and Family Welfare Department, Dated: 30.01.1996.<br />
-                              2. Invoices and Bills received from the respective Suppliers ({previewBills.length} {previewBills.length === 1 ? 'Bill' : 'Bills'}) verified and entered in Hospital Stock Register{cleanPreviewBatchNo ? ` [Batch Number: ${cleanPreviewBatchNo}]` : ''}.
+                              2. Invoices and Bills received from the respective Suppliers ({previewBills.length} {previewBills.length === 1 ? 'Bill' : 'Bills'}) verified and entered in Hospital Stock Register.
                             </div>
 
                             <div style={{ fontWeight: '900', textDecoration: 'underline', marginBottom: '0.3rem' }}>Order:</div>

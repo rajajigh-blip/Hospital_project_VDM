@@ -994,20 +994,11 @@ export const generateProceedingsPDF = (billsList, options = {}) => {
   doc.line(marginX, curY, pageWidth - marginX, curY);
   curY += 6;
 
-  // 3. K.Dis. No., Dated, and Batch No (Clean, separate, no duplicate "Batch No:" or "/B1/2026" suffix)
+  // 3. K.Dis. No. and Dated (Display clean Batch Number as K.Dis. No.: 5/2026-B1 without repeating Batch No)
   doc.setFont('Roboto', 'bold');
   doc.setFontSize(10);
   doc.text(`K.Dis. No.: ${cleanKDis}`, marginX, curY);
   doc.text(`Dated: ${proceedingDateStr}`, pageWidth - marginX, curY, { align: 'right' });
-  curY += 5.2;
-  doc.text(`Batch No: ${cleanBatchNo || '—'}`, marginX, curY);
-  if (isTest) {
-    doc.setFontSize(8.5);
-    doc.setTextColor(180, 83, 9);
-    doc.text('Status : DRAFT / TEST ONLY', pageWidth - marginX, curY, { align: 'right' });
-    doc.setTextColor(15, 23, 42);
-    doc.setFontSize(10);
-  }
   curY += 7;
 
   // 4. Subject and References
@@ -1035,7 +1026,7 @@ export const generateProceedingsPDF = (billsList, options = {}) => {
   doc.text('Ref :', marginX, curY);
   doc.setFont('Roboto', 'normal');
   const refLine1 = '1. G.O.Ms.No.150 & 151, Health and Family Welfare Department, Dated: 30.01.1996.';
-  const refLine2 = `2. Invoices and Bills received from the respective Suppliers (${actualBillCount} ${actualBillCount === 1 ? 'Bill' : 'Bills'}) verified and entered in Hospital Stock Register${cleanBatchNo ? ` [Batch Number: ${cleanBatchNo}]` : ''}.`;
+  const refLine2 = `2. Invoices and Bills received from the respective Suppliers (${actualBillCount} ${actualBillCount === 1 ? 'Bill' : 'Bills'}) verified and entered in Hospital Stock Register.`;
   const refLines1 = doc.splitTextToSize(refLine1, bodyW);
   doc.text(refLines1, bodyX, curY);
   curY += refLines1.length * 4.6;
@@ -1152,42 +1143,7 @@ export const generateProceedingsPDF = (billsList, options = {}) => {
   doc.text(certLines, marginX, curY);
   curY += certLines.length * 4.6 + 3.5;
 
-  // 9. Applicable Expenditure Head & Batch Payment Details
-  const paymentModeText = options.paymentMode || firstBill.paymentMode || 'IFHRMS';
-  const grossAmtVal = Math.round(parseFloat(options.grossAmount ?? firstBill.grossAmount ?? verifiedRowSum) || verifiedRowSum);
-  const netAmtVal = Math.round(parseFloat(options.netAmount ?? firstBill.billNetAmount ?? verifiedRowSum) || verifiedRowSum);
-  const paymentRefText = options.paymentRef || firstBill.paymentRef || '';
-  const tokenNoText = options.tokenNo || firstBill.tokenNo || '';
-  const chequeNoText = options.chequeNo || firstBill.chequeNo || '';
-  const chequeDateText = options.chequeDate || firstBill.chequeDate || '';
-
-  doc.setFont('Roboto', 'bold');
-  doc.setFontSize(9.5);
-  doc.text('Batch & Payment Summary (Verified against Batch Data) :', marginX, curY);
-  curY += 4.8;
-
-  doc.setFont('Roboto', 'normal');
-  doc.setFontSize(9);
-  const batchMetaLines = [
-    `Batch Number : ${cleanBatchNo || '—'}   |   Total Bills : ${actualBillCount} ${actualBillCount === 1 ? 'Bill' : 'Bills'}   |   Payment Mode : ${paymentModeText}`,
-    `Bill Category : ${billCategory || 'Medicine'}   |   Bill Description : ${billDescription || wording.subjectItem}`,
-    `Gross Amount : Rs. ${grossAmtVal.toLocaleString('en-IN')}/-   |   Net Amount : Rs. ${netAmtVal.toLocaleString('en-IN')}/-`
-  ];
-  const refParts = [];
-  if (paymentRefText) refParts.push(`Payment Ref No : ${paymentRefText}`);
-  if (tokenNoText) refParts.push(`Token No : ${tokenNoText}`);
-  if (chequeNoText) refParts.push(`Cheque No : ${chequeNoText}${chequeDateText ? ` (Dt: ${formatExportDateDMY(chequeDateText)})` : ''}`);
-  if (refParts.length > 0) {
-    batchMetaLines.push(refParts.join('   |   '));
-  }
-
-  batchMetaLines.forEach((bml) => {
-    const splitBml = doc.splitTextToSize(bml, contentWidth - 6);
-    doc.text(splitBml, marginX + 4, curY);
-    curY += splitBml.length * 4.4;
-  });
-  curY += 2;
-
+  // 9. Applicable Expenditure Head (Verified against selected Bill Category & Sub-Head)
   doc.setFont('Roboto', 'bold');
   doc.setFontSize(9.5);
   doc.text('Head of Account :', marginX, curY);
