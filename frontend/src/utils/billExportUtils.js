@@ -648,6 +648,32 @@ export const numberToIndianWords = (amount) => {
 // ============================================================================
 // PROCEEDINGS PDF GENERATOR (MATCHING HOSPITAL REFERENCE TEMPLATE)
 // ============================================================================
+const registerRobotoFont = (doc) => {
+  if (RobotoRegular) {
+    doc.addFileToVFS('Roboto-Regular.ttf', RobotoRegular);
+    doc.addFont('Roboto-Regular.ttf', 'Roboto', 'normal');
+    doc.addFont('Roboto-Regular.ttf', 'Roboto', 'bold');
+    doc.setFont('Roboto');
+  }
+};
+
+const formatExportDateDMY = (val) => formatDateOnly(val);
+
+const parseBillExportDate = (val) => {
+  if (!val) return null;
+  const str = String(val).trim();
+  let d = null;
+  if (/^\d{2}[-/]\d{2}[-/]\d{4}$/.test(str)) {
+    const parts = str.split(/[-/]/);
+    d = new Date(`${parts[2]}-${parts[1]}-${parts[0]}`);
+  } else if (/^\d{4}-\d{2}-\d{2}/.test(str)) {
+    d = new Date(str.substring(0, 10));
+  } else {
+    d = new Date(str);
+  }
+  return d && !isNaN(d.getTime()) ? d : null;
+};
+
 export const generateProceedingsPDF = (billsList, options = {}) => {
   const bills = Array.isArray(billsList) ? billsList : [];
   if (bills.length === 0) return null;

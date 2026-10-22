@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import * as XLSX from 'xlsx';
 import { jsPDF } from 'jspdf';
@@ -5543,7 +5543,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     setIsCreatingBatch(true);
 
     // Calculate dynamic batch sequence starting from 1
-    const finalBatchNo = targetBatchNo || computedNewBatchNo;
+    const finalBatchNo = targetBatchNo || computedDefaultBatchNo;
     const asstEndpoint = (assistantType === 'CMCHIS' || assistantType === 'B4') ? 'A4' : (assistantType || 'A1');
     const targetIdsSet = new Set(selectedIds.map(String));
     const targetRegsSet = new Set(selectedList.map(b => b.billRegisterNo ? String(b.billRegisterNo).trim() : '').filter(Boolean));
