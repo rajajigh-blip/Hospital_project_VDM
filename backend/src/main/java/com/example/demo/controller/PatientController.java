@@ -770,4 +770,61 @@ public class PatientController {
                 .body(java.util.Map.of("success", false, "error", e.getMessage()));
         }
     }
+
+    @GetMapping("/active-by-ward")
+    public ResponseEntity<?> getActivePatientsByWard(
+            @RequestParam(value = "ward", required = false) String ward) {
+        try {
+            return ResponseEntity.ok(patientService.getActivePatientsByWard(ward));
+        } catch (Exception e) {
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                .body(java.util.Map.of("error", e.getMessage()));
+        }
+    }
+
+    @PostMapping("/ward-transfer")
+    public ResponseEntity<?> transferPatientWard(
+            @RequestBody java.util.Map<String, String> payload,
+            @RequestHeader(value = "username", required = false) String headerUsername) {
+        try {
+            String patientId = payload.get("patientId");
+            String destinationWard = payload.get("destinationWard");
+            String expectedPreviousWard = payload.get("expectedPreviousWard");
+            String transferDateTime = payload.get("transferDateTime");
+            String transferredBy = payload.getOrDefault("transferredBy", headerUsername != null ? headerUsername : "Ward Staff");
+
+            java.util.Map<String, Object> result = patientService.transferPatientWard(
+                patientId, destinationWard, expectedPreviousWard, transferDateTime, transferredBy
+            );
+            return ResponseEntity.ok(result);
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                .body(java.util.Map.of("success", false, "error", e.getMessage()));
+        } catch (java.util.NoSuchElementException e) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                .body(java.util.Map.of("success", false, "error", e.getMessage()));
+        } catch (org.springframework.dao.CannotAcquireLockException e) {
+            return ResponseEntity.status(HttpStatus.CONFLICT)
+                .body(java.util.Map.of("success", false, "conflict", true, "error", e.getMessage()));
+        } catch (IllegalStateException e) {
+            return ResponseEntity.status(HttpStatus.CONFLICT)
+                .body(java.util.Map.of("success", false, "error", e.getMessage()));
+        } catch (Exception e) {
+            e.printStackTrace();
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                .body(java.util.Map.of("success", false, "error", e.getMessage() != null ? e.getMessage() : "Failed to transfer ward."));
+        }
+    }
+
+    @GetMapping("/ward-transfer/history")
+    public ResponseEntity<?> getWardTransferHistory(
+            @RequestParam(value = "patientId", required = false) String patientId,
+            @RequestParam(value = "limit", defaultValue = "100") int limit) {
+        try {
+            return ResponseEntity.ok(patientService.getWardTransferHistory(patientId, limit));
+        } catch (Exception e) {
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                .body(java.util.Map.of("error", e.getMessage()));
+        }
+    }
 }

@@ -56,6 +56,21 @@ export const STANDARD_WARD_LIST = [
   'SNCU'
 ];
 
+export const STANDARD_WARD_DEFINITIONS = [
+  { wardId: 'WARD_01', wardName: 'Male Ward-1' },
+  { wardId: 'WARD_02', wardName: 'Male Ward-2' },
+  { wardId: 'WARD_03', wardName: 'Female Ward-1' },
+  { wardId: 'WARD_04', wardName: 'Female Ward-2' },
+  { wardId: 'WARD_05', wardName: 'Children Ward' },
+  { wardId: 'WARD_06', wardName: 'Labour Ward' },
+  { wardId: 'WARD_07', wardName: 'Eye Ward' },
+  { wardId: 'WARD_08', wardName: 'CMCHIS Male Ward' },
+  { wardId: 'WARD_09', wardName: 'CMCHIS Female Ward' },
+  { wardId: 'WARD_10', wardName: 'Dialysis Patient admitted in AE Ward' },
+  { wardId: 'WARD_11', wardName: 'PS Ward' },
+  { wardId: 'WARD_12', wardName: 'SNCU' }
+];
+
 export default function DischargeLoginPage() {
   const [wardName, setWardName] = useState('');
   const [mobileNumber, setMobileNumber] = useState('');
@@ -373,6 +388,7 @@ export default function DischargeLoginPage() {
                   }}
                 >
                   <option value="">-- Select Ward --</option>
+                  <option value="All Ward" style={{ color: '#0f172a', fontWeight: 700 }}>All Ward</option>
                   {STANDARD_WARD_LIST.map((w) => (
                     <option key={w} value={w} style={{ color: '#0f172a' }}>{w}</option>
                   ))}

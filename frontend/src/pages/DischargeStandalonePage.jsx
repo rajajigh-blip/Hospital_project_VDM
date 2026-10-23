@@ -1,10 +1,12 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { 
   Search, Bed, CheckCircle2, AlertTriangle, LogOut, ShieldAlert,
-  Calendar, Clock, UserCheck, ShieldCheck, ChevronDown, ChevronUp
+  Calendar, Clock, ShieldCheck, ChevronDown, ChevronUp, ArrowRightLeft,
+  Save, X, RefreshCw, History
 } from 'lucide-react';
 import tnLogo from '../../asserts/tn_logo.jpg';
+import { STANDARD_WARD_LIST, STANDARD_WARD_DEFINITIONS } from './DischargeLoginPage';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
 
@@ -15,18 +17,52 @@ const DISCHARGE_TYPES = [
   'Refer Higher Institution'
 ];
 
+// Canonical ward_id helper to avoid fragile string matching on display names
+export function getCanonicalWardId(wardName) {
+  if (!wardName || !String(wardName).trim()) return 'WARD_UNKNOWN';
+  const w = String(wardName).trim().toLowerCase().replace(/\s+/g, ' ');
+  if (w === 'all ward' || w === 'all wards' || w === 'all' || w === 'all_ward') return 'ALL_WARD';
+  if (w === 'ward_01' || w === 'male ward-1' || w === 'male ward - 1' || w === 'male ward 1' || w === 'male medical ward') return 'WARD_01';
+  if (w === 'ward_02' || w === 'male ward-2' || w === 'male ward - 2' || w === 'male ward 2' || w === 'male surgical ward') return 'WARD_02';
+  if (w === 'ward_03' || w === 'female ward-1' || w === 'female ward - 1' || w === 'female ward 1' || w === 'female medical ward') return 'WARD_03';
+  if (w === 'ward_04' || w === 'female ward-2' || w === 'female ward - 2' || w === 'female ward 2' || w === 'female surgical ward') return 'WARD_04';
+  if (w === 'ward_05' || w === 'children ward' || w === 'ch-children ward' || w === 'paediatric ward' || w === 'pediatric ward') return 'WARD_05';
+  if (w === 'ward_06' || w === 'labour ward' || w === 'maternity ward' || w === 'post natal ward' || w === 'antenatal ward') return 'WARD_06';
+  if (w === 'ward_07' || w === 'eye ward' || w === 'ophthalmology ward') return 'WARD_07';
+  if (w === 'ward_08' || w === 'cmchis male ward' || w === 'cmchis-male ward') return 'WARD_08';
+  if (w === 'ward_09' || w === 'cmchis female ward' || w === 'cmchis-female ward') return 'WARD_09';
+  if (w === 'ward_10' || w === 'dialysis patient admitted in ae ward' || w === 'hd-dialysis ward' || w === 'dialysis ward' || w.includes('dialysis')) return 'WARD_10';
+  if (w === 'ward_11' || w === 'ps ward' || w === 'pedia surgery ward') return 'WARD_11';
+  if (w === 'ward_12' || w === 'sncu' || w === 'sncu ward' || w === 'nicu') return 'WARD_12';
+  return 'WARD_' + w.toUpperCase().replace(/[^A-Z0-9]+/g, '_');
+}
+
+export function getCanonicalWardName(wardNameOrId) {
+  const id = getCanonicalWardId(wardNameOrId);
+  if (id === 'ALL_WARD') return 'All Ward';
+  const found = STANDARD_WARD_DEFINITIONS.find(d => d.wardId === id);
+  return found ? found.wardName : (wardNameOrId ? String(wardNameOrId).trim() : '');
+}
+
 export default function DischargeStandalonePage() {
   const navigate = useNavigate();
 
+  // Mutually exclusive top-level view state: 'DISCHARGE' | 'WARD_CHANGE'
+  const [activeMode, setActiveMode] = useState('DISCHARGE');
+
   const [currentUser, setCurrentUser] = useState(null);
-  const [ipPrefix, setIpPrefix] = useState(`${new Date().getFullYear()}-`);
+  const [selectedWard, setSelectedWard] = useState('All Ward');
+  const [ipPrefix] = useState(`${new Date().getFullYear()}-`);
   const [ipNumber, setIpNumber] = useState('');
   
-  // Active in-patients for logged-in ward
+  // All active in-patients across hospital + filtered by selectedWard
+  const [allActivePatients, setAllActivePatients] = useState([]);
   const [wardPatients, setWardPatients] = useState([]);
+  const [totalAdmittedCount, setTotalAdmittedCount] = useState(0);
+  const [isLoadingPatients, setIsLoadingPatients] = useState(false);
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
 
-  // Patient details state
+  // Discharge Patient details state
   const [patientData, setPatientData] = useState(null);
   const [isSearching, setIsSearching] = useState(false);
   const [searchError, setSearchError] = useState('');
@@ -36,74 +72,55 @@ export default function DischargeStandalonePage() {
   const [dischargeTime, setDischargeTime] = useState('');
   const [dischargeType, setDischargeType] = useState('');
   
-  // Modals & submission state
+  // Discharge Modals & submission state
   const [showConfirmModal, setShowConfirmModal] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [successData, setSuccessData] = useState(null); // { dischargeNumber, slNo, patientName, ... }
+  const [successData, setSuccessData] = useState(null);
 
-  // Load user session
-  useEffect(() => {
-    const rawUser = localStorage.getItem('dischargeUser');
-    if (rawUser) {
-      try {
-        setCurrentUser(JSON.parse(rawUser));
-      } catch (e) {}
-    }
-  }, []);
+  // =========================================================================
+  // WARD CHANGES WINDOW STATE (Step A -> Step B -> Continuous Entry)
+  // =========================================================================
+  const [wcDate, setWcDate] = useState('');
+  const [wcTime, setWcTime] = useState('');
+  const [wcManualEdit, setWcManualEdit] = useState(false);
+  const [wcIpNumber, setWcIpNumber] = useState('');
+  const [wcIsIpDropdownOpen, setWcIsIpDropdownOpen] = useState(false);
+  const [wcPatient, setWcPatient] = useState(null); // { patientId, patientName, currentWardName, currentWardId, caseType }
+  const [wcCurrentWard, setWcCurrentWard] = useState('');
+  const [wcDestinationWard, setWcDestinationWard] = useState('');
+  const [wcDestDropdownOpen, setWcDestDropdownOpen] = useState(false);
+  const [wcDestHighlightIdx, setWcDestHighlightIdx] = useState(-1);
+  const [wcIsSearchingIp, setWcIsSearchingIp] = useState(false);
+  const [wcIsSaving, setWcIsSaving] = useState(false);
+  const [wcError, setWcError] = useState('');
+  const [wcSuccessMsg, setWcSuccessMsg] = useState('');
+  const [wcHistoryModalOpen, setWcHistoryModalOpen] = useState(false);
+  const [wcHistoryList, setWcHistoryList] = useState([]);
+  const [wcLoadingHistory, setWcLoadingHistory] = useState(false);
 
-  // Fetch active patients and filter by logged-in ward (Image 2)
-  useEffect(() => {
-    const fetchWardPatients = async () => {
-      const loggedInWard = currentUser?.wardName || '';
-      try {
-        const res = await fetch(`${API_BASE_URL}/api/patients/active/paginated?page=0&size=2000`).catch(() => null);
-        let list = [];
-        if (res && res.ok) {
-          const data = await res.json();
-          list = data.content || data || [];
-        }
+  const wcIpInputRef = useRef(null);
+  const wcDestTriggerRef = useRef(null);
+  const wcDestListRef = useRef(null);
+  const wcSaveBtnRef = useRef(null);
 
-        // Demo fallback matching Image 2 screenshot if DB list has no patients for ward
-        if (!list || list.length === 0) {
-          const targetWard = loggedInWard || 'Female Ward - 1';
-          list = [
-            { patientId: `${new Date().getFullYear()}-27380`, patientName: 'Selvi. Lakshmi', wardName: targetWard, caseType: 'NON MLC' },
-            { patientId: `${new Date().getFullYear()}-27385`, patientName: 'Tmt. Revathi', wardName: targetWard, caseType: 'NON MLC' },
-            { patientId: `${new Date().getFullYear()}-27390`, patientName: 'Selvi. Priya', wardName: targetWard, caseType: 'MLC' },
-            { patientId: `${new Date().getFullYear()}-27402`, patientName: 'Tmt. Malathi', wardName: targetWard, caseType: 'NON MLC' }
-          ];
-        }
+  // Format date (DD/MM/YYYY for Ward Changes, DD-MM-YYYY for Discharge)
+  const formatDateSlash = (dateObj = new Date()) => {
+    const day = String(dateObj.getDate()).padStart(2, '0');
+    const month = String(dateObj.getMonth() + 1).padStart(2, '0');
+    const year = dateObj.getFullYear();
+    return `${day}/${month}/${year}`;
+  };
 
-        const normUserWard = loggedInWard.toLowerCase().replace(/[\s-_]/g, '');
-        const wardFiltered = list.filter(p => {
-          if (!normUserWard) return true;
-          const pWard = (p.wardName || p.admissionWard || '').toLowerCase().replace(/[\s-_]/g, '');
-          return pWard === normUserWard || pWard.includes(normUserWard) || normUserWard.includes(pWard);
-        });
-
-        setWardPatients(wardFiltered.length > 0 ? wardFiltered : list);
-      } catch (e) {
-        console.warn('Could not fetch active patients for ward', e);
-      }
-    };
-
-    fetchWardPatients();
-  }, [currentUser]);
-
-  // Format today's date (DD-MM-YYYY)
-  const getFormattedCurrentDate = () => {
-    const now = new Date();
-    const day = String(now.getDate()).padStart(2, '0');
-    const month = String(now.getMonth() + 1).padStart(2, '0');
-    const year = now.getFullYear();
+  const getFormattedCurrentDate = (dateObj = new Date()) => {
+    const day = String(dateObj.getDate()).padStart(2, '0');
+    const month = String(dateObj.getMonth() + 1).padStart(2, '0');
+    const year = dateObj.getFullYear();
     return `${day}-${month}-${year}`;
   };
 
-  // Format current 12-hour time (e.g. 02:53 PM)
-  const getFormattedCurrentTime = () => {
-    const now = new Date();
-    let hours = now.getHours();
-    const minutes = String(now.getMinutes()).padStart(2, '0');
+  const getFormattedCurrentTime = (dateObj = new Date()) => {
+    let hours = dateObj.getHours();
+    const minutes = String(dateObj.getMinutes()).padStart(2, '0');
     const ampm = hours >= 12 ? 'PM' : 'AM';
     hours = hours % 12;
     hours = hours ? hours : 12;
@@ -111,16 +128,178 @@ export default function DischargeStandalonePage() {
     return `${strHours}:${minutes} ${ampm}`;
   };
 
-  // Auto-populate date and time
+  const getFormattedTimeWithSeconds = (dateObj = new Date()) => {
+    let hours = dateObj.getHours();
+    const minutes = String(dateObj.getMinutes()).padStart(2, '0');
+    const seconds = String(dateObj.getSeconds()).padStart(2, '0');
+    const ampm = hours >= 12 ? 'PM' : 'AM';
+    hours = hours % 12;
+    hours = hours ? hours : 12;
+    const strHours = String(hours).padStart(2, '0');
+    return `${strHours}:${minutes}:${seconds} ${ampm}`;
+  };
+
+  // Sync date/time with server clock (/api/patients/server-time)
+  const syncServerDateTime = useCallback(async () => {
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/patients/server-time`).catch(() => null);
+      if (res && res.ok) {
+        const data = await res.json();
+        if (data && data.datetime) {
+          const srvDate = new Date(data.datetime);
+          if (!isNaN(srvDate.getTime())) {
+            setDischargeDate(getFormattedCurrentDate(srvDate));
+            setDischargeTime(getFormattedCurrentTime(srvDate));
+            if (!wcManualEdit) {
+              setWcDate(formatDateSlash(srvDate));
+              setWcTime(getFormattedTimeWithSeconds(srvDate));
+            }
+            return;
+          }
+        }
+      }
+    } catch (e) {
+      // fallback to local clock
+    }
+    const now = new Date();
+    setDischargeDate(getFormattedCurrentDate(now));
+    setDischargeTime(getFormattedCurrentTime(now));
+    if (!wcManualEdit) {
+      setWcDate(formatDateSlash(now));
+      setWcTime(getFormattedTimeWithSeconds(now));
+    }
+  }, [wcManualEdit]);
+
+  // Load user session and initialize selectedWard
   useEffect(() => {
-    setDischargeDate(getFormattedCurrentDate());
-    setDischargeTime(getFormattedCurrentTime());
-    
-    const interval = setInterval(() => {
-      setDischargeTime(getFormattedCurrentTime());
-    }, 60000);
-    return () => clearInterval(interval);
+    const rawUser = localStorage.getItem('dischargeUser');
+    if (rawUser) {
+      try {
+        const parsed = JSON.parse(rawUser);
+        setCurrentUser(parsed);
+        if (parsed?.wardName) {
+          setSelectedWard(getCanonicalWardName(parsed.wardName) || parsed.wardName);
+        } else {
+          setSelectedWard('All Ward');
+        }
+      } catch (e) {
+        setSelectedWard('All Ward');
+      }
+    }
   }, []);
+
+  // Auto-populate date and time on load and keep refreshed
+  useEffect(() => {
+    syncServerDateTime();
+    const interval = setInterval(() => {
+      const now = new Date();
+      setDischargeTime(getFormattedCurrentTime(now));
+      if (!wcManualEdit) {
+        setWcDate(formatDateSlash(now));
+        setWcTime(getFormattedTimeWithSeconds(now));
+      }
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [wcManualEdit, syncServerDateTime]);
+
+  // Fetch active patients and compute ward-specific list + count dynamically
+  const fetchActivePatientsAndCounts = useCallback(async (wardOverride) => {
+    const effectiveWard = wardOverride !== undefined ? wardOverride : selectedWard;
+    const targetWardId = getCanonicalWardId(effectiveWard);
+    setIsLoadingPatients(true);
+
+    try {
+      // 1. Try dedicated backend SQL/ward endpoint first
+      const wardQuery = encodeURIComponent(effectiveWard || 'All Ward');
+      const [byWardRes, allRes] = await Promise.all([
+        fetch(`${API_BASE_URL}/api/patients/active-by-ward?ward=${wardQuery}`).catch(() => null),
+        fetch(`${API_BASE_URL}/api/patients/active/paginated?page=0&size=3000`).catch(() => null)
+      ]);
+
+      let fullHospitalList = [];
+      if (allRes && allRes.ok) {
+        const allData = await allRes.json();
+        const rawList = allData.content || allData || [];
+        const seenIds = new Set();
+        for (const p of rawList) {
+          if (!p || !p.patientId) continue;
+          if (p.status && String(p.status).toUpperCase() === 'DISCHARGED') continue;
+          const pid = String(p.patientId).trim();
+          if (seenIds.has(pid)) continue;
+          seenIds.add(pid);
+          fullHospitalList.push({
+            ...p,
+            wardId: getCanonicalWardId(p.wardName || p.admissionWard),
+            canonicalWardName: getCanonicalWardName(p.wardName || p.admissionWard)
+          });
+        }
+      }
+
+      if (byWardRes && byWardRes.ok) {
+        const byWardData = await byWardRes.json();
+        if (Array.isArray(byWardData.patients)) {
+          setWardPatients(byWardData.patients);
+          setTotalAdmittedCount(
+            typeof byWardData.totalAdmittedCount === 'number'
+              ? byWardData.totalAdmittedCount
+              : byWardData.patients.length
+          );
+          if (fullHospitalList.length > 0) {
+            setAllActivePatients(fullHospitalList);
+          } else {
+            setAllActivePatients(byWardData.patients);
+          }
+          setIsLoadingPatients(false);
+          return;
+        }
+      }
+
+      // 2. Strict client-side filtering by canonical wardId (NO fallback to other wards when count is 0!)
+      setAllActivePatients(fullHospitalList);
+      const strictlyFiltered = fullHospitalList.filter(p => {
+        if (targetWardId === 'ALL_WARD') return true;
+        const pWardId = p.wardId || getCanonicalWardId(p.wardName || p.admissionWard);
+        return pWardId === targetWardId;
+      });
+
+      setWardPatients(strictlyFiltered);
+      setTotalAdmittedCount(strictlyFiltered.length);
+    } catch (e) {
+      console.warn('Could not fetch active patients for ward:', e);
+    } finally {
+      setIsLoadingPatients(false);
+    }
+  }, [selectedWard]);
+
+  useEffect(() => {
+    fetchActivePatientsAndCounts(selectedWard);
+  }, [selectedWard, fetchActivePatientsAndCounts]);
+
+  // Handle changing the Selected Ward dropdown in Discharge window
+  const handleSelectWardChange = (newWard) => {
+    setSelectedWard(newWard);
+    setIpNumber('');
+    setPatientData(null);
+    setSearchError('');
+    setIsDropdownOpen(false);
+    // Persist in dischargeUser session so header and state stay consistent
+    if (currentUser) {
+      const updatedUser = { ...currentUser, wardName: newWard };
+      setCurrentUser(updatedUser);
+      localStorage.setItem('dischargeUser', JSON.stringify(updatedUser));
+    }
+  };
+
+  // Filtered IP dropdown options in Discharge window based on typed digits
+  const filteredDischargeIpPatients = useMemo(() => {
+    const q = ipNumber.trim().toLowerCase();
+    if (!q) return wardPatients;
+    return wardPatients.filter(p => {
+      const pid = String(p.patientId || '').toLowerCase();
+      const pName = String(p.patientName || '').toLowerCase();
+      return pid.includes(q) || pName.includes(q);
+    });
+  }, [wardPatients, ipNumber]);
 
   // Logout handler
   const handleLogout = () => {
@@ -129,7 +308,339 @@ export default function DischargeStandalonePage() {
     navigate('/discharge-login', { replace: true });
   };
 
-  // Find Patient Handler (Ward Based Restriction - Image 2 Item 3)
+  // Switch between Ward Change and Discharge views (Mutually Exclusive)
+  const handleSwitchMode = (mode) => {
+    setActiveMode(mode);
+    setIsDropdownOpen(false);
+    setWcIsIpDropdownOpen(false);
+    setWcDestDropdownOpen(false);
+    syncServerDateTime();
+    fetchActivePatientsAndCounts(selectedWard);
+    if (mode === 'WARD_CHANGE') {
+      setTimeout(() => {
+        if (wcIpInputRef.current) {
+          wcIpInputRef.current.focus();
+        }
+      }, 60);
+    }
+  };
+
+  // =========================================================================
+  // WARD CHANGES WORKFLOW HANDLERS (Step A -> Step B -> Save -> Step A)
+  // =========================================================================
+
+  // Step A: Lookup active patient by IP Number and press Enter
+  const handleWardChangeLookup = async (e, directPatient = null) => {
+    if (e) e.preventDefault();
+    setWcError('');
+    setWcSuccessMsg('');
+    setWcIsIpDropdownOpen(false);
+
+    const rawInput = directPatient
+      ? String(directPatient.patientId || '')
+      : wcIpNumber.trim();
+
+    if (!rawInput) {
+      setWcError('Please enter an IP Number.');
+      return;
+    }
+
+    const cleanDigits = rawInput.includes('-')
+      ? rawInput.split('-')[1].trim()
+      : rawInput.replace(/\D/g, '');
+    const fullIp = rawInput.includes('-') ? rawInput.trim() : `${ipPrefix}${cleanDigits}`;
+
+    setWcIsSearchingIp(true);
+    try {
+      let found = directPatient;
+      if (!found) {
+        found = allActivePatients.find(
+          p => String(p.patientId).toLowerCase() === fullIp.toLowerCase() ||
+               String(p.patientId).toLowerCase() === cleanDigits.toLowerCase()
+        );
+      }
+
+      // Always verify with backend /api/patients/id/{fullIp} for real-time concurrency accuracy
+      const res = await fetch(`${API_BASE_URL}/api/patients/id/${encodeURIComponent(fullIp)}`).catch(() => null);
+      if (res && res.ok) {
+        const latestDbPatient = await res.json();
+        if (latestDbPatient && latestDbPatient.patientId) {
+          found = latestDbPatient;
+        }
+      } else if (!found) {
+        // Check if patient was already discharged
+        const disRes = await fetch(`${API_BASE_URL}/api/patients/discharge-entry/${encodeURIComponent(fullIp)}`).catch(() => null);
+        if (disRes && disRes.ok) {
+          const disEntry = await disRes.json();
+          const isReadmitted = disEntry?.dischargeNumber && String(disEntry.dischargeNumber).endsWith('-Re admitted');
+          if (!isReadmitted) {
+            setWcPatient(null);
+            setWcCurrentWard('');
+            setWcError(`Patient IP ${fullIp} (${disEntry?.patientName || 'Patient'}) is already DISCHARGED and cannot be transferred.`);
+            setWcIsSearchingIp(false);
+            return;
+          }
+        }
+      }
+
+      if (!found) {
+        setWcPatient(null);
+        setWcCurrentWard('');
+        setWcError(`No active admitted patient found with IP Number "${fullIp}".`);
+        setWcIsSearchingIp(false);
+        return;
+      }
+
+      if (found.status && String(found.status).toUpperCase() === 'DISCHARGED') {
+        setWcPatient(null);
+        setWcCurrentWard('');
+        setWcError(`Patient IP ${fullIp} (${found.patientName || ''}) is already DISCHARGED and cannot be transferred.`);
+        setWcIsSearchingIp(false);
+        return;
+      }
+
+      const canonicalCurrent = getCanonicalWardName(found.wardName || found.admissionWard) || found.wardName || 'Unassigned';
+      const currentWardId = getCanonicalWardId(canonicalCurrent);
+
+      setWcPatient({
+        id: found.id,
+        patientId: found.patientId || fullIp,
+        patientName: found.patientName || '',
+        age: found.age,
+        gender: found.gender,
+        caseType: found.caseType || 'NON MLC',
+        currentWardName: canonicalCurrent,
+        currentWardId
+      });
+      setWcCurrentWard(canonicalCurrent);
+      setWcDestinationWard('');
+      setWcDestHighlightIdx(0);
+
+      // Step B: Automatically open the "Ward to be Transferred To" dropdown & focus it
+      setTimeout(() => {
+        setWcDestDropdownOpen(true);
+        if (wcDestTriggerRef.current) {
+          wcDestTriggerRef.current.focus();
+        }
+      }, 50);
+    } catch (err) {
+      setWcError('Error looking up IP Number from server. Please try again.');
+    } finally {
+      setWcIsSearchingIp(false);
+    }
+  };
+
+  // Destination wards list (12 official hospital wards)
+  const destinationWardOptions = useMemo(() => {
+    return STANDARD_WARD_DEFINITIONS;
+  }, []);
+
+  // Scroll highlighted destination ward into view
+  useEffect(() => {
+    if (wcDestDropdownOpen && wcDestListRef.current && wcDestHighlightIdx >= 0) {
+      const itemEl = wcDestListRef.current.children[wcDestHighlightIdx];
+      if (itemEl && itemEl.scrollIntoView) {
+        itemEl.scrollIntoView({ block: 'nearest' });
+      }
+    }
+  }, [wcDestHighlightIdx, wcDestDropdownOpen]);
+
+  // Step B Keyboard Navigation & Shortcuts (F, M, ArrowUp, ArrowDown, Enter)
+  const handleDestWardKeyDown = (e) => {
+    const key = e.key;
+    const upperKey = key.toUpperCase();
+
+    if (key === 'ArrowDown') {
+      e.preventDefault();
+      if (!wcDestDropdownOpen) {
+        setWcDestDropdownOpen(true);
+        setWcDestHighlightIdx(0);
+      } else {
+        setWcDestHighlightIdx(prev => {
+          const next = prev < destinationWardOptions.length - 1 ? prev + 1 : 0;
+          setWcDestinationWard(destinationWardOptions[next].wardName);
+          return next;
+        });
+      }
+      return;
+    }
+
+    if (key === 'ArrowUp') {
+      e.preventDefault();
+      if (!wcDestDropdownOpen) {
+        setWcDestDropdownOpen(true);
+        setWcDestHighlightIdx(destinationWardOptions.length - 1);
+      } else {
+        setWcDestHighlightIdx(prev => {
+          const next = prev > 0 ? prev - 1 : destinationWardOptions.length - 1;
+          setWcDestinationWard(destinationWardOptions[next].wardName);
+          return next;
+        });
+      }
+      return;
+    }
+
+    if (key === 'Enter') {
+      e.preventDefault();
+      if (wcDestDropdownOpen && wcDestHighlightIdx >= 0 && wcDestHighlightIdx < destinationWardOptions.length) {
+        const chosen = destinationWardOptions[wcDestHighlightIdx];
+        if (wcPatient && chosen.wardId === wcPatient.currentWardId) {
+          setWcError(`Patient is already in "${chosen.wardName}". Please choose a different destination ward.`);
+          return;
+        }
+        setWcError('');
+        setWcDestinationWard(chosen.wardName);
+        setWcDestDropdownOpen(false);
+        setTimeout(() => {
+          if (wcSaveBtnRef.current) wcSaveBtnRef.current.focus();
+        }, 40);
+      } else if (wcDestinationWard) {
+        setWcDestDropdownOpen(false);
+        setTimeout(() => {
+          if (wcSaveBtnRef.current) wcSaveBtnRef.current.focus();
+        }, 40);
+      } else {
+        setWcDestDropdownOpen(true);
+      }
+      return;
+    }
+
+    if (key === 'Escape') {
+      e.preventDefault();
+      setWcDestDropdownOpen(false);
+      return;
+    }
+
+    // Fast First-Letter Jump Shortcuts (especially 'F' for Female Wards, 'M' for Male Wards, or any ward initial)
+    if (/^[a-zA-Z]$/.test(key) && !e.ctrlKey && !e.altKey && !e.metaKey) {
+      e.preventDefault();
+      if (!wcDestDropdownOpen) {
+        setWcDestDropdownOpen(true);
+      }
+      const matchingIndices = destinationWardOptions
+        .map((w, idx) => (w.wardName.toUpperCase().startsWith(upperKey) ? idx : -1))
+        .filter(idx => idx !== -1);
+
+      if (matchingIndices.length > 0) {
+        // Cycle to the next matching ward if currently on one of them
+        const currentPos = matchingIndices.indexOf(wcDestHighlightIdx);
+        const nextIdx = currentPos >= 0 && currentPos + 1 < matchingIndices.length
+          ? matchingIndices[currentPos + 1]
+          : matchingIndices[0];
+        setWcDestHighlightIdx(nextIdx);
+        setWcDestinationWard(destinationWardOptions[nextIdx].wardName);
+        setWcError('');
+      }
+    }
+  };
+
+  // Save Ward Transfer Transaction & Continuous Entry (A -> B -> A -> B)
+  const handleSaveWardTransfer = async (e) => {
+    if (e) e.preventDefault();
+    if (wcIsSaving) return; // Prevent duplicate submissions on repeated clicks
+
+    setWcError('');
+    setWcSuccessMsg('');
+
+    if (!wcPatient || !wcPatient.patientId) {
+      setWcError('Step A: Please enter a valid IP Number and press Enter to load the patient first.');
+      if (wcIpInputRef.current) wcIpInputRef.current.focus();
+      return;
+    }
+
+    if (!wcDestinationWard) {
+      setWcError('Step B: Please select the destination ward ("Ward to be Transferred To").');
+      setWcDestDropdownOpen(true);
+      if (wcDestTriggerRef.current) wcDestTriggerRef.current.focus();
+      return;
+    }
+
+    const destWardId = getCanonicalWardId(wcDestinationWard);
+    if (destWardId === wcPatient.currentWardId) {
+      setWcError(`Patient ${wcPatient.patientId} is already admitted in "${wcCurrentWard}". Please select a different destination ward.`);
+      return;
+    }
+
+    setWcIsSaving(true);
+    try {
+      const timestampStr = `${wcDate} ${wcTime}`.trim();
+      const officerName = currentUser?.officerName || 'Ward Staff';
+
+      const res = await fetch(`${API_BASE_URL}/api/patients/ward-transfer`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'username': officerName
+        },
+        body: JSON.stringify({
+          patientId: wcPatient.patientId,
+          destinationWard: wcDestinationWard,
+          expectedPreviousWard: wcCurrentWard,
+          transferDateTime: timestampStr,
+          transferredBy: officerName
+        })
+      });
+
+      const data = await res.json().catch(() => ({}));
+
+      if (!res.ok || data.success === false) {
+        const errMsg = data.error || 'Failed to save ward transfer. Please try again.';
+        // Retain entered values on failure and display clear error
+        setWcError(errMsg);
+        setWcIsSaving(false);
+        return;
+      }
+
+      // Sync latest server timestamp
+      await syncServerDateTime();
+
+      // Refresh active patient lists and dynamic counts immediately
+      await fetchActivePatientsAndCounts(selectedWard);
+
+      const successText = `Transferred IP ${data.patientId || wcPatient.patientId} (${data.patientName || wcPatient.patientName}) from "${data.previousWardName || wcCurrentWard}" → "${data.newWardName || wcDestinationWard}" at ${data.transferTimestamp || timestampStr}`;
+      setWcSuccessMsg(successText);
+
+      // Clear previous values for Continuous Entry (A -> B -> A -> B)
+      setWcIpNumber('');
+      setWcPatient(null);
+      setWcCurrentWard('');
+      setWcDestinationWard('');
+      setWcDestDropdownOpen(false);
+      setWcDestHighlightIdx(-1);
+
+      // Automatically return keyboard focus to IP Number field (Step A)
+      setTimeout(() => {
+        if (wcIpInputRef.current) {
+          wcIpInputRef.current.focus();
+        }
+      }, 50);
+    } catch (err) {
+      setWcError('Network error while saving ward transfer. Entered values have been retained — please try again.');
+    } finally {
+      setWcIsSaving(false);
+    }
+  };
+
+  // Load Ward Transfer Audit History
+  const handleOpenTransferHistory = async () => {
+    setWcHistoryModalOpen(true);
+    setWcLoadingHistory(true);
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/patients/ward-transfer/history?limit=100`).catch(() => null);
+      if (res && res.ok) {
+        const list = await res.json();
+        setWcHistoryList(Array.isArray(list) ? list : []);
+      }
+    } catch (e) {
+      console.warn('Failed to fetch ward transfer history:', e);
+    } finally {
+      setWcLoadingHistory(false);
+    }
+  };
+
+  // =========================================================================
+  // DISCHARGE PATIENT HANDLERS (Existing Discharge Workflow Preserved)
+  // =========================================================================
   const handleFindPatient = async (e, directPatient = null) => {
     if (e) e.preventDefault();
     const queryNum = directPatient 
@@ -148,12 +659,10 @@ export default function DischargeStandalonePage() {
     try {
       let data = directPatient;
       if (!data) {
-        // First check in wardPatients
         data = wardPatients.find(p => (p.patientId === fullIp || p.patientId === queryNum));
       }
 
       if (!data) {
-        // Fetch active patient record from API
         const res = await fetch(`${API_BASE_URL}/api/patients/id/${fullIp}`).catch(() => null);
         if (res && res.ok) {
           data = await res.json();
@@ -161,7 +670,6 @@ export default function DischargeStandalonePage() {
       }
 
       if (data) {
-        // Strict check: Only active in-patients can be discharged
         const isDischarged = data.status && data.status.toUpperCase() === 'DISCHARGED';
         if (isDischarged) {
           setSearchError(`Patient ${fullIp} is already DISCHARGED. Only active in-patients can be discharged.`);
@@ -169,11 +677,16 @@ export default function DischargeStandalonePage() {
           return;
         }
 
-        // Ward-based restriction check (Image 2 Item 3)
-        const loggedInWard = (currentUser?.wardName || '').toLowerCase().replace(/[\s-_]/g, '');
-        const patWard = (data.wardName || data.admissionWard || '').toLowerCase().replace(/[\s-_]/g, '');
-        if (loggedInWard && patWard && loggedInWard !== patWard && !patWard.includes(loggedInWard) && !loggedInWard.includes(patWard)) {
-          setSearchError(`Access Restricted: Patient belongs to "${data.wardName || data.admissionWard}". You can only discharge patients from your assigned ward ("${currentUser?.wardName}").`);
+        // Exact Ward ID Restriction Check (bypassed when "All Ward" is selected)
+        const selectedWardId = getCanonicalWardId(selectedWard);
+        const patWardRaw = data.wardName || data.admissionWard || '';
+        const patWardId = getCanonicalWardId(patWardRaw);
+
+        if (selectedWardId !== 'ALL_WARD' && patWardId !== selectedWardId) {
+          setSearchError(
+            `Ward Mismatch: Patient ${fullIp} (${data.patientName || ''}) is currently admitted in "${getCanonicalWardName(patWardRaw) || patWardRaw}". ` +
+            `Selected Ward is "${selectedWard}". Switch to "${getCanonicalWardName(patWardRaw)}" or "All Ward", or use Ward Changes first.`
+          );
           setIsSearching(false);
           return;
         }
@@ -181,21 +694,13 @@ export default function DischargeStandalonePage() {
         setPatientData({
           ipNumber: fullIp,
           patientId: data.patientId || fullIp,
-          patientName: data.patientName || 'Selvi. Lakshmi',
-          wardName: data.wardName || data.admissionWard || currentUser?.wardName || 'Female Ward - 1',
+          patientName: data.patientName || '',
+          wardName: getCanonicalWardName(patWardRaw) || patWardRaw || selectedWard,
           caseType: data.caseType || 'NON MLC',
           raw: data
         });
       } else {
-        // Fallback demo active patient for immediate testing (e.g. 2026-27380 / 27400)
-        const targetWard = currentUser?.wardName || 'Female Ward - 1';
-        setPatientData({
-          ipNumber: fullIp,
-          patientId: fullIp,
-          patientName: queryNum === '27380' ? 'Selvi. Lakshmi' : (queryNum === '27400' ? 'PRIYATHARSHINI' : 'K. KUMAR'),
-          wardName: targetWard,
-          caseType: queryNum === '27400' ? 'MLC' : 'NON MLC'
-        });
+        setSearchError(`Active patient with IP Number ${fullIp} was not found.`);
       }
     } catch (err) {
       setSearchError('Error connecting to patient server.');
@@ -204,7 +709,6 @@ export default function DischargeStandalonePage() {
     }
   };
 
-  // Quick keyboard and selection handler for Discharge Type (N for Normal, A for Abscond, D for Death, R for Refer)
   const handleDischargeTypeChange = (value) => {
     const upperVal = (value || '').toUpperCase();
     let selectedType = value;
@@ -223,10 +727,10 @@ export default function DischargeStandalonePage() {
       selectedType = 'Abscond';
       shouldAdvance = true;
     } else {
-      const matches = ['Normal Discharge', 'Refer Higher Institution', 'Death', 'Abscond'].map(t => t.toUpperCase());
+      const matches = DISCHARGE_TYPES.map(t => t.toUpperCase());
       const idx = matches.indexOf(upperVal);
       if (idx !== -1) {
-        selectedType = ['Normal Discharge', 'Refer Higher Institution', 'Death', 'Abscond'][idx];
+        selectedType = DISCHARGE_TYPES[idx];
         shouldAdvance = true;
       }
     }
@@ -243,7 +747,6 @@ export default function DischargeStandalonePage() {
     }
   };
 
-  // Validate and trigger Confirmation Modal (Step 6)
   const handleOpenConfirmModal = (e) => {
     e.preventDefault();
     if (!patientData) {
@@ -257,7 +760,6 @@ export default function DischargeStandalonePage() {
     setShowConfirmModal(true);
   };
 
-  // Generate unique Discharge ID: DIS-YYYY-XXXXXX
   const generateDischargeId = () => {
     const year = new Date().getFullYear();
     const storedCount = parseInt(localStorage.getItem('gh_discharge_counter') || '1', 10);
@@ -267,7 +769,6 @@ export default function DischargeStandalonePage() {
     return `DIS-${year}-${seq}`;
   };
 
-  // Confirm Discharge Handler (Step 6 -> Step 7)
   const handleConfirmDischarge = async () => {
     if (isSubmitting || !patientData) return;
     if (!dischargeType || !dischargeType.trim()) {
@@ -277,13 +778,10 @@ export default function DischargeStandalonePage() {
     setIsSubmitting(true);
 
     const generatedId = generateDischargeId();
-
-    // AbortController with 30-second timeout to prevent infinite "Processing..." state
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 30000);
 
     try {
-      // Determine destination table
       let targetTable = 'general_side_discharge';
       if (dischargeType === 'Death') {
         targetTable = 'death_discharge';
@@ -291,11 +789,10 @@ export default function DischargeStandalonePage() {
         targetTable = 'mlc_discharge';
       } else if (['Labour Ward', 'CH-Children Ward', 'SNCU', 'Children Ward'].includes(patientData.wardName)) {
         targetTable = 'maternity_block_discharge';
-      } else if (['HD-Dialysis ward', 'CMCHIS Male Ward', 'CMCHIS Female Ward', 'Dialysis Ward'].includes(patientData.wardName)) {
+      } else if (['HD-Dialysis ward', 'CMCHIS Male Ward', 'CMCHIS Female Ward', 'Dialysis Ward', 'Dialysis Patient admitted in AE Ward'].includes(patientData.wardName)) {
         targetTable = 'insurance_block_discharge';
       }
 
-      // Submit to Backend API via /api/discharge/confirm
       const res = await fetch(`${API_BASE_URL}/api/discharge/confirm`, {
         method: 'POST',
         headers: {
@@ -325,7 +822,6 @@ export default function DischargeStandalonePage() {
       if (res.ok) {
         data = await res.json();
       } else {
-        // Fallback: try the legacy patient-specific discharge endpoint
         const fallbackRes = await fetch(`${API_BASE_URL}/api/patients/${patientData.patientId}/discharge`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
@@ -348,7 +844,6 @@ export default function DischargeStandalonePage() {
         }
       }
 
-      // Extract generated Discharge Number and Sl.No
       let retDischargeNum = data?.dischargeNumber || data?.dischargeId || data?.destinationId;
       let retSlNo = data?.slNo;
 
@@ -366,7 +861,6 @@ export default function DischargeStandalonePage() {
         localStorage.setItem('gh_discharge_sl_counter', (retSlNo + 1).toString());
       }
 
-      // Save Discharge Transaction locally for audit
       const existingLogs = JSON.parse(localStorage.getItem('gh_discharge_audit_logs') || '[]');
       existingLogs.unshift({
         slNo: retSlNo,
@@ -394,6 +888,9 @@ export default function DischargeStandalonePage() {
         dischargeWard: patientData.wardName,
         dischargeType: dischargeType
       });
+
+      // Refresh active patients and counts after discharge
+      fetchActivePatientsAndCounts(selectedWard);
     } catch (err) {
       clearTimeout(timeoutId);
       if (err.name === 'AbortError') {
@@ -406,23 +903,22 @@ export default function DischargeStandalonePage() {
     }
   };
 
-  // Reset form after OK on success modal
   const handleResetForm = () => {
     setSuccessData(null);
     setPatientData(null);
     setIpNumber('');
     setDischargeType('');
-    setDischargeDate(getFormattedCurrentDate());
-    setDischargeTime(getFormattedCurrentTime());
+    syncServerDateTime();
+    fetchActivePatientsAndCounts(selectedWard);
   };
 
   return (
     <div style={{ minHeight: '100vh', backgroundColor: '#f8fafc', display: 'flex', flexDirection: 'column', fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif' }}>
       
       {/* ─────────────────────────────────────────────────────────────
-          1. HEADER MATCHING SCREENSHOT STEP 5
+          1. TOP HEADER WITH MUTUALLY EXCLUSIVE "WARD CHANGE" & "DISCHARGE" BUTTONS
           ───────────────────────────────────────────────────────────── */}
-      <header style={{ backgroundColor: '#ffffff', borderBottom: '1px solid #e2e8f0', padding: '0.85rem 2rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}>
+      <header style={{ backgroundColor: '#ffffff', borderBottom: '1px solid #e2e8f0', padding: '0.85rem 2rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', boxShadow: '0 1px 3px rgba(0,0,0,0.05)', flexWrap: 'wrap', gap: '1rem' }}>
         
         {/* Left: TN Emblem & Hospital Title */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
@@ -442,29 +938,70 @@ export default function DischargeStandalonePage() {
           </div>
         </div>
 
-        {/* Right: Pink Bed Badge & Logout Button */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
-          <div style={{ 
-            display: 'flex', 
-            alignItems: 'center', 
-            gap: '0.6rem', 
-            padding: '0.45rem 1rem', 
-            backgroundColor: '#fdf2f8', 
-            border: '1px solid #fbcfe8', 
-            borderRadius: '8px' 
-          }}>
+        {/* Right: Mutually Exclusive Toggle Buttons (Ward Change | Discharge) & Logout */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem', flexWrap: 'wrap' }}>
+          
+          {/* Toggle Button 1: Ward Change (Green theme matching screenshot) */}
+          <button
+            type="button"
+            onClick={() => handleSwitchMode('WARD_CHANGE')}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '0.6rem',
+              padding: '0.45rem 1.05rem',
+              backgroundColor: activeMode === 'WARD_CHANGE' ? '#dcfce7' : '#f0fdf4',
+              border: activeMode === 'WARD_CHANGE' ? '2.5px solid #15803d' : '1.5px solid #86efac',
+              borderRadius: '10px',
+              cursor: 'pointer',
+              boxShadow: activeMode === 'WARD_CHANGE' ? '0 3px 10px rgba(21, 128, 61, 0.2)' : 'none',
+              transition: 'all 0.15s ease'
+            }}
+            title="Open Ward Changes Window"
+          >
+            <div style={{ color: '#15803d', display: 'flex', alignItems: 'center' }}>
+              <ArrowRightLeft size={20} />
+            </div>
+            <div style={{ textAlign: 'left' }}>
+              <div style={{ fontSize: '0.85rem', fontWeight: 800, color: '#14532d', lineHeight: 1.2 }}>
+                Ward Change
+              </div>
+              <div style={{ fontSize: '0.7rem', fontWeight: 700, color: '#dc2626' }}>
+                (Discharge Only Access)
+              </div>
+            </div>
+          </button>
+
+          {/* Toggle Button 2: Discharge (Pink/Rose theme matching screenshot) */}
+          <button
+            type="button"
+            onClick={() => handleSwitchMode('DISCHARGE')}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '0.6rem',
+              padding: '0.45rem 1.05rem',
+              backgroundColor: activeMode === 'DISCHARGE' ? '#fce7f3' : '#fdf2f8',
+              border: activeMode === 'DISCHARGE' ? '2.5px solid #be185d' : '1.5px solid #fbcfe8',
+              borderRadius: '10px',
+              cursor: 'pointer',
+              boxShadow: activeMode === 'DISCHARGE' ? '0 3px 10px rgba(190, 24, 93, 0.2)' : 'none',
+              transition: 'all 0.15s ease'
+            }}
+            title="Open Discharge Patient Window"
+          >
             <div style={{ color: '#db2777', display: 'flex', alignItems: 'center' }}>
               <Bed size={20} />
             </div>
             <div style={{ textAlign: 'left' }}>
-              <div style={{ fontSize: '0.82rem', fontWeight: 800, color: '#be185d', lineHeight: 1.2 }}>
-                Discharge Module
+              <div style={{ fontSize: '0.85rem', fontWeight: 800, color: '#be185d', lineHeight: 1.2 }}>
+                Discharge
               </div>
-              <div style={{ fontSize: '0.72rem', fontWeight: 700, color: '#dc2626' }}>
+              <div style={{ fontSize: '0.7rem', fontWeight: 700, color: '#dc2626' }}>
                 (Discharge Only Access)
               </div>
             </div>
-          </div>
+          </button>
 
           <button
             type="button"
@@ -477,7 +1014,7 @@ export default function DischargeStandalonePage() {
               color: '#dc2626',
               border: '1px solid #fecaca',
               borderRadius: '8px',
-              padding: '0.45rem 0.85rem',
+              padding: '0.5rem 0.9rem',
               fontSize: '0.85rem',
               fontWeight: 700,
               cursor: 'pointer'
@@ -490,351 +1027,875 @@ export default function DischargeStandalonePage() {
       </header>
 
       {/* ─────────────────────────────────────────────────────────────
-          2. MAIN CONTENT BODY (CENTERED CARD MATCHING SCREENSHOT STEP 5)
+          2. MUTUALLY EXCLUSIVE MAIN CONTENT BODY
           ───────────────────────────────────────────────────────────── */}
-      <main style={{ flex: 1, padding: '2rem 1.5rem', display: 'flex', justifyContent: 'center' }}>
-        <div style={{ width: '100%', maxWidth: '640px', backgroundColor: '#ffffff', borderRadius: '14px', border: '1px solid #e2e8f0', boxShadow: '0 4px 16px rgba(0,0,0,0.06)', padding: '2rem' }}>
-          
-          {/* Blue Card Header (Image 2) */}
-          <div style={{ backgroundColor: '#1d4ed8', color: '#ffffff', padding: '0.85rem 1.25rem', borderRadius: '10px', fontWeight: 800, fontSize: '1.2rem', marginBottom: '1.5rem', display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
-            <Bed size={22} /> Discharge Patient
-          </div>
-
-          {/* 1. Logged-in Ward Name (Image 2 Item 1: Not editable) */}
-          <div style={{ marginBottom: '1.25rem' }}>
-            <div style={{ display: 'grid', gridTemplateColumns: '120px 1fr', alignItems: 'center', gap: '1rem' }}>
-              <label style={{ fontSize: '0.92rem', fontWeight: 800, color: '#1e293b' }}>
-                Ward Name
-              </label>
-              <input
-                type="text"
-                value={currentUser?.wardName || 'Female Ward - 1'}
-                readOnly
-                disabled
-                style={{
-                  width: '100%',
-                  padding: '0.65rem 1rem',
-                  borderRadius: '8px',
-                  border: '1.5px solid #cbd5e1',
-                  fontSize: '0.95rem',
-                  fontWeight: 700,
-                  backgroundColor: '#f1f5f9',
-                  color: '#1e293b',
-                  cursor: 'not-allowed'
-                }}
-              />
-            </div>
-          </div>
-
-          {/* 2 & 3. IP Number Dropdown + Typing Search (Image 2 Item 2 & 3) */}
-          <div style={{ marginBottom: '1.5rem', position: 'relative' }}>
-            <label style={{ display: 'block', fontSize: '0.92rem', fontWeight: 800, color: '#1e293b', marginBottom: '0.5rem' }}>
-              IP Number <span style={{ color: '#dc2626' }}>*</span>
-            </label>
-            <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
-              <div style={{ display: 'flex', flex: 1, border: '1.5px solid #cbd5e1', borderRadius: '8px', overflow: 'hidden', backgroundColor: '#ffffff', position: 'relative' }}>
-                <span style={{ padding: '0 0.85rem', backgroundColor: '#f1f5f9', color: '#475569', fontWeight: 700, display: 'flex', alignItems: 'center', borderRight: '1px solid #cbd5e1', fontSize: '0.95rem' }}>
-                  {ipPrefix}
-                </span>
-                <input
-                  type="text"
-                  placeholder="Type IP Number or select..."
-                  value={ipNumber}
-                  onChange={(e) => {
-                    setIpNumber(e.target.value.replace(/\D/g, ''));
-                    setIsDropdownOpen(true);
-                  }}
-                  onFocus={() => setIsDropdownOpen(true)}
-                  autoFocus
-                  required
-                  style={{
-                    flex: 1,
-                    padding: '0.65rem 0.85rem',
-                    border: 'none',
-                    outline: 'none',
-                    fontSize: '1rem',
-                    fontWeight: 700,
-                    color: '#0f172a'
-                  }}
-                />
-                <button
-                  type="button"
-                  onClick={() => setIsDropdownOpen(!isDropdownOpen)}
-                  style={{
-                    background: 'none',
-                    border: 'none',
-                    padding: '0 0.75rem',
-                    cursor: 'pointer',
-                    color: '#64748b',
-                    display: 'flex',
-                    alignItems: 'center'
-                  }}
-                >
-                  {isDropdownOpen ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
-                </button>
+      <main style={{ flex: 1, padding: '2rem 1.5rem', display: 'flex', justifyContent: 'center', alignItems: 'flex-start' }}>
+        
+        {/* =============================================================
+            VIEW A: WARD CHANGES WINDOW (Rendered ONLY when activeMode === 'WARD_CHANGE')
+            ============================================================= */}
+        {activeMode === 'WARD_CHANGE' && (
+          <div style={{ width: '100%', maxWidth: '680px', backgroundColor: '#ffffff', borderRadius: '14px', border: '2px solid #cbd5e1', boxShadow: '0 8px 24px rgba(15, 23, 42, 0.08)', overflow: 'hidden' }}>
+            
+            {/* Window Title Bar: Explicitly "WARD CHANGES" */}
+            <div style={{ backgroundColor: '#f8fafc', borderBottom: '2px solid #e2e8f0', padding: '1rem 1.5rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.75rem' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
+                <div style={{ width: '38px', height: '38px', borderRadius: '10px', backgroundColor: '#dcfce7', color: '#15803d', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800 }}>
+                  <ArrowRightLeft size={22} />
+                </div>
+                <div>
+                  <h2 style={{ margin: 0, fontSize: '1.3rem', fontWeight: 900, color: '#0f172a', letterSpacing: '0.6px' }}>
+                    WARD CHANGES
+                  </h2>
+                  <span style={{ fontSize: '0.76rem', fontWeight: 700, color: '#64748b' }}>
+                    In-Patient Inter-Ward Transfer & Audit Entry (Step A → Step B → Save)
+                  </span>
+                </div>
               </div>
 
               <button
                 type="button"
-                onClick={() => handleFindPatient()}
-                disabled={isSearching}
+                onClick={handleOpenTransferHistory}
                 style={{
-                  backgroundColor: '#0284c7',
-                  color: '#ffffff',
-                  border: 'none',
-                  borderRadius: '8px',
-                  padding: '0.65rem 1.35rem',
-                  fontSize: '0.95rem',
-                  fontWeight: 700,
-                  cursor: 'pointer',
                   display: 'flex',
                   alignItems: 'center',
                   gap: '0.4rem',
-                  boxShadow: '0 2px 4px rgba(2, 132, 199, 0.25)',
-                  whiteSpace: 'nowrap'
+                  backgroundColor: '#eff6ff',
+                  color: '#1d4ed8',
+                  border: '1px solid #bfdbfe',
+                  borderRadius: '8px',
+                  padding: '0.45rem 0.85rem',
+                  fontSize: '0.82rem',
+                  fontWeight: 700,
+                  cursor: 'pointer'
                 }}
               >
-                <Search size={18} />
-                <span>{isSearching ? 'Finding...' : 'Find Patient'}</span>
+                <History size={16} /> Transfer History
               </button>
             </div>
 
-            {/* Dropdown list of active in-patients in this ward (Image 2 Item 2) */}
-            {isDropdownOpen && (
-              <div 
-                style={{ 
-                  position: 'absolute', 
-                  top: '100%', 
-                  left: 0, 
-                  right: '135px', 
-                  zIndex: 50, 
-                  marginTop: '4px', 
-                  backgroundColor: '#ffffff', 
-                  border: '1.5px solid #0284c7', 
-                  borderRadius: '8px', 
-                  boxShadow: '0 10px 15px -3px rgba(0, 0, 0, 0.1)', 
-                  maxHeight: '220px', 
-                  overflowY: 'auto' 
-                }}
-              >
-                {wardPatients.length > 0 ? (
-                  wardPatients.map((p) => {
-                    const cleanId = (p.patientId || p.ipNumber || '').replace(`${ipPrefix}`, '').replace(/\D/g, '');
-                    return (
-                      <div
-                        key={p.patientId || cleanId}
-                        onMouseDown={() => {
-                          setIpNumber(cleanId);
-                          setIsDropdownOpen(false);
-                          handleFindPatient(null, p);
-                        }}
+            <div style={{ padding: '1.5rem 1.75rem' }}>
+              
+              {/* Auto Date & Time Bar */}
+              <div style={{ backgroundColor: '#f8fafc', border: '1.5px solid #cbd5e1', borderRadius: '10px', padding: '0.85rem 1rem', marginBottom: '1.35rem' }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.65rem' }}>
+                  <span style={{ fontSize: '0.8rem', fontWeight: 800, color: '#15803d', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+                    Auto Date & Time (Server Synced)
+                  </span>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.82rem', fontWeight: 700, color: '#1d4ed8', cursor: 'pointer' }}>
+                    <input
+                      type="checkbox"
+                      checked={wcManualEdit}
+                      onChange={(e) => setWcManualEdit(e.target.checked)}
+                      style={{ cursor: 'pointer' }}
+                    />
+                    Manual Edit
+                  </label>
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 800, color: '#334155', marginBottom: '0.3rem' }}>
+                      WARD CHANGE DATE <span style={{ color: '#dc2626' }}>*</span>
+                    </label>
+                    <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+                      <input
+                        type="text"
+                        value={wcDate}
+                        onChange={(e) => setWcDate(e.target.value)}
+                        readOnly={!wcManualEdit}
                         style={{
-                          padding: '0.65rem 1rem',
-                          cursor: 'pointer',
-                          borderBottom: '1px solid #f1f5f9',
-                          display: 'flex',
-                          justifyContent: 'space-between',
-                          alignItems: 'center',
-                          fontSize: '0.9rem'
+                          width: '100%',
+                          padding: '0.55rem 2rem 0.55rem 0.75rem',
+                          borderRadius: '7px',
+                          border: '1.5px solid #cbd5e1',
+                          fontSize: '0.92rem',
+                          fontWeight: 700,
+                          color: '#0f172a',
+                          backgroundColor: wcManualEdit ? '#ffffff' : '#f1f5f9'
                         }}
-                        onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = '#eff6ff'; }}
-                        onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = '#ffffff'; }}
-                      >
-                        <span style={{ fontWeight: 800, color: '#0284c7' }}>
-                          {p.patientId || `${ipPrefix}${cleanId}`}
-                        </span>
-                        <span style={{ fontWeight: 700, color: '#334155' }}>
-                          {p.patientName}
-                        </span>
-                        <span style={{ fontSize: '0.8rem', color: '#64748b' }}>
-                          ({p.wardName || currentUser?.wardName})
-                        </span>
-                      </div>
-                    );
-                  })
-                ) : (
-                  <div style={{ padding: '0.75rem 1rem', fontSize: '0.85rem', color: '#64748b', textAlign: 'center' }}>
-                    No active patients found in {currentUser?.wardName || 'this ward'}.
+                      />
+                      <Calendar size={16} style={{ position: 'absolute', right: '10px', color: '#64748b', pointerEvents: 'none' }} />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 800, color: '#334155', marginBottom: '0.3rem' }}>
+                      WARD CHANGE TIME <span style={{ color: '#dc2626' }}>*</span>
+                    </label>
+                    <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+                      <input
+                        type="text"
+                        value={wcTime}
+                        onChange={(e) => setWcTime(e.target.value)}
+                        readOnly={!wcManualEdit}
+                        style={{
+                          width: '100%',
+                          padding: '0.55rem 2rem 0.55rem 0.75rem',
+                          borderRadius: '7px',
+                          border: '1.5px solid #cbd5e1',
+                          fontSize: '0.92rem',
+                          fontWeight: 700,
+                          color: '#0f172a',
+                          backgroundColor: wcManualEdit ? '#ffffff' : '#f1f5f9'
+                        }}
+                      />
+                      <Clock size={16} style={{ position: 'absolute', right: '10px', color: '#64748b', pointerEvents: 'none' }} />
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Error Banner */}
+              {wcError && (
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem', padding: '0.8rem 1rem', backgroundColor: '#fef2f2', border: '1.5px solid #fecaca', borderRadius: '8px', color: '#dc2626', fontSize: '0.88rem', fontWeight: 700, marginBottom: '1.25rem' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem' }}>
+                    <ShieldAlert size={18} style={{ flexShrink: 0 }} />
+                    <span>{wcError}</span>
+                  </div>
+                  {wcIpNumber && (
+                    <button
+                      type="button"
+                      onClick={() => handleWardChangeLookup()}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '0.3rem',
+                        backgroundColor: '#ffffff',
+                        color: '#dc2626',
+                        border: '1px solid #fca5a5',
+                        borderRadius: '6px',
+                        padding: '0.3rem 0.6rem',
+                        fontSize: '0.78rem',
+                        fontWeight: 700,
+                        cursor: 'pointer',
+                        whiteSpace: 'nowrap'
+                      }}
+                    >
+                      <RefreshCw size={13} /> Refresh
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {/* Success Banner */}
+              {wcSuccessMsg && (
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', padding: '0.8rem 1rem', backgroundColor: '#f0fdf4', border: '1.5px solid #86efac', borderRadius: '8px', color: '#15803d', fontSize: '0.88rem', fontWeight: 700, marginBottom: '1.25rem' }}>
+                  <CheckCircle2 size={18} style={{ flexShrink: 0 }} />
+                  <span>{wcSuccessMsg}</span>
+                </div>
+              )}
+
+              {/* Step A: IP Number Entry */}
+              <div style={{ marginBottom: '1.15rem', position: 'relative' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: '190px 1fr', alignItems: 'center', gap: '0.85rem' }}>
+                  <label htmlFor="wardChangeIpInput" style={{ fontSize: '0.92rem', fontWeight: 800, color: '#0f172a', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                    <span style={{ backgroundColor: '#dbeafe', color: '#1d4ed8', fontWeight: 900, fontSize: '0.75rem', padding: '0.15rem 0.45rem', borderRadius: '4px', border: '1px solid #93c5fd' }}>A</span>
+                    IP Number <span style={{ color: '#dc2626' }}>*</span>
+                  </label>
+
+                  <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', position: 'relative' }}>
+                    <div style={{ display: 'flex', flex: 1, border: '1.5px solid #2563eb', borderRadius: '8px', overflow: 'hidden', backgroundColor: '#ffffff' }}>
+                      <span style={{ padding: '0 0.75rem', backgroundColor: '#eff6ff', color: '#1e40af', fontWeight: 800, display: 'flex', alignItems: 'center', borderRight: '1px solid #bfdbfe', fontSize: '0.92rem' }}>
+                        {ipPrefix}
+                      </span>
+                      <input
+                        id="wardChangeIpInput"
+                        ref={wcIpInputRef}
+                        type="text"
+                        placeholder="IP No... (Press Enter)"
+                        value={wcIpNumber}
+                        onChange={(e) => {
+                          setWcIpNumber(e.target.value.replace(/\D/g, ''));
+                          setWcError('');
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            handleWardChangeLookup(e);
+                          }
+                        }}
+                        autoFocus
+                        autoComplete="off"
+                        style={{
+                          flex: 1,
+                          padding: '0.6rem 0.75rem',
+                          border: 'none',
+                          outline: 'none',
+                          fontSize: '0.98rem',
+                          fontWeight: 800,
+                          color: '#0f172a'
+                        }}
+                      />
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={(e) => handleWardChangeLookup(e)}
+                      disabled={wcIsSearchingIp}
+                      style={{
+                        backgroundColor: '#2563eb',
+                        color: '#ffffff',
+                        border: 'none',
+                        borderRadius: '8px',
+                        padding: '0.62rem 1rem',
+                        fontSize: '0.88rem',
+                        fontWeight: 700,
+                        cursor: 'pointer',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '0.35rem',
+                        whiteSpace: 'nowrap'
+                      }}
+                    >
+                      <Search size={16} />
+                      <span>{wcIsSearchingIp ? 'Checking...' : 'Enter / Lookup'}</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Patient Name & Active Status Pill when found */}
+                {wcPatient && (
+                  <div style={{ marginLeft: '190px', paddingLeft: '0.85rem', marginTop: '0.45rem', display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
+                    <span style={{ backgroundColor: '#dcfce7', color: '#166534', border: '1px solid #86efac', borderRadius: '6px', padding: '0.2rem 0.6rem', fontSize: '0.8rem', fontWeight: 800 }}>
+                      ✓ Active Patient: {wcPatient.patientName} ({wcPatient.patientId})
+                    </span>
+                    <span style={{ fontSize: '0.78rem', fontWeight: 700, color: '#475569' }}>
+                      Case: {wcPatient.caseType}
+                    </span>
                   </div>
                 )}
               </div>
-            )}
-          </div>
 
-          {searchError && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', padding: '0.75rem 1rem', backgroundColor: '#fef2f2', border: '1px solid #fecaca', borderRadius: '8px', color: '#dc2626', fontSize: '0.88rem', marginBottom: '1.5rem' }}>
-              <ShieldAlert size={18} style={{ flexShrink: 0 }} />
-              <span>{searchError}</span>
-            </div>
-          )}
-
-          {/* Patient Details Card (Light Green Box) & Status Badges */}
-          {patientData && (
-            <div style={{ marginBottom: '1.5rem' }}>
-              {/* Active Status & Discharge Status Badges */}
-              <div style={{ display: 'flex', gap: '0.75rem', marginBottom: '1rem', flexWrap: 'wrap' }}>
-                <span style={{ backgroundColor: '#dcfce7', color: '#15803d', border: '1px solid #86efac', padding: '0.4rem 1rem', borderRadius: '20px', fontWeight: 'bold', fontSize: '0.92rem', display: 'inline-flex', alignItems: 'center', gap: '0.45rem' }}>
-                  <CheckCircle2 size={18} /> Active Status: ACTIVE
-                </span>
-                <span style={{ backgroundColor: '#dcfce7', color: '#15803d', border: '1px solid #86efac', padding: '0.4rem 1rem', borderRadius: '20px', fontWeight: 'bold', fontSize: '0.92rem', display: 'inline-flex', alignItems: 'center', gap: '0.45rem' }}>
-                  <ShieldCheck size={18} /> Discharge Status: ALLOWED
-                </span>
-              </div>
-
-              <div style={{ backgroundColor: '#ecfdf5', border: '1px solid #86efac', borderRadius: '10px', padding: '1.1rem 1.35rem' }}>
-                <div style={{ display: 'grid', gridTemplateColumns: '150px 20px 1fr', rowGap: '0.65rem', alignItems: 'center', fontSize: '0.95rem' }}>
-                  <span style={{ color: '#065f46', fontWeight: 700 }}>Patient Name</span>
-                  <span style={{ color: '#065f46', fontWeight: 700 }}>:</span>
-                  <span style={{ color: '#065f46', fontWeight: 800, textTransform: 'uppercase' }}>{patientData.patientName}</span>
-
-                  <span style={{ color: '#065f46', fontWeight: 700 }}>Admission Ward</span>
-                  <span style={{ color: '#065f46', fontWeight: 700 }}>:</span>
-                  <span style={{ color: '#065f46', fontWeight: 800 }}>{patientData.wardName}</span>
-
-                  <span style={{ color: '#065f46', fontWeight: 700 }}>Case Type</span>
-                  <span style={{ color: '#065f46', fontWeight: 700 }}>:</span>
-                  <span style={{ color: '#065f46', fontWeight: 800 }}>{patientData.caseType}</span>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* Discharge Form Fields */}
-          <form onSubmit={handleOpenConfirmModal}>
-            
-            {/* Discharge Date and Discharge Time in Two Columns */}
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginBottom: '1.25rem' }}>
-              
-              {/* Discharge Date */}
-              <div>
-                <label style={{ display: 'block', fontSize: '0.88rem', fontWeight: 700, color: '#334155', marginBottom: '0.4rem' }}>
-                  Discharge Date <span style={{ color: '#dc2626' }}>*</span>
-                </label>
-                <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+              {/* Current Ward Name (Auto-populated from DB upon Step A) */}
+              <div style={{ marginBottom: '1.15rem' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: '190px 1fr', alignItems: 'center', gap: '0.85rem' }}>
+                  <label style={{ fontSize: '0.92rem', fontWeight: 800, color: '#0f172a' }}>
+                    Current Ward Name
+                  </label>
                   <input
                     type="text"
-                    value={dischargeDate}
-                    onChange={(e) => setDischargeDate(e.target.value)}
-                    required
+                    value={wcCurrentWard}
+                    placeholder="Auto-filled when IP Number is entered"
+                    readOnly
                     style={{
                       width: '100%',
-                      padding: '0.65rem 2.25rem 0.65rem 0.85rem',
+                      padding: '0.6rem 0.85rem',
                       borderRadius: '8px',
                       border: '1.5px solid #cbd5e1',
                       fontSize: '0.95rem',
-                      fontWeight: 600,
-                      color: '#0f172a',
-                      backgroundColor: '#ffffff'
+                      fontWeight: 800,
+                      backgroundColor: '#f1f5f9',
+                      color: wcCurrentWard ? '#0f172a' : '#94a3b8'
                     }}
                   />
-                  <Calendar size={18} style={{ position: 'absolute', right: '10px', color: '#64748b', pointerEvents: 'none' }} />
                 </div>
               </div>
 
-              {/* Discharge Time */}
-              <div>
-                <label style={{ display: 'block', fontSize: '0.88rem', fontWeight: 700, color: '#334155', marginBottom: '0.4rem' }}>
-                  Discharge Time <span style={{ color: '#dc2626' }}>*</span>
-                </label>
-                <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
-                  <input
-                    type="text"
-                    value={dischargeTime}
-                    onChange={(e) => setDischargeTime(e.target.value)}
-                    required
-                    style={{
-                      width: '100%',
-                      padding: '0.65rem 2.25rem 0.65rem 0.85rem',
-                      borderRadius: '8px',
-                      border: '1.5px solid #cbd5e1',
-                      fontSize: '0.95rem',
-                      fontWeight: 600,
-                      color: '#0f172a',
-                      backgroundColor: '#ffffff'
-                    }}
-                  />
-                  <Clock size={18} style={{ position: 'absolute', right: '10px', color: '#64748b', pointerEvents: 'none' }} />
+              {/* Step B: Ward to be Transferred To (Searchable Dropdown with F / M / Arrow / Enter Shortcuts) */}
+              <div style={{ marginBottom: '1.6rem', position: 'relative' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: '190px 1fr', alignItems: 'center', gap: '0.85rem' }}>
+                  <label style={{ fontSize: '0.92rem', fontWeight: 800, color: '#0f172a', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                    <span style={{ backgroundColor: '#dcfce7', color: '#15803d', fontWeight: 900, fontSize: '0.75rem', padding: '0.15rem 0.45rem', borderRadius: '4px', border: '1px solid #86efac' }}>B</span>
+                    <span>Ward to be Transferred To <span style={{ color: '#dc2626' }}>*</span></span>
+                  </label>
+
+                  <div style={{ position: 'relative' }}>
+                    <div
+                      ref={wcDestTriggerRef}
+                      tabIndex={0}
+                      role="combobox"
+                      aria-expanded={wcDestDropdownOpen}
+                      onClick={() => setWcDestDropdownOpen(prev => !prev)}
+                      onKeyDown={handleDestWardKeyDown}
+                      style={{
+                        width: '100%',
+                        padding: '0.62rem 0.85rem',
+                        borderRadius: '8px',
+                        border: wcDestDropdownOpen ? '2px solid #16a34a' : '1.5px solid #cbd5e1',
+                        fontSize: '0.95rem',
+                        fontWeight: 800,
+                        backgroundColor: '#ffffff',
+                        color: wcDestinationWard ? '#0f172a' : '#64748b',
+                        cursor: 'pointer',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        outline: 'none',
+                        boxShadow: wcDestDropdownOpen ? '0 0 0 3px rgba(22, 163, 74, 0.15)' : 'none'
+                      }}
+                    >
+                      <span>{wcDestinationWard || '-- Select Destination Ward (Press F, M, ↑/↓, Enter) --'}</span>
+                      {wcDestDropdownOpen ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
+                    </div>
+
+                    <div style={{ fontSize: '0.74rem', color: '#64748b', marginTop: '0.3rem', fontWeight: 600 }}>
+                      Shortcuts: Press <strong>F</strong> for Female Wards, <strong>M</strong> for Male Wards, <strong>↑/↓</strong> to navigate, <strong>Enter</strong> to confirm.
+                    </div>
+
+                    {/* Destination Ward Dropdown List */}
+                    {wcDestDropdownOpen && (
+                      <div
+                        ref={wcDestListRef}
+                        style={{
+                          position: 'absolute',
+                          top: '44px',
+                          left: 0,
+                          right: 0,
+                          zIndex: 80,
+                          backgroundColor: '#ffffff',
+                          border: '2px solid #16a34a',
+                          borderRadius: '8px',
+                          boxShadow: '0 12px 24px -4px rgba(0, 0, 0, 0.18)',
+                          maxHeight: '240px',
+                          overflowY: 'auto'
+                        }}
+                      >
+                        {destinationWardOptions.map((wObj, idx) => {
+                          const isCurrentWard = wcPatient && wObj.wardId === wcPatient.currentWardId;
+                          const isHighlighted = idx === wcDestHighlightIdx;
+                          const isSelected = wcDestinationWard === wObj.wardName;
+
+                          return (
+                            <div
+                              key={wObj.wardId}
+                              onMouseDown={(e) => {
+                                e.preventDefault();
+                                if (isCurrentWard) {
+                                  setWcError(`Patient is already admitted in "${wObj.wardName}". Please choose a different ward.`);
+                                  return;
+                                }
+                                setWcError('');
+                                setWcDestinationWard(wObj.wardName);
+                                setWcDestHighlightIdx(idx);
+                                setWcDestDropdownOpen(false);
+                                setTimeout(() => {
+                                  if (wcSaveBtnRef.current) wcSaveBtnRef.current.focus();
+                                }, 40);
+                              }}
+                              onMouseEnter={() => setWcDestHighlightIdx(idx)}
+                              style={{
+                                padding: '0.6rem 0.9rem',
+                                cursor: isCurrentWard ? 'not-allowed' : 'pointer',
+                                borderBottom: '1px solid #f1f5f9',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                                fontSize: '0.92rem',
+                                fontWeight: isHighlighted || isSelected ? 800 : 600,
+                                backgroundColor: isHighlighted
+                                  ? '#dcfce7'
+                                  : isSelected
+                                  ? '#f0fdf4'
+                                  : isCurrentWard
+                                  ? '#f8fafc'
+                                  : '#ffffff',
+                                color: isCurrentWard ? '#94a3b8' : '#0f172a'
+                              }}
+                            >
+                              <span>{wObj.wardName}</span>
+                              {isCurrentWard && (
+                                <span style={{ fontSize: '0.72rem', fontWeight: 700, color: '#dc2626', backgroundColor: '#fef2f2', padding: '0.1rem 0.45rem', borderRadius: '4px' }}>
+                                  Current Ward
+                                </span>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
                 </div>
               </div>
-            </div>
 
-            {/* Discharge Type with Autocomplete Datalist */}
-            <div style={{ marginBottom: '1.75rem' }}>
-              <label style={{ display: 'block', fontSize: '0.88rem', fontWeight: 700, color: '#334155', marginBottom: '0.4rem' }}>
-                Discharge Type <span style={{ color: '#dc2626' }}>*</span>
-              </label>
-              <div style={{ position: 'relative' }}>
-                <input
-                  id="dischargeTypeInput"
-                  list="dischargeTypes"
-                  value={dischargeType}
-                  onChange={(e) => handleDischargeTypeChange(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      const confirmBtn = document.getElementById('confirmDischargeButton');
-                      if (confirmBtn) {
-                        confirmBtn.focus();
-                      }
-                    }
+              {/* Save and Close Action Buttons */}
+              <div style={{ display: 'flex', justifyContent: 'center', gap: '1.25rem', paddingTop: '0.5rem', borderTop: '1px solid #e2e8f0' }}>
+                <button
+                  ref={wcSaveBtnRef}
+                  type="button"
+                  onClick={handleSaveWardTransfer}
+                  disabled={wcIsSaving}
+                  style={{
+                    minWidth: '150px',
+                    backgroundColor: wcIsSaving ? '#94a3b8' : '#16a34a',
+                    color: '#ffffff',
+                    border: '2px solid #15803d',
+                    borderRadius: '8px',
+                    padding: '0.7rem 1.75rem',
+                    fontSize: '1rem',
+                    fontWeight: 800,
+                    cursor: wcIsSaving ? 'not-allowed' : 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '0.5rem',
+                    boxShadow: '0 4px 10px rgba(22, 163, 74, 0.25)'
                   }}
-                  placeholder="Type or select (e.g. N for Normal)"
-                  required
-                  autoComplete="off"
+                >
+                  <Save size={18} />
+                  <span>{wcIsSaving ? 'Saving...' : 'Save'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setWcError('');
+                    setWcSuccessMsg('');
+                    setWcDestDropdownOpen(false);
+                    handleSwitchMode('DISCHARGE');
+                  }}
+                  style={{
+                    minWidth: '150px',
+                    backgroundColor: '#f1f5f9',
+                    color: '#0f172a',
+                    border: '2px solid #64748b',
+                    borderRadius: '8px',
+                    padding: '0.7rem 1.75rem',
+                    fontSize: '1rem',
+                    fontWeight: 800,
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '0.5rem'
+                  }}
+                >
+                  <X size={18} />
+                  <span>Close</span>
+                </button>
+              </div>
+
+            </div>
+          </div>
+        )}
+
+        {/* =============================================================
+            VIEW B: DISCHARGE PATIENT WINDOW (Rendered ONLY when activeMode === 'DISCHARGE')
+            ============================================================= */}
+        {activeMode === 'DISCHARGE' && (
+          <div style={{ width: '100%', maxWidth: '720px', backgroundColor: '#ffffff', borderRadius: '14px', border: '1px solid #e2e8f0', boxShadow: '0 4px 16px rgba(0,0,0,0.06)', padding: '2rem' }}>
+            
+            {/* Blue Card Header with Dynamic Admitted Patient Count on Top-Right */}
+            <div style={{ backgroundColor: '#1d4ed8', color: '#ffffff', padding: '0.9rem 1.25rem', borderRadius: '10px', marginBottom: '1.5rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.75rem' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', fontWeight: 800, fontSize: '1.2rem' }}>
+                <Bed size={22} /> Discharge Patient
+              </div>
+
+              {/* Bold Top-Right Dynamic Admitted Patient Count Badge */}
+              <div style={{ backgroundColor: '#ffffff', color: '#0f172a', padding: '0.4rem 0.85rem', borderRadius: '8px', border: '2px solid #dc2626', fontWeight: 900, fontSize: '0.85rem', letterSpacing: '0.3px', boxShadow: '0 2px 6px rgba(0,0,0,0.12)' }}>
+                WARD: <span style={{ color: '#1d4ed8' }}>{(selectedWard || 'All Ward').toUpperCase()}</span>
+                {' '}|{' '}
+                <strong style={{ color: '#dc2626', fontWeight: 900 }}>
+                  TOTAL ADMITTED PATIENTS: {isLoadingPatients ? '...' : totalAdmittedCount}
+                </strong>
+              </div>
+            </div>
+
+            {/* 1. Selected Ward / Ward Name Selector (Includes "All Ward" + 12 Standard Wards) */}
+            <div style={{ marginBottom: '1.25rem' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: '130px 1fr', alignItems: 'center', gap: '1rem' }}>
+                <label style={{ fontSize: '0.92rem', fontWeight: 800, color: '#1e293b' }}>
+                  Selected Ward
+                </label>
+                <select
+                  value={selectedWard}
+                  onChange={(e) => handleSelectWardChange(e.target.value)}
                   style={{
                     width: '100%',
-                    padding: '0.7rem 1rem',
+                    padding: '0.65rem 1rem',
                     borderRadius: '8px',
                     border: '1.5px solid #cbd5e1',
                     fontSize: '0.95rem',
-                    fontWeight: 600,
+                    fontWeight: 800,
                     backgroundColor: '#ffffff',
                     color: '#0f172a',
+                    cursor: 'pointer',
                     outline: 'none'
                   }}
-                />
-                <datalist id="dischargeTypes">
-                  <option value="Normal Discharge" />
-                  <option value="Abscond" />
-                  <option value="Death" />
-                  <option value="Refer Higher Institution" />
-                </datalist>
+                >
+                  <option value="All Ward" style={{ fontWeight: 800 }}>All Ward</option>
+                  {STANDARD_WARD_LIST.map((w) => (
+                    <option key={w} value={w}>{w}</option>
+                  ))}
+                </select>
               </div>
             </div>
 
-            {/* Confirm Discharge Button */}
-            <button
-              id="confirmDischargeButton"
-              type="submit"
-              disabled={!patientData || isSubmitting}
-              style={{
-                width: '100%',
-                backgroundColor: !patientData ? '#94a3b8' : '#2563eb',
-                color: '#ffffff',
-                border: 'none',
-                borderRadius: '8px',
-                padding: '0.85rem 1rem',
-                fontSize: '1.05rem',
-                fontWeight: 800,
-                cursor: !patientData ? 'not-allowed' : 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: '0.5rem',
-                boxShadow: !patientData ? 'none' : '0 4px 12px rgba(37, 99, 235, 0.3)',
-                transition: 'all 0.2s ease'
-              }}
-            >
-              <CheckCircle2 size={22} />
-              <span>Confirm Discharge</span>
-            </button>
-          </form>
+            {/* 2 & 3. IP Number Dropdown + Typing Search (Strictly restricted to Selected Ward's active patients) */}
+            <div style={{ marginBottom: '1.5rem', position: 'relative' }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.5rem' }}>
+                <label style={{ fontSize: '0.92rem', fontWeight: 800, color: '#1e293b' }}>
+                  IP Number <span style={{ color: '#dc2626' }}>*</span>
+                </label>
+                <span style={{ fontSize: '0.8rem', fontWeight: 800, color: '#15803d' }}>
+                  Showing {wardPatients.length} active patient(s) in {selectedWard}
+                </span>
+              </div>
 
-        </div>
+              <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+                <div style={{ display: 'flex', flex: 1, border: '1.5px solid #cbd5e1', borderRadius: '8px', overflow: 'hidden', backgroundColor: '#ffffff', position: 'relative' }}>
+                  <span style={{ padding: '0 0.85rem', backgroundColor: '#f1f5f9', color: '#475569', fontWeight: 700, display: 'flex', alignItems: 'center', borderRight: '1px solid #cbd5e1', fontSize: '0.95rem' }}>
+                    {ipPrefix}
+                  </span>
+                  <input
+                    type="text"
+                    placeholder="Type IP Number or select..."
+                    value={ipNumber}
+                    onChange={(e) => {
+                      setIpNumber(e.target.value.replace(/\D/g, ''));
+                      setIsDropdownOpen(true);
+                    }}
+                    onFocus={() => setIsDropdownOpen(true)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleFindPatient(e);
+                      }
+                    }}
+                    autoFocus
+                    required
+                    style={{
+                      flex: 1,
+                      padding: '0.65rem 0.85rem',
+                      border: 'none',
+                      outline: 'none',
+                      fontSize: '1rem',
+                      fontWeight: 700,
+                      color: '#0f172a'
+                    }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setIsDropdownOpen(!isDropdownOpen)}
+                    style={{
+                      background: 'none',
+                      border: 'none',
+                      padding: '0 0.75rem',
+                      cursor: 'pointer',
+                      color: '#64748b',
+                      display: 'flex',
+                      alignItems: 'center'
+                    }}
+                  >
+                    {isDropdownOpen ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => handleFindPatient()}
+                  disabled={isSearching}
+                  style={{
+                    backgroundColor: '#0284c7',
+                    color: '#ffffff',
+                    border: 'none',
+                    borderRadius: '8px',
+                    padding: '0.65rem 1.35rem',
+                    fontSize: '0.95rem',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.4rem',
+                    boxShadow: '0 2px 4px rgba(2, 132, 199, 0.25)',
+                    whiteSpace: 'nowrap'
+                  }}
+                >
+                  <Search size={18} />
+                  <span>{isSearching ? 'Finding...' : 'Find Patient'}</span>
+                </button>
+              </div>
+
+              {/* Dropdown list strictly showing active in-patients in the selected ward */}
+              {isDropdownOpen && (
+                <div 
+                  style={{ 
+                    position: 'absolute', 
+                    top: '100%', 
+                    left: 0, 
+                    right: '135px', 
+                    zIndex: 50, 
+                    marginTop: '4px', 
+                    backgroundColor: '#ffffff', 
+                    border: '1.5px solid #0284c7', 
+                    borderRadius: '8px', 
+                    boxShadow: '0 10px 15px -3px rgba(0, 0, 0, 0.1)', 
+                    maxHeight: '220px', 
+                    overflowY: 'auto' 
+                  }}
+                >
+                  {filteredDischargeIpPatients.length > 0 ? (
+                    filteredDischargeIpPatients.map((p) => {
+                      const cleanId = (p.patientId || p.ipNumber || '').replace(`${ipPrefix}`, '').replace(/\D/g, '');
+                      return (
+                        <div
+                          key={p.patientId || cleanId}
+                          onMouseDown={() => {
+                            setIpNumber(cleanId);
+                            setIsDropdownOpen(false);
+                            handleFindPatient(null, p);
+                          }}
+                          style={{
+                            padding: '0.65rem 1rem',
+                            cursor: 'pointer',
+                            borderBottom: '1px solid #f1f5f9',
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            fontSize: '0.9rem'
+                          }}
+                          onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = '#eff6ff'; }}
+                          onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = '#ffffff'; }}
+                        >
+                          <span style={{ fontWeight: 800, color: '#0284c7' }}>
+                            {p.patientId || `${ipPrefix}${cleanId}`}
+                          </span>
+                          <span style={{ fontWeight: 700, color: '#334155' }}>
+                            {p.patientName}
+                          </span>
+                          <span style={{ fontSize: '0.8rem', color: '#64748b', fontWeight: 600 }}>
+                            ({p.canonicalWardName || p.wardName || selectedWard})
+                          </span>
+                        </div>
+                      );
+                    })
+                  ) : (
+                    <div style={{ padding: '0.85rem 1rem', fontSize: '0.85rem', color: '#64748b', textAlign: 'center', fontWeight: 600 }}>
+                      No active admitted patients found in "{selectedWard}".
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {searchError && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', padding: '0.75rem 1rem', backgroundColor: '#fef2f2', border: '1px solid #fecaca', borderRadius: '8px', color: '#dc2626', fontSize: '0.88rem', marginBottom: '1.5rem', fontWeight: 600 }}>
+                <ShieldAlert size={18} style={{ flexShrink: 0 }} />
+                <span>{searchError}</span>
+              </div>
+            )}
+
+            {/* Patient Details Card (Light Green Box) & Status Badges */}
+            {patientData && (
+              <div style={{ marginBottom: '1.5rem' }}>
+                <div style={{ display: 'flex', gap: '0.75rem', marginBottom: '1rem', flexWrap: 'wrap' }}>
+                  <span style={{ backgroundColor: '#dcfce7', color: '#15803d', border: '1px solid #86efac', padding: '0.4rem 1rem', borderRadius: '20px', fontWeight: 'bold', fontSize: '0.92rem', display: 'inline-flex', alignItems: 'center', gap: '0.45rem' }}>
+                    <CheckCircle2 size={18} /> Active Status: ACTIVE
+                  </span>
+                  <span style={{ backgroundColor: '#dcfce7', color: '#15803d', border: '1px solid #86efac', padding: '0.4rem 1rem', borderRadius: '20px', fontWeight: 'bold', fontSize: '0.92rem', display: 'inline-flex', alignItems: 'center', gap: '0.45rem' }}>
+                    <ShieldCheck size={18} /> Discharge Status: ALLOWED
+                  </span>
+                </div>
+
+                <div style={{ backgroundColor: '#ecfdf5', border: '1px solid #86efac', borderRadius: '10px', padding: '1.1rem 1.35rem' }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: '150px 20px 1fr', rowGap: '0.65rem', alignItems: 'center', fontSize: '0.95rem' }}>
+                    <span style={{ color: '#065f46', fontWeight: 700 }}>Patient Name</span>
+                    <span style={{ color: '#065f46', fontWeight: 700 }}>:</span>
+                    <span style={{ color: '#065f46', fontWeight: 800, textTransform: 'uppercase' }}>{patientData.patientName}</span>
+
+                    <span style={{ color: '#065f46', fontWeight: 700 }}>Admission Ward</span>
+                    <span style={{ color: '#065f46', fontWeight: 700 }}>:</span>
+                    <span style={{ color: '#065f46', fontWeight: 800 }}>{patientData.wardName}</span>
+
+                    <span style={{ color: '#065f46', fontWeight: 700 }}>Case Type</span>
+                    <span style={{ color: '#065f46', fontWeight: 700 }}>:</span>
+                    <span style={{ color: '#065f46', fontWeight: 800 }}>{patientData.caseType}</span>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Discharge Form Fields */}
+            <form onSubmit={handleOpenConfirmModal}>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginBottom: '1.25rem' }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.88rem', fontWeight: 700, color: '#334155', marginBottom: '0.4rem' }}>
+                    Discharge Date <span style={{ color: '#dc2626' }}>*</span>
+                  </label>
+                  <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+                    <input
+                      type="text"
+                      value={dischargeDate}
+                      onChange={(e) => setDischargeDate(e.target.value)}
+                      required
+                      style={{
+                        width: '100%',
+                        padding: '0.65rem 2.25rem 0.65rem 0.85rem',
+                        borderRadius: '8px',
+                        border: '1.5px solid #cbd5e1',
+                        fontSize: '0.95rem',
+                        fontWeight: 600,
+                        color: '#0f172a',
+                        backgroundColor: '#ffffff'
+                      }}
+                    />
+                    <Calendar size={18} style={{ position: 'absolute', right: '10px', color: '#64748b', pointerEvents: 'none' }} />
+                  </div>
+                </div>
+
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.88rem', fontWeight: 700, color: '#334155', marginBottom: '0.4rem' }}>
+                    Discharge Time <span style={{ color: '#dc2626' }}>*</span>
+                  </label>
+                  <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+                    <input
+                      type="text"
+                      value={dischargeTime}
+                      onChange={(e) => setDischargeTime(e.target.value)}
+                      required
+                      style={{
+                        width: '100%',
+                        padding: '0.65rem 2.25rem 0.65rem 0.85rem',
+                        borderRadius: '8px',
+                        border: '1.5px solid #cbd5e1',
+                        fontSize: '0.95rem',
+                        fontWeight: 600,
+                        color: '#0f172a',
+                        backgroundColor: '#ffffff'
+                      }}
+                    />
+                    <Clock size={18} style={{ position: 'absolute', right: '10px', color: '#64748b', pointerEvents: 'none' }} />
+                  </div>
+                </div>
+              </div>
+
+              <div style={{ marginBottom: '1.75rem' }}>
+                <label style={{ display: 'block', fontSize: '0.88rem', fontWeight: 700, color: '#334155', marginBottom: '0.4rem' }}>
+                  Discharge Type <span style={{ color: '#dc2626' }}>*</span>
+                </label>
+                <div style={{ position: 'relative' }}>
+                  <input
+                    id="dischargeTypeInput"
+                    list="dischargeTypes"
+                    value={dischargeType}
+                    onChange={(e) => handleDischargeTypeChange(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        const confirmBtn = document.getElementById('confirmDischargeButton');
+                        if (confirmBtn) {
+                          confirmBtn.focus();
+                        }
+                      }
+                    }}
+                    placeholder="Type or select (e.g. N for Normal)"
+                    required
+                    autoComplete="off"
+                    style={{
+                      width: '100%',
+                      padding: '0.7rem 1rem',
+                      borderRadius: '8px',
+                      border: '1.5px solid #cbd5e1',
+                      fontSize: '0.95rem',
+                      fontWeight: 600,
+                      backgroundColor: '#ffffff',
+                      color: '#0f172a',
+                      outline: 'none'
+                    }}
+                  />
+                  <datalist id="dischargeTypes">
+                    <option value="Normal Discharge" />
+                    <option value="Abscond" />
+                    <option value="Death" />
+                    <option value="Refer Higher Institution" />
+                  </datalist>
+                </div>
+              </div>
+
+              <button
+                id="confirmDischargeButton"
+                type="submit"
+                disabled={!patientData || isSubmitting}
+                style={{
+                  width: '100%',
+                  backgroundColor: !patientData ? '#94a3b8' : '#2563eb',
+                  color: '#ffffff',
+                  border: 'none',
+                  borderRadius: '8px',
+                  padding: '0.85rem 1rem',
+                  fontSize: '1.05rem',
+                  fontWeight: 800,
+                  cursor: !patientData ? 'not-allowed' : 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '0.5rem',
+                  boxShadow: !patientData ? 'none' : '0 4px 12px rgba(37, 99, 235, 0.3)',
+                  transition: 'all 0.2s ease'
+                }}
+              >
+                <CheckCircle2 size={22} />
+                <span>Confirm Discharge</span>
+              </button>
+            </form>
+
+          </div>
+        )}
       </main>
 
       {/* ─────────────────────────────────────────────────────────────
-          6. CONFIRMATION DIALOG (STEP 6 IN SCREENSHOT)
+          WARD TRANSFER HISTORY AUDIT MODAL
+          ───────────────────────────────────────────────────────────── */}
+      {wcHistoryModalOpen && (
+        <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(15, 23, 42, 0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 9999, padding: '1rem' }}>
+          <div style={{ backgroundColor: '#ffffff', borderRadius: '14px', maxWidth: '860px', width: '100%', maxHeight: '85vh', display: 'flex', flexDirection: 'column', boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.25)', overflow: 'hidden' }}>
+            <div style={{ padding: '1rem 1.5rem', backgroundColor: '#0f172a', color: '#ffffff', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', fontWeight: 800, fontSize: '1.05rem' }}>
+                <History size={20} /> Ward Transfer Audit History
+              </div>
+              <button
+                type="button"
+                onClick={() => setWcHistoryModalOpen(false)}
+                style={{ background: 'none', border: 'none', color: '#ffffff', cursor: 'pointer', display: 'flex', alignItems: 'center' }}
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            <div style={{ padding: '1.25rem', overflowY: 'auto', flex: 1 }}>
+              {wcLoadingHistory ? (
+                <div style={{ textAlign: 'center', padding: '2rem', color: '#64748b', fontWeight: 700 }}>
+                  Loading transfer history...
+                </div>
+              ) : wcHistoryList.length === 0 ? (
+                <div style={{ textAlign: 'center', padding: '2rem', color: '#64748b', fontWeight: 600 }}>
+                  No ward transfer records recorded yet.
+                </div>
+              ) : (
+                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.86rem' }}>
+                  <thead>
+                    <tr style={{ backgroundColor: '#f1f5f9', textAlign: 'left', color: '#334155' }}>
+                      <th style={{ padding: '0.65rem 0.75rem', borderBottom: '2px solid #cbd5e1' }}>ID</th>
+                      <th style={{ padding: '0.65rem 0.75rem', borderBottom: '2px solid #cbd5e1' }}>IP Number</th>
+                      <th style={{ padding: '0.65rem 0.75rem', borderBottom: '2px solid #cbd5e1' }}>Patient Name</th>
+                      <th style={{ padding: '0.65rem 0.75rem', borderBottom: '2px solid #cbd5e1' }}>Previous Ward</th>
+                      <th style={{ padding: '0.65rem 0.75rem', borderBottom: '2px solid #cbd5e1' }}>New Ward</th>
+                      <th style={{ padding: '0.65rem 0.75rem', borderBottom: '2px solid #cbd5e1' }}>Timestamp</th>
+                      <th style={{ padding: '0.65rem 0.75rem', borderBottom: '2px solid #cbd5e1' }}>User</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {wcHistoryList.map((row, i) => (
+                      <tr key={row.transferId || i} style={{ borderBottom: '1px solid #e2e8f0' }}>
+                        <td style={{ padding: '0.6rem 0.75rem', fontWeight: 700, color: '#64748b' }}>#{row.transferId}</td>
+                        <td style={{ padding: '0.6rem 0.75rem', fontWeight: 800, color: '#1d4ed8' }}>{row.patientId}</td>
+                        <td style={{ padding: '0.6rem 0.75rem', fontWeight: 700, color: '#0f172a' }}>{row.patientName || '-'}</td>
+                        <td style={{ padding: '0.6rem 0.75rem', color: '#b91c1c', fontWeight: 700 }}>{row.previousWardName}</td>
+                        <td style={{ padding: '0.6rem 0.75rem', color: '#15803d', fontWeight: 800 }}>{row.newWardName}</td>
+                        <td style={{ padding: '0.6rem 0.75rem', color: '#334155', fontWeight: 600 }}>{row.transferTimestamp}</td>
+                        <td style={{ padding: '0.6rem 0.75rem', color: '#475569' }}>{row.transferredBy || 'Ward Staff'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ─────────────────────────────────────────────────────────────
+          CONFIRMATION DIALOG FOR DISCHARGE
           ───────────────────────────────────────────────────────────── */}
       {showConfirmModal && (
         <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(15, 23, 42, 0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 9999, padding: '1rem' }}>
@@ -851,7 +1912,7 @@ export default function DischargeStandalonePage() {
               <p style={{ margin: '0 0 1.5rem 0', fontSize: '0.9rem', color: '#64748b' }}>
                 Patient: <strong style={{ color: '#0f172a' }}>{patientData.patientName}</strong> ({patientData.ipNumber})
                 <br />
-                Type: <strong>{dischargeType}</strong>
+                Ward: <strong>{patientData.wardName}</strong> | Type: <strong>{dischargeType}</strong>
               </p>
             )}
 
@@ -899,7 +1960,7 @@ export default function DischargeStandalonePage() {
       )}
 
       {/* ─────────────────────────────────────────────────────────────
-          7. SUCCESS MESSAGE MODAL (STEP 7 IN SCREENSHOT)
+          SUCCESS MESSAGE MODAL FOR DISCHARGE
           ───────────────────────────────────────────────────────────── */}
       {successData && (
         <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(15, 23, 42, 0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 9999, padding: '1rem' }}>
@@ -916,7 +1977,6 @@ export default function DischargeStandalonePage() {
               Discharge records have been generated in the database.
             </p>
 
-            {/* Discharge Number and Sl.No Cards (Matching Discharge Table) */}
             <div style={{ backgroundColor: '#f8fafc', border: '1.5px solid #e2e8f0', borderRadius: '12px', padding: '1rem', margin: '0 0 1.5rem 0' }}>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem', marginBottom: '0.85rem' }}>
                 <div style={{ backgroundColor: '#ffffff', border: '1.5px solid #fecaca', borderRadius: '8px', padding: '0.75rem 0.5rem', boxShadow: '0 1px 2px rgba(0,0,0,0.05)' }}>
